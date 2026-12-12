@@ -9,6 +9,7 @@ import type {
   RecordVersionsPage, RecordVersionsQuery, ResultTable, RunId, SystemName,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
+import type { DataQueryService } from './query/service.ts';
 
 /** Who asks: a person (or a system's actor outside a run), what they may see, and the system and run writing for them. */
 export interface DataAsker {
@@ -52,4 +53,6 @@ export interface DataService {
    * wherever a record is put in front of a model. None for a type that names none (or isn't stored).
    */
   untrusted(type: QualifiedName): Promise<readonly string[]>;
+  /** The hub data query over these records (`hub/records_*`, `query/service.ts`); absent where none is built (a test double). */
+  readonly query?: DataQueryService | undefined;
 }

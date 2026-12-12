@@ -28,6 +28,8 @@ import { withRefText, type ContextRef } from './refs.ts';
 import { BUILT_IN_CONTRIBUTIONS } from './widgets.ts';
 import { authoredFn } from './authored.ts';
 import { ginAs, ginOf, toolArgsOf, type ToolArgs } from './zod-gin.ts';
+import { DrillArgs, ParamValues, QueryAnswer, QueryPayloadStored, QueryRun, TypesAnswer, TypesArgs } from './query/shapes.ts';
+import { ASK_WHEN_AMBIGUOUS, GET_QUERY_DESCRIPTION, TYPES_FIRST, TYPES_GUIDE } from './query/words.ts';
 
 /** A web endpoint a hub fn stands for: its body is the fn's args and its response the fn's result. */
 export interface EndpointLike {
@@ -476,6 +478,105 @@ const dataFns = {
     changes('remove', 'records'),
   ),
 } satisfies Record<HubDataFnName, unknown>;
+
+
+/**
+ * The hub's data query ("Hub data query", `hub/records_*`): query records of every stored type a system keeps (the
+ * Data page) in any shape, with no database system installed, through the same pipeline and the same fns as the
+ * database system (`@fnloom/sdk/query`): `types` first, then `get_query` in words, `run_query`, `edit_query` and
+ * `drill_down`. Saved queries are fns of the kind `hub/records_query`, named `hub/data.<name>`. Read only: records
+ * change through hub/record_save.
+ */
+const DATA_QUERY_ABOUT = 'The hub\'s data is the records of the stored types systems keep (what the Data page shows: tasks, notes, contacts…), queryable in any shape (filters, joins, groups, totals, text and meaning search) without a database system. Its queries only read; records change through hub/record_save.';
+
+/** The hub data query's run of a saved query: `run_query`'s answer, the same as the database system's. */
+const RecordsRunArgs = g.obj({
+  fn: g.field(g.fnName(), { docs: 'The saved query fn, by its name as a search hit or hub/records_get_query gave it (`hub/data.open_tasks_by_board`).' }),
+  args: g.field(g.optional(ginAs(ParamValues)), { docs: 'An object of the values by param name, such as { "state": "open" }: a JSON object, never a string holding JSON.' }),
+});
+
+const dataQueryStatus = (active: string, done: string, failed: string) => ({
+  active: { one: active, many: active }, retry: { one: `${active} (again)`, many: `${active} (again)` }, done: { one: done, many: done }, failed: { one: failed, many: failed },
+});
+
+/** The hub data query's fns (`hub/records_*`): the same args and results as the database system's query fns. */
+const dataQueryFns = {
+  records_types: fn({
+    description: 'Where data lives and what it looks like: with no args, the hub\'s data (stored types, grouped by system) and every database you may use, grouped by where it lives; narrowed to a source, types or fields, every field with its kind, choices, format, range and description, as much as fits a character budget. The same fn as database/types.',
+    instructions: [TYPES_FIRST, TYPES_GUIDE, DATA_QUERY_ABOUT, ASK_WHEN_AMBIGUOUS].join(' '),
+    args: ginAs(TypesArgs),
+    returns: ginAs(TypesAnswer),
+    examples: [
+      { args: {}, note: 'Where all the data lives: the hub\'s stored types and every database, as much as fits.' },
+      { args: { source: 'hub', types: ['tasks.Task'] }, note: 'Every field of one type with every detail.' },
+      { args: { source: 'hub', fields: ['tasks.Task.due', 'tasks.Task.scheduled', 'tasks.Task.createdAt'] }, note: 'Which date is which: just those fields.' },
+    ],
+    tags: [READ_TAG],
+    display: 'message',
+    effects: { mode: 'read', free: true },
+  }),
+  records_get_query: fn({
+    description: `Read the hub's data by describing what you want in words: a saved query that already does it is reused, or a new one is written, saved as a fn (hub/data.<name>), and run once with the values you gave. ${GET_QUERY_DESCRIPTION}`,
+    instructions: [
+      DATA_QUERY_ABOUT,
+      'Use it when no saved query you know of does the job (search fns first, with a few words of what it should do).',
+      '`detailedDescription` says, in the exact type and field names hub/records_types showed: which types, which records (the filters), which fields, any grouping or totals, the order, and this request\'s values, saying which should be params that vary next time.',
+      ASK_WHEN_AMBIGUOUS,
+      '`source` is `hub` (or empty); a database is queried with database/get_query, which takes the same args.',
+      'For a time window name both ends. The answer names the saved query\'s fn and its signature: next time call that fn (or hub/records_run_query with it) instead of asking again.',
+      'What comes back: the columns, how many rows there are, and the first rows; a person watching also sees the rows (as a table or a chart), so say what matters in them rather than copying them.',
+    ].join(' '),
+    args: g.obj({
+      detailedDescription: g.field(g.text({ minLength: 1 }), { docs: 'What the query does, in the exact type and field names hub/records_types showed: the records, fields, filters, grouping, order, and the values to use.' }),
+      source: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where the data lives: `hub` (the default here). A database is queried with database/get_query.' }),
+    }),
+    returns: ginAs(QueryAnswer),
+    examples: [
+      { args: { detailedDescription: 'tasks.Task records whose state is open, grouped by board, with the count per board, most first.', source: 'hub' }, note: 'A grouped count: drawn as a chart, and each bar drills into its tasks.' },
+      { args: { detailedDescription: 'tasks.Task records whose due is between a start date and an end date, soonest due first, with title, state and due; this time 2026-12-01 to 2026-12-31.' }, note: 'A window on the due date (the person said "due", not created or scheduled), both ends as params.' },
+    ],
+    status: dataQueryStatus('Finding a query…', 'Queried the hub\'s data', 'The query failed'),
+    tags: [OWN_TAG],
+    effects: { mode: 'write', free: true, registry: [{ thing: 'fns', action: 'create', kind: 'hub/records_query' }, { thing: 'fns', action: 'update', kind: 'hub/records_query' }] },
+  }),
+  records_edit_query: fn({
+    description: 'Change a saved hub data query by instructions (another field, another filter, a different order). The old version is kept in its history; the new one is saved under the same name and run.',
+    instructions: `\`name\` is the saved query's name, exactly as a search hit or hub/records_get_query gave it (\`hub/data.open_tasks_by_board\`); \`instructions\` says exactly what to change, in exact field names, and the values to run it with this time. Use it when a saved query is close but not right, rather than writing a second one. ${ASK_WHEN_AMBIGUOUS}`,
+    args: g.obj({
+      name: g.field(g.fnName(), { docs: 'The saved query fn, by its name as a search hit or hub/records_get_query gave it (`hub/data.open_tasks_by_board`).' }),
+      instructions: g.field(g.text({ minLength: 1 }), { docs: 'What to change, and the values to run it with.' }),
+    }),
+    returns: ginAs(QueryAnswer),
+    examples: [{ args: { name: 'hub/data.open_tasks_by_board', instructions: 'Also count the overdue ones (tasks.Task.due before today) per board.' } }],
+    status: dataQueryStatus('Editing {args.name}…', 'Edited {args.name}', 'Editing {args.name} failed'),
+    tags: [OWN_TAG],
+    effects: { mode: 'write', free: true, registry: [{ thing: 'fns', action: 'update', kind: 'hub/records_query' }] },
+  }),
+  records_run_query: fn({
+    description: 'Run a saved hub data query fn by its name with its args, without loading it into your tools first; it gives its rows.',
+    instructions: [
+      '`fn` is the saved query\'s name, exactly as a search hit or hub/records_get_query gave it.',
+      '`args` is ONE JSON object holding the query\'s params by name, exactly as its signature lists them; leave out the ones marked ? when you don\'t need them.',
+      '`sort` is a list of {"column": <a column>, "dir": "asc" or "desc"}; page with `limit` and `offset`.',
+      'If the result says the input was invalid, it names the param that was wrong: fix that one and call again. A query whose types changed since it was written is refused as stale: see the types again with hub/records_types and change it with hub/records_edit_query.',
+    ].join(' '),
+    args: RecordsRunArgs,
+    returns: ginAs(QueryRun),
+    examples: [{ args: { fn: 'hub/data.open_tasks_by_board', args: {} }, note: 'Run a saved query again.' }],
+    tags: [READ_TAG],
+    effects: { mode: 'read', free: true },
+  }),
+  records_drill_down: fn({
+    description: 'The records behind one group of a saved grouped hub data query (a bar, a slice, a grouped row clicked), a page at a time.',
+    instructions: 'Called by the app when a person clicks a part of a result that stands for a group; the result says it can be drilled (`drill`) with the fn and args to pass.',
+    args: ginAs(DrillArgs),
+    returns: ginAs(ResultTable),
+    examples: [{ args: { fn: 'hub/data.open_tasks_by_board', args: {}, group: { board: 'rec_01HZX3' } }, note: 'The open tasks behind one board\'s bar.' }],
+    tags: [READ_TAG],
+    visibility: 'user',
+    effects: { mode: 'read', free: true },
+  }),
+};
 
 /**
  * The Vault's fns (`core/vault.ts`): named, typed values any fn can need, that admins protect. None of them gives back a
@@ -1272,6 +1373,12 @@ const hubContract = system('hub', {
       }),
     },
     kinds: {
+      records_query: kind({
+        description: 'A saved query over the hub\'s data (records of the stored types systems keep), kept as a fn `hub/data.<name>`: running it reads records, never changes them. Its args are the query\'s params by name, plus `limit` / `offset` for a list and `sort` ([{ "column": "due", "dir": "asc" }]).',
+        applicability: 'A question about the hub\'s data that will come up again (open tasks per board, notes by month). Made by hub/records_get_query or hub/records_edit_query, never written by hand.',
+        payload: ginAs(QueryPayloadStored),
+        status: dataQueryStatus('Querying {fn}…', 'Queried {fn}', 'Query {fn} failed'),
+      }),
       llm: kind({
         description: 'An agent: an LLM with instructions, tools and context, callable like any fn.',
         applicability: 'Use for work that needs judgement, reading or writing in natural language, or several tool calls.',
@@ -1673,7 +1780,7 @@ const hubContract = system('hub', {
       tables: sectioner({ description: 'One section per table (large tables in row groups, the header repeated).', match: { form: 'table' } }),
     },
   })
-  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns, ...instanceFns, ...notifyMeFns } })
+  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...dataQueryFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns, ...instanceFns, ...notifyMeFns } })
   .with(({ fns, kinds }) => {
     // the tools mode's own six: search, load and drop for fns and for context. Every other fn the chat starts with
     // (examples, following runs, asking people…) comes with the injected item that explains it (packages/hub/context/)
@@ -1747,7 +1854,7 @@ const hubContract = system('hub', {
  * at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
  */
 export const HUB_CONTEXT_KEYS = [
-  'asking', 'attached_files', 'background_runs', 'earlier_chats', 'examples', 'finding_fns', 'images', 'later', 'limits', 'memory', 'resources',
+  'asking', 'attached_files', 'background_runs', 'data_query', 'earlier_chats', 'examples', 'finding_fns', 'images', 'later', 'limits', 'memory', 'resources',
   'saved_fns', 'undo',
 ] as const;
 /** One of the hub's own context items, by key. */
@@ -1762,7 +1869,7 @@ function hubContextRef<K extends HubContextKey>(key: K): ContextRef<QualifiedNam
 }
 
 const hubContextRefs: HubContextRefs = {
-  asking: hubContextRef('asking'), attached_files: hubContextRef('attached_files'), background_runs: hubContextRef('background_runs'),
+  asking: hubContextRef('asking'), attached_files: hubContextRef('attached_files'), background_runs: hubContextRef('background_runs'), data_query: hubContextRef('data_query'),
   earlier_chats: hubContextRef('earlier_chats'), examples: hubContextRef('examples'), finding_fns: hubContextRef('finding_fns'),
   images: hubContextRef('images'), later: hubContextRef('later'), limits: hubContextRef('limits'), memory: hubContextRef('memory'),
   resources: hubContextRef('resources'), saved_fns: hubContextRef('saved_fns'), undo: hubContextRef('undo'),

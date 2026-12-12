@@ -1,12 +1,14 @@
 /**
  * The settings slice (admins only): model providers (keys stored encrypted as secrets), model categories, budgets,
- * priority rules, policies, actor settings (checked against the setting's declared gin type) and sign-in limits. The
+ * priority rules, policies, actor settings (checked against the setting's declared gin type), sign-in limits and the hub
+ * data query's limits (`data/query/settings.ts`). The
  * writes are the admin operations (`api/admin-ops.ts`), which the hub's admin fns run too.
  */
 import { plugin } from '@ayepi/plugin';
 import { settingsSlice } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { providerViews, type AdminOperations } from '../admin-ops.ts';
+import { readRecordsQuerySettings, recordsQueryView, setRecordsQuerySettings } from '../../data/query/settings.ts';
 import type { FullHandlers } from './access.ts';
 import type { systemsPlugin } from './systems.ts';
 
@@ -27,5 +29,7 @@ export function settingsPlugin(hub: HubServices, systems: ReturnType<typeof syst
       setZdr: ({ data, user }) => hub.models.zdr.set(data, user.id),
       setModelsSync: ({ data, user }) => hub.models.sync.set(data, user.id),
       updateModels: ({ user }) => hub.models.sync.syncNow(user.id),
+      recordsQuerySettings: async () => recordsQueryView(await readRecordsQuerySettings(hub.store)),
+      setRecordsQuerySettings: ({ data, user }) => setRecordsQuerySettings(hub.store, data.value, user.id, hub.clock()),
     }));
 }

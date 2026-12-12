@@ -9,7 +9,7 @@
  */
 import { encodeValue, parseValue, type FnRef, type GinType } from '@fnloom/sdk';
 import {
-  splitName, type ActorId, type InputProblem, type InvalidInput, type Json, type OutcomeWire, type ProgressReport, type QualifiedName, type Run, type RunId, type RunRequest, type UndoOutcome, type RunControlAction, type RunInfo, type Approver, type FnError, type UserInfo,
+  splitName, type ActorId, type FnRecord, type InputProblem, type InvalidInput, type Json, type OutcomeWire, type ProgressReport, type QualifiedName, type Run, type RunId, type RunRequest, type UndoOutcome, type RunControlAction, type RunInfo, type Approver, type FnError, type UserInfo,
 } from '@fnloom/core';
 import type { SystemConnection } from '../link/index.ts';
 import { causeOf, fnError, messageOf, RunRefused, RunStopped } from './errors.ts';
@@ -133,6 +133,8 @@ export class InvalidArgs extends Error {
 /** What a hub fn's implementation gets besides its args. */
 export interface HubFnCtx {
   readonly request: RunRequest;
+  /** The fn the run is of (a saved fn of one of the hub's kinds carries its payload in its declaration). */
+  readonly fn?: FnRecord | undefined;
   readonly signal: AbortSignal;
   /**
    * Record how this run is undone (its fn must have an undo registered, `HubFns.registerUndo`); the last one wins. The
@@ -176,6 +178,8 @@ export type HubFnCheck<A> = (args: A, asker: HubFnAsker) => Promise<InputProblem
  */
 export class HubFns implements RunExecutor {
   readonly #impls = new Map<QualifiedName, HubFnImpl>();
+  /** The hub's own kinds whose saved fns run here (`hub/records_query`), by kind. */
+  readonly #kinds = new Map<string, (payload: Json, args: Json, ctx: HubFnCtx) => Promise<Json>>();
   readonly #checks = new Map<QualifiedName, HubFnCheck<Json>>();
   readonly #undos = new Map<QualifiedName, HubUndoImpl>();
   readonly #asks = new Map<QualifiedName, (args: Json) => Approver | 'allow' | undefined>();
@@ -263,17 +267,34 @@ export class HubFns implements RunExecutor {
     return preview === undefined ? Promise.resolve(undefined) : preview(run, user);
   }
 
+  /**
+   * Run the saved fns of one of the hub's own kinds (`hub/records_query`: a saved hub data query): each gets its fn's
+   * payload and the run's args. A fn of the hub with its own implementation runs that instead.
+   */
+  registerKind(kind: QualifiedName, run: (payload: Json, args: Json, ctx: HubFnCtx) => Promise<Json>): void {
+    this.#kinds.set(kind, run);
+  }
+
   /** Whether a hub fn has an implementation. */
   has(fn: QualifiedName): boolean {
     return this.#impls.has(fn);
   }
 
+  /** The implementation a run's fn has: its own, or its kind's (with its payload). */
+  #implOf(job: ExecutionJob): HubFnImpl | undefined {
+    const own = this.#impls.get(job.run.fn);
+    if (own !== undefined) return own;
+    const kind = this.#kinds.get(job.fn.decl.kind);
+    const payload = job.fn.decl.payload;
+    return kind === undefined || payload === undefined ? undefined : (args, ctx) => kind(payload, args, ctx);
+  }
+
   async execute(job: ExecutionJob, signal: AbortSignal): Promise<OutcomeWire> {
-    const impl = this.#impls.get(job.run.fn);
+    const impl = this.#implOf(job);
     if (impl === undefined) return { status: 'failed', error: fnError('fatal', `the hub has no implementation of ${job.run.fn}`, 'not-implemented') };
     let undo: Json | undefined;
     try {
-      const result = await impl(job.request.args, { request: job.request, signal, undoWith: (payload) => { undo = payload; }, progress: (report) => { this.#progress(job.run.id, report); } });
+      const result = await impl(job.request.args, { request: job.request, fn: job.fn, signal, undoWith: (payload) => { undo = payload; }, progress: (report) => { this.#progress(job.run.id, report); } });
       // an implementation that returns early when stopped (`run_wait`) still ends the way the stop asked
       if (signal.aborted && signal.reason instanceof RunStopped) throw signal.reason;
       return { status: 'done', result, ...(undo === undefined || !this.#undos.has(job.run.fn) ? {} : { undo }) };

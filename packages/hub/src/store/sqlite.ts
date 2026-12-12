@@ -14,7 +14,9 @@ import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { RootScope, openKysely } from './sqlite-connection.ts';
 import { SQLITE_SQL } from './sqlite-sql.ts';
-import type { StoreConnection, StoreDriver } from './driver.ts';
+import type { DataQueryLimits, DataQueryStatement, StoreConnection, StoreDriver } from './driver.ts';
+import { StoreError } from './errors.ts';
+import type { Json } from '@fnloom/core';
 import { DriverStore, storeOn } from './driver-store.ts';
 import { type StoreTuning, storeEnv } from './env.ts';
 import type { StoreFactory, StoreOptions } from './index.ts';
@@ -91,6 +93,11 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
         return { changes: database.transaction(() => statement.run(...params).changes)() };
       })),
     } : {}),
+    // the hub data query: one statement SQLite marks read-only, its rows read one at a time against the deadline
+    dataQuery: {
+      dialect: 'sqlite',
+      read: (statement, limits) => rootScope.exclusive(() => readDataQuery(database, statement, limits)),
+    },
     close: async () => {
       // what this connection's reads showed would gain from fresh statistics, as SQLite advises before closing
       try { database.pragma('optimize'); } catch (error) { log.warn('store.optimize.failed', {}, error); }
@@ -100,6 +107,34 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
       await root.destroy();
     },
   };
+}
+
+/** A cell as JSON: big integers as numbers (or text past the safe range), bytes as base64. */
+function cellJson(value: unknown): Json {
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'bigint') return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString();
+  if (value instanceof Uint8Array) return Buffer.from(value).toString('base64');
+  return String(value);
+}
+
+/**
+ * One hub data query statement, read only: refused unless SQLite says it only reads, its rows read one at a time and
+ * stopped once the deadline passes (`timeout`) or `maxRows` are kept. SQLite can't be interrupted mid-step here, so
+ * a statement that works long before its first row is bounded by the query's cost limit, checked before it runs.
+ */
+export function readDataQuery(database: Database.Database, statement: DataQueryStatement, limits: DataQueryLimits): { columns: string[]; rows: Json[][] } {
+  const prepared = database.prepare(statement.sql);
+  if (!prepared.reader || !prepared.readonly) throw new StoreError('not-a-read', 'a hub data query only reads: this statement would change data');
+  prepared.raw(true);
+  const columns = prepared.columns().map((column) => column.name);
+  const rows: Json[][] = [];
+  if (limits.now() > limits.deadline) throw new StoreError('timeout', 'the query ran past its time limit');
+  for (const row of prepared.iterate(...statement.params)) {
+    if (limits.now() > limits.deadline) throw new StoreError('timeout', 'the query ran past its time limit');
+    rows.push(Array.isArray(row) ? row.map(cellJson) : []);
+    if (rows.length >= limits.maxRows) break;
+  }
+  return { columns, rows };
 }
 
 /** The SQLite store driver. */

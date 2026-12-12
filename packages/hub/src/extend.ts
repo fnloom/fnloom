@@ -55,6 +55,8 @@ export { HUB_GROUP_NAMES } from './boot/hub-groups.ts';
 // writing a store driver (`HubExtension.storeDrivers`, docs/extending.md): the seam's types, and the store's helpers a
 // driver shares with SQLite's so both index and search alike
 export type { ColumnType, FilterCell, StoreConnection, StoreSql } from './store/driver.ts';
+// a driver that serves the hub data query (`StoreConnection.dataQuery`): read only, within a deadline, as the acting person
+export type { DataQueryLimits, DataQueryPort, DataQueryStatement } from './store/driver.ts';
 export { JSON_PATH } from './store/schema.ts';
 export type { Cell, Db, Scope, StoredDb, StoredRow } from './store/db.ts';
 export type {

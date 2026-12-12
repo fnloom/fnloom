@@ -29,7 +29,7 @@ import type { HubStore } from '../store/index.ts';
 import { StoreConfigService } from './config.ts';
 import { PeerLinkService } from './connections.ts';
 import { LinkKindDescriber } from './describer.ts';
-import { HubKindDescriber } from '../catalog/hub-kinds.ts';
+import { HubKindDescriber, type HubKindDeps } from '../catalog/hub-kinds.ts';
 import { SystemEventRelay } from './events.ts';
 import { LinkHandshake, linkPlugin } from './handlers.ts';
 import type { SystemTokens } from './index.ts';
@@ -73,6 +73,8 @@ export interface SystemsSettings {
 
 /** What the system side is built from. */
 export interface SystemsOptions {
+  /** A saved hub data query's description (`HubKindDeps.records`), once the data module is up. */
+  readonly recordsKind?: HubKindDeps['records'];
   readonly store: HubStore;
   readonly bus: EventBus;
   /** Events other hubs on the same data published (`bus/relay.ts`): connected systems hear them too. Absent: one hub. */
@@ -129,7 +131,7 @@ export function buildSystems(options: SystemsOptions) {
   const describer = new LinkKindDescriber(connections);
   const catalog: Catalog = options.catalog?.(describer) ?? new StoreCatalog({ store, bus, log, clock, describer, ...(options.roleSet === undefined ? {} : { roleSet: options.roleSet }), ...(options.vaultNeeds === undefined ? {} : { vaultNeeds: options.vaultNeeds }) });
   // the hub's own kinds (a saved llm fn) are described in-process, from the catalog's fns
-  describer.hubKinds(new HubKindDescriber({ fn: (name) => catalog.fn(name) }));
+  describer.hubKinds(new HubKindDescriber({ fn: (name) => catalog.fn(name), ...(options.recordsKind === undefined ? {} : { records: options.recordsKind }) }));
   const instances = new InstanceKeeper({ store, bus, catalog, links: connections });
   const configSecrets = new ConfigSecretKeeper(options.secrets);
   const autoPairs = new StoreAutoPairs({

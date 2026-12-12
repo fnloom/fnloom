@@ -25,6 +25,7 @@ import type { DataEnv } from './env.ts';
 import type { PeopleRules } from '../access/people.ts';
 import { columnOf, fieldOpsOf, filterable, queryable, recordFields, type RecordField } from './fields.ts';
 import type { DataAsker, DataService } from './index.ts';
+import type { DataQueryService } from './query/service.ts';
 
 /** What the data service uses. */
 export interface DataDeps {
@@ -42,6 +43,8 @@ export interface DataDeps {
    * made outside it (`link/events.ts`). Absent (a test), nobody is told.
    */
   readonly changed?: (change: RecordChange) => void;
+  /** The hub data query over these records (`query/service.ts`); absent in a test that needs none. */
+  readonly query?: DataQueryService;
 }
 
 /** A stored type as the service works with it. */
@@ -77,12 +80,55 @@ export function searchText(value: unknown, storage: RecordStorage, title: string
   return [title, ...texts].filter((text) => text !== '').join('\n');
 }
 
+/**
+ * Whether reads of a type keep to the asker's own records: a person-owned type, for anyone but an admin or its own
+ * system outside a run. The Data page, the record fns and the hub data query all read by it.
+ */
+export function readsOwnOnly(type: Pick<TypeRecord, 'system'> & { readonly records: RecordStorage }, asker: Pick<DataAsker, 'access' | 'system' | 'run'>): boolean {
+  if (type.records.owner !== 'person' || asker.access.admin) return false;
+  // a system keeps the records of its own types outside a run (a session's status as it changes): it reads and
+  // writes all of them, and a save keeps each record's owner
+  return !(asker.system !== undefined && asker.run === undefined && asker.system === type.system);
+}
+
+/** A record a search found: its id, and how close its meaning is (0 to 1) when meaning was compared. */
+export interface FoundRecord {
+  readonly id: RecordId;
+  readonly similarity?: number;
+}
+
+/**
+ * The records of one type whose words (and meaning, for an embedded type) match some text, best first, up to the search
+ * depth. The index query keeps to the type's keys (and one owner's, when given), so other records never use up the
+ * depth. `words-or-meaning` searches the way the type is indexed; `words` keeps to its words, `meaning` to its meaning
+ * (an embedded type only: none otherwise).
+ */
+export async function searchRecords(
+  deps: Pick<DataDeps, 'store' | 'search' | 'settings'>, target: { readonly type: QualifiedName; readonly embed: boolean; readonly owner: DataRecord['owner'] },
+  text: string, how: 'words-or-meaning' | 'words' | 'meaning',
+): Promise<FoundRecord[]> {
+  const prefix = indexPrefix(target.type, target.owner);
+  const depth = deps.settings.FNLOOM_RECORD_SEARCH_DEPTH;
+  const idOf = (key: string): RecordId | undefined => DataRecord.shape.id.safeParse(key.slice(key.lastIndexOf('#') + 1)).data;
+  if (how === 'meaning' && !target.embed) return [];
+  if (target.embed && how !== 'words') {
+    const hits = await deps.search().search({ text, kinds: ['record'], limit: depth, prefix, ...(how === 'meaning' ? { match: 'semantic' as const } : {}) });
+    return hits.flatMap((hit) => { const id = idOf(hit.key); return id === undefined ? [] : [{ id, ...(hit.similarity === undefined ? {} : { similarity: hit.similarity }) }]; });
+  }
+  const hits = await deps.store.text.search({ text, kinds: ['record'], limit: depth, prefix });
+  return hits.flatMap((hit) => { const id = idOf(hit.key); return id === undefined ? [] : [{ id }]; });
+}
+
 /** The data system over the hub store. */
 export class StoreDataService implements DataService {
   readonly #deps: DataDeps;
 
   constructor(deps: DataDeps) {
     this.#deps = deps;
+  }
+
+  get query(): DataQueryService | undefined {
+    return this.#deps.query;
   }
 
   async sets(query: DataSetQuery, asker: DataAsker): Promise<DataSetPage> {
@@ -287,12 +333,9 @@ export class StoreDataService implements DataService {
     if (!this.#writes(stored, asker)) { throw reject(403, 'RECORD_ADMINS_ONLY', adminsOnly(stored.type.name)); }
   }
 
-  /** Whether reads of a type keep to the asker's own records: a person-owned type, for anyone but an admin or its own system outside a run. */
+  /** Whether reads of a type keep to the asker's own records (`readsOwnOnly`). */
   #ownOnly(type: Pick<TypeRecord, 'system'> & { readonly records: RecordStorage }, asker: DataAsker): boolean {
-    if (type.records.owner !== 'person' || asker.access.admin) return false;
-    // a system keeps the records of its own types outside a run (a session's status as it changes): it reads and
-    // writes all of them, and a save keeps each record's owner
-    return !(asker.system !== undefined && asker.run === undefined && asker.system === type.system);
+    return readsOwnOnly(type, asker);
   }
 
   /**
@@ -334,12 +377,8 @@ export class StoreDataService implements DataService {
    * keeps to the type's keys (and the asker's own, when reads keep to them), so other records never use up the depth.
    */
   async #searched(stored: Stored, text: string, asker: DataAsker): Promise<RecordId[]> {
-    const prefix = indexPrefix(stored.type.name, this.#ownOnly(stored.type, asker) ? asker.actor : undefined);
-    const depth = this.#deps.settings.FNLOOM_RECORD_SEARCH_DEPTH;
-    const keys = stored.type.records.search.embed
-      ? (await this.#deps.search().search({ text, kinds: ['record'], limit: depth, prefix })).map((hit) => hit.key)
-      : (await this.#deps.store.text.search({ text, kinds: ['record'], limit: depth, prefix })).map((hit) => hit.key);
-    return keys.flatMap((key) => { const id = DataRecord.shape.id.safeParse(key.slice(key.lastIndexOf('#') + 1)); return id.success ? [id.data] : []; });
+    const found = await searchRecords(this.#deps, { type: stored.type.name, embed: stored.type.records.search.embed, owner: this.#ownOnly(stored.type, asker) ? asker.actor : undefined }, text, 'words-or-meaning');
+    return found.map((hit) => hit.id);
   }
 
   /** Keep a record's search text current. */
