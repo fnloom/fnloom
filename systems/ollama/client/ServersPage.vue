@@ -5,15 +5,19 @@
  * that instance), its installed models (`ollama/models`) with an Offer switch each (the instance's config `offered`,
  * written back with the hub's `configureSystem`), and the server's actions, Install, Start, Stop, Pull and Remove,
  * each the admin's own run in an "Ollama" chat whose approval is answered here. A pull's progress is read again every
- * second while it runs.
+ * second while it runs. Get a model lists aeye's catalog (`ModelPicker`): one tap pulls a model, and once it is pulled
+ * the page offers to offer it to the chat. `?pull=<model>` (the config page's Get) starts that pull on arrival, on the
+ * instance `?on=` names, or the only one (with several, it asks which). On a phone the facts stack, the buttons wrap
+ * and each model is a card.
  */
 import { jsonOf, QualifiedName, SystemName, type EmbedderView, type EmbedPrefixes, type EmbedTask, type Json, type Remember } from '@fnloom/core';
 import type { PageRuns, PageViewOf, SelectChoice } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import { LOCAL_SEARCH_MODEL, OLLAMA_FNS, OLLAMA_SYSTEM, OllamaConfig, type InstalledModel, type OllamaContract, type OllamaStatus } from '../shared/index.ts';
+import { LOCAL_SEARCH_MODEL, OLLAMA_FNS, OLLAMA_SYSTEM, OllamaConfig, OllamaModelName, taggedModel, type InstalledModel, type OllamaContract, type OllamaStatus } from '../shared/index.ts';
 import {
   abilities, actionsOf, bytes, checkedOf, embedderOf, instancesOf, offerFor, problemText, readModels, readStatus, setupModel, setupSteps, stateOf, valueOf, withOffer, type PageInstance,
 } from './logic.ts';
+import ModelPicker from './ModelPicker.vue';
 
 /** How often the page reads the server again (ms); every second while a pull runs. */
 const REFRESH = 5_000;
@@ -21,7 +25,7 @@ const PULLING = 1_000;
 
 const view = defineProps<PageViewOf<OllamaContract>>();
 const host = view.host;
-const { Frame, Select, Button, Input, LoadState, Empty, Badge, Banner, Approval } = host.components;
+const { Frame, Select, Button, LoadState, Empty, Badge, Banner, Approval } = host.components;
 
 const systems = host.hub.caller('systems');
 const readFn = host.hub.caller('readFn');
@@ -46,7 +50,10 @@ const status = shallowRef<OllamaStatus | undefined>(undefined);
 const models = shallowRef<InstalledModel[]>([]);
 const modelsProblem = ref('');
 const busy = ref('');
-const pullName = ref('');
+/** A model just pulled and not offered yet: the page offers to offer it. */
+const pulled = ref('');
+/** `?pull=<model>`: a pull asked for from elsewhere (the config page's Get), started on arrival. */
+const pullAsked = host.query.bind('pull');
 
 /** The admin's runs, in one "Ollama" chat; its approvals are answered on this page. */
 let runs: PageRuns | undefined;
@@ -120,12 +127,24 @@ async function decide(approve: boolean, remember: Remember, reason: string, answ
   if (!(await runs.approve(approval, approve, remember, reason, answer))) { host.notify.error("Couldn't send your answer", runs.problem); }
 }
 
-function pull(): void {
-  const model = pullName.value.trim();
-  if (model === '') { return; }
-  pullName.value = '';
-  void act(OLLAMA_FNS.pull, { model }, `Pull ${model}`);
+/** Pull a model (the admin approves it on this page); once it is there, offer to offer it to the chat. */
+async function pull(model: string): Promise<void> {
+  const name = model.trim();
+  if (name === '' || !OllamaModelName.safeParse(name).success) { host.notify.error(`${name} isn't a model name`, 'Name it as Ollama does, such as qwen3:8b.'); return; }
+  pulled.value = '';
+  await act(OLLAMA_FNS.pull, { model: name }, `Pull ${name}`);
+  const got = models.value.find((m) => taggedModel(m.name) === taggedModel(name));
+  if (got !== undefined && !got.offered) { pulled.value = got.name; }
 }
+
+/** The instance a `?pull=` lands on: the one `?on=` names, or the only one; undefined while it must be chosen. */
+const pullTarget = computed((): PageInstance | undefined => (on.value !== '' || instances.value.length === 1 ? current.value : undefined));
+// start an asked-for pull once its instance answers, then drop it from the URL so a refresh doesn't pull again
+watch([() => pullAsked.value, pullTarget, () => status.value?.answering === true], ([asked, target, answering]) => {
+  if (asked === '' || target === undefined || !answering || busy.value !== '') { return; }
+  pullAsked.value = '';
+  void pull(asked);
+});
 
 /** Offer a model to the chat, or stop offering it: the instance's config, written back. */
 async function setOffered(model: string, offered: boolean): Promise<void> {
@@ -323,33 +342,45 @@ async function setWindow(model: string, text: string): Promise<void> {
           <span v-if="item.total > 0" class="dim">{{ bytes(item.completed) }} of {{ bytes(item.total) }}</span>
         </div>
 
+        <Banner v-if="pullAsked.value !== '' && pullTarget === undefined && instances.length > 1" tone="accent" icon="download" data-testid="ollama-pull-which">
+          Choose the server to pull {{ pullAsked.value }} on (above), then
+          <Button size="sm" variant="secondary" :disabled="busy !== '' || !status?.answering" @click="on.value = current.instance">pull it on {{ current.instance }}</Button>
+        </Banner>
+        <Banner v-if="pulled !== ''" tone="ok" icon="check" data-testid="ollama-pulled">
+          {{ pulled }} is ready.
+          <Button size="sm" variant="primary" :disabled="busy !== ''" data-testid="ollama-pulled-offer" @click="setOffered(pulled, true).then(() => { pulled = ''; })">Offer it to the chat</Button>
+          <Button size="sm" variant="ghost" @click="pulled = ''">Not now</Button>
+        </Banner>
+
         <h3>Models</h3>
-        <form v-if="status?.answering" class="pull-form" @submit.prevent="pull">
-          <Input v-model="pullName" label="Pull a model" hide-label placeholder="Model to pull, such as qwen3:8b" :disabled="busy !== ''" />
-          <Button type="submit" variant="secondary" icon="download" :disabled="busy !== '' || pullName.trim() === ''" data-testid="ollama-pull">Pull</Button>
-        </form>
         <p v-if="modelsProblem" class="dim">{{ modelsProblem }}</p>
         <p v-else-if="status && !status.answering" class="dim">The server isn't answering, so its models can't be listed.</p>
         <table v-else-if="models.length > 0" class="models" data-testid="ollama-models">
           <thead><tr><th>Model</th><th>Size</th><th>Details</th><th>Offered</th><th>Context cap</th><th /></tr></thead>
           <tbody>
             <tr v-for="model in models" :key="model.name">
-              <td><strong>{{ model.name }}</strong></td>
-              <td>{{ bytes(model.size) }}</td>
-              <td class="dim">{{ [model.family, model.parameters, model.quantization].filter(Boolean).join(' · ') }}<br>{{ abilities(model) }}</td>
-              <td><input type="checkbox" :checked="model.offered" :aria-label="`Offer ${model.name} to the chat`" :disabled="busy !== ''" @change="setOffered(model.name, checkedOf($event))"></td>
-              <td>
+              <td class="name" data-label="Model"><strong>{{ model.name }}</strong></td>
+              <td data-label="Size">{{ bytes(model.size) }}</td>
+              <td class="dim details" data-label="Details">{{ [model.family, model.parameters, model.quantization].filter(Boolean).join(' · ') }}<br>{{ abilities(model) }}</td>
+              <td data-label="Offered"><input type="checkbox" :checked="model.offered" :aria-label="`Offer ${model.name} to the chat`" :disabled="busy !== ''" @change="setOffered(model.name, checkedOf($event))"></td>
+              <td :data-label="model.offered ? 'Context cap' : ''" class="settings">
                 <input v-if="model.offered" class="cap" type="number" min="256" :value="offerFor(current.config, model.name)?.contextWindow ?? ''" :placeholder="String(model.servedWindow)" :aria-label="`Most context for ${model.name}`" @change="setWindow(model.name, valueOf($event))">
                 <div v-if="model.offered && embeds(model)" class="prefixes" :data-testid="`ollama-prefixes-${model.name}`">
                   <label>Document prefix <input :value="prefixesOf(model.name)?.document ?? ''" placeholder="none" @change="setPrefix(model.name, 'document', valueOf($event))"></label>
                   <label>Query prefix <input :value="prefixesOf(model.name)?.query ?? ''" placeholder="none" @change="setPrefix(model.name, 'query', valueOf($event))"></label>
                 </div>
               </td>
-              <td><Button variant="ghost" size="sm" icon="trash" :disabled="busy !== ''" @click="act(OLLAMA_FNS.remove, { model: model.name }, `Remove ${model.name}`)">Remove</Button></td>
+              <td class="remove"><Button variant="ghost" size="sm" icon="trash" :disabled="busy !== ''" @click="act(OLLAMA_FNS.remove, { model: model.name }, `Remove ${model.name}`)">Remove</Button></td>
             </tr>
           </tbody>
         </table>
-        <p v-else-if="status?.answering" class="dim">No models yet: pull one above.</p>
+        <p v-else-if="status?.answering" class="dim">No models yet: get one below.</p>
+
+        <section v-if="status?.answering" class="get" data-testid="ollama-get">
+          <h3>Get a model</h3>
+          <p class="dim">Models Ollama can pull, with their sizes and what each is for. Get asks you first, then downloads it here.</p>
+          <ModelPicker :installed="models" :memory="status.memory" :busy="busy !== ''" :pulling="status.pulls.map((p) => p.model)" @get="pull" />
+        </section>
 
         <details v-if="status && status.output.length > 0" class="output">
           <summary>Server output</summary>
@@ -361,27 +392,43 @@ async function setWindow(model: string, text: string): Promise<void> {
 </template>
 
 <style scoped>
-.server { display: grid; gap: var(--space-3); min-width: 0; }
+.server { display: grid; gap: var(--space-3); min-width: 0; max-width: 100%; }
+.server > * { min-width: 0; }
 .head { display: flex; align-items: center; gap: var(--space-2); }
 .head h2 { margin: 0; font-size: var(--text-lg, 1.125rem); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--space-2); margin: 0; }
 .facts dt { color: var(--text-dim); font-size: var(--text-sm); }
-.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.facts code { overflow-wrap: anywhere; word-break: break-all; }
 .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.pull { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 2fr) auto; gap: var(--space-2); align-items: center; }
+.pull { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 2fr) auto; gap: var(--space-2); align-items: center; overflow-wrap: anywhere; }
 .pull progress { width: 100%; }
-.pull-form { display: flex; gap: var(--space-2); max-width: 32rem; }
-.pull-form > :first-child { flex: 1; }
 .models { width: 100%; border-collapse: collapse; }
 .models th, .models td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; }
 .cap { width: 7rem; }
 .prefixes { display: grid; gap: var(--space-1); margin-top: var(--space-1); font-size: var(--text-sm); }
-.prefixes input { width: 100%; min-width: 10rem; }
+.prefixes input { width: 100%; min-width: 0; }
+.get { display: grid; gap: var(--space-2); min-width: 0; }
+.get h3 { margin: 0; }
 .setup { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius, 8px); }
 .steps { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
 .steps .done { color: var(--text-dim); }
 .dim { color: var(--text-dim); font-size: var(--text-sm); }
 .output pre { white-space: pre-wrap; max-height: 20rem; overflow: auto; font-size: var(--text-sm); }
 h3 { margin: var(--space-3) 0 0; font-size: var(--text-md, 1rem); }
-@media (max-width: 759.98px) { .models th:nth-child(3), .models td:nth-child(3) { display: none; } }
+/* a phone: the facts in one column, a pull's bar under its name, and each model a card (name, size, offered, then its settings) */
+@media (max-width: 759.98px) {
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .pull { grid-template-columns: minmax(0, 1fr); }
+  .models, .models tbody, .models tr, .models td { display: block; width: 100%; }
+  .models thead { display: none; }
+  .models tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius, 8px); background: var(--surface-2); }
+  .models td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .models td.name { grid-column: 1 / -1; }
+  .models td.details, .models td.settings { grid-column: 1 / -1; }
+  .models td[data-label]:not([data-label=""]):not(.name)::before { content: attr(data-label) ": "; color: var(--text-dim); font-size: var(--text-sm); }
+  .models td.settings::before { display: block; }
+  .models .cap { width: 100%; }
+  .models td.remove { grid-column: 1 / -1; }
+}
 </style>

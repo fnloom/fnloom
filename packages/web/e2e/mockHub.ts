@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -231,6 +231,8 @@ export interface MockPages {
   read(args: ReadFnArgs): Json | undefined;
   /** Client files by their path under `/api/mock-clients/` (`fs-machines/index.js`), each a file on disk. */
   readonly clients: Readonly<Record<string, string>>;
+  /** A system's instances as the systems list gives them, in place of the mock's own (the ollama page's running `desk`). */
+  readonly systemInstances?: Readonly<Record<string, readonly InstanceView[]>>;
 }
 
 /** A chat of run results a script adds to the mock (its title, and each run's fn, args and result). */
@@ -369,7 +371,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     const reviewed = configs.systems.find((one) => one.view.name === state.system)?.review;
     if (reviewed !== undefined) { reviews.ownPage(reviewed, state.ownPage ?? 'approved'); }
   };
-  const withInstances = (view: ReturnType<MockAdmin['system']>): ReturnType<MockAdmin['system']> => ({ ...view, instances: build2.instancesOf(view.name), stage: reviews.stage(view.name) });
+  const withInstances = (view: ReturnType<MockAdmin['system']>): ReturnType<MockAdmin['system']> => ({ ...view, instances: [...(options.pages?.systemInstances?.[view.name] ?? build2.instancesOf(view.name))], stage: reviews.stage(view.name) });
   /** Tell every signed-in browser about a change (set once the app exists). */
   let announce: (event: UserEvent) => void = () => undefined;
   /** The hub name an admin set; undefined goes back to the default. */

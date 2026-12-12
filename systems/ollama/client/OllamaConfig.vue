@@ -3,8 +3,10 @@
  * The Ollama config page, drawn with the SDK's config kit: how this machine gets Ollama (installed for it, the program
  * already here, or a server elsewhere), found with Look for Ollama and checked with Check Ollama, which also lists the
  * models the server has; the models offered to the chat, each named, tried with Test this model, and its limits; and
- * under Advanced the port, who may reach it, how long models stay loaded, the context size and the models folder. A
- * first run says where to start. The page saves; this only hands the draft back with `change`.
+ * under Advanced the port, who may reach it, how long models stay loaded, the context size and the models folder. Each
+ * offered model is typed or picked from the installed ones and aeye's catalog, with a hint when the name is a slip
+ * (`embeddinggemma-300m` → `embeddinggemma`) or nothing Ollama is known to have; Get a model lists the catalog, and Get
+ * opens the Ollama page, which pulls it (a config page runs no fns). A first run says where to start. The page saves; this only hands the draft back with `change`.
  */
 import type { ConfigViewOf } from '@fnloom/sdk';
 import {
@@ -12,7 +14,9 @@ import {
 } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { computed, ref, watch } from 'vue';
-import { taggedModel, type FoundOllama, type OllamaConfigInput, type ServerCheck } from '../shared/index.ts';
+import { OLLAMA_PAGE, OLLAMA_SYSTEM, taggedModel, type FoundOllama, type OllamaConfigInput, type ServerCheck } from '../shared/index.ts';
+import { nameHint, offerChoices } from './catalog.ts';
+import ModelPicker from './ModelPicker.vue';
 import {
   cleanOffer, DEFAULT_PORT, EMPTY_CONFIG, HOST_OPTIONS, isOffered, MODE_OPTIONS, modelLine, newOffer, offersOf, ollamaProblems, serverInput, serverOf,
   serverOutcome, testOutcome, withMode, withOffer, type OfferInput, type ServerFields,
@@ -20,7 +24,7 @@ import {
 import type { ollama } from '../shared/index.ts';
 
 const props = defineProps<ConfigViewOf<typeof ollama>>();
-const { Button, Badge } = useConfigParts();
+const { Button, Badge, Select } = useConfigParts();
 
 const config = computed((): OllamaConfigInput => props.config ?? EMPTY_CONFIG);
 // nothing saved yet: Ollama installed for this instance is a whole config already, which the page saves as it stands
@@ -101,6 +105,15 @@ const installed = (model: string) => known.value?.models.find((m) => model.trim(
 const isEmbedding = (item: OfferInput): boolean => item.prefixes !== undefined || installed(item.model)?.capabilities.includes('embedding') === true;
 const testable = (index: number, item: OfferInput): boolean => item.model.trim() !== '' && problemAt(own.value, `offered.${String(index)}.model`) === '' && serverOk.value;
 const test = (model: string) => async (): Promise<CheckOutcome> => testOutcome(await props.system.send.test_model({ server: serverForCheck(), model: model.trim() }).result);
+// the model field's picks (installed first, then the catalog) and its hint; Check Ollama tells which are installed
+const choices = computed(() => [{ value: '', label: 'Pick a model…' }, ...offerChoices(known.value?.models).map((c) => ({ value: c.value, label: `${c.value} (${c.label})` }))]);
+const hintOf = (item: OfferInput) => nameHint(item.model, known.value?.models);
+
+/** Get a model: the Ollama page pulls it (with an admin's approval), opened beside this page so the draft stays. */
+function getModel(name: string): void {
+  window.open(`/s/${OLLAMA_SYSTEM}/${OLLAMA_PAGE}?pull=${encodeURIComponent(name)}`, '_blank', 'noopener');
+}
+
 function prefix(item: OfferInput, field: 'document' | 'query', next: string): OfferInput {
   return { ...item, prefixes: { ...item.prefixes, [field]: next } };
 }
@@ -188,6 +201,16 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
             help="As Ollama names it, with its tag. It must be pulled on this Ollama to show up." :testid="`ollama-offer-model-${index}`"
             @update:model-value="update({ ...item, model: $event })"
           />
+          <div class="model-pick">
+            <component
+              :is="Select" model-value="" :options="choices" label="Pick a model" hide-label size="sm" :data-testid="`ollama-offer-pick-${index}`"
+              @update:model-value="($event: string) => { if ($event !== '') { update({ ...item, model: $event }); } }"
+            />
+            <p v-if="hintOf(item).tone !== 'none'" :class="['hint', hintOf(item).tone]" :data-testid="`ollama-offer-hint-${index}`">
+              {{ hintOf(item).text }}
+              <component :is="Button" v-if="hintOf(item).fix" size="sm" variant="ghost" :data-testid="`ollama-offer-fix-${index}`" @click="update({ ...item, model: hintOf(item).fix ?? item.model })">Use {{ hintOf(item).fix }}</component>
+            </p>
+          </div>
           <ConfigText
             :model-value="item.label ?? ''" label="Name in the model picker" :placeholder="item.model || 'Its own name'" help="Left empty: the model’s own name."
             :testid="`ollama-offer-label-${index}`" @update:model-value="update({ ...item, label: $event })"
@@ -224,10 +247,10 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
 
       <div class="on-server" data-testid="ollama-on-server">
         <template v-if="known === undefined">
-          <p class="dim">Check Ollama above to pick from the models it has. New models are pulled on the Ollama page.</p>
+          <p class="dim">Check Ollama above to pick from the models it has. Get a model below to pull a new one.</p>
         </template>
         <template v-else-if="known.models.length === 0">
-          <p class="dim">{{ known.answering ? 'This Ollama has no models yet: pull one on the Ollama page (qwen3:8b for chat, embeddinggemma for search).' : 'Its models show here once it is running.' }}</p>
+          <p class="dim">{{ known.answering ? 'This Ollama has no models yet: get one below (qwen3:8b for chat, embeddinggemma for search).' : 'Its models show here once it is running.' }}</p>
         </template>
         <template v-else>
           <span class="lead">On this Ollama</span>
@@ -240,6 +263,11 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
           </ul>
         </template>
       </div>
+    </ConfigSection>
+
+    <ConfigSection title="Get a model" about="Models Ollama can pull, with their sizes and what each is for. Get opens the Ollama page, which pulls it once you approve." icon="download" testid="ollama-get">
+      <p v-if="known === undefined" class="dim">Check Ollama above to see which are installed already and what fits this machine.</p>
+      <ModelPicker :installed="known?.models" :memory="known?.memory" get-label="Get" @get="getModel" />
     </ConfigSection>
 
     <ConfigAdvanced v-model:open="advancedOpen" summary="Its port, who can reach it, how long models stay loaded, the context size and the models folder." testid="ollama-advanced">
@@ -281,4 +309,8 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
 .lead { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .dim { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .problem { color: var(--danger); font-size: var(--text-sm); }
+.model-pick { display: grid; gap: var(--space-1); min-width: 0; }
+.hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); }
+.hint.ok { color: var(--text-dim); }
+.hint.fix, .hint.warn { color: var(--warn, var(--text)); }
 </style>
