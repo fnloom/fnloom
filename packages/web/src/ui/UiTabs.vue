@@ -88,8 +88,8 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
           <span v-if="tab.count !== undefined && tab.count > 0" class="count">{{ countLabel(tab.count) }}</span>
         </button>
       </div>
-      <!-- touch swipes the strip and the keyboard moves between tabs, so the arrows stay out of the tab order; they float
-           over the strip's faded end on purpose (data-layer) -->
+      <!-- touch swipes the strip and the keyboard moves between tabs, so the arrows stay out of the tab order; they sit
+           beside the strip, never over a tab -->
       <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" data-layer tabindex="-1" aria-label="Scroll tabs back" data-testid="tabs-back" @click="page(-1)">
         <UiIcon name="chevron-left" :size="16" />
       </button>
@@ -107,23 +107,23 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
 
 <style scoped>
 .ui-tabs { display: grid; gap: var(--space-4); min-width: 0; }
-.strip { position: relative; min-width: 0; }
+.strip { position: relative; display: flex; align-items: stretch; gap: var(--space-1); min-width: 0; border-bottom: 1px solid var(--border); }
 .list {
-  position: relative; display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border);
+  position: relative; flex: 1 1 auto; min-width: 0; display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory;
   margin: 0 calc(var(--space-1) * -1); padding: 0 var(--space-1);
 }
 .list::-webkit-scrollbar { display: none; }
 .arrow {
-  position: absolute; top: 0; bottom: 1px; z-index: 1; display: grid; place-items: center; width: 28px; padding: 0; border: 0;
+  flex: none; align-self: center; display: grid; place-items: center; width: 28px; height: calc(var(--control) - 4px); padding: 0; border: 0;
   border-radius: var(--radius-sm); background: var(--surface); color: var(--text-dim); box-shadow: var(--shadow-sm);
   animation: ui-fade-in var(--fast) var(--ease); transition: color var(--fast) var(--ease), background var(--fast) var(--ease);
 }
-.arrow.start { left: calc(var(--space-1) * -1); }
-.arrow.end { right: calc(var(--space-1) * -1); }
+.arrow.start { order: -1; }
+.arrow.end { order: 1; }
 .arrow:hover { color: var(--text); background: var(--surface-2); }
 .arrow:active { transform: scale(0.94); }
 .tab {
-  position: relative; display: inline-flex; align-items: center; gap: var(--space-2); flex: none; height: var(--control); padding: 0 var(--space-3);
+  position: relative; scroll-snap-align: start; display: inline-flex; align-items: center; gap: var(--space-2); flex: none; height: var(--control); padding: 0 var(--space-3);
   border: 0; background: transparent; color: var(--text-dim); font-weight: var(--weight-medium); white-space: nowrap;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0; transition: color var(--fast) var(--ease);
 }
@@ -141,4 +141,9 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
 .ui-tab-enter-active, .ui-tab-leave-active { transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease); }
 .ui-tab-enter-from { opacity: 0; transform: translateY(4px); }
 .ui-tab-leave-to { opacity: 0; }
+/* a phone: the tabs wrap onto more rows, so every one reads whole and there is nothing to scroll or page */
+@media (max-width: 759.98px) {
+  .list { flex-wrap: wrap; overflow-x: visible; row-gap: 0; scroll-snap-type: none; -webkit-mask-image: none; mask-image: none; }
+  .arrow { display: none; }
+}
 </style>

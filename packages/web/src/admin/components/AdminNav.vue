@@ -69,23 +69,23 @@ function page(direction: -1 | 1): void {
 </template>
 
 <style scoped>
-.admin-nav { position: sticky; top: 0; z-index: 5; min-width: 0; border-bottom: 1px solid var(--border); background: var(--bg); }
+.admin-nav { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--space-1); min-width: 0; border-bottom: 1px solid var(--border); background: var(--bg); }
 .strip {
-  display: flex; align-items: center; gap: var(--space-1); margin: 0; padding: var(--space-2) var(--space-5); list-style: none;
-  overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--space-5);
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-1); margin: 0; padding: var(--space-2) var(--space-5); list-style: none;
+  overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--space-5); scroll-snap-type: x mandatory;
 }
 .strip::-webkit-scrollbar { display: none; }
 .arrow {
-  position: absolute; top: 50%; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border);
-  border-radius: var(--radius-full); background: var(--surface); color: var(--text-dim); box-shadow: var(--shadow-sm); transform: translateY(-50%);
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border);
+  border-radius: var(--radius-full); background: var(--surface); color: var(--text-dim); box-shadow: var(--shadow-sm);
   animation: ui-fade-in var(--fast) var(--ease);
 }
-.arrow.start { left: var(--space-1); }
-.arrow.end { right: var(--space-1); }
+.arrow.start { order: -1; margin-left: var(--space-1); }
+.arrow.end { order: 1; margin-right: var(--space-1); }
 .arrow:hover { color: var(--text); background: var(--surface-2); }
 .cluster { display: flex; flex: none; gap: 2px; padding: 0 2px; border-radius: var(--radius-full); background: var(--surface-2); }
 .link {
-  display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full);
+  display: inline-flex; scroll-snap-align: start; align-items: center; gap: var(--space-2); height: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full);
   color: var(--text-dim); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; text-decoration: none;
   transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
