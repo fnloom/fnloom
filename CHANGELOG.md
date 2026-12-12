@@ -7,11 +7,20 @@ same version.
 
 ### To do in 0.13.0
 
-- Raise the coverage floors back (`vitest.config.ts`): 0.12.0 set them to what the suite covered then (hub 87/77/84/91, core 97/88/98/99, hub resources functions 81, cli, sdk and the web system a point lower), since much new code landed ahead of its tests.
 - Sort lists without regard to case in the store's SQL (build3 e2e: `fs/Entry.reveal` sorts after lowercase names).
 - Remove the hub MCP secrets left over from the Claude system's config: 0.12.0's `link.claude-hub-mcp` step moves a
   pasted hub MCP to a picked one but keeps the pasted secret in the hub's secrets, so going back to 0.11.0 still has
   it. 0.13.0 can drop it with a data step of its own.
+
+### Tests
+
+- The coverage floors are back where they were before 0.12.0 (hub 91/82/90/94, core 99/88/99/99, hub resources
+  functions 88, cli 87/76/79/90, sdk functions 88, the web system 83/85/79/85), with tests for the code that landed
+  ahead of them: the hub's start and module wiring, updates and handover, workers, context insight and owners, sources,
+  resources, execution, chat, models, connections, the API handlers, the SDK's testing kit, the CLI's commands and the
+  web system.
+- A plan's option lines (`planMarkdown`) are task-list items: a space after `- [x]` and `- [ ]`.
+- Web search results escape `(` and `)` in their links, so a URL with a `)` no longer ends its markdown link early.
 
 ## 0.12.0 (2026-12-12)
 
