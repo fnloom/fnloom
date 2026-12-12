@@ -98,6 +98,7 @@
     "ui-tests:go-live": "tsx ui-tests/go-live.ts",
     "ui-tests:mock": "tsx ui-tests/mock.ts",
     "ui-tests:configs": "tsx ui-tests/mock.ts --configs",
+    "ui-tests:phone-overflow": "tsx ui-tests/mock.ts --phone-overflow",
     "charts:shots": "tsx scripts/chart-shots.ts",
     "gallery": "tsx scripts/gallery.ts",
     "app:images": "tsx scripts/app-images.ts",

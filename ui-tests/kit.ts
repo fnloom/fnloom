@@ -49,6 +49,8 @@ export const VIEWPORTS = {
   phone: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true, compact: true },
   /** From 1720px: the list and a side panel side by side. */
   wide: { width: 1920, height: 1080, deviceScaleFactor: 1, isMobile: false, hasTouch: false, compact: false },
+  /** A small phone (360px wide, as many Android phones are), for the phone sweep (`phone-overflow`). */
+  phoneNarrow: { width: 360, height: 780, deviceScaleFactor: 2, isMobile: true, hasTouch: true, compact: true },
   /** A phone on its side: wide enough for the sidebar, too short for it, so the compact shell. */
   landscape: { width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true, compact: true },
 } as const;
