@@ -1,0 +1,383 @@
+/**
+ * What every tasks fn shares: who is asking and what they may do (`access.ts`), reading and saving task records with
+ * the store's index kept in step, agents' caps per run and per day, dates in the person's zone, blockers read from the
+ * store in one batch, the list view of a task (`TaskBrief`) from its index row, notices, and untrusted text fenced
+ * before a model reads it.
+ *
+ * Refusals are thrown as `Refused` and turned into the run's outcome by `guard`: `invalid` for a call the caller can
+ * fix (a wrong key, a missing done check: the model reads the problem and calls again), `caller` for a real refusal
+ * (no access, a cap reached, someone else holds the claim).
+ */
+import { fenceUntrusted, Filter, type InputProblem, type RunInfo } from '@fnloom/core';
+import type { Data, StoredRecord, SystemStore } from '@fnloom/sdk';
+import { z } from 'zod';
+import { stored, limitsOf, type LimitsInput, type TaskLimits } from '../shared/index.ts';
+import { isClosed } from '../shared/states.ts';
+import { ASSIGNEE_KINDS, type Assignee, type BoardRole, type BoardValue, type FieldValue, type TaskBrief, type TaskTypeValue, type TaskValue } from '../shared/types.ts';
+import { accessTo, atLeast, refusal, whoOf, type TaskEdition, type Who } from './access.ts';
+import { refreshGraph } from './graph.ts';
+import { boardRows, indexOf } from './records.ts';
+import { TaskStore, type IndexRow, type TasksDb } from './store.ts';
+
+/** The stored types, as `ctx.data` takes them. */
+const { Board, Category, Task, TaskType } = stored;
+
+const DAY = 86_400_000;
+
+/** A refusal a fn turns into its outcome (`guard`). */
+export class Refused extends Error {
+  override readonly name = 'Refused';
+  readonly kind: 'invalid' | 'caller';
+  readonly problems: readonly InputProblem[];
+  readonly code: string | undefined;
+  constructor(kind: 'invalid' | 'caller', message: string, options: { problems?: readonly InputProblem[]; code?: string } = {}) {
+    super(message);
+    this.kind = kind;
+    this.problems = options.problems ?? [];
+    this.code = options.code;
+  }
+}
+
+/** The caller's mistake: the model fixes the call. */
+export const invalid = (message: string, problems?: readonly InputProblem[]): Refused => new Refused('invalid', message, problems === undefined ? {} : { problems });
+/** A real refusal. */
+export const refused = (message: string, code?: string): Refused => new Refused('caller', message, code === undefined ? {} : { code });
+
+/** What the shared code reads of a run's context. */
+export interface TaskCtx {
+  readonly run: RunInfo;
+  readonly data: Data;
+  readonly store: SystemStore<TasksDb>;
+  readonly config: LimitsInput;
+  readonly llm: { embed(texts: string[]): Promise<number[][]> };
+  notify(notice: { title: string; body: string }): Promise<void>;
+}
+
+/** What the fns are built from. */
+export interface ServiceDeps {
+  readonly clock: () => number;
+  readonly edition: TaskEdition;
+}
+
+/** A task record with what the fns need of it. */
+export interface TaskRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly value: TaskValue;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly updatedBy: string | undefined;
+}
+
+const stores = new WeakMap<object, TaskStore>();
+
+/** One run's view of the tasks system: who asks, the store, the limits and the clock. */
+export class Session {
+  readonly ctx: TaskCtx;
+  readonly who: Who;
+  readonly store: TaskStore;
+  readonly limits: TaskLimits;
+  readonly deps: ServiceDeps;
+  readonly now: number;
+
+  constructor(ctx: TaskCtx, deps: ServiceDeps) {
+    this.ctx = ctx;
+    this.deps = deps;
+    this.who = whoOf(ctx.run);
+    let store = stores.get(ctx.store);
+    if (store === undefined) { store = new TaskStore(ctx.store); stores.set(ctx.store, store); }
+    this.store = store;
+    this.limits = limitsOf(ctx.config);
+    this.now = deps.clock();
+  }
+
+  // ── Access ────────────────────────────────────────────────────────────────
+
+  /** The role the person has on a board; refused below `need`. */
+  async require(board: string, need: BoardRole): Promise<BoardRole> {
+    const access = await accessTo(this.store, board, this.who);
+    if (!atLeast(access.role, need)) { throw refused(refusal(need, access.board, board), 'no-access'); }
+    return access.role ?? need;
+  }
+
+  /** The boards the person can see: every board for a hub admin (undefined: no filter). */
+  async visibleBoards(): Promise<string[] | undefined> {
+    if (this.who.admin) { return undefined; }
+    return (await this.store.boardsOf(this.who.actors)).map((entry) => entry.board.id);
+  }
+
+  /**
+   * The person's own board for tasks made with none: the first board they own, else a new "My tasks" board, made
+   * once and indexed at once.
+   */
+  async ownBoard(): Promise<string> {
+    const owned = (await this.store.boardsOf([this.who.id])).filter((entry) => entry.owner).sort((a, b) => a.board.name.localeCompare(b.board.name));
+    const first = owned[0];
+    if (first !== undefined) { return first.board.id; }
+    const value: BoardValue = { name: 'My tasks', owner: this.who.id, members: [] };
+    const saved = await this.ctx.data.save(Board, value);
+    const rows = boardRows(saved.id, value);
+    await this.store.putBoard(rows.row, rows.members);
+    return saved.id;
+  }
+
+  // ── Caps ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Count `n` changes an agent makes against its caps (per run and per person per day); a person's own changes are
+   * never capped. Refused once a cap is passed, naming the limit to raise.
+   */
+  async spend(n: number): Promise<void> {
+    if (!this.who.agent || n <= 0) { return; }
+    const dayStart = Math.floor(this.now / DAY) * DAY;
+    const run = await this.store.bump(`run:${this.who.workRun}`, n, this.now + DAY, this.now);
+    if (run > this.limits.agentChangesPerRun) {
+      throw refused(`This run has made ${run - n} task changes, and an agent run may make ${this.limits.agentChangesPerRun} (the tasks config's agentChangesPerRun). Ask the person to go on.`, 'cap-run');
+    }
+    const day = await this.store.bump(`day:${this.who.id}:${dayStart}`, n, dayStart + DAY, this.now);
+    if (day > this.limits.agentChangesPerDay) {
+      throw refused(`Agents have made ${day - n} task changes for this person today, and may make ${this.limits.agentChangesPerDay} (the tasks config's agentChangesPerDay). Ask the person to go on, or wait until tomorrow.`, 'cap-day');
+    }
+  }
+
+  // ── Records ───────────────────────────────────────────────────────────────
+
+  /** A task record the person may see; refused when it is gone or not theirs to see. */
+  async task(id: string, need: BoardRole = 'viewer'): Promise<TaskRecord> {
+    const record = await this.ctx.data.get(Task, id);
+    if (record === undefined) { throw invalid(`There is no task ${id}, or you can't see it.`, [{ path: 'task', message: `no task ${id}` }]); }
+    await this.require(record.value.board, need);
+    return recordOf(record);
+  }
+
+  /** Save a task record (new without `id`) and its index row; `expect` refuses a change someone made meanwhile. */
+  async saveTask(value: TaskValue, options: { id?: string; expect?: number; created?: number } = {}): Promise<TaskRecord> {
+    let saved: StoredRecord<TaskValue>;
+    try {
+      saved = await this.ctx.data.save(Task, value, { ...(options.id === undefined ? {} : { id: options.id }), ...(options.expect === undefined ? {} : { expect: options.expect }) });
+    } catch (error) {
+      if (options.expect !== undefined && /version|expect|conflict|changed/i.test(error instanceof Error ? error.message : String(error))) {
+        throw refused(`Someone changed "${value.name}" (${options.id ?? ''}) since version ${options.expect}: read it again (tasks/get) and redo your change.`, 'conflict');
+      }
+      throw error;
+    }
+    const record = recordOf(saved);
+    await this.store.putTask(indexOf(record.id, record.version, record.value, { created: options.created ?? record.createdAt, updated: record.updatedAt }), record.value.categories);
+    return record;
+  }
+
+  /** Record a state change. */
+  async moved(task: string, from: string | undefined, to: string, note?: string): Promise<void> {
+    await this.store.addTransition({ task, from, to, by: this.who.caller, run: this.ctx.run.id, note, at: this.now });
+  }
+
+  /** A task type by key, among those the board may use; undefined when there is none. */
+  async typeOf(key: string, board?: string): Promise<{ id: string; value: TaskTypeValue } | undefined> {
+    const page = await this.ctx.data.find(TaskType, { query: { filters: [Filter.parse({ field: 'key', op: 'is', value: key })], limit: 20 } });
+    const fits = page.items.filter((item) => item.value.board === undefined || item.value.board === board);
+    const best = fits.find((item) => item.value.board === board) ?? fits[0];
+    return best === undefined ? undefined : { id: best.id, value: best.value };
+  }
+
+  /** Category keys that don't exist for a board. */
+  async unknownCategories(keys: readonly string[], board: string): Promise<string[]> {
+    if (keys.length === 0) { return []; }
+    const page = await this.ctx.data.find(Category, { query: { filters: [Filter.parse({ field: 'key', op: 'in', values: [...new Set(keys)] })], limit: 200 } });
+    const known = new Set(page.items.filter((item) => item.value.board === undefined || item.value.board === board).map((item) => item.value.key));
+    return keys.filter((key) => !known.has(key));
+  }
+
+  // ── The graph, read from the store ────────────────────────────────────────
+
+  /** Work the cached graph out again if it is stale, and send lapsed claims back to open first. */
+  async fresh(): Promise<void> {
+    await this.sweepLapsed();
+    await refreshGraph(this.store, this.now);
+  }
+
+  /** Active tasks whose claim ran out go back to open (only on boards the person can change). */
+  async sweepLapsed(): Promise<void> {
+    for (const row of await this.store.lapsed(this.now)) {
+      const access = await accessTo(this.store, row.board, this.who);
+      if (!atLeast(access.role, 'editor')) { continue; }
+      const record = await this.ctx.data.get(Task, row.id);
+      if (record === undefined || record.value.state !== 'active') { await this.store.dropLease(row.id); continue; }
+      await this.saveTask({ ...record.value, state: 'open' }, { id: row.id });
+      await this.store.dropLease(row.id);
+      await this.moved(row.id, 'active', 'open', `The claim by ${row.lease_holder ?? 'someone'} ran out.`);
+    }
+  }
+
+  /**
+   * The open blockers of some tasks (their own and their ancestors'), and their open children, in a few batched
+   * store reads: ancestors walked up a level at a time, then every blocks relation into them.
+   */
+  async blockers(ids: readonly string[]): Promise<{ blockedBy: Map<string, string[]>; openChildren: Map<string, string[]> }> {
+    const parent = new Map<string, string>();
+    let frontier = [...new Set(ids)];
+    const seen = new Set(frontier);
+    while (frontier.length > 0) {
+      const up = (await this.store.relationsTouching(frontier, ['parent'])).filter((r) => frontier.includes(r.to));
+      frontier = [];
+      for (const relation of up) {
+        parent.set(relation.to, relation.from);
+        if (!seen.has(relation.from)) { seen.add(relation.from); frontier.push(relation.from); }
+      }
+    }
+    const touching = await this.store.relationsTouching([...seen], ['blocks', 'parent']);
+    const into = new Map<string, string[]>();
+    const children = new Map<string, string[]>();
+    for (const relation of touching) {
+      if (relation.kind === 'blocks' && seen.has(relation.to)) { into.set(relation.to, [...(into.get(relation.to) ?? []), relation.from]); }
+      if (relation.kind === 'parent' && ids.includes(relation.from)) { children.set(relation.from, [...(children.get(relation.from) ?? []), relation.to]); }
+    }
+    const others = new Set([...[...into.values()].flat(), ...[...children.values()].flat()]);
+    const states = new Map((await this.store.rows([...others])).map((row) => [row.id, row.state]));
+    const open = (id: string): boolean => { const state = states.get(id); return state === undefined || !isClosed(state); };
+    const blockedBy = new Map<string, string[]>();
+    const openChildren = new Map<string, string[]>();
+    for (const id of ids) {
+      const chain = [id];
+      for (let at = parent.get(id); at !== undefined && !chain.includes(at); at = parent.get(at)) { chain.push(at); }
+      blockedBy.set(id, [...new Set(chain.flatMap((link) => into.get(link) ?? []))].filter(open));
+      openChildren.set(id, (children.get(id) ?? []).filter(open));
+    }
+    return { blockedBy, openChildren };
+  }
+
+  /** A task's descendants, a level of the tree at a time. */
+  async descendants(id: string, depth = Infinity): Promise<string[]> {
+    const found: string[] = [];
+    const seen = new Set([id]);
+    let frontier = [id];
+    for (let level = 0; level < depth && frontier.length > 0; level++) {
+      const down = (await this.store.relationsTouching(frontier, ['parent'])).filter((r) => frontier.includes(r.from)).map((r) => r.to).filter((to) => !seen.has(to));
+      for (const to of down) { seen.add(to); found.push(to); }
+      frontier = [...new Set(down)];
+    }
+    return found;
+  }
+
+  /** The ids a scope covers (`parent`: its descendants), or undefined for no limit; the board checked for access. */
+  async scope(args: { board?: string | undefined; parent?: string | undefined }): Promise<{ boards: string[] | undefined; ids: string[] | undefined }> {
+    if (args.board !== undefined) { await this.require(args.board, 'viewer'); }
+    const boards = args.board === undefined ? await this.visibleBoards() : [args.board];
+    if (args.parent === undefined) { return { boards, ids: undefined }; }
+    await this.task(args.parent);
+    return { boards, ids: await this.descendants(args.parent) };
+  }
+
+  // ── Dates and views ───────────────────────────────────────────────────────
+
+  /** A `When` text as an instant: a whole day is the end of that day in the person's zone; a time without an offset is theirs too. */
+  instant(text: string): { at: Date; allDay: boolean } {
+    return instantOf(text, this.who.zone);
+  }
+
+  /** Fence text someone else wrote before a model reads it. */
+  fence(text: string | undefined, by: string | undefined, what: string, id: string): string | undefined {
+    if (text === undefined || by === this.who.id) { return text; }
+    return fenceUntrusted(text, { what, id });
+  }
+
+  /** Tell an assignee something: the run's person directly; other people and groups through the outbox (delivered in phase two). */
+  async tell(assignee: Assignee | undefined, task: string, title: string, body: string): Promise<void> {
+    if (assignee === undefined) { return; }
+    if (assignee.kind === 'person' && assignee.id === this.who.id) {
+      if (this.who.agent) { await this.ctx.notify({ title, body }); }
+      return;
+    }
+    if (assignee.kind === 'person' || assignee.kind === 'group') {
+      await this.store.addNotice({ to_actor: assignee.id, task, title, body, at: this.now });
+    }
+  }
+}
+
+/** A stored task as the fns use it. */
+export function recordOf(record: StoredRecord<TaskValue>): TaskRecord {
+  return { id: record.id, version: record.version, value: record.value, createdAt: record.createdAt, updatedAt: record.updatedAt, updatedBy: record.updatedBy };
+}
+
+/** An assignee from its index key (`person:act_1`). */
+export function assigneeOf(key: string | null): Assignee | undefined {
+  if (key === null) { return undefined; }
+  const at = key.indexOf(':');
+  const kind = z.enum(ASSIGNEE_KINDS).safeParse(key.slice(0, at));
+  return at < 0 || !kind.success ? undefined : { kind: kind.data, id: key.slice(at + 1) };
+}
+
+/** A task in a list, from its index row alone. */
+export function briefOf(row: IndexRow, extra: { blockedBy?: readonly string[] | undefined; now?: number } = {}): TaskBrief {
+  const assignee = assigneeOf(row.assignee);
+  const claimed = row.lease_holder !== null && (extra.now === undefined || (row.lease_until ?? 0) >= extra.now);
+  return {
+    id: row.id,
+    name: row.name,
+    state: row.state,
+    board: row.board,
+    priority: row.priority,
+    ...(row.type === null ? {} : { type: row.type }),
+    ...(assignee === undefined ? {} : { assignee }),
+    ...(row.due === null ? {} : { due: new Date(row.due) }),
+    ...(extra.blockedBy === undefined || extra.blockedBy.length === 0 ? {} : { blockedBy: [...extra.blockedBy] }),
+    ready: row.ready,
+    ...(row.level === null ? {} : { level: row.level }),
+    ...(row.critical ? { critical: true } : {}),
+    ...(claimed && row.lease_holder !== null ? { claimedBy: row.lease_holder } : {}),
+    version: row.version,
+  };
+}
+
+/**
+ * A `When` text as an instant in a zone: `2026-12-20` is the end of that day there (and `allDay`), `2026-12-20T17:00`
+ * that time there, and a text with `Z` or an offset is that instant.
+ */
+export function instantOf(text: string, zone: string): { at: Date; allDay: boolean } {
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(text)) { return { at: new Date(Date.parse(text)), allDay: false }; }
+  const [day = '', time] = text.split('T');
+  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
+  const [h = 0, mi = 0, s = 0] = time === undefined ? [23, 59, 59] : time.split(':').map((part) => Math.floor(Number(part)));
+  const wall = Date.UTC(y, m - 1, d, h, mi, s, time === undefined ? 999 : 0);
+  // the zone's offset at that wall time, asked twice so a change of offset that day lands right
+  let at = wall - offsetAt(wall, zone);
+  at = wall - offsetAt(at, zone);
+  return { at: new Date(at), allDay: time === undefined };
+}
+
+/** A zone's offset from UTC at an instant, in ms (east positive). */
+export function offsetAt(at: number, zone: string): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(at));
+    const get = (type: string): number => Number(parts.find((part) => part.type === type)?.value ?? 0);
+    return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - Math.floor(at / 1000) * 1000;
+  } catch {
+    return 0;
+  }
+}
+
+/** What is wrong with a task's type field values: unknown fields, wrong kinds, a choice not offered, a required field missing. */
+export function fieldProblems(type: TaskTypeValue | undefined, fields: readonly FieldValue[] | undefined, path: string): InputProblem[] {
+  const problems: InputProblem[] = [];
+  const defs = new Map((type?.fields ?? []).map((def) => [def.key, def]));
+  for (const [i, field] of (fields ?? []).entries()) {
+    const def = defs.get(field.field);
+    const at = `${path}.fields.${i}`;
+    if (def === undefined) {
+      problems.push({ path: at, message: type === undefined ? 'this task has no type, so it has no fields' : `${type.label} has no field "${field.field}"; its fields are ${[...defs.keys()].join(', ') || 'none'}` });
+      continue;
+    }
+    const v = field.value;
+    const fits = def.kind === 'number' ? typeof v === 'number'
+      : def.kind === 'bool' ? typeof v === 'boolean'
+        : def.kind === 'date' ? typeof v === 'string' && !Number.isNaN(Date.parse(v))
+          : def.kind === 'choice' ? typeof v === 'string' && (def.choices ?? []).includes(v)
+            : typeof v === 'string';
+    if (!fits) { problems.push({ path: at, message: def.kind === 'choice' ? `${def.label} is one of ${(def.choices ?? []).join(', ')}` : `${def.label} is a ${def.kind}` }); }
+  }
+  const given = new Set((fields ?? []).map((field) => field.field));
+  for (const def of type?.fields ?? []) {
+    if (def.required === true && !given.has(def.key)) { problems.push({ path: `${path}.fields`, message: `${def.label} (${def.key}) is required by the type ${type?.label ?? ''}` }); }
+  }
+  return problems;
+}
+

@@ -1,0 +1,663 @@
+/**
+ * What the tasks system keeps in its own store (`ctx.store`: with the system, on the hub, or in Postgres or SQL
+ * Server), so no fn has to load every task record:
+ *
+ * - `tasks`: an index row per task: its board, state, type, assignee, executor, priority, dates and estimate as
+ *   columns, the claim on it (holder and lease), what its runs spent, and what the graph worked out (blocked, ready,
+ *   level, earliest start and finish, slack, critical, urgency). Kept in step with the `tasks/Task` records by the fns
+ *   that write them and by the record-changed handler for edits made elsewhere (`server/records.ts`).
+ * - `task_categories`: a row per task and category, so categories filter here (the hub can't filter a list field).
+ * - `relations`: the edges between tasks (`from`, `to`, `kind`), with who made them and when.
+ * - `transitions`: every state change (from, to, by, run, note, when), for timing and audit.
+ * - `task_runs`: the runs that worked on a task and what they had spent when they started on it, so its actual cost
+ *   is what they spent since.
+ * - `history`: a row per finished task with estimates and actuals, which estimate suggestions learn from (`embedding`
+ *   when the hub could embed its words).
+ * - `boards`, `board_members`: who may see and change each board, for access checks without reading the records.
+ * - `caps`: counters for agents' changes per run and per day.
+ * - `outbox`: notices for people other than the run's person (a dependent's assignee when its blocker is cancelled),
+ *   kept until the hub can deliver to them (phase two).
+ * - `graph_state`: whether the cached levels and critical path are stale.
+ *
+ * Every method that reads and then writes runs in one transaction, and changes to the graph go one at a time in this
+ * process (`serial`), so two agents' calls never interleave a loop check and a write.
+ */
+import { migration, storeTables, t, type Migration, type StoreSource } from '@fnloom/sdk/server';
+import type { StoreDb, SystemStore } from '@fnloom/sdk';
+import { sql, type QueryCreator } from 'kysely';
+import { z } from 'zod';
+import type { HistoryRow } from '../shared/estimates.ts';
+import { normalRelation, ORDERING_KINDS, RELATION_KINDS, type Relation, type RelationKind } from '../shared/graph.ts';
+import { CLOSED_STATES, PRIORITIES, TASK_STATES } from '../shared/states.ts';
+import { BOARD_ROLES, type BoardRole } from '../shared/types.ts';
+
+/** A task's index row, as the fns read it. Times are ms since 1970. */
+export const IndexRow = z.object({
+  id: z.string(),
+  board: z.string(),
+  name: z.string(),
+  state: z.enum(TASK_STATES),
+  type: z.string().nullable(),
+  assignee: z.string().nullable(),
+  executor: z.string().nullable(),
+  priority: z.enum(PRIORITIES),
+  due: z.coerce.number().nullable(),
+  start_at: z.coerce.number().nullable(),
+  scheduled: z.coerce.number().nullable(),
+  est_time: z.coerce.number().nullable(),
+  created: z.coerce.number(),
+  updated: z.coerce.number(),
+  done_at: z.coerce.number().nullable(),
+  version: z.coerce.number(),
+  lease_holder: z.string().nullable(),
+  lease_until: z.coerce.number().nullable(),
+  spent: z.coerce.number(),
+  blocked: z.boolean(),
+  ready: z.boolean(),
+  level: z.coerce.number().nullable(),
+  es: z.coerce.number().nullable(),
+  ef: z.coerce.number().nullable(),
+  slack: z.coerce.number().nullable(),
+  critical: z.boolean(),
+  urgency: z.coerce.number(),
+});
+export type IndexRow = z.infer<typeof IndexRow>;
+
+/** What a fn writes to a task's index row; the graph's columns are worked out later (`writeGraph`). */
+export type IndexInput = Pick<IndexRow, 'id' | 'board' | 'name' | 'state' | 'type' | 'assignee' | 'executor' | 'priority' | 'due' | 'start_at' | 'scheduled' | 'est_time' | 'created' | 'updated' | 'done_at' | 'version'>;
+
+/** What the graph works out for one task, written back by `writeGraph`. */
+export type GraphColumns = Pick<IndexRow, 'blocked' | 'ready' | 'level' | 'es' | 'ef' | 'slack' | 'critical' | 'urgency'>;
+
+/** The tables, as Kysely sees them. */
+export interface TasksDb extends StoreDb {
+  tasks: {
+    id: string; board: string; name: string; state: string; type: string | null; assignee: string | null; executor: string | null; priority: string;
+    due: number | null; start_at: number | null; scheduled: number | null; est_time: number | null; created: number; updated: number; done_at: number | null; version: number;
+    lease_holder: string | null; lease_until: number | null; spent: number;
+    blocked: boolean; ready: boolean; level: number | null; es: number | null; ef: number | null; slack: number | null; critical: boolean; urgency: number;
+  };
+  task_categories: { task: string; category: string };
+  relations: { from_id: string; to_id: string; kind: string; created_by: string; at: number };
+  transitions: { id: string; task: string; from_state: string | null; to_state: string; by: string; run: string | null; note: string | null; at: number };
+  task_runs: { task: string; run: string; cost_at_start: number };
+  history: { task: string; type: string | null; assignee: string | null; board: string; text: string; embedding: unknown; estimate: unknown; actual: unknown; est_time: number | null; act_time: number | null; done_at: number };
+  boards: { id: string; owner: string; name: string; paused: boolean };
+  board_members: { board: string; actor: string; role: string };
+  caps: { key: string; n: number; until: number };
+  outbox: { id: string; to_actor: string; task: string; title: string; body: string; at: number; sent: boolean };
+  graph_state: { key: string; dirty: boolean; at: number; gen: number };
+}
+
+export type TasksStore = SystemStore<TasksDb>;
+/** The store or one of its transactions: what a step's statements run on. */
+export type Db = QueryCreator<TasksDb>;
+
+/** The migrations, in order; ids never change once shipped. Keys are `varchar` (SQL Server indexes no longer text). */
+export const tasksMigrations: readonly Migration[] = [
+  migration('001-tasks', async (db) => {
+    await db.schema.createTable('tasks')
+      .addColumn('id', 'varchar(128)', (c) => c.primaryKey())
+      .addColumn('board', 'varchar(128)', (c) => c.notNull())
+      .addColumn('name', 'varchar(400)', (c) => c.notNull())
+      .addColumn('state', 'varchar(16)', (c) => c.notNull())
+      .addColumn('type', 'varchar(64)')
+      .addColumn('assignee', 'varchar(255)')
+      .addColumn('executor', 'varchar(128)')
+      .addColumn('priority', 'varchar(16)', (c) => c.notNull())
+      .addColumn('due', 'bigint')
+      .addColumn('start_at', 'bigint')
+      .addColumn('scheduled', 'bigint')
+      .addColumn('est_time', 'bigint')
+      .addColumn('created', 'bigint', (c) => c.notNull())
+      .addColumn('updated', 'bigint', (c) => c.notNull())
+      .addColumn('done_at', 'bigint')
+      .addColumn('version', 'integer', (c) => c.notNull())
+      .addColumn('lease_holder', 'varchar(255)')
+      .addColumn('lease_until', 'bigint')
+      .addColumn('spent', 'real', (c) => c.notNull().defaultTo(0))
+      .addColumn('blocked', t.bool(), (c) => c.notNull().defaultTo(false))
+      .addColumn('ready', t.bool(), (c) => c.notNull().defaultTo(false))
+      .addColumn('level', 'integer')
+      .addColumn('es', 'bigint')
+      .addColumn('ef', 'bigint')
+      .addColumn('slack', 'bigint')
+      .addColumn('critical', t.bool(), (c) => c.notNull().defaultTo(false))
+      .addColumn('urgency', 'real', (c) => c.notNull().defaultTo(0))
+      .execute();
+    await db.schema.createIndex('tasks_board_state').on('tasks').columns(['board', 'state']).execute();
+    await db.schema.createIndex('tasks_assignee').on('tasks').columns(['assignee', 'state']).execute();
+    await db.schema.createIndex('tasks_ready').on('tasks').columns(['ready', 'urgency']).execute();
+    await db.schema.createIndex('tasks_due').on('tasks').column('due').execute();
+    await db.schema.createTable('task_categories')
+      .addColumn('task', 'varchar(128)', (c) => c.notNull())
+      .addColumn('category', 'varchar(64)', (c) => c.notNull())
+      .addPrimaryKeyConstraint('task_categories_pk', ['task', 'category'])
+      .execute();
+    await db.schema.createIndex('task_categories_category').on('task_categories').column('category').execute();
+    await db.schema.createTable('relations')
+      .addColumn('from_id', 'varchar(128)', (c) => c.notNull())
+      .addColumn('to_id', 'varchar(128)', (c) => c.notNull())
+      .addColumn('kind', 'varchar(16)', (c) => c.notNull())
+      .addColumn('created_by', 'varchar(255)', (c) => c.notNull())
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .addPrimaryKeyConstraint('relations_pk', ['from_id', 'to_id', 'kind'])
+      .execute();
+    await db.schema.createIndex('relations_to').on('relations').columns(['to_id', 'kind']).execute();
+    await db.schema.createTable('transitions')
+      .addColumn('id', 'varchar(64)', (c) => c.primaryKey())
+      .addColumn('task', 'varchar(128)', (c) => c.notNull())
+      .addColumn('from_state', 'varchar(16)')
+      .addColumn('to_state', 'varchar(16)', (c) => c.notNull())
+      .addColumn('by', 'varchar(255)', (c) => c.notNull())
+      .addColumn('run', 'varchar(128)')
+      .addColumn('note', 'varchar(2000)')
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .execute();
+    await db.schema.createIndex('transitions_task').on('transitions').columns(['task', 'at']).execute();
+    await db.schema.createTable('task_runs')
+      .addColumn('task', 'varchar(128)', (c) => c.notNull())
+      .addColumn('run', 'varchar(128)', (c) => c.notNull())
+      .addColumn('cost_at_start', 'real', (c) => c.notNull())
+      .addPrimaryKeyConstraint('task_runs_pk', ['task', 'run'])
+      .execute();
+    await db.schema.createTable('history')
+      .addColumn('task', 'varchar(128)', (c) => c.primaryKey())
+      .addColumn('type', 'varchar(64)')
+      .addColumn('assignee', 'varchar(255)')
+      .addColumn('board', 'varchar(128)', (c) => c.notNull())
+      .addColumn('text', db.engine === 'sqlserver' ? sql`nvarchar(max)` : sql`text`, (c) => c.notNull())
+      .addColumn('embedding', t.json())
+      .addColumn('estimate', t.json(), (c) => c.notNull())
+      .addColumn('actual', t.json(), (c) => c.notNull())
+      .addColumn('est_time', 'bigint')
+      .addColumn('act_time', 'bigint')
+      .addColumn('done_at', 'bigint', (c) => c.notNull())
+      .execute();
+    await db.schema.createIndex('history_type').on('history').columns(['type', 'done_at']).execute();
+    await db.schema.createIndex('history_assignee').on('history').columns(['assignee', 'done_at']).execute();
+    await db.schema.createTable('boards')
+      .addColumn('id', 'varchar(128)', (c) => c.primaryKey())
+      .addColumn('owner', 'varchar(255)', (c) => c.notNull())
+      .addColumn('name', 'varchar(200)', (c) => c.notNull())
+      .addColumn('paused', t.bool(), (c) => c.notNull().defaultTo(false))
+      .execute();
+    await db.schema.createIndex('boards_owner').on('boards').column('owner').execute();
+    await db.schema.createTable('board_members')
+      .addColumn('board', 'varchar(128)', (c) => c.notNull())
+      .addColumn('actor', 'varchar(255)', (c) => c.notNull())
+      .addColumn('role', 'varchar(16)', (c) => c.notNull())
+      .addPrimaryKeyConstraint('board_members_pk', ['board', 'actor'])
+      .execute();
+    await db.schema.createIndex('board_members_actor').on('board_members').column('actor').execute();
+    await db.schema.createTable('caps')
+      .addColumn('key', 'varchar(255)', (c) => c.primaryKey())
+      .addColumn('n', 'integer', (c) => c.notNull())
+      .addColumn('until', 'bigint', (c) => c.notNull())
+      .execute();
+    await db.schema.createTable('outbox')
+      .addColumn('id', 'varchar(64)', (c) => c.primaryKey())
+      .addColumn('to_actor', 'varchar(255)', (c) => c.notNull())
+      .addColumn('task', 'varchar(128)', (c) => c.notNull())
+      .addColumn('title', 'varchar(200)', (c) => c.notNull())
+      .addColumn('body', 'varchar(400)', (c) => c.notNull())
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .addColumn('sent', t.bool(), (c) => c.notNull().defaultTo(false))
+      .execute();
+    await db.schema.createIndex('outbox_pending').on('outbox').columns(['sent', 'at']).execute();
+    await db.schema.createTable('graph_state')
+      .addColumn('key', 'varchar(32)', (c) => c.primaryKey())
+      .addColumn('dirty', t.bool(), (c) => c.notNull())
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .addColumn('gen', 'integer', (c) => c.notNull())
+      .execute();
+  }),
+];
+
+const RelationRow = z.object({ from_id: z.string(), to_id: z.string(), kind: z.enum(RELATION_KINDS) });
+const CountRow = z.object({ n: z.coerce.number() });
+/** A number as an engine gives it back (Postgres sends `bigint` as text). */
+const Num = z.coerce.number();
+const HistoryDbRow = z.object({
+  task: z.string(), type: z.string().nullable(), assignee: z.string().nullable(), text: z.string(),
+  embedding: z.array(z.number()).nullable().catch(null), estimate: z.record(z.string(), z.number()).catch({}), actual: z.record(z.string(), z.number()).catch({}),
+});
+const MemberRow = z.object({ board: z.string(), actor: z.string(), role: z.enum(BOARD_ROLES) });
+const TypeTimeRow = z.object({ type: z.string(), avg: z.coerce.number() });
+const BoardRow = z.object({ id: z.string(), owner: z.string(), name: z.string(), paused: z.boolean() });
+export type BoardRow = z.infer<typeof BoardRow>;
+const OutboxRow = z.object({ id: z.string(), to_actor: z.string(), task: z.string(), title: z.string(), body: z.string(), at: z.coerce.number() });
+export type OutboxRow = z.infer<typeof OutboxRow>;
+const TransitionRow = z.object({ task: z.string(), from_state: z.string().nullable(), to_state: z.string(), by: z.string(), run: z.string().nullable(), note: z.string().nullable(), at: z.coerce.number() });
+export type TransitionRow = z.infer<typeof TransitionRow>;
+
+/** How many ids go in one `in (...)` list (SQL Server takes at most 2100 parameters). */
+const CHUNK = 500;
+
+/** Filters on the index (the store side of `tasks/search`, `ready` and `levels`). */
+export interface IndexFilter {
+  readonly ids?: readonly string[] | undefined;
+  readonly boards?: readonly string[] | undefined;
+  readonly states?: readonly string[] | undefined;
+  readonly types?: readonly string[] | undefined;
+  readonly categories?: readonly string[] | undefined;
+  readonly assignee?: string | undefined;
+  readonly assigneePrefix?: string | undefined;
+  readonly unassigned?: boolean | undefined;
+  readonly executor?: string | undefined;
+  readonly priorities?: readonly string[] | undefined;
+  readonly dueBefore?: number | undefined;
+  readonly dueAfter?: number | undefined;
+  readonly ready?: boolean | undefined;
+  readonly blocked?: boolean | undefined;
+  readonly critical?: boolean | undefined;
+}
+
+/** How `find` sorts. */
+export type IndexSort = 'urgency' | 'due' | 'priority' | 'updated' | 'created' | 'name' | 'level';
+
+/** The tasks system's store tables, one step at a time. */
+export class TaskStore {
+  readonly db: Db;
+  readonly #source: StoreSource;
+  #turn: Promise<unknown> = Promise.resolve();
+  #graph: Promise<unknown> = Promise.resolve();
+
+  /** Over `ctx.store` (or a test's store): its tables typed by `TasksDb`, whatever the store's own type says. */
+  constructor(source: StoreSource) {
+    this.#source = source;
+    this.db = storeTables<TasksDb>(source);
+  }
+
+  /**
+   * Run `work` after every graph change before it, so a loop check and its write never interleave with another's.
+   * Never call it from inside `work` (it would wait for itself); working the graph out has its own turn (`graphTurn`).
+   */
+  serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#turn.then(work, work);
+    this.#turn = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Run `work` after any working-out of the graph before it, so two never write the graph's columns at once. */
+  graphTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#graph.then(work, work);
+    this.#graph = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Run `work` in one transaction. */
+  tx<T>(work: (tx: Db) => Promise<T>): Promise<T> {
+    return this.#source.transaction().execute((tx) => work(storeTables<TasksDb>(tx)));
+  }
+
+  // ── The index ─────────────────────────────────────────────────────────────
+
+  /** Add or replace a task's index row and categories (the graph's columns stay until the next refresh). */
+  async putTask(row: IndexInput, categories: readonly string[], db: Db = this.db): Promise<void> {
+    const had = await db.selectFrom('tasks').select('id').where('id', '=', row.id).executeTakeFirst();
+    if (had === undefined) {
+      await db.insertInto('tasks').values({ ...row, lease_holder: null, lease_until: null, spent: 0, blocked: false, ready: false, level: null, es: null, ef: null, slack: null, critical: false, urgency: 0 }).execute();
+    } else if (CLOSED_STATES.includes(row.state)) {
+      // a finished task leaves the graph: nothing it says about readiness or the schedule stands
+      await db.updateTable('tasks').set({ ...row, lease_holder: null, lease_until: null, blocked: false, ready: false, level: null, es: null, ef: null, slack: null, critical: false, urgency: 0 }).where('id', '=', row.id).execute();
+    } else {
+      await db.updateTable('tasks').set(row).where('id', '=', row.id).execute();
+    }
+    await db.deleteFrom('task_categories').where('task', '=', row.id).execute();
+    if (categories.length > 0) {
+      await db.insertInto('task_categories').values([...new Set(categories)].map((category) => ({ task: row.id, category }))).execute();
+    }
+    await this.markDirty(db);
+  }
+
+  /** Forget a task: its row, categories, relations, runs; its history stays (estimates still learn from it). */
+  async dropTask(id: string, db: Db = this.db): Promise<Relation[]> {
+    const relations = await this.relationsTouching([id], undefined, db);
+    await db.deleteFrom('tasks').where('id', '=', id).execute();
+    await db.deleteFrom('task_categories').where('task', '=', id).execute();
+    await db.deleteFrom('relations').where((eb) => eb.or([eb('from_id', '=', id), eb('to_id', '=', id)])).execute();
+    await db.deleteFrom('task_runs').where('task', '=', id).execute();
+    await this.markDirty(db);
+    return relations;
+  }
+
+  /** Index rows by id, in no particular order; missing ids are left out. */
+  async rows(ids: readonly string[], db: Db = this.db): Promise<IndexRow[]> {
+    const found: IndexRow[] = [];
+    for (const part of chunks([...new Set(ids)])) {
+      const rows = await db.selectFrom('tasks').selectAll().where('id', 'in', part).execute();
+      found.push(...rows.map((row) => IndexRow.parse(row)));
+    }
+    return found;
+  }
+
+  async row(id: string, db: Db = this.db): Promise<IndexRow | undefined> {
+    const row = await db.selectFrom('tasks').selectAll().where('id', '=', id).executeTakeFirst();
+    return row === undefined ? undefined : IndexRow.parse(row);
+  }
+
+  /** The categories of some tasks, by task. */
+  async categoriesOf(ids: readonly string[], db: Db = this.db): Promise<Map<string, string[]>> {
+    const found = new Map<string, string[]>();
+    for (const part of chunks([...new Set(ids)])) {
+      const rows = await db.selectFrom('task_categories').selectAll().where('task', 'in', part).execute();
+      for (const row of rows) { found.set(row.task, [...(found.get(row.task) ?? []), row.category]); }
+    }
+    return found;
+  }
+
+  /** One page of index rows matching a filter, sorted; `offset` is the cursor. */
+  async find(filter: IndexFilter, sort: IndexSort, page: { readonly offset: number; readonly limit: number }): Promise<{ rows: IndexRow[]; more: boolean }> {
+    let query = this.db.selectFrom('tasks').selectAll();
+    if (filter.ids !== undefined) { query = filter.ids.length === 0 ? query.where(sql<boolean>`1 = 0`) : query.where('id', 'in', [...filter.ids]); }
+    if (filter.boards !== undefined) { query = filter.boards.length === 0 ? query.where(sql<boolean>`1 = 0`) : query.where('board', 'in', [...filter.boards]); }
+    if (filter.states !== undefined && filter.states.length > 0) { query = query.where('state', 'in', [...filter.states]); }
+    if (filter.types !== undefined && filter.types.length > 0) { query = query.where('type', 'in', [...filter.types]); }
+    if (filter.priorities !== undefined && filter.priorities.length > 0) { query = query.where('priority', 'in', [...filter.priorities]); }
+    if (filter.assignee !== undefined) { query = query.where('assignee', '=', filter.assignee); }
+    if (filter.assigneePrefix !== undefined) { query = query.where('assignee', 'like', `${filter.assigneePrefix}%`); }
+    if (filter.unassigned === true) { query = query.where('assignee', 'is', null); }
+    if (filter.executor !== undefined) { query = query.where('executor', '=', filter.executor); }
+    if (filter.dueBefore !== undefined) { query = query.where('due', '<', filter.dueBefore); }
+    if (filter.dueAfter !== undefined) { query = query.where('due', '>=', filter.dueAfter); }
+    if (filter.ready !== undefined) { query = query.where('ready', '=', filter.ready); }
+    if (filter.blocked !== undefined) { query = query.where('blocked', '=', filter.blocked); }
+    if (filter.critical !== undefined) { query = query.where('critical', '=', filter.critical); }
+    if (filter.categories !== undefined && filter.categories.length > 0) {
+      const categories = [...filter.categories];
+      query = query.where('id', 'in', (eb) => eb.selectFrom('task_categories').select('task').where('category', 'in', categories));
+    }
+    switch (sort) {
+      case 'due': query = query.orderBy(sql`case when due is null then 1 else 0 end`).orderBy('due', 'asc'); break;
+      case 'priority': query = query.orderBy(sql`case priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 when 'low' then 3 else 4 end`).orderBy('urgency', 'desc'); break;
+      case 'updated': query = query.orderBy('updated', 'desc'); break;
+      case 'created': query = query.orderBy('created', 'desc'); break;
+      case 'name': query = query.orderBy('name', 'asc'); break;
+      case 'level': query = query.orderBy(sql`case when level is null then 1 else 0 end`).orderBy('level', 'asc').orderBy('urgency', 'desc'); break;
+      case 'urgency': query = query.orderBy('urgency', 'desc'); break;
+    }
+    // every sort ends on the id, so pages are stable
+    const rows = await query.orderBy('id', 'asc').limit(page.limit + 1).offset(page.offset).execute();
+    return { rows: rows.slice(0, page.limit).map((row) => IndexRow.parse(row)), more: rows.length > page.limit };
+  }
+
+  /** How many undone tasks a board holds. */
+  async openOnBoard(board: string): Promise<number> {
+    const row = await this.db.selectFrom('tasks').select((eb) => eb.fn.countAll().as('n')).where('board', '=', board).where('state', 'not in', [...CLOSED_STATES]).executeTakeFirst();
+    return CountRow.parse(row ?? { n: 0 }).n;
+  }
+
+  // ── Relations ─────────────────────────────────────────────────────────────
+
+  /** Relations touching any of the ids, optionally only some kinds. */
+  async relationsTouching(ids: readonly string[], kinds?: readonly RelationKind[], db: Db = this.db): Promise<Relation[]> {
+    const found = new Map<string, Relation>();
+    for (const part of chunks([...new Set(ids)])) {
+      let query = db.selectFrom('relations').select(['from_id', 'to_id', 'kind']).where((eb) => eb.or([eb('from_id', 'in', part), eb('to_id', 'in', part)]));
+      if (kinds !== undefined) { query = query.where('kind', 'in', [...kinds]); }
+      for (const row of await query.execute()) {
+        const parsed = RelationRow.parse(row);
+        found.set(`${parsed.from_id}\n${parsed.to_id}\n${parsed.kind}`, { from: parsed.from_id, to: parsed.to_id, kind: parsed.kind });
+      }
+    }
+    return [...found.values()];
+  }
+
+  /** Every ordering relation (parent and blocks): the graph the loop check and the levels read. */
+  async orderingRelations(db: Db = this.db): Promise<Relation[]> {
+    const rows = await db.selectFrom('relations').select(['from_id', 'to_id', 'kind']).where('kind', 'in', [...ORDERING_KINDS]).execute();
+    return rows.map((row) => RelationRow.parse(row)).map((row) => ({ from: row.from_id, to: row.to_id, kind: row.kind }));
+  }
+
+  /** How many relations a task has. */
+  async relationCount(id: string, db: Db = this.db): Promise<number> {
+    const row = await db.selectFrom('relations').select((eb) => eb.fn.countAll().as('n')).where((eb) => eb.or([eb('from_id', '=', id), eb('to_id', '=', id)])).executeTakeFirst();
+    return CountRow.parse(row ?? { n: 0 }).n;
+  }
+
+  /** Add relations (symmetric kinds kept once); ones already there are skipped. Returns how many were new. */
+  async addRelations(relations: readonly Relation[], by: string, at: number, db: Db = this.db): Promise<number> {
+    let added = 0;
+    for (const relation of relations.map(normalRelation)) {
+      const had = await db.selectFrom('relations').select('kind').where('from_id', '=', relation.from).where('to_id', '=', relation.to).where('kind', '=', relation.kind).executeTakeFirst();
+      if (had !== undefined) { continue; }
+      await db.insertInto('relations').values({ from_id: relation.from, to_id: relation.to, kind: relation.kind, created_by: by, at }).execute();
+      added += 1;
+    }
+    if (added > 0) { await this.markDirty(db); }
+    return added;
+  }
+
+  /** Remove one relation; false when there was none. */
+  async removeRelation(relation: Relation, db: Db = this.db): Promise<boolean> {
+    const r = normalRelation(relation);
+    const result = await db.deleteFrom('relations').where('from_id', '=', r.from).where('to_id', '=', r.to).where('kind', '=', r.kind).executeTakeFirst();
+    const removed = Number(result.numDeletedRows) > 0;
+    if (removed) { await this.markDirty(db); }
+    return removed;
+  }
+
+  // ── States, claims and runs ───────────────────────────────────────────────
+
+  async addTransition(input: { task: string; from: string | undefined; to: string; by: string; run: string | undefined; note: string | undefined; at: number }, db: Db = this.db): Promise<void> {
+    await db.insertInto('transitions').values({
+      id: crypto.randomUUID(), task: input.task, from_state: input.from ?? null, to_state: input.to, by: input.by, run: input.run ?? null, note: input.note === undefined ? null : input.note.slice(0, 2000), at: input.at,
+    }).execute();
+  }
+
+  /** A task's state changes, oldest first. */
+  async transitions(task: string): Promise<TransitionRow[]> {
+    const rows = await this.db.selectFrom('transitions').selectAll().where('task', '=', task).orderBy('at').execute();
+    return rows.map((row) => TransitionRow.parse(row));
+  }
+
+  /**
+   * Take a task's lease for `holder` until `until`: won when nobody holds it, the lease ran out, or the holder already
+   * has it. One update, so two claimers can't both win.
+   */
+  async takeLease(id: string, holder: string, until: number, now: number, db: Db = this.db): Promise<boolean> {
+    const result = await db.updateTable('tasks').set({ lease_holder: holder, lease_until: until })
+      .where('id', '=', id)
+      .where((eb) => eb.or([eb('lease_holder', 'is', null), eb('lease_until', '<', now), eb('lease_holder', '=', holder)]))
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
+  }
+
+  async dropLease(id: string, db: Db = this.db): Promise<void> {
+    await db.updateTable('tasks').set({ lease_holder: null, lease_until: null }).where('id', '=', id).execute();
+  }
+
+  /** Active tasks whose lease ran out: they go back to open. */
+  async lapsed(now: number): Promise<IndexRow[]> {
+    const rows = await this.db.selectFrom('tasks').selectAll().where('state', '=', 'active').where('lease_until', 'is not', null).where('lease_until', '<', now).limit(100).execute();
+    return rows.map((row) => IndexRow.parse(row));
+  }
+
+  async addRun(task: string, run: string, costAtStart: number, db: Db = this.db): Promise<void> {
+    const had = await db.selectFrom('task_runs').select('run').where('task', '=', task).where('run', '=', run).executeTakeFirst();
+    if (had === undefined) { await db.insertInto('task_runs').values({ task, run, cost_at_start: costAtStart }).execute(); }
+  }
+
+  async runsOf(task: string, db: Db = this.db): Promise<Array<{ run: string; costAtStart: number }>> {
+    const rows = await db.selectFrom('task_runs').select(['run', 'cost_at_start']).where('task', '=', task).execute();
+    return rows.map((row) => ({ run: row.run, costAtStart: Num.parse(row.cost_at_start) }));
+  }
+
+  async setSpent(task: string, spent: number, db: Db = this.db): Promise<void> {
+    await db.updateTable('tasks').set({ spent }).where('id', '=', task).execute();
+  }
+
+  // ── History ───────────────────────────────────────────────────────────────
+
+  async addHistory(row: { task: string; type: string | undefined; assignee: string | undefined; board: string; text: string; embedding: readonly number[] | undefined; estimate: Record<string, number>; actual: Record<string, number>; doneAt: number }, db: Db = this.db): Promise<void> {
+    await db.deleteFrom('history').where('task', '=', row.task).execute();
+    await db.insertInto('history').values({
+      task: row.task, type: row.type ?? null, assignee: row.assignee ?? null, board: row.board, text: row.text, embedding: row.embedding === undefined ? null : [...row.embedding],
+      estimate: row.estimate, actual: row.actual, est_time: row.estimate['time'] ?? null, act_time: row.actual['time'] ?? null, done_at: row.doneAt,
+    }).execute();
+  }
+
+  /**
+   * The history rows a suggestion compares: the newest of the same type, the newest of the same assignee, and the
+   * newest of all (for wording alone), at most `limit` each, never the whole history.
+   */
+  async historyFor(input: { type?: string | undefined; assignee?: string | undefined; limit: number }): Promise<HistoryRow[]> {
+    const found = new Map<string, HistoryRow>();
+    const base = () => this.db.selectFrom('history').select(['task', 'type', 'assignee', 'text', 'embedding', 'estimate', 'actual']).orderBy('done_at', 'desc').limit(input.limit);
+    const batches = [
+      input.type === undefined ? [] : await base().where('type', '=', input.type).execute(),
+      input.assignee === undefined ? [] : await base().where('assignee', '=', input.assignee).execute(),
+      await base().execute(),
+    ];
+    for (const row of batches.flat()) {
+      const parsed = HistoryDbRow.parse(row);
+      found.set(parsed.task, { task: parsed.task, type: parsed.type ?? undefined, assignee: parsed.assignee ?? undefined, text: parsed.text, embedding: parsed.embedding ?? undefined, estimate: parsed.estimate, actual: parsed.actual });
+    }
+    return [...found.values()];
+  }
+
+  /** The usual actual time of each type's finished tasks (its mean), the critical path's stand-in for a missing estimate. */
+  async typeTimes(): Promise<Map<string, number>> {
+    const rows = await this.db.selectFrom('history').select(['type', (eb) => eb.fn.avg('act_time').as('avg')]).where('type', 'is not', null).where('act_time', 'is not', null).groupBy('type').execute();
+    const found = new Map<string, number>();
+    for (const row of rows.map((r) => TypeTimeRow.parse(r))) { found.set(row.type, row.avg); }
+    return found;
+  }
+
+  // ── Boards ────────────────────────────────────────────────────────────────
+
+  async putBoard(board: BoardRow, members: ReadonlyArray<{ actor: string; role: BoardRole }>, db: Db = this.db): Promise<void> {
+    await db.deleteFrom('boards').where('id', '=', board.id).execute();
+    await db.insertInto('boards').values(board).execute();
+    await db.deleteFrom('board_members').where('board', '=', board.id).execute();
+    const unique = new Map(members.map((member) => [member.actor, member.role]));
+    if (unique.size > 0) { await db.insertInto('board_members').values([...unique].map(([actor, role]) => ({ board: board.id, actor, role }))).execute(); }
+  }
+
+  async dropBoard(id: string, db: Db = this.db): Promise<void> {
+    await db.deleteFrom('boards').where('id', '=', id).execute();
+    await db.deleteFrom('board_members').where('board', '=', id).execute();
+  }
+
+  async board(id: string): Promise<BoardRow | undefined> {
+    const row = await this.db.selectFrom('boards').selectAll().where('id', '=', id).executeTakeFirst();
+    return row === undefined ? undefined : BoardRow.parse(row);
+  }
+
+  /** The boards an actor (or one of their groups) owns or is on, with the roles that apply. */
+  async boardsOf(actors: readonly string[]): Promise<Array<{ board: BoardRow; roles: BoardRole[]; owner: boolean }>> {
+    const owned = await this.db.selectFrom('boards').selectAll().where('owner', 'in', [...actors]).execute();
+    const memberships = (await this.db.selectFrom('board_members').selectAll().where('actor', 'in', [...actors]).execute()).map((row) => MemberRow.parse(row));
+    const others = memberships.length === 0 ? [] : await this.db.selectFrom('boards').selectAll().where('id', 'in', memberships.map((m) => m.board)).execute();
+    const found = new Map<string, { board: BoardRow; roles: BoardRole[]; owner: boolean }>();
+    for (const row of owned) { const board = BoardRow.parse(row); found.set(board.id, { board, roles: ['admin'], owner: true }); }
+    for (const row of others) {
+      const board = BoardRow.parse(row);
+      const roles = memberships.filter((m) => m.board === board.id).map((m) => m.role);
+      const had = found.get(board.id);
+      found.set(board.id, had === undefined ? { board, roles, owner: false } : { ...had, roles: [...had.roles, ...roles] });
+    }
+    return [...found.values()];
+  }
+
+  /** The roles some actors have on one board (its owner is an admin). */
+  async rolesOn(board: string, actors: readonly string[]): Promise<{ board: BoardRow | undefined; roles: BoardRole[] }> {
+    const found = await this.board(board);
+    if (found === undefined) { return { board: undefined, roles: [] }; }
+    const roles: BoardRole[] = actors.includes(found.owner) ? ['admin'] : [];
+    const rows = await this.db.selectFrom('board_members').selectAll().where('board', '=', board).where('actor', 'in', [...actors]).execute();
+    roles.push(...rows.map((row) => MemberRow.parse(row).role));
+    return { board: found, roles };
+  }
+
+  // ── Caps and the outbox ───────────────────────────────────────────────────
+
+  /** Add `by` to a counter that resets at `until`; the count after. */
+  async bump(key: string, by: number, until: number, now: number): Promise<number> {
+    return this.tx(async (tx) => {
+      const row = await tx.selectFrom('caps').selectAll().where('key', '=', key).executeTakeFirst();
+      if (row === undefined || Num.parse(row.until) <= now) {
+        await tx.deleteFrom('caps').where('key', '=', key).execute();
+        await tx.insertInto('caps').values({ key, n: by, until }).execute();
+        return by;
+      }
+      const n = Num.parse(row.n) + by;
+      await tx.updateTable('caps').set({ n }).where('key', '=', key).execute();
+      return n;
+    });
+  }
+
+  /** A counter's value now (0 when it reset). */
+  async count(key: string, now: number): Promise<number> {
+    const row = await this.db.selectFrom('caps').selectAll().where('key', '=', key).executeTakeFirst();
+    return row === undefined || Num.parse(row.until) <= now ? 0 : Num.parse(row.n);
+  }
+
+  async addNotice(notice: Omit<OutboxRow, 'id'>, db: Db = this.db): Promise<void> {
+    await db.insertInto('outbox').values({ id: crypto.randomUUID(), ...notice, title: notice.title.slice(0, 200), body: notice.body.slice(0, 400), sent: false }).execute();
+  }
+
+  /** Notices not yet delivered, oldest first. */
+  async pendingNotices(limit = 100): Promise<OutboxRow[]> {
+    const rows = await this.db.selectFrom('outbox').selectAll().where('sent', '=', false).orderBy('at').limit(limit).execute();
+    return rows.map((row) => OutboxRow.parse(row));
+  }
+
+  async markSent(id: string): Promise<void> {
+    await this.db.updateTable('outbox').set({ sent: true }).where('id', '=', id).execute();
+  }
+
+  // ── The cached graph ──────────────────────────────────────────────────────
+
+  /** The graph is stale: counted up, so a working-out that read it before this change never marks it fresh. */
+  async markDirty(db: Db = this.db): Promise<void> {
+    const result = await db.updateTable('graph_state').set((eb) => ({ dirty: true, gen: eb('gen', '+', 1) })).where('key', '=', 'graph').executeTakeFirst();
+    if (Number(result.numUpdatedRows) === 0) { await db.insertInto('graph_state').values({ key: 'graph', dirty: true, at: 0, gen: 1 }).execute(); }
+  }
+
+  /** Whether the graph's columns need working out again, when they last were, and the change count it was read at. */
+  async graphState(): Promise<{ dirty: boolean; at: number; gen: number }> {
+    const row = await this.db.selectFrom('graph_state').selectAll().where('key', '=', 'graph').executeTakeFirst();
+    return row === undefined ? { dirty: true, at: 0, gen: 0 } : { dirty: row.dirty, at: Num.parse(row.at), gen: Num.parse(row.gen) };
+  }
+
+  /**
+   * What the graph needs: every undone task, every task an ordering relation touches (done ones too, so a done
+   * blocker reads as done), and the ordering relations. Index rows only, never records.
+   */
+  async graphInput(): Promise<{ rows: IndexRow[]; relations: Relation[] }> {
+    const relations = await this.orderingRelations();
+    const undone = (await this.db.selectFrom('tasks').selectAll().where('state', 'not in', [...CLOSED_STATES]).execute()).map((row) => IndexRow.parse(row));
+    const have = new Set(undone.map((row) => row.id));
+    const more = new Set<string>();
+    for (const relation of relations) {
+      if (!have.has(relation.from)) { more.add(relation.from); }
+      if (!have.has(relation.to)) { more.add(relation.to); }
+    }
+    return { rows: [...undone, ...await this.rows([...more])], relations };
+  }
+
+  /** Write the graph's columns back (only rows that changed) and mark the graph fresh. */
+  async writeGraph(columns: ReadonlyMap<string, GraphColumns>, before: ReadonlyMap<string, IndexRow>, at: number, gen: number): Promise<void> {
+    await this.tx(async (tx) => {
+      for (const [id, next] of columns) {
+        const had = before.get(id);
+        if (had !== undefined && sameGraph(had, next)) { continue; }
+        await tx.updateTable('tasks').set(next).where('id', '=', id).execute();
+      }
+      // fresh only if nothing changed since it was read; else the next read works it out again
+      await tx.updateTable('graph_state').set({ dirty: false, at }).where('key', '=', 'graph').where('gen', '=', gen).execute();
+    });
+  }
+}
+
+function sameGraph(a: GraphColumns, b: GraphColumns): boolean {
+  return a.blocked === b.blocked && a.ready === b.ready && a.level === b.level && a.es === b.es && a.ef === b.ef && a.slack === b.slack && a.critical === b.critical && a.urgency === b.urgency;
+}
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK) { parts.push(items.slice(i, i + CHUNK)); }
+  return parts;
+}
