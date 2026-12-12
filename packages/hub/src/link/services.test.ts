@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { ApiError } from '@ayepi/core';
-import { ActorId, ContentRef, IDS, InstanceName, MAIN_INSTANCE, QualifiedName, SessionId, SystemName, type DeliveryRecord, type Json, type LinkSession, type TypeRecord } from '@fnloom/core';
+import { ActorId, ContentRef, IDS, InstanceName, MAIN_INSTANCE, noFnStats, QualifiedName, SessionId, SystemName, type DeliveryRecord, type FnRecord, type Json, type LinkSession, type TypeRecord } from '@fnloom/core';
+import { fn, fnDecl, g } from '@fnloom/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fake } from '../api/testing/rig.ts';
+import type { Catalog } from '../catalog/index.ts';
 import { makeRun } from '../chat/testing.ts';
 import { openTestStore } from '../store/fixtures.ts';
 import type { SqliteStore } from '../store/sqlite.ts';
 import { linkPayload } from '../testing.ts';
-import { ChunkedUploads, LinkServices, linkServiceHandlers, type LinkServiceDeps } from './services.ts';
+import { ChunkedUploads, LinkServices, linkServiceHandlers, linkServicesPlugin, serviceCatalog, type LinkServiceDeps } from './services.ts';
 
 const FS: LinkSession = { system: SystemName.parse('fs'), instance: MAIN_INSTANCE, boot: 'i1' };
 const SHOP: LinkSession = { system: SystemName.parse('shop'), instance: MAIN_INSTANCE, boot: 'i2' };
@@ -275,5 +278,89 @@ describe('named types', () => {
     expect(await s.types(FS, names, RUN)).toEqual({ types: [], missing: ['vault/Secret'] });
     await expect(s.types(SHOP, names, RUN)).rejects.toMatchObject({ status: 403 });
     await expect(s.content(SHOP, { ref: ref('ab', 1), offset: 0, length: 1, run: RUN })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('another system’s fn as a kind’s check sees it', () => {
+  /** A fn record as the catalog keeps it; `mode` is what its declaration says, if anything. */
+  const record = (name: string, mode?: 'read' | 'write'): FnRecord => {
+    const [system = 'shop', local = name] = name.split('/');
+    const decl = fnDecl(local, fn({ description: `The ${local} fn.`, args: g.obj({ id: g.text() }), returns: g.text() }));
+    return {
+      name: QualifiedName.parse(name), system: SystemName.parse(system), decl: mode === undefined ? decl : { ...decl, effects: { ...decl.effects, mode } },
+      version: 'v1', origin: 'contract', available: true, paused: false, disabled: false, stats: noFnStats(), updatedAt: 0,
+    };
+  };
+  const fns = new Map<string, FnRecord>([['shop/get', record('shop/get')], ['shop/put', record('shop/put', 'write')], ['shop/hidden', record('shop/hidden')]]);
+  const catalog: LinkServiceDeps['catalog'] = () => ({
+    attachment: () => Promise.resolve(undefined), check: () => Promise.resolve([]), typeClosure: (names) => Promise.resolve({ order: [], missing: [...names] }),
+    type: () => Promise.resolve(undefined), fn: (name) => Promise.resolve(fns.get(name)),
+  });
+
+  it('answers nothing for a fn the catalog doesn’t know', async () => {
+    const { services: s } = await services({ catalog });
+    await expect(s.fnShape(SHOP, QualifiedName.parse('shop/gone'))).resolves.toEqual({});
+  });
+
+  it('gives its signature and the mode its stored facts say, else what it declares, else read', async () => {
+    const { services: s, store: db } = await services({ catalog });
+    const facts = { system: SystemName.parse('shop'), kind: 'native' as const, mode: 'write' as const, reads: [], writes: [], uses: [], free: true, registry: [], updatedAt: 1 };
+    await db.table('fnFacts').put({ ...facts, fn: QualifiedName.parse('shop/get') });
+    const got = await s.fnShape(FS, QualifiedName.parse('shop/get'));
+    expect(got.fn).toMatchObject({ description: 'The get fn.', mode: 'write', args: { name: 'obj' }, returns: { name: 'text' } });
+    await expect(s.fnShape(FS, QualifiedName.parse('shop/put'))).resolves.toMatchObject({ fn: { mode: 'write' } });
+    await expect(s.fnShape(FS, QualifiedName.parse('shop/hidden'))).resolves.toMatchObject({ fn: { mode: 'read' } });
+  });
+
+  it('answers nothing for a fn the asking system may not see', async () => {
+    const SYSTEM_ACTOR = ActorId.parse('act_fs');
+    const { services: s, store: db } = await services({
+      catalog, access: (actor) => Promise.resolve({ seesType: () => true, seesFn: (fnRecord) => actor === SYSTEM_ACTOR && fnRecord.name !== 'shop/hidden' }),
+    });
+    await db.table('systems').put({ name: FS.system, description: '', status: 'connected', enabled: { functions: true, renderers: true }, version: '1', manifestHash: '', actor: SYSTEM_ACTOR });
+    await expect(s.fnShape(FS, QualifiedName.parse('shop/hidden'))).resolves.toEqual({});
+    await expect(s.fnShape(FS, QualifiedName.parse('shop/get'))).resolves.toMatchObject({ fn: { description: 'The get fn.' } });
+    // through the link handler, as the asking system
+    await expect(linkServiceHandlers(s).fnShape(linkPayload({ name: QualifiedName.parse('shop/hidden') }, FS))).resolves.toEqual({});
+  });
+});
+
+describe('the services’ view of the catalog', () => {
+  it('finds an attachment’s declaration by name and hands the rest to the catalog', async () => {
+    const decl = { name: 'diff', description: 'A diff.', data: { name: 'obj', props: {} } };
+    const calls: Array<readonly [string, readonly unknown[]]> = [];
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the fakes answer with markers, not the catalog's records
+    const recorder = (name: string, answer: unknown) => (...args: unknown[]): never => { calls.push([name, args]); return Promise.resolve(answer) as never; };
+    const view = serviceCatalog(fake<Catalog>('catalog', {
+      entries: recorder('entries', [{ name: QualifiedName.parse('fs/diff'), decl }]),
+      check: recorder('check', ['bad']), typeClosure: recorder('typeClosure', { order: [], missing: [] }), type: recorder('type', undefined), fn: recorder('fn', undefined),
+    }));
+    await expect(view.attachment(QualifiedName.parse('fs/diff'))).resolves.toBe(decl);
+    await expect(view.attachment(QualifiedName.parse('fs/none'))).resolves.toBeUndefined();
+    const price = QualifiedName.parse('shop/Price');
+    await expect(view.check(SHOP.system, { name: 'text' }, 1)).resolves.toEqual(['bad']);
+    await view.typeClosure([price]);
+    await view.type(price);
+    await view.fn(price);
+    expect(calls).toEqual([
+      ['entries', ['attachments']], ['entries', ['attachments']], ['check', [SHOP.system, { name: 'text' }, 1]], ['typeClosure', [[price]]], ['type', [price]], ['fn', [price]],
+    ]);
+  });
+});
+
+describe('the services as a link plugin', () => {
+  it('serves every endpoint, answering as the asking system', async () => {
+    const notices: unknown[] = [];
+    const { store: db } = await services();
+    const deps: LinkServiceDeps = {
+      store: () => db, content: () => new FakeContent(), state: () => fake('state'), turns: () => fake('turns'), maxUpload: 10, uploadTtl: 1_000, maxUploads: 4, clock: () => 0,
+      catalog: () => fake('catalog'), bus: () => ({ publish: (topic, event) => { notices.push({ topic, event }); } }),
+    };
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the plugin's runtime, as `@ayepi/plugin`'s host reads it
+    const runtime = linkServicesPlugin(deps) as unknown as { __implement(ctx: unknown): { __bag: { handlers: Map<string, (payload: unknown) => Promise<unknown>> } } };
+    const handlers = runtime.__implement({}).__bag.handlers;
+    expect([...handlers.keys()].sort()).toEqual(['attach', 'content', 'fnShape', 'notifyAdmins', 'setting', 'stateGet', 'stateSet', 'types', 'upload']);
+    await handlers.get('notifyAdmins')?.(linkPayload({ title: 'Hi', body: 'There.' }, SHOP));
+    expect(notices).toEqual([{ topic: 'system.notice', event: { system: SHOP.system, title: 'Hi', body: 'There.' } }]);
   });
 });
