@@ -1,7 +1,7 @@
 /**
  * The SQL SQLite writes its own way (`StoreSql`, `driver.ts`): column types, JSON values and array elements, contains,
- * column introspection, null placement in an order, concatenation, upserts, generated keys, and indexes on values inside
- * JSON.
+ * column introspection, null placement in an order, sorting text without regard to case, concatenation, upserts,
+ * generated keys, and indexes on values inside JSON.
  *
  * A JSON path is written into the SQL as a constant (`json_extract("decl", '$.inject')`), not bound: SQLite uses an
  * index on an expression only for the same expression, and a bound path is a different one (`json_extract("decl", ?)`
@@ -39,6 +39,8 @@ export const SQLITE_SQL: StoreSql = {
     return new Set(result.rows.map((row) => ColumnInfo.parse(row).name));
   },
   order: (value, direction) => (direction === 'asc' ? sql`${value} asc nulls first` : sql`${value} desc nulls last`),
+  // NOCASE folds only text (ASCII letters to lower case, as `lower()`): numbers keep comparing as numbers
+  caseless: (value) => sql`${value} collate nocase`,
   concat: (a, b) => sql`(${a} || ${b})`,
   upsert: async (db, { table, key, rows, conflict }) => {
     if (rows.length === 0) return 0n;

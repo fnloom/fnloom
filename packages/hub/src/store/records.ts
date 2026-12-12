@@ -11,7 +11,7 @@ import { RowCodec } from './codec.ts';
 import { CellSchema, type Scope, type StoredRow } from './db.ts';
 import type { StoreSql } from './driver.ts';
 import { StoreError } from './errors.ts';
-import { type FilterAt, filterSql } from './lists.ts';
+import { type FilterAt, filterSql, sortSql } from './lists.ts';
 import { TABLE_DEFS, tableLayout } from './schema.ts';
 
 /** One read of a stored type's records. */
@@ -87,9 +87,9 @@ export class SqlRecordQueries implements RecordQueries {
   async find(query: RecordFind): Promise<RecordFound> {
     const dialect = this.#sql;
     const where = whereOf(dialect, query);
-    // each sort key, then the newest change, then the id, so every row has one place
+    // each sort key (text without regard to case), then the newest change, then the id, so every row has one place
     const order = [
-      ...query.sort.map((s) => dialect.order(field(dialect, s.field).value, s.dir)),
+      ...query.sort.flatMap((s) => sortSql(dialect, field(dialect, s.field), true, s.dir)),
       sql`${sql.ref('updatedAt')} desc`, sql`${sql.ref('id')} asc`,
     ];
     const { db } = this.#scope;
