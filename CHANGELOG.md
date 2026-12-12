@@ -3,6 +3,14 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### To do in 0.13.0
+
+- Remove the hub MCP secrets left over from the Claude system's config: 0.12.0's `link.claude-hub-mcp` step moves a
+  pasted hub MCP to a picked one but keeps the pasted secret in the hub's secrets, so going back to 0.11.0 still has
+  it. 0.13.0 can drop it with a data step of its own.
+
 ## 0.12.0 (2026-12-11)
 
 A setup guide for new hubs, a config page for every system, calendar and mail fns, chats that can notify you, a faster

@@ -72,9 +72,11 @@ export const HUB_DATA_STEPS = {
   defaultAccounts: { id: 'connections.default-account', rev: 1, kind: 'expand', since: '0.12.0' },
   /**
    * The claude system's config with a hub MCP's address and secret pasted in keeps the MCP's id instead (the address
-   * names it), or drops it with a notice to the admins; the pasted secret is removed either way (`link/migrate-claude-mcp.ts`).
+   * names it), or drops it with a notice to the admins (`link/migrate-claude-mcp.ts`). The pasted secret stays in the
+   * hub's secrets either way, so the step is not destructive and going back to 0.11.0 keeps it. TODO(0.13.0): a data
+   * step that removes the leftover pasted secrets.
    */
-  claudeHubMcp: { id: 'link.claude-hub-mcp', rev: 1, kind: 'data', since: '0.12.0' },
+  claudeHubMcp: { id: 'link.claude-hub-mcp', rev: 2, kind: 'data', since: '0.12.0' },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
