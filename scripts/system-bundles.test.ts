@@ -45,6 +45,13 @@ const FETCHED_AT_INSTALL: Readonly<Record<string, string>> = { puppeteer: 'the C
  */
 const BROWSER_FILES: Readonly<Record<string, string>> = { mermaid: 'dist/mermaid.min.js' };
 
+/**
+ * Packages a system installs beside it instead of bundling because a file they ship would make the marketplace refuse
+ * the package: happy-dom carries a TLS test key, and a package holding a private key is refused (artifacts 0.2.1,
+ * b0c009df). Each names the file, so the exception goes once the package stops shipping it.
+ */
+const REFUSED_IN_BUNDLE: Readonly<Record<string, string>> = { 'happy-dom': 'lib/fetch/certificate/FetchHTTPSCertificate.js' };
+
 /** A package's folder, found from its entry (its `package.json` may not be exported). */
 function packageRoot(require: NodeJS.Require, name: string): string {
   let dir = dirname(require.resolve(name));
@@ -59,6 +66,8 @@ function packageRoot(require: NodeJS.Require, name: string): string {
 /** Whether a package is made for the machine: a native addon, or one with per-platform executables. */
 function machineMade(root: string, name: string): boolean {
   if (existsSync(join(root, 'binding.gyp'))) { return true; }
+  const refused = REFUSED_IN_BUNDLE[name];
+  if (refused !== undefined && existsSync(join(root, refused))) { return true; }
   const browserFile = BROWSER_FILES[name];
   if (browserFile !== undefined && existsSync(join(root, browserFile))) { return true; }
   const manifest = PackageJson.parse(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')));
