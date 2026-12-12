@@ -61,11 +61,14 @@ export class BudgetRefused extends Error {
   override readonly name = 'BudgetRefused';
   readonly budget: BudgetId;
   readonly wait: number | undefined;
+  /** Which of the budget's limits refused it (its spend, tokens or model calls); undefined when not known. */
+  readonly limit: 'cost' | 'tokens' | 'calls' | undefined;
 
-  constructor(reason: string, budget: BudgetId, wait?: number) {
+  constructor(reason: string, budget: BudgetId, wait?: number, limit?: 'cost' | 'tokens' | 'calls') {
     super(reason);
     this.budget = budget;
     this.wait = wait;
+    this.limit = limit;
   }
 }
 

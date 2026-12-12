@@ -295,12 +295,12 @@ export class HubAiHooks {
       if (!rate.allowed) throw new LlmRateLimited(model.id, rate.retryAfter);
       const site: CallSite = { fn: scope.fn, model: model.id, ...(scope.system === undefined ? {} : { system: scope.system }), ...attributedOf(ctx) };
       const reserved = await this.#deps.ledger.reserve({ limits: scope.limits, estimate, tokens, run: scope.run, site });
-      if (!reserved.ok) throw new BudgetRefused(reserved.reason, reserved.budget, reserved.wait);
+      if (!reserved.ok) throw new BudgetRefused(reserved.reason, reserved.budget, reserved.wait, reserved.limit);
       return { reservation: reserved.reservation, site };
     }
     const work: WorkSite = { purpose: ctx.purpose ?? HUB_PURPOSE, actor: ctx.actor ?? this.#deps.hubActor ?? HUB_WORK_ACTOR, ...attributedOf(ctx) };
     const reserved = await this.#deps.ledger.reserveWork({ work, estimate, tokens, model: model.id });
-    if (!reserved.ok) throw new BudgetRefused(reserved.reason, reserved.budget, reserved.wait);
+    if (!reserved.ok) throw new BudgetRefused(reserved.reason, reserved.budget, reserved.wait, reserved.limit);
     return { reservation: reserved.reservation, work, model: model.id };
   }
 

@@ -323,8 +323,11 @@ your memories for its brief, and acts for you with your permissions, never more:
   default 30 minutes and $2 — `FNLOOM_SUBAGENT_TIME` and `FNLOOM_SUBAGENT_COST`, or what an admin sets — and no step
   limit). There is no ceiling out of the box: a subagent asked for 10 hours gets 10 hours. An admin may set one in
   **Admin › Models › Budgets › Turns and subagents** (24 hours, say); then a limit asked over it is lowered to it and the
-  chat is told. What it spends still counts toward the chat's total and your budgets. When the chat's own message runs out of
-  time first, the subagent keeps working in the background and its answer comes back to the chat later.
+  chat is told. The chat gives it a token or model-call limit only when you ask for one; a token limit counts every
+  model call's prompt and answer, but however low it is, the subagent always gets its first model call: it never stops
+  before it starts, and one that stops at its tokens says so. What it spends still counts toward
+  the chat's total and your budgets. When the chat's own message runs out of time first, the subagent keeps working in
+  the background and its answer comes back to the chat later.
 - **It reports instead of running out**: about a minute before its time ends (or near its last steps or its money) it
   is told to stop and answer with what it found; when its calls are stuck waiting for your approval for a couple of
   minutes it reports back what it needs; and one that stops at a limit still gives back what it found, never nothing.

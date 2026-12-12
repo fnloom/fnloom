@@ -222,6 +222,9 @@ export interface WorkSite extends SiteAttribution {
   readonly actor: ActorId;
 }
 
+/** Which of a budget's limits refused a call: its spend, its tokens or its number of model calls. */
+export type BudgetLimit = 'cost' | 'tokens' | 'calls';
+
 /** Spend: reservations before LLM calls, settlement after, the record of every cost, and what budgets have spent. */
 export interface Ledger extends SpendReader {
   /**
@@ -230,14 +233,14 @@ export interface Ledger extends SpendReader {
    * Reservations are checked one at a time, so concurrent calls always see each other's holds.
    */
   reserve(input: { limits: ResolvedLimits; estimate: Usd; tokens?: number; run: RunId; site: CallSite }): Promise<
-    { ok: true; reservation: ReservationId } | { ok: false; wait?: number; reason: string; budget: BudgetId }
+    { ok: true; reservation: ReservationId } | { ok: false; wait?: number; reason: string; budget: BudgetId; limit?: BudgetLimit }
   >;
   /**
    * Hold the estimate of a call of the hub's own work (no run): against the hub budget, the hub-work budget, the
    * budgets of the person it serves (theirs and their groups') and the model's. Refused (or delayed) like `reserve`.
    */
   reserveWork(input: { work: WorkSite; estimate: Usd; tokens?: number; model: string }): Promise<
-    { ok: true; reservation: ReservationId } | { ok: false; wait?: number; reason: string; budget: BudgetId }
+    { ok: true; reservation: ReservationId } | { ok: false; wait?: number; reason: string; budget: BudgetId; limit?: BudgetLimit }
   >;
   /**
    * Turn a hold into a ledger line of what the call really cost. Settling a reservation twice records it once. A line

@@ -47,8 +47,8 @@ export const SUBAGENT_COMMAND_MAX = 20_000;
  */
 export const SubagentLimits = z.object({
   maxSpend: Usd.positive().optional().describe('The most it may spend on model calls, in US dollars (0.05 is five cents). Its own budget, not taken from your turn; left out, the hub\'s default for subagents. Size it to the job.'),
-  maxTokens: z.number().int().min(1).optional().describe('The most tokens its model calls may use in all (prompt and answer together).'),
-  maxCalls: z.number().int().min(1).optional().describe('The most model calls it may make in all.'),
+  maxTokens: z.number().int().min(1).optional().describe('Leave it out unless the person asked for a token cap (its spend already bounds it). The most tokens its model calls may use in all, prompt and answer together; every step sends its whole chat again, its instructions and fns alone about 10,000 tokens, so even a short lookup needs 50,000 or more. However low, it always gets its first model call.'),
+  maxCalls: z.number().int().min(1).optional().describe('The most model calls it may make in all (one per step, and more when a call is retried). Leave it out unless the person asked for a call cap.'),
   maxSteps: z.number().int().min(1).optional().describe('The most steps it may take (a step is one round of fn calls; retries of a model call are not steps). Left out: no step limit, only its time and spend. Research and coding jobs routinely take hundreds of steps.'),
   timeout: z.number().int().min(1_000).optional().describe('How long it may work, in milliseconds (60000 is a minute, 3600000 an hour). Its own time, not what your turn has left; left out, the hub\'s default for subagents.'),
   depth: z.number().int().min(0).max(4).optional().describe('How many levels of subagents it may start in turn: 0 (the default) means it can\'t hand work on; 1 lets it start subagents that can\'t. The hub caps the whole chain.'),

@@ -263,6 +263,34 @@ describe('handing work to a subagent', () => {
     expect(lateAgent?.outcome?.status === 'failed' ? lateAgent.outcome.error.limit : undefined).toMatchObject({ kind: 'subagent-time', value: 1_000, where: { place: 'subagent', run: lateResult.run } });
   });
 
+  it('always gets its first model call under a token limit below its own prompt, and a token refusal names its tokens', async () => {
+    const { store } = running.services;
+    // 50 tokens is far under its instructions alone: it still answers
+    provider.script(
+      calls([['hub__subagent', { command: 'Say hi.', limits: { maxTokens: 50 } }]]),
+      says('hi'),
+      says('It said hi.'),
+    );
+    const tiny = await chat('Have a helper say hi on a few tokens.');
+    const [small] = await subagentRuns(tiny.turn);
+    const smallResult = SubagentResult.parse(small?.outcome?.status === 'done' ? small.outcome.result : undefined);
+    expect(smallResult).toMatchObject({ status: 'done', answer: 'hi', modelCalls: 1, limits: { maxTokens: 50 } });
+    // its first step calls a fn, so its second model call (the whole chat again) goes over: stopped at its tokens
+    provider.script(
+      calls([['hub__subagent', { command: 'Check run run_t.', limits: { maxTokens: 50 } }]]),
+      calls([['hub__run_status', { run: 'run_t' }]]),
+      says('It ran out of tokens.'),
+    );
+    const over = await chat('Check run run_t with a helper on a few tokens.');
+    const [tokened] = await subagentRuns(over.turn);
+    const tokenResult = SubagentResult.parse(tokened?.outcome?.status === 'done' ? tokened.outcome.result : undefined);
+    expect(tokenResult).toMatchObject({ status: 'stopped', modelCalls: 1 });
+    expect(tokenResult.reason).toContain('50 tokens');
+    const tokenAgent = await store.table('runs').get(tokenResult.run);
+    expect(tokenAgent?.outcome?.status === 'failed' ? tokenAgent.outcome.error.limit : undefined)
+      .toMatchObject({ kind: 'subagent-tokens', value: 50, unit: 'tokens', from: 'asked', where: { place: 'subagent' } });
+  });
+
   it('has limits of its own: the env vars\' defaults, no ceiling out of the box, and an admin\'s ceiling lowering what is asked, with a note', async () => {
     const { store } = running.services;
     const before = provider.requests.length;
