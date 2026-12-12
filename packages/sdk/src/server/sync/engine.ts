@@ -362,6 +362,7 @@ export class SyncEngine<C> {
       // a wider window than before copies again from the start
       const wider = had !== undefined && had.state !== 'off' && (window(settings) > window(had.settings) || settings.keep !== had.settings.keep || settings.attachments !== had.settings.attachments);
       await rows.putScope(wider ? { ...fresh, phase: 'full', position: undefined, pass: fresh.pass + 1, reconcile: true, copied: 0, nextDue: now } : fresh);
+      await this.#emit('sync.turned_on', { person: owner, account: account.label, scope: scope.name, by: owner });
       turned.push(scope.name);
     }
     await saveFn({
@@ -399,6 +400,10 @@ export class SyncEngine<C> {
           break;
       }
       changed.push(row.name);
+      const words = { person: row.owner, account: row.accountLabel, scope: row.name };
+      await (to === 'start-over'
+        ? this.#emit('sync.restarted', { ...words, why: 'its owner asked to copy it again' })
+        : this.#emit({ pause: 'sync.paused', resume: 'sync.resumed', off: 'sync.turned_off' }[to], { ...words, by: run.run.user.id }));
     }
     if (to === 'off') { await this.chores(this.#o.choreBudget ?? 500); }
     const done = { pause: 'Paused', resume: 'Resumed', off: 'Turned off (the copy is kept, frozen)', 'start-over': 'Starting over' }[to];
@@ -422,7 +427,10 @@ export class SyncEngine<C> {
     const chosen = await this.#chosen(run, scopes);
     const off = chosen.filter((row) => row.state === 'off');
     if (off.length === 0) { throw new SyncRefused('not-off', 'Only the copy of a sync that is off is deleted: turn it off first (sync_off).'); }
-    for (const row of off) { await rows.putScope({ ...row, chore: { kind: 'delete' } }); }
+    for (const row of off) {
+      await rows.putScope({ ...row, chore: { kind: 'delete' } });
+      await this.#emit('sync.records_deleted', { person: row.owner, account: row.accountLabel, scope: row.name, by: run.run.user.id, count: row.items });
+    }
     await this.chores(this.#o.choreBudget ?? 500);
     return this.status(run, `Deleting the copy of ${off.map((row) => row.name).join(', ')}.`);
   }
@@ -457,6 +465,22 @@ export class SyncEngine<C> {
     return row.lastOk >= now - Math.max(2 * this.#every(row), 10 * 60_000);
   }
 
+  // ─── events ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Emit one of the sync events (`syncEvents`) for the system, when it declares it and it is on; never fails the work
+   * that emits it (a refused emit is logged).
+   */
+  async #emit(name: string, payload: Readonly<Record<string, unknown>>, dedupe?: string): Promise<void> {
+    const ctx = this.#ctx;
+    if (ctx === undefined || !ctx.events.on(name)) { return; }
+    try {
+      await ctx.emit(name, payload, dedupe === undefined ? {} : { dedupe });
+    } catch (error) {
+      ctx.log.warn('sync.event.failed', { event: name, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   // ─── a pass ─────────────────────────────────────────────────────────────────
 
   /** One scope's pass: pages until its listing is done or the budget is spent. Gives what it did, in words. */
@@ -466,8 +490,11 @@ export class SyncEngine<C> {
     let read = 0;
     let written = 0;
     let removed = 0;
+    let added = 0;
+    let changed = 0;
     let restarted = false;
     const now = this.#clock.now();
+    const words = { person: start.owner, account: start.accountLabel, scope: start.name };
     try {
       for (;;) {
         // the person may have paused or turned it off since the pass began: that takes effect between pages
@@ -475,7 +502,9 @@ export class SyncEngine<C> {
         if (current?.state !== 'on' || current.chore !== undefined) { return 'stopped'; }
         row = current;
         const limit = (this.#o.maxBytes ?? configMaxBytes)(config);
-        if (limit !== undefined && row.phase === 'full' && (await this.#ownerBytes(rows, row.owner)) >= limit) {
+        const used = limit === undefined || row.phase !== 'full' ? 0 : await this.#ownerBytes(rows, row.owner);
+        if (limit !== undefined && row.phase === 'full' && used >= limit) {
+          await this.#emit('sync.storage_full', { ...words, bytes: used, limit }, `${row.id}:full:${String(row.pass)}`);
           await rows.putScope({ ...row, error: `The copy reached the hub's limit of ${bytesWords(limit)} for one person: it keeps following changes but copies no more until there is room (an admin sets the limit).`, errorAt: now, nextDue: now + this.#every(row), started: undefined });
           return 'at the storage limit';
         }
@@ -488,13 +517,16 @@ export class SyncEngine<C> {
           restarted = true;
           row = { ...row, phase: 'full', position: undefined, pass: row.pass + 1, reconcile: true, copied: 0, backlog: undefined };
           await rows.putScope(row);
+          await this.#emit('sync.restarted', { ...words, why: 'the service no longer knew its cursor (it had expired)' });
           continue;
         }
         // "how far back" 0 is everything: no item is too old
         const from = row.settings.backDays === 0 ? undefined : now - row.settings.backDays * 86_400_000;
         for (const item of page.items) {
           read += 1;
-          if (await this.#upsert(rows, row, item, from)) { written += 1; }
+          const wrote = await this.#upsert(rows, row, item, from);
+          if (wrote !== false) { written += 1; }
+          if (wrote === 'added') { added += 1; } else if (wrote === 'changed') { changed += 1; }
         }
         for (const id of page.removed ?? []) {
           if (await this.#drop(rows, row, id)) { removed += 1; }
@@ -516,6 +548,11 @@ export class SyncEngine<C> {
       }
       const more = row.phase === 'full' || read >= budget;
       await rows.putScope({ ...row, lastOk: now, lastTry: now, nextDue: more ? now + MORE_SOON : now + this.#every(row), started: undefined, error: undefined, errorAt: undefined, busy: undefined });
+      if (added + changed + removed > 0) {
+        await this.#emit('sync.pass_completed', {
+          ...words, phase: start.phase, added, changed, removed, items: row.items, ...(row.backlog === undefined ? {} : { backlog: row.backlog }), ms: Math.max(0, this.#clock.now() - now),
+        });
+      }
       const parts = [`${String(written)} written`, ...(removed > 0 ? [`${String(removed)} removed`] : []), ...(restarted ? ['its cursor had expired, so it started over'] : []), ...(more ? ['more to copy'] : ['up to date'])];
       return parts.join(', ');
     } catch (error) {
@@ -524,13 +561,14 @@ export class SyncEngine<C> {
       const wait = busy > 0 ? Math.min(MAX_BUSY_WAIT, this.#every(row) * 2 ** (busy - 1)) : this.#every(row);
       const latest = (await rows.scope(row.id)) ?? row;
       await rows.putScope({ ...latest, lastTry: now, nextDue: now + wait, started: undefined, error: message, errorAt: now, busy: busy === 0 ? undefined : busy });
+      await this.#emit('sync.failed', { ...words, error: message.slice(0, 500), retryIn: wait });
       this.#ctx?.log.warn('sync.pass.failed', { scope: row.id, error: message });
       return `failed: ${message}`;
     }
   }
 
   /** Write an item's record (a new one, or the one it has, keeping `ext`); false when nothing changed. */
-  async #upsert(rows: SyncRows, scope: ScopeRow, item: SyncItem, from: number | undefined): Promise<boolean> {
+  async #upsert(rows: SyncRows, scope: ScopeRow, item: SyncItem, from: number | undefined): Promise<'added' | 'changed' | false> {
     const id = keyOf(scope.account, item.id);
     const had = await rows.item(id);
     // an item older than the window is only kept up to date when it is in the copy already
@@ -558,7 +596,7 @@ export class SyncEngine<C> {
       const current = (await rows.scope(scope.id)) ?? scope;
       await rows.putScope({ ...current, items: current.items + (inScope ? 0 : 1), bytes: Math.max(0, current.bytes + bytes - (inScope ? hadBytes : 0)) });
     }
-    return wrote;
+    return wrote ? (had === undefined ? 'added' : 'changed') : false;
   }
 
   /** Save a record's value: over the one it has (keeping its `ext`, retrying when another writer moved it on), else a new one as its owner. */

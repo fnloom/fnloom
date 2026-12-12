@@ -30,6 +30,7 @@ import { LinkState, stateRecordType } from './state.ts';
 import type { AnyOutcome, OutcomeHelpers, RunTarget, RuntimeFnCtx, RuntimeKindCtx, RuntimeProgress, RuntimeRunBase } from './table.ts';
 import { adminNotices, decisions, fleets, fnSearch, proposals, resultUpdates } from './asks.ts';
 import { hubReach, runNotices } from './owner-runs.ts';
+import { NO_EVENTS, type SystemEvents } from './events.ts';
 import { decodeArgs, decodeOrThrow, encode, encodeOrThrow, fnError, invalidInput, InvalidValue, messageOf, settledOf, thrownError } from './wire.ts';
 
 /** What every run gets from the runtime. */
@@ -50,6 +51,8 @@ export interface RunEnvironment {
   currentConfig(): number | undefined;
   /** `ctx.store`: the system's store once it is open and migrated; `undefined` without one (or before). */
   store?(): SystemStore<StoreDb> | undefined;
+  /** The system's hub events (`ctx.emit`, `ctx.events`); absent: no-ops (a hand-made environment). */
+  readonly events?: SystemEvents;
 }
 
 /** The types a run's values are checked against, from its declaration. */
@@ -418,6 +421,7 @@ export class ActiveRun {
       ...fnSearch(env.hub, this.id, signal),
       ...runNotices({ system: env.system, hub: env.hub, signal }, this.id),
       ...hubReach({ system: env.system, hub: env.hub, signal }, this.id),
+      ...(env.events?.emitter(this.id, signal) ?? NO_EVENTS),
       config: config.value,
       run: request.run,
       store: env.store?.(),

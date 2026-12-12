@@ -48,6 +48,7 @@ import { McpFace } from './mcp.ts';
 import { pairingDisplayFor, type PairingDisplay, type PairingShown } from './pairing.ts';
 import { NodeProcess, type ProcessControl } from './process.ts';
 import type { RunEnvironment } from './run.ts';
+import { manifestForHub, SystemEvents } from './events.ts';
 import { RunRegistry } from './runs.ts';
 import { ConfigStore, SystemRuntime } from './runtime.ts';
 import { implTable, runtimeFnImpl, SystemTable, type ImplTable, type RuntimeLifecycle, type SystemPatch } from './table.ts';
@@ -200,6 +201,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
   #limits: LinkLimits;
   /** Resolves with the hub once the current connection is welcomed; replaced on every disconnect. */
   #welcomed = new Deferred<HubLink>();
+  /** The system's hub events (`ctx.emit`, `on` handlers), made at start. */
+  #events: SystemEvents | undefined;
   #ready = new Deferred<void>();
   #connection = 0;
   #pendingStart: Welcome['start'] | undefined;
@@ -297,6 +300,10 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     const mover = store === undefined || decl === undefined ? undefined : new StoreMover({
       decl, keeper: store, dataDir: place.dataDir, hub: hubAccess, log: this.#log, now: this.#deps.now ?? Date.now, signal: this.#stop.signal,
     });
+    this.#events = new SystemEvents({
+      system: this.name, declared: this.#contract.defs.events, listens: this.#contract.defs.listens, hub: hubAccess, log: this.#log,
+      handlers: this.#table.impl.on ?? {},
+    });
     const runEnv: RunEnvironment = {
       system: this.name,
       hub: hubAccess,
@@ -310,6 +317,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
       config: (version) => this.#config.at(version),
       currentConfig: () => this.#config.current?.version,
       store: () => store?.store,
+      events: this.#events,
     };
     this.#runs = new RunRegistry(this.#table, this.#journal, runEnv);
     this.#runtime = new SystemRuntime<C>({
@@ -577,6 +585,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
 
   async #welcome(hub: HubLink, welcome: Welcome): Promise<void> {
     this.#limits = welcome.limits;
+    // whether this hub keeps events: emits are no-ops, and the manifest leaves them out, on one that doesn't
+    this.#events?.welcomed(welcome.features);
     if (welcome.autoPair !== undefined) {
       await this.#keys.saveAutoPair(welcome.autoPair);
       this.#log.info('system.auto-pair.saved', { expiresAt: welcome.autoPair.expiresAt ?? null });
@@ -595,7 +605,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     this.#welcomed.resolve(hub);
     if (welcome.sendManifest) {
       if (this.#bundle !== undefined) { await uploadClientBundle(this.#bundle, new HubContent(this.#access), this.#stop.signal); }
-      const report = await hub.call('manifest', await this.#manifestState().current());
+      const report = await hub.call('manifest', manifestForHub(await this.#manifestState().current(), welcome.features));
       for (const refused of report.refused) { this.#log.warn('system.import-refused', { name: refused.name, problems: refused.problems }); }
     }
     if (this.#instanceConnect !== undefined) {

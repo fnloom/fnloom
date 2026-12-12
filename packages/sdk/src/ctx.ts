@@ -6,11 +6,12 @@ import type {
   ActorId, AllowedOperations, ImageEstimate, ConnectionUpdate, ContentRef, DeliveryId, Detail, InstanceName, ModelForward, ModelForwardResult, ErrorClass, FnError, InputProblem, Json, Link, ModelChoice, Operations, QualifiedName,
   ResourceHit, ResourceLink, ResourceStat, ResourceUri, RunId, RunInfo, RunStatus, RunUpdate, Section, SectionKey, SessionId, TimeInfo, Usd,
   Duration, RunConnection, ShareRule, TypeDefinitions, UserInfo, ApprovalPreview, DecideAnswer, DecideCandidate, FleetInstance, ProposalApprover, ProposedRun, FnSearchQuery, FnSearchPage, FnExamplesQuery, FnExamplesPage,
-  ApprovedRun, AdminNotice, DataRecord, GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs, ListQuery, RecordId, ResultTable, InstanceConnect, ProposalAsk, StartedRun, Timestamp, NotificationTone, LimitHit,
+  ApprovedRun, AdminNotice, DataRecord, GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs, ListQuery, RecordId, ResultTable, InstanceConnect, ProposalAsk, StartedRun, Timestamp, NotificationTone, LimitHit, EmitResult, EventId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import type { FnTypes, HandlerArgs, Handlers, HandlersInRun, HasRequiredHandlers, Outcome, ProgressReporter, Deps } from './fn.ts';
 import type { GinType } from './gin.ts';
+import type { EventRef } from './event.ts';
 import type { AnyFnRef, AnyKindRef, AnyPageRef, AttachmentRef, FnRef, KindRef, SettingRef } from './refs.ts';
 import type { HarnessAi } from './server/llm.ts';
 import type { StoreDb, SystemStore } from './store.ts';
@@ -385,6 +386,47 @@ export interface AuditTrail {
   audit(entry: AuditEntry): Promise<{ readonly recorded: boolean }>;
 }
 
+/** How an emit goes (`ctx.emit`). */
+export interface EmitOptions {
+  /** The event this one follows from, when the system knows it (an `on` handler reacting to one). */
+  readonly cause?: EventId;
+  /** The key reactions keep in order (default: the event's subject). */
+  readonly subjectKey?: string;
+  /** A second emit of the event with this key within a day is dropped (a sync loop that may see an item again). */
+  readonly dedupe?: string;
+}
+
+/** What became of an emit: stored with its id, or not (off, a hub without events, dropped, and why). */
+export interface EmitOutcome {
+  readonly stored: boolean;
+  readonly id?: EventId;
+  readonly why?: EmitResult['why'] | 'no-events';
+}
+
+/** Which of the system's declared events are on now, so it can skip building a costly payload for one that is off. */
+export interface EventSwitches {
+  /** Whether the event is declared, the hub keeps events, and the admin has it on. */
+  on(event: EventRef | string): boolean;
+}
+
+/**
+ * Emitting the system's declared events (the contract's `events`, the `events` grant). The payload is checked against
+ * the event's type here, then by the hub, which stamps the run, its person and chat (inside a run), keeps the event in
+ * its log and hands it to whoever may listen. An event that is off, or a hub without events, is a quiet no-op
+ * (`stored: false`); a payload that doesn't fit, or an undeclared event, throws.
+ *
+ * ```ts
+ * if (ctx.events.on(tasks.events['task.state_changed'])) {
+ *   await ctx.emit(tasks.events['task.state_changed'], { task: task.id, name: task.name, from, to });
+ * }
+ * ```
+ */
+export interface EventEmits {
+  emit<P>(event: EventRef<QualifiedName, P>, payload: P, options?: EmitOptions): Promise<EmitOutcome>;
+  emit(event: string, payload: Readonly<Record<string, unknown>>, options?: EmitOptions): Promise<EmitOutcome>;
+  readonly events: EventSwitches;
+}
+
 /** What every run, undo and action gets from the hub. */
 export interface Services extends SystemPlace, AiSource, AdminNotices, ResultUpdates {
   /** LLM calls through the hub, counted against the run's budget. */
@@ -572,7 +614,7 @@ export interface FnSearch {
   fnExamples(query: FnExamplesQuery): Promise<FnExamplesPage>;
 }
 
-export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
+export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -722,7 +764,7 @@ export interface ValidateCtx<Cfg = unknown, O extends AnyOwn = Own> extends Syst
  * What a run gets besides its args. Typed by its fn: only its deps can be called, only its handlers exist, only its
  * progress steps can be reported, and the outcome helpers take its result, undo and resume types.
  */
-export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
+export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */
