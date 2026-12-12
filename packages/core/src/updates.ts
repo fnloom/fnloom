@@ -120,7 +120,7 @@ export const FrontendRefresh = z.enum(['none', 'soft', 'required']);
 export type FrontendRefresh = z.infer<typeof FrontendRefresh>;
 
 /** How severe each `FrontendRefresh` is, for combining (the most severe wins). */
-const REFRESH_RANK: Readonly<Record<FrontendRefresh, number>> = { none: 0, soft: 1, required: 2 };
+export const REFRESH_RANK: Readonly<Record<FrontendRefresh, number>> = { none: 0, soft: 1, required: 2 };
 
 /** The stored-data generation a version leaves, the oldest it migrates from, and the oldest a running hub must have. */
 export const SchemaEpochs = z.object({
@@ -387,23 +387,35 @@ function highest(versions: ReadonlyArray<string | undefined>): string | undefine
   return versions.reduce<string | undefined>((best, v) => (v === undefined ? best : best === undefined || compareVersions(v, best) > 0 ? v : best), undefined);
 }
 
+/** A version on a path and the oldest version that can update straight to it (a manifest's or a channel index's). */
+export interface PathStep {
+  readonly version: string;
+  readonly fromAtLeast: string;
+}
+
 /**
- * The stepping stones from `current` to the end of a sorted list of manifests: while the current version is below the
- * next hop's target `fromAtLeast`, take the highest version on the path whose `fromAtLeast` it meets.
+ * The stepping stones from `current` to the end of a sorted list of versions: while the current version is below the
+ * next hop's target `fromAtLeast`, take the highest version on the path whose `fromAtLeast` it meets. Throws when
+ * there is none.
  */
-function steppingStones(current: string, sorted: readonly ReleaseManifest[]): string[] {
+export function steppingStonesOf(current: string, sorted: readonly PathStep[]): string[] {
   const stones: string[] = [];
   const target = sorted.at(-1);
   if (target === undefined) return stones;
   let at = current;
-  while (compareVersions(at, target.update.fromAtLeast) < 0) {
-    const reachable = sorted.filter((m) => compareVersions(m.version, at) > 0 && compareVersions(at, m.update.fromAtLeast) >= 0);
+  while (compareVersions(at, target.fromAtLeast) < 0) {
+    const reachable = sorted.filter((m) => compareVersions(m.version, at) > 0 && compareVersions(at, m.fromAtLeast) >= 0);
     const next = reachable.at(-1);
-    if (next === undefined) throw new Error(`no stepping stone from ${at} toward ${target.version}: ${target.version} needs ${target.update.fromAtLeast} or later`);
+    if (next === undefined) throw new Error(`no stepping stone from ${at} toward ${target.version}: ${target.version} needs ${target.fromAtLeast} or later`);
     stones.push(next.version);
     at = next.version;
   }
   return stones;
+}
+
+/** The stepping stones over a sorted list of manifests (`steppingStonesOf`). */
+function steppingStones(current: string, sorted: readonly ReleaseManifest[]): string[] {
+  return steppingStonesOf(current, sorted.map((m) => ({ version: m.version, fromAtLeast: m.update.fromAtLeast })));
 }
 
 /** Combine a path's manifests into one answer (§ "Jumping several versions"); pure and deterministic. */

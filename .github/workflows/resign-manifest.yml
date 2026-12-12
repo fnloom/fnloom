@@ -1,0 +1,95 @@
+# Signs a release's update manifest that was attached without its signature, and adds `manifest.json.sig` to the
+# release. 0.9.0 is the one: it shipped while a missing FNLOOM_RELEASE_KEY only warned ("the manifest is attached
+# unsigned"), so fnloom.com/updates/v1/releases/0.9.0/manifest.json.sig is a 404. Since 0.9.1 a missing key fails the
+# release instead (release.yml), so this is for repairs only.
+#
+# By hand only (workflow_dispatch), on the self-hosted runner, in the `release-sign` environment (the owner approves
+# each run), like release.yml's `manifest` job. It signs the exact bytes already on the release (never a rebuilt
+# manifest), only after checking the manifest is that version's and that every npm tarball it lists has the hash npm
+# serves; it checks the signature against the keys hubs trust; it never replaces a file the release already has.
+name: resign-manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release (x.y.z) whose manifest.json has no manifest.json.sig
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GIT_ASK_YESNO: 'false'
+
+jobs:
+  sign:
+    runs-on: [self-hosted, Windows]
+    environment: release-sign
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: The release's manifest, as attached
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then echo "::error::not a version: $VERSION"; exit 1; fi
+          assets=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          if ! printf '%s\n' "$assets" | grep -qx manifest.json; then echo "::error::v$VERSION has no manifest.json"; exit 1; fi
+          if printf '%s\n' "$assets" | grep -qx manifest.json.sig; then echo "::error::v$VERSION already has manifest.json.sig: nothing to do"; exit 1; fi
+          rm -rf .resign && mkdir .resign
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern manifest.json --dir .resign
+      - name: It is this version's, and its npm tarballs match npm
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const m = JSON.parse(readFileSync(".resign/manifest.json", "utf8"));
+            const version = process.env.VERSION;
+            if (m.product !== "fnloom" || m.version !== version) { console.error(`::error::the manifest is for ${m.product} ${m.version}, not fnloom ${version}`); process.exit(1); }
+            let checked = 0;
+            for (const a of m.artifacts ?? []) {
+              const at = typeof a.url === "string" ? a.url.indexOf("/-/") : -1;
+              if (!a.url?.startsWith("https://registry.npmjs.org/") || at < 0) continue;
+              const name = a.url.slice("https://registry.npmjs.org/".length, at);
+              const res = await fetch(`https://registry.npmjs.org/${name}/${version}`);
+              if (!res.ok) { console.error(`::error::npm has no ${name}@${version} (${res.status})`); process.exit(1); }
+              const integrity = (await res.json()).dist?.integrity;
+              if (integrity !== `sha512-${a.sha512}`) { console.error(`::error::${name}@${version} on npm is not the tarball the manifest lists`); process.exit(1); }
+              checked++;
+            }
+            if (checked === 0) { console.error("::error::the manifest lists no npm tarball to check"); process.exit(1); }
+            console.log(`fnloom ${version}: ${checked} npm tarball(s) match the manifest`);
+          '
+      - name: Sign it
+        shell: bash
+        env:
+          FNLOOM_RELEASE_KEY: ${{ secrets.FNLOOM_RELEASE_KEY }}
+        run: |
+          if [ -z "$FNLOOM_RELEASE_KEY" ]; then echo "::error::FNLOOM_RELEASE_KEY is not set in the release-sign environment"; exit 1; fi
+          npx tsx scripts/release/sign.ts sign .resign/manifest.json
+          npx tsx scripts/release/sign.ts verify-trusted .resign/manifest.json
+      - name: Add the signature to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "v$VERSION" .resign/manifest.json.sig --repo "$GITHUB_REPOSITORY"

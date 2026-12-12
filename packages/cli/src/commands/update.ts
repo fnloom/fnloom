@@ -24,6 +24,8 @@ import { HUB_OPTIONS, command, type CliOutput } from '../command.ts';
 export function printUpdates(view: UpdatesView, out: CliOutput): void {
   out.line(`fnloom ${view.version} (${view.settings.channel})`);
   if (view.lastCheck !== undefined) out.line(view.lastCheck.ok ? `checked ${new Date(view.lastCheck.at).toISOString()}` : `couldn't check: ${view.lastCheck.error ?? ''}`);
+  for (const skipped of view.lastCheck?.unavailable ?? []) out.line(`skipped ${skipped.version}: ${skipped.why}`);
+  if (view.lastCheck?.held !== undefined) out.line(view.lastCheck.held);
   if (view.available !== undefined) {
     out.line(`available: ${view.available.version} (${view.available.notes[0]?.notes.title ?? ''})`);
     for (const change of view.available.destructive) out.line(`  changes your data: ${change.what}`);

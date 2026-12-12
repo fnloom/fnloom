@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 import type { ReleaseManifest } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { checkFeed } from './feed.ts';
+import { checkFeed, checkProblem, FeedFileError } from './feed.ts';
 import { signatureProblem, signedByAny, trustedKeys, type TrustedKey } from './keys.ts';
 import { damage, isVerified, readCurrent, runtimeLaunch, stageRuntime, writeCurrent } from './stage.ts';
 import { packTarGz, unpackTarGz, unpackTarGzFile } from './tar.ts';
@@ -146,19 +146,19 @@ describe('the control wire', () => {
 });
 
 /** A test feed in a folder: a channel index and manifests, signed with a test key. */
-function feedFolder(versions: ReadonlyArray<{ version: string; artifacts?: ReleaseManifest['artifacts'] }>, signer = testKey()): { base: string; key: TrustedKey; dir: string } {
+function feedFolder(versions: ReadonlyArray<{ version: string; artifacts?: ReleaseManifest['artifacts']; fromAtLeast?: string; destructive?: boolean }>, signer = testKey()): { base: string; key: TrustedKey; dir: string } {
   const dir = temp('feed');
   const write = (path: string, bytes: Buffer): void => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, bytes); writeFileSync(`${path}.sig`, signer.sign(bytes)); };
-  for (const { version, artifacts = [] } of versions) {
+  for (const { version, artifacts = [], fromAtLeast = '0.0.1' } of versions) {
     const manifest = {
       format: 1, product: 'fnloom', version, channel: 'stable', date: '2026-12-04T00:00:00Z', keyId: signer.key.keyId, notes: { title: `fnloom ${version}` },
-      update: { fromAtLeast: '0.0.1', rolling: true, frontendRefresh: 'soft', apiEpoch: 1, apiAccepts: [1], schema: { epoch: 1, readsFrom: 1, minReader: 1 }, systems: { protocol: { min: 1, max: 2 } }, runtime: { nodeRange: '>=22' } },
+      update: { fromAtLeast, rolling: true, frontendRefresh: 'soft', apiEpoch: 1, apiAccepts: [1], schema: { epoch: 1, readsFrom: 1, minReader: 1 }, systems: { protocol: { min: 1, max: 2 } }, runtime: { nodeRange: '>=22' } },
       artifacts,
     };
     write(join(dir, 'releases', version, 'manifest.json'), Buffer.from(JSON.stringify(manifest)));
   }
   const latest = versions.at(-1)?.version ?? '0.0.1';
-  const index = { format: 1, channel: 'stable', latest, versions: versions.map(({ version }) => ({ version, date: '2026-12-04', fromAtLeast: '0.0.1', rolling: true, frontendRefresh: 'soft', destructive: false, actions: 0, title: version })), generatedAt: '2026-12-04' };
+  const index = { format: 1, channel: 'stable', latest, versions: versions.map(({ version, fromAtLeast = '0.0.1', destructive = false }) => ({ version, date: '2026-12-04', fromAtLeast, rolling: true, frontendRefresh: 'soft', destructive, actions: 0, title: version })), generatedAt: '2026-12-04' };
   write(join(dir, 'channels', 'stable.json'), Buffer.from(JSON.stringify(index)));
   return { base: pathToFileURL(dir).href, key: signer.key, dir };
 }
@@ -172,11 +172,70 @@ describe('the feed', () => {
     expect((await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.2.0', channel: 'stable', now: 1 })).found).toBeUndefined();
   });
 
-  it('refuses an index or a manifest with a bad signature', async () => {
+  it('refuses an index with a bad signature, and never uses a manifest with one', async () => {
     const feed = feedFolder([{ version: '1.1.0' }]);
     await expect(checkFeed({ baseUrl: feed.base, keys: [testKey().key], version: '1.0.0', channel: 'stable', now: 1 })).rejects.toThrow("can't be trusted");
     writeFileSync(join(feed.dir, 'releases', '1.1.0', 'manifest.json.sig'), testKey().sign(Buffer.from('x')));
-    await expect(checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.0.0', channel: 'stable', now: 1 })).rejects.toThrow('the signature is wrong');
+    const result = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.0.0', channel: 'stable', now: 1 });
+    expect(result.found).toBeUndefined();
+    expect(result.unavailable).toEqual([{ version: '1.1.0', why: "its release notes can't be trusted: the signature is wrong" }]);
+    expect(result.held).toBe("1.1.0 isn't available from the update folder right now, so this hub can't update past it yet.");
+  });
+
+  it('goes past an old release whose signature is missing, naming it, when nothing on the path needs it', async () => {
+    const feed = feedFolder([{ version: '1.1.0' }, { version: '1.2.0' }, { version: '1.3.0' }]);
+    rmSync(join(feed.dir, 'releases', '1.1.0', 'manifest.json.sig'));
+    const result = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.0.0', channel: 'stable', now: 1 });
+    expect(result.unavailable).toEqual([{ version: '1.1.0', why: 'its signature is missing from the update folder' }]);
+    expect(result.held).toBeUndefined();
+    expect(result.found?.combined.to).toBe('1.3.0');
+    expect(result.found?.combined.versions).toEqual(['1.2.0', '1.3.0']);
+    expect(result.found?.manifests.map((m) => m.manifest.version)).toEqual(['1.2.0', '1.3.0']);
+    expect(result.found?.combined.warnings.join(' ')).toContain("1.1.0's release notes couldn't be checked");
+  });
+
+  it('goes past a release signed by a key it does not trust, and never uses it', async () => {
+    const feed = feedFolder([{ version: '1.1.0' }, { version: '1.2.0' }]);
+    const manifest = readFileSync(join(feed.dir, 'releases', '1.2.0', 'manifest.json'));
+    writeFileSync(join(feed.dir, 'releases', '1.1.0', 'manifest.json.sig'), testKey().sign(readFileSync(join(feed.dir, 'releases', '1.1.0', 'manifest.json'))));
+    const result = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.0.0', channel: 'stable', now: 1 });
+    expect(result.unavailable.map((u) => u.version)).toEqual(['1.1.0']);
+    expect(result.found?.combined.to).toBe('1.2.0');
+    expect(result.found?.manifests.map((m) => m.bytes.equals(manifest))).toEqual([true]);
+  });
+
+  it('stops before a missing release the path needs, saying so, and offers the newest one before it', async () => {
+    // 1.3.0 updates only from 1.2.0, the stepping stone, whose manifest is missing
+    const feed = feedFolder([{ version: '1.1.0' }, { version: '1.2.0' }, { version: '1.3.0', fromAtLeast: '1.2.0' }]);
+    rmSync(join(feed.dir, 'releases', '1.2.0', 'manifest.json'));
+    const result = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.0.0', channel: 'stable', now: 1 });
+    expect(result.unavailable).toEqual([{ version: '1.2.0', why: 'its release notes are missing from the update folder' }]);
+    expect(result.held).toBe("1.2.0 isn't available from the update folder right now, so this hub can't update past it yet.");
+    expect(result.found?.combined.to).toBe('1.1.0');
+    // already past what is reachable: nothing found, the reason kept
+    const stuck = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.1.0', channel: 'stable', now: 1 });
+    expect(stuck.found).toBeUndefined();
+    expect(stuck.held).toContain("1.2.0 isn't available");
+  });
+
+  it("doesn't go past a missing release that changes data, by the index's word", async () => {
+    const feed = feedFolder([{ version: '1.1.0', destructive: true }, { version: '1.2.0' }]);
+    rmSync(join(feed.dir, 'releases', '1.1.0', 'manifest.json'));
+    const result = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '1.0.0', channel: 'stable', now: 1 });
+    expect(result.found).toBeUndefined();
+    expect(result.held).toContain("1.1.0 isn't available");
+  });
+
+  it('says plainly when this hub is too old for every version, without failing the check', async () => {
+    const feed = feedFolder([{ version: '1.1.0', fromAtLeast: '1.0.5' }]);
+    const result = await checkFeed({ baseUrl: feed.base, keys: [feed.key], version: '0.0.0', channel: 'stable', now: 1 });
+    expect(result.found).toBeUndefined();
+    expect(result.held).toBe('fnloom 1.1.0 needs 1.0.5 or later, and no version on the way can take this hub (0.0.0) there.');
+  });
+
+  it('names a whole check failure in a few words, never the address', () => {
+    expect(checkProblem(new FeedFileError('https://fnloom.com/updates/v1/channels/stable.json.sig', 404), 'https://fnloom.com/updates/v1')).toBe('the signature of the list of versions is missing from fnloom.com');
+    expect(checkProblem(new FeedFileError('https://fnloom.com/updates/v1/channels/stable.json', 503), 'https://fnloom.com/updates/v1')).toBe('fnloom.com answered 503 for the list of versions');
   });
 
   it('remembers revoked keys and the newest list, refusing an older one served later', async () => {
