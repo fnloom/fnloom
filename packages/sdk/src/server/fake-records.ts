@@ -198,20 +198,37 @@ function compare(a: Json | undefined, b: Json | undefined): number {
   return textOf(a).localeCompare(textOf(b));
 }
 
-/** Whether a field value passes one filter. */
+/**
+ * Whether a field value passes one filter. A list (`categories: text[]`) passes as the hub's does: when any of its
+ * values passes (none, for `isNot` and `notIn`), the list operators comparing its values as a set, `empty` with none.
+ */
 function matches(filter: Filter, value: Json | undefined): boolean {
+  if (Array.isArray(value)) { return listMatches(filter, value); }
   switch (filter.op) {
-    case 'is': return value === filter.value;
+    case 'is': case 'has': return value === filter.value;
     case 'isNot': return value !== filter.value;
     case 'gt': return compare(value, filter.value) > 0 && value !== undefined;
     case 'gte': return compare(value, filter.value) >= 0 && value !== undefined;
     case 'lt': return compare(value, filter.value) < 0 && value !== undefined;
     case 'lte': return compare(value, filter.value) <= 0 && value !== undefined;
     case 'contains': return textOf(value).toLowerCase().includes(String(filter.value).toLowerCase());
-    case 'in': return filter.values.some((one) => one === value);
-    case 'notIn': return !filter.values.some((one) => one === value);
+    case 'in': case 'hasAny': return filter.values.some((one) => one === value);
+    case 'notIn': case 'hasNone': return !filter.values.some((one) => one === value);
+    case 'hasAll': return filter.values.every((one) => one === value);
     case 'between': return value !== undefined && compare(value, filter.from) >= 0 && compare(value, filter.to) <= 0;
     case 'empty': return value === undefined || value === null || value === '';
     case 'notEmpty': return !(value === undefined || value === null || value === '');
+  }
+}
+
+/** Whether a list field's values pass one filter (`matches`). */
+function listMatches(filter: Filter, values: readonly Json[]): boolean {
+  switch (filter.op) {
+    case 'empty': return values.length === 0;
+    case 'notEmpty': return values.length > 0;
+    case 'isNot': return !values.some((one) => one === filter.value);
+    case 'notIn': case 'hasNone': return !values.some((one) => filter.values.some((wanted) => wanted === one));
+    case 'hasAll': return filter.values.every((wanted) => values.includes(wanted));
+    case 'is': case 'has': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': case 'in': case 'hasAny': case 'between': return values.some((one) => matches(filter, one));
   }
 }

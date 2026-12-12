@@ -1,6 +1,6 @@
 /**
  * Queries on the data system's records (build 8, `core/data.ts`): filters and sorts on the top-level fields of a
- * record's value, pushed into SQL with the driver's JSON value (`StoreSql.jsonValue`, SQLite's `json_extract`), counted and paged by offset. The value is JSON text in the
+ * record's value (filters on a list-of-text field test its elements: `has`, `hasAny`, `hasAll`, `hasNone`), pushed into SQL with the driver's JSON value (`StoreSql.jsonValue`, SQLite's `json_extract`), counted and paged by offset. The value is JSON text in the
  * `records` table's `value` column; each field is read with a bound JSON path, so a field name never becomes SQL.
  * The data service checks field names against the stored type before it asks; this only reads.
  */
@@ -11,7 +11,7 @@ import { RowCodec } from './codec.ts';
 import { CellSchema, type Scope, type StoredRow } from './db.ts';
 import type { StoreSql } from './driver.ts';
 import { StoreError } from './errors.ts';
-import { type FilterAt, filterSql } from './lists.ts';
+import { type FilterAt, filterSql, listFilterSql } from './lists.ts';
 import { TABLE_DEFS, tableLayout } from './schema.ts';
 
 /** One read of a stored type's records. */
@@ -22,6 +22,11 @@ export interface RecordFind {
   /** Only these records (the ones a text or semantic search found). */
   readonly ids?: readonly RecordId[] | undefined;
   readonly filters: readonly Filter[];
+  /**
+   * The filtered fields that hold a list of values (a `text[]` field): a filter on one tests the list's elements
+   * (`listFilterSql`), never the list as one value.
+   */
+  readonly lists?: readonly string[] | undefined;
   readonly sort: readonly Sort[];
   readonly offset: number;
   readonly limit: number;
@@ -57,15 +62,24 @@ function field(dialect: StoreSql, name: string): FilterAt {
   return { value: dialect.jsonValue(sql`${sql.ref('value')}`, `$.${name}`), json: true };
 }
 
+/** One filter on a field of the value: on its elements when the field holds a list, else on the value itself. */
+function fieldFilter(dialect: StoreSql, filter: Filter, lists: ReadonlySet<string>): RawBuilder<SqlBool> {
+  if (!lists.has(filter.field)) return filterSql(dialect, field(dialect, filter.field), filter);
+  if (!RECORD_FIELD.test(filter.field)) throw new StoreError('bad-query', `records: "${filter.field}" is not a field name`);
+  // qualified: inside the elements' subquery a bare `value` is the element's own (`json_each`'s value column)
+  return listFilterSql(dialect, sql`${sql.ref('records.value')}`, `$.${filter.field}`, filter);
+}
+
 /** The `where` of a read. */
-function whereOf(dialect: StoreSql, query: Pick<RecordFind, 'type' | 'owner' | 'ids' | 'filters'>): RawBuilder<SqlBool> {
+function whereOf(dialect: StoreSql, query: Pick<RecordFind, 'type' | 'owner' | 'ids' | 'filters' | 'lists'>): RawBuilder<SqlBool> {
+  const lists = new Set(query.lists ?? []);
   if (query.ids?.length === 0) return FALSE;
   const parts = [
     sql<SqlBool>`${sql.ref('type')} = ${query.type}`,
     ...(query.owner === undefined ? [] : [sql<SqlBool>`${sql.ref('owner')} = ${query.owner}`]),
     ...(query.ids === undefined ? [] : [sql<SqlBool>`${sql.ref('id')} in (${sql.join([...query.ids])})`]),
-    // each filter: the shared translation (`lists.ts`) on the field's value
-    ...query.filters.map((filter) => filterSql(dialect, field(dialect, filter.field), filter)),
+    // each filter: the shared translation (`lists.ts`) on the field's value, or on its elements for a list
+    ...query.filters.map((filter) => fieldFilter(dialect, filter, lists)),
   ];
   return parts.length === 0 ? TRUE : sql<SqlBool>`${sql.join(parts, sql` and `)}`;
 }

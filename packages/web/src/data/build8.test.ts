@@ -15,7 +15,8 @@ import { failingCaller, fakeCaller, fakeStores } from '../test/fakes.ts';
 import { run } from '../chat/test/fakes.ts';
 import ItemHistory from '../components/versions/ItemHistory.vue';
 import { ITEM_VERSIONS } from '../components/versions/versions.ts';
-import { filterLabel, filtersOf, filtersParam, recordIdOf, recordTableQuery, sortOf, sortParam, storageWords } from './logic/data.ts';
+import { filterLabel, filtersOf, filtersParam, listColumn, recordIdOf, recordTableQuery, sortOf, sortParam, storageWords, typedFilter } from './logic/data.ts';
+import RecordFilters from './components/RecordFilters.vue';
 import { NOTE_TYPE, SAMPLE_RECORD_TABLE, SAMPLE_TABLE, SAMPLE_WIDGET, sampleItemVersions } from './test/samples.ts';
 import { collapsedByDefault } from '../chat/state/collapse.ts';
 import { groupPieces } from '../chat/logic/groups.ts';
@@ -49,6 +50,22 @@ describe('the Data pages\' logic', () => {
     });
     expect(recordIdOf(SAMPLE_TABLE, SAMPLE_TABLE.rows[1] ?? [])).toBe('rec_note_2');
     expect(storageWords({ shape: 'table', owner: 'person', search: { text: ['title', 'body'], embed: true } })).toBe("Many records · each person's own · searched by title, body and meaning");
+  });
+
+  it('filters a list of texts by its values, typed with commas between them', async () => {
+    const categories = { name: 'categories', kind: 'json' as const, nullable: false, type: { name: 'list', generic: { V: { name: 'text' } } } };
+    const meta = { name: 'meta', kind: 'json' as const, nullable: true, type: { name: 'obj', props: {} } };
+    expect([listColumn(categories), listColumn(meta)]).toEqual([true, false]);
+    expect(typedFilter('categories', 'hasAll', ' home, money ,', false)).toEqual({ field: 'categories', op: 'hasAll', values: ['home', 'money'] });
+    expect(filterLabel({ field: 'categories', op: 'hasAny', values: ['home', 'money'] })).toBe('categories has any of home, money');
+    const wrapper = mount(RecordFilters, { props: { columns: [categories, meta], filters: [] }, attachTo: document.body });
+    await wrapper.get('[data-testid="record-filter-add"]').trigger('click');
+    // only the list is offered (an object column is not), and it starts on its own ways to compare
+    expect(wrapper.find('[data-testid="record-filter-op"]').exists()).toBe(true);
+    await wrapper.get('[data-testid="record-filter-value"] input').setValue('home');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('change')?.[0]?.[0]).toEqual([{ field: 'categories', op: 'has', value: 'home' }]);
+    wrapper.unmount();
   });
 });
 

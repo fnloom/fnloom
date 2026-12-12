@@ -21,7 +21,7 @@ import { actingAs } from '../store/acting.ts';
 import { RECORD_FIELD } from '../store/records.ts';
 import type { DataEnv } from './env.ts';
 import type { PeopleRules } from '../access/people.ts';
-import { columnOf, fieldTypeOf, queryable, recordFields, type RecordField } from './fields.ts';
+import { columnOf, fieldOpsOf, filterable, queryable, recordFields, type RecordField } from './fields.ts';
 import type { DataAsker, DataService } from './index.ts';
 
 /** What the data service uses. */
@@ -111,13 +111,13 @@ export class StoreDataService implements DataService {
     const list = query.query ?? {};
     const offset = offsetOf(list.cursor);
     const limit = list.limit ?? this.#deps.settings.FNLOOM_RECORD_PAGE;
-    const { filters, sort } = this.#checked(stored, list.filters ?? [], list.sort ?? []);
+    const { filters, sort, lists } = this.#checked(stored, list.filters ?? [], list.sort ?? []);
     const text = [query.search, list.text].filter((t): t is string => t !== undefined && t.trim() !== '').join(' ');
     const ranked = text === '' ? undefined : await this.#searched(stored, text, asker);
     const ownOnly = this.#ownOnly(stored.type, asker);
     const found = await this.#asAsker(ownOnly, asker, () => this.#deps.store.recordQueries.find({
       type: stored.type.name, owner: ownOnly ? asker.actor : undefined,
-      ids: ranked, filters, sort,
+      ids: ranked, filters, lists, sort,
       // a search with no sort of its own is read in rank order below, so it pages over the whole ranked set
       offset: ranked !== undefined && sort.length === 0 ? 0 : offset, limit: ranked !== undefined && sort.length === 0 ? ranked.length || 1 : limit,
     }));
@@ -294,22 +294,25 @@ export class StoreDataService implements DataService {
     return record.type === stored.type.name && (!this.#ownOnly(stored.type, asker) || record.owner === asker.actor);
   }
 
-  /** Filters and sorts on the type's queryable fields with operators their type takes; refused (400) otherwise. */
-  #checked(stored: Stored, filters: readonly Filter[], sort: readonly Sort[]): { filters: Filter[]; sort: Sort[] } {
+  /**
+   * Filters on the type's filterable fields (a list of texts too) with operators their type takes, and sorts on its
+   * queryable ones; refused (400) otherwise. `lists` names the filtered fields that hold lists.
+   */
+  #checked(stored: Stored, filters: readonly Filter[], sort: readonly Sort[]): { filters: Filter[]; sort: Sort[]; lists: string[] } {
     const byName = new Map(stored.fields.map((field) => [field.name, field]));
     const problems: string[] = [];
     for (const filter of filters) {
       const field = byName.get(filter.field);
-      if (field === undefined || !queryable(field) || !RECORD_FIELD.test(field.name)) { problems.push(`${stored.type.name} has no filterable field "${filter.field}".`); continue; }
-      const ops: readonly string[] = OPS_BY_TYPE[fieldTypeOf(field)];
-      if (!ops.includes(filter.op)) { problems.push(`${field.name} does not take "${filter.op}".`); }
+      if (field === undefined || !filterable(field) || !RECORD_FIELD.test(field.name)) { problems.push(`${stored.type.name} has no filterable field "${filter.field}".`); continue; }
+      if (!fieldOpsOf(field).includes(filter.op)) { problems.push(`${field.name} does not take "${filter.op}".`); }
     }
     for (const key of sort) {
       const field = byName.get(key.field);
       if (field === undefined || !queryable(field) || !RECORD_FIELD.test(field.name)) { problems.push(`${stored.type.name} cannot be sorted by "${key.field}".`); }
     }
     if (problems.length > 0) { throw reject(400, 'BAD_RECORD_QUERY', problems.join(' ')); }
-    return { filters: [...filters], sort: [...sort] };
+    const lists = [...new Set(filters.map((filter) => filter.field))].filter((name) => byName.get(name)?.list === true);
+    return { filters: [...filters], sort: [...sort], lists };
   }
 
   /**

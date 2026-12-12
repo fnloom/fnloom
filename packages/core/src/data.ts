@@ -15,6 +15,7 @@
  * hub link; the web app's Data page (`/data/:type`) and the hub fns `hub/records_*` do the same.
  */
 import { z } from 'zod';
+import type { GinTypeDef } from './gin.ts';
 import { ListQuery } from './query.ts';
 import { ActorId, IDS, Json, PageRequest, QualifiedName, RunId, SystemName, Timestamp, page } from './primitives.ts';
 
@@ -180,3 +181,29 @@ export type DataSetQuery = z.infer<typeof DataSetQuery>;
 
 export const DataSetPage = page(DataSetView);
 export type DataSetPage = z.infer<typeof DataSetPage>;
+
+// ─── List fields ──────────────────────────────────────────────────────────────
+
+/** The gin types whose values are text, as a list field's items (`isTextList`). */
+const TEXT_ITEMS: ReadonlySet<string> = new Set(['text', 'string', 'email', 'url', 'uuid']);
+
+/** A gin type with its `optional` / `nullable` wrappers taken off. */
+function unwrapped(def: GinTypeDef): GinTypeDef {
+  const inner = (def.name === 'optional' || def.name === 'nullable') ? def.generic?.['T'] : undefined;
+  return inner === undefined ? def : unwrapped(inner);
+}
+
+/**
+ * Whether a stored type's field (its gin type) is a list of texts: `list<text>`, or a list of a text enum (`categories:
+ * text[]`, `labels: ('bug' | 'idea')[]`), optional or not. Such a field is filtered by its values on the Data page,
+ * `hub/records_find` and `ctx.data.find`: `has`, `hasAny`, `hasAll`, `hasNone` (`LIST_OPS`), `contains` (any value
+ * holds the text), `empty`; it is never sorted.
+ */
+export function isTextList(def: GinTypeDef): boolean {
+  const list = unwrapped(def);
+  const item = list.name === 'list' ? list.generic?.['V'] : undefined;
+  if (item === undefined) { return false; }
+  const inner = unwrapped(item);
+  const value = inner.name === 'enum' ? inner.generic?.['V'] : inner;
+  return value !== undefined && TEXT_ITEMS.has(value.name);
+}

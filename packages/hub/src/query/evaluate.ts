@@ -69,7 +69,11 @@ function compare(reading: string | number | boolean, value: FilterValue): number
   return undefined;
 }
 
-/** Whether a row's reading passes one filter. A list field passes when any of its values does (none, for negations). */
+/**
+ * Whether a row's reading passes one filter. A list field passes when any of its values does (none, for negations);
+ * the list operators compare its values as a set (`has` one, `hasAny` / `hasAll` / `hasNone` of several). A single
+ * value reads as a list of one.
+ */
 export function passes(reading: FieldReading, filter: Filter, decl: FieldDecl): boolean {
   const values = each(reading);
   switch (filter.op) {
@@ -88,6 +92,10 @@ export function passes(reading: FieldReading, filter: Filter, decl: FieldDecl): 
     case 'gte': return values.some((v) => { const c = compare(v, filter.value); return c !== undefined && c >= 0; });
     case 'lt': return values.some((v) => (compare(v, filter.value) ?? 0) < 0);
     case 'lte': return values.some((v) => { const c = compare(v, filter.value); return c !== undefined && c <= 0; });
+    case 'has': return values.some((v) => equals(v, filter.value, decl));
+    case 'hasAny': return filter.values.some((w) => values.some((v) => equals(v, w, decl)));
+    case 'hasAll': return filter.values.every((w) => values.some((v) => equals(v, w, decl)));
+    case 'hasNone': return !filter.values.some((w) => values.some((v) => equals(v, w, decl)));
   }
 }
 
