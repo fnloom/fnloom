@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { ActorId, systemLinkSpec } from '@fnloom/core';
 import { fake, fakeModules, rig } from '../api/testing/rig.ts';
 import type { HubModules } from './index.ts';
-import { assemble } from './services.ts';
+import { apiServices, assemble } from './services.ts';
+import { mintId, PushId, type Notification } from '@fnloom/core';
+import { MemoryFiles, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
+import { memoryLog, testStore } from '../testing.ts';
+import { MemoryEventBus } from '../bus/memory.ts';
+import type { IdentityContext } from '../api/identity-providers.ts';
 import { JwtSystemTokens } from '../link/tokens.ts';
 
 const extras = { peers: peers(systemLinkSpec), hubActor: ActorId.parse('act_hub'), systemTokens: new JwtSystemTokens({ secret: 'x'.repeat(32), ttl: 60_000 }) };
@@ -55,5 +60,40 @@ describe('assemble', () => {
     };
     const { builds } = assemble(r.hub, r.api, modules, extras);
     expect(() => builds()).toThrow(/link -> execution -> link/);
+  });
+});
+
+describe('apiServices', () => {
+  async function api(identityProviders: Parameters<typeof apiServices>[1]['identityProviders']) {
+    const { log, records } = memoryLog();
+    const store = await testStore({ log });
+    const bus = new MemoryEventBus(() => undefined);
+    const services = apiServices({ settings: testSettings(), log, clock: () => 1, bus, store }, {
+      keys: TEST_KEYS, files: new MemoryFiles(), presign: { presignUpload: (key) => Promise.resolve(`/up/${key}`), presignDownload: (key) => Promise.resolve(`/down/${key}`) },
+      pushSender: { send: () => Promise.reject(new Error('push service down')) }, ...(identityProviders === undefined ? {} : { identityProviders }),
+    });
+    return { services, store, records };
+  }
+
+  it('adds the identity providers extensions bring, each made with its extension\'s settings', async () => {
+    const seen: IdentityContext[] = [];
+    const { services } = await api([{
+      settings: { sso: { issuer: 'https://id.example' } },
+      make: (context) => { seen.push(context); return { name: 'oidc', options: () => [{ id: 'oidc', label: 'Company sign-in', href: '/sign-in/oidc' }] }; },
+    }]);
+    expect(services.signIns.list().map((provider) => provider.name)).toEqual(['password', 'oidc']);
+    expect(services.signIns.options()).toEqual([{ id: 'oidc', label: 'Company sign-in', href: '/sign-in/oidc' }]);
+    expect(seen[0]?.extensionSettings).toEqual({ sso: { issuer: 'https://id.example' } });
+    expect(seen[0]?.auth).toBe(services.auth);
+  });
+
+  it('logs a push a browser\'s push service refused, and goes on', async () => {
+    const { services, store, records } = await api(undefined);
+    const user = ActorId.parse('act_ada');
+    await store.table('pushSubscriptions').insert({ id: PushId.parse('psh_1'), user, endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' }, device: 'd', createdAt: 1 });
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the push reads only the notice's words
+    const notification = { id: mintId('notification'), user, reason: 'turn-done', title: 'Done', body: 'It is done.', createdAt: 1, read: false } as unknown as Notification;
+    expect(await services.push.send(user, notification)).toEqual({ sent: 0, gone: 0 });
+    expect(records.some((record) => record.msg === 'push.failed' && JSON.stringify(record).includes('psh_1'))).toBe(true);
   });
 });

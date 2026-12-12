@@ -21,6 +21,9 @@ import { hubModules } from './modules.ts';
 import { startHub } from './start.ts';
 import { GatewayModelLink, payloadOf, saveAsks, specOf } from './llm-fns.ts';
 
+/** Matchers typed as the values they stand for, so they sit in expected objects. */
+const containing = (text: string): unknown => expect.stringContaining(text);
+
 const dir = mkdtempSync(join(tmpdir(), 'harness-llm-fns-'));
 let running: RunningHub;
 let http: WebRig;
@@ -48,7 +51,7 @@ beforeAll(async () => {
   httpAs = http.as(await http.admin());
   await running.services.store.table('actors').insert({ id: ADA, kind: 'user', name: 'Ada', about: '', email: 'ada@example.com', role: 'admin', createdAt: 1, disabled: false });
   await running.services.store.table('actors').insert({ id: BEN, kind: 'user', name: 'Ben', about: '', email: 'ben@example.com', role: 'member', createdAt: 1, disabled: false });
-});
+}, 60_000);
 
 afterAll(async () => {
   await running.stop();
@@ -283,5 +286,72 @@ describe('the editor\'s endpoints on the web API', () => {
     for (let i = 0; i < 300 && (await running.services.store.table('runs').get(id))?.status !== 'done'; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
     expect((await web.client.call('runTranscript', { run: id }, as)).answer).toEqual({ category: 'bug', urgency: 2 });
     expect(await web.client.call('llmFnRemove', { fn: QualifiedName.parse('hub/http_triage') }, as)).toMatchObject({ fn: 'hub/http_triage' });
+  });
+});
+
+describe('undoing llm fn saves and removals', () => {
+  it('takes a save back (removing a fn it made) and brings a removed fn back', async () => {
+    const { execution, catalog } = running.services;
+    const made = await run('hub/llm_save', { ...TRIAGE, name: 'undo_me' });
+    expect(made.status).toBe('done');
+    expect(await execution.runs.undo(made.run, ADA)).toMatchObject({ status: 'undone', summary: containing('Removed hub/undo_me') });
+    expect(await catalog.fn(QualifiedName.parse('hub/undo_me'))).toBeUndefined();
+
+    const again = await run('hub/llm_save', { ...TRIAGE, name: 'undo_me' });
+    expect(again.status).toBe('done');
+    const removed = await run('hub/llm_remove', { fn: 'hub/undo_me' });
+    expect(removed.status).toBe('done');
+    expect(await execution.runs.undo(removed.run, ADA)).toMatchObject({ status: 'undone', summary: containing('Restored hub/undo_me') });
+    expect(await catalog.fn(QualifiedName.parse('hub/undo_me'))).toMatchObject({ decl: { kind: 'hub/llm' } });
+  });
+});
+
+describe('hub/make_llm, its steps', () => {
+  it('changes a saved llm fn: loads fns, keeps its name and saves over it', async () => {
+    const base = await run('hub/llm_save', { ...TRIAGE, name: 'edit_me', model: { model: TEST_MODEL.id }, maxIterations: 4 });
+    expect(base.status).toBe('done');
+    const draft = { name: 'edit_me', description: 'Sorts a support message, kindly.', usage: 'Use it per message.', instructions: 'Sort kindly: {{args.message}}', fns: [], sample: { message: 'Hello' } };
+    provider.script(
+      calls([['search', { text: 'support message' }]]),
+      calls([['load', { fns: ['hub/fns_search', 'fns_search', 'nowhere/thing'] }]]),
+      calls([['draft', { draft: { ...draft, name: 'renamed' } }]]),
+      calls([['draft', { draft }]]),
+      calls([['save', {}]]),
+      says('Changed hub/edit_me.'),
+    );
+    const made = await run('hub/make_llm', { request: 'Be kinder.', fn: 'hub/edit_me' });
+    expect(made).toMatchObject({ status: 'done', result: { fn: 'hub/edit_me', reused: false, version: 2 } });
+    // what the agent was told: its signature and prompt, the fns it loaded, and to keep the name
+    const told = JSON.stringify(provider.requests.slice(-6).map((request) => request.messages));
+    expect(told).toContain('Change hub/edit_me (keep its name edit_me)');
+    expect(told).toContain('nowhere/thing: no fn you can use has that name.');
+    expect(told).toContain('Keep the name');
+    const fn = await running.services.catalog.fn(QualifiedName.parse('hub/edit_me'));
+    expect(fn === undefined ? undefined : specOf(fn)).toMatchObject({ instructions: 'Sort kindly: {{args.message}}', model: { model: TEST_MODEL.id }, maxIterations: 4 });
+  });
+
+  it('turns a draft away before the signature, a bad signature, a taken name and a reuse of no llm fn, then refuses when nothing is saved', async () => {
+    const draft = { name: 'triage_ticket', description: 'Sorts.', usage: 'Use it.', instructions: 'Sort {{args.message}}', fns: [], sample: { message: 'x' } };
+    provider.script(
+      calls([['search', { text: 'sort messages' }]]),
+      calls([['load', { fns: ['hub/fns_search'] }]]),
+      calls([['draft', { draft }]]),
+      calls([['signature', { args: 'text', returns: { name: 'nope', props: {} } }]]),
+      calls([['signature', { args: { name: 'nope', props: {} }, returns: 5 }]]),
+      calls([['signature', { args: { name: 'obj', props: { message: { type: { name: 'text' } } } }, returns: { name: 'text' } }]]),
+      calls([['draft', { draft }]]),
+      calls([['reuse', { fn: 'hub/chat' }]]),
+      says('I could not make it.'),
+    );
+    const made = await run('hub/make_llm', { request: 'Sort messages.' });
+    expect(made.status).toBe('failed');
+    expect(made.error).toContain('No llm fn was written');
+    const told = JSON.stringify(provider.requests.slice(-9).map((request) => request.messages));
+    expect(told).toContain('Declare the signature first');
+    expect(told).toContain('args must be a gin type');
+    expect(told).toContain('returns must be a gin type');
+    expect(told).toContain('args: \\"nope\\" is not a type');
+    expect(told).toContain('hub/triage_ticket is taken');
+    expect(told).toContain('only an llm fn can be reused');
   });
 });

@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseHubSettings, type HubSettings } from './env.ts';
-import { HubKeys, loadKeys, type KeyMaker } from './keys.ts';
+import { HubKeys, loadKeys, randomSecret, type KeyMaker } from './keys.ts';
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) { rmSync(dir, { recursive: true, force: true }); } });
@@ -55,5 +55,23 @@ describe('loadKeys', () => {
     expect(keys.jwtSecret).toBe(jwt);
     expect(keys.vapid).toEqual({ publicKey: 'envpub', privateKey: 'envpriv' });
     expect(HubKeys.parse(JSON.parse(readFileSync(settings.hubEnv.FNLOOM_KEYS_FILE, 'utf8'))).jwtSecret).not.toBe(jwt);
+  });
+
+  it('fails the start when the keys file can\'t be read, rather than making new keys over it', async () => {
+    const settings = settingsIn();
+    // a folder where the file should be: not a missing file, so nothing is made
+    mkdirSync(settings.hubEnv.FNLOOM_KEYS_FILE, { recursive: true });
+    const maker = counter();
+    await expect(loadKeys(settings, maker)).rejects.toThrow();
+    expect(maker.made).toBe(0);
+  });
+});
+
+describe('randomSecret', () => {
+  it('is 32 random bytes, base64url, different each time', () => {
+    const one = randomSecret();
+    expect(Buffer.from(one, 'base64url')).toHaveLength(32);
+    expect(one).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(randomSecret()).not.toBe(one);
   });
 });
