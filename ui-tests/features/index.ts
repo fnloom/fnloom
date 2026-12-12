@@ -36,6 +36,7 @@ import widgetDrill from './widget-drill.ts';
 import searchPills from './search-pills.ts';
 import schedulePages from './schedule-pages.ts';
 import ollamaPage from './ollama-page.ts';
+import tasksPages from './tasks-pages.ts';
 import chatList from './chat-list.ts';
 import chatSteady from './chat-steady.ts';
 import chatDetail from './chat-detail.ts';
@@ -124,5 +125,5 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill,
-  schedulePages, ollamaPage, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow,
+  schedulePages, ollamaPage, tasksPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow,
 ];

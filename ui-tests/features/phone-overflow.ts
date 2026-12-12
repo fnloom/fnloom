@@ -145,6 +145,10 @@ async function pagesOf(ctx: FeatureContext): Promise<SweepPage[]> {
   }
   add(systemPagePath('claude', 'session', [CLAUDE_WAITING.instance, CLAUDE_WAITING.session]));
   add('/s/schedule/all');
+  // the tasks system's views, a task and its setup (the home is the sidebar's)
+  for (const view of ['list', 'tree', 'board', 'graph', 'gantt']) { add(`/s/tasks/${view}`, { ready: 'main' }); }
+  add('/s/tasks/task/rec_t_design', { ready: 'main' });
+  for (const tab of ['boards', 'types', 'executors']) { add(`/s/tasks/setup/${tab}`, { ready: 'main' }); }
   return out.filter((one) => wanted(one.name));
 }
 

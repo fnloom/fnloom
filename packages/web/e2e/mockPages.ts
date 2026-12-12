@@ -22,11 +22,13 @@ import { images } from '@fnloom/system-images';
 import { mcp } from '@fnloom/system-mcp';
 import { OLLAMA_FNS, ollama } from '@fnloom/system-ollama';
 import { schedule } from '@fnloom/system-schedule';
+import { tasks } from '@fnloom/system-tasks';
 import { widgets } from '@fnloom/system-widgets';
 import { existsSync } from 'node:fs';
 import { instanceView } from '../src/admin/test/build2.ts';
 import { MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import type { MockPages } from './mockHub.ts';
+import { tasksInvoked, tasksRead } from './mockTasks.ts';
 
 /** This checkout, so the builds of two checkouts' mock runs (worktrees side by side) never overwrite each other. */
 const CHECKOUT = createHash('sha256').update(fileURLToPath(new URL('.', import.meta.url))).digest('hex').slice(0, 10);
@@ -37,7 +39,7 @@ export async function mockSystemPages(options: { readonly every?: boolean } = {}
   const more = options.every === true ? [
     { name: 'artifacts', contract: artifacts }, { name: 'images', contract: images }, { name: 'schedule', contract: schedule }, { name: 'fs', contract: fs },
   ] : [];
-  const systems: readonly { readonly name: string; readonly contract: { readonly pages: readonly SystemPageInput[] } }[] = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }, { name: 'ollama', contract: ollama }, ...more];
+  const systems: readonly { readonly name: string; readonly contract: { readonly pages: readonly SystemPageInput[] } }[] = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }, { name: 'ollama', contract: ollama }, { name: 'tasks', contract: tasks }, ...more];
   const built = await Promise.all(systems.map(async ({ name, contract }) => {
     const outDir = join(tmpdir(), `harness-mock-clients-${CHECKOUT}`, name);
     await buildClient({ entry: fileURLToPath(new URL(`../../../systems/${name}/client/index.ts`, import.meta.url)), outDir });
@@ -49,7 +51,7 @@ export async function mockSystemPages(options: { readonly every?: boolean } = {}
   const widgetsClient = { url: `/api${MOCK_CLIENTS}widgets/index.js`, hash: 'mock-widgets' };
   const widgetPages = existsSync(WIDGETS_CLIENT) ? widgets.pages.map((page) => SystemPageView.parse({ ...page, system: 'widgets', client: widgetsClient })) : [];
   return {
-    pages: [...built.flatMap((one) => one.pages), ...widgetPages], instances: {}, read: ollamaRead, clients: Object.fromEntries(built.map((one) => one.file)),
+    pages: [...built.flatMap((one) => one.pages), ...widgetPages], instances: {}, read: (args) => ollamaRead(args) ?? tasksRead(args), invoked: tasksInvoked, clients: Object.fromEntries(built.map((one) => one.file)),
     systemInstances: { ollama: [OLLAMA_DESK] },
   };
 }

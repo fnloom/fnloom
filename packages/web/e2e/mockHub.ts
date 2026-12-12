@@ -278,6 +278,8 @@ export interface MockPages {
   read(args: ReadFnArgs): Json | undefined;
   /** Client files by their path under `/api/mock-clients/` (`fs-machines/index.js`), each a file on disk. */
   readonly clients: Readonly<Record<string, string>>;
+  /** A fn the person ran by hand (a page's run): the tasks pages' changes reach their mock's tasks. */
+  readonly invoked?: (fn: string, args: Json) => void;
   /** A system's instances as the systems list gives them, in place of the mock's own (the ollama page's running `desk`). */
   readonly systemInstances?: Readonly<Record<string, readonly InstanceView[]>>;
 }
@@ -596,7 +598,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       messages: ({ data }) => chat.page(data.session, data.cursor, data.limit ?? 50),
       // as the hub keeps a sent file: a hub upload the model reads by uri, a picture's marks and marked copy beside it
       send: ({ data }) => chat.send(data.session, data.parts.map((part) => (part.type !== 'file' ? part : library.keepSent(part))), data.replyTo),
-      invoke: ({ data }) => chat.invoke(data.session, data.fn, data.args),
+      invoke: ({ data }) => { options.pages?.invoked?.(data.fn, data.args); return chat.invoke(data.session, data.fn, data.args); },
       control: ({ data }) => chat.control(data.session, data.action, data.runs),
       controls: ({ data }) => chat.controls(data.session),
       // who is in a chat, by name: the one account owns it, and the chat agent answers
