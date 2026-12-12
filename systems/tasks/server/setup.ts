@@ -15,6 +15,8 @@ import { Filter, type PreviewAnswer, type PreviewPart } from '@fnloom/core';
 import { encodeValue, type Infer } from '@fnloom/sdk';
 import { ExecutorPayload, stored, type TasksContract } from '../shared/index.ts';
 import type { BoardValue, CategoryValue, ExecutorValue, PlayerValue, TaskTypeValue } from '../shared/types.ts';
+import { TASK_STATES } from '../shared/states.ts';
+import { defaultSubStatus, subStatusesOf } from '../shared/styles.ts';
 import { targetProblems } from './exec/kind.ts';
 import type { TaskFns } from './fns.ts';
 import { guard } from './fns.ts';
@@ -84,6 +86,11 @@ export function setupFns(deps: ServiceDeps): Pick<TaskFns, 'setup' | 'board_save
             categories: kinds.has('categories') ? (await list(Category)).filter((c) => fits(c.value.board)).map((c) => ({ id: c.id, key: c.value.key, label: c.value.label, ...(c.value.parent === undefined ? {} : { parent: c.value.parent }) })) : [],
             players: kinds.has('players') ? (await list(Player)).map((p) => ({ id: p.id, name: p.value.name, ...(p.value.about === undefined ? {} : { about: s.fence(p.value.about, p.value.owner, 'player notes', p.id) ?? '' }) })) : [],
             executors: kinds.has('executors') ? (await list(Executor)).filter((e) => fits(e.value.board)).map((e) => ({ id: e.id, name: e.value.name, target: targetWords(e.value), trigger: e.value.trigger, enabled: e.value.enabled })) : [],
+            subStatuses: TASK_STATES.flatMap((state) => {
+              const texts = subStatusesOf(s.styles, state).map((def) => def.text);
+              const fallback = defaultSubStatus(s.styles, state);
+              return texts.length === 0 ? [] : [{ state, subStatuses: texts, ...(fallback === undefined ? {} : { default: fallback }) }];
+            }),
           });
         });
       },

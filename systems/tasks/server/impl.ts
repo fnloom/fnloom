@@ -56,7 +56,7 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
       series: seriesKind(service),
     },
     onRecordChanged: async (change, ctx) => {
-      await onTaskRecordChanged(change, { store: taskStoreOf(ctx.store), data: ctx.data, now: clock, embed: (texts) => ctx.llm.embed(texts) });
+      await onTaskRecordChanged(change, { store: taskStoreOf(ctx.store), data: ctx.data, now: clock, embed: (texts) => ctx.llm.embed(texts), styles: ctx.config });
       dispatcher.nudge();
     },
     events: {
@@ -72,7 +72,7 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
           edition.auditLog = capabilities.includes('audit.systems');
           edition.remoteExecutors = capabilities.includes('executors.remote');
         }
-        await reconcile({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock }).catch((error: unknown) => {
+        await reconcile({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock, styles: ctx.config }).catch((error: unknown) => {
           ctx.log.warn('tasks.reconcile.failed', { error: error instanceof Error ? error.message : String(error) });
         });
         dispatcher.start(ctx, { ...(deps.tick === undefined ? {} : { every: deps.tick }) });

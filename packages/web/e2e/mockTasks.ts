@@ -403,7 +403,7 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
     case 'tasks/estimate':
       return encodeValue(FNS.estimate.returns, { suggestions: [{ measure: 'time', value: 6 * HOUR, low: 4 * HOUR, high: 9 * HOUR, how: 'actuals', basedOn: 7, similar: [] }, { measure: 'cost', how: 'none', basedOn: 0, similar: [] }] });
     case 'tasks/setup_records':
-      return encodeValue(FNS.setup_records.returns, { boards: BOARDS, types: TYPES, categories: CATEGORIES, players: PLAYERS, executors: EXECUTORS });
+      return encodeValue(FNS.setup_records.returns, { boards: BOARDS, types: TYPES, categories: CATEGORIES, players: PLAYERS, executors: EXECUTORS, styles: {} });
     default:
       return undefined;
   }

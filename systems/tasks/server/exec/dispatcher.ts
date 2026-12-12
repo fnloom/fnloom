@@ -22,11 +22,12 @@ import { ActorId } from '@fnloom/core';
 import type { KindFn, OwnOf, SystemCtx, SystemStore } from '@fnloom/sdk';
 import { stored, tasks, type ExecutorPayload, type LimitsInput, type TasksContract } from '../../shared/index.ts';
 import { isClosed } from '../../shared/states.ts';
+import { subStatusAfterMove } from '../../shared/styles.ts';
 import type { ExecutorValue, TaskValue } from '../../shared/types.ts';
 import type { TaskEdition } from '../access.ts';
 import { refreshGraph } from '../graph.ts';
 import { indexOf } from '../records.ts';
-import { taskStoreOf } from '../service.ts';
+import { taskStoreOf, withSubStatus } from '../service.ts';
 import { limitsOf } from '../../shared/index.ts';
 import type { TaskStore, TasksDb } from '../store.ts';
 import { blocker } from './limits.ts';
@@ -256,15 +257,16 @@ async function executorFns(ctx: TasksSystemCtx): Promise<Map<string, ExecutorFn>
 }
 
 /** Active tasks whose claim ran out go back to open (saved by the system). */
-export async function sweepLapsed(ctx: Pick<TasksSystemCtx, 'data'>, store: TaskStore, now: number): Promise<void> {
+export async function sweepLapsed(ctx: Pick<TasksSystemCtx, 'data' | 'config'>, store: TaskStore, now: number): Promise<void> {
   for (const row of await store.lapsed(now)) {
     const record = await ctx.data.get(Task, row.id);
     if (record === undefined || record.value.state !== 'active') { await store.dropLease(row.id); continue; }
-    const next: TaskValue = { ...record.value, state: 'open' };
+    // back to open: the sub-status becomes open's default
+    const next: TaskValue = withSubStatus({ ...record.value, state: 'open' }, subStatusAfterMove(ctx.config, { state: 'active', subStatus: row.sub_status ?? undefined }, { ...record.value, state: 'open' }));
     const saved = await ctx.data.save(Task, next, { id: row.id });
     await store.putTask(indexOf(saved.id, saved.version, saved.value, { created: row.created, updated: saved.updatedAt }), saved.value.categories);
     await store.dropLease(row.id);
-    await store.addTransition({ task: row.id, from: 'active', to: 'open', by: 'tasks', run: undefined, note: `The claim by ${row.lease_holder ?? 'someone'} ran out.`, at: now });
+    await store.addTransition({ task: row.id, from: 'active', to: 'open', fromSub: row.sub_status ?? undefined, toSub: saved.value.subStatus, by: 'tasks', run: undefined, note: `The claim by ${row.lease_holder ?? 'someone'} ran out.`, at: now });
   }
 }
 
