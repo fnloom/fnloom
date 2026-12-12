@@ -24,8 +24,11 @@ export const FIELD_TYPES = ['text', 'enum', 'number', 'date', 'boolean'] as cons
 export const FieldType = z.enum(FIELD_TYPES);
 export type FieldType = z.infer<typeof FieldType>;
 
-/** Every filter operator. Which apply to a field follows from its type (`OPS_BY_TYPE`). */
-export const FILTER_OPS = ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'notEmpty', 'contains'] as const;
+/**
+ * Every filter operator. Which apply to a field follows from its type (`OPS_BY_TYPE`), and, for a field that holds a
+ * list of values (`FieldDecl.many`), the list operators too (`LIST_OPS`).
+ */
+export const FILTER_OPS = ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'empty', 'notEmpty', 'contains', 'has', 'hasAny', 'hasAll', 'hasNone'] as const;
 export const FilterOp = z.enum(FILTER_OPS);
 export type FilterOp = z.infer<typeof FilterOp>;
 
@@ -38,10 +41,23 @@ export const OPS_BY_TYPE = {
   boolean: ['is'],
 } as const satisfies Record<FieldType, readonly FilterOp[]>;
 
+/**
+ * The operators a field holding a list of values (`FieldDecl.many`: a record's `categories: text[]`, a context item's
+ * tags) takes besides its type's: `has` one value, `hasAny` / `hasAll` / `hasNone` of several. Each compares whole
+ * values, exactly. The type's own operators still apply, each holding when any of the list's values passes (`is`,
+ * `contains`), or when none does (`isNot`, `notIn`); `empty` is a list with no values.
+ */
+export const LIST_OPS = ['has', 'hasAny', 'hasAll', 'hasNone'] as const satisfies readonly FilterOp[];
+
+/** The operators a field takes, in the order the filter menu offers them: a list's own first, then its type's. */
+export function opsOf(decl: Pick<FieldDecl, 'type' | 'many'>): readonly FilterOp[] {
+  return decl.many === true ? [...LIST_OPS, ...OPS_BY_TYPE[decl.type]] : OPS_BY_TYPE[decl.type];
+}
+
 /** How an operator reads in a pill (`Cost > 0.01`, `Status in Running, Queued`). */
 export const OP_LABELS = {
   is: 'is', isNot: 'is not', in: 'in', notIn: 'not in', gt: '>', gte: '≥', lt: '<', lte: '≤', between: 'between',
-  empty: 'is empty', notEmpty: 'is not empty', contains: 'contains',
+  empty: 'is empty', notEmpty: 'is not empty', contains: 'contains', has: 'has', hasAny: 'has any of', hasAll: 'has all of', hasNone: 'has none of',
 } as const satisfies Record<FilterOp, string>;
 
 /** A value a filter compares with: text (also enum values), a number (also dates), or a boolean. */
@@ -64,6 +80,8 @@ export const FieldDecl = z.object({
   values: z.array(z.string()).readonly().optional(),
   dynamic: z.boolean().optional(),
   unit: FieldUnit.optional(),
+  /** It holds a list of values (a context item's tags): it takes the list operators too (`LIST_OPS`, `opsOf`). */
+  many: z.boolean().optional(),
 });
 export type FieldDecl = z.infer<typeof FieldDecl>;
 
@@ -73,8 +91,8 @@ const FieldKey = z.string().min(1);
 
 /** One filter: a field, an operator, and the value(s) its operator needs. */
 export const Filter = z.discriminatedUnion('op', [
-  z.object({ field: FieldKey, op: z.enum(['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'contains']), value: FilterValue }),
-  z.object({ field: FieldKey, op: z.enum(['in', 'notIn']), values: z.array(FilterValue).min(1) }),
+  z.object({ field: FieldKey, op: z.enum(['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'contains', 'has']), value: FilterValue }),
+  z.object({ field: FieldKey, op: z.enum(['in', 'notIn', 'hasAny', 'hasAll', 'hasNone']), values: z.array(FilterValue).min(1) }),
   z.object({ field: FieldKey, op: z.literal('between'), from: FilterValue, to: FilterValue }),
   z.object({ field: FieldKey, op: z.enum(['empty', 'notEmpty']) }),
 ]);
@@ -106,6 +124,8 @@ const dynamic = (label: string): FieldDecl => ({ label, type: 'enum', sortable: 
 const num = (label: string, unit: FieldUnit): FieldDecl => ({ label, type: 'number', sortable: true, filterable: true, unit });
 const date = (label: string): FieldDecl => ({ label, type: 'date', sortable: true, filterable: true });
 const flag = (label: string): FieldDecl => ({ label, type: 'boolean', sortable: false, filterable: true });
+/** A field that holds a list of values: it takes the list operators too (`LIST_OPS`). */
+const many = (decl: FieldDecl): FieldDecl => ({ ...decl, many: true });
 /** A field that filters only: its list has one fixed order (the graph is drawn, not sorted). */
 const unsorted = (decl: FieldDecl): FieldDecl => ({ ...decl, sortable: false });
 
@@ -129,7 +149,7 @@ export const LIST_FIELDS = {
   resources: {
     fields: {
       name: text('Name'), system: dynamic('System'), family: choice('Type', FORMAT_FAMILIES), source: choice('Source', RESOURCE_SOURCES),
-      forms: { ...choice('Forms', FormKind.options), sortable: false }, size: num('Size', 'bytes'), seenAt: date('Seen'), modifiedAt: date('Modified'),
+      forms: many({ ...choice('Forms', FormKind.options), sortable: false }), size: num('Size', 'bytes'), seenAt: date('Seen'), modifiedAt: date('Modified'),
     },
     defaultSort: [{ field: 'seenAt', dir: 'desc' }],
   },
@@ -169,7 +189,7 @@ export const LIST_FIELDS = {
   },
   contexts: {
     fields: {
-      name: text('Name'), system: dynamic('System'), origin: choice('Origin', CONTEXT_ORIGIN_TYPES), tags: dynamic('Tag'), status: choice('Status', CONTEXT_STATUSES),
+      name: text('Name'), system: dynamic('System'), origin: choice('Origin', CONTEXT_ORIGIN_TYPES), tags: many(dynamic('Tag')), status: choice('Status', CONTEXT_STATUSES),
       askedBy: choice('Asked by', CONTEXT_ASKERS), stale: flag('Stale'), tokens: num('Tokens', 'tokens'), lastModified: date('Last modified'), updatedAt: date('Updated'),
       // context owners: the home group (its id) and the owner (an actor id)
       group: dynamic('Group'), owner: dynamic('Owner'),
@@ -218,7 +238,7 @@ export const LIST_FIELDS = {
   /** Every model the providers offer (admins, Admin › Models › Models; `model-list.ts`). */
   models: {
     fields: {
-      name: text('Name'), provider: dynamic('Provider'), can: unsorted(choice('Can', MODEL_ABILITIES)), band: choice('Price', PRICE_BANDS),
+      name: text('Name'), provider: dynamic('Provider'), can: many(unsorted(choice('Can', MODEL_ABILITIES))), band: choice('Price', PRICE_BANDS),
       input: num('Price in (per 1M)', 'usd'), output: num('Price out (per 1M)', 'usd'), context: num('Context', 'tokens'),
       inPicker: flag('In the chat’s picker'), inRole: flag('Fills a role'), deprecated: flag('Deprecated'),
     },
@@ -246,8 +266,7 @@ export function queryProblems(list: ListName, query: ListQuery): string[] {
   for (const filter of query.filters ?? []) {
     const decl = fieldOf(list, filter.field);
     if (decl === undefined || !decl.filterable) { problems.push(`${list} has no filterable field "${filter.field}".`); continue; }
-    const ops: readonly FilterOp[] = OPS_BY_TYPE[decl.type];
-    if (!ops.includes(filter.op)) { problems.push(`${decl.label} does not take "${OP_LABELS[filter.op]}".`); }
+    if (!opsOf(decl).includes(filter.op)) { problems.push(`${decl.label} does not take "${OP_LABELS[filter.op]}".`); }
   }
   for (const sort of query.sort ?? []) {
     const decl = fieldOf(list, sort.field);

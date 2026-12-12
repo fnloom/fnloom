@@ -234,6 +234,7 @@ interface StoreSql {
   jsonText?(column, path): RawBuilder;                    // optional: the value as plain text, a string unquoted (Postgres: #>>); absent: the JSON value cast to text
   readonly clusterByKey?: RawBuilder;                     // optional: ends a `create table` kept in key order with no row id (SQLite: without rowid)
   anyElement(column, path, match): RawBuilder<SqlBool>;   // exists over json_each; jsonb_array_elements; OPENJSON
+  listHas?(column, path, values, 'any' | 'all'): RawBuilder<SqlBool>;  // optional: the JSON array holds any / all of these texts (Postgres: ?| / ?&); absent: anyElement per value
   containsText(value, needle, json): RawBuilder<SqlBool>; // case-insensitive contains: instr(lower(..)); strpos(lower(..)); charindex
   columns(db, table): Promise<Set<string>>;               // pragma_table_info; information_schema.columns
   order(value, 'asc' | 'desc'): RawBuilder;               // absent values first ascending, last descending: nulls first/last; SQL Server's default
@@ -282,6 +283,15 @@ table's `jsonIndexes`), and `migrate` makes each as a partial index (`where … 
 the index's: SQLite writes the path into both as a constant; Postgres matches its bound values when planning. A driver
 without `jsonIndexValue` makes none, and those filters read every row. Equality, `in`, bounds and "has a value" use
 them; `contains` (any case, anywhere in the text) and a field read with an `absent` value (`coalesce`) can't.
+
+**Filters on lists.** A list field (a context item's tags, a stored type's `categories: text[]`) takes the list
+operators beside its type's: `has` one value, `hasAny`, `hasAll`, `hasNone` of several (`LIST_OPS`, `core/query.ts`),
+comparing whole values exactly. The store writes them once over `StoreSql` (`listFilterSql`, `store/lists.ts`): with
+`listHas` when the driver has it and every value is text, else with `anyElement` (`hasAll` one `exists` per value).
+SQLite has no `listHas`. A Postgres driver answers them from a GIN index on the `jsonb` value with
+`(column #> path) ?| array[…]` (any) and `?&` (all); it may answer null for a missing array (the store wraps `hasNone`
+in `coalesce`). Inside the `anyElement` subquery, refer to the outer column qualified (`records.value`): a bare
+`value` is the element's own on SQLite (`json_each`'s column).
 
 SQLite (`store/sqlite.ts`, `sqliteDriver`) is the public driver. The store's tests open their stores through
 `openTestStore` (`store/fixtures.ts`), which uses the driver `FNLOOM_TEST_STORE_DRIVER` names among the ones
@@ -715,6 +725,62 @@ drive.implement({ sources: { 'google-drive': { list, read, choices, watch } } })
   manifest otherwise, and the picker shows the kind as locked. Paid systems ship inside the extension package that the
   license installs, listed in `HubExtension.systems` (`{ name, dir, capability }`); an admin adds them like a bundled
   system.
+
+## Systems on the calendar, record changes, list filters and record pickers
+
+Four general parts a system's records and dates can use (the tasks system uses all four).
+
+**Filter a list field.** A stored type's list of texts (`categories: g.list(g.text())`, or a list of a text enum) is
+filtered by its values wherever records are found (`ctx.data.find`, `hub/records_find`, the Data page): `has`,
+`hasAny`, `hasAll`, `hasNone` (values compared exactly), `contains` (any value holds the text, any case), `empty`,
+`notEmpty`. It is never sorted. The query standard's lists take the same operators on their list fields
+(`FieldDecl.many`: a context item's tags, a resource's forms).
+
+```ts
+await ctx.data.find(Task, { query: { filters: [{ field: 'categories', op: 'hasAll', values: ['home', 'urgent'] }] } });
+```
+
+**Hear changes made outside it.** A system with `onRecordChanged` is told when a record of one of its own stored types
+is created, changed or removed by anyone else: the Data page, `hub/records_save`, another system. Its manifest says it
+takes them (`recordChanges: true`, set by the SDK from the handler), and the hub sends each over the link
+(`recordChanged`, link protocol 2 and newer, never to an older SDK), to every connected instance, never for a change the
+system made itself. Each `RecordChange` has the type, the record id, `change` (`created`, `updated`, `removed`), the
+record's `version` after it, its value `before` and `after` (absent for a creation and a removal), its `owner` (a
+person-owned type), who made it (`by`, `bySystem`, `run`) and `at`. Delivery is at most once and not retried: a system
+that must not miss one also reconciles from its records when it starts. In tests, `kit.recordChanged(type, change)`
+sends one.
+
+```ts
+system.implement({
+  fns: { … },
+  onRecordChanged: async (change, ctx) => { if (change.type === Task.name) await reindex(ctx, change.id, change.after); },
+});
+```
+
+**Put entries on the calendar.** A read fn tagged `calendar` is a calendar source: the Schedule page
+(`/s/schedule/calendar`) asks it, as the person viewing, for the entries in the range it shows, and draws them beside
+the schedules' runs, in their colours, with a toggle per source. Spread `calendarSource` (args `{ from, to }`, ms since
+the epoch; returns `{ entries }`; the tag; read mode) into the fn:
+
+```ts
+calendar: fn({ description: 'Tasks by their scheduled time, else their due date.', ...calendarSource }),
+// run: ctx.done({ entries: [{ id: task.id, title: task.title, start: due, due: true, allDay: true, category: 'Work',
+//   colour: '#d97706', detail: 'Assigned to Ada', link: { page: { system: 'tasks', page: 'board', path: ['main'], query: { task: task.id } } } }] })
+```
+
+An entry (`CalendarEntry`, `core/calendar.ts`) has an `id` unique in its source, a `title`, a `start`, and optionally an
+`end` (a span), `allDay`, `due` (a deadline), `colour` (`#rrggbb`, else the source's), `category`, `detail` and `link`
+(a page of a system, or `{ run }`). At most 1,000 per range; the hub keeps only those that touch the range. The web
+endpoint is `calendarEntries` (`{ from, to, sources? }` → `{ sources, entries, problems }`): a source that fails is
+named in `problems` and the rest still show; a range over 100 days is refused.
+
+**Pick records.** The pickers' `record` source picks the records of one stored type (`pick` with `source: 'record'` and
+`type: 'tasks/Task'`), searched by their words (and meaning, for an embedded type) as the person sees them, newest
+first with nothing typed; the values are record ids, labelled by their titles. A page draws it with
+`host.components.RecordPicker` (`RecordPickerProps`: `type`, `label`, `max`, …), a config page with `ConfigRecords`
+from `@fnloom/sdk/client-ui`, and the web app with `HubPicker source="record" type="tasks/Task"`.
+
+A page links to another system's page with `host.href({ system, page, path, query })` and `host.go(...)` (`PageLocation.system`).
 
 ## Building against fnloom
 

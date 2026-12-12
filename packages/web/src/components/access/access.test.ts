@@ -60,4 +60,15 @@ describe('HubPicker', () => {
     expect(api.pick.calls[0]?.[0]).toEqual({ source: 'system', limit: 12 });
     expect(Array.from(document.querySelectorAll('[data-testid="picker-option"]')).map((o) => o.textContent.trim())).toEqual(['fs', 'web', 'claude']);
   });
+
+  it("asks for one stored type's records, and labels the ids it holds with their titles", async () => {
+    const api = withHub(false, () => h(HubPicker, { source: 'record', type: 'tasks/Task', label: 'Task', modelValue: ['rec_000001'] }));
+    await flushPromises();
+    expect(api.pick.calls[0]?.[0]).toEqual({ source: 'record', type: 'tasks/Task', values: ['rec_000001'] });
+    const input = document.querySelector<HTMLInputElement>('[data-testid="picker-input"]');
+    input?.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    await flushPromises();
+    expect(api.pick.calls.at(-1)?.[0]).toEqual({ source: 'record', limit: 12, type: 'tasks/Task' });
+  });
 });

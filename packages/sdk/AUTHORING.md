@@ -4121,6 +4121,23 @@ class MissingExamplesError extends Error {
 }
 ```
 
+#### `calendarSource`
+
+const · `import { calendarSource } from '@fnloom/sdk'`
+
+A calendar source's args, result, tag and read mode, to spread into `fn({ ... })`.
+
+```ts
+const calendarSource = {
+  args: ginAs(CalendarRange),
+  returns: ginAs(CalendarSourceResult),
+  tags: [CALENDAR_TAG],
+  effects: { mode: 'read' as const, free: true },
+};
+```
+
+Refers to: [`CalendarRange`](#core-calendarrange), [`CalendarSourceResult`](#core-calendarsourceresult).
+
 ## 9. Handlers and progress
 
 ### Handlers
@@ -9842,6 +9859,8 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly resources?: ResourceProvider;
   /** Hub events to receive. */
   readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
+  /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
+  readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
   readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
 };
 ```
@@ -11815,6 +11834,22 @@ type EventHandlers<Cfg, O extends AnyOwn = Own> = {
 ```
 
 Refers to: [`SystemEvent`](#core-systemevent).
+
+#### `RecordChangedHandler`
+
+type · `import { RecordChangedHandler } from '@fnloom/sdk'`
+
+A change to a record of one of the system's own stored types made outside it (the Data page, `hub/records_save`,
+another system): `change` says which record, how (created, updated, removed), its version and its value before and
+after. The hub sends these only to a system that has this handler, and never for changes the system made itself.
+Delivery is at most once and not retried: a system that must never miss one also reconciles from its records when it
+starts (`lifecycle.started`, reading `ctx.data.find` by `updatedAt`).
+
+```ts
+type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+```
+
+Refers to: [`RecordChange`](#core-recordchange).
 
 ## 25. Runs a system starts by itself, and notices
 
@@ -13904,10 +13939,13 @@ const PAGE_HOST: InjectionKey<PageHost>;
 
 interface · `import { PageLocation } from '@fnloom/sdk'`
 
-Where a page link goes: one of the system's own pages (this one when left out), the parts under it, and its query.
+Where a page link goes: one of the system's own pages (this one when left out), the parts under it, and its query;
+with `system`, another system's page (`/s/<system>/<page>`), such as the item a calendar entry or a record links to.
 
 ```ts
 interface PageLocation {
+  /** Another system's page; this system's when left out. */
+  readonly system?: string;
   readonly page?: string;
   readonly path?: readonly string[];
   readonly query?: Readonly<Record<string, string | undefined>>;
@@ -14001,6 +14039,8 @@ interface SharedComponents {
   readonly Image: Component<ImageProps>;
   /** The markup component (`ImageMarkupProps`): draw marks on a picture, or show saved ones. */
   readonly ImageMarkup: Component<ImageMarkupProps>;
+  /** The records of one stored type, picked by their titles (`RecordPickerProps`): a task picker, a project picker. */
+  readonly RecordPicker: Component<RecordPickerProps>;
 }
 ```
 
@@ -14131,6 +14171,21 @@ Props of the chat's typing dots.
 
 ```ts
 interface TypingProps { label?: string }
+```
+
+#### `RecordPickerProps`
+
+interface · `import { RecordPickerProps } from '@fnloom/sdk'`
+
+Props of the app's record picker: the records of one stored type (`type`, `tasks/Task`) the person may see, searched
+by their words (and meaning, for an embedded type) as they type, newest first with nothing typed; each picked one is
+a chip with its title, struck through when it is gone. The values (`v-model`) are record ids (`rec_…`); `max` 1
+picks one. Any page may draw it (it shows only what the person may see); a config page has `ConfigRecords`.
+
+```ts
+interface RecordPickerProps {
+  modelValue: readonly string[]; type: string; label: string; max?: number; placeholder?: string; hint?: string; error?: string; hideLabel?: boolean; disabled?: boolean; testid?: string;
+}
 ```
 
 #### `PageRuns`
@@ -16812,6 +16867,12 @@ class TestSystem<N extends string, C extends ContractShape> {
   /** The records of one of the system's stored types the run left in the fake hub, newest change first. */
   records(type: keyof C["types"] & string): DataRecord[];
   /**
+  * Tell the system a record of one of its stored types changed outside it, as the hub does after a change on the Data
+  * page, through `hub/records_save` or from another system (`recordChanged`): runs its `onRecordChanged` with the
+  * change (`at` now when left out). Resolves once the handler has.
+  */
+  recordChanged(type: keyof C["types"] & string, change: Omit<z.input<typeof RecordChange>, "type" | "at"> & { readonly at?: number; }): Promise<void>;
+  /**
   * The visuals that would draw a table, best first, as the hub, the widget agent and the web app rank them: the
   * built-in families and this system's own `HUB_VISUALS` contributions (`rankedVisuals` over `resultFacts`). Check that
   * a visual you declare is offered for the data it is for, and with the binding you expect.
@@ -16822,7 +16883,7 @@ class TestSystem<N extends string, C extends ContractShape> {
 }
 ```
 
-Refers to: [`DataRecord`](#core-datarecord), [`InputProblem`](#core-inputproblem), [`Json`](#core-json), [`OutcomeWire`](#core-outcomewire), [`ResultTable`](#core-resulttable), [`RunRequest`](#core-runrequest), [`SensitivityFlag`](#core-sensitivityflag), [`VisualRank`](#core-visualrank).
+Refers to: [`DataRecord`](#core-datarecord), [`InputProblem`](#core-inputproblem), [`Json`](#core-json), [`OutcomeWire`](#core-outcomewire), [`RecordChange`](#core-recordchange), [`ResultTable`](#core-resulttable), [`RunRequest`](#core-runrequest), [`SensitivityFlag`](#core-sensitivityflag), [`VisualRank`](#core-visualrank).
 
 #### `TestHubOptions`
 
@@ -20174,8 +20235,9 @@ function · `import { contractHash } from '@fnloom/sdk'`
 
 The hash an approved install binds its pairing grant to (`Hello.contractHash`): the manifest's contract parts, the same
 whether worked out from the contract alone (fs's build, before anything runs) or by the running system. What only the
-process adds is left out: its client assets, the events its implementation handles, whether it serves resources, and
-its context, which may come from its context folder (all inside the approved bundle, whose hash fs checks).
+process adds is left out: its client assets, the events (and record changes) its implementation handles, whether it
+serves resources, and its context, which may come from its context folder (all inside the approved bundle, whose
+hash fs checks).
 
 ```ts
 function contractHash(manifest: Manifest): Promise<string>;
@@ -20207,6 +20269,8 @@ interface ManifestOptions {
   events?: readonly SystemEventType[];
   /** Whether its implementation serves resources. */
   resources?: boolean;
+  /** Whether its implementation handles changes to its own stored types' records made outside it (`onRecordChanged`). */
+  recordChanges?: boolean;
   client?: ClientAssets;
   /**
    * The instance this process is: a runtime provider (`provider({ models: 'runtime' })`) is sent named after it, with
@@ -22368,6 +22432,53 @@ type AutoPairGrant = {
 };
 ```
 
+### From `packages/core/src/calendar.ts`
+
+#### <a id="core-calendarrange"></a>`CalendarRange`
+
+const, type · declared in `packages/core/src/calendar.ts`
+
+A calendar source's args: the instants the calendar shows, `from` (inclusive) to `to` (exclusive).
+
+```ts
+type CalendarRange = {
+  from: number;
+  to: number;
+};
+```
+
+#### <a id="core-calendarsourceresult"></a>`CalendarSourceResult`
+
+const, type · declared in `packages/core/src/calendar.ts`
+
+What a calendar source returns: its entries in the range (each starting, or ending, inside it).
+
+```ts
+type CalendarSourceResult = {
+  entries: {
+    id: string;
+    title: string;
+    start: number;
+    end?: number | undefined;
+    allDay?: boolean | undefined;
+    due?: boolean | undefined;
+    colour?: string | undefined;
+    category?: string | undefined;
+    detail?: string | undefined;
+    link?: {
+      page: {
+        system: SystemName;
+        page: string;
+        path?: string[] | undefined;
+        query?: Record<string, string> | undefined;
+      };
+    } | {
+      run: string;
+    } | undefined;
+  }[];
+};
+```
+
 ### From `packages/core/src/capabilities.ts`
 
 #### <a id="core-capabilityname"></a>`CapabilityName`
@@ -22899,6 +23010,33 @@ type DataRecord = {
 };
 ```
 
+#### <a id="core-recordchange"></a>`RecordChange`
+
+const, type · declared in `packages/core/src/data.ts`
+
+A record of a stored type changed (`Manifest.recordChanges`, the system link's `recordChanged`): sent to the system
+that owns the type when the change came from anywhere but that system itself (the Data page, `hub/records_save`,
+another system's `ctx.data`), so a system that derives something from its records (an index, relations, counts)
+keeps it right. `version` is the record's version after the change (the removal's own, for `removed`); `before` is
+the value it had (absent for `created`), `after` the value it has now (absent for `removed`); `by` who made the
+change, `bySystem` the system that made it for them, and `run` the run it was part of.
+
+```ts
+type RecordChange = {
+  type: `${string}/${string}`;
+  id: string;
+  change: "created" | "updated" | "removed";
+  version: number;
+  at: number;
+  before?: z.core.util.JSONType | undefined;
+  after?: z.core.util.JSONType | undefined;
+  owner?: string | undefined;
+  by?: string | undefined;
+  bySystem?: SystemName | undefined;
+  run?: string | undefined;
+};
+```
+
 #### <a id="core-recordget"></a>`RecordGet`
 
 const, type · declared in `packages/core/src/data.ts`
@@ -22962,11 +23100,11 @@ type RecordQuery = {
     text?: string | undefined;
     filters?: ({
       field: string;
-      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
       value: string | number | boolean;
     } | {
       field: string;
-      op: "in" | "notIn";
+      op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
       values: (string | number | boolean)[];
     } | {
       field: string;
@@ -23058,11 +23196,11 @@ type RecordTableQuery = {
     }[] | undefined;
     filters?: ({
       field: string;
-      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
       value: string | number | boolean;
     } | {
       field: string;
-      op: "in" | "notIn";
+      op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
       values: (string | number | boolean)[];
     } | {
       field: string;
@@ -23356,11 +23494,11 @@ type FnSearchQuery = {
   names?: `${string}/${string}`[] | undefined;
   filters?: ({
     field: string;
-    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
     value: string | number | boolean;
   } | {
     field: string;
-    op: "in" | "notIn";
+    op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
     values: (string | number | boolean)[];
   } | {
     field: string;
@@ -23979,6 +24117,7 @@ type PreviewAnswer = {
     version: string;
     description: string;
     hash: string;
+    recordChanges?: true | undefined;
     client?: {
       entry: string;
       hash: string;
@@ -25828,6 +25967,7 @@ type Manifest = {
   version: string;
   description: string;
   hash: string;
+  recordChanges?: true | undefined;
   client?: {
     entry: string;
     hash: string;
@@ -27432,11 +27572,11 @@ type ListQuery = {
   text?: string | undefined;
   filters?: ({
     field: string;
-    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
     value: string | number | boolean;
   } | {
     field: string;
-    op: "in" | "notIn";
+    op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
     values: (string | number | boolean)[];
   } | {
     field: string;

@@ -1,12 +1,16 @@
 /**
  * Pickers: one search-as-you-type multi-select for every input that names things (fns, context, systems,
- * people, models, resources, types). The web's `UiPicker` asks `pick` for options and `pick` with `values` to label the
- * chips it already holds. The hub answers only with what the asker may see.
+ * people, models, resources, types, the records of a stored type). The web's `UiPicker` asks `pick` for options and
+ * `pick` with `values` to label the chips it already holds. The hub answers only with what the asker may see.
  */
 import { z } from 'zod';
+import { QualifiedName } from './primitives.ts';
 
-/** What a picker picks. `person` and `group` are actors; `model` a model id as the model picker takes it. */
-export const PICK_SOURCES = ['fn', 'context', 'system', 'person', 'group', 'model', 'resource', 'type', 'kind'] as const;
+/**
+ * What a picker picks. `person` and `group` are actors; `model` a model id as the model picker takes it; `record` the
+ * records of one stored type (`PickQuery.type`: a `tasks/Task` picker), each option a record id labelled by its title.
+ */
+export const PICK_SOURCES = ['fn', 'context', 'system', 'person', 'group', 'model', 'resource', 'type', 'kind', 'record'] as const;
 export const PickSource = z.enum(PICK_SOURCES);
 export type PickSource = z.infer<typeof PickSource>;
 
@@ -16,6 +20,12 @@ export const PickQuery = z.object({
   text: z.string().optional(),
   values: z.array(z.string()).max(200).optional(),
   limit: z.number().int().min(1).max(50).optional(),
+  /**
+   * The stored type whose records a `record` picker picks (`tasks/Task`): searched by its words (and meaning, when the
+   * type is embedded) as the asker sees them, newest first with nothing typed. A `record` picker without one offers
+   * nothing; other pickers ignore it.
+   */
+  type: QualifiedName.optional(),
 });
 export type PickQuery = z.infer<typeof PickQuery>;
 

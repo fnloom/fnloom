@@ -7,7 +7,7 @@ summary: "Signatures and options for the client: renderers, inputs, resource vie
 question: "What are the exact signatures and options in the API of the client: renderers, inputs, resource views and pages?"
 when: "When writing code for the client: renderers, inputs, resource views and pages and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.client"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -17,15 +17,15 @@ choices:
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
   - to: "fs/authoring.client.reference.visualsource"
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
-  - to: "fs/authoring.client.reference.querybinding"
-    when: "Pick this for QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps, InputProps, MarkdownProps, IconProps, EmptyProps, LoadStateProps,…"
-  - to: "fs/authoring.client.reference.tabsprops"
-    when: "Pick this for TabsProps, SegmentChoice, SegmentedProps, SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem, FactsProps, ConfirmProps, SignInAppProps,…"
+  - to: "fs/authoring.client.reference.pagequery"
+    when: "Pick this for PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps, InputProps, MarkdownProps, IconProps, EmptyProps,…"
+  - to: "fs/authoring.client.reference.apppartcomponents"
+    when: "Pick this for AppPartComponents, AppPlace, TabChoice, TabsProps, SegmentChoice, SegmentedProps, SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
-- [VisualSource … PageQuery](context:fs/authoring.client.reference.visualsource)
-- [QueryBinding … TabChoice](context:fs/authoring.client.reference.querybinding)
-- [TabsProps … APP_PATH](context:fs/authoring.client.reference.tabsprops)
+- [VisualSource … PageLocation](context:fs/authoring.client.reference.visualsource)
+- [PageQuery … AppParts](context:fs/authoring.client.reference.pagequery)
+- [AppPartComponents … APP_PATH](context:fs/authoring.client.reference.apppartcomponents)

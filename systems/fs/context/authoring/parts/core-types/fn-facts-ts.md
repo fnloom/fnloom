@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/fn-facts.ts."
 question: "Which core types does packages/core/src/fn-facts.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/fn-facts.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.gin-ts"
 suggest: "none"
@@ -212,11 +212,11 @@ type FnSearchQuery = {
   names?: `${string}/${string}`[] | undefined;
   filters?: ({
     field: string;
-    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
     value: string | number | boolean;
   } | {
     field: string;
-    op: "in" | "notIn";
+    op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
     values: (string | number | boolean)[];
   } | {
     field: string;

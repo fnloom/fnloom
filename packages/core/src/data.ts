@@ -15,6 +15,7 @@
  * hub link; the web app's Data page (`/data/:type`) and the hub fns `hub/records_*` do the same.
  */
 import { z } from 'zod';
+import type { GinTypeDef } from './gin.ts';
 import { ListQuery } from './query.ts';
 import { ActorId, IDS, Json, PageRequest, QualifiedName, RunId, SystemName, Timestamp, page } from './primitives.ts';
 
@@ -163,6 +164,30 @@ export type RecordVersionsQuery = z.infer<typeof RecordVersionsQuery>;
 export const RecordVersionsPage = page(RecordVersion);
 export type RecordVersionsPage = z.infer<typeof RecordVersionsPage>;
 
+/**
+ * A record of a stored type changed (`Manifest.recordChanges`, the system link's `recordChanged`): sent to the system
+ * that owns the type when the change came from anywhere but that system itself (the Data page, `hub/records_save`,
+ * another system's `ctx.data`), so a system that derives something from its records (an index, relations, counts)
+ * keeps it right. `version` is the record's version after the change (the removal's own, for `removed`); `before` is
+ * the value it had (absent for `created`), `after` the value it has now (absent for `removed`); `by` who made the
+ * change, `bySystem` the system that made it for them, and `run` the run it was part of.
+ */
+export const RecordChange = z.object({
+  type: QualifiedName,
+  id: RecordId,
+  change: z.enum(['created', 'updated', 'removed']),
+  version: z.number().int().min(1),
+  before: Json.optional(),
+  after: Json.optional(),
+  /** The person who owns it (a person-owned type's record). */
+  owner: ActorId.optional(),
+  by: ActorId.optional(),
+  bySystem: SystemName.optional(),
+  run: RunId.optional(),
+  at: Timestamp,
+});
+export type RecordChange = z.infer<typeof RecordChange>;
+
 /** A stored type as the Data page lists it: the type, its storage and how many records the asker sees. */
 export const DataSetView = z.object({
   type: QualifiedName,
@@ -180,3 +205,29 @@ export type DataSetQuery = z.infer<typeof DataSetQuery>;
 
 export const DataSetPage = page(DataSetView);
 export type DataSetPage = z.infer<typeof DataSetPage>;
+
+// ─── List fields ──────────────────────────────────────────────────────────────
+
+/** The gin types whose values are text, as a list field's items (`isTextList`). */
+const TEXT_ITEMS: ReadonlySet<string> = new Set(['text', 'string', 'email', 'url', 'uuid']);
+
+/** A gin type with its `optional` / `nullable` wrappers taken off. */
+function unwrapped(def: GinTypeDef): GinTypeDef {
+  const inner = (def.name === 'optional' || def.name === 'nullable') ? def.generic?.['T'] : undefined;
+  return inner === undefined ? def : unwrapped(inner);
+}
+
+/**
+ * Whether a stored type's field (its gin type) is a list of texts: `list<text>`, or a list of a text enum (`categories:
+ * text[]`, `labels: ('bug' | 'idea')[]`), optional or not. Such a field is filtered by its values on the Data page,
+ * `hub/records_find` and `ctx.data.find`: `has`, `hasAny`, `hasAll`, `hasNone` (`LIST_OPS`), `contains` (any value
+ * holds the text), `empty`; it is never sorted.
+ */
+export function isTextList(def: GinTypeDef): boolean {
+  const list = unwrapped(def);
+  const item = list.name === 'list' ? list.generic?.['V'] : undefined;
+  if (item === undefined) { return false; }
+  const inner = unwrapped(item);
+  const value = inner.name === 'enum' ? inner.generic?.['V'] : inner;
+  return value !== undefined && TEXT_ITEMS.has(value.name);
+}

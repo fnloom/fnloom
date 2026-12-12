@@ -11,7 +11,7 @@
  * spaces or commas is quoted (`fn:"my fn"`). From the same rules come each filter's pill words (`Cost > $0.01`), the
  * suggestions offered while typing, and the filter menu's operators.
  */
-import { OP_LABELS, OPS_BY_TYPE, type FieldDecl, type Filter, type FilterOp, type FilterValue, type ListQuery, type Sort } from '@fnloom/core';
+import { OP_LABELS, opsOf as declOps, type FieldDecl, type Filter, type FilterOp, type FilterValue, type ListQuery, type Sort } from '@fnloom/core';
 
 /** A list's fields by key: `LIST_FIELDS[list].fields`. */
 export type SearchFields = Readonly<Record<string, FieldDecl>>;
@@ -111,10 +111,10 @@ export function valueLabel(decl: FieldDecl, value: FilterValue, format: NumberFo
 /** The values a filter compares with (none for `empty`, two for `between`). */
 export function filterValues(filter: Filter): FilterValue[] {
   switch (filter.op) {
-    case 'in': case 'notIn': return [...filter.values];
+    case 'in': case 'notIn': case 'hasAny': case 'hasAll': case 'hasNone': return [...filter.values];
     case 'between': return [filter.from, filter.to];
     case 'empty': case 'notEmpty': return [];
-    case 'is': case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': return [filter.value];
+    case 'is': case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': case 'has': return [filter.value];
   }
 }
 
@@ -128,23 +128,23 @@ export function pillText(fields: SearchFields, filter: Filter, format: NumberFor
   const show = (value: FilterValue): string => name?.(filter.field, value) ?? (decl === undefined ? String(value) : valueLabel(decl, value, format));
   switch (filter.op) {
     case 'is': return `${label}: ${show(filter.value)}`;
-    case 'in': case 'notIn': return `${label} ${OP_LABELS[filter.op]} ${filter.values.map(show).join(', ')}`;
+    case 'in': case 'notIn': case 'hasAny': case 'hasAll': case 'hasNone': return `${label} ${OP_LABELS[filter.op]} ${filter.values.map(show).join(', ')}`;
     case 'between': return `${label} ${show(filter.from)} – ${show(filter.to)}`;
     case 'empty': case 'notEmpty': return `${label} ${OP_LABELS[filter.op]}`;
-    case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': return `${label} ${OP_LABELS[filter.op]} ${show(filter.value)}`;
+    case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': case 'has': return `${label} ${OP_LABELS[filter.op]} ${show(filter.value)}`;
   }
 }
 
-/** The operators a field takes, in menu order. */
+/** The operators a field takes, in menu order (a list's own first: `has`, `has any of`, …). */
 export function opsOf(decl: FieldDecl): readonly FilterOp[] {
-  return OPS_BY_TYPE[decl.type];
+  return declOps(decl);
 }
 
 /** How many values an operator takes: none, one, two (between) or many (in). */
 export function arityOf(op: FilterOp): 'none' | 'one' | 'two' | 'many' {
   if (op === 'empty' || op === 'notEmpty') { return 'none'; }
   if (op === 'between') { return 'two'; }
-  return op === 'in' || op === 'notIn' ? 'many' : 'one';
+  return op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll' || op === 'hasNone' ? 'many' : 'one';
 }
 
 /** A filter from the menu's parts, or undefined while a value is missing or doesn't read as the field's type. */
@@ -157,8 +157,8 @@ export function buildFilter(decl: FieldDecl, field: string, op: FilterOp, typed:
       const [from, to] = values;
       return from === undefined || to === undefined ? undefined : { field, op, from, to };
     }
-    case 'in': case 'notIn': return defined.length === 0 || defined.length < values.length ? undefined : { field, op, values: defined };
-    case 'is': case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': {
+    case 'in': case 'notIn': case 'hasAny': case 'hasAll': case 'hasNone': return defined.length === 0 || defined.length < values.length ? undefined : { field, op, values: defined };
+    case 'is': case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': case 'has': {
       const [value] = values;
       return value === undefined ? undefined : { field, op, value };
     }
@@ -179,15 +179,21 @@ function writeValue(decl: FieldDecl | undefined, value: FilterValue): string {
 const SIGNED_OPS = ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'contains'] as const satisfies readonly FilterOp[];
 const SIGNS = { is: ':', isNot: '!:', gt: '>', gte: '>=', lt: '<', lte: '<=', contains: '~' } as const satisfies Record<(typeof SIGNED_OPS)[number], string>;
 
-/** One filter written (`status:running`, `cost>0.01`, `no:tags`). */
+/**
+ * One filter written (`status:running`, `cost>0.01`, `no:tags`). A list's own operators write as their meaning on a
+ * list: `has` and `hasAny` as `tags:a,b` (a value of the list is one of these), `hasNone` as `tags!:a,b`, and `hasAll`
+ * as `tags&:a,b`.
+ */
 export function writeFilter(fields: SearchFields, filter: Filter): string {
   const decl = fields[filter.field];
   const value = (v: FilterValue): string => writeValue(decl, v);
   switch (filter.op) {
     case 'empty': return `no:${filter.field}`;
     case 'notEmpty': return `has:${filter.field}`;
-    case 'in': return `${filter.field}:${filter.values.map(value).join(',')}`;
-    case 'notIn': return `${filter.field}!:${filter.values.map(value).join(',')}`;
+    case 'in': case 'hasAny': return `${filter.field}:${filter.values.map(value).join(',')}`;
+    case 'notIn': case 'hasNone': return `${filter.field}!:${filter.values.map(value).join(',')}`;
+    case 'hasAll': return `${filter.field}&:${filter.values.map(value).join(',')}`;
+    case 'has': return `${filter.field}:${value(filter.value)}`;
     case 'between': return `${filter.field}:${value(filter.from)}..${value(filter.to)}`;
     case 'is': case 'isNot': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': return `${filter.field}${SIGNS[filter.op]}${value(filter.value)}`;
   }
@@ -246,7 +252,7 @@ function splitRange(text: string): readonly [string, string] | undefined {
   return undefined;
 }
 
-const FILTER_WORD = /^([A-Za-z][\w]*)(!:|>=|<=|:|>|<|~)(.*)$/s;
+const FILTER_WORD = /^([A-Za-z][\w]*)(!:|&:|>=|<=|:|>|<|~)(.*)$/s;
 
 /** One written word as a filter, or undefined when it isn't one for these fields (then it is free text). */
 export function readFilter(fields: SearchFields, word: string): Filter | undefined {
@@ -273,6 +279,7 @@ export function readFilter(fields: SearchFields, word: string): Filter | undefin
     const op: FilterOp = sign === ':' ? (many ? 'in' : 'is') : (many ? 'notIn' : 'isNot');
     return ops.includes(op) ? buildFilter(decl, field, op, values) : undefined;
   }
+  if (sign === '&:') { return ops.includes('hasAll') ? buildFilter(decl, field, 'hasAll', values) : undefined; }
   const op = SIGNED_OPS.find((key) => SIGNS[key] === sign);
   return op !== undefined && ops.includes(op) ? buildFilter(decl, field, op, values) : undefined;
 }

@@ -329,6 +329,7 @@ type Manifest = {
   version: string;
   description: string;
   hash: string;
+  recordChanges?: true | undefined;
   client?: {
     entry: string;
     hash: string;

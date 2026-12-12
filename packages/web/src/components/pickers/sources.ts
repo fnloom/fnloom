@@ -2,13 +2,14 @@
  * The pickers' sources as components reach them: the app's (`PickerStore`, asking the hub), or, mounted outside the
  * app (a component alone in a test), sources with nothing to offer that still keep what is typed.
  */
-import type { PickSource } from '@fnloom/core';
+import type { PickSource, QualifiedName } from '@fnloom/core';
 import { useStoresIfAny } from '../../state/stores.ts';
 import { listSource, type PickerSource } from '../../ui/picker.ts';
 
 /** Where a component's pickers get their options. */
 export interface PickerSources {
-  source(source: PickSource): PickerSource;
+  /** One kind of thing; for `record`, one stored type's records (`type`). */
+  source(source: PickSource, type?: QualifiedName): PickerSource;
   /** People and groups together, for sharing. */
   people(): PickerSource;
 }

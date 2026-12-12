@@ -10,7 +10,7 @@ import {
   EXPORT_NOT_READY, LINK_PROTOCOL, MAIN_INSTANCE, SystemName, systemLinkSpec,
   type ContentRef, type InstanceMode, type InstanceName, type SystemPackageManifest,
   type AutoPairProof, type ConfigValue, type HelloReply, type KindDescription, type Manifest, type ResourceChange, type ResourceRead, type ResourceRoot, type Section,
-  type ProviderModelsResult, type StopReason, type SystemEvent, type Welcome,
+  type ProviderModelsResult, type StopReason, type SystemEvent, type RecordChange, type Welcome,
 } from '@fnloom/core';
 import { ADMIN } from '../catalog/fixtures.ts';
 import { RecordingBus, testStore, memoryLog, settle } from '../testing.ts';
@@ -119,6 +119,8 @@ export class FakeSystem {
   speaks: { protocol?: number; protocols?: { min: number; max: number }; sdk?: string } = {};
   readonly configured: Array<ConfigValue & { previous?: unknown }> = [];
   readonly events: SystemEvent[] = [];
+  /** The record changes the hub sent it (`recordChanged`). */
+  readonly recordChanges: RecordChange[] = [];
   readonly stops: StopReason[] = [];
   /** How many times the hub asked it to get ready for an export. */
   exports = 0;
@@ -155,6 +157,7 @@ export class FakeSystem {
       providerEmbed: ({ data }) => ({ vectors: b.embed(data.inputs.map((input) => (typeof input === 'string' ? input : input.image))) }),
       providerModels: ({ data }) => b.models(data.provider),
       event: ({ data }) => { this.events.push(data); },
+      recordChanged: ({ data }) => { this.recordChanges.push(data); },
       configure: ({ data }) => { this.configured.push(data); b.configure(data); },
       stop: ({ data }) => { this.stops.push(data.reason); },
       export: () => {

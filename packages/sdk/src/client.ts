@@ -178,8 +178,13 @@ export const CONFIG_HOST: InjectionKey<ConfigHost> = Symbol.for('harness.configH
 /** The hub's web API client, typed by its spec: `host.hub.caller('records').call(query)`, the same client the app uses. */
 export type HubClient = ApiClient<HubWebSpec>;
 
-/** Where a page link goes: one of the system's own pages (this one when left out), the parts under it, and its query. */
+/**
+ * Where a page link goes: one of the system's own pages (this one when left out), the parts under it, and its query;
+ * with `system`, another system's page (`/s/<system>/<page>`), such as the item a calendar entry or a record links to.
+ */
 export interface PageLocation {
+  /** Another system's page; this system's when left out. */
+  readonly system?: string;
   readonly page?: string;
   readonly path?: readonly string[];
   readonly query?: Readonly<Record<string, string | undefined>>;
@@ -218,6 +223,15 @@ export interface LoadStateProps { loading: boolean; problem: string; ready: bool
 export interface ReasoningProps { text: string; thinking: boolean; open: boolean }
 /** Props of the chat's typing dots. */
 export interface TypingProps { label?: string }
+/**
+ * Props of the app's record picker: the records of one stored type (`type`, `tasks/Task`) the person may see, searched
+ * by their words (and meaning, for an embedded type) as they type, newest first with nothing typed; each picked one is
+ * a chip with its title, struck through when it is gone. The values (`v-model`) are record ids (`rec_…`); `max` 1
+ * picks one. Any page may draw it (it shows only what the person may see); a config page has `ConfigRecords`.
+ */
+export interface RecordPickerProps {
+  modelValue: readonly string[]; type: string; label: string; max?: number; placeholder?: string; hint?: string; error?: string; hideLabel?: boolean; disabled?: boolean; testid?: string;
+}
 /** Props of the app's page frame: the title, a line about the page, and how wide it sits (`wide`, the default, and `full` take the whole width; `readable` centres a form or prose); slots `actions` and `crumb`. */
 export interface FrameProps { title: string; description?: string; width?: 'readable' | 'wide' | 'full'; keepTitle?: boolean }
 
@@ -261,6 +275,8 @@ export interface SharedComponents {
   readonly Image: Component<ImageProps>;
   /** The markup component (`ImageMarkupProps`): draw marks on a picture, or show saved ones. */
   readonly ImageMarkup: Component<ImageMarkupProps>;
+  /** The records of one stored type, picked by their titles (`RecordPickerProps`): a task picker, a project picker. */
+  readonly RecordPicker: Component<RecordPickerProps>;
 }
 
 /**

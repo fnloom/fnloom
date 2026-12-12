@@ -31,6 +31,10 @@ describe('the written form', () => {
     expect(readFilter(contexts, 'name~guide')).toEqual({ field: 'name', op: 'contains', value: 'guide' });
     expect(readFilter(contexts, 'no:tags')).toEqual({ field: 'tags', op: 'empty' });
     expect(readFilter(contexts, 'has:tags')).toEqual({ field: 'tags', op: 'notEmpty' });
+    // a list's "has all of" (tags take the list operators; the others read as their meaning on a list)
+    expect(readFilter(contexts, 'tags&:howto,files')).toEqual({ field: 'tags', op: 'hasAll', values: ['howto', 'files'] });
+    expect(readFilter(runs, 'status&:running')).toBeUndefined();
+    expect(writeQuery(contexts, { filters: [{ field: 'tags', op: 'hasAll', values: ['howto', 'files'] }, { field: 'tags', op: 'hasNone', values: ['old'] }] })).toBe('tags&:howto,files tags!:old');
     expect(readFilter(fns, 'paused:yes')).toEqual({ field: 'paused', op: 'is', value: true });
   });
 

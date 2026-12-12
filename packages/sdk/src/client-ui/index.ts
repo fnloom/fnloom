@@ -12,7 +12,7 @@
  * - The config kit, for a system's own config component (`system({ configComponent })`), drawn like the app's own
  *   settings: `ConfigPage` (its sections, and a footer with what is unsaved, the problems and Save), `ConfigSection`,
  *   `ConfigField`, `ConfigText`, `ConfigSecret`, `ConfigToggle`, `ConfigNumber` (counts, durations, sizes),
- *   `ConfigChoice`, `ConfigList`, `ConfigPathPicker`, `ConfigPeople` (people and groups by name, kept as ids),
+ *   `ConfigChoice`, `ConfigList`, `ConfigPathPicker`, `ConfigPeople` (people and groups by name, kept as ids), `ConfigRecords` (records of a stored type by title, kept as ids),
  *   `ConfigCheck` (its chip's words with `success`), `ConfigStatus`, `ConfigSync` (a syncing system's defaults in words
  *   and the room each person's copy may take), `ConfigAdvanced` and
  *   `ConfigStart`; its logic (`config-kit`) is in the state half.
@@ -35,6 +35,7 @@ export { default as ConfigChoice } from './ConfigChoice.vue';
 export { default as ConfigList } from './ConfigList.vue';
 export { default as ConfigPathPicker } from './ConfigPathPicker.vue';
 export { default as ConfigPeople } from './ConfigPeople.vue';
+export { default as ConfigRecords } from './ConfigRecords.vue';
 export { default as ConfigSync } from './ConfigSync.vue';
 export { default as ConfigCheck } from './ConfigCheck.vue';
 export { default as ConfigStatus } from './ConfigStatus.vue';

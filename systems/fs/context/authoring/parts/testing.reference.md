@@ -7,7 +7,7 @@ summary: "Signatures and options for testing."
 question: "What are the exact signatures and options in the API of testing?"
 when: "When writing code for testing and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.testing"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -17,15 +17,15 @@ choices:
     when: "Pick this for FakeHub, FakeHubOptions, FakeProcess."
   - to: "fs/authoring.testing.reference.test-user"
     when: "Pick this for TEST_USER, TEST_PLACE, NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns, KeptFn, FakeHubWidgets,…"
-  - to: "fs/authoring.testing.reference.callfn"
-    when: "Pick this for callFn, CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep, examplesChecked,…"
-  - to: "fs/authoring.testing.reference.fakerecords"
-    when: "Pick this for FakeRecords, StoredTypeDecl, FakeStoreEndpoints, NO_STORE, testStore, localStoreConnect, openMemoryStore, StoreConnection, WORK_BACKEND_CHECKS, WorkBackendCheck, WorkBackendMaker,…"
+  - to: "fs/authoring.testing.reference.testhuboptions"
+    when: "Pick this for TestHubOptions, callFn, CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep,…"
+  - to: "fs/authoring.testing.reference.scratchfolder"
+    when: "Pick this for scratchFolder, ScratchFolder, ScratchOptions, FakeRecords, StoredTypeDecl, FakeStoreEndpoints, NO_STORE, testStore, localStoreConnect, openMemoryStore, StoreConnection,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [FakeHub … FakeProcess](context:fs/authoring.testing.reference.fakehub)
-- [TEST_USER … TestHubOptions](context:fs/authoring.testing.reference.test-user)
-- [callFn … ScratchOptions](context:fs/authoring.testing.reference.callfn)
-- [FakeRecords … CheckClock](context:fs/authoring.testing.reference.fakerecords)
+- [TEST_USER … TestSystem](context:fs/authoring.testing.reference.test-user)
+- [TestHubOptions … kitEnv](context:fs/authoring.testing.reference.testhuboptions)
+- [scratchFolder … CheckClock](context:fs/authoring.testing.reference.scratchfolder)

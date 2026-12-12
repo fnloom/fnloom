@@ -1,9 +1,10 @@
 /**
  * A stored type's top-level fields, read off its gin definition: each field's column kind (for filters, sorts and the
  * result grid), whether it may be absent, and its gin type. Only an object type's own props are fields; a field of a
- * named or composite type is a `json` column, shown but neither filtered nor sorted.
+ * named or composite type is a `json` column, shown but neither filtered nor sorted, except a list of texts
+ * (`categories: text[]`, `isTextList`), filtered by its values (`has`, `hasAny`, `hasAll`, `hasNone`) but not sorted.
  */
-import { GinTypeDef, type ColumnKind, type FieldType, type ResultColumn } from '@fnloom/core';
+import { GinTypeDef, isTextList, opsOf, type ColumnKind, type FieldType, type FilterOp, type ResultColumn } from '@fnloom/core';
 import { z } from 'zod';
 
 /** One top-level field of a stored type. */
@@ -12,6 +13,8 @@ export interface RecordField {
   readonly kind: ColumnKind;
   readonly nullable: boolean;
   readonly type: GinTypeDef;
+  /** A list of texts (`isTextList`): filtered by its values, never sorted. */
+  readonly list: boolean;
 }
 
 /** An object def's props, as gin writes them. */
@@ -46,7 +49,7 @@ export function recordFields(def: GinTypeDef): RecordField[] {
   if (!obj.success) { return []; }
   return Object.entries(obj.data.props).map(([name, prop]) => {
     const { type, nullable } = unwrap(prop.type);
-    return { name, kind: kindOf(type), nullable, type };
+    return { name, kind: kindOf(type), nullable, type, list: isTextList(type) };
   });
 }
 
@@ -55,8 +58,19 @@ export function queryable(field: RecordField): boolean {
   return field.kind !== 'json' && field.kind !== 'binary';
 }
 
-/** How the query standard types a field, for its operators. */
+/** Whether a field can be filtered in the database: a scalar, or a list of texts (by its values). */
+export function filterable(field: RecordField): boolean {
+  return queryable(field) || field.list;
+}
+
+/** The filter operators a field takes: its type's, and the list operators for a list of texts. */
+export function fieldOpsOf(field: RecordField): readonly FilterOp[] {
+  return opsOf({ type: fieldTypeOf(field), many: field.list });
+}
+
+/** How the query standard types a field, for its operators (a list of texts: its items', text). */
 export function fieldTypeOf(field: RecordField): FieldType {
+  if (field.list) { return 'text'; }
   switch (field.kind) {
     case 'integer': case 'number': return 'number';
     case 'boolean': return 'boolean';

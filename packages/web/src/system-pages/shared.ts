@@ -30,6 +30,7 @@ import PageConversation from './PageConversation.vue';
 import PageFnList from './PageFnList.vue';
 import PageIconButton from './PageIconButton.vue';
 import PagePeoplePicker from './PagePeoplePicker.vue';
+import PageRecordPicker from './PageRecordPicker.vue';
 
 /** Each shared component under its SDK name, never wrapped in a reactive proxy. Its props are checked against the SDK's. */
 export const SHARED_COMPONENTS: SharedComponents = Object.freeze({
@@ -58,6 +59,7 @@ export const SHARED_COMPONENTS: SharedComponents = Object.freeze({
   Composer: markRaw(PageComposer),
   Image: markRaw(UiImage),
   ImageMarkup: markRaw(UiImageMarkup),
+  RecordPicker: markRaw(PageRecordPicker),
 });
 
 /** The admin pages' parts under their SDK names (`AppParts.components`), for a system's admin page. */

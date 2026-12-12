@@ -6,7 +6,7 @@ import {
   ProviderConfig, ProviderInput, ProviderKind, RunControl, RunControlAction, SessionControlAction, SessionId, isIdKind,
   isHeardSystemStatus, mintId, qualify, runsSlice, settingsSlice, splitName, systemLinkSpec, systemsSlice,
   contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextSlice, contextorSlice, mcpsSlice, metricsSlice, modelsSlice, packagingSlice, resourcesSlice, querySlice, suggestionsSlice, autoPairSlice,
-  accessSlice, connectionsSlice, pickerSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice, identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, llmFnsSlice, vaultSlice, compactionSlice, chatViewSlice, extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
+  accessSlice, connectionsSlice, pickerSlice, calendarSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice, identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, llmFnsSlice, vaultSlice, compactionSlice, chatViewSlice, extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
 } from './index.ts';
 
 describe('ids', () => {
@@ -153,7 +153,7 @@ describe('specs', () => {
     const slices = [
       authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
       resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice, querySlice, suggestionsSlice, autoPairSlice,
-      accessSlice, connectionsSlice, pickerSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice,
+      accessSlice, connectionsSlice, pickerSlice, calendarSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice,
       identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice,
       llmFnsSlice, vaultSlice, compactionSlice, chatViewSlice, extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
     ];

@@ -7,7 +7,7 @@
  * - the text index and the vector index (`TextIndex`, `VectorIndex`), and the tables they keep (`migrateIndexes`);
  * - the work queue, key/value store, pub/sub and rate store the hub runs on (`AyepiPorts`);
  * - the SQL a dialect writes its own way (`StoreSql`): a value inside a JSON column, "any element of a JSON array
- *   matches", case-insensitive "contains", how a filter value is compared, column types, a table's columns, and (when
+ *   matches" (and, when it can say it better, "the array has any / all of these texts", `listHas`), case-insensitive "contains", how a filter value is compared, column types, a table's columns, and (when
  *   it can) indexes on values inside JSON (`jsonIndexValue`) and its indexes' null placement (`indexColumn`).
  *
  * SQLite (`store/sqlite.ts`) is the public driver. Another (Postgres, SQL Server) is added by an extension
@@ -43,6 +43,14 @@ export interface StoreSql {
    * SQLite's `exists (select 1 from json_each(column, path) …)`.
    */
   anyElement(column: RawBuilder<unknown>, path: string, match: (element: RawBuilder<unknown>) => RawBuilder<SqlBool>): RawBuilder<SqlBool>;
+  /**
+   * True when the JSON array at `path` in `column` holds any (`any`) or every (`all`) one of `values`, all text: the list
+   * filters (`has`, `hasAny`, `hasAll`, `hasNone`) on a list of texts, such as a record's `categories: text[]`, written
+   * the way the database answers them from an index (Postgres: `(column #> path) ?| array[…]` and `?&`, which a GIN
+   * index on the value serves). May answer null for a missing array. Absent (SQLite): the store writes them with
+   * `anyElement`, one `exists` per value.
+   */
+  listHas?(column: RawBuilder<unknown>, path: string, values: readonly string[], how: 'any' | 'all'): RawBuilder<SqlBool>;
   /**
    * The value inside a JSON column at a path as plain text (a JSON string unquoted), for comparing with text columns and
    * text prefixes (SQLite's `json_extract` already is; Postgres' `#>>`). Absent on a driver that doesn't say: the store

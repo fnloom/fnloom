@@ -147,7 +147,7 @@ export function fakeComponents(): SharedComponents {
     Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'),
     Button: standIn('Button'), Select: standIn('Select'), Textarea: standIn('Textarea'), Dialog: standIn('Dialog'), Popover: standIn('Popover'), Form: standIn('Form'), Banner: standIn('Banner'), Badge: standIn('Badge'),
     Skeleton: standIn('Skeleton'), FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation, Composer,
-    Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'),
+    Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'), RecordPicker: standIn('RecordPicker'),
   };
 }
 

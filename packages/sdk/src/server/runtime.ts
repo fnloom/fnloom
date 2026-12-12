@@ -264,6 +264,7 @@ export class SystemRuntime<C extends ContractShape> {
         return { text: await provider.llm(decodeOrThrow(def.target, data.target, 'The mention target'), this.#mentionCtx(data, signal)) };
       },
       event: async ({ data }) => { await held(); await this.#event(data); },
+      recordChanged: async ({ data }) => { await held(); await this.#parts.table.impl.onRecordChanged?.(data, this.systemCtx()); },
       action: async ({ data, signal }) => { await held(signal); return this.#action(data, signal); },
       // a config page's check: never held for the start (it is how an admin gets to a config that starts it)
       configAction: async ({ data, signal }) => { await this.#parts.storeReady?.(signal); return this.#configAction(data, signal); },

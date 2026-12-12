@@ -107,6 +107,10 @@ function holds(values: ReadonlyArray<string | boolean>, filter: Filter): boolean
     case 'contains': return values.some((value) => String(value).toLowerCase().includes(String(filter.value).toLowerCase()));
     case 'empty': return values.length === 0;
     case 'notEmpty': return values.length > 0;
+    case 'has': return values.some((value) => value === filter.value);
+    case 'hasAny': return values.some((value) => filter.values.includes(value));
+    case 'hasAll': return filter.values.every((wanted) => values.some((value) => value === wanted));
+    case 'hasNone': return !values.some((value) => filter.values.includes(value));
     case 'gt': case 'gte': case 'lt': case 'lte': case 'between': return true;
   }
 }
