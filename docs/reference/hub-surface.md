@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-70 endpoints a system calls on the hub, 50 the hub calls on a system.
+73 endpoints a system calls on the hub, 50 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -104,6 +104,9 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `kindFns` (`kf`) | linked system; capability `runs` | `KindFnsQuery` | `KindFnsPage` | Capability `runs` (owner-runs.ts): the fns of one of this system's kinds, with owner, title, version and payload, a page at a time (`ctx.runs.kindFns`). |
 | `startRun` (`sru`) | linked system; capability `runs` | `StartAsOwner` | `StartedRun` | Capability `runs`: start a run of a fn of one of this system's kinds, as its owner, outside any run and chat (`ctx.runs.start`). Refused unless the owner can still use the hub, the system is live and the owner may run it. |
 | `notifyOwner` (`nfo`) | linked system; capability `runs` | `{ fn: QualifiedName, notice: SystemNotice }` |  | Capability `runs`: tell the owner of a fn of one of this system's kinds something (`ctx.runs.notify`), never anyone else. |
+| `notifyPeople` (`nfp`) | linked system; capability `notify` | `PeopleNoticeRequest` | `PeopleNoticed` | Capability `notify` (owner-runs.ts): tell people the system names something (`ctx.notifyPeople`): people or groups (expanded to their members), only those who may see records of `audience` (one of the system's own types), each as their own notification choice and the admin's daily limit allow. Answers whom it told and whom it skipped, and why. |
+| `hubCapabilities` (`hcp`) | linked system | `{}` | `HubCapabilityList` | The hub's capabilities by name (`ctx.hubCapabilities`), so a system can offer what the hub has (`audit.export`). |
+| `systemAudit` (`sau`) | linked system; capability `audit` | `SystemAuditRequest` | `SystemAudited` | Capability `audit`: an entry for the hub's audit log (`ctx.audit`). Kept (`recorded: true`) when the hub has the `audit.export` capability; otherwise answered `recorded: false`, never refused for that. |
 | `reportRefusal` (`rx`) | linked system; capability `approvals` | `HostRefusal` |  | A host reports what its supervisor refused on the machine for an instance it hosts (`HostRefusal`: a host outside `grants.network`, a path outside `grants.files`). Refused unless that instance's `host` is this one. |
 | `mentionResources` (`mr`) | linked system; capability `resources` | `MentionResourceSearch` | `MentionResourceHits` | Search the hub's resources for an `@` search the hub sent this system (`MentionResourceSearch.request`), as the person who is mentioning. Refused when the request is unknown, stale or another system's. |
 | `records` (`rq`) | linked system; capability `data` | `RecordQuery` | `RecordPage` | The data system (`data.ts`), as the run's person (`run`), or as the system outside a run. Capability `data`. |

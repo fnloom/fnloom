@@ -127,7 +127,10 @@ export const OUTLINE: readonly Topic[] = [
   {
     id: 'owner-runs',
     title: 'Runs a system starts by itself, and notices',
-    exports: ['OwnOf', 'Own', 'AnyOwn', 'KindRuns', 'KindFn', 'PayloadOf', 'StartAsOwner', 'OwnerRuns', 'RunNotices', 'Notice', 'NoticeLink', 'PageRef', 'AnyPageRef'],
+    exports: [
+      'OwnOf', 'Own', 'AnyOwn', 'KindRuns', 'KindFn', 'PayloadOf', 'StartAsOwner', 'OwnerRuns', 'RunNotices', 'Notice', 'NoticeLink', 'PageRef', 'AnyPageRef',
+      'PeopleNotices', 'PeopleNotice', 'PeopleNoticed', 'PeopleNoticeSkip', 'HubCapabilityNames', 'AuditTrail', 'AuditEntry',
+    ],
   },
   {
     id: 'remote',
