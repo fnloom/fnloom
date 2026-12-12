@@ -276,6 +276,17 @@ export function stripsTypes(versions: { readonly node: string } = process.versio
 }
 
 /**
+ * Folders a worker is granted, made now if they aren't there yet: Node's permission model checks a grant against the
+ * path as it was when the process started, so a folder made later (the hub makes `workers` with its token, and the
+ * content folder, after the workers start) stays out of reach on Windows, and the worker can't read its token or a
+ * task's input.
+ */
+export function grantedFolders(folders: readonly string[]): readonly string[] {
+  for (const folder of folders) mkdirSync(folder, { recursive: true });
+  return folders;
+}
+
+/**
  * The Node flags that run a worker under the permission model: it may read fnloom's own code and packages and the
  * folders in `reads` (a local worker: its data folder's `workers` folder, with its token, and the content folder, for
  * inputs handed to it by path), write only `writes` (a remote worker: its home, with its key), and start no processes
@@ -468,7 +479,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         const content = poolSwitch(data).contentDir ?? resolve(options.hubEnv?.['FNLOOM_FILES_DIR'] ?? join(data, 'files'), 'content');
         const started = { ...env, FNLOOM_WORKER_CONTENT: content };
         if (runtime !== undefined) return runComponent('worker', [...runtime.args, 'worker'], { cwd: options.hubCwd ?? ROOT, env: { ...runtime.env, ...started }, output, node: runtime.node, bare: true });
-        if (sandboxed) return runComponent('worker', [...workerSandbox(ROOT, [join(data, 'workers'), content]), entry, 'worker'], { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
+        if (sandboxed) return runComponent('worker', [...workerSandbox(ROOT, grantedFolders([join(data, 'workers'), content])), entry, 'worker'], { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
         return runComponent('worker', own, { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
       }, {
         delay: options.restart?.delay ?? 1_000, crashLog, recent: () => recent.get('worker') ?? [],
