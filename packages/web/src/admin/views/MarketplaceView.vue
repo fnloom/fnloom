@@ -49,7 +49,7 @@ const { reviewing, reviewOpen, start, confirm } = useMarketplaceInstall({
 </script>
 
 <template>
-  <AppPage title="Browse systems" description="Systems you can add to your hub. Every package is checked against the marketplace's signature before it installs.">
+  <AppPage title="Browse systems" guide="systems" description="Systems you can add to your hub. Every package is checked against the marketplace's signature before it installs.">
     <template #actions>
       <UiButton icon="server" @click="router.push(links.systems())">Your systems</UiButton>
     </template>

@@ -62,7 +62,7 @@ watch([() => route.name, () => added.value[0]?.value], ([name, first]) => {
 </script>
 
 <template>
-  <AppPage title="People" description="Who can sign in, the groups they are in, and how they sign in.">
+  <AppPage title="People" guide="people" description="Who can sign in, the groups they are in, and how they sign in.">
     <UiTabs v-if="tabs.length > 1" v-model="tab" :tabs="tabs" label="People" />
     <component :is="here.component" v-if="here" :data-testid="`people-tab-${here.value}`" />
     <ProPanel v-else-if="lockedHere" :feature="lockedHere.feature" :also="also" />

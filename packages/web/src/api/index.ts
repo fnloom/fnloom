@@ -12,6 +12,7 @@ import { httpsApi, type HttpsApi } from './https.ts';
 import { updatesApi, type UpdatesApi } from './updates.ts';
 import { licenseApi, type LicenseApi } from './license.ts';
 import { marketplaceApi, type MarketplaceApi } from './marketplace.ts';
+import { guideApi, type GuideApi } from './guide.ts';
 import type { Connection, Hub } from './client.ts';
 import { notificationsApi, userEvents, type NotificationsApi, type UserEvents } from './notifications.ts';
 import { resourceEvents, resourcesApi, type ResourceEvents, type ResourcesApi } from '../resources/api/resources.ts';
@@ -45,6 +46,8 @@ export interface Api {
   /** Settings › License (admins). */
   readonly license: LicenseApi;
   readonly marketplace: MarketplaceApi;
+  /** The Setup guide and the tours: what the hub is set up with, and the person's progress. */
+  readonly guide: GuideApi;
   readonly notifications: NotificationsApi;
   readonly userEvents: UserEvents;
   readonly chat: ChatApi;
@@ -88,6 +91,7 @@ export function createApi(hub: Hub, me: () => ActorId | undefined, tokenless: Hu
     updates: updatesApi(hub),
     license: licenseApi(hub),
     marketplace: marketplaceApi(hub),
+    guide: guideApi(hub),
     notifications: notificationsApi(hub),
     userEvents: events,
     chat: chatApi(hub),

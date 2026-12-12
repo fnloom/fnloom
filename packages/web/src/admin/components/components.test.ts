@@ -21,7 +21,7 @@ import InstanceData from './InstanceData.vue';
 import InstanceFacts from './InstanceFacts.vue';
 import LoadState from './LoadState.vue';
 import LogView from './LogView.vue';
-import ModelTable from './ModelTable.vue';
+import ModelRows from './ModelRows.vue';
 import PairingCard from './PairingCard.vue';
 import PolicyDialog from './PolicyDialog.vue';
 import PriorityDialog from './PriorityDialog.vue';
@@ -250,22 +250,13 @@ describe('lists and cards', () => {
     expect(empty.text()).toContain('No output yet');
   });
 
-  it('ModelTable narrows by words and shows prices', async () => {
-    const table = mount(ModelTable, { attachTo: document.body, props: { models: [model(), model(), model({ id: 'x/vision', name: 'Seer', capabilities: ['vision'], pricing: { input: 1, output: 2 }, contextWindow: 0 })], providerName: () => 'OpenRouter' } });
+  it('ModelRows shows each model’s abilities, context and prices, a dash where none is given', () => {
+    const rows = [model(), model({ id: 'x/vision', name: 'Seer', capabilities: ['vision'], pricing: { input: 1, output: 2 }, contextWindow: 0 })].map((one) => ({ ...one, roles: [] }));
+    const table = mount(ModelRows, { props: { rows, providerName: () => 'OpenRouter' } });
     expect(table.findAll('[data-testid=model-row]')).toHaveLength(2);
     expect(table.text()).toContain('Free');
     expect(table.text()).toContain('—');
-    await type(find('input'), 'vision');
-    expect(table.findAll('[data-testid=model-row]')).toHaveLength(1);
     expect(table.text()).toContain('$1.00 / $2.00');
-    await type(find('input'), 'nothing here');
-    expect(table.text()).toContain('No models match');
-  });
-
-  it('ModelTable never lists a model that runs only in provider batches', () => {
-    const table = mount(ModelTable, { props: { models: [model({ id: 'x/m', name: 'Live' }), model({ id: 'x/m:batch', name: 'Batch', batchOnly: true, batchOf: 'x/m' })], providerName: () => 'OpenRouter' } });
-    expect(table.findAll('[data-testid=model-row]')).toHaveLength(1);
-    expect(table.text()).not.toContain('x/m:batch');
   });
 
   it('RuleRow, SpendMeter, BrowserRow and LoadState draw their parts', async () => {

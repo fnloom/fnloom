@@ -77,7 +77,7 @@ async function readAll(): Promise<void> {
 </script>
 
 <template>
-  <AppPage title="Inbox" description="What needs you, and what happened while you were away.">
+  <AppPage title="Inbox" guide="notifications" description="What needs you, and what happened while you were away.">
     <template #actions>
       <UiButton v-if="inbox.unread.value > 0" icon="check" data-testid="read-all" @click="readAll">Mark all read</UiButton>
     </template>

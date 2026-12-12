@@ -94,7 +94,7 @@ async function confirmRemove(): Promise<void> {
 </script>
 
 <template>
-  <AppPage title="Budgets" description="How much may be spent, and how urgently work runs, at each level.">
+  <AppPage title="Budgets" guide="budgets" description="How much may be spent, and how urgently work runs, at each level.">
     <UiTabs v-model="tab" :tabs="tabs" label="Limits" />
     <ProNote v-if="tab === 'budgets'" page="budgets" />
     <LoadState

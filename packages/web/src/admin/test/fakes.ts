@@ -269,6 +269,7 @@ export function fakeAdminApi() {
     actorSettings: fakeCaller<'actorSettings'>(() => Promise.resolve({ declared: [settingView()], values: [settingValue()] })),
     setActorSetting: fakeCaller<'setActorSetting'>(() => Promise.resolve({ ok: true })),
     fns: fakeCaller<'fns'>(() => Promise.resolve({ items: [] })),
+    modelList: fakeCaller<'modelList'>(() => Promise.resolve({ items: [{ ...model(), roles: [] }] })),
     autoPairs: fakeCaller<'autoPairs'>(() => Promise.resolve([])),
     revokeAutoPair: fakeCaller<'revokeAutoPair'>(() => Promise.resolve({ ok: true })),
     suggestDecision: fakeCaller<'suggestDecision'>(() => Promise.resolve({ value: SUGGEST_DECISION_DEFAULT })),

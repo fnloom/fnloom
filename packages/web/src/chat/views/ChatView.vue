@@ -14,6 +14,7 @@ import { useRouter } from 'vue-router';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useStores } from '../../state/stores.ts';
 import { UiButton, UiEmpty, UiModal, useMediaQuery } from '../../ui/index.ts';
+import GuidePrompt from '../../guide/components/GuidePrompt.vue';
 import { useTicker } from '../clock.ts';
 import { COMPACT_QUERY, PANEL_WIDTH, panelWidthIn, panelWidthMax } from '../../state/layout.ts';
 import ConfirmDialog from '../../admin/components/ConfirmDialog.vue';
@@ -414,10 +415,13 @@ onBeforeUnmount(() => {
       <SessionList v-else-if="phone" ref="list" class="home-list" v-bind="listBind" v-on="listOn" />
       <div v-else class="start" :class="{ split: compact }">
         <SessionList v-if="compact" ref="list" class="home-list side-list" v-bind="listBind" home-shown v-on="listOn" />
-        <UiEmpty class="home" icon="chat" tone="accent" title="Start a conversation" body="Chat with your agent, and run the fns your connected systems offer." data-testid="chat-home">
-          <!-- the list beside it already has New chat: the empty state offers its own only when no list shows -->
-          <template v-if="!listColumn && !compact" #actions><UiButton variant="primary" icon="plus" :loading="sessions.creating.value" @click="create">New chat</UiButton></template>
-        </UiEmpty>
+        <div class="home">
+          <UiEmpty icon="chat" tone="accent" title="Start a conversation" body="Chat with your agent, and run the fns your connected systems offer." data-testid="chat-home">
+            <!-- the list beside it already has New chat: the empty state offers its own only when no list shows -->
+            <template v-if="!listColumn && !compact" #actions><UiButton variant="primary" icon="plus" :loading="sessions.creating.value" @click="create">New chat</UiButton></template>
+          </UiEmpty>
+          <GuidePrompt />
+        </div>
       </div>
     </main>
 
@@ -500,7 +504,7 @@ onBeforeUnmount(() => {
 .chat.compact.roomy { grid-template-columns: minmax(0, 1fr) var(--panel); }
 .list { min-height: 0; border-right: 1px solid var(--border); background: var(--surface); }
 .main { position: relative; min-width: 0; min-height: 0; }
-.home { height: 100%; align-content: center; }
+.home { display: grid; justify-items: center; align-content: center; gap: var(--space-5); height: 100%; padding: var(--space-4); overflow: auto; }
 .home-list { height: 100%; }
 /* a tablet with no chat open: the list at its usual width, and a way to start beside it */
 .start { height: 100%; }

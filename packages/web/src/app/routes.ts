@@ -6,7 +6,7 @@
  * renamed or misspelled key breaks both at compile time.
  */
 import {
-  type HubMcpId, type InstanceName, LlmInteractionId, ModelCallId, ModelRole, NotificationId, PairingId, SearchItemKind, splitName, ResourceUri, RunId, SessionId, TurnId, type MessageId, type Notification, type NotificationAlso, type NotificationLink, QualifiedName, type SystemName, type SystemPageArea,
+  GuideStepId, type HubMcpId, type InstanceName, LlmInteractionId, ModelCallId, ModelRole, NotificationId, PairingId, SearchItemKind, splitName, ResourceUri, RunId, SessionId, TurnId, type MessageId, type Notification, type NotificationAlso, type NotificationLink, QualifiedName, type SystemName, type SystemPageArea,
 } from '@fnloom/core';
 import type { RouteLocationRaw, RouteRecordRaw } from 'vue-router';
 import { z } from 'zod';
@@ -108,6 +108,10 @@ export const ROUTES = {
   /** A system's admin page (`area: 'admin'`), drawn inside the admin area: `/admin/s/<system>/<page>/<path…>`. */
   adminSystemPage: 'admin-system-page',
   settings: 'settings',
+  /** Every guide: the Setup guide and the topic tours. */
+  guides: 'guides',
+  /** The Setup guide, open on one step. */
+  setupGuide: 'setup-guide',
   design: 'design',
   notFound: 'not-found',
 } as const;
@@ -332,6 +336,10 @@ export const links = {
     ...queryOf(ROUTES.systemPage, Object.fromEntries(Object.entries(query).flatMap(([key, value]) => (value === undefined || value === '' ? [] : [[key, value]])))),
   }),
   settings: (section: SettingsSection = 'appearance'): RouteLocationRaw => ({ name: ROUTES.settings, params: { section } }),
+  /** Every guide: the Setup guide with its progress, and the topic tours. */
+  guides: (): RouteLocationRaw => ({ name: ROUTES.guides }),
+  /** The Setup guide, open on a step (the first one not done when none is named). */
+  setupGuide: (step?: GuideStepId): RouteLocationRaw => ({ name: ROUTES.setupGuide, params: step === undefined ? {} : { step } }),
   design: (section: DesignSection = 'actions'): RouteLocationRaw => ({ name: ROUTES.design, params: { section } }),
 } as const;
 
@@ -469,6 +477,8 @@ export const routes: RouteRecordRaw[] = [
       { path: 'resources', redirect: (to) => ({ name: ROUTES.resources, query: to.query }) },
     ],
   },
+  { path: '/guides', name: ROUTES.guides, component: () => import('../guide/GuidesPage.vue'), meta: { title: 'Guides' } },
+  { path: `/guides/setup/:step(${tabs(GuideStepId)})?`, name: ROUTES.setupGuide, component: () => import('../guide/SetupGuidePage.vue'), meta: { title: 'Setup guide' } },
   { path: '/settings', redirect: links.settings() },
   { path: `/settings/:section(${tabs(SettingsSection)})`, name: ROUTES.settings, component: () => import('../pages/SettingsPage.vue'), meta: { title: 'Settings' } },
   { path: '/design', redirect: links.design() },

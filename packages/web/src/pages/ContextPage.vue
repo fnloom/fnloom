@@ -344,7 +344,7 @@ watch(traceParam, async (id) => {
 </script>
 
 <template>
-  <AppPage title="Context" width="full" description="What agents can be given: systems’ skills and guides, memory, and context made from resources, kept in groups.">
+  <AppPage title="Context" guide="context" width="full" description="What agents can be given: systems’ skills and guides, memory, and context made from resources, kept in groups.">
     <template #actions>
       <NewPlanButton />
       <UiButton icon="file" data-testid="context-from-resource" @click="making = true">From a resource</UiButton>

@@ -1,0 +1,113 @@
+/**
+ * The Setup guide and the topic tours (`docs/plans/setup-guide.md`): the first-sign-in card on the chat's start page,
+ * every step of the Setup guide (on the mock, the Systems step checks and installs the recommended systems and follows
+ * them in), Take me there and the chip back, the Guides page, a page's **?**, and every tour step by step, each step's
+ * element found and ringed. In light and dark, on a desktop and a phone.
+ */
+import { GUIDE_STEPS } from '@fnloom/core';
+import { check, feature, find, inEachScheme, isPhone, open, settle, tid, type FeatureContext } from '../kit.ts';
+
+/** Wait for the tour card to show step `index` and to have finished looking for its element. */
+async function tourStep(ctx: FeatureContext, tour: string, index: number): Promise<string> {
+  await ctx.page.waitForFunction((id: string, at: number) => {
+    const card = document.querySelector('[data-testid="tour-card"]');
+    return card?.getAttribute('data-tour') === id && card.getAttribute('data-step') === String(at) && card.getAttribute('data-found') !== 'looking';
+  }, { timeout: 15_000 }, tour, index);
+  await settle(ctx.page, 300);
+  return ctx.page.$eval(tid('tour-card'), (el) => el.getAttribute('data-found') ?? '');
+}
+
+export default feature({
+  id: 'setup-guide', ref: 'plan 2026-12-08 setup guide', title: 'The Setup guide, Guides and the topic tours', viewports: ['desktop', 'phone'],
+  async run(ctx) {
+    const { page, api } = ctx;
+    const me = await api.hub.call('me');
+    const admin = me.role === 'admin';
+    const kept = await api.hub.call('myGuide', {});
+    // a person who never opened the guide: the first-sign-in card shows
+    await api.hub.call('setMyGuide', {});
+    try {
+      await inEachScheme(ctx, async (shot, scheme) => {
+        if (scheme === 'light' && !isPhone(ctx)) {
+          await open(ctx, '/chat');
+          await find(page, 'guide-prompt');
+          await shot('prompt');
+          await page.click(tid('guide-prompt-start'));
+          await page.waitForFunction(() => location.pathname.startsWith('/guides/setup/'), { timeout: 15_000 });
+          await settle(page, 500);
+          check((await api.hub.call('myGuide', {})).promptDismissedAt !== undefined, 'starting from the card puts it away');
+        }
+
+        // every step, in order, by its Next button
+        await open(ctx, '/guides/setup/welcome', tid('guide-panel'));
+        for (const [index, step] of GUIDE_STEPS.entries()) {
+          await page.waitForSelector(`[data-testid="guide-panel"][data-step="${step}"]`, { timeout: 15_000 });
+          await page.waitForSelector(tid('guide-state'), { timeout: 15_000 });
+          await settle(page, 300);
+          if (step === 'systems' && ctx.mock) {
+            await find(page, 'guide-system');
+            await page.evaluate(() => { document.querySelector('[data-testid="guide-systems"]')?.scrollIntoView({ block: 'start', behavior: 'instant' }); });
+            await shot(`step-${String(index + 1)}-${step}`);
+            if (await page.$eval(tid('guide-systems-check'), (el) => !(el instanceof HTMLButtonElement) || !el.disabled)) {
+              await page.click(tid('guide-systems-check'));
+              await page.waitForSelector('[data-testid="guide-system"][data-stage="checked"]', { timeout: 15_000 });
+              await shot(`step-${String(index + 1)}-${step}-checked`);
+              await page.click(tid('guide-systems-install'));
+            }
+            await page.waitForSelector('[data-testid="guide-system"][data-system="artifacts"][data-stage="review"]', { timeout: 20_000 });
+            await settle(page, 300);
+            await shot(`step-${String(index + 1)}-${step}-installed`);
+          } else {
+            await shot(`step-${String(index + 1)}-${step}`);
+          }
+          if (index < GUIDE_STEPS.length - 1) {
+            await page.click(tid('guide-next'));
+          }
+        }
+
+        // Take me there, and the chip back
+        await open(ctx, '/guides/setup/models', tid('guide-panel'));
+        await page.click(tid('guide-there'));
+        await page.waitForFunction(() => location.pathname.startsWith('/admin/models'), { timeout: 15_000 });
+        await find(page, 'guide-return');
+        await shot('take-me-there');
+        await page.click(`${tid('guide-return')} a`);
+        await page.waitForSelector('[data-testid="guide-panel"][data-step="models"]', { timeout: 15_000 });
+
+        // Guides
+        await open(ctx, '/guides', tid('guides-tours'));
+        await shot('guides');
+
+        // a page's ?
+        if (admin) {
+          await open(ctx, '/admin/limits', tid('guide-help'));
+          await page.click(tid('guide-help'));
+          check(await tourStep(ctx, 'budgets', 0) === 'yes', 'the Budgets page’s ? starts its tour on the Budgets tab');
+          await shot('help-budgets');
+          await page.click(tid('tour-end'));
+        }
+
+        // every tour, step by step (the tours this person sees are the ones Guides lists)
+        await open(ctx, '/guides', tid('guides-tours'));
+        const tours = await page.$$eval('[data-testid="guides-tour"]', (els) => els.map((el) => el.getAttribute('data-tour') ?? ''));
+        check(tours.length >= (admin ? 9 : 4), `Guides lists ${String(tours.length)} tours`);
+        for (const tour of tours) {
+          await open(ctx, '/guides', tid('guides-tours'));
+          await page.click(`[data-testid="guides-tour"][data-tour="${tour}"] [data-testid="guides-start-tour"]`);
+          await find(page, 'tour-card');
+          const steps = Number(await page.$eval(tid('tour-card'), (el) => el.getAttribute('data-steps')));
+          for (let index = 0; index < steps; index++) {
+            const found = await tourStep(ctx, tour, index);
+            const expect = await page.$eval(tid('tour-card'), (el) => el.getAttribute('data-expect'));
+            if (expect === 'yes') { check(found === 'yes', `${tour} step ${String(index + 1)}: its element isn't on the page`); }
+            await shot(`tour-${tour}-${String(index + 1)}`);
+            await page.click(tid('tour-next'));
+          }
+          await page.waitForFunction(() => document.querySelector('[data-testid="tour-card"]') === null, { timeout: 10_000 });
+        }
+      });
+    } finally {
+      await api.hub.call('setMyGuide', { ...kept, promptDismissedAt: kept.promptDismissedAt ?? Date.now() });
+    }
+  },
+});

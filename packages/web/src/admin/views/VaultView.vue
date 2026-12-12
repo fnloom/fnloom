@@ -9,7 +9,7 @@ import VaultListPanel from '../../vault/components/VaultListPanel.vue';
 </script>
 
 <template>
-  <AppPage title="Vault" description="Every named value fns can need. Admins set shared secrets, choose who may use each, and the hosts a secret may be sent to.">
+  <AppPage title="Vault" guide="privacy" description="Every named value fns can need. Admins set shared secrets, choose who may use each, and the hosts a secret may be sent to.">
     <VaultListPanel admin />
   </AppPage>
 </template>

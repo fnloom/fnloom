@@ -287,6 +287,12 @@ async function rename(name: string | null): Promise<void> {
               <UiButton icon="log-out" variant="danger" data-testid="sign-out" @click="signOut">Sign out</UiButton>
             </template>
           </UiCard>
+          <UiCard title="Setup guide" subtitle="fnloom one part at a time: what each is, where your hub stands, and what to do next. Run it again any time; the tours explain each part." data-testid="setup-guide-card">
+            <template #footer>
+              <RouterLink :to="links.setupGuide()" class="guide-link" data-testid="setup-guide-open">Open the Setup guide</RouterLink>
+              <RouterLink :to="links.guides()" class="guide-link">Every guide and tour</RouterLink>
+            </template>
+          </UiCard>
           <TimeZoneCard />
           <UiCard title="Chat compaction" subtitle="When your chats near their model's window, the model summarizes them and reads that in place of the earlier messages. A chat's own settings win over these." data-testid="my-compaction-card">
             <CompactionSettingsForm
@@ -315,6 +321,8 @@ async function rename(name: string | null): Promise<void> {
 .facts dt { color: var(--text-dim); }
 .facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; margin: 0; }
 .way { overflow-wrap: anywhere; }
+.guide-link { margin-right: var(--space-4); color: var(--accent); font-size: var(--text-sm); text-decoration: none; }
+.guide-link:hover { text-decoration: underline; }
 .dim { color: var(--text-dim); }
 .note { margin: var(--space-2) 0 0; font-size: var(--text-xs); }
 @media (max-width: 420px) { .facts { grid-template-columns: minmax(0, 1fr); } .facts dt { margin-top: var(--space-1); } }

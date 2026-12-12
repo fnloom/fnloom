@@ -169,7 +169,7 @@ describe('the registry', () => {
     const { stores } = fakeStores({ signedIn: true });
     const admin = stores.session.user.value;
     const ids = (name: string, user = admin) => navEntries({ name }, user, { inbox: 0, admin: 0 }, [], [], extensions.nav());
-    expect(ids('chat').map((entry) => entry.id)).toEqual(['chat', 'inbox', 'resources', 'context', 'extension-one-reports', 'extension-one-secret', 'data', 'my-fns', 'vault', 'admin', 'settings']);
+    expect(ids('chat').map((entry) => entry.id)).toEqual(['chat', 'inbox', 'resources', 'context', 'extension-one-reports', 'extension-one-secret', 'data', 'my-fns', 'vault', 'admin', 'guides', 'settings']);
     expect(ids('chat', admin === undefined ? undefined : { ...admin, role: 'member' }).map((entry) => entry.id)).not.toContain('extension-one-secret');
     expect(ids(extensionRouteName('one', 'page', 'reports')).find((entry) => entry.active)?.id).toBe('extension-one-reports');
     expect(ids(extensionRouteName('one', 'admin', 'audit')).find((entry) => entry.active)?.id).toBe('admin');

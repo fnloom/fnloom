@@ -110,7 +110,14 @@ const flag = (label: string): FieldDecl => ({ label, type: 'boolean', sortable: 
 const unsorted = (decl: FieldDecl): FieldDecl => ({ ...decl, sortable: false });
 
 /** The queryable lists. */
-export const LIST_NAMES = ['resources', 'fns', 'runs', 'modelCalls', 'llmCalls', 'sessions', 'contexts', 'notifications', 'systems', 'types', 'graph', 'users', 'groups'] as const;
+/** The abilities the models list filters by (aeye's capability names; `model-list.ts`). */
+export const MODEL_ABILITIES = ['chat', 'tools', 'vision', 'reasoning', 'structured', 'embedding', 'hearing', 'audio', 'image', 'decision', 'files'] as const;
+
+/** The models list's price bands, by the price of a million input tokens (`priceBand` in `model-list.ts`). */
+export const PRICE_BANDS = ['free', 'under $0.50', '$0.50 to $3', 'over $3', 'unknown'] as const;
+export type PriceBand = (typeof PRICE_BANDS)[number];
+
+export const LIST_NAMES = ['resources', 'fns', 'runs', 'modelCalls', 'llmCalls', 'sessions', 'contexts', 'notifications', 'systems', 'types', 'graph', 'users', 'groups', 'models'] as const;
 export const ListName = z.enum(LIST_NAMES);
 export type ListName = z.infer<typeof ListName>;
 
@@ -206,6 +213,15 @@ export const LIST_FIELDS = {
   /** SSO: the groups people are in (admins). */
   groups: {
     fields: { name: text('Name'), createdAt: date('Added') },
+    defaultSort: [{ field: 'name', dir: 'asc' }],
+  },
+  /** Every model the providers offer (admins, Admin › Models › Models; `model-list.ts`). */
+  models: {
+    fields: {
+      name: text('Name'), provider: dynamic('Provider'), can: unsorted(choice('Can', MODEL_ABILITIES)), band: choice('Price', PRICE_BANDS),
+      input: num('Price in (per 1M)', 'usd'), output: num('Price out (per 1M)', 'usd'), context: num('Context', 'tokens'),
+      available: flag('Can be picked'), inRole: flag('Fills a role'), deprecated: flag('Deprecated'),
+    },
     defaultSort: [{ field: 'name', dir: 'asc' }],
   },
 } as const satisfies Record<ListName, { fields: Record<string, FieldDecl>; defaultSort: readonly Sort[] }>;

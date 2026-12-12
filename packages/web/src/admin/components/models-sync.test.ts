@@ -6,7 +6,7 @@ import ModelPicker from '../../chat/components/ModelPicker.vue';
 import { chosenModel, deprecatedText } from '../../chat/logic/models.ts';
 import { modelsSyncWords } from '../logic/models-sync.ts';
 import ModelsSyncCard from './ModelsSyncCard.vue';
-import ModelTable from './ModelTable.vue';
+import ModelRows from './ModelRows.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -71,7 +71,7 @@ describe('the deprecated chip', () => {
   });
 
   it('shows in Admin › Models and in the model picker', () => {
-    const table = mount(ModelTable, { props: { models: [OLD, NEW], providerName: () => 'OpenRouter' } });
+    const table = mount(ModelRows, { props: { rows: [OLD, NEW].map((one) => ({ ...one, roles: [] })), providerName: () => 'OpenRouter' } });
     expect(table.findAll('[data-testid=model-deprecated]')).toHaveLength(1);
     const picker = mount(ModelPicker, { props: { models: [OLD, NEW], current: 'default' } });
     const chip = picker.get('[data-testid=model-deprecated]');

@@ -12,7 +12,7 @@ import { createAppRouter } from '../app/router.ts';
 import { contextRecord, T_CONTEXT } from '../context/test/graph.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeCaller, fakeStores } from '../test/fakes.ts';
-import ModelTable from './components/ModelTable.vue';
+import ModelRows from './components/ModelRows.vue';
 import { modelKey, rolesByModel } from './logic/roles.ts';
 import { fakeAdmin, fakeAdminApi, model } from './test/fakes.ts';
 
@@ -94,9 +94,10 @@ describe('the models list', () => {
     ]);
     const filled = rolesByModel(roles);
     expect(filled.get(modelKey(chat))).toEqual(['chat', 'describe']);
-    const table = mount(ModelTable, { props: { models: [chat, model({ id: 'other', name: 'Other' })], providerName: () => 'OpenRouter', roles: filled } });
-    const rows = table.findAll('[data-testid="model-row"]');
-    expect(rows.find((row) => row.text().includes('GPT OSS'))?.findAll('[data-testid="model-role"]').map((badge) => badge.text())).toEqual(['Chat role', 'Image descriptions role']);
-    expect(rows.find((row) => row.text().includes('Other'))?.findAll('[data-testid="model-role"]')).toHaveLength(0);
+    const rows = [chat, model({ id: 'other', name: 'Other' })].map((one) => ({ ...one, roles: [...(filled.get(modelKey(one)) ?? [])] }));
+    const table = mount(ModelRows, { props: { rows, providerName: () => 'OpenRouter' } });
+    const found = table.findAll('[data-testid="model-row"]');
+    expect(found.find((row) => row.text().includes('GPT OSS'))?.findAll('[data-testid="model-role"]').map((badge) => badge.text())).toEqual(['Chat role', 'Image descriptions role']);
+    expect(found.find((row) => row.text().includes('Other'))?.findAll('[data-testid="model-role"]')).toHaveLength(0);
   });
 });
