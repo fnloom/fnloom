@@ -11,7 +11,7 @@ same version.
   pasted hub MCP to a picked one but keeps the pasted secret in the hub's secrets, so going back to 0.11.0 still has
   it. 0.13.0 can drop it with a data step of its own.
 
-## 0.12.0 (2026-12-11)
+## 0.12.0 (2026-12-12)
 
 A setup guide for new hubs, a config page for every system, calendar and mail fns, chats that can notify you, a faster
 chat, and a hub that works well on a phone.
