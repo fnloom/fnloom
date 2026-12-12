@@ -6,7 +6,8 @@
 import { GUIDE_STEPS, type GuideFacts, type GuideMark, type GuideProgress, type GuideStepId, type GuideSystem } from '@fnloom/core';
 import type { RouteLocationRaw } from 'vue-router';
 import { links } from '../../app/routes.ts';
-import { countLabel, type IconName, type Tone } from '../../ui/index.ts';
+import { countLabel } from '../../ui/format.ts';
+import type { IconName, Tone } from '../../ui/index.ts';
 
 /** Where a step stands. */
 export type StepStatus = 'done' | 'attention' | 'working' | 'skipped' | 'todo' | 'admin';

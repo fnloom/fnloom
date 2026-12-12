@@ -121,6 +121,7 @@ const returnStep = computed(() => (active.value === undefined && route.name !== 
     <section
       class="card" :class="{ top: cardTop }" role="dialog" aria-modal="false" aria-labelledby="tour-title" data-layer
       data-testid="tour-card" :data-tour="active.tour.id" :data-step="active.index" :data-found="box === null ? 'no' : box === undefined ? 'looking' : 'yes'"
+      :data-steps="active.steps.length" :data-expect="step.target !== undefined && !locked ? 'yes' : 'no'"
     >
       <header class="head">
         <p class="where">{{ active.tour.title }} · {{ active.index + 1 }} of {{ active.steps.length }}</p>

@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -63,6 +63,7 @@ import { DRIVE_KIND, fakeSignInApi, fakeSourcesApi, googleAccount, SAMPLE_KINDS,
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
 import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 import { MockLimits } from './mockLimits.ts';
+import { freshFacts, guideSystem } from '../src/guide/test/facts.ts';
 
 /** The mock hub's settings. */
 export const mockHubEnv = env({
@@ -117,6 +118,10 @@ const MARKET_LISTINGS: MarketplaceListingView[] = [
     ...MARKET_LISTING, name: SystemName.parse('google-calendar'), title: 'Google Calendar', description: 'Each person’s Google Calendar: events, free time, and changes that ask first.', version: '0.1.0',
     publisher: 'fnloom', reviewed: true, downloads: 31, install: packageAt('google-calendar', '0.1.0'),
   },
+  // the Setup guide's recommended systems, not installed yet
+  { ...MARKET_LISTING, name: SystemName.parse('artifacts'), title: 'Artifacts', description: 'Documents, diagrams, sheets and decks, kept with versions.', version: '0.4.0', publisher: 'fnloom', reviewed: true, downloads: 18, install: packageAt('artifacts', '0.4.0') },
+  { ...MARKET_LISTING, name: SystemName.parse('database'), title: 'Database', description: 'Ask questions of a SQL database in plain words.', version: '0.5.0', publisher: 'fnloom', reviewed: true, downloads: 25, install: packageAt('database', '0.5.0') },
+  { ...MARKET_LISTING, name: SystemName.parse('images'), title: 'Images', description: 'Make and edit pictures.', version: '0.2.0', publisher: 'fnloom', reviewed: true, downloads: 9, install: packageAt('images', '0.2.0') },
   {
     ...MARKET_LISTING, name: SystemName.parse('weather'), title: 'Weather', description: 'Forecasts and alerts for places you name.', version: '2.0.0', publisher: 'acme', downloads: 7,
     installed: '2.1.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one', install: packageAt('weather', '2.0.0'),
@@ -153,6 +158,24 @@ const MARKET_REVIEW: MarketplaceReview = {
   },
 };
 
+/** The recommended systems the mock's marketplace lists for the Setup guide to install. */
+const GUIDE_PICKS: readonly string[] = ['artifacts', 'database', 'images'];
+
+/** The Setup guide's facts on the mock: a model answers, search matches words only, one system waits for its review. */
+function mockGuideFacts(installed: ReadonlySet<string>): GuideFacts {
+  const systems = [
+    guideSystem('fs'), guideSystem('input'), guideSystem('code'), guideSystem('schedule'), guideSystem('web'),
+    guideSystem('calendar', { stage: 'installed' }),
+    ...[...installed].map((name) => guideSystem(name, { stage: 'installed' })),
+  ];
+  return freshFacts({
+    models: { ready: true, providers: 1, models: 42, chatRole: false },
+    systems: { live: 5, installed: systems, pairing: 0 },
+    context: { sources: 0, mine: 2 },
+    chats: 3,
+  });
+}
+
 export const MOCK_ADMIN = { email: 'admin@harness.test', password: 'harness-admin-1', name: 'Ada Admin' } as const;
 
 const SECRET = 'mock-hub-secret-not-for-real-use';
@@ -172,6 +195,10 @@ class MockState {
   notifications: Notification[];
   /** The outside-images setting (the secure default until an admin changes it). */
   outsideImages: OutsideImages = OUTSIDE_IMAGES_DEFAULT;
+  /** The admin's Setup guide progress: the first-sign-in card starts put away, so other features' start pages stay as they were. */
+  guide: GuideProgress = { promptDismissedAt: NOW };
+  /** The recommended systems the Setup guide installed. */
+  readonly guideInstalled = new Set<string>();
   /** The zero-data-retention setting, with who set it and when. */
   zdr: Omit<ZdrView, 'problems'> = { value: ZDR_DEFAULT };
 
@@ -861,8 +888,19 @@ export function mockHub(options: MockHubOptions): MockHub {
       marketplaceReview: ({ data }) => (data.name === 'calendar' ? {
         ...MARKET_REVIEW, name: data.name, version: '1.4.0',
         preview: { ...MARKET_REVIEW.preview, title: 'Upgrade Calendar 1.4.0-beta.2 → 1.4.0', parts: [{ type: 'text' as const, text: 'Events and free time across calendars.\n\nFrom the public marketplace, published by fnloom; its SHA-256 and the marketplace\'s signature checked out.' }] },
+      } : GUIDE_PICKS.includes(data.name) ? {
+        ...MARKET_REVIEW, name: data.name, version: '0.4.0',
+        preview: { ...MARKET_REVIEW.preview, title: `Install ${data.name} 0.4.0`, parts: [{ type: 'text' as const, text: `The ${data.name} system, from the public marketplace, published by fnloom; its SHA-256 and the marketplace's signature checked out.` }] },
       } : MARKET_REVIEW),
-      marketplaceInstall: () => ({ system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' }),
+      // a recommended system the Setup guide installs shows on the hub, waiting for its review
+      marketplaceInstall: ({ data }) => {
+        if (GUIDE_PICKS.includes(data.name)) { state.guideInstalled.add(data.name); return { system: data.name, instance: InstanceName.parse('main'), version: '0.4.0' }; }
+        return { system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' };
+      },
+      // the Setup guide: the mock's facts (a model, no search by meaning yet, one system waiting) and the admin's progress
+      guideFacts: () => mockGuideFacts(state.guideInstalled),
+      myGuide: () => state.guide,
+      setMyGuide: ({ data }) => { state.guide = data; return data; },
     }));
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
@@ -870,7 +908,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
-    'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall',
+    'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall', 'guideFacts', 'myGuide', 'setMyGuide',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
     'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'signInApps', 'setSignInApp', 'clearSignInApp', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
     'stopSystem', 'upgradeSystem', 'reimport', 'systemFns', 'systemLogs', 'providers', 'configureProvider', 'testProvider', 'models', 'modelCategories', 'setModelCategory',
