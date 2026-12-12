@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/systems.ts."
 question: "Which core types does packages/core/src/records/systems.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/systems.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.registries-ts"
 suggest: "none"
@@ -137,7 +137,7 @@ type FnRecord = {
       writes?: `${string}/${string}`[] | undefined;
       free?: boolean | undefined;
       registry?: {
-        thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+        thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
         action: "create" | "update" | "remove";
         kind?: `${string}/${string}` | "native" | undefined;
       }[] | undefined;

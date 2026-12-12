@@ -17,15 +17,15 @@ choices:
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
   - to: "fs/authoring.client.reference.visualsource"
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
-  - to: "fs/authoring.client.reference.pagequery"
-    when: "Pick this for PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps, InputProps, MarkdownProps, IconProps, EmptyProps,…"
-  - to: "fs/authoring.client.reference.apppartcomponents"
-    when: "Pick this for AppPartComponents, AppPlace, TabChoice, TabsProps, SegmentChoice, SegmentedProps, SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem,…"
+  - to: "fs/authoring.client.reference.pageview"
+    when: "Pick this for PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps,…"
+  - to: "fs/authoring.client.reference.conversationcall"
+    when: "Pick this for ConversationCall, ConversationPiece, ConversationEntry, ConversationProps, ComposerProps, APP_PARTS, AppParts, AppPartComponents, AppPlace, TabChoice, TabsProps, SegmentChoice,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
-- [VisualSource … PageLocation](context:fs/authoring.client.reference.visualsource)
-- [PageQuery … AppParts](context:fs/authoring.client.reference.pagequery)
-- [AppPartComponents … APP_PATH](context:fs/authoring.client.reference.apppartcomponents)
+- [VisualSource … McpPresetOptions](context:fs/authoring.client.reference.visualsource)
+- [PageView … ApprovalProps](context:fs/authoring.client.reference.pageview)
+- [ConversationCall … APP_PATH](context:fs/authoring.client.reference.conversationcall)

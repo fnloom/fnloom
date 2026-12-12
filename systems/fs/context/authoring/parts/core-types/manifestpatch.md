@@ -214,7 +214,7 @@ type ManifestPatch = {
         writes?: `${string}/${string}`[] | undefined;
         free?: boolean | undefined;
         registry?: {
-          thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+          thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
           action: "create" | "update" | "remove";
           kind?: `${string}/${string}` | "native" | undefined;
         }[] | undefined;
@@ -445,6 +445,50 @@ type ManifestPatch = {
         };
         size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
         pageSize?: number | undefined;
+      } | undefined;
+      mcp?: {
+        slug: McpSlug;
+        name: string;
+        instructions: string;
+        rules: {
+          include: {
+            systems?: SystemName[] | undefined;
+            fns?: {
+              fn?: string | undefined;
+              system?: SystemName | undefined;
+              kind?: `${string}/${string}` | "native" | undefined;
+              tags?: string[] | undefined;
+              when?: ExprDef$1 | undefined;
+              via?: `${string}/${string}` | undefined;
+            }[] | undefined;
+            types?: NameGlob[] | undefined;
+            context?: NameGlob[] | undefined;
+            resources?: {
+              uri: string;
+              system?: SystemName | undefined;
+              instance?: InstanceName | undefined;
+            }[] | undefined;
+          };
+          exclude: {
+            systems?: SystemName[] | undefined;
+            fns?: {
+              fn?: string | undefined;
+              system?: SystemName | undefined;
+              kind?: `${string}/${string}` | "native" | undefined;
+              tags?: string[] | undefined;
+              when?: ExprDef$1 | undefined;
+              via?: `${string}/${string}` | undefined;
+            }[] | undefined;
+            types?: NameGlob[] | undefined;
+            context?: NameGlob[] | undefined;
+            resources?: {
+              uri: string;
+              system?: SystemName | undefined;
+              instance?: InstanceName | undefined;
+            }[] | undefined;
+          };
+        };
+        toolMode: "static" | "each";
       } | undefined;
     }[] | undefined;
   } | undefined;

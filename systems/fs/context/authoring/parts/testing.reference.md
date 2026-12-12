@@ -14,18 +14,18 @@ tags: ["authoring", "reference"]
 niche: "developer"
 choices:
   - to: "fs/authoring.testing.reference.fakehub"
-    when: "Pick this for FakeHub, FakeHubOptions, FakeProcess."
-  - to: "fs/authoring.testing.reference.test-user"
-    when: "Pick this for TEST_USER, TEST_PLACE, NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns, KeptFn, FakeHubWidgets,…"
-  - to: "fs/authoring.testing.reference.testhuboptions"
-    when: "Pick this for TestHubOptions, callFn, CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep,…"
-  - to: "fs/authoring.testing.reference.scratchfolder"
-    when: "Pick this for scratchFolder, ScratchFolder, ScratchOptions, FakeRecords, StoredTypeDecl, FakeStoreEndpoints, NO_STORE, testStore, localStoreConnect, openMemoryStore, StoreConnection,…"
+    when: "Pick this for FakeHub."
+  - to: "fs/authoring.testing.reference.fakehuboptions"
+    when: "Pick this for FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns,…"
+  - to: "fs/authoring.testing.reference.testsystem"
+    when: "Pick this for TestSystem, TestHubOptions, callFn, CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall,…"
+  - to: "fs/authoring.testing.reference.preview"
+    when: "Pick this for preview, PreviewOptions, SavedShot, renderHtml, galleryHtml, PreviewIndex, PREVIEW_INDEX, PREVIEW_THEMES, PreviewTheme, contextFolder, TestedContext, OtherNames, kitEnv, scratchFolder,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
-- [FakeHub … FakeProcess](context:fs/authoring.testing.reference.fakehub)
-- [TEST_USER … TestSystem](context:fs/authoring.testing.reference.test-user)
-- [TestHubOptions … kitEnv](context:fs/authoring.testing.reference.testhuboptions)
-- [scratchFolder … CheckClock](context:fs/authoring.testing.reference.scratchfolder)
+- [FakeHub](context:fs/authoring.testing.reference.fakehub)
+- [FakeHubOptions … testHub](context:fs/authoring.testing.reference.fakehuboptions)
+- [TestSystem … OpenRouterOptions](context:fs/authoring.testing.reference.testsystem)
+- [preview … CheckClock](context:fs/authoring.testing.reference.preview)

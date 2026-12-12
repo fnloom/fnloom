@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/grants.ts."
 question: "Which core types does packages/core/src/grants.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/grants.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.hostrefusal"
 suggest: "none"
@@ -44,7 +44,7 @@ grants gets the base only. The hub refuses (and logs as a `RefusalRecord`) anyth
 
 ```ts
 type SystemGrants = {
-  hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+  hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
   models?: {
     roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     models?: string[] | undefined;

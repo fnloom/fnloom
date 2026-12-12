@@ -8352,7 +8352,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/visuals`: Every visual of the hub's visual registry (hub/visuals), with its declared shape and the system that draws it, in registry order. Tags: `read`.
 
   ```text
-  (obj) => list<obj{ registry, name, label, description?, icon?, shape?, system … }>
+  (obj) => list<obj{ registry, name, label, description?, icon?, shape?, mcp?, system … }>
   ```
 - `hub/row_actions`: The actions rows of some types offer, as the run's person may use them: each type's methods, narrowed and relabelled by a widget's list, with any fn it binds to the row's columns. Tags: `read`.
 
@@ -10461,7 +10461,7 @@ What a run gets besides its args. Typed by its fn: only its deps can be called, 
 progress steps can be reported, and the outcome helpers take its result, undo and resume types.
 
 ```ts
-interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O> {
+interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */
@@ -10579,7 +10579,7 @@ Refers to: [`Link`](#core-link), [`QualifiedName`](#core-qualifiedname).
 interface · `import { SystemCtx } from '@fnloom/sdk'`
 
 ```ts
-interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O> {
+interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -11888,6 +11888,38 @@ Inside a run, `ctx.notify(notice)` tells the person the run is for, linking to t
 settled `run` event then says `notified: true` for that run and every run above it, so a system that tells people how
 its runs went doesn't tell them twice.
 
+### Telling other people: `ctx.notifyPeople`
+
+A system that must tell people other than the run's person or a fn's owner (a task's assignee, a group, a board's
+members) declares the `notify` hub grant; the review says "Notifies other people who can see its records". Both the
+system's context and a run's have `ctx.notifyPeople({ to, notice, audience, within? })`:
+
+- `to`: people or groups (at most 50); a group stands for its members, and each person is told once.
+- `audience`: one of the system's own types (`tasks/task`); only people who may see its records are told. Another
+  system's type is refused.
+- `within` (optional, at most 200): people or groups the people told must be among, such as a board's members.
+- `notice`: a `Notice` as above. With no link it leads to the system's page; a run link must be a run of everyone told
+  (links are checked for everyone before anyone is told).
+
+Each person's own notification choice (`hub/notify_me` in their settings) applies as it does to chat notices: off,
+they are skipped; Inbox only, or in their quiet hours, it goes to their Inbox without a push. So does the hub's daily
+limit per person, counted together with chat notices. The answer says whom it told and whom it skipped, and why:
+`{ sent: ActorId[], skipped: [{ actor, why }] }` with `why` one of `not-a-person`, `cannot-see`, `not-within`, `off`,
+`rate`, `unknown`.
+
+### The hub's capabilities and its audit log
+
+`ctx.hubCapabilities()` (no grant) gives the hub's capabilities by name (`people.manage`, `audit.export`), so a system
+offers only what the hub has. `ctx.audit({ action, target: { type, id }, actor?, detail? })` (the `audit` grant) adds
+an entry to the hub's audit log: `action` is lower case words joined by dots (`task.state`), `actor` whom the system
+acted for, `detail` a little JSON (at most 4000 characters). On a hub with `audit.export` it answers
+`{ recorded: true }`; on any other it answers `{ recorded: false }` and never fails for that, so a system can call it
+wherever it runs.
+
+In tests, `FakeHub` keeps each notice in `peopleNotices` (answered by `onNotifyPeople`, default: everyone named told),
+its capabilities in `capabilities` (default the public build's), and each audit entry in `audits` (recorded when
+`capabilities` has `audit.export`).
+
 ### Removing a saved fn
 
 `hub/fns_remove({ fn })` removes a saved fn of one of the calling system's kinds, for its owner or an admin (declare it
@@ -12132,6 +12164,120 @@ type AnyPageRef = PageRef<QualifiedName>;
 ```
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `PeopleNotices`
+
+interface · `import { PeopleNotices } from '@fnloom/sdk'`
+
+Notices to people this system names, beyond the run's person and its fns' owners (a task's assignee, a group, a
+board's members). Needs the `notify` grant (the review says "Notifies other people who can see its records"). Each
+person's own notification choice and the hub's daily limit apply: someone who turned them off, or had enough today,
+is skipped; Inbox only or quiet hours keep it off their devices.
+
+```ts
+const { sent, skipped } = await ctx.notifyPeople({ to: [task.assignee], audience: 'tasks/task', notice: { title: 'Assigned to you', body: task.title } });
+```
+
+```ts
+interface PeopleNotices<O extends AnyOwn = Own> {
+  notifyPeople(input: PeopleNotice<O>): Promise<PeopleNoticed>;
+}
+```
+
+#### `PeopleNotice`
+
+interface · `import { PeopleNotice } from '@fnloom/sdk'`
+
+A notice to people this system names (`ctx.notifyPeople`).
+
+```ts
+interface PeopleNotice<O extends AnyOwn = Own> {
+  /** People or groups (each group stands for its members), at most `NOTIFY_PEOPLE_MAX` (50). */
+  readonly to: readonly ActorId[];
+  /** As `ctx.notify`'s; a run link must be a run of every person told. Absent link: the system's main page. */
+  readonly notice: Notice<O>;
+  /** One of this system's own types (`board/task`): only people who may see its records are told. */
+  readonly audience: QualifiedName;
+  /**
+   * People and groups (groups standing for their members, at most 200) the people told must be among, such as a
+   * board's members: anyone else is skipped (`not-within`). Absent: no such limit.
+   */
+  readonly within?: readonly ActorId[];
+}
+```
+
+Refers to: [`ActorId`](#core-actorid), [`QualifiedName`](#core-qualifiedname).
+
+#### `PeopleNoticed`
+
+interface · `import { PeopleNoticed } from '@fnloom/sdk'`
+
+Whom `notifyPeople` told, each person once, and whom it skipped, with why.
+
+```ts
+interface PeopleNoticed {
+  readonly sent: ActorId[];
+  readonly skipped: Array<{ readonly actor: ActorId; readonly why: PeopleNoticeSkip }>;
+}
+```
+
+Refers to: [`ActorId`](#core-actorid).
+
+#### `PeopleNoticeSkip`
+
+type · `import { PeopleNoticeSkip } from '@fnloom/sdk'`
+
+Why `notifyPeople` didn't tell someone (`PeopleNoticeSkip`).
+
+```ts
+type PeopleNoticeSkip = 'not-a-person' | 'cannot-see' | 'not-within' | 'off' | 'rate' | 'unknown';
+```
+
+#### `HubCapabilityNames`
+
+interface · `import { HubCapabilityNames } from '@fnloom/sdk'`
+
+The hub's capabilities (base, no grant): `people.manage`, `audit.export` and the rest it has turned on.
+
+```ts
+interface HubCapabilityNames {
+  hubCapabilities(): Promise<string[]>;
+}
+```
+
+#### `AuditTrail`
+
+interface · `import { AuditTrail } from '@fnloom/sdk'`
+
+The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.export` capability;
+elsewhere answered `recorded: false`, so a system can call it whatever hub it runs on.
+
+```ts
+interface AuditTrail {
+  audit(entry: AuditEntry): Promise<{ readonly recorded: boolean }>;
+}
+```
+
+#### `AuditEntry`
+
+interface · `import { AuditEntry } from '@fnloom/sdk'`
+
+An entry for the hub's audit log (`ctx.audit`).
+
+```ts
+interface AuditEntry {
+  /** What happened: lower case words joined by dots (`task.state`, `board.member-added`). */
+  readonly action: string;
+  /** What it happened to: its type and id. */
+  readonly target: { readonly type: string; readonly id: string };
+  /** Whom the system acted for, when not the run's person (or, outside a run, anyone). */
+  readonly actor?: ActorId;
+  /** A little more (at most `AUDIT_DETAIL_MAX`, 4000, characters of JSON). */
+  readonly detail?: Json;
+}
+```
+
+Refers to: [`ActorId`](#core-actorid), [`Json`](#core-json).
 
 ## 26. Remote services: fleets, sign-in and connections per instance
 
@@ -13844,6 +13990,153 @@ What `imageAction()` takes: the action's name (its key in `client({ imageActions
 ```ts
 interface ImageActionInput {
   readonly name: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly icon?: string;
+}
+```
+
+#### `HUB_MCP_PRESETS`
+
+const · `import { HUB_MCP_PRESETS } from '@fnloom/sdk'`
+
+The hub's registry of ready-made hub MCP tool selections: a system offers one (`mcpPreset()`), and Admin › Hub MCP makes an MCP from it in one click.
+
+```ts
+const HUB_MCP_PRESETS: "hub/mcp-presets";
+```
+
+#### `McpPresetDecl`
+
+const, type · `import { McpPresetDecl } from '@fnloom/sdk'`
+
+A ready-made hub MCP tool selection a system offers (`ContributionDecl.mcp`, in `hub/mcp-presets`): the slug, name,
+instructions, rules and tool mode an MCP made from it starts with. The admin making it adds the person, grantees and
+origins; a slug already taken gets a free one (`tasks-2`).
+
+```ts
+type McpPresetDecl = {
+  slug: McpSlug;
+  name: string;
+  instructions: string;
+  rules: {
+    include: {
+      systems?: SystemName[] | undefined;
+      fns?: {
+        fn?: string | undefined;
+        system?: SystemName | undefined;
+        kind?: `${string}/${string}` | "native" | undefined;
+        tags?: string[] | undefined;
+        when?: ExprDef$1 | undefined;
+        via?: `${string}/${string}` | undefined;
+      }[] | undefined;
+      types?: NameGlob[] | undefined;
+      context?: NameGlob[] | undefined;
+      resources?: {
+        uri: string;
+        system?: SystemName | undefined;
+        instance?: InstanceName | undefined;
+      }[] | undefined;
+    };
+    exclude: {
+      systems?: SystemName[] | undefined;
+      fns?: {
+        fn?: string | undefined;
+        system?: SystemName | undefined;
+        kind?: `${string}/${string}` | "native" | undefined;
+        tags?: string[] | undefined;
+        when?: ExprDef$1 | undefined;
+        via?: `${string}/${string}` | undefined;
+      }[] | undefined;
+      types?: NameGlob[] | undefined;
+      context?: NameGlob[] | undefined;
+      resources?: {
+        uri: string;
+        system?: SystemName | undefined;
+        instance?: InstanceName | undefined;
+      }[] | undefined;
+    };
+  };
+  toolMode: "static" | "each";
+};
+```
+
+Refers to: [`McpRules`](#core-mcprules), [`McpSlug`](#core-mcpslug), [`McpToolMode`](#core-mcptoolmode).
+
+#### `McpPresetInput`
+
+type · `import { McpPresetInput } from '@fnloom/sdk'`
+
+A preset as an author writes it (the rules' selectors as `McpRules` takes them).
+
+```ts
+type McpPresetInput = {
+  slug: string;
+  name: string;
+  instructions: string;
+  rules: {
+    include: {
+      systems?: string[] | undefined;
+      fns?: {
+        fn?: string | undefined;
+        system?: string | undefined;
+        kind?: `${string}/${string}` | "native" | undefined;
+        tags?: string[] | undefined;
+        when?: ExprDef$1 | undefined;
+        via?: `${string}/${string}` | undefined;
+      }[] | undefined;
+      types?: string[] | undefined;
+      context?: string[] | undefined;
+      resources?: {
+        uri: string;
+        system?: string | undefined;
+        instance?: string | undefined;
+      }[] | undefined;
+    };
+    exclude: {
+      systems?: string[] | undefined;
+      fns?: {
+        fn?: string | undefined;
+        system?: string | undefined;
+        kind?: `${string}/${string}` | "native" | undefined;
+        tags?: string[] | undefined;
+        when?: ExprDef$1 | undefined;
+        via?: `${string}/${string}` | undefined;
+      }[] | undefined;
+      types?: string[] | undefined;
+      context?: string[] | undefined;
+      resources?: {
+        uri: string;
+        system?: string | undefined;
+        instance?: string | undefined;
+      }[] | undefined;
+    };
+  };
+  toolMode: "static" | "each";
+};
+```
+
+#### `mcpPreset`
+
+function · `import { mcpPreset } from '@fnloom/sdk'`
+
+A ready-made hub MCP tool selection this system offers, for `system(name, { contributes: [mcpPreset(...)] })`:
+Admin › Hub MCP lists it and makes an MCP with its slug, name, instructions, rules and tool mode in one click.
+
+```ts
+function mcpPreset(input: McpPresetOptions): ContributionDecl;
+```
+
+Refers to: [`ContributionDecl`](#core-contributiondecl).
+
+#### `McpPresetOptions`
+
+interface · `import { McpPresetOptions } from '@fnloom/sdk'`
+
+What `mcpPreset()` takes: the MCP it makes (its slug also names the entry) and the words Admin › Hub MCP shows for it.
+
+```ts
+interface McpPresetOptions extends McpPresetInput {
   readonly label: string;
   readonly description?: string;
   readonly icon?: string;
@@ -16197,6 +16490,12 @@ class FakeHub {
   readonly ownerNotices: Array<HubBody<'notifyOwner'>>;
   /** What runs told their people (`ctx.notify`), in order. */
   readonly runNotices: Array<HubBody<'notify'>>;
+  /** Every notice to people the system named (`ctx.notifyPeople`), in order; `onNotifyPeople` answers each. */
+  readonly peopleNotices: Array<HubBody<'notifyPeople'>>;
+  /** The hub's capabilities (`ctx.hubCapabilities`); default the public build's. With `audit.export`, `ctx.audit` is recorded. */
+  capabilities: string[];
+  /** Every audit entry the system sent (`ctx.audit`), recorded or not, in order. */
+  readonly audits: Array<HubBody<'systemAudit'>>;
   /**
   * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
   * settled key proposes afresh, as on the real hub). Settle one with `approveProposal` or `declineProposal`.
@@ -16286,6 +16585,11 @@ class FakeHub {
   * does (`OWNER_GONE`, a policy), or any other error for a hub that can't start it now. Default: every start goes ahead.
   */
   onStartRun: (start: HubBody<'startRun'>) => void;
+  /**
+  * Answers a notice to people (`ctx.notifyPeople`), after it is kept in `peopleNotices`. Default: every actor named is
+  * told. Throw `reject(status, code, message)` to refuse it as the hub does (`NOT_YOUR_TYPE`, a link to another's run).
+  */
+  onNotifyPeople: (notice: HubBody<'notifyPeople'>) => PeopleNoticed | Promise<PeopleNoticed>;
   constructor(options: FakeHubOptions = {});
   /** The transport a system under test connects with. */
   transport(): LinkTransport;
@@ -16444,13 +16748,14 @@ const TEST_PLACE: SystemPlace;
 
 const · `import { NO_ASKS } from '@fnloom/sdk/server/testing'`
 
-`ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify` and `ctx.store` (none) for a hand-made test context that has no hub:
-proposing and starting runs fail (the test didn't expect them), the decision model is off, notices and kind fns are
-none, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
+`ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit` and
+`ctx.store` (none) for a hand-made test context that has no hub: proposing and starting runs fail (the test didn't
+expect them), the decision model is off, notices and kind fns are none (a notice to people tells nobody), the hub has
+the personal capabilities and keeps no audit log, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
 Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
 
 ```ts
-const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & { readonly store: undefined };
+const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & { readonly store: undefined };
 ```
 
 #### `HubBody`
@@ -22010,7 +22315,7 @@ type ApprovalPreview = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -22202,7 +22507,7 @@ type ApprovedRun = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -22354,7 +22659,7 @@ type PairingGrantRequest = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -23487,7 +23792,7 @@ type FnSearchQuery = {
   } | undefined;
   modes?: ("read" | "write" | "delete")[] | undefined;
   effects?: {
-    thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+    thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
     action?: "create" | "update" | "remove" | undefined;
     kind?: string | undefined;
   }[] | undefined;
@@ -23581,7 +23886,7 @@ grants gets the base only. The hub refuses (and logs as a `RefusalRecord`) anyth
 
 ```ts
 type SystemGrants = {
-  hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+  hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
   models?: {
     roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     models?: string[] | undefined;
@@ -23730,7 +24035,7 @@ type PreviewAnswer = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -24004,7 +24309,7 @@ type PreviewAnswer = {
         writes?: `${string}/${string}`[] | undefined;
         free?: boolean | undefined;
         registry?: {
-          thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+          thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
           action: "create" | "update" | "remove";
           kind?: `${string}/${string}` | "native" | undefined;
         }[] | undefined;
@@ -24298,6 +24603,50 @@ type PreviewAnswer = {
         size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
         pageSize?: number | undefined;
       } | undefined;
+      mcp?: {
+        slug: McpSlug;
+        name: string;
+        instructions: string;
+        rules: {
+          include: {
+            systems?: SystemName[] | undefined;
+            fns?: {
+              fn?: string | undefined;
+              system?: SystemName | undefined;
+              kind?: `${string}/${string}` | "native" | undefined;
+              tags?: string[] | undefined;
+              when?: ExprDef$1 | undefined;
+              via?: `${string}/${string}` | undefined;
+            }[] | undefined;
+            types?: NameGlob[] | undefined;
+            context?: NameGlob[] | undefined;
+            resources?: {
+              uri: string;
+              system?: SystemName | undefined;
+              instance?: InstanceName | undefined;
+            }[] | undefined;
+          };
+          exclude: {
+            systems?: SystemName[] | undefined;
+            fns?: {
+              fn?: string | undefined;
+              system?: SystemName | undefined;
+              kind?: `${string}/${string}` | "native" | undefined;
+              tags?: string[] | undefined;
+              when?: ExprDef$1 | undefined;
+              via?: `${string}/${string}` | undefined;
+            }[] | undefined;
+            types?: NameGlob[] | undefined;
+            context?: NameGlob[] | undefined;
+            resources?: {
+              uri: string;
+              system?: SystemName | undefined;
+              instance?: InstanceName | undefined;
+            }[] | undefined;
+          };
+        };
+        toolMode: "static" | "each";
+      } | undefined;
     }[] | undefined;
     configSecrets?: string[] | undefined;
     vault?: {
@@ -24312,7 +24661,7 @@ type PreviewAnswer = {
     }[] | undefined;
     runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -24762,7 +25111,7 @@ type RunRequest = {
         };
         source?: string | undefined;
         grants?: {
-          hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+          hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
           models?: {
             roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
             models?: string[] | undefined;
@@ -25341,7 +25690,7 @@ type FnDecl = {
     writes?: `${string}/${string}`[] | undefined;
     free?: boolean | undefined;
     registry?: {
-      thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+      thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
       action: "create" | "update" | "remove";
       kind?: `${string}/${string}` | "native" | undefined;
     }[] | undefined;
@@ -25377,7 +25726,7 @@ type FnEffects = {
   writes?: `${string}/${string}`[] | undefined;
   free?: boolean | undefined;
   registry?: {
-    thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+    thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
     action: "create" | "update" | "remove";
     kind?: `${string}/${string}` | "native" | undefined;
   }[] | undefined;
@@ -25614,7 +25963,7 @@ type KindDescription = {
     writes?: `${string}/${string}`[] | undefined;
     free?: boolean | undefined;
     registry?: {
-      thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+      thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
       action: "create" | "update" | "remove";
       kind?: `${string}/${string}` | "native" | undefined;
     }[] | undefined;
@@ -25854,7 +26203,7 @@ type Manifest = {
       writes?: `${string}/${string}`[] | undefined;
       free?: boolean | undefined;
       registry?: {
-        thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+        thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
         action: "create" | "update" | "remove";
         kind?: `${string}/${string}` | "native" | undefined;
       }[] | undefined;
@@ -26148,6 +26497,50 @@ type Manifest = {
       size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
       pageSize?: number | undefined;
     } | undefined;
+    mcp?: {
+      slug: McpSlug;
+      name: string;
+      instructions: string;
+      rules: {
+        include: {
+          systems?: SystemName[] | undefined;
+          fns?: {
+            fn?: string | undefined;
+            system?: SystemName | undefined;
+            kind?: `${string}/${string}` | "native" | undefined;
+            tags?: string[] | undefined;
+            when?: ExprDef$1 | undefined;
+            via?: `${string}/${string}` | undefined;
+          }[] | undefined;
+          types?: NameGlob[] | undefined;
+          context?: NameGlob[] | undefined;
+          resources?: {
+            uri: string;
+            system?: SystemName | undefined;
+            instance?: InstanceName | undefined;
+          }[] | undefined;
+        };
+        exclude: {
+          systems?: SystemName[] | undefined;
+          fns?: {
+            fn?: string | undefined;
+            system?: SystemName | undefined;
+            kind?: `${string}/${string}` | "native" | undefined;
+            tags?: string[] | undefined;
+            when?: ExprDef$1 | undefined;
+            via?: `${string}/${string}` | undefined;
+          }[] | undefined;
+          types?: NameGlob[] | undefined;
+          context?: NameGlob[] | undefined;
+          resources?: {
+            uri: string;
+            system?: SystemName | undefined;
+            instance?: InstanceName | undefined;
+          }[] | undefined;
+        };
+      };
+      toolMode: "static" | "each";
+    } | undefined;
   }[] | undefined;
   configSecrets?: string[] | undefined;
   vault?: {
@@ -26162,7 +26555,7 @@ type Manifest = {
   }[] | undefined;
   runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
   grants?: {
-    hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
       roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;
@@ -26403,7 +26796,7 @@ type ManifestPatch = {
         writes?: `${string}/${string}`[] | undefined;
         free?: boolean | undefined;
         registry?: {
-          thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+          thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
           action: "create" | "update" | "remove";
           kind?: `${string}/${string}` | "native" | undefined;
         }[] | undefined;
@@ -26634,6 +27027,50 @@ type ManifestPatch = {
         };
         size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
         pageSize?: number | undefined;
+      } | undefined;
+      mcp?: {
+        slug: McpSlug;
+        name: string;
+        instructions: string;
+        rules: {
+          include: {
+            systems?: SystemName[] | undefined;
+            fns?: {
+              fn?: string | undefined;
+              system?: SystemName | undefined;
+              kind?: `${string}/${string}` | "native" | undefined;
+              tags?: string[] | undefined;
+              when?: ExprDef$1 | undefined;
+              via?: `${string}/${string}` | undefined;
+            }[] | undefined;
+            types?: NameGlob[] | undefined;
+            context?: NameGlob[] | undefined;
+            resources?: {
+              uri: string;
+              system?: SystemName | undefined;
+              instance?: InstanceName | undefined;
+            }[] | undefined;
+          };
+          exclude: {
+            systems?: SystemName[] | undefined;
+            fns?: {
+              fn?: string | undefined;
+              system?: SystemName | undefined;
+              kind?: `${string}/${string}` | "native" | undefined;
+              tags?: string[] | undefined;
+              when?: ExprDef$1 | undefined;
+              via?: `${string}/${string}` | undefined;
+            }[] | undefined;
+            types?: NameGlob[] | undefined;
+            context?: NameGlob[] | undefined;
+            resources?: {
+              uri: string;
+              system?: SystemName | undefined;
+              instance?: InstanceName | undefined;
+            }[] | undefined;
+          };
+        };
+        toolMode: "static" | "each";
       } | undefined;
     }[] | undefined;
   } | undefined;
@@ -27733,7 +28170,7 @@ type Approval = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -28180,6 +28617,71 @@ type McpConnectAnswer = {
 };
 ```
 
+#### <a id="core-mcprules"></a>`McpRules`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+What an MCP exposes: what `include` selects and `exclude` doesn't. Fns tagged `admin` are never exposed.
+
+```ts
+type McpRules = {
+  include: {
+    systems?: SystemName[] | undefined;
+    fns?: {
+      fn?: string | undefined;
+      system?: SystemName | undefined;
+      kind?: `${string}/${string}` | "native" | undefined;
+      tags?: string[] | undefined;
+      when?: ExprDef$1 | undefined;
+      via?: `${string}/${string}` | undefined;
+    }[] | undefined;
+    types?: NameGlob[] | undefined;
+    context?: NameGlob[] | undefined;
+    resources?: {
+      uri: string;
+      system?: SystemName | undefined;
+      instance?: InstanceName | undefined;
+    }[] | undefined;
+  };
+  exclude: {
+    systems?: SystemName[] | undefined;
+    fns?: {
+      fn?: string | undefined;
+      system?: SystemName | undefined;
+      kind?: `${string}/${string}` | "native" | undefined;
+      tags?: string[] | undefined;
+      when?: ExprDef$1 | undefined;
+      via?: `${string}/${string}` | undefined;
+    }[] | undefined;
+    types?: NameGlob[] | undefined;
+    context?: NameGlob[] | undefined;
+    resources?: {
+      uri: string;
+      system?: SystemName | undefined;
+      instance?: InstanceName | undefined;
+    }[] | undefined;
+  };
+};
+```
+
+#### <a id="core-mcpslug"></a>`McpSlug`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+An MCP's route: `/mcp/<slug>`. Lowercase letters, digits and dashes, starting with a letter.
+
+```ts
+type McpSlug = McpSlug;
+```
+
+#### <a id="core-mcptoolmode"></a>`McpToolMode`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+```ts
+type McpToolMode = "static" | "each";
+```
+
 #### <a id="core-mintmcptokenargs"></a>`MintMcpTokenArgs`
 
 const, type · declared in `packages/core/src/records/mcps.ts`
@@ -28331,7 +28833,7 @@ type FnRecord = {
       writes?: `${string}/${string}`[] | undefined;
       free?: boolean | undefined;
       registry?: {
-        thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+        thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
         action: "create" | "update" | "remove";
         kind?: `${string}/${string}` | "native" | undefined;
       }[] | undefined;
@@ -28528,6 +29030,50 @@ type ContributionDecl = {
     size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
     pageSize?: number | undefined;
   } | undefined;
+  mcp?: {
+    slug: McpSlug;
+    name: string;
+    instructions: string;
+    rules: {
+      include: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+      exclude: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+    };
+    toolMode: "static" | "each";
+  } | undefined;
 };
 ```
 
@@ -28620,6 +29166,50 @@ type ContributionView = {
     };
     size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
     pageSize?: number | undefined;
+  } | undefined;
+  mcp?: {
+    slug: McpSlug;
+    name: string;
+    instructions: string;
+    rules: {
+      include: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+      exclude: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+    };
+    toolMode: "static" | "each";
   } | undefined;
 };
 ```

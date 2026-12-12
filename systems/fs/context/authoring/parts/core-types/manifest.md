@@ -216,7 +216,7 @@ type Manifest = {
       writes?: `${string}/${string}`[] | undefined;
       free?: boolean | undefined;
       registry?: {
-        thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+        thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
         action: "create" | "update" | "remove";
         kind?: `${string}/${string}` | "native" | undefined;
       }[] | undefined;
@@ -510,6 +510,50 @@ type Manifest = {
       size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
       pageSize?: number | undefined;
     } | undefined;
+    mcp?: {
+      slug: McpSlug;
+      name: string;
+      instructions: string;
+      rules: {
+        include: {
+          systems?: SystemName[] | undefined;
+          fns?: {
+            fn?: string | undefined;
+            system?: SystemName | undefined;
+            kind?: `${string}/${string}` | "native" | undefined;
+            tags?: string[] | undefined;
+            when?: ExprDef$1 | undefined;
+            via?: `${string}/${string}` | undefined;
+          }[] | undefined;
+          types?: NameGlob[] | undefined;
+          context?: NameGlob[] | undefined;
+          resources?: {
+            uri: string;
+            system?: SystemName | undefined;
+            instance?: InstanceName | undefined;
+          }[] | undefined;
+        };
+        exclude: {
+          systems?: SystemName[] | undefined;
+          fns?: {
+            fn?: string | undefined;
+            system?: SystemName | undefined;
+            kind?: `${string}/${string}` | "native" | undefined;
+            tags?: string[] | undefined;
+            when?: ExprDef$1 | undefined;
+            via?: `${string}/${string}` | undefined;
+          }[] | undefined;
+          types?: NameGlob[] | undefined;
+          context?: NameGlob[] | undefined;
+          resources?: {
+            uri: string;
+            system?: SystemName | undefined;
+            instance?: InstanceName | undefined;
+          }[] | undefined;
+        };
+      };
+      toolMode: "static" | "each";
+    } | undefined;
   }[] | undefined;
   configSecrets?: string[] | undefined;
   vault?: {
@@ -524,7 +568,7 @@ type Manifest = {
   }[] | undefined;
   runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
   grants?: {
-    hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
+    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
       roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;

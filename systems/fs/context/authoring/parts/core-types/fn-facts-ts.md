@@ -205,7 +205,7 @@ type FnSearchQuery = {
   } | undefined;
   modes?: ("read" | "write" | "delete")[] | undefined;
   effects?: {
-    thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+    thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
     action?: "create" | "update" | "remove" | undefined;
     kind?: string | undefined;
   }[] | undefined;

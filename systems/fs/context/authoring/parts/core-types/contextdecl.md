@@ -7,7 +7,7 @@ summary: "Core types: ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode,
 question: "What fields do the core types ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode and 6 more have?"
 when: "When code uses the core types ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode and 6 more."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifest"
 suggest: "none"
@@ -203,7 +203,7 @@ type FnDecl = {
     writes?: `${string}/${string}`[] | undefined;
     free?: boolean | undefined;
     registry?: {
-      thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+      thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
       action: "create" | "update" | "remove";
       kind?: `${string}/${string}` | "native" | undefined;
     }[] | undefined;
@@ -239,7 +239,7 @@ type FnEffects = {
   writes?: `${string}/${string}`[] | undefined;
   free?: boolean | undefined;
   registry?: {
-    thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+    thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
     action: "create" | "update" | "remove";
     kind?: `${string}/${string}` | "native" | undefined;
   }[] | undefined;
@@ -476,7 +476,7 @@ type KindDescription = {
     writes?: `${string}/${string}`[] | undefined;
     free?: boolean | undefined;
     registry?: {
-      thing: "types" | "records" | "fns" | "context" | "examples" | "kinds" | "resources" | "components" | "approvals" | "secrets" | "connections";
+      thing: "types" | "records" | "fns" | "context" | "examples" | "resources" | "kinds" | "components" | "approvals" | "secrets" | "connections";
       action: "create" | "update" | "remove";
       kind?: `${string}/${string}` | "native" | undefined;
     }[] | undefined;

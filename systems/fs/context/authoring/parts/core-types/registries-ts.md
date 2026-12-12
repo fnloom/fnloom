@@ -115,6 +115,50 @@ type ContributionDecl = {
     size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
     pageSize?: number | undefined;
   } | undefined;
+  mcp?: {
+    slug: McpSlug;
+    name: string;
+    instructions: string;
+    rules: {
+      include: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+      exclude: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+    };
+    toolMode: "static" | "each";
+  } | undefined;
 };
 ```
 
@@ -207,6 +251,50 @@ type ContributionView = {
     };
     size?: "window" | "top-n" | "partition" | "aggregate" | undefined;
     pageSize?: number | undefined;
+  } | undefined;
+  mcp?: {
+    slug: McpSlug;
+    name: string;
+    instructions: string;
+    rules: {
+      include: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+      exclude: {
+        systems?: SystemName[] | undefined;
+        fns?: {
+          fn?: string | undefined;
+          system?: SystemName | undefined;
+          kind?: `${string}/${string}` | "native" | undefined;
+          tags?: string[] | undefined;
+          when?: ExprDef$1 | undefined;
+          via?: `${string}/${string}` | undefined;
+        }[] | undefined;
+        types?: NameGlob[] | undefined;
+        context?: NameGlob[] | undefined;
+        resources?: {
+          uri: string;
+          system?: SystemName | undefined;
+          instance?: InstanceName | undefined;
+        }[] | undefined;
+      };
+    };
+    toolMode: "static" | "each";
   } | undefined;
 };
 ```
