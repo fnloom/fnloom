@@ -518,7 +518,15 @@ happens, each message with who wrote it.
 - **Web APIs:** **Admin › Systems › API services** (the api system's page), or ask the agent to connect a service from
   its API description.
 - **Context:** the **Context** page holds guides, rules and memories. The right ones are picked for each message.
-- **Data:** the **Data** page lists the records the hub keeps and the charts you saved.
+- **Data:** the **Data** page lists the records the hub keeps and the charts you saved. **Filter** narrows a type's
+  records by a field; a list field such as a task's categories filters by its values: **has**, **has any of**, **has
+  all of** or **has none of** (type the values with commas between them), or **contains** some text. A form or a
+  system's settings that names records (a task, a project) picks them by their titles as you type, offering only those
+  you may see.
+- **Calendar:** the **Schedule** page's calendar shows your schedules' runs, and the dated things other systems put
+  there (a task's scheduled time, else its due date; an event they keep), each in its own colour. The chips above the
+  calendar show or hide each calendar (**Schedules** and one per system); an entry opens with its time, its details
+  and a link to its item. If a system can't be read, the page says so and shows the rest.
 - **Pictures:** `fnloom system install images` adds the images system (an admin sets the **Pictures** model role under
   Admin › Models › Roles first). Ask for a picture, or click any picture in the app for its actions: open it large, add
   it to a chat, mark it up (circle, point, write a note, or brush over the part to change), edit it, make variations,

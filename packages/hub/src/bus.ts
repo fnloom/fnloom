@@ -6,7 +6,7 @@
  * Owner: the api lane implements `EventBus` (`bus/memory.ts`); every module publishes and subscribes through it.
  */
 import type {
-  ActorId, Approval, AuthSessionId, BudgetRule, ChatMessage, DeliveryView, FnRecord, FnStats, HandlerCall, HubMcpId, InstanceName, MessageId, PairingRequest, Presence, QualifiedName, ResourceChange,
+  ActorId, Approval, AuthSessionId, BudgetRule, ChatMessage, DeliveryView, FnRecord, FnStats, HandlerCall, HubMcpId, InstanceName, MessageId, PairingRequest, Presence, QualifiedName, RecordChange, ResourceChange,
   FormKind, OutputLine, ResourceRoot, ResourceUri, RunId, RunUpdate, SessionControls, SessionId, SessionSummary, StateFieldValue, SystemName, SystemStatus, Notification,
   HubIdentity, ModelRole, StreamedCite, TurnId, Compaction,
   ZdrUse, AccessTarget, ShareRule, VaultUse, ModelCallId, Modality, Usd, ContextStatusAction, ChatAccess, ContextTraceId, TraceStep, ContextGroupId, ContextSourceId, SourceAuditRecord, SourceChange,
@@ -67,6 +67,8 @@ export interface HubEvents {
   /** A fn's running numbers after one of its runs settled. */
   'fn.stats': { fn: QualifiedName; system: SystemName; stats: FnStats };
   'resources.changed': { system: SystemName; changes: ResourceChange[] };
+  /** A stored type's record was created, changed or removed (`data/service.ts`), by anyone; its system hears of it when it wasn't the one. */
+  'record.changed': { change: RecordChange };
   /** A system's roots, as it offered them on connect or after it said they changed. */
   'resources.roots': { system: SystemName; instance?: InstanceName; roots: readonly ResourceRoot[] };
   /** A resource's forms or primary form changed (a form was made), so browsers refresh its badges and open viewer. */

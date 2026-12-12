@@ -7,7 +7,7 @@ summary: "Runtime internals: manifestOf, manifestBody, fnDecl, validationOf, pro
 question: "How do the SDK internals manifestOf, manifestBody, fnDecl, validationOf, providerDecl, canonicalJson and 45 more work?"
 when: "Only when debugging the SDK itself around manifestOf, manifestBody, fnDecl, validationOf, providerDecl, canonicalJson and 45 more."
 askedBy: "system"
-lastModified: "2026-12-08"
+lastModified: "2026-12-12"
 parent: "fs/authoring.internals"
 next: "fs/authoring.internals.shared-env"
 suggest: "none"
@@ -91,8 +91,9 @@ function · `import { contractHash } from '@fnloom/sdk'`
 
 The hash an approved install binds its pairing grant to (`Hello.contractHash`): the manifest's contract parts, the same
 whether worked out from the contract alone (fs's build, before anything runs) or by the running system. What only the
-process adds is left out: its client assets, the events its implementation handles, whether it serves resources, and
-its context, which may come from its context folder (all inside the approved bundle, whose hash fs checks).
+process adds is left out: its client assets, the events (and record changes) its implementation handles, whether it
+serves resources, and its context, which may come from its context folder (all inside the approved bundle, whose
+hash fs checks).
 
 ```ts
 function contractHash(manifest: Manifest): Promise<string>;
@@ -124,6 +125,8 @@ interface ManifestOptions {
   events?: readonly SystemEventType[];
   /** Whether its implementation serves resources. */
   resources?: boolean;
+  /** Whether its implementation handles changes to its own stored types' records made outside it (`onRecordChanged`). */
+  recordChanges?: boolean;
   client?: ClientAssets;
   /**
    * The instance this process is: a runtime provider (`provider({ models: 'runtime' })`) is sent named after it, with

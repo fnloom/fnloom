@@ -7,7 +7,7 @@ summary: "The server: serve and the implementation: reference: serve, ServeOptio
 question: "What are the exact signatures and options of serve, ServeOptions, McpServe, RunningSystem, RunningStatus, SystemImpl and 12 more?"
 when: "When code uses serve, ServeOptions, McpServe, RunningSystem, RunningStatus, SystemImpl and 12 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.server.reference"
 next: "fs/authoring.server.reference.system-env"
 suggest: "none"
@@ -193,6 +193,8 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly resources?: ResourceProvider;
   /** Hub events to receive. */
   readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
+  /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
+  readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
   readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
 };
 ```

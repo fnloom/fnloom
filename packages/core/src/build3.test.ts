@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIST_FIELDS, LIST_NAMES, ListQuery, OPS_BY_TYPE, StoredSuggestDecision, SUGGEST_DECISION_DEFAULT, SuggestDecision, queryProblems, sortOf } from './index.ts';
+import { isTextList, LIST_FIELDS, LIST_NAMES, ListQuery, OPS_BY_TYPE, StoredSuggestDecision, SUGGEST_DECISION_DEFAULT, SuggestDecision, queryProblems, sortOf } from './index.ts';
 
 describe('the query standard', () => {
   it('declares a default sort on a sortable field of every list', () => {
@@ -14,6 +14,18 @@ describe('the query standard', () => {
     expect(queryProblems('runs', query)).toHaveLength(3);
     expect(queryProblems('runs', ListQuery.parse({ filters: [{ field: 'status', op: 'in', values: ['running', 'queued'] }] }))).toEqual([]);
     expect(OPS_BY_TYPE.boolean).toEqual(['is']);
+  });
+
+  it('lets a field holding a list take the list operators, and no other', () => {
+    expect(queryProblems('contexts', ListQuery.parse({ filters: [{ field: 'tags', op: 'hasAll', values: ['a', 'b'] }, { field: 'tags', op: 'has', value: 'a' }] }))).toEqual([]);
+    expect(queryProblems('runs', ListQuery.parse({ filters: [{ field: 'status', op: 'hasAny', values: ['running'] }] }))).toHaveLength(1);
+  });
+
+  it('tells a list of texts from other lists', () => {
+    expect(isTextList({ name: 'list', generic: { V: { name: 'text' } } })).toBe(true);
+    expect(isTextList({ name: 'optional', generic: { T: { name: 'list', generic: { V: { name: 'enum', generic: { V: { name: 'text' } }, options: { values: { a: 'a' } } } } } } })).toBe(true);
+    expect(isTextList({ name: 'list', generic: { V: { name: 'num' } } })).toBe(false);
+    expect(isTextList({ name: 'text' })).toBe(false);
   });
 
   it('falls back to the list default sort', () => {

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/query.ts."
 question: "Which core types does packages/core/src/query.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/query.ts."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-actors-ts"
 suggest: "none"
@@ -31,11 +31,11 @@ type ListQuery = {
   text?: string | undefined;
   filters?: ({
     field: string;
-    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+    op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
     value: string | number | boolean;
   } | {
     field: string;
-    op: "in" | "notIn";
+    op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
     values: (string | number | boolean)[];
   } | {
     field: string;

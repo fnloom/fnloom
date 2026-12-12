@@ -156,3 +156,12 @@ describe('scratchFolder', () => {
     }
   });
 });
+
+describe('record changes', () => {
+  it('runs onRecordChanged with a change made outside the system, through the kit', async () => {
+    const heard: string[] = [];
+    kit = await testHub(notes, { ...impl, onRecordChanged: async (change) => { heard.push(`${change.type}:${change.change}:${change.version}:${JSON.stringify(change.after)}`); } });
+    await kit.recordChanged('Note', { id: 'rec_000001', change: 'updated', version: 2, before: { title: 'a' }, after: { title: 'b' }, at: 7 });
+    expect(heard).toEqual(['notes/Note:updated:2:{"title":"b"}']);
+  });
+});

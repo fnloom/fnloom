@@ -44,6 +44,7 @@ function fakeHub(answers: Partial<Record<string, (body: Record<string, unknown>)
     records: (body) => { RecordQuery.parse(body); return { items: [RAN] }; },
     fns: () => ({ items: [{ name: SCHEDULE, system: 'schedule', addedBy: 'act_bo', available: true, disabled: false, decl: { payload: PAYLOAD } }] }),
     actors: () => [{ id: 'act_bo', kind: 'user', name: 'Bo', email: 'bo@example.test', role: 'member' }],
+    calendarEntries: () => ({ sources: [], entries: [], problems: [] }),
   };
   const hub: HubClient = client<HubWebSpec>({
     baseUrl: 'http://hub.test/api', manifest: hubWebSpec,
@@ -95,7 +96,7 @@ function fakeComponents(): SharedComponents {
     Frame: standIn('Frame'), Input: standIn('Input'), Markdown: standIn('Markdown'), Icon: standIn('Icon'), Empty: standIn('Empty'), LoadState,
     Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'),
     Button: standIn('Button'), Select: standIn('Select'), Textarea: standIn('Textarea'), Dialog: standIn('Dialog'), Popover: standIn('Popover'), Form: standIn('Form'), Banner: standIn('Banner'), Badge: standIn('Badge'),
-    Skeleton: standIn('Skeleton'), FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'),
+    Skeleton: standIn('Skeleton'), FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'), RecordPicker: standIn('RecordPicker'),
   };
 }
 
@@ -184,6 +185,50 @@ describe('the calendar page', () => {
     await flushPromises();
     const last = RecordQuery.parse(calls.filter((call) => call.name === 'records').at(-1)?.body);
     expect(last.query?.filters).toContainEqual({ field: 'status', op: 'is', value: 'failed' });
+  });
+
+  it("shows other systems' entries beside the runs, a toggle per calendar, and opens one's item", async () => {
+    const TASKS = 'tasks/calendar';
+    const due = Date.parse('2026-11-25T17:00:00Z');
+    const { hub, calls } = fakeHub({
+      calendarEntries: () => ({
+        sources: [{ fn: TASKS, system: 'tasks', label: 'Tasks', description: 'Tasks by their due dates.' }, { fn: 'trips/calendar', system: 'trips', label: 'Trips', description: 'Trips.' }],
+        entries: [{ id: 'rec_1', title: 'Send the invoices', start: due, due: true, category: 'Work', detail: 'For October.', source: TASKS, link: { page: { system: 'tasks', page: 'board', path: ['main'], query: { task: 'rec_1' } } } }],
+        problems: [{ source: 'trips/calendar', message: 'Trips could not be read.' }],
+      }),
+    });
+    const made = fakeHost({ hub, query: { view: 'agenda', day: '2026-11-23' } });
+    made.host.href = (to) => `/s/${to.system ?? 'schedule'}/${to.page ?? 'here'}/${(to.path ?? []).join('/')}`;
+    const view = mountPage(SCHEDULE_PAGES.calendar, [], made);
+    await flushPromises();
+    const asked = calls.find((call) => call.name === 'calendarEntries')?.body;
+    expect([typeof asked?.['from'], typeof asked?.['to']]).toEqual(['number', 'number']);
+    const rows = view.findAll('[data-testid="agenda-entry"]');
+    expect(rows.map((row) => row.attributes('data-status'))).toEqual(['ran', 'other', 'coming']);
+    expect(rows[1]?.text()).toContain('Send the invoices');
+    expect(rows[1]?.text()).toContain('Tasks');
+    expect(view.get('[data-testid="schedule-calendars-failed"]').text()).toBe('Trips could not be read.');
+    expect(view.findAll('[data-testid="schedule-calendar"]').map((chip) => [chip.attributes('data-calendar'), chip.attributes('aria-pressed')])).toEqual([
+      ['schedules', 'true'], [TASKS, 'true'], ['trips/calendar', 'true'],
+    ]);
+    await rows[1]?.get('button').trigger('click');
+    await flushPromises();
+    expect(view.get('[data-testid="entry-source"]').text()).toBe('From Tasks');
+    expect(view.get('[data-testid="entry-detail"]').text()).toBe('For October.');
+    const open = view.get('[data-testid="entry-open"]');
+    expect(open.attributes('href')).toBe('/s/tasks/board/main');
+    await open.trigger('click', { button: 0 });
+    expect(made.moves).toContainEqual({ system: 'tasks', page: 'board', path: ['main'], query: { task: 'rec_1' } });
+    // hiding the schedules leaves the task; hiding the tasks too leaves nothing
+    made.query['entry'] = '';
+    await view.get('[data-calendar="schedules"]').trigger('click');
+    await flushPromises();
+    expect(view.findAll('[data-testid="agenda-entry"]').map((row) => row.attributes('data-status'))).toEqual(['other']);
+    expect(made.query['hide']).toBe('schedules');
+    await view.get(`[data-calendar="${TASKS}"]`).trigger('click');
+    await flushPromises();
+    expect(made.query['hide']).toBe(`schedules,${TASKS}`);
+    expect(view.findAll('[data-testid="agenda-entry"]')).toHaveLength(0);
   });
 
   it('says so when the person has no schedules', async () => {

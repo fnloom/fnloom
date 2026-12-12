@@ -7,7 +7,7 @@ summary: "Signatures and options for fns."
 question: "What are the exact signatures and options in the API of fns?"
 when: "When writing code for fns and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.fns"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -22,4 +22,4 @@ choices:
 This part is in 2 pieces; load the one you need:
 
 - [fn … StatusInput](context:fs/authoring.fns.reference.fn)
-- [CheckedStatus … MissingExamplesError](context:fs/authoring.fns.reference.checkedstatus)
+- [CheckedStatus … calendarSource](context:fs/authoring.fns.reference.checkedstatus)

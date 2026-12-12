@@ -34,6 +34,7 @@
  * - `auto-pair`: auto-pair secrets.
  * - `access`, `connections`, `system-providers`, `validation`, `pickers`: build 4.
  * - `registries`: registries, contributions, visual fits and result tables.
+ * - `calendar`: calendar sources, read fns tagged `calendar` whose entries show on the Schedule page.
  * - `approvals`: fns that always ask, proposed runs and their previews.
  * - `decisions`: the decision model for systems.
  * - `config-secrets`: secret fields in a system's config.
@@ -163,6 +164,7 @@ export * from './changes.ts';
 export * from './identity.ts';
 export * from './versions.ts';
 export * from './data.ts';
+export * from './calendar.ts';
 export * from './untrusted.ts';
 export * from './visuals.ts';
 export * from './tables.ts';

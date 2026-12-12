@@ -6,7 +6,7 @@
  */
 import type { SourceImpl } from '../sources.ts';
 import type {
-  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, UndoOutcome, Usd,
+  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, RecordChange, UndoOutcome, Usd,
 } from '@fnloom/core';
 import { MANIFEST_SECTIONS, MANIFEST_SECTION_NAMES } from '@fnloom/core';
 import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, PeopleNotices, HubCapabilityNames, AuditTrail, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
@@ -21,7 +21,7 @@ import type { ResourceProvider } from '../resources.ts';
 import { checkedModels, runtimeProviderOf, type ProviderImpl } from '../providers.ts';
 import type { Provider } from '@aeye/ai';
 import type { ToolClaims } from '@aeye/core';
-import { refuseOldEmbedders, type AnyContract, type ConnectImpl, type ContractShape, type EventHandlers, type Lifecycle, type SystemImpl } from '../system.ts';
+import { refuseOldEmbedders, type AnyContract, type ConnectImpl, type ContractShape, type EventHandlers, type Lifecycle, type RecordChangedHandler, type SystemImpl } from '../system.ts';
 import { expectType, type Equal } from '../util.ts';
 import type { StoreDb, SystemStore } from '../store.ts';
 
@@ -152,6 +152,7 @@ export interface ImplTable {
   readonly connect?: RuntimeConnectImpl;
   readonly sources?: Readonly<Record<string, SourceImpl>>;
   readonly events?: { readonly [E in SystemEvent['type']]?: (event: Extract<SystemEvent, { type: E }>, ctx: SystemCtx) => Promise<void> };
+  readonly onRecordChanged?: (change: RecordChange, ctx: SystemCtx) => Promise<void>;
   readonly lifecycle?: RuntimeLifecycle;
 }
 
@@ -185,6 +186,7 @@ expectType<Equal<RuntimeSection<'resources'>, Erased<ResourceProvider>>>(true);
 expectType<Equal<RuntimeSection<'providers'>, AuthorSection<ProviderImpl<object>>>>(true);
 expectType<Equal<RuntimeSection<'connect'>, Erased<ConnectImpl<object>>>>(true);
 expectType<Equal<RuntimeSection<'events'>, Erased<EventHandlers<object>>>>(true);
+expectType<Equal<RuntimeSection<'onRecordChanged'>, Erased<RecordChangedHandler<object>>>>(true);
 expectType<Equal<RuntimeSection<'lifecycle'>, Erased<Lifecycle<object>>>>(true);
 expectType<Equal<keyof RuntimeFnCtx, keyof FnCtx<FnTypes, object>>>(true);
 expectType<Equal<keyof RuntimeKindCtx, keyof KindRunCtx<object>>>(true);

@@ -90,6 +90,7 @@ import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
 import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionSource, ConnectionView, ConnectKey, ConnectPage, SourceSignIn } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
+import { CalendarEntries, CalendarEntriesQuery } from './calendar.ts';
 import { RequestEstimate, RequestEstimateQuery, RequestWarning, RequestWarningView } from './request-warning.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
 import { ToolUsageQuery, ToolUsageReport } from './tool-costs.ts';
@@ -1515,6 +1516,17 @@ export const pickerSlice = spec({
   }),
 });
 
+/**
+ * The calendar's other sources (`calendar.ts`): every read fn tagged `calendar` the signed-in person may use, and the
+ * entries those asked give for a range, each asked as that person (a quiet read); a source that fails is named in
+ * `problems` and the others still answer. A range longer than 100 days, or that ends before it starts, is refused.
+ */
+export const calendarSlice = spec({
+  endpoints: use(tel, hubAuth).group({
+    calendarEntries: { body: CalendarEntriesQuery, response: CalendarEntries, ws: 'calendarEntries' },
+  }),
+});
+
 // ─── Build 5 slices ───────────────────────────────────────────────────────────
 
 /**
@@ -1916,7 +1928,7 @@ export type HubWebSlices = readonly [
   typeof contextInsightSlice, typeof contextorSlice, typeof modelsSlice, typeof metricsSlice, typeof mcpsSlice,
   typeof packagingSlice, typeof querySlice, typeof suggestionsSlice, typeof autoPairSlice,
   typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof actionMessagesSlice, typeof httpsSlice, typeof chatSuggestionsSlice,
-  typeof compactionSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof approvalsSlice,
+  typeof compactionSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof calendarSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
@@ -1928,7 +1940,7 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
   resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice,
   querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, compactionSlice, chatViewSlice,
-  accessSlice, connectionsSlice, pickerSlice,
+  accessSlice, connectionsSlice, pickerSlice, calendarSlice,
   approvalsSlice, registriesSlice, fnsSlice,
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,

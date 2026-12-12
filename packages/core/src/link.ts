@@ -24,7 +24,7 @@ import { HubModelInfo } from './admin.ts';
 import { HostRefusal, PreviewAnswer } from './lifecycle.ts';
 import { StoreBackupId, StoreLease, StoreLeaseId, StoreMoveId, StoreMoveProgress, StoreOpen, StoreResult, StoreSnapshotName, StoreStatement, StoreStatusReport } from './stores.ts';
 import { DecideAnswer, DecideRequest } from './decisions.ts';
-import { DataRecord, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery } from './data.ts';
+import { DataRecord, RecordChange, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery } from './data.ts';
 import { MentionRequestId, MentionResourceHits, MentionResourceSearch } from './mention-search.ts';
 import { FlagsAnswer } from './sensitivity.ts';
 import { VaultReadAnswer, VaultReadRequest } from './vault.ts';
@@ -779,6 +779,13 @@ export const systemLinkSpec = spec({
     /** A mention's text for the LLM, asked for when the message is sent. */
     mentionText: endpoint({ body: Asker.extend({ provider: z.string(), target: Json }), response: z.object({ text: z.string() }), ws: 'mt' }),
     event: endpoint({ body: SystemEvent, ws: 'ev' }),
+    /**
+     * A record of one of the system's own stored types was created, changed or removed by someone or something else (the
+     * Data page, `hub/records_save`, another system), so it can keep what it derives from them right (`RecordChange`).
+     * Sent only to a system whose manifest says it handles them (`Manifest.recordChanges`), over link protocol 2 or
+     * newer; fire and forget, never retried. Not in protocol 1 (`LINK_V1_BODY_KEYS`), so an older SDK never gets it.
+     */
+    recordChanged: endpoint({ body: RecordChange, ws: 'rch' }),
     /** Deliver a stored action. Replies with the result; the hub keeps it with the delivery. */
     action: endpoint({ body: Asker.extend({ delivery: DeliveryId, action: z.string(), input: Json, run: RunId.optional() }), response: z.object({ result: Json }), ws: 'ac' }),
     /**

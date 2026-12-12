@@ -6196,7 +6196,30 @@ export const manifest = {
         "source",
         "text",
         "values",
-        "limit"
+        "limit",
+        "type"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "calendarEntries": {
+      "method": "POST",
+      "path": "/calendarEntries",
+      "ws": "calendarEntries",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "from",
+        "to",
+        "sources"
       ],
       "f": [],
       "hasBody": true,

@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-73 endpoints a system calls on the hub, 50 the hub calls on a system.
+73 endpoints a system calls on the hub, 51 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -157,6 +157,7 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `mentionHover` (`mh`) | the hub | `{ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, provider: string, target: Json }` | `{ hover?: MentionHover }` | A mention's hover card, asked for when a person hovers it. |
 | `mentionText` (`mt`) | the hub | `{ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, provider: string, target: Json }` | `{ text: string }` | A mention's text for the LLM, asked for when the message is sent. |
 | `event` (`ev`) | the hub | `SystemEvent` |  | Body: Hub events a system can subscribe to. |
+| `recordChanged` (`rch`) | the hub | `RecordChange` |  | A record of one of the system's own stored types was created, changed or removed by someone or something else (the Data page, `hub/records_save`, another system), so it can keep what it derives from them right (`RecordChange`). Sent only to a system whose manifest says it handles them (`Manifest.recordChanges`), over link protocol 2 or newer; fire and forget, never retried. Not in protocol 1 (`LINK_V1_BODY_KEYS`), so an older SDK never gets it. |
 | `action` (`ac`) | the hub | `{ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, delivery: DeliveryId, action: string, input: Json, run?: RunId }` | `{ result: Json }` | Deliver a stored action. Replies with the result; the hub keeps it with the delivery. |
 | `configAction` (`cfa`) | the hub | `{ action: string, input: Json, actor: ActorId }` | `{ result: Json }` | One of the actions the system's config component may send (`ConfigComponentDecl.actions`), sent by an admin from a config page: answered at once, before the system has a valid config, with no session or delivery. |
 | `form` (`fm`) | the hub | `{ delivery: DeliveryId, run: RunId, value: Json }` |  | Deliver a form submission to the run waiting in `ctx.form()`. |
@@ -698,7 +699,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-406 endpoints and 3 event channels; 171 endpoints are for admins only, and 132 are also hub fns.
+407 endpoints and 3 event channels; 171 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1177,6 +1178,12 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `pick` | POST | signed in | `PickQuery` | `PickOption[]` |  | Body: A picker's question: options matching `text` (best first), or, with `values`, those values' options to label chips. |
+
+### `calendar`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `calendarEntries` | POST | signed in | `CalendarEntriesQuery` | `CalendarEntries` |  | Body: `calendarEntries`: a range, and the sources to ask (every one the person may use when left out). |
 
 ### `approvals`
 

@@ -105,6 +105,12 @@ export interface PageHostDeps {
 export function pageHost(deps: PageHostDeps): PageHost {
   const target = (to: PageLocation): RouteLocationRaw => {
     const here = deps.here();
+    // another system's page: its own root unless a path is given, in the app area
+    const other = to.system === undefined || to.system === here.system ? undefined : SystemName.safeParse(to.system);
+    if (other !== undefined) {
+      if (!other.success) { return links.systemPage(here.system, here.page, here.path, here.query, here.area); }
+      return links.systemPage(other.data, to.page ?? '', to.path ?? [], to.query ?? {});
+    }
     const page = to.page ?? here.page;
     // the same page keeps its path unless a new one is given; another page starts at its root
     const path = to.path ?? (page === here.page ? here.path : []);

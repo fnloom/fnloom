@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/data.ts."
 question: "Which core types does packages/core/src/data.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/data.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.decisions-ts"
 suggest: "none"
@@ -35,6 +35,33 @@ type DataRecord = {
   owner?: string | undefined;
   updatedBy?: string | undefined;
   updatedBySystem?: SystemName | undefined;
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordchange"></a>`RecordChange`
+
+const, type · declared in `packages/core/src/data.ts`
+
+A record of a stored type changed (`Manifest.recordChanges`, the system link's `recordChanged`): sent to the system
+that owns the type when the change came from anywhere but that system itself (the Data page, `hub/records_save`,
+another system's `ctx.data`), so a system that derives something from its records (an index, relations, counts)
+keeps it right. `version` is the record's version after the change (the removal's own, for `removed`); `before` is
+the value it had (absent for `created`), `after` the value it has now (absent for `removed`); `by` who made the
+change, `bySystem` the system that made it for them, and `run` the run it was part of.
+
+```ts
+type RecordChange = {
+  type: `${string}/${string}`;
+  id: string;
+  change: "created" | "updated" | "removed";
+  version: number;
+  at: number;
+  before?: z.core.util.JSONType | undefined;
+  after?: z.core.util.JSONType | undefined;
+  owner?: string | undefined;
+  by?: string | undefined;
+  bySystem?: SystemName | undefined;
   run?: string | undefined;
 };
 ```
@@ -102,11 +129,11 @@ type RecordQuery = {
     text?: string | undefined;
     filters?: ({
       field: string;
-      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
       value: string | number | boolean;
     } | {
       field: string;
-      op: "in" | "notIn";
+      op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
       values: (string | number | boolean)[];
     } | {
       field: string;
@@ -198,11 +225,11 @@ type RecordTableQuery = {
     }[] | undefined;
     filters?: ({
       field: string;
-      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains";
+      op: "is" | "isNot" | "gt" | "gte" | "lt" | "lte" | "contains" | "has";
       value: string | number | boolean;
     } | {
       field: string;
-      op: "in" | "notIn";
+      op: "in" | "notIn" | "hasAny" | "hasAll" | "hasNone";
       values: (string | number | boolean)[];
     } | {
       field: string;

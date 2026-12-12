@@ -7,7 +7,7 @@ summary: "Signatures and options for config, events, lifecycle and data."
 question: "What are the exact signatures and options in the API of config, events, lifecycle and data?"
 when: "When writing code for config, events, lifecycle and data and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.lifecycle"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -140,3 +140,19 @@ type EventHandlers<Cfg, O extends AnyOwn = Own> = {
 ```
 
 Refers to: [`SystemEvent`](context:fs/authoring.core-types.system-events-ts#core-systemevent).
+
+#### `RecordChangedHandler`
+
+type · `import { RecordChangedHandler } from '@fnloom/sdk'`
+
+A change to a record of one of the system's own stored types made outside it (the Data page, `hub/records_save`,
+another system): `change` says which record, how (created, updated, removed), its version and its value before and
+after. The hub sends these only to a system that has this handler, and never for changes the system made itself.
+Delivery is at most once and not retried: a system that must never miss one also reconciles from its records when it
+starts (`lifecycle.started`, reading `ctx.data.find` by `updatedAt`).
+
+```ts
+type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+```
+
+Refers to: [`RecordChange`](context:fs/authoring.core-types.data-ts#core-recordchange).

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * A picker of one kind of thing on the hub (fns, context, systems, people, models, resources, types, kinds): `UiPicker`
- * with the app's source for `source` (`people` is people and groups together), so a form names things by picking them instead of typing them.
+ * A picker of one kind of thing on the hub (fns, context, systems, people, models, resources, types, kinds, the records
+ * of a stored type): `UiPicker` with the app's source for `source` (`people` is people and groups together; `record`
+ * needs `type`, the stored type), so a form names things by picking them instead of typing them.
  */
-import type { PickSource } from '@fnloom/core';
+import { QualifiedName, type PickSource } from '@fnloom/core';
 import { computed } from 'vue';
 import UiPicker from '../../ui/UiPicker.vue';
 import { usePickerSources } from './sources.ts';
@@ -21,13 +22,16 @@ const props = withDefaults(defineProps<{
   custom?: ((text: string) => string | undefined) | undefined;
   disabled?: boolean;
   testid?: string;
-}>(), { hideLabel: false, placeholder: 'Search', hint: '', error: '', max: undefined, custom: undefined, disabled: false, testid: '' });
+  /** For a `record` picker: the stored type whose records it picks (`tasks/Task`). */
+  type?: string | undefined;
+}>(), { hideLabel: false, placeholder: 'Search', hint: '', error: '', max: undefined, custom: undefined, disabled: false, testid: '', type: undefined });
 const model = defineModel<readonly string[]>({ required: true });
 
 const sources = usePickerSources();
-const from = computed(() => (props.source === 'people' ? sources.people() : sources.source(props.source)));
-/** People read as names, everything else as code. */
-const code = computed(() => !['person', 'group', 'people'].includes(props.source));
+const storedType = computed(() => { const parsed = QualifiedName.safeParse(props.type); return parsed.success ? parsed.data : undefined; });
+const from = computed(() => (props.source === 'people' ? sources.people() : sources.source(props.source, props.source === 'record' ? storedType.value : undefined)));
+/** People and records read as names, everything else as code. */
+const code = computed(() => !['person', 'group', 'people', 'record'].includes(props.source));
 </script>
 
 <template>
