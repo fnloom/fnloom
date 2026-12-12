@@ -12,6 +12,7 @@
 import { parseValue, type Data } from '@fnloom/sdk';
 import { stored } from '../shared/index.ts';
 import { isClosed } from '../shared/states.ts';
+import { subStatusKey } from '../shared/styles.ts';
 import type { Assignee, BoardValue, TaskValue } from '../shared/types.ts';
 import type { IndexInput, TaskStore } from './store.ts';
 
@@ -44,6 +45,8 @@ export function indexOf(id: string, version: number, task: TaskValue, times: { c
     board: task.board,
     name: task.name,
     state: task.state,
+    sub_status: task.subStatus ?? null,
+    sub_key: subStatusKey(task.subStatus) === '' ? null : subStatusKey(task.subStatus),
     type: task.type ?? null,
     assignee: assigneeKey(task.assignee),
     executor: task.executor ?? null,

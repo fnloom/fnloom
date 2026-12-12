@@ -30,6 +30,7 @@ import {
   Amounts, Assignee, AssigneeQuery, AttachmentShape, BoardMember, BoardShape, CategoryFields, CategoryShape, CheckAnswer, CommentShape, DIRECTIONS, EXECUTOR_APPROVALS, EXECUTOR_TARGETS, ExecutorFields, ExecutorShape, ExecutorTarget, Id, Key, Link,
   NewTask, PlayerShape, PriorityType, RelationKindType, RelationView, SORTS, State, TaskBrief, TaskChange, TaskShape, TaskTypeFields, TaskTypeShape, TaskView, When,
 } from './types.ts';
+import { styleFields } from './styles.ts';
 import { taskPages, viewFns } from './views.ts';
 
 export * from './types.ts';
@@ -40,6 +41,7 @@ export * from './urgency.ts';
 export * from './views.ts';
 export * from './rollup.ts';
 export * from './table.ts';
+export * from './styles.ts';
 
 const MINUTE = 60_000;
 
@@ -56,8 +58,8 @@ export const LIMIT_DEFAULTS = {
   levelWait: 2 * 60 * MINUTE,
 } as const;
 
-/** The system's config: its limits, each optional (`limitsOf` fills the defaults). */
-export const Limits = g.obj({
+/** The config's limits, each optional (`limitsOf` fills the defaults). */
+export const limitFields = {
   lease: g.field(g.optional(g.duration()), { docs: 'How long a claim on a task lasts unless renewed (default 30 minutes).' }),
   agentChangesPerRun: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'Task changes one agent run may make (default 200).' }),
   agentChangesPerDay: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'Task changes agents may make for one person in a day (default 2000).' }),
@@ -67,8 +69,18 @@ export const Limits = g.obj({
   executorTargets: g.field(g.optional(g.list(g.enum([...EXECUTOR_TARGETS]))), { docs: 'What people may set as executors: fn, chat, claude, and hub (another hub\'s MCP endpoint, fnloom Enterprise) (default all the edition has).' }),
   levelParallel: g.field(g.optional(g.num({ min: 1, max: 64, whole: true })), { docs: 'How many tasks of a level run at once (default 4).' }),
   levelWait: g.field(g.optional(g.duration()), { docs: 'How long tasks/run_level waits for one task\'s run before counting it as not finished (default 2 hours).' }),
-});
-export type LimitsInput = Infer<typeof Limits>;
+};
+
+/**
+ * The system's config: its limits (`limitsOf` fills the defaults), and how tasks look and their sub-statuses
+ * (`styles.ts`: `styleOf` and the sub-status helpers read it), every field optional.
+ */
+export const TasksConfig = g.obj({ ...limitFields, ...styleFields });
+/** The config's limits alone. */
+export const Limits = g.obj(limitFields);
+export type TasksConfigInput = Infer<typeof TasksConfig>;
+/** The config as the fns read it (limits and styles). */
+export type LimitsInput = TasksConfigInput;
 export type TaskLimits = {
   readonly lease: number;
   readonly agentChangesPerRun: number;
@@ -309,7 +321,7 @@ export const tasks = system('tasks', {
   configComponent: { component: 'TasksConfig', mode: 'replace' },
 })
   .with({
-    config: Limits,
+    config: TasksConfig,
     store: store({ description: 'The task index, the relations between tasks, state changes, claims, the levels and critical path worked out from them, and the history estimates learn from.' }),
     types: { Task, TaskType, Category, Board, Player, Executor, Comment, Attachment },
     kinds: {
@@ -364,7 +376,7 @@ export const tasks = system('tasks', {
       }),
       update: fn({
         group: 'tasks',
-        description: 'Change one or many tasks: name, details, result, type, categories, priority, board, assignee, executor, estimate, actuals, dates or type fields; `clear` empties fields. States change with start, complete, fail, cancel and set_state.',
+        description: 'Change one or many tasks: name, details, result, type, categories, priority, board, assignee, executor, estimate, actuals, dates, type fields or sub-status (one its state lists); `clear` empties fields. States change with start, complete, fail, cancel and set_state, and every state change resets the sub-status to the new state\'s default.',
         args: g.obj({ tasks: g.field(g.list(TaskChange, { minLength: 1, maxLength: 100 }), { docs: 'Each task\'s id and what changes.' }) }),
         returns: g.obj({ updated: g.list(TaskBrief) }),
         effects: WRITE,
@@ -427,7 +439,7 @@ export const tasks = system('tasks', {
       }),
       search: fn({
         group: 'tasks',
-        description: 'Find tasks by words or meaning and by filters (state, board, type, category, assignee, priority, due dates, ready, blocked, critical, under a parent), sorted by urgency unless asked otherwise.',
+        description: 'Find tasks by words or meaning and by filters (state, sub-status, board, type, category, assignee, priority, due dates, ready, blocked, critical, under a parent), sorted by urgency unless asked otherwise.',
         args: g.obj({
           text: g.field(g.optional(g.text()), { docs: 'Words or a meaning to look for in names, details and results.' }),
           ...Scope,
@@ -441,7 +453,8 @@ export const tasks = system('tasks', {
           ready: g.field(g.optional(g.bool()), { docs: 'Only ready (true) or not ready (false) tasks.' }),
           blocked: g.field(g.optional(g.bool()), { docs: 'Only blocked (true) or unblocked (false) tasks.' }),
           critical: g.field(g.optional(g.bool()), { docs: 'Only tasks on the critical path.' }),
-          sort: g.field(g.optional(g.enum([...SORTS])), { docs: 'urgency (default: due, priority, critical path, what it blocks, age), due, priority, updated, created or name.' }),
+          subStatuses: g.field(g.optional(g.list(g.text({ minLength: 1, maxLength: 80 }))), { docs: 'Only tasks with one of these sub-statuses, matched by text under any state (case and spaces don\'t matter).' }),
+          sort: g.field(g.optional(g.enum([...SORTS])), { docs: 'urgency (default: due, priority, critical path, what it blocks, age), due, priority, updated, created, name, or subStatus (by its text; none last).' }),
           ...Page,
         }),
         returns: BriefPage,
@@ -598,7 +611,7 @@ export const tasks = system('tasks', {
       }),
       set_state: fn({
         group: 'tasks',
-        description: 'Move a task to another state along the allowed moves: draft to open, waiting and back, review to done (accept) or active (send back), done or cancelled back to open (reopen). Done, failed and cancelled go through complete, fail and cancel.',
+        description: 'Move a task to another state along the allowed moves: draft to open, waiting and back, review to done (accept) or active (send back), done or cancelled back to open (reopen). Done, failed and cancelled go through complete, fail and cancel. Every state change sets the task\'s sub-status to the new state\'s default (or clears it); tasks/set_sub_status sets another.',
         args: g.obj({ task: Id, state: g.enum(['open', 'active', 'waiting', 'review', 'done']), note: g.optional(g.text({ maxLength: 2000 })) }),
         returns: g.obj({ task: TaskBrief }),
         deps: { runGet: hub.fns.run_get },
@@ -606,6 +619,20 @@ export const tasks = system('tasks', {
         effects: WRITE,
         status: phases('Changing a task\'s state…', 'Changed a task\'s state', 'Changing a task\'s state failed'),
         examples: [{ args: { task: 'rec_01HZX3', state: 'waiting', note: 'Waiting on the client\'s reply.' } }, { args: { task: 'rec_01HZX3', state: 'done', note: 'Reviewed: looks right.' }, note: 'Accept a task in review.' }],
+      }),
+      set_sub_status: fn({
+        group: 'tasks',
+        description: 'Set or clear a task\'s sub-status: a finer status within its state that an admin lists in the tasks config ("Waiting on vendor" under waiting, say), information only. It must be one its current state lists (case and spaces don\'t matter); tasks/setup gives each state\'s list. Every state change resets it to the new state\'s default, so set it after moving the task.',
+        args: g.obj({
+          task: g.field(Id, { docs: 'The task\'s id.' }),
+          subStatus: g.field(g.optional(g.text({ maxLength: 80 })), { docs: 'One of its state\'s sub-statuses; absent or empty clears it.' }),
+          note: g.field(g.optional(g.text({ maxLength: 2000 })), { docs: 'Why, for its history.' }),
+        }),
+        returns: g.obj({ task: TaskBrief }),
+        parallelClaims: ON_TASK,
+        effects: WRITE,
+        status: phases('Setting a sub-status…', 'Set a sub-status', 'Setting a sub-status failed'),
+        examples: [{ args: { task: 'rec_01HZX3', subStatus: 'Waiting on vendor', note: 'They promised Friday.' } }, { args: { task: 'rec_01HZX3' }, note: 'Clear it.' }],
       }),
       comment: fn({
         group: 'tasks',
@@ -720,7 +747,7 @@ export const tasks = system('tasks', {
       }),
       setup: fn({
         group: 'setup',
-        description: 'The boards, task types, categories, players and executors the person may use, each with its id; the ids are what tasks name.',
+        description: 'The boards, task types, categories, players and executors the person may use, each with its id (the ids are what tasks name), and each state\'s sub-statuses with its default.',
         args: g.obj({ kinds: g.field(g.optional(g.list(g.enum([...SETUP_KINDS]))), { docs: 'Which lists (default all).' }), board: g.field(g.optional(Id), { docs: 'Only what this board may use.' }) }),
         returns: g.obj({
           boards: g.list(g.obj({ id: Id, name: g.text(), role: g.text(), paused: g.bool() })),
@@ -728,6 +755,7 @@ export const tasks = system('tasks', {
           categories: g.list(g.obj({ id: Id, key: g.text(), label: g.text(), parent: g.optional(g.text()) })),
           players: g.list(g.obj({ id: Id, name: g.text(), about: g.optional(g.text()) })),
           executors: g.list(g.obj({ id: Id, name: g.text(), target: g.text(), trigger: g.text(), enabled: g.bool() })),
+          subStatuses: g.field(g.list(g.obj({ state: State, subStatuses: g.list(g.text()), default: g.optional(g.text()) })), { docs: 'The states that have sub-statuses: their texts in order, and the one a task gets on moving into the state.' }),
         }),
         tags: ['read'],
         effects: { mode: 'read', free: true, reads: ['tasks/Board', 'tasks/TaskType', 'tasks/Category', 'tasks/Player', 'tasks/Executor'] },
@@ -873,6 +901,10 @@ export const tasks = system('tasks', {
           '## Finding',
           '',
           `${fns.search.toString()} filters by state, board, type, category, assignee, priority, due dates, ready, blocked and critical; ${fns.related.toString()} walks parents, children, dependencies and the rest from one task; ${fns.get.toString()} gives one in full. ${fns.critical_path.toString()} says what sets the finish date and what runs late; ${fns.estimate.toString()} suggests an estimate from similar finished tasks.`,
+          '',
+          '## Sub-statuses',
+          '',
+          `An admin may give each state a list of sub-statuses (finer steps within it, such as "Waiting on vendor" under waiting) and a default; ${fns.setup.toString()} lists them. They are information only. Every state change (claim, start, complete, fail, cancel, set_state) sets the sub-status to the new state's default, or clears it; set another with ${fns.set_sub_status.toString()} after the move, and only one the task's state lists. ${fns.search.toString()} filters by sub-status text.`,
           '',
           '## What text to trust',
           '',

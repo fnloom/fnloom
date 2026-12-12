@@ -2,13 +2,14 @@
  * What the tasks system keeps in its own store (`ctx.store`: with the system, on the hub, or in Postgres or SQL
  * Server), so no fn has to load every task record:
  *
- * - `tasks`: an index row per task: its board, state, type, assignee, executor, priority, dates and estimate as
+ * - `tasks`: an index row per task: its board, state, sub-status, type, assignee, executor, priority, dates and estimate as
  *   columns, the claim on it (holder and lease), what its runs spent, and what the graph worked out (blocked, ready,
  *   level, earliest start and finish, slack, critical, urgency). Kept in step with the `tasks/Task` records by the fns
  *   that write them and by the record-changed handler for edits made elsewhere (`server/records.ts`).
  * - `task_categories`: a row per task and category, so categories filter here (the hub can't filter a list field).
  * - `relations`: the edges between tasks (`from`, `to`, `kind`), with who made them and when.
- * - `transitions`: every state change (from, to, by, run, note, when), for timing and audit.
+ * - `transitions`: every state change (from, to, the sub-status before and after, by, run, note, when), for timing and
+ *   audit; a sub-status change alone is one too, from and to the same state.
  * - `task_runs`: the runs that worked on a task and what they had spent when they started on it, so its actual cost
  *   is what they spent since.
  * - `history`: a row per finished task with estimates and actuals, which estimate suggestions learn from (`embedding`
@@ -37,6 +38,9 @@ export const IndexRow = z.object({
   board: z.string(),
   name: z.string(),
   state: z.enum(TASK_STATES),
+  /** Its sub-status as stored, and its grouping key (`subStatusKey`: trimmed, lower case) that filters match. */
+  sub_status: z.string().nullable(),
+  sub_key: z.string().nullable(),
   type: z.string().nullable(),
   assignee: z.string().nullable(),
   executor: z.string().nullable(),
@@ -64,7 +68,7 @@ export const IndexRow = z.object({
 export type IndexRow = z.infer<typeof IndexRow>;
 
 /** What a fn writes to a task's index row; the graph's columns are worked out later (`writeGraph`). */
-export type IndexInput = Pick<IndexRow, 'id' | 'board' | 'name' | 'state' | 'type' | 'assignee' | 'executor' | 'priority' | 'due' | 'start_at' | 'scheduled' | 'est_time' | 'created' | 'updated' | 'done_at' | 'version'>;
+export type IndexInput = Pick<IndexRow, 'id' | 'board' | 'name' | 'state' | 'sub_status' | 'sub_key' | 'type' | 'assignee' | 'executor' | 'priority' | 'due' | 'start_at' | 'scheduled' | 'est_time' | 'created' | 'updated' | 'done_at' | 'version'>;
 
 /** What the graph works out for one task, written back by `writeGraph`. */
 export type GraphColumns = Pick<IndexRow, 'blocked' | 'ready' | 'level' | 'es' | 'ef' | 'slack' | 'critical' | 'urgency'>;
@@ -72,14 +76,14 @@ export type GraphColumns = Pick<IndexRow, 'blocked' | 'ready' | 'level' | 'es' |
 /** The tables, as Kysely sees them. */
 export interface TasksDb extends StoreDb {
   tasks: {
-    id: string; board: string; name: string; state: string; type: string | null; assignee: string | null; executor: string | null; priority: string;
+    id: string; board: string; name: string; state: string; sub_status: string | null; sub_key: string | null; type: string | null; assignee: string | null; executor: string | null; priority: string;
     due: number | null; start_at: number | null; scheduled: number | null; est_time: number | null; created: number; updated: number; done_at: number | null; version: number;
     lease_holder: string | null; lease_until: number | null; spent: number;
     blocked: boolean; ready: boolean; level: number | null; es: number | null; ef: number | null; slack: number | null; critical: boolean; urgency: number;
   };
   task_categories: { task: string; category: string };
   relations: { from_id: string; to_id: string; kind: string; created_by: string; at: number };
-  transitions: { id: string; task: string; from_state: string | null; to_state: string; by: string; run: string | null; note: string | null; at: number };
+  transitions: { id: string; task: string; from_state: string | null; to_state: string; from_sub: string | null; to_sub: string | null; by: string; run: string | null; note: string | null; at: number };
   task_runs: { task: string; run: string; cost_at_start: number };
   history: { task: string; type: string | null; assignee: string | null; board: string; text: string; embedding: unknown; estimate: unknown; actual: unknown; est_time: number | null; act_time: number | null; done_at: number };
   boards: { id: string; owner: string; name: string; paused: boolean };
@@ -266,6 +270,14 @@ export const tasksMigrations: readonly Migration[] = [
       .addColumn('created', 'bigint', (c) => c.notNull())
       .execute();
   }),
+  // sub-statuses: a task's (and its grouping key, for filters), and each state change's before and after
+  migration('003-sub-status', async (db) => {
+    await db.schema.alterTable('tasks').addColumn('sub_status', 'varchar(200)').execute();
+    await db.schema.alterTable('tasks').addColumn('sub_key', 'varchar(200)').execute();
+    await db.schema.createIndex('tasks_sub_key').on('tasks').columns(['sub_key', 'state']).execute();
+    await db.schema.alterTable('transitions').addColumn('from_sub', 'varchar(200)').execute();
+    await db.schema.alterTable('transitions').addColumn('to_sub', 'varchar(200)').execute();
+  }),
 ];
 
 const RelationRow = z.object({ from_id: z.string(), to_id: z.string(), kind: z.enum(RELATION_KINDS) });
@@ -282,7 +294,7 @@ const BoardRow = z.object({ id: z.string(), owner: z.string(), name: z.string(),
 export type BoardRow = z.infer<typeof BoardRow>;
 const OutboxRow = z.object({ id: z.string(), to_actor: z.string(), task: z.string(), title: z.string(), body: z.string(), at: z.coerce.number() });
 export type OutboxRow = z.infer<typeof OutboxRow>;
-const TransitionRow = z.object({ task: z.string(), from_state: z.string().nullable(), to_state: z.string(), by: z.string(), run: z.string().nullable(), note: z.string().nullable(), at: z.coerce.number() });
+const TransitionRow = z.object({ task: z.string(), from_state: z.string().nullable(), to_state: z.string(), from_sub: z.string().nullable(), to_sub: z.string().nullable(), by: z.string(), run: z.string().nullable(), note: z.string().nullable(), at: z.coerce.number() });
 export type TransitionRow = z.infer<typeof TransitionRow>;
 
 /** How many ids go in one `in (...)` list (SQL Server takes at most 2100 parameters). */
@@ -305,10 +317,12 @@ export interface IndexFilter {
   readonly ready?: boolean | undefined;
   readonly blocked?: boolean | undefined;
   readonly critical?: boolean | undefined;
+  /** Sub-status keys (`subStatusKey`), any of them. */
+  readonly subKeys?: readonly string[] | undefined;
 }
 
 /** How `find` sorts. */
-export type IndexSort = 'urgency' | 'due' | 'priority' | 'updated' | 'created' | 'name' | 'level';
+export type IndexSort = 'urgency' | 'due' | 'priority' | 'updated' | 'created' | 'name' | 'level' | 'subStatus';
 
 /** The tasks system's store tables, one step at a time. */
 export class TaskStore {
@@ -418,6 +432,7 @@ export class TaskStore {
     if (filter.ready !== undefined) { query = query.where('ready', '=', filter.ready); }
     if (filter.blocked !== undefined) { query = query.where('blocked', '=', filter.blocked); }
     if (filter.critical !== undefined) { query = query.where('critical', '=', filter.critical); }
+    if (filter.subKeys !== undefined && filter.subKeys.length > 0) { query = query.where('sub_key', 'in', [...filter.subKeys]); }
     if (filter.categories !== undefined && filter.categories.length > 0) {
       const categories = [...filter.categories];
       query = query.where('id', 'in', (eb) => eb.selectFrom('task_categories').select('task').where('category', 'in', categories));
@@ -428,6 +443,7 @@ export class TaskStore {
       case 'updated': query = query.orderBy('updated', 'desc'); break;
       case 'created': query = query.orderBy('created', 'desc'); break;
       case 'name': query = query.orderBy('name', 'asc'); break;
+      case 'subStatus': query = query.orderBy(sql`case when sub_key is null then 1 else 0 end`).orderBy('sub_key', 'asc').orderBy('urgency', 'desc'); break;
       case 'level': query = query.orderBy(sql`case when level is null then 1 else 0 end`).orderBy('level', 'asc').orderBy('urgency', 'desc'); break;
       case 'urgency': query = query.orderBy('urgency', 'desc'); break;
     }
@@ -494,9 +510,10 @@ export class TaskStore {
 
   // ── States, claims and runs ───────────────────────────────────────────────
 
-  async addTransition(input: { task: string; from: string | undefined; to: string; by: string; run: string | undefined; note: string | undefined; at: number }, db: Db = this.db): Promise<void> {
+  /** Record a state change (`fromSub` and `toSub`: the sub-status before and after, when either was set). */
+  async addTransition(input: { task: string; from: string | undefined; to: string; fromSub?: string | undefined; toSub?: string | undefined; by: string; run: string | undefined; note: string | undefined; at: number }, db: Db = this.db): Promise<void> {
     await db.insertInto('transitions').values({
-      id: crypto.randomUUID(), task: input.task, from_state: input.from ?? null, to_state: input.to, by: input.by, run: input.run ?? null, note: input.note === undefined ? null : input.note.slice(0, 2000), at: input.at,
+      id: crypto.randomUUID(), task: input.task, from_state: input.from ?? null, to_state: input.to, from_sub: input.fromSub ?? null, to_sub: input.toSub ?? null, by: input.by, run: input.run ?? null, note: input.note === undefined ? null : input.note.slice(0, 2000), at: input.at,
     }).execute();
   }
 

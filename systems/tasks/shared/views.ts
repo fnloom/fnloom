@@ -15,6 +15,7 @@
 import { ResultTable } from '@fnloom/core';
 import { fn, g, ginAs, type Infer } from '@fnloom/sdk';
 import { STATE_WORDS, TASK_STATES } from './states.ts';
+import { TaskStyles } from './styles.ts';
 import {
   Assignee, AssigneeQuery, BoardShape, BOARD_ROLES, CategoryShape, ExecutorShape, Id, Key, PlayerShape, PriorityType, RelationView, State, TaskTypeShape, When,
 } from './types.ts';
@@ -48,6 +49,7 @@ export const ViewFilters = {
   ready: g.field(g.optional(g.bool()), { docs: 'Only ready (true) or not ready (false) tasks.' }),
   blocked: g.field(g.optional(g.bool()), { docs: 'Only blocked (true) or unblocked (false) tasks.' }),
   critical: g.field(g.optional(g.bool()), { docs: 'Only tasks on the critical path.' }),
+  subStatuses: g.field(g.optional(g.list(g.text({ minLength: 1, maxLength: 80 }))), { docs: 'Only tasks with one of these sub-statuses, matched by text under any state (case and spaces don\'t matter).' }),
   limit: g.field(g.optional(g.num({ min: 1, max: VIEW_MOST, whole: true })), { docs: `How many tasks at most (default ${String(VIEW_DEFAULT)}).` }),
 };
 
@@ -56,6 +58,10 @@ export const TaskRow = g.obj({
   id: Id,
   name: g.text(),
   state: State,
+  /** Its sub-status, as stored (the configured spelling when it was set). */
+  subStatus: g.optional(g.text()),
+  /** Its state no longer lists its sub-status (the config changed): shown, flagged, until its next state change. */
+  subStatusUnlisted: g.optional(g.bool()),
   board: Id,
   priority: PriorityType,
   type: g.optional(Key),
@@ -86,10 +92,12 @@ export const TaskRow = g.obj({
 });
 export type TaskRow = Infer<typeof TaskRow>;
 
-/** One state change of a task. */
+/** One state change of a task, or a sub-status change (`from` and `to` the same state). */
 export const Transition = g.obj({
   from: g.optional(State),
   to: State,
+  fromSubStatus: g.field(g.optional(g.text()), { docs: 'The sub-status before.' }),
+  subStatus: g.field(g.optional(g.text()), { docs: 'The sub-status after.' }),
   by: g.text(),
   at: g.timestamp(),
   note: g.optional(g.text()),
@@ -107,7 +115,7 @@ export type Execution = Infer<typeof Execution>;
 export const viewFns = {
   graph: fn({
     group: 'tasks',
-    description: 'The tasks of a board (or under a parent) with every relation between them, under filters: what the tasks pages draw as a tree, a board of columns and a graph. Each task has its state, categories, assignee, dates, estimate and actual time, level, whether it is ready, blocked or critical, and its slack.',
+    description: 'The tasks of a board (or under a parent) with every relation between them, under filters: what the tasks pages draw as a tree, a board of columns and a graph. Each task has its state, sub-status, categories, assignee, dates, estimate and actual time, level, whether it is ready, blocked or critical, and its slack.',
     args: g.obj(ViewFilters),
     returns: g.obj({
       tasks: g.list(TaskRow),
@@ -146,7 +154,7 @@ export const viewFns = {
   }),
   setup_records: fn({
     group: 'setup',
-    description: 'The boards (with the person\'s role on each), task types, categories, players and executors the person may use, as whole records with their versions: what the setup pages edit.',
+    description: 'The boards (with the person\'s role on each), task types, categories, players and executors the person may use, as whole records with their versions (what the setup pages edit), and the config\'s styles and sub-statuses.',
     args: g.obj({ board: g.field(g.optional(Id), { docs: 'Only what this board may use.' }) }),
     returns: g.obj({
       boards: g.list(g.obj({ id: Id, version: g.num({ whole: true }), role: g.enum([...BOARD_ROLES]), value: BoardShape })),
@@ -154,6 +162,7 @@ export const viewFns = {
       categories: g.list(g.obj({ id: Id, version: g.num({ whole: true }), value: CategoryShape })),
       players: g.list(g.obj({ id: Id, version: g.num({ whole: true }), value: PlayerShape })),
       executors: g.list(g.obj({ id: Id, version: g.num({ whole: true }), value: ExecutorShape })),
+      styles: g.field(TaskStyles, { docs: 'How tasks look and each state\'s sub-statuses, from the tasks config (as saved; `styleOf` fills the defaults).' }),
     }),
     tags: ['read'],
     effects: { mode: 'read', free: true, reads: ['tasks/Board', 'tasks/TaskType', 'tasks/Category', 'tasks/Player', 'tasks/Executor'] },

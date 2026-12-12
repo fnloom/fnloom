@@ -23,6 +23,7 @@ import { suggest, type Draft } from '../shared/estimates.ts';
 import { normalRelation, TaskGraph, type GraphTask, type Relation, type RelationKind } from '../shared/graph.ts';
 import { canMove, CLOSED_STATES, isClosed, moveProblem, TASK_STATES, type TaskState } from '../shared/states.ts';
 import { RELATION_WORDS } from '../shared/graph.ts';
+import { defaultSubStatus, isListedSubStatus, matchSubStatus, subStatusKey, subStatusProblem } from '../shared/styles.ts';
 import type { CLEARABLE, Amounts, Assignee, Direction, NewTask, TaskBrief, TaskTypeValue, TaskValue } from '../shared/types.ts';
 import { refreshGraph, graphTaskOf, loadGraph } from './graph.ts';
 import { afterDone, repeatGate, repeatMade } from './exec/series.ts';
@@ -189,7 +190,7 @@ export async function mustBeUnblocked(s: Session, id: string, verb: string): Pro
 
 /** The fns, built from the clock and the edition. */
 export function taskFns(deps: ServiceDeps): Pick<TaskFns,
-  'create' | 'update' | 'get' | 'relate' | 'unrelate' | 'related' | 'search' | 'ready' | 'levels' | 'critical_path' | 'estimate' | 'claim' | 'renew' | 'release' | 'start' | 'complete' | 'fail' | 'cancel' | 'set_state' | 'comment' | 'comments' | 'attach'> {
+  'create' | 'update' | 'get' | 'relate' | 'unrelate' | 'related' | 'search' | 'ready' | 'levels' | 'critical_path' | 'estimate' | 'claim' | 'renew' | 'release' | 'start' | 'complete' | 'fail' | 'cancel' | 'set_state' | 'set_sub_status' | 'comment' | 'comments' | 'attach'> {
   const open = (ctx: TaskCtx) => new Session(ctx, deps);
 
   /** The index rows of some ids as briefs, in the order given, with their open blockers. */
@@ -231,6 +232,12 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
               next.categories = [...new Set(change.categories)];
             }
             if (change.priority !== undefined) { next.priority = change.priority; }
+            if (change.subStatus !== undefined && subStatusKey(change.subStatus) === '') { delete next.subStatus; }
+            else if (change.subStatus !== undefined) {
+              const listed = matchSubStatus(s.styles, next.state, change.subStatus);
+              if (listed === undefined) { throw invalid(subStatusProblem(s.styles, next.state, change.subStatus) ?? 'That sub-status doesn\'t fit.', [{ path: `tasks.${i}.subStatus`, message: 'not a sub-status of its state' }]); }
+              next.subStatus = listed;
+            }
             if (change.board !== undefined) { next.board = change.board; }
             if (change.assignee !== undefined) { next.assignee = change.assignee; }
             if (change.executor !== undefined) { next.executor = change.executor; }
@@ -257,6 +264,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
               if (fields !== undefined) { next.fields = fields; }
             }
             const saved = await s.saveTask(next, { id: record.id, created: record.createdAt, ...(change.expect === undefined ? {} : { expect: change.expect }) });
+            if (saved.value.subStatus !== record.value.subStatus) { await s.subMoved(saved.id, saved.value.state, record.value.subStatus, saved.value.subStatus); }
             if (change.assignee !== undefined && assigneeKey(change.assignee) !== assigneeKey(record.value.assignee)) {
               await s.tell(change.assignee, saved.id, `Assigned to you: ${saved.value.name}`, `${s.who.agent ? s.who.caller : s.who.name} gave you this task.`);
             }
@@ -287,6 +295,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           return ctx.done({
             view: {
               id: record.id, version: record.version, task,
+              ...(isListedSubStatus(s.styles, record.value.state, record.value.subStatus) ? {} : { subStatusUnlisted: true }),
               blockedBy: blockedBy.get(record.id) ?? [], openChildren: openChildren.get(record.id) ?? [],
               ready: record.value.state === 'open' && (blockedBy.get(record.id) ?? []).length === 0 && (openChildren.get(record.id) ?? []).length === 0,
               ...(row?.level === null || row?.level === undefined ? {} : { level: row.level }),
@@ -392,6 +401,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             dueBefore: args.dueBefore === undefined ? undefined : s.instant(args.dueBefore).at.getTime(),
             dueAfter: args.dueAfter === undefined ? undefined : s.instant(args.dueAfter).at.getTime(),
             ready: args.ready, blocked: args.blocked, critical: args.critical,
+            subKeys: args.subStatuses?.map(subStatusKey).filter((key) => key !== ''),
           };
           if (rank !== undefined && args.sort === undefined) {
             // best match first: the whole matched set is at most a page of hub hits
@@ -741,6 +751,30 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
       },
     },
 
+    set_sub_status: {
+      async run(args, ctx) {
+        return guard(ctx, async () => {
+          const s = open(ctx);
+          const record = await s.task(args.task, 'editor');
+          const state = record.value.state;
+          let next: string | undefined;
+          if (subStatusKey(args.subStatus) !== '') {
+            next = matchSubStatus(s.styles, state, args.subStatus);
+            if (next === undefined) { throw invalid(subStatusProblem(s.styles, state, args.subStatus ?? '') ?? 'That sub-status doesn\'t fit.', [{ path: 'subStatus', message: 'not a sub-status of its state' }]); }
+          }
+          if (next !== record.value.subStatus) {
+            await s.spend(1);
+            const value: TaskValue = { ...record.value };
+            if (next === undefined) { delete value.subStatus; } else { value.subStatus = next; }
+            await s.saveTask(value, { id: record.id, created: record.createdAt });
+            await s.subMoved(record.id, state, record.value.subStatus, next, args.note);
+          }
+          const row = await s.store.row(record.id);
+          return ctx.done({ task: row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now }) });
+        });
+      },
+    },
+
     comment: {
       async run(args, ctx) {
         return guard(ctx, async () => {
@@ -797,6 +831,7 @@ function clearField(task: TaskValue, key: (typeof CLEARABLE)[number]): void {
     case 'start': delete task.start; break;
     case 'scheduled': delete task.scheduled; break;
     case 'fields': delete task.fields; break;
+    case 'subStatus': delete task.subStatus; break;
   }
 }
 
@@ -804,6 +839,7 @@ function clearField(task: TaskValue, key: (typeof CLEARABLE)[number]): void {
 function fallbackBrief(record: Pick<TaskRecord, 'id' | 'version' | 'value'>): TaskBrief {
   return {
     id: record.id, name: record.value.name, state: record.value.state, board: record.value.board, priority: record.value.priority,
+    ...(record.value.subStatus === undefined ? {} : { subStatus: record.value.subStatus }),
     ...(record.value.type === undefined ? {} : { type: record.value.type }),
     ...(record.value.assignee === undefined ? {} : { assignee: record.value.assignee }),
     ...(record.value.due === undefined ? {} : { due: record.value.due }),
@@ -967,6 +1003,10 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
     if (problems.length > 0) { throw invalid('Some field values don\'t fit their task type.', problems); }
     const unknown = await s.unknownCategories(item.categories ?? [], board);
     if (unknown.length > 0) { throw invalid(`No such categories: ${unknown.join(', ')}. tasks/setup lists them; tasks/category_propose asks for a new one.`, [{ path: `tasks.${i}.categories`, message: 'unknown category' }]); }
+    if (item.subStatus !== undefined && subStatusKey(item.subStatus) !== '') {
+      const problem = subStatusProblem(s.styles, item.state ?? 'open', item.subStatus);
+      if (problem !== undefined) { throw invalid(problem, [{ path: `tasks.${i}.subStatus`, message: 'not a sub-status of its state' }]); }
+    }
     // a key's id isn't known until it is saved: `source.from` and `repeatOf` name existing tasks only (the relation links keys)
     const existingOnly = (ref: string | undefined): string | undefined => (ref === undefined || keys.has(ref) ? undefined : ref);
     const value = newTaskValue(s, item, board, type?.value, { discoveredFrom: existingOnly(item.discoveredFrom), repeatOf: existingOnly(item.repeatOf) });
@@ -1012,7 +1052,7 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
   await s.store.tx(async (tx) => {
     for (const record of made) {
       await s.store.putTask(indexOf(record.id, record.version, record.value, { created: record.createdAt, updated: record.updatedAt }), record.value.categories, tx);
-      await s.store.addTransition({ task: record.id, from: undefined, to: record.value.state, by: s.who.caller, run: s.ctx.run.id, note: 'Made.', at: s.now }, tx);
+      await s.store.addTransition({ task: record.id, from: undefined, to: record.value.state, toSub: record.value.subStatus, by: s.who.caller, run: s.ctx.run.id, note: 'Made.', at: s.now }, tx);
     }
     await s.store.addRelations(finalRelations, s.who.caller, s.now, tx);
   });
@@ -1041,9 +1081,13 @@ function newTaskValue(s: Session, item: NewTask, board: string, type: TaskTypeVa
   const due = item.due === undefined ? undefined : s.instant(item.due);
   const discovered = item.discoveredFrom;
   const from = (ref: string | undefined) => (ref === undefined ? {} : { from: ref });
+  const state = item.state ?? 'open';
+  // a new task starts at its state's default sub-status, unless it names one its state lists
+  const subStatus = matchSubStatus(s.styles, state, item.subStatus) ?? defaultSubStatus(s.styles, state);
   const value: TaskValue = {
     name: item.name,
-    state: item.state ?? 'open',
+    state,
+    ...(subStatus === undefined ? {} : { subStatus }),
     board,
     categories: [...new Set(item.categories ?? [])],
     priority: item.priority ?? 'normal',

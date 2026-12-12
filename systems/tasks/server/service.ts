@@ -13,6 +13,7 @@ import type { Data, StoredRecord, SystemStore } from '@fnloom/sdk';
 import { z } from 'zod';
 import { stored, limitsOf, type LimitsInput, type TaskLimits } from '../shared/index.ts';
 import { isClosed } from '../shared/states.ts';
+import { subStatusAfterMove, type TaskStyles } from '../shared/styles.ts';
 import { ASSIGNEE_KINDS, type Assignee, type BoardRole, type BoardValue, type FieldValue, type TaskBrief, type TaskTypeValue, type TaskValue } from '../shared/types.ts';
 import { accessTo, atLeast, refusal, whoOf, type TaskEdition, type Who } from './access.ts';
 import { refreshGraph } from './graph.ts';
@@ -88,6 +89,8 @@ export class Session {
   readonly limits: TaskLimits;
   readonly deps: ServiceDeps;
   readonly now: number;
+  /** The sub-status before and after each state change `saveTask` made, for the transition `moved` records. */
+  readonly #subMoves = new Map<string, { from: string | undefined; to: string | undefined }>();
 
   constructor(ctx: TaskCtx, deps: ServiceDeps) {
     this.ctx = ctx;
@@ -157,8 +160,20 @@ export class Session {
     return recordOf(record);
   }
 
-  /** Save a task record (new without `id`) and its index row; `expect` refuses a change someone made meanwhile. */
-  async saveTask(value: TaskValue, options: { id?: string; expect?: number; created?: number } = {}): Promise<TaskRecord> {
+  /** How tasks look and each state's sub-statuses (the config's style fields). */
+  get styles(): TaskStyles {
+    return this.ctx.config;
+  }
+
+  /**
+   * Save a task record (new without `id`) and its index row; `expect` refuses a change someone made meanwhile. A state
+   * change (against the index row) sets the sub-status to the new state's default, unless the same change sets one
+   * the new state lists (`subStatusAfterMove`).
+   */
+  async saveTask(given: TaskValue, options: { id?: string; expect?: number; created?: number } = {}): Promise<TaskRecord> {
+    const before = options.id === undefined ? undefined : await this.store.row(options.id);
+    const sub = subStatusAfterMove(this.styles, before === undefined ? undefined : { state: before.state, subStatus: before.sub_status ?? undefined }, given);
+    const value = withSubStatus(given, sub);
     let saved: StoredRecord<TaskValue>;
     try {
       saved = await this.ctx.data.save(Task, value, { ...(options.id === undefined ? {} : { id: options.id }), ...(options.expect === undefined ? {} : { expect: options.expect }) });
@@ -169,6 +184,7 @@ export class Session {
       throw error;
     }
     const record = recordOf(saved);
+    if (before !== undefined && before.state !== record.value.state) { this.#subMoves.set(record.id, { from: before.sub_status ?? undefined, to: record.value.subStatus }); }
     await this.store.putTask(indexOf(record.id, record.version, record.value, { created: options.created ?? record.createdAt, updated: record.updatedAt }), record.value.categories);
     await this.audit(options.id === undefined ? 'task.made' : 'task.changed', record.id, {
       name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version,
@@ -177,10 +193,21 @@ export class Session {
     return record;
   }
 
-  /** Record a state change (and audit it, where the hub keeps an audit log). */
+  /** Record a state change, with the sub-status it reset (and audit it, where the hub keeps an audit log). */
   async moved(task: string, from: string | undefined, to: string, note?: string): Promise<void> {
-    await this.store.addTransition({ task, from, to, by: this.who.caller, run: this.ctx.run.id, note, at: this.now });
-    await this.audit('task.state', task, { from: from ?? null, to, ...(note === undefined ? {} : { note: note.slice(0, 500) }) });
+    const sub = this.#subMoves.get(task);
+    this.#subMoves.delete(task);
+    await this.store.addTransition({ task, from, to, fromSub: sub?.from, toSub: sub?.to, by: this.who.caller, run: this.ctx.run.id, note, at: this.now });
+    await this.audit('task.state', task, {
+      from: from ?? null, to, ...(note === undefined ? {} : { note: note.slice(0, 500) }),
+      ...(sub === undefined || (sub.from === undefined && sub.to === undefined) ? {} : { fromSubStatus: sub.from ?? null, subStatus: sub.to ?? null }),
+    });
+  }
+
+  /** Record a sub-status change within a state (a transition from and to that state), and audit it. */
+  async subMoved(task: string, state: string, from: string | undefined, to: string | undefined, note?: string): Promise<void> {
+    await this.store.addTransition({ task, from: state, to: state, fromSub: from, toSub: to, by: this.who.caller, run: this.ctx.run.id, note, at: this.now });
+    await this.audit('task.sub_status', task, { state, from: from ?? null, to: to ?? null, ...(note === undefined ? {} : { note: note.slice(0, 500) }) });
   }
 
   /**
@@ -317,6 +344,14 @@ export class Session {
   }
 }
 
+/** A task's value with its sub-status set (or cleared). */
+export function withSubStatus(value: TaskValue, sub: string | undefined): TaskValue {
+  if (sub === value.subStatus) { return value; }
+  const next: TaskValue = { ...value };
+  if (sub === undefined) { delete next.subStatus; } else { next.subStatus = sub; }
+  return next;
+}
+
 /** A stored task as the fns use it. */
 export function recordOf(record: StoredRecord<TaskValue>): TaskRecord {
   return { id: record.id, version: record.version, value: record.value, createdAt: record.createdAt, updatedAt: record.updatedAt, updatedBy: record.updatedBy };
@@ -338,6 +373,7 @@ export function briefOf(row: IndexRow, extra: { blockedBy?: readonly string[] | 
     id: row.id,
     name: row.name,
     state: row.state,
+    ...(row.sub_status === null ? {} : { subStatus: row.sub_status }),
     board: row.board,
     priority: row.priority,
     ...(row.type === null ? {} : { type: row.type }),
