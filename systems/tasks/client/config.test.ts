@@ -8,7 +8,7 @@ import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tasks, type TasksContract } from '../shared/index.ts';
-import { targetsOf, tasksProblems, withLimit, withTarget, type TasksConfig } from './config.ts';
+import { targetsOf, tasksProblems, withLimit, withMarker, withPriorityStyle, withRelationColor, withStateStyle, withSubStatus, withTarget, type TasksConfig } from './config.ts';
 import TasksConfigPage from './TasksConfig.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -31,6 +31,40 @@ describe('tasks’ config logic', () => {
       lease: ['Between a minute and a day: shorter claims run out mid-task, longer ones hold up tasks nobody is working on.'], levelWait: ['Between a minute and a week.'],
     });
     expect(tasksProblems({ agentChangesPerRun: 500, agentChangesPerDay: 100 })).toEqual({ agentChangesPerDay: ['At least the changes one run may make (500).'] });
+  });
+});
+
+describe('tasks’ config styles and sub-statuses', () => {
+  it('sets a look, and leaves a state, priority, marker or relation out once it is back to its defaults', () => {
+    const red = withStateStyle({}, 'open', { color: '#ff0000', icon: 'flag' });
+    expect(red).toEqual({ states: [{ state: 'open', color: '#ff0000', icon: 'flag' }] });
+    expect(withStateStyle(red, 'open', { color: undefined, icon: undefined })).toEqual({});
+    expect(withPriorityStyle({}, 'urgent', { icon: 'warning' })).toEqual({ priorities: [{ priority: 'urgent', icon: 'warning' }] });
+    expect(withMarker(withMarker({}, 'overdue', '#f00'), 'overdue', undefined)).toEqual({});
+    expect(withRelationColor({}, 'blocks', '#123456')).toEqual({ relations: [{ kind: 'blocks', color: '#123456' }] });
+  });
+
+  it('adds, orders, renames, recolours and removes sub-statuses, the default following along', () => {
+    let config: TasksConfig = {};
+    config = withSubStatus(config, 'open', { kind: 'add', text: '  Triaged ' });
+    config = withSubStatus(config, 'open', { kind: 'add', text: 'triaged' });
+    config = withSubStatus(config, 'open', { kind: 'add', text: 'Waiting on vendor' });
+    config = withSubStatus(config, 'open', { kind: 'default', text: 'Triaged' });
+    expect(config).toEqual({ states: [{ state: 'open', subStatuses: [{ text: 'Triaged' }, { text: 'Waiting on vendor' }], defaultSubStatus: 'Triaged' }] });
+    config = withSubStatus(config, 'open', { kind: 'move', at: 1, by: -1 });
+    config = withSubStatus(config, 'open', { kind: 'text', at: 1, text: 'Looked at' });
+    config = withSubStatus(config, 'open', { kind: 'color', at: 0, color: '#aa5500' });
+    expect(config.states?.[0]).toEqual({ state: 'open', subStatuses: [{ text: 'Waiting on vendor', color: '#aa5500' }, { text: 'Looked at' }], defaultSubStatus: 'Looked at' });
+    config = withSubStatus(config, 'open', { kind: 'remove', at: 1 });
+    expect(config.states?.[0]).toEqual({ state: 'open', subStatuses: [{ text: 'Waiting on vendor', color: '#aa5500' }] });
+    expect(withSubStatus(config, 'open', { kind: 'remove', at: 0 })).toEqual({});
+  });
+
+  it('names what is wrong with the styles', () => {
+    expect(tasksProblems({ states: [{ state: 'open', subStatuses: [{ text: 'A' }, { text: 'a' }], defaultSubStatus: 'B' }] })).toEqual({
+      'states.0.subStatuses.1': ['The sub-status "a" is written twice; the first one is used.'],
+      'states.0.defaultSubStatus': ['"B" is not one of open\'s sub-statuses.'],
+    });
   });
 });
 

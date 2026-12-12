@@ -2,15 +2,22 @@
 /**
  * tasks' config page, drawn with the SDK's config kit: the limits that keep tasks in check, in plain words and each
  * with its default (a blank limit is left out, so the default applies): how much agents may change, the size of a
- * plan and a board, how long a claim lasts, what executors may be and how a level of ready tasks runs. A first run
- * says the defaults suit most hubs. Boards, types and executors themselves are on the Tasks pages, which it links to.
+ * plan and a board, how long a claim lasts, what executors may be and how a level of ready tasks runs; and how tasks
+ * look: each state's colour, icon and name with its sub-statuses (in order, each with a colour, and the one a task gets
+ * when it moves into the state), each priority's colour and icon, and the colours of the markers and of the links in
+ * the graph and the gantt. A first run says the defaults suit most hubs. Boards, types and categories (with their own
+ * colours and icons) and executors are set up on the Tasks pages, which it links to.
  */
 import type { ConfigViewOf } from '@fnloom/sdk';
 import { ConfigAdvanced, ConfigNumber, ConfigPage, ConfigSection, ConfigStart, ConfigToggle } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { computed, ref, watch } from 'vue';
-import { EXECUTOR_TARGETS, LIMIT_DEFAULTS, type tasks } from '../shared/index.ts';
-import { EMPTY_CONFIG, TARGET_WORDS, targetsOf, tasksProblems, withLimit, withTarget, type NumberLimit, type TasksConfig } from './config.ts';
+import { EXECUTOR_TARGETS, LIMIT_DEFAULTS, MARKER_STYLE_DEFAULTS, MARKERS, PRIORITIES, PRIORITY_STYLE_DEFAULTS, RELATION_KINDS, RELATION_STYLE_DEFAULTS, TASK_STATES, type tasks } from '../shared/index.ts';
+import { EMPTY_CONFIG, TARGET_WORDS, targetsOf, tasksProblems, withLimit, withMarker, withPriorityStyle, withRelationColor, withTarget, type NumberLimit, type TasksConfig } from './config.ts';
+import ColorField from './config/ColorField.vue';
+import IconField from './config/IconField.vue';
+import StateStyle from './config/StateStyle.vue';
+import { useDark } from './theme.ts';
 
 const props = defineProps<ConfigViewOf<typeof tasks>>();
 const { Button, Icon } = useConfigParts();
@@ -33,6 +40,10 @@ const advancedOpen = ref(config.value.tasksPerBoard !== undefined || config.valu
 /** The tasks pages, where boards, types and executors are set up. */
 const TASKS_SETUP = '/s/tasks/setup';
 const MINUTE = 60_000;
+const dark = useDark();
+const pair = (colors: readonly [string, string]) => colors[dark.value ? 1 : 0];
+const priorityEntry = (p: (typeof PRIORITIES)[number]) => config.value.priorities?.find((e) => e.priority === p);
+const relationColor = (k: (typeof RELATION_KINDS)[number]) => config.value.relations?.find((e) => e.kind === k)?.color;
 </script>
 
 <template>
@@ -70,7 +81,7 @@ const MINUTE = 60_000;
           v-for="target in EXECUTOR_TARGETS" :key="target" :model-value="targets.includes(target)" :label="TARGET_WORDS[target].label" :help="TARGET_WORDS[target].help"
           :testid="`tasks-target-${target}`" @update:model-value="props.change(withTarget(config, target, $event))"
         />
-        <p v-if="noTargets" class="note warn" data-testid="tasks-no-targets"><component :is="Icon" name="alert-triangle" :size="14" />Nobody can set up an executor; the ones there are stop taking tasks.</p>
+        <p v-if="noTargets" class="note warn" data-testid="tasks-no-targets"><component :is="Icon" name="warning" :size="14" />Nobody can set up an executor; the ones there are stop taking tasks.</p>
       </div>
       <ConfigNumber
         :model-value="config.levelParallel" label="Tasks run at once in a level" help="Run ready tasks works through a plan a level at a time: the tasks of one level that can go together run side by side, up to this many." suffix="tasks"
@@ -80,6 +91,37 @@ const MINUTE = 60_000;
         :model-value="config.levelWait" label="Wait for one task’s run up to" help="How long Run ready tasks waits for a task’s executor to finish before it counts the task as not done and moves on." kind="duration"
         :fallback="LIMIT_DEFAULTS.levelWait" :min="MINUTE" :problem="at('levelWait')" testid="tasks-level-wait" @update:model-value="limit('levelWait', $event)"
       />
+    </ConfigSection>
+
+    <ConfigSection title="States and sub-statuses" about="Each state’s colour, icon and name, and the sub-statuses people track within it (“Waiting on vendor”, “In QA”). A sub-status is for information: the same words under two states are one column on the board, and a task moving into a state gets its default." icon="columns" testid="tasks-states">
+      <div class="states">
+        <StateStyle v-for="state in TASK_STATES" :key="state" :config="config" :state="state" :dark="dark" :problem-at="at" @change="props.change($event)" />
+      </div>
+    </ConfigSection>
+
+    <ConfigSection title="Priorities" about="Each priority’s colour and icon, on cards, rows and the task page." icon="arrow-up" testid="tasks-priorities">
+      <ul class="looks">
+        <li v-for="p in PRIORITIES" :key="p" class="look" :data-testid="`tasks-priority-${p}`">
+          <ColorField :model-value="priorityEntry(p)?.color" :label="PRIORITY_STYLE_DEFAULTS[p].label" :fallback="pair(PRIORITY_STYLE_DEFAULTS[p].color)" @update:model-value="props.change(withPriorityStyle(config, p, { color: $event }))" />
+          <IconField :model-value="priorityEntry(p)?.icon" :label="PRIORITY_STYLE_DEFAULTS[p].label" :fallback="PRIORITY_STYLE_DEFAULTS[p].icon" @update:model-value="props.change(withPriorityStyle(config, p, { icon: $event }))" />
+          <span>{{ PRIORITY_STYLE_DEFAULTS[p].label }}</span>
+        </li>
+      </ul>
+    </ConfigSection>
+
+    <ConfigSection title="Markers and links" about="The colours that flag a task (overdue, on the critical path, blocked), and of each kind of link between tasks in the graph and the gantt." icon="palette" testid="tasks-markers">
+      <ul class="looks">
+        <li v-for="m in MARKERS" :key="m" class="look" :data-testid="`tasks-marker-${m}`">
+          <ColorField :model-value="config.markers?.[m]" :label="MARKER_STYLE_DEFAULTS[m].label" :fallback="pair(MARKER_STYLE_DEFAULTS[m].color)" @update:model-value="props.change(withMarker(config, m, $event))" />
+          <span>{{ MARKER_STYLE_DEFAULTS[m].label }}</span>
+        </li>
+      </ul>
+      <ul class="looks">
+        <li v-for="k in RELATION_KINDS" :key="k" class="look" :data-testid="`tasks-relation-${k}`">
+          <ColorField :model-value="relationColor(k)" :label="RELATION_STYLE_DEFAULTS[k].label" :fallback="pair(RELATION_STYLE_DEFAULTS[k].color)" @update:model-value="props.change(withRelationColor(config, k, $event))" />
+          <span>{{ RELATION_STYLE_DEFAULTS[k].label }}</span>
+        </li>
+      </ul>
     </ConfigSection>
 
     <ConfigAdvanced v-model:open="advancedOpen" summary="How big a plan, a board and a task’s links may get." testid="tasks-advanced">
@@ -108,6 +150,10 @@ const MINUTE = 60_000;
 .note { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .warn { display: flex; align-items: center; gap: var(--space-1); color: var(--warn); }
 .targets { display: grid; gap: var(--space-2); }
+.states { display: grid; min-width: 0; }
+.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.looks + .looks { padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.look { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: 0 var(--space-1); }
 .link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent); text-decoration: none; }
 .link:hover { text-decoration: underline; }
