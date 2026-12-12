@@ -2,7 +2,7 @@
 key: saved_fns
 title: Saved fns
 description: "Fns made while you chat and saved for later: what they are, looking for one before making one, and calling what a maker gives back."
-summary: "Some fns are made in chat and saved (hub/make_llm makes llm fns). Search before making one; then call the fn the maker returns."
+summary: "Fns made in chat are saved (hub/make_llm makes llm fns): search first, then call what it returns."
 tags: [fns]
 fns: [hub/make_llm]
 inject: { into: ['hub/chat*'], order: 20, requires: [hub/fns_search, hub/fns_get] }

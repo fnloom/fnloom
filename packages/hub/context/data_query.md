@@ -2,7 +2,7 @@
 key: data_query
 title: Querying data
 description: "Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape."
-summary: "Before any data question call hub/records_types to see the types, fields and where they live; ask which field when it's ambiguous; then hub/records_get_query with its source."
+summary: "Call hub/records_types before querying."
 tags: [data]
 fns: [hub/records_types, hub/records_get_query, hub/records_run_query, hub/records_edit_query]
 inject: { into: ['hub/chat*'], order: 25 }
@@ -24,4 +24,5 @@ inject: { into: ['hub/chat*'], order: 25 }
 - **Then** search fns for a saved query that does it; else call hub/records_get_query with its `source` (`hub`,
   `database/main`) and a detailed description in those names. It saves the query as a fn (`hub/data.<name>`, or
   `hub/database_main.<name>` for a database) and runs it once; next time call that fn, or hub/records_run_query with it.
+  To change a saved query, use hub/records_edit_query.
 - Queries over the hub's data only read: to change a record use hub/record_save or hub/record_update.
