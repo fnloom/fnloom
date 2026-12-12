@@ -8,7 +8,7 @@
  * fix (a wrong key, a missing done check: the model reads the problem and calls again), `caller` for a real refusal
  * (no access, a cap reached, someone else holds the claim).
  */
-import { fenceUntrusted, Filter, type InputProblem, type RunInfo } from '@fnloom/core';
+import { fenceUntrusted, Filter, type InputProblem, type Json, type RunInfo } from '@fnloom/core';
 import type { Data, StoredRecord, SystemStore } from '@fnloom/sdk';
 import { z } from 'zod';
 import { stored, limitsOf, type LimitsInput, type TaskLimits } from '../shared/index.ts';
@@ -51,6 +51,8 @@ export interface TaskCtx {
   readonly config: LimitsInput;
   readonly llm: { embed(texts: string[]): Promise<number[][]> };
   notify(notice: { title: string; body: string }): Promise<void>;
+  /** The hub's audit log (kept on a hub with `audit.export`). */
+  audit(entry: { action: string; target: { type: string; id: string }; detail?: Json }): Promise<{ readonly recorded: boolean }>;
 }
 
 /** What the fns are built from. */
@@ -71,6 +73,13 @@ export interface TaskRecord {
 
 const stores = new WeakMap<object, TaskStore>();
 
+/** The one `TaskStore` over a store (runs and the dispatcher share its turns, so their graph changes never interleave). */
+export function taskStoreOf(source: SystemStore<TasksDb>): TaskStore {
+  let store = stores.get(source);
+  if (store === undefined) { store = new TaskStore(source); stores.set(source, store); }
+  return store;
+}
+
 /** One run's view of the tasks system: who asks, the store, the limits and the clock. */
 export class Session {
   readonly ctx: TaskCtx;
@@ -84,9 +93,7 @@ export class Session {
     this.ctx = ctx;
     this.deps = deps;
     this.who = whoOf(ctx.run);
-    let store = stores.get(ctx.store);
-    if (store === undefined) { store = new TaskStore(ctx.store); stores.set(ctx.store, store); }
-    this.store = store;
+    this.store = taskStoreOf(ctx.store);
     this.limits = limitsOf(ctx.config);
     this.now = deps.clock();
   }
@@ -163,12 +170,30 @@ export class Session {
     }
     const record = recordOf(saved);
     await this.store.putTask(indexOf(record.id, record.version, record.value, { created: options.created ?? record.createdAt, updated: record.updatedAt }), record.value.categories);
+    await this.audit(options.id === undefined ? 'task.made' : 'task.changed', record.id, {
+      name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version,
+      ...(record.value.assignee === undefined ? {} : { assignee: `${record.value.assignee.kind}:${record.value.assignee.id}` }),
+    });
     return record;
   }
 
-  /** Record a state change. */
+  /** Record a state change (and audit it, where the hub keeps an audit log). */
   async moved(task: string, from: string | undefined, to: string, note?: string): Promise<void> {
     await this.store.addTransition({ task, from, to, by: this.who.caller, run: this.ctx.run.id, note, at: this.now });
+    await this.audit('task.state', task, { from: from ?? null, to, ...(note === undefined ? {} : { note: note.slice(0, 500) }) });
+  }
+
+  /**
+   * Put a task change in the hub's audit log, when the edition has one (`auditExport`, from the hub's `audit.export`
+   * capability); the hub keeps who did it and in which run. Never stops the change it records.
+   */
+  async audit(action: string, task: string, detail: Json): Promise<void> {
+    if (!this.deps.edition.auditExport) { return; }
+    try {
+      await this.ctx.audit({ action, target: { type: Task.name, id: task }, detail: { ...(this.who.agent ? { by: this.who.caller } : {}), ...(typeof detail === 'object' && detail !== null && !Array.isArray(detail) ? detail : { detail }) } });
+    } catch {
+      // the audit log is the hub's: a refusal there doesn't undo the change
+    }
   }
 
   /** A task type by key, among those the board may use; undefined when there is none. */

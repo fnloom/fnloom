@@ -7,13 +7,15 @@
  *   directly (`type_save`, `category_save`, people only), an agent proposes them and the person approves first
  *   (`type_propose`, `category_propose`, with a preview of what would change).
  * - **Players**: anyone; their owner or an admin changes them.
- * - **Executors**: people only, from the targets the admin allows (`executorTargets`); running them is phase two.
- *   Executors on other hubs are an Enterprise seam (`TaskEdition.remoteExecutors`) with no target kind yet.
+ * - **Executors**: people only, from the targets the admin allows (`executorTargets`); each is saved with a fn of the
+ *   kind `tasks/executor` its runs are runs of (`exec/kind.ts`), its approval mode recorded with `hub/fns_allow_runs`.
+ *   Executors on other hubs (target `hub`) are fnloom Enterprise (`TaskEdition.remoteExecutors`).
  */
 import { Filter, type PreviewAnswer, type PreviewPart } from '@fnloom/core';
-import type { Infer } from '@fnloom/sdk';
-import { stored, type TasksContract } from '../shared/index.ts';
+import { encodeValue, type Infer } from '@fnloom/sdk';
+import { ExecutorPayload, stored, type TasksContract } from '../shared/index.ts';
 import type { BoardValue, CategoryValue, ExecutorValue, PlayerValue, TaskTypeValue } from '../shared/types.ts';
+import { targetProblems } from './exec/kind.ts';
 import type { TaskFns } from './fns.ts';
 import { guard } from './fns.ts';
 import { boardRows } from './records.ts';
@@ -156,14 +158,23 @@ export function setupFns(deps: ServiceDeps): Pick<TaskFns, 'setup' | 'board_save
           const target = args.target ?? had?.value.target;
           if (name === undefined || target === undefined) { throw invalid('A new executor needs a name and a target.', [{ path: name === undefined ? 'name' : 'target', message: 'required' }]); }
           if (!s.limits.executorTargets.includes(target.kind)) { throw refused(`The admin allows only these executor targets: ${s.limits.executorTargets.join(', ')}.`, 'target-not-allowed'); }
-          const missing = target.kind === 'fn' ? target.fn === undefined : target.kind === 'chat' ? target.chat === undefined : target.folder === undefined;
-          if (missing) { throw invalid(`A ${target.kind} executor names its ${target.kind === 'claude' ? 'folder' : target.kind}.`, [{ path: 'target', message: 'incomplete' }]); }
+          if (target.kind === 'hub' && !deps.edition.remoteExecutors) { throw refused('Executors on other hubs come with fnloom Enterprise.', 'edition'); }
+          const missing = targetProblems(target);
+          if (missing.length > 0) { throw invalid(missing.join(' '), [{ path: 'target', message: 'incomplete' }]); }
           const value: ExecutorValue = {
             name, target, trigger: args.trigger ?? had?.value.trigger ?? 'on-request', approval: args.approval ?? had?.value.approval ?? 'each',
             limits: args.limits ?? had?.value.limits ?? {}, enabled: args.enabled ?? had?.value.enabled ?? true, owner: had?.value.owner ?? s.who.id,
             ...(board === undefined ? {} : { board }), ...pick(args, had?.value, ['instructions'] as const),
           };
           const saved = await ctx.data.save(Executor, value, args.id === undefined ? {} : { id: args.id });
+          // its runs are runs of a saved fn of the kind tasks/executor, as its owner, asking as its approval mode says
+          const payload: ExecutorPayload = { executor: saved.id, name, target, approval: value.approval };
+          const fn = await ctx.fns.saveFn({
+            kind: 'tasks/executor', name: had?.value.fn?.split('/')[1] ?? `executor_${saved.id.replace(/[^a-z0-9]/gi, '').slice(-12).toLowerCase()}`,
+            description: `Works on one task as the executor "${name}" (${targetWords(value)}).`, payload: encodeValue(ExecutorPayload, payload), replace: true,
+          });
+          await ctx.fns.allowRuns({ fn: fn.fn, allow: value.approval === 'never' });
+          await ctx.data.save(Executor, { ...value, fn: fn.fn }, { id: saved.id });
           return ctx.done({ id: saved.id, name });
         });
       },
@@ -242,6 +253,11 @@ export function typePreview(args: TypeArgs, before: TaskTypeValue | undefined): 
 /** An executor's target in words. */
 function targetWords(executor: ExecutorValue): string {
   const t = executor.target;
-  return t.kind === 'fn' ? `fn ${t.fn ?? ''}` : t.kind === 'chat' ? `chat ${t.chat ?? ''}` : `Claude Code in ${t.folder ?? ''}`;
+  switch (t.kind) {
+    case 'fn': return `fn ${t.fn ?? ''}`;
+    case 'chat': return `chat ${t.chat ?? ''}`;
+    case 'claude': return `Claude Code in ${t.folder ?? ''}`;
+    case 'hub': return `${t.tool ?? ''} on ${t.url ?? 'another hub'}`;
+  }
 }
 
