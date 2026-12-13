@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@aeye/gin": "^0.15.0",
-    "@ayepi/core": "^0.8.0",
-    "@ayepi/env": "^0.8.0",
+    "@ayepi/core": "^0.10.3",
+    "@ayepi/env": "^0.10.3",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "sharp": "^0.35.6",

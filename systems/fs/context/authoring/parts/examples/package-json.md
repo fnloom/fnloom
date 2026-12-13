@@ -32,7 +32,7 @@ niche: "developer"
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.8.0",
+    "@ayepi/env": "^0.10.3",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "vue": "^3.5.22",
