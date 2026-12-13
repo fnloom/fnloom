@@ -17,5 +17,31 @@
   "client": {
     "entry": "client/index.ts"
   },
-  "instances": "one"
+  "instances": "one",
+  "screenshots": [
+    {
+      "path": "marketplace/config-desktop-light.png",
+      "title": "Config page"
+    },
+    {
+      "path": "marketplace/list-desktop-light.png",
+      "title": "List: the board's tasks, filtered and sorted"
+    },
+    {
+      "path": "marketplace/tree-desktop-light.png",
+      "title": "Tree: parents and their children"
+    },
+    {
+      "path": "marketplace/board-desktop-light.png",
+      "title": "Board: columns by state, lanes by assignee"
+    },
+    {
+      "path": "marketplace/graph-desktop-light.png",
+      "title": "Graph: dependencies and the critical path"
+    },
+    {
+      "path": "marketplace/gantt-desktop-light.png",
+      "title": "Gantt: when each task runs, the critical path in red"
+    }
+  ]
 }

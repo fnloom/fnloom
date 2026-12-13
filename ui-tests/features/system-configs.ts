@@ -9,7 +9,8 @@
  * `npm run ui-tests:configs` (`ui-tests/mock.ts --configs`).
  *
  * `FNLOOM_UI_CONFIG_MARKETPLACE=true` (`npm run marketplace:shots`) shoots only each system's marketplace screenshot:
- * the state `marketplaceShot` picks, at desktop, light, as the screen shows it, to `desktop-marketplace.png`; the
+ * the state `marketplaceShot` picks, at desktop, light, as the screen shows it (from the page's top, or from the section
+ * its `marketplaceAt` names), to `desktop-marketplace.png`; the
  * script then copies it into the system's `marketplace/config-desktop-light.png`.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -121,6 +122,8 @@ export default feature({
           for (const target of shot.press ?? []) { await press(ctx.page, target); }
           if (shot.waitFor !== undefined) { await ctx.page.waitForSelector(tid(shot.waitFor), { timeout: 15_000 }); await settle(ctx.page, 300); }
           await ctx.page.evaluate(() => { document.scrollingElement?.scrollTo(0, 0); for (const el of document.querySelectorAll('*')) { if (el.scrollTop > 0) el.scrollTop = 0; } });
+          // a section further down the page goes to the top of the screen, below the bar that stays there
+          if (shot.marketplaceAt !== undefined) { await ctx.page.$eval(tid(shot.marketplaceAt), (el) => { if (el instanceof HTMLElement) el.style.scrollMarginTop = '72px'; el.scrollIntoView({ block: 'start', behavior: 'instant' }); }); }
           await settle(ctx.page, 300);
           await ctx.shot('marketplace', { folder: system });
         } catch (error) {
