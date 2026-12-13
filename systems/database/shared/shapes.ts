@@ -130,7 +130,7 @@ export type ApplyArgs = z.infer<typeof ApplyArgs>;
 // ─── Instances ───────────────────────────────────────────────────────────────
 
 /** What a `table` arg tells the model: the table's plain name, with what else it takes. */
-export const TABLE_ARG_DOCS = 'The table\'s name as database/databases and database/types list it (`projects`), with `database` when there are several databases. Its type, as a result gave it, is taken too.';
+export const TABLE_ARG_DOCS = 'The table\'s name as database/databases and hub/records_types (source `database/<instance>`) list it (`projects`), with `database` when there are several databases. Its type, as a result gave it, is taken too.';
 
 /** What one instance is asked to read for a tool another instance answered (`read_at_instance`, declared read). */
 export const ReadInstanceOp = z.discriminatedUnion('op', [

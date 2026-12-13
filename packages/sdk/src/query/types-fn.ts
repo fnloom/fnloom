@@ -1,7 +1,7 @@
 /**
  * The `types` fn's answer (Phil's follow-up, 2026-12-12): where data lives and what it looks like, under a character
- * budget, by progressive disclosure. The same renderer answers the hub's data (`hub/records_types`) and the database
- * system (`database/types`), so both read alike.
+ * budget, by progressive disclosure. The same renderer answers the hub's data and every query source's types (a
+ * database's tables) through `hub/records_types`, so both read alike.
  *
  * The first level that fits the budget wins:
  *
