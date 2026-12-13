@@ -1,5 +1,5 @@
 /**
- * What the query fns of every source say (Phil's follow-up, 2026-12-12): the `types` fn comes first, every request is
+ * What the query fns of every source say: the `types` fn comes first, every request is
  * written in exact type and field names, an ambiguous field is asked about, never guessed, and an unwatched run picks
  * the most likely field and says which it used. The hub's data query (`hub/records_*`), which writes every query over
  * every source, uses these words.

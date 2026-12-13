@@ -1,5 +1,5 @@
 /**
- * Save as widget from a chat result (Phil, 2026-12-13: "I should be able to save any in chat widget"): a saved
+ * Save as widget from a chat result (any result drawn in the chat can be saved as a widget): a saved
  * query's run drawn as bars (`hub/data.tasks_per_state`) offers "Save as widget" in its card's 3-dot menu while the
  * widgets system is live; it asks for the widget's name (suggested from the result), saves it as the person's run in
  * the chat (`widgets/save_widget`) and says "Widget saved" with a way to open it. Against the mock hub's samples.
@@ -7,7 +7,7 @@
 import { check, feature, open, settle, tid } from '../kit.ts';
 
 export default feature({
-  id: 'save-widget', ref: 'Phil 2026-12-13 (save any chat result as a widget)', title: 'Save a chat result as a widget', viewports: ['desktop', 'phone'],
+  id: 'save-widget', ref: 'save any chat result as a widget', title: 'Save a chat result as a widget', viewports: ['desktop', 'phone'],
   mockOnly: 'it saves into the mock hub\'s sample chat',
   async run(ctx) {
     const { page } = ctx;
@@ -18,7 +18,7 @@ export default feature({
     await open(ctx, `/chat/${session}`, tid('result-view'));
     await settle(page, 800);
 
-    // drawn as bars, as Phil had it
+    // the result is drawn as bars
     const view = await page.$(tid('result-view'));
     check(view !== null, 'the result is drawn');
     if (await view.evaluate((el) => el.getAttribute('data-visual')) !== 'category') {

@@ -1,5 +1,5 @@
 /**
- * Query sources (the hub data query, Phil 2026-12-12: "the hub is the only query author"): a system makes its types
+ * Query sources (the hub data query, where the hub is the only query author): a system makes its types
  * queryable by declaring each one's `@aeye/query` type with it (`TypeDecl.query`, a `QueryTypeDecl`) and serving two
  * link calls over a query the hub wrote and checked:
  *

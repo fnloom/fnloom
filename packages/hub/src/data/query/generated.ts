@@ -1,6 +1,6 @@
 /**
- * Generated fns per type ("Hub data query", Phil 2026-12-12: "On request (fns_generate or a Data page button), per
- * type"), for every query source: the hub's own records and each system that serves queries (a database).
+ * Generated fns per type, made on request (`fns_generate` or a Data page button), for every query source: the hub's
+ * own records and each system that serves queries (a database).
  *
  * `@aeye/query`'s `tableFns` lists every fn a table's columns, keys and relations make possible, each a checked query
  * with its args and signature; no model is involved, so the same types always give the same fns. It works on table

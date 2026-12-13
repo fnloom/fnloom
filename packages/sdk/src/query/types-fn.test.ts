@@ -1,5 +1,5 @@
 /**
- * The `types` fn's answer under a budget (Phil's follow-up, 2026-12-12): every detail when it fits, then fields with
+ * The `types` fn's answer under a budget: every detail when it fits, then fields with
  * their kinds, then field names, then the types alone, then as many types as fit; what was left out is counted, with
  * calls that show it, the biggest first and each sized to fit; `types` and `fields` narrow it and start again at every
  * detail. And a saved query from before sources were named still reads.
