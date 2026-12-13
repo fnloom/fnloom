@@ -291,8 +291,8 @@ describe('lists and cards', () => {
 
   it('AdminNav links a group each, opens the current group into its sections and marks the current one', () => {
     const nav = mount(AdminNav, { props: { groups: adminNavGroups({ name: 'runs' }, { systems: 3 }) }, global: { stubs } });
-    // six groups (no People on a hub for one person), the open one (Runs, Model calls, Workers) as three links
-    expect(nav.findAllComponents(RouterLinkStub)).toHaveLength(8);
+    // seven groups (no People on a hub for one person; Events among them), the open one (Runs, Model calls, Workers) as three links
+    expect(nav.findAllComponents(RouterLinkStub)).toHaveLength(9);
     expect(nav.get('[aria-current=page]').text()).toContain('Runs');
     expect(nav.get('[data-testid=admin-nav-model-calls]').text()).toContain('Model calls');
     expect(nav.get('[data-testid=admin-nav-group-systems] .count').text()).toBe('3');

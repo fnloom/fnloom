@@ -86,6 +86,7 @@ const standIn = vi.hoisted(() => {
       plugin: 'systems.plugin', storesPlugin: 'systems.storesPlugin',
       migrateData: () => { events.push('systems.migrateData'); return Promise.resolve(); },
       migrateClaudeMcp: () => { events.push('systems.migrateClaudeMcp'); return Promise.resolve(); },
+      dropClaudeMcpSecrets: () => { events.push('systems.dropClaudeMcpSecrets'); return Promise.resolve(); },
       reconcile: () => { events.push('systems.reconcile'); return Promise.resolve(); },
       start: () => { events.push('systems.start'); },
       stop: () => { events.push('systems.stop'); return Promise.resolve(); },
@@ -357,10 +358,10 @@ describe('the catalog, link and index modules', () => {
     const { ctx } = await context();
     const built = hubModules().link(ctx);
     await built.hooks?.work?.up?.();
-    expect(standIn.events).toEqual(['systems.migrateData', 'systems.migrateClaudeMcp', 'systems.reconcile']);
+    expect(standIn.events).toEqual(['systems.migrateData', 'systems.migrateClaudeMcp', 'systems.dropClaudeMcpSecrets', 'systems.reconcile']);
     await built.hooks?.links?.up?.();
     await built.hooks?.links?.pre?.();
-    expect(standIn.events.slice(3)).toEqual(['systems.start', 'systems.stop']);
+    expect(standIn.events.slice(4)).toEqual(['systems.start', 'systems.stop']);
     expect(built.services).toMatchObject({ connections: 'connections', instances: 'router', storeBackups: 'storeBackups' });
     expect(built.linkPlugins?.slice(0, 2)).toEqual(['systems.plugin', 'systems.storesPlugin']);
   });

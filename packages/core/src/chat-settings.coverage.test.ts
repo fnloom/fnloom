@@ -77,7 +77,7 @@ describe('describeChanges in words', () => {
       { setting: 'reasoningEffort', label: 'Reasoning effort', to: 'High' },
       { setting: 'reasoningKeep', label: 'Keep reasoning between turns', to: 'This turn only' },
       { setting: 'mode', label: 'Chat mode', to: 'Static toolset' },
-      { setting: 'fnMode', label: 'Fn mode', to: 'write' },
+      { setting: 'fnMode', label: 'Fn mode', to: 'Up to write' },
       { setting: 'contextor', label: 'Context', to: 'Suggestions' },
       { setting: 'systems', label: 'Systems', from: 'All systems', to: 'fs, web (instances: fs: work, home)' },
     ]);

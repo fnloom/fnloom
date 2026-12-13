@@ -6,13 +6,19 @@
 import { peers } from '@ayepi/core';
 import { ActorId, MAIN_INSTANCE, QualifiedName, RunId, SystemName, systemLinkSpec, type LinkSession, type Manifest } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { rig } from '../api/testing/rig.ts';
+import { fake, rig } from '../api/testing/rig.ts';
 import { StoreCatalog } from '../catalog/catalog.ts';
 import { manifestFor, shop, systemRow } from '../catalog/fixtures.ts';
 import { makeRun } from '../chat/testing.ts';
 import { JwtSystemTokens } from '../link/tokens.ts';
 import { memoryLog, RecordingBus } from '../testing.ts';
 import { dataModule } from './create.ts';
+import { RecordEvents } from '../events/records.ts';
+
+/** Record events that write nothing: these tests are about records, not the events their changes make. */
+class QuietRecordEvents extends RecordEvents {
+  override write(): Promise<() => void> { return Promise.resolve(() => undefined); }
+}
 
 const NOTE = QualifiedName.parse('shop/Note');
 const ADA = ActorId.parse('act_ada');
@@ -35,6 +41,7 @@ async function world() {
       check: (system, type, value) => holder.catalog?.check(system, type, value) ?? Promise.resolve([]),
     },
     index: { indexer: { upsert: () => Promise.resolve(), remove: () => Promise.resolve() } },
+    events: { records: new QuietRecordEvents({ service: () => fake('events.service') }) },
   });
   const catalog = new StoreCatalog({ store: r.store, bus: new RecordingBus(), log: memoryLog().log, clock: () => 1, describer: { describe: () => Promise.resolve({ problems: [] }) } });
   holder.catalog = catalog;
