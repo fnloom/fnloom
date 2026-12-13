@@ -51,7 +51,7 @@ function injected(manifest: Body): ContextDecl[] {
 describe('the chat prompt split', () => {
   it('gives each system the prompt spoke for its own chat item, targeting the chat agents and bringing its own fns', async () => {
     const all = await manifests();
-    const hubFns = new Set((await manifestOf(hub, { version: '0' })).fns.map((decl) => qualify('hub', decl.name)));
+    const hubFns = new Set<string>((await manifestOf(hub, { version: '0' })).fns.map((decl) => qualify('hub', decl.name)));
     for (const name of SPEAKING) {
       const manifest = all.get(name);
       expect(manifest, name).toBeDefined();
