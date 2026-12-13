@@ -21,6 +21,7 @@ import type { Logger } from '@ayepi/log';
 import type { DataStepHeader, DataStepHeaderInput } from '@fnloom/core';
 import { migrateOldVersions } from '../catalog/versions.ts';
 import { migrateApiServices } from '../link/migrate-api.ts';
+import { dropClaudeHubMcpSecrets, pastedHubMcpSecretOf } from '../link/drop-claude-mcp-secrets.ts';
 import { migrateClaudeHubMcp, slugOfAddress } from '../link/migrate-claude-mcp.ts';
 import { migrateLegacyInstances } from '../link/migrate.ts';
 import { migrateWidgets, upgradedWidgetDecl } from '../tables/migrate.ts';
@@ -77,8 +78,7 @@ export const HUB_DATA_STEPS = {
    * The claude system's config with a hub MCP's address and secret pasted in keeps the MCP's id instead (the address
    * names it), or drops it with a notice to the admins (`link/migrate-claude-mcp.ts`). Destructive: 0.11.0's claude
    * system can't read the moved config, so going back needs the copy made before the update (Restore backup). The
-   * pasted secret stays in the hub's secrets either way. TODO(0.13.0): a data step that removes the leftover pasted
-   * secrets.
+   * pasted secret stays in the hub's secrets either way, for one release: 0.13.0's `claudeHubMcpSecrets` removes it.
    */
   claudeHubMcp: {
     id: 'link.claude-hub-mcp', rev: 2, kind: 'data', since: '0.12.0',
@@ -103,6 +103,13 @@ export const HUB_DATA_STEPS = {
    * `database/<instance>`): the hub writes every query now (`data/query/migrate.ts`). The old fns stay and still run.
    */
   databaseQueries: { id: 'data.database-queries-to-hub', rev: 1, kind: 'data', since: '0.13.0' },
+  /**
+   * The pasted hub MCP secrets `claudeHubMcp` left in the hub's secrets (`config claude@<instance> hubMcp.secret`),
+   * removed once no config references them (`link/drop-claude-mcp-secrets.ts`). Not destructive, and it changes nothing
+   * an older hub reads: since 0.12.0 nothing reads them, so going back to 0.12.0 works the same; going back to 0.11.0
+   * already means Restore backup of the copy made before 0.12.0, which holds them.
+   */
+  claudeHubMcpSecrets: { id: 'link.claude-hub-mcp-secrets', rev: 1, kind: 'expand', since: '0.13.0' },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
@@ -124,6 +131,7 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.eventsCatalog.id]: [catalogStoredEvents],
   [HUB_DATA_STEPS.eventsSeqFloor.id]: [raiseSeqFloor],
   [HUB_DATA_STEPS.databaseQueries.id]: [moveDatabaseQueries, moveOne, legacyQueryName],
+  [HUB_DATA_STEPS.claudeHubMcpSecrets.id]: [dropClaudeHubMcpSecrets, pastedHubMcpSecretOf],
 };
 
 /** A step's code fingerprint: its functions' text, whitespace collapsed (a reformat doesn't count, a change does). */
@@ -135,7 +143,8 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
     HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp,
-    HUB_DATA_STEPS.eventsCatalog, HUB_DATA_STEPS.eventsSeqFloor, HUB_DATA_STEPS.databaseQueries];
+    HUB_DATA_STEPS.eventsCatalog, HUB_DATA_STEPS.eventsSeqFloor, HUB_DATA_STEPS.databaseQueries,
+    HUB_DATA_STEPS.claudeHubMcpSecrets];
 }
 
 /** Run data steps against a store: recorded in its `_hub` when it keeps one, else all of them. */
