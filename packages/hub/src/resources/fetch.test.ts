@@ -47,6 +47,11 @@ describe('the hub\'s guarded fetch', () => {
     const { fetch } = fakeFetch({ 'https://site.dev/loop': () => new Response(null, { status: 302, headers: { location: '/loop' } }) });
     await expect(guardedFetch(fetch, rules, 2)('https://site.dev/loop', {})).rejects.toMatchObject({ status: 508 });
   });
+
+  it('refuses a redirect with no location to go to', async () => {
+    const { fetch } = fakeFetch({ 'https://site.dev/nowhere': () => new Response(null, { status: 302 }) });
+    await expect(guardedFetch(fetch, rules, 8)('https://site.dev/nowhere', {})).rejects.toMatchObject({ status: 502, code: 'BAD_REDIRECT', message: 'site.dev redirected without a usable location' });
+  });
 });
 
 describe('the hub fetching URLs itself', () => {
@@ -104,5 +109,10 @@ describe('fetching through the web system', () => {
     const failing = failed.fetcher.fetch('https://site.dev/x', 'auto', { actor: ALICE, run: parent.id });
     await expect(failing).rejects.toMatchObject({ status: 502 });
     await expect(failing).rejects.toThrow('timed out');
+    // a fetch that never finished says how it ended
+    const cancelled = rig({ connected: true, settled: { status: 'cancelled' } });
+    await expect(cancelled.fetcher.fetch('https://site.dev/x', 'auto', { actor: ALICE, run: parent.id })).rejects.toMatchObject({
+      status: 502, code: 'FETCH_FAILED', message: 'fetching https://site.dev/x did not finish (cancelled)',
+    });
   });
 });

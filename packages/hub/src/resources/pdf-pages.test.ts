@@ -136,6 +136,62 @@ describe('the pictures a pdf\'s pages are', () => {
     expect([...png.rows]).toEqual([0, 0b10100101]);
   });
 
+  it('reads object streams written plainly or with a predictor, keeps the first of two copies of an object, and passes over those it can\'t read', () => {
+    const plainObjects = ['<< /Type /Catalog /Pages 11 0 R >>', '<< /Type /Pages /Kids [12 0 R] /Count 1 >>', page('<< /XObject << /Im 4 0 R >> >>'), '<< /Subtype /Form >>'];
+    // where each packed object starts, after the head
+    const offsets: number[] = [];
+    let at = 0;
+    for (const body of plainObjects) { offsets.push(at); at += body.length + 1; }
+    const head = `10 ${String(offsets[0])} 11 ${String(offsets[1])} 12 ${String(offsets[2])} 4 ${String(offsets[3])} `;
+    const plain = bytes(`${head}${plainObjects.join('\n')}\n`);
+    // the picture's colour space lives in a stream whose rows were written with a PNG predictor
+    const spaced = '40 0 /DeviceGray';
+    const withPredictor = predicted([[0, ...Buffer.from(spaced, 'latin1')]]);
+    const packed = (n: number, first: number, more: string, stream: Uint8Array) => ({ dict: `<< /Type /ObjStm /N ${String(n)} /First ${String(first)} ${more} /Length ${String(stream.length)} >>`, stream });
+    const pdf = rawPdf({
+      1: packed(4, head.length, '', plain),
+      2: packed(1, 5, `/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns ${String(spaced.length)} >>`, withPredictor),
+      // a filter it doesn't read, a stream that isn't deflated, no count, and a head that isn't numbers
+      3: packed(1, 5, '/Filter /LZWDecode', bytes('50 0 /DeviceRGB')),
+      5: packed(1, 5, '/Filter /FlateDecode', bytes('not deflated')),
+      6: { dict: '<< /Type /ObjStm /First 5 /Length 15 >>', stream: bytes('52 0 /DeviceRGB') },
+      7: packed(1, 5, '', bytes('x y /DeviceRGB')),
+      4: { dict: '<< /Subtype /Image /Width 1 /Height 1 /ColorSpace 40 0 R /BitsPerComponent 8 /Length 1 >>', stream: new Uint8Array([99]) },
+      9: DRAW,
+    });
+    const pictures = pdfPictures(pdf);
+    expect(pictures.pages).toBe(1);
+    expect([...readPng(pictures.images[0]?.bytes ?? new Uint8Array()).rows]).toEqual([0, 99]);
+  });
+
+  it('passes over pictures it can\'t decode for a smaller one it can, reading past comments, and never throws on a cut file', () => {
+    const grey = (size: number, more: string, stream: Uint8Array) => ({ dict: `<< /Subtype /Image /Width ${String(size)} /Height ${String(size)} /ColorSpace /DeviceGray ${more} /Length ${String(stream.length)} >>`, stream });
+    const pdf = rawPdf({
+      1: '<< /Type /Catalog % the catalog\n /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      3: page('<< /XObject << /Broken 4 0 R /Deep 5 0 R /Odd 6 0 R /Short 7 0 R /Plain 8 0 R >> >>'),
+      // deflate that isn't, 16 bits a sample, a predictor row type that doesn't exist, too few samples
+      4: grey(50, '/BitsPerComponent 8 /Filter /FlateDecode', bytes('not deflated at all')),
+      5: grey(40, '/BitsPerComponent 16', new Uint8Array(40 * 40 * 2)),
+      6: grey(30, '/BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 30 >>', predicted(Array.from({ length: 30 }, () => [7, ...new Array<number>(30).fill(1)]))),
+      7: grey(20, '/BitsPerComponent 8', new Uint8Array(10)),
+      8: grey(1, '/BitsPerComponent 8', new Uint8Array([42])),
+      9: DRAW,
+      // an object with nothing in it, one whose dict has a number for a key, and one whose array and dict are cut
+      20: 'endobj',
+      21: '<< 5 6 >>',
+      22: '<< /A [1 2 endobj',
+      23: '<< /B endobj',
+    });
+    const pictures = pdfPictures(pdf);
+    expect(pictures.images.map((one) => one === undefined ? undefined : { width: one.width, height: one.height })).toEqual([{ width: 1, height: 1 }]);
+    expect([...readPng(pictures.images[0]?.bytes ?? new Uint8Array()).rows]).toEqual([0, 42]);
+    // the file ends in the middle of an array, a dict and a string
+    for (const tail of ['5 0 obj\n[1 2', '5 0 obj\n<< /A 1', '5 0 obj\n(open']) {
+      const cut = new Uint8Array(Buffer.concat([Buffer.from(pdf), Buffer.from(tail, 'latin1')]));
+      expect(pdfPictures(cut).images).toHaveLength(1);
+    }
+  });
+
   it('writes a PNG of grey or RGB rows', () => {
     const png = readPng(encodePng(new Uint8Array([1, 2, 3, 4, 5, 6]), 1, 2, 3, 8, 2));
     expect(png).toMatchObject({ width: 1, height: 2, bits: 8, colorType: 2 });

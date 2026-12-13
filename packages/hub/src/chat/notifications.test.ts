@@ -354,3 +354,45 @@ describe('approvers', () => {
     }
   });
 });
+
+describe('more admin notices and questions', () => {
+  it('tell admins a system was paused or sent a notice, and ask a pairing only once', async () => {
+    const w = await chatWorld();
+    const stop = w.chat.start();
+    const fs = SystemName.parse('fs');
+    w.bus.publish('system.paused', { system: fs, refusals: 3 });
+    w.bus.publish('system.notice', { system: fs, title: 'Disk low', body: '2 GB left' });
+    const pairing: PairingRequest = {
+      id: IDS.pairing.parse('par_9'), name: SystemName.parse('crm'), keyFingerprint: 'f', publicKey: 'k', version: '1', address: '10.0.0.9', method: 'code', code: '1', status: 'pending', createdAt: 0, expiresAt: 1,
+    };
+    w.bus.publish('pairing', { pairing });
+    w.bus.publish('pairing', { pairing });
+    await settle();
+    const items = (await w.chat.notifications.list(w.admin.id, {})).items;
+    const paused = items.find((n) => n.reason === 'system-paused');
+    expect(paused).toMatchObject({ title: 'fs was paused', link: { system: 'fs' } });
+    expect(paused?.body).toContain('refused 3 times');
+    expect(items.find((n) => n.reason === 'system-notice')).toMatchObject({ title: 'fs: Disk low', body: '2 GB left', link: { system: 'fs' } });
+    expect(items.filter((n) => n.reason === 'pairing-requested')).toHaveLength(1);
+    stop();
+  });
+
+  it('say which chat a question with nothing telling to show was asked in, and resolve it once answered', async () => {
+    const w = await chatWorld();
+    const stop = w.chat.start();
+    const run = IDS.run.parse('run_q');
+    await w.store.table('runs').insert(makeRun({ id: run, fn: 'fs/write', turn: IDS.turn.parse('trn_q'), session: w.session.id, actor: w.admin.id, status: 'waiting' }));
+    const call: HandlerCall = {
+      id: IDS.handlerCall.parse('hcl_q'), run, handler: 'confirm', args: {}, decl: { description: 'Go ahead?', args: gin({ name: 'any' }), returns: gin({ name: 'bool' }) },
+      answerer: { user: w.admin.id }, status: 'pending', createdAt: 0,
+    };
+    w.bus.publish('handler', { call });
+    await settle();
+    const asked = (await w.chat.notifications.list(w.admin.id, {})).items.find((n) => n.reason === 'input-needed');
+    expect(asked?.body).toBe(`A run is waiting for your answer in “${w.session.title}”`);
+    w.bus.publish('handler', { call: { ...call, status: 'answered' } });
+    await settle();
+    expect((await w.chat.notifications.list(w.admin.id, {})).items.find((n) => n.reason === 'input-needed')).toMatchObject({ resolved: 'Answered' });
+    stop();
+  });
+});

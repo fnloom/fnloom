@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { SystemName } from '@fnloom/core';
-import { goLiveIfInstalled, goLiveWhenPaired, type LiveApi } from './live.ts';
+import { Manifest, SystemName } from '@fnloom/core';
+import { goLiveIfInstalled, goLiveWhenPaired, liveApi, type LiveApi } from './live.ts';
+import { FakeHub } from './testing.ts';
 
 const refused = (status: number): Error => Object.assign(new Error(`refused ${status}`), { status });
 
@@ -39,5 +40,24 @@ describe('putting premade systems live', () => {
     const never = await goLiveWhenPaired(api, ['fs', 'input', 'ghost'].map((n) => SystemName.parse(n)), 50, 1);
     expect(calls.goLive.map((c) => c.system).sort()).toEqual(['fs', 'input']);
     expect(never).toEqual(['ghost']);
+  });
+});
+
+describe('liveApi', () => {
+  it('reads the stage and contract hash from the review, and goes live by that hash with nothing off', async () => {
+    const manifest = Manifest.parse({
+      name: 'database', version: '1.0.0', description: '', hash: 'h-db', types: [], settings: [], attachments: [], kinds: [], fns: [], context: [], hooks: [],
+      mentions: [], sectioners: [], actions: [], events: [], resources: false, config: { name: 'object', props: {} }, requires: [],
+    });
+    const asked: unknown[] = [];
+    const hub = new FakeHub({
+      systemReview: (body) => ({ system: SystemName.parse(body.system), stage: 'installed', manifest, facts: [], declined: [], off: [], refusals: { total: 0, last: [] } }),
+      goLive: (body) => { asked.push(body); return { stage: 'live', hash: body.hash }; },
+    });
+    const api = liveApi(hub.api);
+    expect(await api.review(SystemName.parse('database'))).toEqual({ stage: 'installed', hash: 'h-db' });
+    await api.goLive(SystemName.parse('database'), 'h-db');
+    expect(asked).toEqual([{ system: 'database', hash: 'h-db', off: [] }]);
+    expect(await goLiveIfInstalled(api, SystemName.parse('database'))).toBe('live');
   });
 });

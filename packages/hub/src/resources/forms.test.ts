@@ -1,6 +1,7 @@
 import { ResourceUri, type ConvertedVersion, type Section } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { RegistryConverters } from './converters.ts';
+import type { TaskResult } from '../workers/hub-tasks.ts';
 import { StoreFormService } from './forms.ts';
 import type { Converters } from './index.ts';
 import { ALICE, bytes, resourcesRig, statOf } from './testing.ts';
@@ -163,5 +164,44 @@ describe('model-made forms', () => {
     const made = await r.forms.primary(image, who, { make: true });
     expect(made).toMatchObject({ form: 'description', text: 'description of i.png' });
     expect((await r.forms.primary(image, who)).form).toBe('description');
+  });
+});
+
+describe('converting through worker tasks', () => {
+  /** The forms service over the rig, its conversions run by `run` as the hub's worker tasks. */
+  async function withTasks(run: () => Promise<Omit<TaskResult, 'ranOn'>>) {
+    const base = await resourcesRig();
+    const asked: string[] = [];
+    const forms = new StoreFormService({
+      store: base.store, content: base.content, raw: base.raw, converters: base.converters, models: base.models, log: base.log, clock: base.clock, settings: base.settings,
+      tasks: () => ({ run: async (name) => { asked.push(name); return { ...await run(), ranOn: 'hub' }; } }),
+    });
+    const at = uri('file://main/page.html');
+    base.raw.serve({ stat: statOf(at, { format: 'html', mime: 'text/html' }), bytes: bytes(PAGE) });
+    return { ...base, forms, at, asked };
+  }
+
+  it('logs a conversion whose task failed and offers no converted form, asking again only when something changes', async () => {
+    const r = await withTasks(() => Promise.reject(new Error('the worker went away')));
+    expect((await r.forms.forms(r.at, who)).forms).toEqual([]);
+    expect(r.asked).toEqual(['hub/convert']);
+    expect(r.records.filter((record) => record.msg === 'resources.convert.failed')).toEqual([expect.objectContaining({ uri: r.at, error: { name: 'Error', message: 'the worker went away' } })]);
+    // declined once, the same content isn't converted again
+    await r.forms.forms(r.at, who);
+    expect(r.asked).toEqual(['hub/convert']);
+  });
+
+  it('takes a task that declines the content as no conversion', async () => {
+    const r = await withTasks(() => Promise.resolve({ output: { declined: true }, blobs: [] }));
+    expect((await r.forms.forms(r.at, who)).forms).toEqual([]);
+    expect(r.records.some((record) => record.msg === 'resources.convert.failed')).toBe(false);
+  });
+
+  it('refuses the converted version of a form a model made', async () => {
+    const r = await resourcesRig();
+    const image = uri('file://main/cat.png');
+    r.raw.serve({ stat: statOf(image, { format: 'image', mime: 'image/png' }), bytes: bytes('not really a png') });
+    const described = await r.forms.ensure(image, 'description', who);
+    await expect(r.forms.version(described)).rejects.toMatchObject({ status: 422, code: 'NOT_CONVERTED' });
   });
 });

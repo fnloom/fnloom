@@ -201,3 +201,75 @@ describe('the stdio bridge', () => {
     expect(io.warnings).toEqual([expect.stringContaining('--secret on the command line can be seen by other programs'), ENV_FILE_URL_REFUSED]);
   });
 });
+
+/** A hub MCP whose resources can be watched, and whose resource and prompt lists change. */
+function watchedHub() {
+  const watching: { started: string[]; stopped: string[] } = { started: [], stopped: [] };
+  const updates = new Map<string, () => void>();
+  const resourceChanges = new Set<() => void>();
+  const promptChanges = new Set<() => void>();
+  const toolChanges = new Set<() => void>();
+  let toolsFail = false;
+  const resources: McpResourceSource = {
+    list: () => Promise.resolve({ resources: [{ uri: 'hub://a', name: 'a' }] }),
+    read: (uri) => Promise.resolve([{ uri, text: 'A' }]),
+    watch: (uri, onUpdate) => { watching.started.push(uri); updates.set(uri, onUpdate); return () => { watching.stopped.push(uri); updates.delete(uri); }; },
+    onChange: (listener) => { resourceChanges.add(listener); return () => { resourceChanges.delete(listener); }; },
+  };
+  const prompts: McpPromptSource = {
+    prompts: () => [{ name: 'hello' }],
+    get: () => Promise.resolve(undefined),
+    onChange: (listener) => { promptChanges.add(listener); return () => { promptChanges.delete(listener); }; },
+  };
+  const tools: McpToolSource = {
+    tools: () => { if (toolsFail) { throw new Error('the tools are away'); } return [ECHO]; },
+    call: () => Promise.resolve(undefined),
+    onChange: (listener) => { toolChanges.add(listener); return () => { toolChanges.delete(listener); }; },
+  };
+  const server = mcpSourceServer({ tools, resources, prompts }, { serverInfo: { name: 'hub', version: '9' } });
+  const fire = (set: Set<() => void>) => { for (const listener of [...set]) { listener(); } };
+  return {
+    server, watching, updates,
+    changeResources: () => { fire(resourceChanges); },
+    changePrompts: () => { fire(promptChanges); },
+    breakTools: () => { toolsFail = true; fire(toolChanges); },
+  };
+}
+
+/** Whether a message is a notification with `method`. */
+const notice = (method: string) => (message: unknown): boolean => typeof message === 'object' && message !== null && 'method' in message && message.method === method;
+
+describe('the stdio bridge: watching and list changes', () => {
+  it('passes resource subscriptions through, forwards their updates, and stops watching on unsubscribe', async () => {
+    const hub = watchedHub();
+    const input = new LineQueue();
+    const output = new Written();
+    const done = bridge(new McpMemoryClientTransport(hub.server), input, output);
+    input.push({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude', version: '1' } } });
+    expect(await output.next(answerTo('init'))).toMatchObject({ result: { capabilities: { resources: { subscribe: true } } } });
+    input.push({ jsonrpc: '2.0', method: 'notifications/initialized' });
+
+    input.push({ jsonrpc: '2.0', id: 1, method: 'resources/subscribe', params: { uri: 'hub://a' } });
+    await output.next(answerTo(1));
+    await expect.poll(() => hub.watching.started).toEqual(['hub://a']);
+    hub.updates.get('hub://a')?.();
+    expect(await output.next(notice('notifications/resources/updated'))).toMatchObject({ params: { uri: 'hub://a' } });
+
+    hub.changeResources();
+    await output.next(notice('notifications/resources/list_changed'));
+    hub.changePrompts();
+    await output.next(notice('notifications/prompts/list_changed'));
+
+    input.push({ jsonrpc: '2.0', id: 2, method: 'resources/unsubscribe', params: { uri: 'hub://a' } });
+    await output.next(answerTo(2));
+    await expect.poll(() => hub.watching.stopped).toEqual(['hub://a']);
+
+    // a tool list that can't be read again after a change is not forwarded; the bridge goes on
+    hub.breakTools();
+    input.push({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'hub://a' } });
+    expect(await output.next(answerTo(3))).toMatchObject({ result: { contents: [{ text: 'A' }] } });
+    expect(output.messages.filter(notice('notifications/tools/list_changed'))).toEqual([]);
+    input.end();
+    await done;
+  });
+});

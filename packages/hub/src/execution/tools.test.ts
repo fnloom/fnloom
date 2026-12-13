@@ -35,6 +35,19 @@ describe('agent tools', () => {
     const calls = new PendingCalls();
     expect(() => tool(calls).run({ text: 'weather' }, { ...ctx, toolCallId: 'call_1' })).toThrow(PromptSuspend);
     expect(calls.inOrder(['call_1'])).toEqual([{ toolCallId: 'call_1', name: 'shop__find', args: { text: 'weather' } }]);
+    expect(calls.size).toBe(1);
+  });
+
+  it('keeps one call per id, the latest, and leaves ids with no call out of the order', () => {
+    const calls = new PendingCalls();
+    expect(calls.size).toBe(0);
+    calls.add({ toolCallId: 'call_1', name: 'shop__find', args: { text: 'a' } });
+    calls.add({ toolCallId: 'call_2', name: 'shop__get', args: {} });
+    calls.add({ toolCallId: 'call_1', name: 'shop__find', args: { text: 'b' } });
+    expect(calls.size).toBe(2);
+    expect(calls.inOrder(['call_2', 'call_9', 'call_1'])).toEqual([
+      { toolCallId: 'call_2', name: 'shop__get', args: {} }, { toolCallId: 'call_1', name: 'shop__find', args: { text: 'b' } },
+    ]);
   });
 
   it('tell args that don\'t fit in @aeye/schema\'s words, one line a problem', async () => {

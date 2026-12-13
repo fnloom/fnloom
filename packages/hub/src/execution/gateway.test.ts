@@ -10,6 +10,7 @@ import { serving } from './serving.ts';
 
 const BOB = ActorId.parse('act_bob');
 import type { HubCallContext, HubCallMetadata } from './scope.ts';
+import type { EmbedCall, ImageCall } from './media.ts';
 import { ALICE, ALICE_INFO, OPEN_LIMITS, testSettings } from './testing.ts';
 
 const RUN = RunId.parse('run_fwd');
@@ -290,5 +291,107 @@ describe('abortableSleep', () => {
     const stop = new AbortController();
     stop.abort(new Error('gone'));
     await expect(abortableSleep(1_000, stop.signal)).rejects.toThrow('gone');
+  });
+});
+
+describe('the other modalities and the call checks', () => {
+  const live = () => new AbortController().signal;
+  const picture: ImageCall = { prompt: 'a cat', metadata: { model: 'img-1' } };
+
+  it('pass an engine failure on, settling a system’s own work as failed', async () => {
+    const { hub, settled } = await gateway(0);
+    await expect(hub.image(picture, { system: FS }, live())).rejects.toThrow('no images here');
+    expect(settled).toEqual([{ id: WORK, status: 'failed' }]);
+    await expect(hub.speech({ text: 'hi', metadata: { model: 'tts' } }, { purpose: 'read-aloud' }, live())).rejects.toThrow('no speech here');
+    // an estimate takes no slot and no run: the engine's answer, as it is
+    await expect(hub.estimateImage(picture, live())).rejects.toThrow('no images here');
+  });
+
+  it('decide under the hub’s purpose, with the record read back', async () => {
+    const { hub } = await gateway(0);
+    const out = await hub.decide({ input: 'is it?', questions: { ok: { type: 'predicate', instructions: 'ok?' } }, metadata: {} }, { purpose: 'triage' }, live());
+    expect(out).toMatchObject({ value: { answers: { ok: { type: 'predicate', probability: 1 } } }, call: 'mdl_2', model: 'whisper-1' });
+    expect(hub.serves('anything')).toBe(true);
+    await expect(hub.models()).resolves.toEqual([]);
+  });
+
+  it('refuse a call once its signal has stopped', async () => {
+    const { hub } = await gateway(0);
+    const stop = new AbortController();
+    stop.abort(new Error('gone away'));
+    await expect(hub.embed({ inputs: ['x'], metadata: {} }, { system: FS, run: RUN }, stop.signal)).rejects.toThrow('gone away');
+  });
+
+  it('forward nothing for a run of another system, and say why a wire request will not read', async () => {
+    const { hub } = await gateway(0);
+    expect(await collect(hub.forward({ ...forward, system: 'web' }, live()))).toEqual([{ type: 'error', kind: 'limit', message: "Run run_fwd is not web's." }]);
+    const bad = { ...forward, request: { messages: [{ role: 'user' as const, content: 'hi' }], responseFormat: { schema: 'not a schema', strict: true } } };
+    expect(await collect(hub.forward(bad, live()))).toMatchObject([{ type: 'error', kind: 'tool' }]);
+  });
+});
+
+describe('a call scope over runs that can’t pay', () => {
+  /** A gateway over the given run (or none) and turn, with an engine that answers without a record. */
+  async function bare(run: Partial<Run> | undefined, withTurn = true) {
+    const store = await testStore();
+    if (withTurn) {
+      await store.table('turns').insert({
+        id: TURN, actor: ALICE, user: ALICE_INFO, time: { now: 0, timeZone: 'UTC', local: '' }, status: 'running', limits: OPEN_LIMITS, cost: 0, errors: 'feed-back', createdAt: 0,
+      });
+    }
+    const row: Run | undefined = run === undefined ? undefined : {
+      id: RUN, fn: 'fs/summarize', fnVersion: 'v1', kind: 'native', system: FS, root: RUN, turn: TURN, key: 'k', actor: ALICE, caller: ALICE, args: {}, status: 'running',
+      allowed: { cancel: true, pause: false, background: false }, cost: 0, totalCost: 0, priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 0, ...run,
+    };
+    if (row !== undefined) await store.table('runs').insert(row);
+    const settled: string[] = [];
+    const hub = new HubLlmGateway({
+      store, clock: () => 0, log: memoryLog().log, settings: testSettings({}, {}, 'test-model'),
+      runs: {
+        get: (id) => store.table('runs').get(id),
+        // a system's work: a run like the given one, stored
+        systemWork: () => (row === undefined ? Promise.reject(new Error('no run to copy')) : store.table('runs').put({ ...row, id: WORK, root: WORK, key: 'work' })),
+        settle: (id, outcome) => { settled.push(`${id} ${outcome.status}`); return Promise.resolve(); },
+      },
+      queues: { llm: (_priority, task) => task() },
+      llm: {
+        // streams, but nothing records the call
+        streamer: async function* (): AsyncGenerator<Chunk, Response> { yield await Promise.resolve({ content: 'x' }); return { content: 'x', finishReason: 'stop', model: 'm' }; },
+        models: () => [], serves: (provider) => provider === 'openai',
+        embed: () => Promise.resolve([[1]]),
+        image: () => Promise.resolve([]), estimateImage: () => Promise.resolve({ cost: 0, model: 'img', provider: 'openai' }), speech: () => Promise.reject(new Error('no')),
+        transcribe: () => Promise.resolve({ text: '' }), listen: async function* () { /* nothing heard */ }, decide: () => Promise.reject(new Error('no')),
+      },
+      models: { resolve: () => Promise.resolve({}) },
+    });
+    return { hub, settled };
+  }
+  const embedding: EmbedCall = { inputs: ['x'], metadata: {} };
+  const live = () => new AbortController().signal;
+
+  it('refuse a run that is missing, finished or names no turn', async () => {
+    await expect((await bare(undefined)).hub.embed(embedding, { system: FS, run: RUN }, live())).rejects.toThrow('There is no run run_fwd.');
+    await expect((await bare({ status: 'done' })).hub.embed(embedding, { system: FS, run: RUN }, live())).rejects.toThrow('has already finished');
+    await expect((await bare({}, false)).hub.embed(embedding, { system: FS, run: RUN }, live())).rejects.toThrow('names no turn');
+  });
+
+  it('fail a call nothing recorded, forwarded or not, settling a system’s work as failed', async () => {
+    const { hub } = await bare({});
+    await expect(hub.embed(embedding, { system: FS, run: RUN }, live())).rejects.toThrow('without being recorded');
+    expect(await collect(hub.forward(forward, live()))).toEqual([
+      { type: 'chunk', chunk: { content: 'x' } },
+      { type: 'error', kind: 'provider', message: 'the call finished without being recorded' },
+    ]);
+    const own = await bare({});
+    expect(await collect(own.hub.forward({ request: forward.request, stream: true, system: FS }, live()))).toMatchObject([{ type: 'chunk' }, { type: 'error', kind: 'provider' }]);
+    expect(own.settled).toEqual(['run_work failed']);
+    expect(hub.serves('openai')).toBe(true);
+    expect(hub.serves('anthropic')).toBe(false);
+  });
+
+  it('settle a system’s refused work as failed before it says why', async () => {
+    const { hub, settled } = await bare({ status: 'done' });
+    expect(await collect(hub.forward({ request: forward.request, stream: true, system: FS }, live()))).toEqual([{ type: 'error', kind: 'limit', message: 'Run run_work has already finished.' }]);
+    expect(settled).toEqual(['run_work failed']);
   });
 });

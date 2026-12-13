@@ -20,6 +20,9 @@ import { hubModules } from './modules.ts';
 import { startHub } from './start.ts';
 import { setLimitSettings } from '../execution/limit-settings.ts';
 import { partialAnswer } from './subagent-fns.ts';
+import { userInfo } from '../api/web/access.ts';
+import { fn as declareFn, g, hub as hubContract, manifestOf, system } from '@fnloom/sdk';
+import { IDS, SUBAGENT_DEPTH, type Json, type OutcomeWire, type RunSettled } from '@fnloom/core';
 
 const dir = mkdtempSync(join(tmpdir(), 'harness-subagent-'));
 let running: RunningHub;
@@ -584,5 +587,93 @@ describe('handing work to a subagent', () => {
     const [call] = await subagentRuns(turn);
     expect(call?.status).toBe('invalid-input');
     expect(JSON.stringify(call?.outcome)).toContain('no fn nowhere/read');
+  });
+});
+
+describe('hub/subagent refusing to start', () => {
+  /** A chat of Ada's (a subagent's when `subagent` is given), and a turn in it. */
+  async function turnIn(subagent?: { level: number; depthLeft: number }): Promise<{ session: SessionId; turn: TurnId }> {
+    const { store, execution, clock } = running.services;
+    const admin = await store.table('actors').get(ADA);
+    if (admin?.kind !== 'user') throw new Error('no Ada');
+    const session = IDS.session.parse(mintId('session'));
+    await store.table('sessions').insert({
+      id: session, title: 'Helper', owner: ADA, agent: QualifiedName.parse('hub/chat'), participants: [{ actor: ADA, role: 'owner', notify: 'all', joinedAt: 0 }],
+      systems: 'all', tools: [], context: [], status: 'idle', transcript: [], createdAt: 0, updatedAt: 0, archived: false,
+      ...(subagent === undefined ? {} : { subagent: { run: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')), chat: session, ...subagent, limits: { maxSpend: 1, timeout: 60_000, depth: subagent.depthLeft } } }),
+    });
+    const user = await userInfo(running.services, admin);
+    const turn = TurnId.parse(mintId('turn'));
+    const limits = await execution.limits.resolve({ user, turn });
+    const now = clock();
+    await store.table('turns').insert({ id: turn, session, actor: ADA, user, time: { now, timeZone: user.timeZone, local: '' }, status: 'running', limits, cost: 0, errors: { max: 1 }, createdAt: now });
+    return { session, turn };
+  }
+
+  /** Run hub/subagent in a turn (under `parent` when given), and how it settled. */
+  async function subagent(args: Json, at: { session: SessionId; turn: TurnId }, parent?: RunId): Promise<RunSettled> {
+    const { execution } = running.services;
+    const started = await execution.runs.start({
+      fn: QualifiedName.parse('hub/subagent'), args, turn: at.turn, session: at.session, key: mintId('run'), actor: ADA, caller: ADA, priority: 'interactive', background: false, handlers: [],
+      ...(parent === undefined ? {} : { parent }),
+    });
+    return started.settled;
+  }
+
+  const codeOf = (settled: RunSettled | OutcomeWire): string | undefined => (settled.status === 'failed' ? settled.error.code : undefined);
+
+  it('from a subagent its caller let start none, and past the hub\'s depth', async () => {
+    const none = await subagent({ command: 'Help.' }, await turnIn({ level: 1, depthLeft: 0 }));
+    expect(codeOf(none)).toBe(SUBAGENT_DEPTH);
+    expect(none.status === 'failed' ? none.error.message : '').toContain('did not let you start subagents');
+    const deep = await subagent({ command: 'Help.' }, await turnIn({ level: 2, depthLeft: 3 }));
+    expect(codeOf(deep)).toBe(SUBAGENT_DEPTH);
+    expect(deep.status === 'failed' ? deep.error.message : '').toContain('the hub\'s limit');
+  });
+
+  it('with a model the hub doesn\'t have, as input the model can fix', async () => {
+    const settled = await subagent({ command: 'Help.', limits: { model: 'nowhere-model' } }, await turnIn());
+    expect(codeOf(settled)).toBe('invalid-input');
+    expect(JSON.stringify(settled)).toContain('no model or model category nowhere-model');
+  });
+
+  it('to carry on a chat that is no stopped subagent of the person\'s', async () => {
+    const at = await turnIn();
+    const settled = await subagent({ command: 'Go on.', resume: at.session }, at);
+    expect(codeOf(settled)).toBe('invalid-input');
+    expect(JSON.stringify(settled)).toContain('no subagent');
+  });
+
+  it('keeps to the fns a system fn that called it may call', async () => {
+    const { store } = running.services;
+    const at = await turnIn();
+    // a system's fn that calls hub/subagent, and may call nothing else
+    const notes = system('notes', { description: 'Notes.' }).with({ fns: { jot: declareFn({ description: 'Jot a note.', args: g.obj({}), returns: g.text(), deps: { subagent: hubContract.fns.subagent } }) } });
+    await running.services.catalog.importManifest(await manifestOf(notes, { version: '1' }));
+    const parent = RunId.parse(mintId('run'));
+    await store.table('runs').insert({
+      id: parent, fn: QualifiedName.parse('notes/jot'), fnVersion: 'v1', kind: 'native', system: SystemName.parse('notes'), root: parent, turn: at.turn, key: 'k', actor: ADA, caller: ADA, args: {}, status: 'running',
+      allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: 0, priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 0,
+    });
+    provider.script(says('I did it myself.'));
+    const settled = await subagent({ command: 'Help.' }, at, parent);
+    expect(settled.status).toBe('done');
+    const { agent, session } = await childOf((await subagentRuns(at.turn))[0] ?? (() => { throw new Error('no run'); })());
+    // the subagent's chat is held to the system fn's deps
+    expect(session.subagent?.fns).toEqual([['hub/subagent']]);
+    expect(agent.parent).toBeDefined();
+  });
+
+  it('runs on a model category the hub has', async () => {
+    const { store } = running.services;
+    await store.table('modelCategories').put({ id: mintId('modelCategory'), name: 'helpers', description: 'Helpers.', models: [TEST_MODEL.id] });
+    const at = await turnIn();
+    provider.script(says('Done by a helper.'));
+    const settled = await subagent({ command: 'Help.', limits: { model: 'helpers' } }, at);
+    expect(settled).toMatchObject({ status: 'done' });
+    const [call] = await subagentRuns(at.turn);
+    if (call === undefined) throw new Error('no run');
+    const { session } = await childOf(call);
+    expect(session.subagent?.limits.model).toBe('helpers');
   });
 });

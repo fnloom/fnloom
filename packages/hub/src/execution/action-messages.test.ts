@@ -6,7 +6,7 @@ import { fn, fnDecl, g } from '@fnloom/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog, RecordingBus, testStore } from '../testing.ts';
 import type { HubStore } from '../store/index.ts';
-import { ActionMessages, actionBrief, actionHash, actionInfo, LIVE_RESULT_PROMPT, LIVE_RUNNING_PROMPT, TEMPLATE_RETRY_MS, TEMPLATES_PROMPT } from './action-messages.ts';
+import { ActionMessages, actionBrief, actionHash, actionInfo, LIVE_RESULT_PROMPT, LIVE_RUNNING_PROMPT, runPhase, TEMPLATE_RETRY_MS, TEMPLATES_PROMPT } from './action-messages.ts';
 import { RunWording } from './wording.ts';
 import { until } from './testing.ts';
 
@@ -408,5 +408,62 @@ describe('live mode', () => {
     await until(() => r.model.asked.length === 5, 'the result words');
     await until(() => r.actions.liveState().asking === 0);
     expect(r.actions.liveState()).toEqual({ asked: 0, kept: 0, asking: 0 });
+  });
+});
+
+describe('the brief and the live words for every outcome', () => {
+  it('names the output fields a template may use, and says when there are none', () => {
+    const info = actionInfo(toolFn(), undefined);
+    const withOutput = actionBrief({ ...info, instructions: 'Be quick.', output: { type: 'object', properties: { id: { type: 'number' } } } });
+    expect(withOutput).toContain('Instructions: Be quick.');
+    expect(withOutput).toContain('Result fields the done.one template may name: output.id');
+    const bare = actionBrief({ ...info, server: undefined, input: { type: 'object' } });
+    expect(bare).not.toContain('<service>');
+    expect(bare).toContain('Input fields a template may name: (none)');
+    expect(bare).toContain('no template may name {output...}');
+  });
+
+  it('reads the phase of a run from its status and attempt', () => {
+    expect(runPhase({ status: 'running', attempt: 1 })).toBe('active');
+    expect(runPhase({ status: 'queued', attempt: 2 })).toBe('retry');
+    expect(runPhase({ status: 'done', attempt: 1 })).toBe('done');
+    expect(runPhase({ status: 'failed', attempt: 1 })).toBe('failed');
+  });
+
+  it('tells the model why input was refused, or that a failure said nothing', async () => {
+    const r = await rig({ live: true });
+    await start(r, runOf(r, { status: 'failed', outcome: { status: 'invalid-input', invalid: { source: 'validation', problems: [{ path: 'title', message: 'title is too long' }] } } }));
+    await until(() => r.model.asked.length === 1, 'the refused words');
+    expect(r.model.asked[0]?.user).toContain('The input was refused: title is too long');
+    await start(r, runOf(r, { status: 'failed' }));
+    await until(() => r.model.asked.length === 2, 'the silent failure words');
+    expect(r.model.asked[1]?.user).toContain('It failed without saying why.');
+    await start(r, runOf(r, { status: 'failed', outcome: { status: 'cancelled' } }));
+    await until(() => r.model.asked.length === 3, 'the cancelled words');
+    expect(r.model.asked[2]?.user).toContain('It failed without saying why.');
+  });
+
+  it('keeps the shown words when there is no model, the model says nothing, or it fails', async () => {
+    const r = await rig({ live: true });
+    r.noModel = true;
+    const first = await start(r, runOf(r, { status: 'done', outcome: { status: 'done', result: 'ok' } }));
+    await until(() => r.actions.liveState().asked === 0, 'the ask to end');
+    expect(r.model.asked).toEqual([]);
+    r.noModel = false;
+    r.model.result = '   ';
+    const second = await start(r, runOf(r, { status: 'done', outcome: { status: 'done', result: 'ok' } }));
+    await until(() => r.model.asked.length === 1 && r.actions.liveState().asked === 0, 'the empty answer');
+    r.model.failWith = new Error('model down');
+    const third = await start(r, runOf(r, { status: 'done', outcome: { status: 'done', result: 'ok' } }));
+    await until(() => r.model.asked.length === 2 && r.actions.liveState().asked === 0, 'the failed answer');
+    for (const run of [first, second, third]) expect(await textOf(r, run.id)).toBe('Called tracker create item');
+  });
+
+  it('does nothing for a native run or a fn that is no outside action', async () => {
+    const r = await rig({ live: true, templates: true });
+    await start(r, runOf(r, { kind: 'native', status: 'done', outcome: { status: 'done', result: 'ok' } }));
+    await start(r, runOf(r, { fn: QualifiedName.parse('mcp/unknown'), status: 'done', outcome: { status: 'done', result: 'ok' } }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(r.model.asked).toEqual([]);
   });
 });

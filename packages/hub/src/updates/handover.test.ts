@@ -3,9 +3,10 @@
  * hub's word and is tried again (never lost between the two hubs).
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { InstanceName, SystemName } from '@fnloom/core';
+import { InstanceName, mintId, SystemName, type RunId } from '@fnloom/core';
+import type { HubPubSub } from '../store/index.ts';
 import { memoryLog } from '../testing.ts';
-import { Handover } from './handover.ts';
+import { HANDOVER_KIND, Handover } from './handover.ts';
 
 const stops: Array<() => void> = [];
 afterEach(() => { for (const stop of stops.splice(0)) stop(); });
@@ -82,5 +83,103 @@ describe('the systems in a handover', () => {
     await handover.startSystems();
     await settle(400);
     expect(started).toEqual([]);
+  });
+});
+
+/** A handover on a stand-in pub/sub channel with a stand-in execution, so the word between hubs can be followed. */
+function wired(options: { adopt?: (run: RunId) => Promise<boolean>; takeOver?: () => Promise<void>; status?: string } = {}) {
+  const listeners: Array<(message: unknown) => void> = [];
+  const published: string[] = [];
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the handover only subscribes and publishes
+  const pubsub = {
+    subscribe: (listener: (message: unknown) => void) => { listeners.push(listener); return () => { listeners.splice(listeners.indexOf(listener), 1); }; },
+    publish: (message: string) => { published.push(message); for (const listener of listeners) listener(message); },
+  } as unknown as HubPubSub;
+  const adopted: string[] = [];
+  let takeOvers = 0;
+  const stopped: string[] = [];
+  const { log, records } = memoryLog();
+  const handover = new Handover({
+    boot: 'boot_new', log, pubsub, every: 20,
+    execution: {
+      awaitingHere: () => [], handOver: () => Promise.resolve(false),
+      adopt: options.adopt ?? ((run) => { adopted.push(run); return Promise.resolve(true); }),
+      takeOver: options.takeOver ?? (() => { takeOvers += 1; return Promise.resolve(); }),
+    },
+    kv: { get: () => Promise.resolve(undefined), set: () => Promise.resolve(), delete: () => Promise.resolve() },
+    supervisor: {
+      list: () => Promise.resolve([{ name: SystemName.parse('shop'), instance: InstanceName.parse('default'), autoStart: true, status: options.status ?? 'running' }]),
+      start: () => Promise.resolve(),
+      stop: (name, why, instance) => { stopped.push(`${name}@${instance ?? ''}:${why}`); return Promise.resolve(); },
+    },
+    others: () => Promise.resolve([]),
+  });
+  stops.push(() => { handover.stop(); });
+  return { handover, listeners, published, adopted, records, stopped, takeOvers: () => takeOvers };
+}
+
+describe('the word between hubs', () => {
+  const run = mintId('run');
+
+  it('adopts a run handed to this hub, and ignores words for other hubs and anything that is no handover', async () => {
+    const { handover, listeners, adopted, records } = wired();
+    handover.start();
+    handover.start();
+    expect(listeners).toHaveLength(1);
+    const listener = listeners[0];
+    listener?.({ not: 'a string' });
+    listener?.('some other event');
+    listener?.('{ "kind": "fnloom.handover", broken');
+    listener?.(JSON.stringify({ kind: HANDOVER_KIND, from: 'boot_old' }));
+    listener?.(JSON.stringify({ kind: HANDOVER_KIND, from: 'boot_old', run, to: 'boot_elsewhere' }));
+    listener?.(JSON.stringify({ kind: HANDOVER_KIND, from: 'boot_old', run, to: 'boot_new' }));
+    await settle(10);
+    expect(adopted).toEqual([run]);
+    expect(records.some((r) => r.msg === 'run.handed-here')).toBe(true);
+    handover.stop();
+    expect(listeners).toHaveLength(0);
+  });
+
+  it('announces a run it hands on, on the channel the other hub listens to', async () => {
+    const { handover, published } = wired();
+    await handover.announce(run, 'boot_next');
+    expect(JSON.parse(published[0] ?? '{}')).toEqual({ kind: HANDOVER_KIND, from: 'boot_new', run, to: 'boot_next' });
+  });
+
+  it('logs a run it could not adopt, and says nothing of one it did not need to', async () => {
+    const failing = wired({ adopt: () => Promise.reject(new Error('lost')) });
+    failing.handover.start();
+    await failing.handover.announce(run, 'boot_new');
+    await settle(10);
+    expect(failing.records.some((r) => r.msg === 'run.adopt.failed')).toBe(true);
+    const quiet = wired({ adopt: () => Promise.resolve(false) });
+    quiet.handover.start();
+    await quiet.handover.announce(run, 'boot_new');
+    await settle(10);
+    expect(quiet.records.some((r) => r.msg === 'run.handed-here')).toBe(false);
+  });
+
+  it('knows which systems it runs as processes, and stops its copy for the upgrade', async () => {
+    const { handover, stopped } = wired();
+    expect(await handover.supervises('shop', 'default')).toBe(true);
+    expect(await handover.supervises('shop', 'other')).toBe(false);
+    expect(await handover.supervises('crm', 'default')).toBe(false);
+    await handover.stopSystem('shop', 'default');
+    expect(stopped).toEqual(['shop@default:upgrade']);
+    expect(await wired({ status: 'disabled' }).handover.supervises('shop', 'default')).toBe(false);
+  });
+
+  it('takes over at once only when a hub went, and logs a take-over that failed', async () => {
+    const { handover, takeOvers } = wired();
+    handover.peers(['a', 'b']);
+    handover.peers(['a', 'b', 'c']);
+    expect(takeOvers()).toBe(0);
+    handover.peers(['a']);
+    expect(takeOvers()).toBe(1);
+    const failing = wired({ takeOver: () => Promise.reject(new Error('busy')) });
+    failing.handover.peers(['a']);
+    failing.handover.peers([]);
+    await settle(10);
+    expect(failing.records.some((r) => r.msg === 'run.take-over.failed')).toBe(true);
   });
 });

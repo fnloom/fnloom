@@ -477,7 +477,7 @@ describe('the markdown export', () => {
     expect(markdown).toContain('# Plan: Build a tracker.');
     expect(markdown).toContain('- **Which database should it use?** — **Postgres**');
     expect(markdown).toContain('  > We run it already.');
-    expect(markdown).toContain('  - [x]Postgres — Choose Postgres.');
+    expect(markdown).toContain('  - [x] Postgres — Choose Postgres.');
     expect(markdown).toContain('  - [ ] ~~SQLite~~');
     expect(markdown).toContain('- **How will backups be taken?** — _open_');
     expect(markdown).toContain('## Ruled out\n\n- Where will the file live? — You chose "Postgres" for \'Which database should it use?\'');

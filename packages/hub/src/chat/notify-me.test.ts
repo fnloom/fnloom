@@ -1,7 +1,7 @@
 /** `hub/notify_me`: who is told, where, how often, the off switches, links, pictures, and answers with their token. */
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { IDS, NOTIFY_ME_DEFAULT, notifiedMessageXml, QualifiedName, SystemName, type ActorId, type NotifyMeSettings, type ResourceUri, type SessionId, type UserInfo } from '@fnloom/core';
+import { IDS, NOTIFY_ME_DEFAULT, notifiedMessageXml, QualifiedName, SUBAGENT_KEY, SystemName, type ActorId, type NotifyMeSettings, type ResourceUri, type SessionId, type UserInfo } from '@fnloom/core';
 import { pushPayload } from '../api/push.ts';
 import { NotifyMeRefused, NotifyMeService } from './notify-me.ts';
 import { chatWorld, makeRun } from './testing.ts';
@@ -294,5 +294,50 @@ describe('answering a notice', () => {
     expect(message?.parts[0]).toEqual({ type: 'text', text: 'Ship it tonight, after 9.' });
     expect(message?.notified).toMatchObject({ reply: true });
     expect((await w.service.view(id, w.admin.id)).closed).toMatch(/answered already/);
+  });
+});
+
+describe('hub/notify_me, more ways in and out', () => {
+  it('leads to a message of its chat and never another chat’s, and is refused for a chat that is gone', async () => {
+    const w = await world();
+    const sent = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, parts: [{ type: 'text', text: 'hi' }], client: { timeZone: 'UTC', locale: 'en', now: 0 } });
+    await w.service.send(w.caller(), { title: 'x', body: 'y', link: { message: sent.message.id } });
+    const [item] = (await w.store.table('notifications').find({ where: { user: w.admin.id, reason: 'chat-notice' }, limit: 50 })).items;
+    expect(item?.link).toEqual({ session: w.session.id, open: { message: sent.message.id } });
+    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', link: { message: IDS.message.parse('msg_elsewhere') } })).rejects.toThrow(/not a message of this chat/);
+    await expect(w.service.send(w.caller(IDS.session.parse('ses_gone')), { title: 'x', body: 'y' })).rejects.toThrow('This chat is gone.');
+  });
+
+  it('takes one button or one reply, only the kind the notice offers, and says why a notice is closed', async () => {
+    const w = await world();
+    await w.service.send(w.caller(), { title: 'Pick', body: 'Pick one', actions: [{ id: 'a', title: 'A' }] });
+    await w.service.send(w.caller(w.session.id, undefined, 'run_plain'), { title: 'FYI', body: 'Nothing to answer' });
+    const items = (await w.store.table('notifications').find({ where: { user: w.admin.id, reason: 'chat-notice' }, limit: 50 })).items;
+    const pick = items.find((n) => n.title === 'Pick');
+    const plain = items.find((n) => n.title === 'FYI');
+    if (pick === undefined || plain === undefined) throw new Error('the notices were not sent');
+    await expect(w.service.answer({ notification: pick.id, action: 'a', reply: 'and words' }, w.admin.id)).rejects.toMatchObject({ status: 422, code: 'NOTICE_ANSWER' });
+    await expect(w.service.answer({ notification: pick.id, reply: 'words' }, w.admin.id)).rejects.toMatchObject({ status: 422, code: 'NOTICE_REPLY' });
+    expect((await w.service.view(plain.id, w.admin.id)).closed).toBe('It takes no answer.');
+    await w.settings({ answers: false });
+    expect((await w.service.view(pick.id, w.admin.id)).closed).toMatch(/turned off/);
+    await w.settings({ answers: true });
+    w.advance(25 * 60 * 60 * 1000);
+    expect((await w.service.view(pick.id, w.admin.id)).closed).toMatch(/expired/);
+  });
+
+  it('sends an answer to a stopped subagent’s notice into the chat it came from, and to a working one’s own chat', async () => {
+    const w = await world();
+    const sub = await w.chat.sessions.create({ owner: w.admin.id });
+    await w.store.table('sessions').update(sub.id, { subagent: { run: IDS.run.parse('run_sub'), turn: IDS.turn.parse('trn_sub'), chat: w.session.id, level: 1, depthLeft: 0, limits: { maxSpend: 1, timeout: 60_000, depth: 0 } } });
+    await w.service.send(w.caller(sub.id), { title: 'Which?', body: 'Which one?', actions: [{ id: 'a', title: 'A' }] });
+    await w.service.send(w.caller(sub.id, undefined, 'run_notify9'), { title: 'Which again?', body: 'Which one now?', actions: [{ id: 'b', title: 'B' }] });
+    const items = (await w.store.table('notifications').find({ where: { user: w.admin.id, reason: 'chat-notice' }, limit: 50 })).items;
+    const first = items.find((n) => n.title === 'Which?');
+    const second = items.find((n) => n.title === 'Which again?');
+    if (first === undefined || second === undefined) throw new Error('the notices were not sent');
+    expect((await w.service.answer({ notification: first.id, action: 'a' }, w.admin.id)).session).toBe(w.session.id);
+    await w.store.table('runs').insert(makeRun({ id: IDS.run.parse('run_subagent'), fn: QualifiedName.parse('hub/chat'), turn: IDS.turn.parse('trn_sub'), actor: w.admin.id, session: sub.id, key: SUBAGENT_KEY, status: 'running' }));
+    expect((await w.service.answer({ notification: second.id, action: 'b' }, w.admin.id)).session).toBe(sub.id);
   });
 });

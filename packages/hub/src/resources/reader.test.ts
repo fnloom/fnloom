@@ -131,3 +131,40 @@ describe('reading resources', () => {
     expect(md.url).toContain('guide.html.md');
   });
 });
+
+describe('reading pictures through the forms a model makes', () => {
+  /** A PNG's signature and IHDR chunk: 640 by 480. */
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 2, 0x80, 0, 0, 1, 0xe0]);
+
+  it('refuses a picture’s raw text, naming the forms a model can make; reads and downloads one once asked for', async () => {
+    const r = await rig();
+    const image = ResourceUri.parse('file://main/cat.png');
+    r.raw.serve({ stat: statOf(image, { format: 'image', mime: 'image/png' }), bytes: PNG });
+    await expect(r.reader.read({ uri: image }, who)).rejects.toThrow(/not text\. It has no form that reads as text yet\. A model can make description or ocr with hub\/resource_convert\./);
+    const described = await r.reader.read({ uri: image, form: 'description' }, who);
+    expect(described).toMatchObject({ form: 'description', text: 'description of cat.png' });
+    // asked for its raw text now, it reads the form it has, saying so
+    const raw = await r.reader.read({ uri: image, form: 'raw' }, who);
+    expect(raw).toMatchObject({ form: 'description', text: 'description of cat.png' });
+    expect(raw.note).toBe(`Read as description: ${image} is not text. Its forms: description. Leave out form to read its primary form.`);
+    const download = await r.reader.download(image, 'description', who);
+    expect(download).toMatchObject({ mime: 'text/plain; charset=utf-8', size: 'description of cat.png'.length });
+    expect(download.url).toContain('files.test');
+    expect(r.models.calls.map((call) => call.kind)).toEqual(['description']);
+  });
+});
+
+describe('sections the index cut', () => {
+  it('outlines and reads by the sections the index cut at this version, in their form', async () => {
+    const r = await rig();
+    const record = (await r.forms.forms(r.page, who)).record;
+    const markdown = (await r.reader.read({ uri: r.page }, who)).text;
+    // the index cut the page's markdown into one section, its whole text
+    await r.store.table('sections').put({ key: SectionKey.parse('All of it'), path: ['All of it'], title: 'All of it', start: 0, end: markdown.length, form: 'markdown', uri: r.page, version: record.stat.version, hash: 'h' });
+    // and the raw text into another, which a markdown read never takes
+    await r.store.table('sections').put({ key: SectionKey.parse('Raw'), path: ['Raw'], title: 'Raw', start: 0, end: 5, uri: r.page, version: record.stat.version, hash: 'r' });
+    await r.store.table('resources').put({ ...(await r.store.table('resources').get(r.page) ?? record), indexedVersion: record.stat.version });
+    expect((await r.reader.outline(r.page, who)).map((section) => section.key)).toEqual(['All of it']);
+    expect((await r.reader.read({ uri: r.page, section: SectionKey.parse('All of it') }, who)).text).toBe(markdown);
+  });
+});

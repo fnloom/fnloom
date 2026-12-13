@@ -210,3 +210,12 @@ describe('a chat\'s queued runs', () => {
     for (const { settled } of started) expect(await settled).toEqual({ status: 'cancelled' });
   });
 });
+
+describe('context work tags', () => {
+  it('names a context group, source and kind of work, each read back as its kind and id', () => {
+    expect([tag.group('g1'), tag.source('src_1'), tag.op('summarize')]).toEqual(['group:g1', 'source:src_1', 'op:summarize']);
+    expect(readTag(tag.source('src_1'))).toEqual({ kind: 'source', id: 'src_1' });
+    expect(readTag(tag.op('summarize'))).toEqual({ kind: 'op', id: 'summarize' });
+    expect(readTag(tag.cancellable)).toEqual({ kind: 'cancellable' });
+  });
+});

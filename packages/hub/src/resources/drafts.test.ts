@@ -1,5 +1,5 @@
 import { draftResourceName, draftRunOf, ResourceUri, type RunId } from '@fnloom/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DraftSweeper } from './drafts.ts';
 import { ALICE, HUB_ACTOR, bytes, resourcesRig } from './testing.ts';
 
@@ -77,5 +77,46 @@ describe('draft cleanup', () => {
     r.time.now += 2 * HOUR;
     expect(await sweeper.sweep()).toBe(1);
     expect(await r.store.table('resources').get(draft.uri)).toBeUndefined();
+  });
+});
+
+describe('draft cleanup in the background', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('looks a few minutes after the hub starts and every hour after, logging a draft it could not remove, until stopped', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+    const r = await resourcesRig();
+    const removals: string[] = [];
+    const sweeper = new DraftSweeper({
+      store: r.store, log: r.log, clock: r.clock, hubActor: HUB_ACTOR, hours: 1, runEnded: () => Promise.resolve(true),
+      library: () => ({ remove: (uri) => { removals.push(uri); return Promise.reject(new Error('the store is busy')); } }),
+    });
+    const draft = await r.library.import({ content: await r.content.put(bytes('d'), 'image/png'), name: draftResourceName('run_done', 0), path: 'images/img_1' }, who);
+    r.time.now += 2 * HOUR;
+    const stop = sweeper.start();
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(removals).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(removals).toEqual([draft.uri]);
+    expect(r.records.filter((record) => record.msg === 'resources.drafts.unremoved')).toEqual([expect.objectContaining({ uri: draft.uri, problem: 'the store is busy' })]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(removals).toEqual([draft.uri, draft.uri]);
+    stop();
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(removals).toHaveLength(2);
+  });
+
+  it('logs a look that fails, and does nothing when drafts are kept', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+    const r = await resourcesRig();
+    const failing = new DraftSweeper({ store: r.store, library: () => r.library, log: r.log, clock: r.clock, hubActor: HUB_ACTOR, hours: 1, runEnded: () => Promise.reject(new Error('runs unreadable')) });
+    await r.library.import({ content: await r.content.put(bytes('d'), 'image/png'), name: draftResourceName('run_done', 0), path: 'images/img_1' }, who);
+    r.time.now += 2 * HOUR;
+    const stop = failing.start();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.records.filter((record) => record.msg === 'resources.drafts.failed')).toEqual([expect.objectContaining({ problem: 'runs unreadable' })]);
+    stop();
+    const kept = new DraftSweeper({ store: r.store, library: () => r.library, log: r.log, clock: r.clock, hubActor: HUB_ACTOR, hours: 0 });
+    kept.start()();
   });
 });

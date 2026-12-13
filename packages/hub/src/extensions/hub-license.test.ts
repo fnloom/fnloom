@@ -339,6 +339,24 @@ describe('installing what a license comes with', () => {
     expect(place.installed()).toEqual([]);
   });
 
+  it('says why a download failed: it couldn’t start, the issuer said why, or answered a bare status', async () => {
+    const issued = await issuerWithReleases();
+    await issued.add('0.1.0', '2026-12-04', true);
+    let download: () => Promise<Response> = () => Promise.reject(new Error('connection reset'));
+    const fetch: LicenseFetch = (url, init) => (url.includes('/download/') ? download() : issued.fetch(url, init));
+    const place = hubLicense({ data: tempDir(), keys: issued.publicKey, fetch });
+    await place.load();
+    await place.enter(issued.token, 'usr_owner');
+    await expect(place.install(undefined, 'usr_owner')).rejects.toMatchObject({ status: 502, code: 'DOWNLOAD_FAILED', message: 'The download couldn’t start: connection reset.' });
+    download = () => Promise.resolve(Response.json({ error: 'Too many downloads today.' }, { status: 429 }));
+    await expect(place.install('0.1.0', 'usr_owner')).rejects.toThrow('Too many downloads today.');
+    download = () => Promise.resolve(new Response('<html>busy</html>', { status: 503 }));
+    await expect(place.install('0.1.0', 'usr_owner')).rejects.toThrow('The download answered 503.');
+    await expect(place.install('9.9.9', 'usr_owner')).rejects.toMatchObject({ code: 'NO_RELEASE', message: 'There is no release 9.9.9 for this license.' });
+    expect(place.installed()).toEqual([]);
+    expect((await place.view()).restartNeeded).toBe(false);
+  });
+
   it('says why there is nothing to install', async () => {
     const issued = await issuerWithReleases({ fnloom: '>=0.10.0 <0.11.0' });
     await issued.add('0.5.0', '2027-06-01', true);
