@@ -63,7 +63,7 @@ export {
 export {
   system, isSystemContract, CONTRACT_SECTIONS,
   type ContractShape, type ContractSection, type EmptyContract, type Merge, type SystemRefs, type SystemContract, type AnyContract, type ConfigOf, type OwnOf,
-  type ConnectImpl, type EventHandlers, type ListenHandler, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
+  type ConnectImpl, type EventHandlers, type ListenHandler, type OwnEvents, type ListenPatterns, type ListenPayload, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
 } from './system.ts';
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
@@ -72,7 +72,10 @@ export {
   type HubContextKey, type HubContextRefs, type AdminFnName, type AdminReadFnName, type HubReadFnName, type HubWriteFnName, type HubPersonFnName, type HubExploreFnName, type HubContextFnName, type HubContract,
 } from './hub.ts';
 export { APP_PATH, safeHref, RESOURCE_LINK } from './links.ts';
-export { event, kitEvents, eventDecl, payloadOf, type EventInput, type EventDef, type AnyEventDef, type EventRef } from './event.ts';
+export {
+  event, kitEvents, eventDecl, payloadOf, listenPattern, type EventInput, type EventDef, type AnyEventDef, type EventRef, type AnyEventRef, type EventKey, type EmitPayload,
+  type EventPayloadOf, type KitEventDef, type AnyKitEventDef, type KitEvents, type ListenEntry, type ListenPattern, type ListenEvent,
+} from './event.ts';
 export {
   EVENTS_FEATURE, EventDecl, EventView, EventPattern, matchesEventPattern, type EventAudienceDecl, type EventAudienceRule, type EventSubject, type EventSensitivity, type EmitResult,
 } from '@fnloom/core';

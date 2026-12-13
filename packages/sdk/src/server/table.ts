@@ -6,7 +6,7 @@
  */
 import type { SourceImpl } from '../sources.ts';
 import type {
-  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, RecordChange, EventView, UndoOutcome, Usd,
+  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, RecordChange, UndoOutcome, Usd,
 } from '@fnloom/core';
 import { MANIFEST_SECTIONS, MANIFEST_SECTION_NAMES } from '@fnloom/core';
 import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, PeopleNotices, HubCapabilityNames, AuditTrail, EventEmits, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
@@ -18,6 +18,7 @@ import type { AnyFnDef, FnTypes, Handlers, Outcome, ProgressDef, UntypedFn } fro
 import type { FnImpl } from '../impl.ts';
 import type { AnyFnRef } from '../refs.ts';
 import type { ResourceProvider } from '../resources.ts';
+import type { ListenEvent } from '../event.ts';
 import { checkedModels, runtimeProviderOf, type ProviderImpl } from '../providers.ts';
 import type { Provider } from '@aeye/ai';
 import type { ToolClaims } from '@aeye/core';
@@ -153,7 +154,7 @@ export interface ImplTable {
   readonly sources?: Readonly<Record<string, SourceImpl>>;
   readonly events?: { readonly [E in SystemEvent['type']]?: (event: Extract<SystemEvent, { type: E }>, ctx: SystemCtx) => Promise<void> };
   readonly onRecordChanged?: (change: RecordChange, ctx: SystemCtx) => Promise<void>;
-  readonly on?: Readonly<Record<string, (event: EventView, ctx: SystemCtx) => Promise<void>>>;
+  readonly on?: Readonly<Record<string, (event: ListenEvent, ctx: SystemCtx) => Promise<void>>>;
   readonly lifecycle?: RuntimeLifecycle;
 }
 

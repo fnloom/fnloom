@@ -22,7 +22,9 @@ describe('event()', () => {
   });
 
   it('refuses a sample or an example that does not fit the payload', () => {
+    // @ts-expect-error a sample outside the enum: a compile error too (the sample never widens the payload's type)
     expect(() => event({ description: 'x', title: 't', payload: Moved, audience: 'members', sample: { task: 'rec_1', name: 'W', to: 'later' } })).toThrow(/sample does not fit/);
+    // @ts-expect-error an example outside the enum
     expect(() => event({ description: 'x', title: 't', payload: Moved, audience: 'members', sample: { task: 'a', name: 'b', to: 'open' }, examples: [{ payload: { task: 'a', name: 'b', to: 'nope' } }] })).toThrow(/example 1 does not fit/);
   });
 

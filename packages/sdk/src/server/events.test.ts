@@ -5,20 +5,27 @@
  * event delivered twice handled once, a failing handler failing the batch so the hub sends it again.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { IDS, type EventView } from '@fnloom/core';
-import { event } from '../event.ts';
+import { IDS } from '@fnloom/core';
+import { event, kitEvents, type ListenEvent } from '../event.ts';
 import { fn } from '../fn.ts';
 import { g } from '../gin.ts';
 import { system } from '../system.ts';
 import { testHub, type TestSystem } from '../testing/hub.ts';
 
 const Moved = g.obj({ task: g.field(g.text(), { docs: 'The task.' }), to: g.field(g.enum(['open', 'done']), { docs: 'The state after.' }) });
+/** Another system's events, and a kit's, that chores listens to by ref: their handlers' payloads are typed. */
+const tasks = system('tasks', { description: 'Tasks.' }).with({
+  events: { 'task.done': event({ description: 'A task was done.', title: 'Done: {{name}}', payload: g.obj({ task: g.text(), name: g.text(), at: g.timestamp() }), audience: 'members', sample: { task: 't1', name: 'Dishes', at: new Date(0) } }) },
+});
+const mailKit = kitEvents({
+  'mail.received': event({ description: 'Mail came.', title: 'Mail: {{subject}}', payload: g.obj({ subject: g.text() }), audience: 'members', sample: { subject: 'Hi' } }),
+});
 const chores = system('chores', { description: 'Chores.', grants: { hub: ['events'] } }).with({
   events: {
     'task.moved': event({ description: 'A task moved.', title: 'Task {{task}} is {{to}}', payload: Moved, audience: 'members', sample: { task: 't1', to: 'done' } }),
     'task.noted': event({ description: 'Off by default.', title: 'Noted', payload: g.obj({ task: g.text() }), audience: 'members', sample: { task: 't1' }, default: 'off' }),
   },
-  listens: ['hub/run.settled', '*/mail.received'],
+  listens: ['hub/run.settled', mailKit['mail.received'], tasks.events['task.done']],
   fns: {
     move: fn({
       description: 'Move a task.', args: g.obj({ task: g.text() }), returns: g.obj({ stored: g.bool(), why: g.optional(g.text()) }),
@@ -33,7 +40,8 @@ afterEach(async () => { await kit?.stop(); kit = undefined; });
 
 /** A served chores system, its lifecycle context kept, and what its handlers heard. */
 async function serve(options: { events?: boolean; failing?: () => boolean } = {}) {
-  const heard: EventView[] = [];
+  const heard: ListenEvent[] = [];
+  const done: Array<{ task: string; name: string; at: Date } | undefined> = [];
   const kept: { ctx?: Parameters<NonNullable<NonNullable<Parameters<typeof chores.implement>[0]['lifecycle']>['started']>>[0] } = {};
   kit = await testHub(chores, chores.implement({
     fns: {
@@ -51,10 +59,11 @@ async function serve(options: { events?: boolean; failing?: () => boolean } = {}
         return Promise.resolve();
       },
       '*/mail.received': (event) => { heard.push(event); return Promise.resolve(); },
+      'tasks/task.done': (event) => { done.push(event.payload); return Promise.resolve(); },
     },
     lifecycle: { started: (ctx) => { kept.ctx = ctx; return Promise.resolve(); } },
   }), { hub: { ...(options.events === undefined ? {} : { events: options.events }) } });
-  return { kit, heard, ctx: () => { if (kept.ctx === undefined) throw new Error('not started'); return kept.ctx; } };
+  return { kit, heard, done, ctx: () => { if (kept.ctx === undefined) throw new Error('not started'); return kept.ctx; } };
 }
 
 describe('emitting', () => {
@@ -74,8 +83,12 @@ describe('emitting', () => {
 
   it('throws for a payload that doesn\'t fit or an event it doesn\'t declare: a bug, said at once', async () => {
     const { ctx } = await serve();
+    // @ts-expect-error not one of the enum's values: a compile error too
     await expect(ctx().emit('task.moved', { task: 't2', to: 'later' })).rejects.toThrow();
+    // @ts-expect-error not one of its events: a compile error too, checked at run time for JavaScript callers
     await expect(ctx().emit('task.gone', { task: 't2' })).rejects.toThrow(/doesn't declare the event/);
+    // @ts-expect-error another system's event: also a compile error
+    await expect(ctx().emit(tasks.events['task.done'], { task: 't1', name: 'Dishes', at: new Date(0) })).rejects.toThrow(/doesn't declare the event/);
   });
 
   it('follows the hub\'s switches: an event off is a quiet no-op, and `ctx.events.on` says so', async () => {
@@ -84,7 +97,7 @@ describe('emitting', () => {
     expect(ctx().events.on('task.noted')).toBe(false);
     await served.hub.setEventsOn({ 'task.moved': false, 'task.noted': true });
     expect(ctx().events.on('task.moved')).toBe(false);
-    expect(ctx().events.on('chores/task.noted')).toBe(true);
+    expect(ctx().events.on('task.noted')).toBe(true);
     expect(await ctx().emit('task.moved', { task: 't3', to: 'done' })).toEqual({ stored: false, why: 'off' });
     expect(served.hub.emits).toEqual([]);
   });
@@ -106,6 +119,16 @@ describe('listening', () => {
     const { kit: served, heard } = await serve();
     await served.hub.deliver([{ name: 'hub/run.settled', payload: { run: 'run_1' } }, { name: 'gmail/mail.received', family: 'mail.received' }, { name: 'tasks/task.done' }]);
     expect(heard.map((one) => one.name)).toEqual(['hub/run.settled', 'gmail/mail.received']);
+  });
+
+  it('reads a typed handler\'s payload with its event\'s type, and hands undefined for one that doesn\'t fit', async () => {
+    const { kit: served, done } = await serve();
+    await served.hub.deliver([
+      { name: 'tasks/task.done', payload: { task: 't1', name: 'Dishes', at: '2026-12-12T10:00:00.000Z' } },
+      { name: 'tasks/task.done', payload: { task: 't2' } },
+      { name: 'tasks/task.done' },
+    ]);
+    expect(done).toEqual([{ task: 't1', name: 'Dishes', at: new Date('2026-12-12T10:00:00.000Z') }, undefined, undefined]);
   });
 
   it('skips an event it already handled (a re-delivery), by its id', async () => {

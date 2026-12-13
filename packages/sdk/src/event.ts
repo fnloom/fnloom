@@ -51,12 +51,15 @@ export interface EventInput<P> {
   /** `personal` for someone's mail, calendar or files; default `normal`. */
   readonly sensitivity?: EventSensitivity;
   /** Top-level text fields outsiders wrote (a mail subject, a file name), fenced whenever a model reads them. */
-  readonly untrusted?: ReadonlyArray<keyof P & string>;
+  readonly untrusted?: ReadonlyArray<keyof NoInfer<P> & string>;
   /** Text fields searched with the title, and whether to ask for vectors. */
-  readonly search?: { readonly text: ReadonlyArray<keyof P & string>; readonly embed: boolean };
-  /** One payload, checked against the type now: used to test triggers, preview the builder and document it. */
-  readonly sample: P;
-  readonly examples?: ReadonlyArray<{ readonly payload: P; readonly note?: string }>;
+  readonly search?: { readonly text: ReadonlyArray<keyof NoInfer<P> & string>; readonly embed: boolean };
+  /**
+   * One payload, checked against the type now: used to test triggers, preview the builder and document it. It never
+   * widens the payload's type (`P` is the payload's alone), so an enum stays its values.
+   */
+  readonly sample: NoInfer<P>;
+  readonly examples?: ReadonlyArray<{ readonly payload: NoInfer<P>; readonly note?: string }>;
   /** Whether it is on when the system first goes live (default on). */
   readonly default?: 'on' | 'off';
   /** The emits per minute it expects at most (default 600). */
@@ -86,6 +89,36 @@ export interface EventRef<N extends QualifiedName = QualifiedName, P = unknown> 
   readonly family?: string | undefined;
 }
 
+/** Any event's ref, whatever its system and payload: the bound every contract's own refs take. */
+export type AnyEventRef = EventRef;
+
+/** The payload type of an event ref (or of a declaration, a kit's event among them). */
+export type EventPayloadOf<R> = R extends { readonly payload: GinType<infer P> } ? P : never;
+
+/** The local name in a qualified one (`tasks/task.done` → `task.done`); `never` for a name of no one system. */
+type LocalOf<N> = N extends `${string}/${infer L}` ? (string extends L ? never : L) : never;
+
+/** The local names of a contract's own events (`E`, the union of their refs): what `ctx.emit` takes as a string. */
+export type EventKey<E> = E extends EventRef<infer N> ? LocalOf<N> : never;
+
+/**
+ * What `ctx.emit` takes for `R`: the payload of that one event of `E` (its ref, or its local name), exactly as its gin
+ * type has it (required fields required, enums as literal unions).
+ */
+export type EmitPayload<E, R> = R extends string
+  ? EventPayloadOf<Extract<E, { readonly name: QualifiedName<string, R> }>>
+  : EventPayloadOf<R>;
+
+/**
+ * A kit's event (`kitEvents`): its declaration with its family, typed, so listening to `*\/<family>` (by giving it in
+ * `listens`) hears the family's payload type.
+ */
+export type KitEventDef<F extends string, P> = EventDef<P> & { readonly family: F };
+
+/** Any kit event, whatever its family and payload. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any payload: a listens entry of any family
+export type AnyKitEventDef = KitEventDef<string, any>;
+
 /** What `event()` would check, with a name to say it by. */
 function checked<P>(what: string, def: EventDef<P>): EventDef<P> {
   const payload = wireType(def.payload);
@@ -113,10 +146,13 @@ export function event<P>(def: EventInput<P>): EventDef<P> {
  * A kit's shared event set: each event gets its key as its family, so systems that spread the set into their
  * `events` emit one shape a listener names across all of them (`*\/mail.received`).
  */
-export function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): E {
+export function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): KitEvents<E> {
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- each entry as given with its family set
-  return Object.fromEntries(entriesOf(events).map(([name, def]) => [name, { ...def, family: name }])) as unknown as E;
+  return Object.fromEntries(entriesOf(events).map(([name, def]) => [name, { ...def, family: name }])) as unknown as KitEvents<E>;
 }
+
+/** A kit's events as `kitEvents` gives them: each its own family, by its key. */
+export type KitEvents<E extends Record<string, AnyEventDef>> = { readonly [K in keyof E & string]: E[K] extends EventDef<infer P> ? KitEventDef<K, P> : never };
 
 /** An event declaration on the wire (`Manifest.emits`). */
 export function eventDecl(name: string, def: AnyEventDef): EventDecl {
@@ -162,12 +198,58 @@ export function checkedEvents(system: string, events: Readonly<Record<string, An
 }
 
 /** The ref of a declared event. */
-export function eventRef(system: string, local: string, def: AnyEventDef): EventRef {
+export function eventRef<P>(system: string, local: string, def: EventDef<P>): EventRef<QualifiedName, P> {
   return { ref: 'event', name: qualify(system, local), payload: def.payload, family: def.family };
 }
 
-/** An event's payload as its own event's type has it (dates as `Date`), for an `on` handler that hears it. Throws when it doesn't fit. */
-export function payloadOf<P>(ref: Pick<EventRef<QualifiedName, P>, 'payload' | 'name'>, event: Pick<EventView, 'payload' | 'name'>): P {
+/**
+ * An event's payload as one event's type has it (dates as `Date`), for an `on` handler whose pattern hears events of
+ * different types (`tasks/*`), where `event.payload` is `unknown`: name the one it is (`event.name`) and read it.
+ * Throws when it doesn't fit, or the event was kept as a summary (no payload).
+ */
+export function payloadOf<P>(ref: { readonly payload: GinType<P> }, event: { readonly name: string; readonly payload?: unknown }): P {
   if (event.payload === undefined) throw new Error(`${event.name} was kept as a summary: it has no payload`);
   return parseValue(ref.payload, event.payload);
+}
+
+// ─── Listening, typed ─────────────────────────────────────────────────────────
+
+/**
+ * What a contract's `listens` holds: a pattern (`hub/run.settled`, `tasks/*`, `*\/mail.received`), another system's
+ * event ref (`tasks.events['task.done']`, heard as `tasks/task.done`), or a kit's event (`syncEvents['sync.failed']`,
+ * heard as its family across systems, `*\/sync.failed`). A ref or a kit event types its `on` handler's payload.
+ */
+export type ListenEntry = string | AnyEventRef | AnyKitEventDef;
+
+/** The pattern a `listens` entry stands for: a string as it is, a ref's name, a kit event's family across systems. */
+export type ListenPattern<L> = L extends string ? L : L extends { readonly ref: 'event'; readonly name: infer N extends string } ? N : L extends { readonly family: infer F extends string } ? `*/${F}` : never;
+
+/** A `listens` entry's pattern at run time (as `ListenPattern` types it). */
+export function listenPattern(entry: ListenEntry): string {
+  if (typeof entry === 'string') return entry;
+  if ('ref' in entry) return entry.name;
+  return `*/${entry.family}`;
+}
+
+/**
+ * A hub event as an `on` handler hears it: the event (`EventView`) with its payload typed `P`, read with the type the
+ * listen names (dates as `Date`). The payload is `undefined` when the event was kept as a summary, or when it doesn't
+ * fit that type (an emitter whose type changed: logged). Where the pattern hears events of different types, `P` is
+ * `unknown`: read it with `payloadOf(ref, event)` once `event.name` says which it is.
+ */
+export interface ListenEvent<P = unknown> extends Omit<EventView, 'payload'> {
+  readonly payload?: P | undefined;
+}
+
+/** The gin type an `on` handler's payload is read with, at run time, for one pattern (mirrors `ListenPayload`). */
+export function listenType(entries: readonly ListenEntry[], system: string, declared: Readonly<Record<string, AnyEventDef>>, pattern: string): GinType | undefined {
+  for (const entry of entries) {
+    if (typeof entry !== 'string' && listenPattern(entry) === pattern) return entry.payload;
+  }
+  const at = pattern.indexOf('/');
+  const owner = pattern.slice(0, at);
+  const local = pattern.slice(at + 1);
+  if (owner === system && local !== '*' && Object.hasOwn(declared, local)) return declared[local]?.payload;
+  if (owner === '*') return Object.values(declared).find((def) => def.family === local)?.payload;
+  return undefined;
 }
