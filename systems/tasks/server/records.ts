@@ -74,8 +74,8 @@ export async function indexTask(store: TaskStore, id: string, version: number, v
 }
 
 /** A board's access rows from its record. */
-export function boardRows(id: string, board: BoardValue): { row: { id: string; owner: string; name: string; paused: boolean }; members: Array<{ actor: string; role: BoardValue['members'][number]['role'] }> } {
-  return { row: { id, owner: board.owner, name: board.name, paused: board.paused === true }, members: board.members.map((member) => ({ actor: member.actor, role: member.role })) };
+export function boardRows(id: string, board: BoardValue): { row: { id: string; owner: string; name: string; paused: boolean; due_soon: number | null }; members: Array<{ actor: string; role: BoardValue['members'][number]['role'] }> } {
+  return { row: { id, owner: board.owner, name: board.name, paused: board.paused === true, due_soon: board.dueSoon ?? null }, members: board.members.map((member) => ({ actor: member.actor, role: member.role })) };
 }
 
 /**

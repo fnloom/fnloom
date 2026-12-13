@@ -591,3 +591,205 @@ describe('Enterprise seams', () => {
     expect(quiet.kit.hub.audits).toEqual([]);
   });
 });
+
+describe('events', () => {
+  /** The payloads of one of the tasks system's events the fake hub stored, in order. */
+  const told = (s: Served, name: keyof typeof tasks.events): Array<Record<string, unknown>> => s.kit.hub.emitted(`tasks/${name}`).map((emit) => Obj.parse(emit.payload));
+
+  it('declares every event (each sample checked as the contract is built), and the comment and attachment record events start off', async () => {
+    const s = await served();
+    const emits = s.kit.hub.manifests.at(-1)?.emits ?? [];
+    expect(emits.map((decl) => decl.name).sort()).toEqual([
+      'agent_cap.reached', 'board.member_added', 'board.member_removed', 'board.paused', 'board.resumed', 'board.spend_cap_reached', 'critical_path.changed',
+      'executor.refused', 'executor.run_finished', 'executor.run_started', 'level.finished', 'level.started', 'series.skipped', 'series.stopped', 'series.task_made',
+      'task.assigned', 'task.attached', 'task.cancelled', 'task.claim_lapsed', 'task.claimed', 'task.commented', 'task.done', 'task.due_soon', 'task.failed',
+      'task.overdue', 'task.ready', 'task.related', 'task.released', 'task.review_needed', 'task.scheduled_time', 'task.state_changed', 'task.unblocked', 'task.unrelated',
+    ]);
+    expect(emits.find((decl) => decl.name === 'critical_path.changed')?.default).toBe('off');
+    expect(tasks.defs.types.Comment.records?.events).toBe(false);
+    expect(tasks.defs.types.Attachment.records?.events).toBe(false);
+  });
+
+  it('a claim, a finish and what it unblocks: state changes, done, unblocked and ready, each once', async () => {
+    const s = await served();
+    const ids = await make(s, [{ key: 'a', name: 'First', assignee: { kind: 'person', id: TEST_USER.id } }, { key: 'b', name: 'Second', blockedBy: ['a'] }]);
+    const a = ids['a'] ?? '';
+    const b = ids['b'] ?? '';
+    await s.settle();
+    // a new task with an assignee is assigned; the one with nothing before it is ready
+    expect(told(s, 'task.assigned')).toEqual([expect.objectContaining({ task: a, to: { kind: 'person', id: TEST_USER.id } })]);
+    expect(told(s, 'task.ready').map((p) => p['task'])).toEqual([a]);
+
+    await s.kit.call('claim', { task: a }, as(s, 'claim', { agent: true }));
+    expect(told(s, 'task.claimed')).toEqual([expect.objectContaining({ task: a, name: 'First', holder: SYSTEM_CALLER })]);
+    expect(told(s, 'task.state_changed')).toEqual([expect.objectContaining({ task: a, from: 'open', to: 'active', by: SYSTEM_CALLER, note: `Claimed by ${SYSTEM_CALLER}.` })]);
+
+    await s.kit.call('complete', { task: a, result: 'All went well.' }, as(s, 'complete', { agent: true }));
+    expect(told(s, 'task.state_changed').at(-1)).toMatchObject({ task: a, from: 'active', to: 'done' });
+    expect(told(s, 'task.done')).toEqual([expect.objectContaining({ task: a, name: 'First', result: 'All went well.', assignee: { kind: 'person', id: TEST_USER.id } })]);
+    await s.settle();
+    expect(told(s, 'task.unblocked')).toEqual([expect.objectContaining({ task: b, blocker: a })]);
+    expect(told(s, 'task.ready').map((p) => p['task'])).toEqual([a, b]);
+    // another pass tells nothing new
+    await s.settle();
+    expect(told(s, 'task.ready')).toHaveLength(2);
+    // every emit fit its type
+    expect(s.kit.hub.emits.filter((emit) => !emit.stored)).toEqual([]);
+  });
+
+  it('fail, cancel, review, assign, relate, comment, attach and release', async () => {
+    const s = await served();
+    const ids = await make(s, [{ key: 'a', name: 'A' }, { key: 'b', name: 'B' }, { key: 'c', name: 'C' }, { key: 'd', name: 'D' }]);
+    const [a, b, c, d] = [ids['a'] ?? '', ids['b'] ?? '', ids['c'] ?? '', ids['d'] ?? ''];
+    await s.kit.call('start', { task: a }, as(s, 'start'));
+    await s.kit.call('fail', { task: a, reason: 'The vendor said no.' }, as(s, 'fail'));
+    expect(told(s, 'task.failed')).toEqual([expect.objectContaining({ task: a, reason: 'The vendor said no.', by: TEST_USER.id })]);
+    await s.kit.call('cancel', { task: b, reason: 'Not needed.' }, as(s, 'cancel'));
+    expect(told(s, 'task.cancelled')).toEqual([expect.objectContaining({ task: b, reason: 'Not needed.' })]);
+    await s.kit.call('start', { task: c }, as(s, 'start'));
+    await s.kit.call('set_state', { task: c, state: 'review', note: 'Check the totals.' }, as(s, 'set_state'));
+    expect(told(s, 'task.review_needed')).toEqual([expect.objectContaining({ task: c, note: 'Check the totals.' })]);
+    await s.kit.call('update', { tasks: [{ id: d, assignee: { kind: 'agent', id: 'code/helper' } }] }, as(s, 'update'));
+    expect(told(s, 'task.assigned')).toEqual([expect.objectContaining({ task: d, to: { kind: 'agent', id: 'code/helper' }, by: TEST_USER.id })]);
+    // a save that changes neither the assignee nor the executor tells nothing
+    await s.kit.call('update', { tasks: [{ id: d, name: 'D again' }] }, as(s, 'update'));
+    expect(told(s, 'task.assigned')).toHaveLength(1);
+    await s.kit.call('relate', { from: c, to: d, kind: 'blocks' }, as(s, 'relate'));
+    expect(told(s, 'task.related')).toEqual([{ from: c, to: d, kind: 'blocks', by: TEST_USER.id }]);
+    await s.kit.call('unrelate', { from: c, to: d, kind: 'blocks' }, as(s, 'unrelate'));
+    expect(told(s, 'task.unrelated')).toEqual([{ from: c, to: d, kind: 'blocks', by: TEST_USER.id }]);
+    const comment = (await s.kit.call('comment', { task: d, body: 'Looks good.' }, as(s, 'comment'))).result.id;
+    expect(told(s, 'task.commented')).toEqual([{ task: d, name: 'D again', comment, by: TEST_USER.id, text: 'Looks good.' }]);
+    const attachment = (await s.kit.call('attach', { task: d, name: 'notes.md', uri: 'fs://notes.md' }, as(s, 'attach'))).result.id;
+    expect(told(s, 'task.attached')).toEqual([{ task: d, name: 'D again', attachment, uri: 'fs://notes.md', label: 'notes.md', by: TEST_USER.id }]);
+    await s.kit.call('claim', { task: d }, as(s, 'claim', { agent: true }));
+    await s.kit.call('release', { task: d, note: 'Out of time.' }, as(s, 'release', { agent: true }));
+    expect(told(s, 'task.released')).toEqual([expect.objectContaining({ task: d, holder: SYSTEM_CALLER, note: 'Out of time.' })]);
+    expect(s.kit.hub.emits.filter((emit) => !emit.stored)).toEqual([]);
+  });
+
+  it('a claim that ran out: the state change by the system and claim_lapsed', async () => {
+    const s = await served({ lease: 60_000 });
+    const ids = await make(s, [{ key: 'a', name: 'Dropped' }]);
+    await s.kit.call('claim', { task: ids['a'] ?? '' }, as(s, 'claim', { agent: true }));
+    s.clock.t += 61_000;
+    await s.settle();
+    expect(told(s, 'task.claim_lapsed')).toEqual([expect.objectContaining({ task: ids['a'], holder: SYSTEM_CALLER })]);
+    expect(told(s, 'task.state_changed').at(-1)).toMatchObject({ from: 'active', to: 'open', by: 'tasks' });
+  });
+
+  it('the date scan: due soon within the board\'s window, overdue and scheduled time, once per task and date', async () => {
+    const s = await served();
+    const board = (await s.kit.call('board_save', { name: 'Soon', dueSoon: 2 * HOUR }, as(s, 'board_save'))).result.id;
+    const ids = await make(s, [
+      { key: 'soon', name: 'Soon', board, due: '2026-12-14T10:30Z' },
+      { key: 'later', name: 'Later', board, due: '2026-12-14T15:00Z' },
+      { key: 'late', name: 'Late', due: '2026-12-13T09:00Z' },
+      { key: 'ancient', name: 'Ancient', due: '2026-11-01T09:00Z' },
+      { key: 'plan', name: 'Planned', scheduled: '2026-12-14T09:30Z' },
+    ]);
+    await s.settle();
+    expect(told(s, 'task.due_soon').map((p) => p['task'])).toEqual([ids['soon']]);
+    expect(told(s, 'task.overdue').map((p) => p['task'])).toEqual([ids['late']]);
+    expect(told(s, 'task.scheduled_time')).toEqual([]);
+    const dedupes = s.kit.hub.emitted('tasks/task.overdue').map((emit) => emit.dedupe);
+    expect(dedupes).toEqual([`${ids['late'] ?? ''}:${String(Date.UTC(2026, 11, 13, 9))}`]);
+    // an hour on: the scheduled time came, the later one is not yet within two hours, nothing is told twice
+    s.clock.t += HOUR;
+    await s.settle();
+    expect(told(s, 'task.scheduled_time')).toEqual([expect.objectContaining({ task: ids['plan'], state: 'open' })]);
+    expect(told(s, 'task.due_soon')).toHaveLength(1);
+    expect(told(s, 'task.overdue')).toHaveLength(1);
+    // a new due date fires again; a done task is never overdue
+    await s.kit.call('update', { tasks: [{ id: ids['late'] ?? '', due: '2026-12-14T09:45Z' }] }, as(s, 'update'));
+    await s.kit.call('complete', { task: ids['soon'] ?? '' }, as(s, 'complete'));
+    s.clock.t += 2 * HOUR;
+    await s.settle();
+    expect(told(s, 'task.overdue').map((p) => p['task'])).toEqual([ids['late'], ids['late']]);
+    expect(told(s, 'task.due_soon').map((p) => p['task'])).toEqual([ids['soon']]);
+    // within the board's two hours of the later one
+    s.clock.t += 90 * 60_000;
+    await s.settle();
+    expect(told(s, 'task.due_soon').map((p) => p['task'])).toEqual([ids['soon'], ids['later']]);
+  });
+
+  it('nothing is told of an event an admin turned off, and the others still are', async () => {
+    const s = await served();
+    const ids = await make(s, [{ key: 'a', name: 'Quiet' }]);
+    await s.kit.hub.setEventsOn({ 'task.state_changed': false, 'task.due_soon': false });
+    await s.kit.call('complete', { task: ids['a'] ?? '' }, as(s, 'complete'));
+    expect(told(s, 'task.state_changed')).toEqual([]);
+    expect(s.kit.hub.emits.filter((emit) => emit.name === 'task.state_changed' && emit.stored)).toEqual([]);
+    expect(told(s, 'task.done')).toHaveLength(1);
+  });
+
+  it('executors: a run started and finished, a refusal, a level begun and ended, and the spend cap', async () => {
+    const s = await served();
+    s.targets.set('demo/worker', () => ({ result: 'Done it.' }));
+    const ex = await executor(s, { name: 'Worker', trigger: 'on-request' });
+    const ids = await make(s, [{ key: 'a', name: 'Job', executor: ex }]);
+    await s.kit.call('run', { task: ids['a'] ?? '' }, as(s, 'run'));
+    await s.settle();
+    expect(told(s, 'executor.run_started')).toEqual([expect.objectContaining({ task: ids['a'], executor: ex, executorName: 'Worker', trigger: 'request' })]);
+    expect(told(s, 'executor.run_finished')).toEqual([expect.objectContaining({ task: ids['a'], outcome: 'done' })]);
+    expect(told(s, 'task.claimed')).toEqual([expect.objectContaining({ task: ids['a'], holder: `executor:${ex}` })]);
+
+    const paused = (await s.kit.call('board_save', { name: 'Paused', paused: true }, as(s, 'board_save'))).result.id;
+    const more = await make(s, [{ key: 'p', name: 'Waits', executor: ex, board: paused }]);
+    await s.kit.call('run', { task: more['p'] ?? '' }, as(s, 'run'));
+    await s.settle();
+    expect(told(s, 'executor.refused')).toEqual([expect.objectContaining({ task: more['p'], executor: ex })]);
+    await s.kit.call('board_save', { id: paused, paused: false }, as(s, 'board_save'));
+    expect(told(s, 'board.resumed')).toEqual([expect.objectContaining({ board: paused, name: 'Paused', by: TEST_USER.id })]);
+    await s.kit.call('board_save', { id: paused, paused: true }, as(s, 'board_save'));
+    expect(told(s, 'board.paused')).toHaveLength(1);
+
+    const levels = (await s.kit.call('board_save', { name: 'Levels' }, as(s, 'board_save'))).result.id;
+    const level = await make(s, [{ key: 'l1', name: 'Level one', executor: ex, board: levels }]);
+    const running = s.kit.call('run_level', { board: levels }, as(s, 'run_level', { agent: true }));
+    const drive = setInterval(() => { void s.settle(); }, 20);
+    await running;
+    clearInterval(drive);
+    expect(told(s, 'level.started')[0]).toMatchObject({ level: 0, tasks: [level['l1']], count: 1 });
+    expect(told(s, 'level.finished')[0]).toMatchObject({ level: 0, done: 1, failed: 0 });
+    expect(s.kit.hub.emits.filter((emit) => !emit.stored)).toEqual([]);
+  });
+
+  it('board people, an outside edit\'s state change and assignee, and a comment made on the Data page', async () => {
+    const s = await served();
+    const board = (await s.kit.call('board_save', { name: 'Team', members: [{ actor: 'act_member', kind: 'person', role: 'editor' }] }, as(s, 'board_save'))).result.id;
+    expect(told(s, 'board.member_added')).toEqual([{ board, name: 'Team', member: 'act_member', role: 'editor', by: TEST_USER.id }]);
+    await s.kit.call('board_save', { id: board, members: [] }, as(s, 'board_save'));
+    expect(told(s, 'board.member_removed')).toEqual([{ board, name: 'Team', member: 'act_member', by: TEST_USER.id }]);
+    const ids = await make(s, [{ key: 'a', name: 'Edited', board }]);
+    const a = changed(s, ids['a'] ?? '', (v) => ({ ...v, state: 'done', doneAt: new Date(NOW).toISOString(), assignee: { kind: 'person', id: 'act_member' } }));
+    await s.kit.recordChanged('Task', { id: ids['a'] ?? '', change: 'updated', version: a.version, before: a.before, after: a.after, by: TEST_USER.id });
+    expect(told(s, 'task.state_changed')).toEqual([expect.objectContaining({ task: ids['a'], from: 'open', to: 'done', by: TEST_USER.id, note: 'Changed outside the tasks fns.' })]);
+    expect(told(s, 'task.done')).toHaveLength(1);
+    expect(told(s, 'task.assigned')).toEqual([expect.objectContaining({ task: ids['a'], to: { kind: 'person', id: 'act_member' } })]);
+    await s.kit.recordChanged('Comment', { id: 'rec_comment1', change: 'created', version: 1, after: { task: ids['a'] ?? '', body: 'From the Data page.', by: TEST_USER.id, byKind: 'person' }, by: TEST_USER.id });
+    expect(told(s, 'task.commented')).toEqual([{ task: ids['a'], name: 'Edited', comment: 'rec_comment1', by: TEST_USER.id, text: 'From the Data page.' }]);
+  });
+
+  it('repeats: a task made, a skip while the last is open, and stopping', async () => {
+    const s = await served();
+    const { result } = await s.kit.call('repeat_set', { template: { name: 'Water the plants' }, anchor: 'calendar', when: { dayOfWeek: [1], times: ['08:00'] } }, as(s, 'repeat_set'));
+    syncKindFns(s);
+    const series = s.kit.hub.kindFns.find((f) => f.kind === 'tasks/series');
+    const fire = async () => s.kit.runKind('series', series?.fn.split('/')[1] ?? '', parseValue(SeriesPayload, series?.payload), {}, { run: runInfo(s.kit, 'series', s.clock.t, { agent: true }) });
+    await fire();
+    expect(told(s, 'series.task_made')).toEqual([expect.objectContaining({ series: result.series, name: 'Water the plants', n: 1, owner: TEST_USER.id })]);
+    await fire();
+    expect(told(s, 'series.skipped')).toEqual([expect.objectContaining({ series: result.series, open: s.kit.records('Task')[0]?.id })]);
+    expect(told(s, 'task.commented')).toEqual([expect.objectContaining({ by: 'tasks' })]);
+    await s.kit.call('repeat_stop', { series: result.series }, as(s, 'repeat_stop'));
+    expect(told(s, 'series.stopped')).toEqual([{ series: result.series, name: 'Water the plants', by: TEST_USER.id, owner: TEST_USER.id }]);
+  });
+
+  it('an agent\'s cap on task changes: told once, when it is first reached', async () => {
+    const s = await served({ agentChangesPerDay: 2 });
+    const ids = await make(s, [{ key: 'a', name: 'A' }]);
+    for (let i = 0; i < 4; i++) { await s.kit.run('comment', { task: ids['a'] ?? '', body: `note ${String(i)}` }, as(s, 'comment', { agent: true })); }
+    expect(told(s, 'agent_cap.reached')).toEqual([expect.objectContaining({ agent: SYSTEM_CALLER, person: TEST_USER.id, kind: 'day', cap: 2 })]);
+  });
+});

@@ -19,7 +19,7 @@
 import { Filter } from '@fnloom/core';
 import type { SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
-import { stored, type TasksContract } from '../shared/index.ts';
+import { stored, tasks, type TasksContract } from '../shared/index.ts';
 import { suggest, type Draft } from '../shared/estimates.ts';
 import { normalRelation, TaskGraph, type GraphTask, type Relation, type RelationKind } from '../shared/graph.ts';
 import { canMove, CLOSED_STATES, isClosed, moveProblem, TASK_STATES, type TaskState } from '../shared/states.ts';
@@ -32,6 +32,7 @@ import type { SeriesRow } from './exec/store.ts';
 import { holderOf, idsIn, LINK_FIELDS, mapLinks, withLink, withoutLink } from './links.ts';
 import { assigneeKey, indexTask } from './records.ts';
 import { saveTaskRecord } from './typerefs.ts';
+import { assigned, clip, emit } from './events.ts';
 import { briefOf, fieldProblems, invalid, Refused, refused, Session, type ServiceDeps, type TaskCtx, type TaskRecord } from './service.ts';
 import type { IndexRow, TasksDb } from './store.ts';
 
@@ -344,6 +345,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             await s.spend(1);
             if (next !== record.value) { await s.saveTask(next, { id: holder, created: record.createdAt }); }
             await s.audit('task.related', relation.from, { kind: relation.kind, to: relation.to });
+            await emit(ctx, tasks.events['task.related'], { from: relation.from, to: relation.to, kind: relation.kind, by: s.who.caller });
             const ready = await nowReady(s, [relation.from, relation.to]);
             return ctx.done({ relation, ready: ready.map((brief) => brief.id) });
           });
@@ -370,7 +372,10 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
               await s.saveTask(next, { id, created: record.createdAt });
               removed = true;
             }
-            if (removed) { await s.audit('task.unrelated', args.from, { kind: args.kind, to: args.to }); }
+            if (removed) {
+              await s.audit('task.unrelated', args.from, { kind: args.kind, to: args.to });
+              await emit(ctx, tasks.events['task.unrelated'], { from: args.from, to: args.to, kind: args.kind, by: s.who.caller });
+            }
             const ready = removed ? await nowReady(s, [args.from, args.to, ...await s.descendants(args.to)]) : [];
             return ctx.done({ removed, ready: ready.map((brief) => brief.id) });
           });
@@ -583,6 +588,9 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const until = s.now + (args.lease ?? s.limits.lease);
           const won = await s.store.takeLease(record.id, s.who.caller, until, s.now);
           if (!won) { throw refused(`Someone else claimed "${record.value.name}" a moment ago. Pick another ready task.`, 'claimed'); }
+          if (row?.lease_holder !== s.who.caller || (row.lease_until ?? 0) < s.now) {
+            await emit(ctx, tasks.events['task.claimed'], { task: record.id, name: record.value.name, board: record.value.board, holder: s.who.caller, until: new Date(until) });
+          }
           const value: TaskValue = { ...record.value, state: 'active', ...(record.value.startedAt === undefined ? { startedAt: new Date(s.now) } : {}) };
           if (state !== 'active') {
             await s.saveTask(value, { id: record.id, created: record.createdAt });
@@ -631,6 +639,9 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           if (record.value.state === 'active') {
             await s.saveTask({ ...record.value, state: 'open' }, { id: record.id, created: record.createdAt });
             await s.moved(record.id, 'active', 'open', args.note ?? 'Released.');
+          }
+          if (holder !== undefined || record.value.state === 'active') {
+            await emit(ctx, tasks.events['task.released'], { task: record.id, name: record.value.name, board: record.value.board, holder: holder ?? s.who.caller, ...(args.note === undefined ? {} : { note: clip(args.note) ?? '' }) });
           }
           if (args.note !== undefined) { await ctx.data.save(Comment, { task: record.id, body: args.note, by: s.who.caller, byName: s.who.agent ? s.who.caller : s.who.name, byKind: s.who.agent ? 'agent' : 'person' }); }
           const fresh = await s.store.row(record.id);
@@ -809,9 +820,11 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
       async run(args, ctx) {
         return guard(ctx, async () => {
           const s = open(ctx);
-          await s.task(args.task, 'editor');
+          const record = await s.task(args.task, 'editor');
           await s.spend(1);
-          const saved = await ctx.data.save(Comment, { task: args.task, body: args.body, by: s.who.agent ? s.who.caller : s.who.id, byName: s.who.agent ? s.who.caller : s.who.name, byKind: s.who.agent ? 'agent' : 'person' });
+          const by = s.who.agent ? s.who.caller : s.who.id;
+          const saved = await ctx.data.save(Comment, { task: args.task, body: args.body, by, byName: s.who.agent ? s.who.caller : s.who.name, byKind: s.who.agent ? 'agent' : 'person' });
+          await emit(ctx, tasks.events['task.commented'], { task: record.id, name: record.value.name, comment: saved.id, by, text: clip(args.body) ?? '' });
           return ctx.done({ id: saved.id });
         });
       },
@@ -838,9 +851,11 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
       async run(args, ctx) {
         return guard(ctx, async () => {
           const s = open(ctx);
-          await s.task(args.task, 'editor');
+          const record = await s.task(args.task, 'editor');
           await s.spend(1);
-          const saved = await ctx.data.save(Attachment, { task: args.task, name: args.name, uri: args.uri, ...(args.note === undefined ? {} : { note: args.note }), by: s.who.agent ? s.who.caller : s.who.id });
+          const by = s.who.agent ? s.who.caller : s.who.id;
+          const saved = await ctx.data.save(Attachment, { task: args.task, name: args.name, uri: args.uri, ...(args.note === undefined ? {} : { note: args.note }), by });
+          await emit(ctx, tasks.events['task.attached'], { task: record.id, name: record.value.name, attachment: saved.id, uri: args.uri, label: args.name, by });
           return ctx.done({ id: saved.id });
         });
       },
@@ -1145,7 +1160,9 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
   for (const record of saved) {
     await s.audit('task.made', record.id, { name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version });
     if (record.value.assignee !== undefined) { await s.tell(record.value.assignee, record.id, `Assigned to you: ${record.value.name}`, `${s.who.agent ? s.who.caller : s.who.name} made this task for you.`); }
+    await assigned(s.ctx, { task: record.id, value: record.value, from: undefined, executorFrom: undefined, by: s.who.caller });
   }
+  s.deps.nudge?.();
   const first = saved[0];
   if (repeat !== undefined && first !== undefined) { await repeatMade(s, repeat.series, first.id); }
   const rows = new Map((await s.store.rows(saved.map((r) => r.id))).map((row) => [row.id, row]));

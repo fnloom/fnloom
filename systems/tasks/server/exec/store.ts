@@ -11,6 +11,7 @@
  *   fn, the saved fns behind it, the last task made, and the skips noted.
  */
 import { z } from 'zod';
+import { EXEC_TRIGGERS } from '../../shared/events.ts';
 import type { Db, TaskStore } from '../store.ts';
 
 const Num = z.coerce.number();
@@ -20,7 +21,7 @@ export const EXEC_STATUSES = ['starting', 'running', 'sent', 'done', 'failed', '
 export type ExecStatus = (typeof EXEC_STATUSES)[number];
 /** Statuses of a run still going: they count against "how many at once". */
 export const LIVE_STATUSES: readonly ExecStatus[] = ['starting', 'running'];
-export const EXEC_TRIGGERS = ['ready', 'request', 'scheduled', 'level'] as const;
+export { EXEC_TRIGGERS };
 export type ExecTrigger = (typeof EXEC_TRIGGERS)[number];
 
 export const ExecRunRow = z.object({

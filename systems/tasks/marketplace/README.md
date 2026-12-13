@@ -11,6 +11,7 @@ in, and how long it really takes.
 - "What's holding up the build?"
 - "What sets the finish date, and what is running late?"
 - "How long will the release notes take? Base it on the last ones."
+- "Whenever a task on the launch board is overdue, tell me." (with triggers)
 
 ## What it does
 
@@ -23,6 +24,10 @@ in, and how long it really takes.
 - Lets agents claim a task for a while, renew the claim while they work, and complete it with the result. A task type
   can list checks that must pass before it is done, and send agents' work to review.
 - Suggests estimates from finished tasks like the new one: the same type, the same assignee, similar wording.
+- Tells what happens to tasks as events, for triggers and other systems to react to: a state change (and done, failed,
+  cancelled, sent to review), a new assignee, unblocked and ready, due soon, overdue and its scheduled time, claims
+  taken, released and run out, links, comments and attachments, executor runs, levels and repeats, a board paused or
+  its people changed, and a spend cap or an agent's cap reached.
 
 ## What it needs
 

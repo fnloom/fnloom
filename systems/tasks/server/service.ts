@@ -11,11 +11,12 @@
 import { fenceUntrusted, type InputProblem, type Json, type RunInfo } from '@fnloom/core';
 import type { Data, StoredRecord, SystemStore } from '@fnloom/sdk';
 import { z } from 'zod';
-import { stored, limitsOf, type LimitsInput, type TaskLimits } from '../shared/index.ts';
+import { stored, limitsOf, tasks, type LimitsInput, type TaskLimits } from '../shared/index.ts';
 import { isClosed } from '../shared/states.ts';
 import { subStatusAfterMove, type TaskStyles } from '../shared/styles.ts';
 import { ASSIGNEE_KINDS, type Assignee, type BoardRole, type BoardValue, type CategoryValue, type FieldValue, type TaskBrief, type TaskTypeValue, type TaskValue } from '../shared/types.ts';
 import { accessTo, atLeast, refusal, whoOf, type TaskEdition, type Who } from './access.ts';
+import { assigned, emit, stateChanged, type TaskEmitter } from './events.ts';
 import { refreshGraph } from './graph.ts';
 import { boardRows, indexTask } from './records.ts';
 import { TaskStore, type IndexRow, type TasksDb } from './store.ts';
@@ -45,8 +46,8 @@ export const invalid = (message: string, problems?: readonly InputProblem[]): Re
 /** A real refusal. */
 export const refused = (message: string, code?: string): Refused => new Refused('caller', message, code === undefined ? {} : { code });
 
-/** What the shared code reads of a run's context. */
-export interface TaskCtx {
+/** What the shared code reads of a run's context (and the tasks system's events, which it emits). */
+export interface TaskCtx extends TaskEmitter {
   readonly run: RunInfo;
   readonly data: Data;
   readonly store: SystemStore<TasksDb>;
@@ -61,6 +62,8 @@ export interface TaskCtx {
 export interface ServiceDeps {
   readonly clock: () => number;
   readonly edition: TaskEdition;
+  /** Wake the dispatcher (it tells what a change made ready or unblocked, and starts executors). */
+  readonly nudge?: (() => void) | undefined;
 }
 
 /** A task record with what the fns need of it. */
@@ -92,6 +95,8 @@ export class Session {
   readonly now: number;
   /** The sub-status before and after each state change `saveTask` made, for the transition `moved` records. */
   readonly #subMoves = new Map<string, { from: string | undefined; to: string | undefined }>();
+  /** The last record `saveTask` saved of each task, for the events `moved` tells. */
+  readonly #saved = new Map<string, TaskRecord>();
   /** The task types and categories, read once a run needs them. */
   #lookup: Promise<SetupLookup> | undefined;
 
@@ -145,12 +150,19 @@ export class Session {
     const dayStart = Math.floor(this.now / DAY) * DAY;
     const run = await this.store.bump(`run:${this.who.workRun}`, n, this.now + DAY, this.now);
     if (run > this.limits.agentChangesPerRun) {
+      if (run - n <= this.limits.agentChangesPerRun) { await this.#capReached('run', this.limits.agentChangesPerRun, `run:${this.who.workRun}`); }
       throw refused(`This run has made ${run - n} task changes, and an agent run may make ${this.limits.agentChangesPerRun} (the tasks config's agentChangesPerRun). Ask the person to go on.`, 'cap-run');
     }
     const day = await this.store.bump(`day:${this.who.id}:${dayStart}`, n, dayStart + DAY, this.now);
     if (day > this.limits.agentChangesPerDay) {
+      if (day - n <= this.limits.agentChangesPerDay) { await this.#capReached('day', this.limits.agentChangesPerDay, `day:${this.who.id}:${String(dayStart)}`); }
       throw refused(`Agents have made ${day - n} task changes for this person today, and may make ${this.limits.agentChangesPerDay} (the tasks config's agentChangesPerDay). Ask the person to go on, or wait until tomorrow.`, 'cap-day');
     }
+  }
+
+  /** An agent just passed a cap on task changes: told once per run or day. */
+  async #capReached(kind: 'run' | 'day', cap: number, key: string): Promise<void> {
+    await emit(this.ctx, tasks.events['agent_cap.reached'], { agent: this.who.caller, person: this.who.id, run: this.who.workRun, kind, cap }, { dedupe: key });
   }
 
   // ── Records ───────────────────────────────────────────────────────────────
@@ -189,7 +201,13 @@ export class Session {
     }
     const record = recordOf(saved);
     if (before !== undefined && before.state !== record.value.state) { this.#subMoves.set(record.id, { from: before.sub_status ?? undefined, to: record.value.subStatus }); }
+    this.#saved.set(record.id, record);
+    this.deps.nudge?.();
     await indexTask(this.store, record.id, record.version, record.value, { created: options.created ?? record.createdAt, updated: record.updatedAt });
+    // a new assignee or executor (or a new task with one), whoever saved it
+    if (before !== undefined || options.id === undefined) {
+      await assigned(this.ctx, { task: record.id, value: record.value, from: assigneeOf(before?.assignee ?? null), executorFrom: before?.executor ?? undefined, by: this.who.caller });
+    }
     await this.audit(options.id === undefined ? 'task.made' : 'task.changed', record.id, {
       name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version,
       ...(record.value.assignee === undefined ? {} : { assignee: `${record.value.assignee.kind}:${record.value.assignee.id}` }),
@@ -198,10 +216,12 @@ export class Session {
   }
 
   /** Record a state change, with the sub-status it reset (and audit it, where the hub keeps an audit log). */
-  async moved(task: string, from: string | undefined, to: string, note?: string): Promise<void> {
+  async moved(task: string, from: string | undefined, to: string, note?: string, options: { readonly execRun?: string; readonly by?: string } = {}): Promise<void> {
     const sub = this.#subMoves.get(task);
     this.#subMoves.delete(task);
     await this.store.addTransition({ task, from, to, fromSub: sub?.from, toSub: sub?.to, by: this.who.caller, run: this.ctx.run.id, note, at: this.now });
+    const value = this.#saved.get(task)?.value ?? (await this.ctx.data.get(Task, task))?.value;
+    if (value !== undefined) { await stateChanged(this.ctx, { task, value, from, to, by: options.by ?? this.who.caller, note, execRun: options.execRun }); }
     await this.audit('task.state', task, {
       from: from ?? null, to, ...(note === undefined ? {} : { note: note.slice(0, 500) }),
       ...(sub === undefined || (sub.from === undefined && sub.to === undefined) ? {} : { fromSubStatus: sub.from ?? null, subStatus: sub.to ?? null }),
@@ -302,9 +322,10 @@ export class Session {
       if (!atLeast(access.role, 'editor')) { continue; }
       const record = await this.ctx.data.get(Task, row.id);
       if (record === undefined || record.value.state !== 'active') { await this.store.dropLease(row.id); continue; }
-      await this.saveTask({ ...record.value, state: 'open' }, { id: row.id });
+      const saved = await this.saveTask({ ...record.value, state: 'open' }, { id: row.id });
       await this.store.dropLease(row.id);
-      await this.moved(row.id, 'active', 'open', `The claim by ${row.lease_holder ?? 'someone'} ran out.`);
+      await this.moved(row.id, 'active', 'open', `The claim by ${row.lease_holder ?? 'someone'} ran out.`, { by: 'tasks' });
+      await emit(this.ctx, tasks.events['task.claim_lapsed'], { task: row.id, name: saved.value.name, board: saved.value.board, holder: row.lease_holder ?? 'someone' });
     }
   }
 

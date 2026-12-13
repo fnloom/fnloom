@@ -31,6 +31,7 @@ import { taskStoreOf, withSubStatus } from '../service.ts';
 import { limitsOf } from '../../shared/index.ts';
 import type { TaskStore, TasksDb } from '../store.ts';
 import { saveTaskRecord } from '../typerefs.ts';
+import { claimLapsed, emit, graphFlips, scanDates, SCAN_EVERY } from '../events.ts';
 import { blocker } from './limits.ts';
 import { execOf, type ExecRunRow, type ExecStore, type ExecTrigger } from './store.ts';
 import { startDueSeries } from './series.ts';
@@ -62,6 +63,11 @@ export class Dispatcher {
   #running: Promise<void> | undefined;
   #again = false;
   #soon: ReturnType<typeof setTimeout> | undefined;
+  /** When the date scan last ran (it runs at most once a minute), and when the store's old marks were last cleared. */
+  #scanned = 0;
+  #pruned = 0;
+  /** The spend caps told this process (`<board>:<cap>`), so each is told once. */
+  readonly #capsTold = new Set<string>();
   /** Whoever waits for a row to end, by exec row id. */
   readonly #waiters = new Map<string, Set<() => void>>();
 
@@ -159,6 +165,13 @@ export class Dispatcher {
     const now = this.#deps.clock();
     await sweepLapsed(ctx, store, now);
     await refreshGraph(store, now);
+    // what the graph flipped since the last pass (here or in a fn), then the dates that came
+    await graphFlips(ctx, store);
+    if (now - this.#scanned >= SCAN_EVERY) {
+      this.#scanned = now;
+      await scanDates(ctx, store, now);
+      if (now - this.#pruned >= 3_600_000) { this.#pruned = now; await store.pruneCaps(now); }
+    }
     await this.#startRuns(ctx, store, exec, now);
     await startDueSeries(ctx, exec, now);
     await deliverOutbox(ctx, store);
@@ -211,6 +224,7 @@ export class Dispatcher {
         await exec.addRun({ id: `refused:${candidate.task}:${String(now)}`, task: candidate.task, executor: candidate.executor, board: row.board, run: null, status: 'refused', trigger: candidate.trigger, batch: candidate.batch, started: now, note: why });
         await exec.update(`refused:${candidate.task}:${String(now)}`, { ended: now });
         if (fn !== undefined) { await ctx.runs.notify(fn, { title: `Didn't start: ${row.name}`, body: why, tone: 'failed', key: `tasks:refused:${candidate.task}` }).catch(() => undefined); }
+        await emit(ctx, tasks.events['executor.refused'], { task: candidate.task, name: row.name, board: row.board, executor: candidate.executor, why });
         this.#wake(`refused:${candidate.task}:${String(now)}`);
       };
       if (executor === undefined) { await refuse(`The executor ${candidate.executor} is gone.`); continue; }
@@ -222,6 +236,10 @@ export class Dispatcher {
         board: { name: board?.name ?? row.board, paused: board?.paused === true, spendCap: boardValue?.spendCap },
       });
       if (stop !== undefined) {
+        if (stop.cap !== undefined && !this.#capsTold.has(`${row.board}:${String(stop.cap.cap)}`)) {
+          this.#capsTold.add(`${row.board}:${String(stop.cap.cap)}`);
+          await emit(ctx, tasks.events['board.spend_cap_reached'], { board: row.board, name: board?.name ?? row.board, cap: stop.cap.cap, spent: stop.cap.spent }, { dedupe: `${row.board}:${String(stop.cap.cap)}` });
+        }
         if (!stop.wait) { await refuse(stop.why); }
         continue;
       }
@@ -258,7 +276,7 @@ async function executorFns(ctx: TasksSystemCtx): Promise<Map<string, ExecutorFn>
 }
 
 /** Active tasks whose claim ran out go back to open (saved by the system). */
-export async function sweepLapsed(ctx: Pick<TasksSystemCtx, 'data' | 'config'>, store: TaskStore, now: number): Promise<void> {
+export async function sweepLapsed(ctx: Pick<TasksSystemCtx, 'data' | 'config' | 'emit' | 'events'>, store: TaskStore, now: number): Promise<void> {
   for (const row of await store.lapsed(now)) {
     const record = await ctx.data.get(Task, row.id);
     if (record === undefined || record.value.state !== 'active') { await store.dropLease(row.id); continue; }
@@ -268,6 +286,7 @@ export async function sweepLapsed(ctx: Pick<TasksSystemCtx, 'data' | 'config'>, 
     await indexTask(store, saved.id, saved.version, saved.value, { created: row.created, updated: saved.updatedAt });
     await store.dropLease(row.id);
     await store.addTransition({ task: row.id, from: 'active', to: 'open', fromSub: row.sub_status ?? undefined, toSub: saved.value.subStatus, by: 'tasks', run: undefined, note: `The claim by ${row.lease_holder ?? 'someone'} ran out.`, at: now });
+    await claimLapsed(ctx, row, saved.value);
   }
 }
 

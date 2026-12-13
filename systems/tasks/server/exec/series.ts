@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { stored, tasks, type LimitsInput, type SeriesPayload, type TasksContract } from '../../shared/index.ts';
 import { isClosed } from '../../shared/states.ts';
 import { invalid, refused, taskStoreOf, type Session } from '../service.ts';
+import { emit, type TaskEmitter } from '../events.ts';
 import type { TaskStore, TasksDb } from '../store.ts';
 import type { TasksSystemCtx } from './dispatcher.ts';
 import { execOf, type ExecStore, type SeriesRow } from './store.ts';
@@ -41,9 +42,10 @@ export function checkSaysMake(result: Json): boolean {
   return !parsed.success || parsed.data.make;
 }
 
-/** Note a skip on the series (and why). */
-export async function noteSkip(exec: ExecStore, series: SeriesRow, why: string, now: number): Promise<void> {
+/** Note a skip on the series (and why), and tell of it (`open`: the last task, when it is still open). */
+export async function noteSkip(ctx: TaskEmitter, exec: ExecStore, series: SeriesRow, why: string, now: number, open?: string): Promise<void> {
   await exec.updateSeries(series.id, { skipped: series.skipped + 1, last_note: `${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC: ${why}`.slice(0, 2000) });
+  await emit(ctx, tasks.events['series.skipped'], { series: series.id, name: series.name, why: why.slice(0, 500), owner: series.owner, ...(open === undefined ? {} : { open }) });
 }
 
 /** The series kind. */
@@ -72,12 +74,12 @@ export async function runSeries(deps: { readonly clock: () => number }, payload:
     const settled = await ctx.call(payload.check, { series: series.id, ...(series.last_task === null ? {} : { last: series.last_task }) }, { key: 'check' }).settled;
     if (settled.status !== 'done') {
       const why = `Its check ${payload.check} didn't answer (${settled.status === 'failed' ? settled.error.message : 'cancelled'}), so none was made.`;
-      await noteSkip(exec, series, why, now);
+      await noteSkip(ctx, exec, series, why, now);
       return ctx.done({ made: false, note: why });
     }
     if (!checkSaysMake(settled.result)) {
       const why = `Its check ${payload.check} said not this time.`;
-      await noteSkip(exec, series, why, now);
+      await noteSkip(ctx, exec, series, why, now);
       return ctx.done({ made: false, note: why });
     }
   }
@@ -89,7 +91,7 @@ export async function runSeries(deps: { readonly clock: () => number }, payload:
     }).catch(() => ({ make: true, why: 'The condition could not be judged, so it was made.' }));
     if (!verdict.make) {
       const why = `Its condition ("${series.condition}") didn't hold: ${verdict.why}`;
-      await noteSkip(exec, series, why, now);
+      await noteSkip(ctx, exec, series, why, now);
       return ctx.done({ made: false, note: why });
     }
   }
@@ -118,8 +120,10 @@ export async function repeatGate(s: Session, seriesId: string): Promise<{ skip: 
     const last = await s.store.row(series.last_task);
     if (last !== undefined && !isClosed(last.state)) {
       const why = `The last one, "${last.name}" (${last.id}), is still ${last.state}, so a new one wasn't made.`;
-      await noteSkip(exec, series, why, s.now);
-      await s.ctx.data.save(Comment, { task: last.id, body: `A repeat of this task was skipped: this one is still ${last.state}.`, by: 'tasks', byName: 'Repeats', byKind: 'agent' }).catch(() => undefined);
+      await noteSkip(s.ctx, exec, series, why, s.now, last.id);
+      const body = `A repeat of this task was skipped: this one is still ${last.state}.`;
+      const comment = await s.ctx.data.save(Comment, { task: last.id, body, by: 'tasks', byName: 'Repeats', byKind: 'agent' }).catch(() => undefined);
+      if (comment !== undefined) { await emit(s.ctx, tasks.events['task.commented'], { task: last.id, name: last.name, comment: comment.id, by: 'tasks', text: body }); }
       return { skip: why };
     }
   }
@@ -129,6 +133,7 @@ export async function repeatGate(s: Session, seriesId: string): Promise<{ skip: 
 /** The series moved on: its new last task. */
 export async function repeatMade(s: Session, series: SeriesRow, task: string): Promise<void> {
   await execOf(s.store).updateSeries(series.id, { last_task: task, made: series.made + 1, next_at: null });
+  await emit(s.ctx, tasks.events['series.task_made'], { series: series.id, name: series.name, task, n: series.made + 1, owner: series.owner });
 }
 
 /** A task is done: when it is the last of an after-done series, its next is due `gap` from now. */

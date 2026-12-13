@@ -11,11 +11,12 @@
  */
 import { mapConcurrent, QualifiedName } from '@fnloom/core';
 import type { Infer } from '@fnloom/sdk';
-import { limitsOf, stored, type TasksContract } from '../../shared/index.ts';
+import { limitsOf, stored, tasks, type TasksContract } from '../../shared/index.ts';
 import { isClosed } from '../../shared/states.ts';
 import type { TaskValue } from '../../shared/types.ts';
 import { createPlan, guard, type TaskFns } from '../fns.ts';
 import { invalid, refused, Session, type ServiceDeps, type TaskCtx } from '../service.ts';
+import { emit } from '../events.ts';
 import type { Dispatcher } from './dispatcher.ts';
 import { execOf, type ExecRunRow } from './store.ts';
 
@@ -96,6 +97,8 @@ export function execFns(deps: ExecDeps): Pick<TaskFns, 'run' | 'run_level' | 're
             }).filter((row) => !levels.some((l) => l.tasks.some((t) => t.task === row.id)));
             if (runnable.length === 0) { stopped = level === 0 ? 'Nothing ready has an executor.' : 'Nothing more is ready.'; break; }
             const batch = `lvl_${crypto.randomUUID().slice(0, 12)}`;
+            const where = { ...(args.board === undefined ? {} : { board: args.board }), ...(args.parent === undefined ? {} : { parent: args.parent }) };
+            await emit(ctx, tasks.events['level.started'], { ...where, level, tasks: runnable.map((row) => row.id), count: runnable.length, run: ctx.run.id });
             const until = (start: number) => start + limits.levelWait;
             const results = await mapConcurrent(runnable, async (row) => {
               if (await exec.liveOn(row.id) === undefined) {
@@ -114,6 +117,8 @@ export function execFns(deps: ExecDeps): Pick<TaskFns, 'run' | 'run_level' | 're
               return { task: row.id, name: row.name, outcome: outcomeOf(ended, after?.state), state: after?.state ?? row.state, ...(ended?.note === null || ended?.note === undefined ? {} : { note: ended.note }), ...(ended !== undefined && ended.spent > 0 ? { spent: ended.spent } : {}) };
             }, { limit: parallel, signal: ctx.signal });
             levels.push({ level, tasks: results });
+            const finished = results.filter((r) => r.outcome === 'done' || r.outcome === 'review').length;
+            await emit(ctx, tasks.events['level.finished'], { ...where, level, tasks: results.map((r) => r.task), done: finished, failed: results.length - finished, run: ctx.run.id });
             spent += results.reduce((sum, r) => sum + (r.spent ?? 0), 0);
             const bad = results.filter((r) => r.outcome !== 'done');
             if (bad.length > 0) {
@@ -191,6 +196,7 @@ export function execFns(deps: ExecDeps): Pick<TaskFns, 'run' | 'run_level' | 're
           if (series === undefined) { throw invalid(`There is no repeat series ${args.series}.`, [{ path: 'series', message: 'unknown' }]); }
           if (series.owner !== s.who.id && !s.who.admin) { throw refused('Only whoever set a repeat, or an admin, stops it.', 'not-owner'); }
           await exec.updateSeries(series.id, { stopped: true, next_at: null });
+          if (!series.stopped) { await emit(ctx, tasks.events['series.stopped'], { series: series.id, name: series.name, by: s.who.caller, owner: series.owner }); }
           // the schedule and the series fn go too; one already removed by hand is fine
           const schedule = QualifiedName.safeParse(series.schedule);
           if (schedule.success) { await ctx.fns.removeSchedule({ schedule: schedule.data }).settled; }
