@@ -40,6 +40,11 @@ export interface ConfigShot {
    * first row.
    */
   readonly marketplace?: boolean;
+  /**
+   * A test id the marketplace screenshot scrolls to the top of the screen (a section further down the page, such as
+   * tasks' states and sub-statuses); without it the screenshot shows the page's top.
+   */
+  readonly marketplaceAt?: string;
 }
 
 // ─── fs ───────────────────────────────────────────────────────────────────────
@@ -467,7 +472,8 @@ const TASKS: readonly ConfigShot[] = [
   { state: 'filled', config: { agentChangesPerRun: 100, agentChangesPerDay: 1_000, lease: 3_600_000, executorTargets: ['fn', 'claude'], levelParallel: 2, levelWait: 3_600_000, tasksPerBoard: 5_000 } },
   { state: 'invalid', config: { agentChangesPerRun: 500, agentChangesPerDay: 100, lease: 10_000, levelParallel: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
   {
-    state: 'styles', waitFor: 'tasks-state-open-sub',
+    // the marketplace's screenshot: the states and sub-statuses, their colours, icons and sub-statuses set
+    state: 'styles', waitFor: 'tasks-state-open-sub', marketplace: true, marketplaceAt: 'tasks-states',
     config: {
       states: [
         { state: 'open', label: 'To do', icon: 'circle', subStatuses: [{ text: 'Triaged' }, { text: 'Waiting on vendor', color: '#b7791f' }], defaultSubStatus: 'Triaged' },
