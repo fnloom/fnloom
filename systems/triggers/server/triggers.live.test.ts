@@ -50,8 +50,8 @@ describe('make_trigger, live', () => {
       const payload = TriggerPayload.parse(kept?.saved.payload);
       const lookups = { types: () => Promise.resolve({ types: [], missing: [] }), fn: () => Promise.resolve(undefined) };
       const signature = { args: wireType(triggers.fns.notify.args), returns: wireType(triggers.fns.notify.returns) };
-      const [onDone] = await dryRun(payload, [{ view: sampleView(EVENT as never, { task: 'rec_1', name: 'Ship it', to: 'done' }, 0) }], lookups, signature, undefined, { fn: 'triggers/x' as never, owner: 'act_1' });
-      const [onActive] = await dryRun(payload, [{ view: sampleView(EVENT as never, { task: 'rec_2', name: 'Not yet', to: 'active' }, 0) }], lookups, signature, undefined, { fn: 'triggers/x' as never, owner: 'act_1' });
+      const [onDone] = await dryRun(payload, [{ view: sampleView(EVENT, { task: 'rec_1', name: 'Ship it', to: 'done' }, 0) }], lookups, signature, undefined, { fn: 'triggers/x', owner: 'act_1' });
+      const [onActive] = await dryRun(payload, [{ view: sampleView(EVENT, { task: 'rec_2', name: 'Not yet', to: 'active' }, 0) }], lookups, signature, undefined, { fn: 'triggers/x', owner: 'act_1' });
       expect(onDone).toMatchObject({ when: true, problems: [] });
       expect(JSON.stringify(onDone?.args)).toContain('Ship it');
       expect(onActive?.when).toBe(false);

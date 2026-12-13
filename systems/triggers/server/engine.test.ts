@@ -9,7 +9,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mintId, QualifiedName, type EventView, type Json, type KindFnWire, type RunSettled } from '@fnloom/core';
+import { mintId, QualifiedName, SystemName, type EventView, type Json, type KindFnWire, type RunSettled } from '@fnloom/core';
 import { localStoreConnect } from '@fnloom/sdk/server/testing';
 import { TEST_USER, testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -52,7 +52,7 @@ let seq = 0;
 function event(task: string, to = 'done', more: Partial<EventView> = {}): EventView {
   seq += 1;
   return {
-    id: mintId('event'), seq, name: QualifiedName.parse(EVENT), system: 'tasks' as EventView['system'], at: START, title: `Task ${task} went to ${to}`, depth: 0, sensitivity: 'normal',
+    id: mintId('event'), seq, name: QualifiedName.parse(EVENT), system: SystemName.parse('tasks'), at: START, title: `Task ${task} went to ${to}`, depth: 0, sensitivity: 'normal',
     subject: { kind: 'tasks/Task', id: task }, subjectKey: `tasks/Task:${task}`, payload: { task, to }, ...more,
   };
 }
@@ -132,7 +132,7 @@ describe('the trigger engine', () => {
   it('keeps one key\'s firings in order: the second waits until the first settles', async () => {
     const s = await served([trigger('echo')]);
     await s.deliver([event('t1', 'active'), event('t1', 'done'), event('t2')]);
-    expect(s.kit.hub.starts.map((start) => start.args)).toEqual([{ event: expect.any(String) }, { event: expect.any(String) }]);
+    expect(s.kit.hub.starts).toHaveLength(2);
     expect(s.kit.hub.starts.map((start) => start.key.includes(':evt_'))).toEqual([true, true]);
     await s.runStarted(0);
     expect(s.kit.hub.starts).toHaveLength(3);

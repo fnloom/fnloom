@@ -3,7 +3,7 @@
  * target's args, both over `event` typed by the payload the trigger was checked against, calling no fns; a check fn
  * must only read; describe gives the run's own args, the target's result and its deps, and the programs as gin code.
  */
-import type { KindFnShape } from '@fnloom/core';
+import { GinExprDef, GinTypeDef, IDS, QualifiedName, SystemName, type KindFnShape } from '@fnloom/core';
 import type { KindCheckCtx } from '@fnloom/sdk';
 import { describe, expect, it } from 'vitest';
 import { TriggerPayload } from '../shared/types.ts';
@@ -11,7 +11,7 @@ import { describeTrigger, triggerProblems } from './kind.ts';
 import { whenProgram } from './programs.ts';
 
 const TARGET_ARGS = { name: 'obj', props: { text: { type: { name: 'text' } } } };
-const TARGET: KindFnShape = { args: TARGET_ARGS, returns: { name: 'obj', props: {} }, description: 'Says it.', mode: 'write' } as KindFnShape;
+const TARGET: KindFnShape = { args: TARGET_ARGS, returns: { name: 'obj', props: {} }, description: 'Says it.', mode: 'write' };
 const PAYLOAD_TYPE = { name: 'obj', props: { to: { type: { name: 'text' } } } };
 const WHEN_DONE = { kind: 'get', path: [{ prop: 'event' }, { prop: 'payload' }, { prop: 'to' }, { prop: 'eq' }, { args: { other: { kind: 'new', type: { name: 'text' }, value: 'done' } } }] };
 const ARGS = { kind: 'new', type: TARGET_ARGS, value: { text: { kind: 'get', path: [{ prop: 'event' }, { prop: 'title' }] } } };
@@ -52,8 +52,9 @@ describe('the trigger kind', () => {
 
   it('runs `when` on an event, typed by its payload', async () => {
     const lookups = { types: () => Promise.resolve({ types: [], missing: [] }), fn: () => Promise.resolve(undefined) };
-    const view = (to: string) => ({ id: 'evt_1' as never, seq: 1, name: 'tasks/task.state_changed' as never, system: 'tasks' as never, at: 0, title: 't', depth: 0, sensitivity: 'normal' as const, payload: { to } });
-    expect(await whenProgram(WHEN_DONE as never, PAYLOAD_TYPE as never).run({ event: view('done') }, lookups)).toBe(true);
-    expect(await whenProgram(WHEN_DONE as never, PAYLOAD_TYPE as never).run({ event: view('open') }, lookups)).toBe(false);
+    const view = (to: string) => ({ id: IDS.event.parse('evt_1'), seq: 1, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: 0, title: 't', depth: 0, sensitivity: 'normal' as const, payload: { to } });
+    const when = whenProgram(GinExprDef.parse(WHEN_DONE), GinTypeDef.parse(PAYLOAD_TYPE));
+    expect(await when.run({ event: view('done') }, lookups)).toBe(true);
+    expect(await when.run({ event: view('open') }, lookups)).toBe(false);
   });
 });

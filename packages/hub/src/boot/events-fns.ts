@@ -86,7 +86,7 @@ function shown(record: EventRecord, untrusted: readonly string[], fence: boolean
     instance: record.instance, actor: record.actor, run: record.run, chat: record.chat, payload, cause: record.cause, causeTrigger: record.causeTrigger, test: record.test,
     subject: record.subjectKind === undefined || record.subjectId === undefined ? undefined : { kind: record.subjectKind, id: record.subjectId },
   }).filter(([, value]) => value !== undefined);
-  return { id: record.id, name: record.name, at: new Date(record.at), title: record.title, system: record.system, depth: record.depth, ...Object.fromEntries(optional) } as Shown; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the present fields of the contract's shape
+  return { id: record.id, name: record.name, at: new Date(record.at), title: record.title, system: record.system, depth: record.depth, ...Object.fromEntries(optional) };  
 }
 
 /** An event as the fns give it (`EventShown` in the hub's contract). */
@@ -166,7 +166,7 @@ export function registerEventFns(fns: HubFns, deps: EventFnDeps): void {
   fns.register(hubContract.fns.event_get, async (args, ctx) => {
     const viewer = await viewerOf(deps, ctx);
     const id = args.id.startsWith('evt_') ? args.id : `evt_${args.id}`;
-    const record = await deps.events().service.get(id as EventRecord['id'], viewer); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- an event id as asked; the store finds it or not
+    const record = await deps.events().service.get(id, viewer);  
     if (record === undefined) throw new InvalidArgs([{ path: 'id', message: `There is no event ${args.id} you may see.` }]);
     if (args.fence === false && !(await startedByTriggers(deps.store(), ctx))) {
       throw new RunRefused(fnError('caller', 'Untrusted text comes fenced: only the triggers system\'s own runs read it as written.', 'fenced'));

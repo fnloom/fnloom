@@ -2,6 +2,7 @@
  * The triggers pages' logic: a trigger in words, its badge, and the fns' outputs read with the contract's shapes; and
  * the config page's limits set or left out, with the problems to fix before saving.
  */
+import { Json } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { triggersProblems, withKeep, withLimit } from './config.ts';
 import { eventWords, firingsOf, listOf, statusOf, triggerWords } from './logic.ts';
@@ -11,9 +12,11 @@ const view = { trigger: 'triggers/done_tasks', title: '', events: ['tasks/task.s
 describe('the trigger pages', () => {
   it('say a trigger in words, and its status', () => {
     expect(eventWords('tasks/*')).toBe('anything from tasks');
-    expect(triggerWords(listOf({ items: [view] })[0]!)).toBe('When tasks: task state changed or any system: mail received, only when done: runs triggers/notify.');
-    expect(statusOf(listOf({ items: [{ ...view, stale: 'Its event changed.' }] })[0]!)).toEqual({ label: 'Needs a look', tone: 'warn' });
-    expect(statusOf(listOf({ items: [{ ...view, paused: {} }] })[0]!).label).toBe('Paused');
+    const [first] = listOf(Json.parse({ items: [view] }));
+    if (first === undefined) throw new Error('not read');
+    expect(triggerWords(first)).toBe('When tasks: task state changed or any system: mail received, only when done: runs triggers/notify.');
+    expect(listOf(Json.parse({ items: [{ ...view, stale: 'Its event changed.' }] })).map(statusOf)[0]).toEqual({ label: 'Needs a look', tone: 'warn' });
+    expect(listOf(Json.parse({ items: [{ ...view, paused: {} }] })).map(statusOf)[0]?.label).toBe('Paused');
   });
 
   it('read firings with their times as the wire sends them', () => {

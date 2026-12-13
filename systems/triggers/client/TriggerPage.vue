@@ -5,7 +5,7 @@
  * nothing), Pause or Resume, and Remove. The firing timeline with filters and the editing builder are the web UI's
  * later piece.
  */
-import type { Json, QualifiedName } from '@fnloom/core';
+import { QualifiedName, type Json } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { TriggersContract } from '../shared/index.ts';
@@ -16,14 +16,16 @@ const props = defineProps<PageViewOf<TriggersContract>>();
 const host = props.host;
 const { Frame, Button, Badge, FnPill, LoadState, Approval } = host.components;
 
-const local = computed(() => host.path[0] ?? '');
-const name = computed(() => `triggers/${local.value}` as QualifiedName);
+const local = computed(() => props.path[0] ?? '');
+const name = computed((): QualifiedName => QualifiedName.parse(`triggers/${local.value || 'none'}`));
 const runs = host.runs({ title: () => `Trigger ${local.value}` });
 onBeforeUnmount(() => { runs.close(); });
 
 const view = ref<TriggerView | undefined>();
 const firings = ref<FiringShape[]>([]);
-const outcomes = ref<TestOutcome[]>([]);
+/** A dry run as the page shows it: its args already as text. */
+interface Shown { readonly event: string; readonly when?: boolean | undefined; readonly args?: string | undefined; readonly problems: readonly string[] }
+const outcomes = ref<Shown[]>([]);
 const loading = ref(true);
 const problem = ref('');
 
@@ -46,7 +48,7 @@ async function act(what: 'pause' | 'resume' | 'remove' | 'test' | 'recent'): Pro
   const outcome = await runs.run(fn, args);
   acting.value = '';
   if (!outcome.ok) { host.notify.error('It didn’t work', outcome.problem); return; }
-  if (what === 'test' || what === 'recent') { outcomes.value = outcomesOf(outcome.output); return; }
+  if (what === 'test' || what === 'recent') { outcomes.value = outcomesOf(outcome.output).map((one): Shown => ({ event: one.event, when: one.when, problems: one.problems, ...(one.args === undefined ? {} : { args: pretty(one) }) })); return; }
   if (what === 'remove') { host.notify.ok('Removed'); host.go({ page: TRIGGER_PAGES.list }); return; }
   host.notify.ok(what === 'pause' ? 'Paused' : 'Resumed');
   void load();
@@ -55,7 +57,9 @@ async function decide(approve: boolean, remember: Parameters<typeof runs.approve
   const approval = runs.approvals[0];
   if (approval !== undefined && !(await runs.approve(approval, approve, remember, reason, answer))) host.notify.error("Couldn't send your answer", runs.problem);
 }
-const when = (at: number): string => host.format.time(at);
+const when = (at: number): string => host.format.fullTime(at);
+/** A dry run's args, as JSON to read. */
+const pretty = (outcome: TestOutcome): string => JSON.stringify(outcome.args ?? null, null, 2);
 </script>
 
 <template>
@@ -81,7 +85,7 @@ const when = (at: number): string => host.format.time(at);
           <h3>Dry run (nothing was called)</h3>
           <div v-for="outcome in outcomes" :key="outcome.event" class="test">
             <p><strong>{{ outcome.when === false ? 'Would not react' : outcome.when === true ? 'Would react' : 'Couldn’t tell' }}</strong> to {{ outcome.event }}</p>
-            <pre v-if="outcome.args !== undefined">{{ JSON.stringify(outcome.args, null, 2) }}</pre>
+            <pre v-if="outcome.args !== undefined">{{ outcome.args }}</pre>
             <p v-for="line in outcome.problems" :key="line" class="stale">{{ line }}</p>
           </div>
         </section>

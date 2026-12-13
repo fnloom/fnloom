@@ -62,7 +62,7 @@ async function world(triggers: ListeningTrigger[], manifest = manifestWith([chat
   let connected = true;
   const listeners = new TriggerListeners({
     store: () => store, events: () => catalog, consumers: () => consumers, log,
-    links: () => ({ connections: () => (connected ? [connection] : []) }) as never,
+    links: () => ({ connections: () => (connected ? [connection] : []) }) as never, // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stand-in with only what the code under test reads
     owner: () => Promise.resolve(undefined), scope: (actor) => Promise.resolve(scope(actor)), settings: () => Promise.resolve(knobs.settings), notify: (input) => { knobs.told.push(input); return Promise.resolve(); },
     read: () => Promise.resolve(triggers),
   });
@@ -120,14 +120,14 @@ describe('the triggers consumer', () => {
     await w.catalog.syncSystem(NOTES, true);
     expect((await w.catalog.get(QualifiedName.parse('notes/chat.noted')))?.record.status).toBe('changed');
     const listeners = new TriggerListeners({
-      store: () => w.store, events: () => w.catalog, consumers: () => w.consumers, log: memoryLog().log, links: () => ({ connections: () => [] }) as never,
+      store: () => w.store, events: () => w.catalog, consumers: () => w.consumers, log: memoryLog().log, links: () => ({ connections: () => [] }),
       owner: () => Promise.resolve(undefined), scope: (actor) => Promise.resolve(scope(actor)), settings: () => Promise.resolve(w.knobs.settings), notify: (input) => { w.knobs.told.push(input); return Promise.resolve(); },
       read: () => Promise.resolve([{ fn: TRIGGER, owner: BOB, patterns: ['notes/chat.noted'], tests: false, types: { 'notes/chat.noted': hash } }]),
     });
     await listeners.refresh();
     stops.push(() => listeners.stop());
     const done = await w.service.emit({ system: NOTES }, { name: 'chat.noted', payload: { chat: CHAT, title: 3 } });
-    const record = await w.store.table('events').get(done.id ?? ('evt_none' as never));
+    const record = await w.store.table('events').get(done.id ?? ('evt_none'));
     if (record === undefined) throw new Error('not stored');
     expect(await listeners.deliveryOf(record, new AudienceJudge(w.store))).toEqual({ event: record.id, triggers: [TRIGGER], stale: [TRIGGER] });
   });
@@ -156,7 +156,7 @@ describe('a trigger run\'s cause', () => {
       runs: { run_child: { id: 'run_child', turn: 'trn_sub' }, run_other: { id: 'run_other', turn: 'trn_plain' } },
       turns: { trn_sub: { id: 'trn_sub', parentTurn: 'trn_root' }, trn_root: { id: 'trn_root', cause }, trn_plain: { id: 'trn_plain' } },
     };
-    const store = { table: (name: string) => ({ get: (id: string) => Promise.resolve(rows[name]?.[id]) }) } as unknown as HubStore;
+    const store = { table: (name: string) => ({ get: (id: string) => Promise.resolve(rows[name]?.[id]) }) } as unknown as HubStore; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stand-in with only what the code under test reads
     expect(await runCauseOf(store, RunId.parse('run_child'))).toEqual({ event: cause.event, depth: 2, trigger: TRIGGER });
     expect(await runCauseOf(store, RunId.parse('run_other'))).toBeUndefined();
   });
@@ -170,6 +170,6 @@ describe('a trigger run\'s cause', () => {
       runCause: (asked) => Promise.resolve(asked === run ? { event: first.id, depth: first.depth, trigger: TRIGGER } : undefined),
     });
     const done = await service.emit({ system: NOTES, run }, { name: 'chat.noted', payload: { chat: CHAT, title: 'effect' } });
-    expect(await w.store.table('events').get(done.id ?? ('evt_none' as never))).toMatchObject({ cause: first.id, depth: 1, causeTrigger: TRIGGER });
+    expect(await w.store.table('events').get(done.id ?? ('evt_none'))).toMatchObject({ cause: first.id, depth: 1, causeTrigger: TRIGGER });
   });
 });

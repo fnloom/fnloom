@@ -21,8 +21,7 @@
  *   pause the trigger and tell its owner.
  */
 import { ApiError, DISCONNECTED_STATUS } from '@ayepi/core';
-import type { ExprDef } from '@aeye/gin';
-import { Json, QualifiedName, splitName, type EventView, type HubEventsBatch, type RunStatus, type SystemEvent } from '@fnloom/core';
+import { type Json, QualifiedName, splitName, type EventView, type HubEventsBatch, type RunStatus, type SystemEvent } from '@fnloom/core';
 import type { KindFn, SystemImpl } from '@fnloom/sdk';
 import { kindRunLookups, type ProgramLookups } from '@fnloom/sdk/program';
 import { fenceRecordValue } from '@fnloom/core';
@@ -252,8 +251,8 @@ export class Engine {
     if (compiled === undefined) {
       const payload = payloadOf(fn);
       compiled = {
-        ...(payload.on.when === undefined ? {} : { when: whenProgram(payload.on.when as ExprDef, payload.on.payload) }), // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
-        ...(payload.window?.key === undefined ? {} : { key: new CompiledProgram(payload.window.key as ExprDef, { returns: { name: 'text' }, payload: payload.on.payload, label: 'window.key' }) }), // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+        ...(payload.on.when === undefined ? {} : { when: whenProgram(payload.on.when, payload.on.payload) }),  
+        ...(payload.window?.key === undefined ? {} : { key: new CompiledProgram(payload.window.key, { returns: { name: 'text' }, payload: payload.on.payload, label: 'window.key' }) }),  
       };
       this.#compiled.set(id, compiled);
     }
@@ -320,7 +319,7 @@ export class Engine {
     let key: string;
     try {
       const program = this.#programs(fn).key;
-      key = program === undefined ? view.subjectKey ?? view.id : String(await program.run({ event: view }, this.#lookups(), { timeout: WHEN_TIMEOUT }));
+      key = program === undefined ? view.subjectKey ?? view.id : textOf(await program.run({ event: view }, this.#lookups(), { timeout: WHEN_TIMEOUT }));
     } catch (error) {
       await decided('failed', error instanceof Error ? error.message : String(error));
       return;
@@ -600,7 +599,7 @@ export class Engine {
       try {
         const checkFn = await lookups.fn(check.fn);
         if (checkFn === undefined) throw new ProgramFailed(`${check.fn} is no longer a fn its owner can run.`);
-        const checkArgs = await checkArgsProgram(check.args as ExprDef, payload.on.payload, checkFn.args).run({ event }, lookups, {}, ctx.signal); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+        const checkArgs = await checkArgsProgram(check.args, payload.on.payload, checkFn.args).run({ event }, lookups, {}, ctx.signal);  
         const result = await ctx.call(check.fn, checkArgs, { key: 'check' }).settled;
         if (result.status !== 'done') {
           await finish('failed', `Its check ${check.fn} ${result.status === 'failed' ? `failed: ${result.error.message}` : 'was cancelled'}`);
@@ -622,7 +621,7 @@ export class Engine {
     try {
       const target = await lookups.fn(payload.do.fn);
       if (target === undefined) throw new ProgramFailed(`${payload.do.fn} is no longer a fn its owner can run.`);
-      targetArgs = await argsProgram(payload.do.args as ExprDef, payload.on.payload, target).run(input, lookups, {}, ctx.signal); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+      targetArgs = await argsProgram(payload.do.args, payload.on.payload, target).run(input, lookups, {}, ctx.signal);  
     } catch (error) {
       if (!(error instanceof ProgramFailed)) throw error;
       await finish('failed', error.message);
@@ -738,7 +737,7 @@ export class Engine {
         link: notice.link ?? { page: triggers.page.item, path: [splitName(fn.fn).local] },
         also: { label: 'Firings', link: { page: triggers.page.item, path: [splitName(fn.fn).local], query: { tab: 'firings' } } },
         key: `trigger:${fn.fn}`,
-      } as Parameters<TriggersCtx['runs']['notify']>[1]); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the link union as the notice takes it
+      });  
     } catch (error) {
       ctx.log.warn('triggers.notify.failed', { trigger: fn.fn, error: error instanceof Error ? error.message : String(error) });
     }
@@ -749,7 +748,7 @@ export class Engine {
     const ctx = this.#ctx;
     if (ctx === undefined) return;
     try {
-      await ctx.emit(name, payload as never, cause === undefined || !cause.startsWith('evt_') ? {} : { cause: cause as never }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- each name's payload as its declaration has it
+      await ctx.emit(name, payload as never, cause === undefined || !cause.startsWith('evt_') ? {} : { cause: cause }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- each name's payload as its declaration has it
     } catch (error) {
       ctx.log.warn('triggers.emit.failed', { event: name, error: error instanceof Error ? error.message : String(error) });
     }
@@ -771,7 +770,7 @@ export class Engine {
   async manual(fn: TriggerFn, event: string): Promise<string> {
     const ctx = this.#ctx;
     if (ctx === undefined) throw new Error('The trigger engine has not started.');
-    const started = await ctx.runs.start(fn, { args: { event }, key: `${fn.fn}:test:${String(this.#clock.now())}`, priority: 'background', cause: event as never }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- an event id as the hub gave it
+    const started = await ctx.runs.start(fn, { args: { event }, key: `${fn.fn}:test:${String(this.#clock.now())}`, priority: 'background', cause: event });  
     return started.run;
   }
 
@@ -844,18 +843,25 @@ export function passes(pass: 'truthy' | 'rows' | 'empty', result: Json): boolean
   return result !== null && result !== false && result !== 0 && result !== '' && !(Array.isArray(result) && result.length === 0);
 }
 
+/** A JSON value as text: text as it is, numbers and bools as they read, anything else as its JSON. */
+function textOf(value: Json | undefined): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return value === undefined || value === null ? '' : JSON.stringify(value);
+}
+
 /** An event as `hub/event_get` gave it, as the engine keeps it. */
 export function eventOf(result: Json): EventView {
   const value = (typeof result === 'object' && result !== null && !Array.isArray(result) ? result : {}) as Record<string, Json>; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's result object
   const text = (key: string): string | undefined => typeof value[key] === 'string' ? value[key] : undefined;
   return {
-    id: (text('id') ?? '') as EventView['id'], seq: 1, name: QualifiedName.parse(text('name')), system: (text('system') ?? '') as EventView['system'], // eslint-disable-line @typescript-eslint/consistent-type-assertions -- ids as the hub gave them
-    at: typeof value['at'] === 'number' ? value['at'] : Date.parse(String(value['at'] ?? '')) || 0, title: text('title') ?? '',
+    id: (text('id') ?? ''), seq: 1, name: QualifiedName.parse(text('name')), system: (text('system') ?? '') as EventView['system'], // eslint-disable-line @typescript-eslint/consistent-type-assertions -- ids as the hub gave them
+    at: typeof value['at'] === 'number' ? value['at'] : Date.parse(textOf(value['at'])) || 0, title: text('title') ?? '',
     depth: typeof value['depth'] === 'number' ? value['depth'] : 0, sensitivity: 'normal',
     ...(typeof value['payload'] === 'object' && value['payload'] !== null && !Array.isArray(value['payload']) ? { payload: value['payload'] } : {}),
-    ...(text('run') === undefined ? {} : { run: text('run') as EventView['run'] }), // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a run id as the hub gave it
-    ...(text('actor') === undefined ? {} : { actor: text('actor') as EventView['actor'] }), // eslint-disable-line @typescript-eslint/consistent-type-assertions -- an actor id as the hub gave it
-    ...(typeof value['subject'] === 'object' && value['subject'] !== null && !Array.isArray(value['subject']) ? { subject: { kind: String(value['subject']['kind']), id: String(value['subject']['id']) }, subjectKey: `${String(value['subject']['kind'])}:${String(value['subject']['id'])}` } : {}),
+    ...(text('run') === undefined ? {} : { run: text('run') }),  
+    ...(text('actor') === undefined ? {} : { actor: text('actor') }),  
+    ...(typeof value['subject'] === 'object' && value['subject'] !== null && !Array.isArray(value['subject']) ? { subject: { kind: textOf(value['subject']['kind']), id: textOf(value['subject']['id']) }, subjectKey: `${textOf(value['subject']['kind'])}:${textOf(value['subject']['id'])}` } : {}),
   };
 }
 

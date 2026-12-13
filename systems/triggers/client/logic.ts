@@ -3,26 +3,28 @@
  * reacts to, when, what it does), its status for a badge, a firing's status in words and its tone, and reading the
  * fns' outputs with the contract's own shapes.
  */
-import { splitName, type Json, type QualifiedName } from '@fnloom/core';
+import { QualifiedName, splitName, type Json } from '@fnloom/core';
+import { triggers } from '../shared/index.ts';
 import { FiringShape, TestOutcome, TriggerView, type FiringStatus } from '../shared/types.ts';
 
 /** The system's pages, by segment. */
-export const TRIGGER_PAGES = { list: 'list', item: 'item' } as const;
+export const TRIGGER_PAGES = { list: triggers.page.list.segment, item: triggers.page.item.segment } as const;
 
 /** The fns the pages run, as the person. */
 export const TRIGGER_FNS = {
-  list: 'triggers/list' as QualifiedName,
-  pause: 'triggers/pause' as QualifiedName,
-  resume: 'triggers/resume' as QualifiedName,
-  remove: 'triggers/remove' as QualifiedName,
-  history: 'triggers/history' as QualifiedName,
-  test: 'triggers/test' as QualifiedName,
-  allowRuns: 'triggers/allow_runs' as QualifiedName,
+  list: triggers.fns.list.name,
+  pause: triggers.fns.pause.name,
+  resume: triggers.fns.resume.name,
+  remove: triggers.fns.remove.name,
+  history: triggers.fns.history.name,
+  test: triggers.fns.test.name,
+  allowRuns: triggers.fns.allow_runs.name,
 };
 
 /** A trigger's local name, for its page's path. */
 export function localOf(fn: string): string {
-  return fn.includes('/') ? splitName(fn as QualifiedName).local : fn;
+  const name = QualifiedName.safeParse(fn);
+  return name.success ? splitName(name.data).local : fn;
 }
 
 /** A trigger's name as people read it. */

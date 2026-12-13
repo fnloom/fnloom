@@ -33,19 +33,19 @@ export async function triggerProblems(payload: TriggerPayload, ctx: KindCheckCtx
   if (target === undefined) problems.push(`do.fn: ${payload.do.fn} is not a fn its owner can run: check its name (as the tools spell it) and that they may use it.`);
   const payloadType = payload.on.payload;
   if (payload.on.when !== undefined) {
-    problems.push(...(await checkTriggerProgram(payload.on.when as ExprDef, { returns: WHEN_RETURNS, payload: payloadType, label: 'when' }, lookups)).problems); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+    problems.push(...(await checkTriggerProgram(payload.on.when, { returns: WHEN_RETURNS, payload: payloadType, label: 'when' }, lookups)).problems);  
   }
   if (payload.on.check !== undefined) {
     const check = await ctx.fn(payload.on.check.fn);
     if (check === undefined) problems.push(`check.fn: ${payload.on.check.fn} is not a fn its owner can run.`);
     else if (check.mode !== 'read') problems.push(`check.fn: ${payload.on.check.fn} changes things (${check.mode}); a check only reads. Run it as the trigger's target, or in a code program.`);
-    else problems.push(...(await checkTriggerProgram(payload.on.check.args as ExprDef, { returns: check.args, payload: payloadType, label: 'check.args' }, lookups)).problems); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+    else problems.push(...(await checkTriggerProgram(payload.on.check.args, { returns: check.args, payload: payloadType, label: 'check.args' }, lookups)).problems);  
   }
   if (payload.window?.key !== undefined) {
-    problems.push(...(await checkTriggerProgram(payload.window.key as ExprDef, { returns: { name: 'text' }, payload: payloadType, label: 'window.key' }, lookups)).problems); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+    problems.push(...(await checkTriggerProgram(payload.window.key, { returns: { name: 'text' }, payload: payloadType, label: 'window.key' }, lookups)).problems);  
   }
   if (target !== undefined) {
-    problems.push(...(await checkTriggerProgram(payload.do.args as ExprDef, { returns: target.args, payload: payloadType, targetReturns: target.returns, label: 'args' }, lookups)).problems); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+    problems.push(...(await checkTriggerProgram(payload.do.args, { returns: target.args, payload: payloadType, targetReturns: target.returns, label: 'args' }, lookups)).problems);  
   }
   return problems;
 }

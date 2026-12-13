@@ -15,13 +15,12 @@
  * deletes, when any event is about more than the person (unless they are an admin), or when an agent or chat target has
  * no spend cap: those are the cases where outside input could make it do harm.
  */
-import type { ExprDef } from '@aeye/gin';
 import { canonicalJsonText, fnOfModelNameByRule, Json, QualifiedName, splitName, type GinTypeDef, type InputProblem, type KindFnShape, type PreviewAnswer, type PreviewPart } from '@fnloom/core';
 import { CallFailed, g, SAVE_FN_TAKEN, wireType, type Infer, type KindCheckCtx, type StoredFn, type SystemImpl } from '@fnloom/sdk';
 import { kindRunLookups, type ProgramLookups } from '@fnloom/sdk/program';
 import { AuthoringError } from '@fnloom/sdk/server';
 import { ALLOW_RUNS_LABEL, triggers, type MakeArgs, type TriggersContract } from '../shared/index.ts';
-import { TriggerPayload, TriggerView, type FiringShape, type TestOutcome } from '../shared/types.ts';
+import { TriggerPayload, TriggerView, type TestOutcome } from '../shared/types.ts';
 import { authorTrigger, type AuthoredTrigger } from './authoring.ts';
 import { isModelTarget, pausedNow, recordOf, type Clock, type Engine } from './engine.ts';
 import { triggerProblems } from './kind.ts';
@@ -320,19 +319,19 @@ export async function dryRun(payload: TriggerPayload, events: ReadonlyArray<{ vi
     const problems: string[] = [];
     let when: boolean | undefined = true;
     if (payload.on.when !== undefined) {
-      try { when = (await whenProgram(payload.on.when as ExprDef, payload.on.payload).run({ event: view }, lookups, { timeout: WHEN_TIMEOUT })) === true; } catch (error) { // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program
+      try { when = (await whenProgram(payload.on.when, payload.on.payload).run({ event: view }, lookups, { timeout: WHEN_TIMEOUT })) === true; } catch (error) {  
         when = undefined; problems.push(error instanceof Error ? error.message : String(error));
       }
     }
     let checkArgs: Json | undefined;
     if (payload.on.check !== undefined && check !== undefined) {
-      try { checkArgs = await checkArgsProgram(payload.on.check.args as ExprDef, payload.on.payload, check.args as never).run({ event: view }, lookups); } catch (error) { // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program and its type
+      try { checkArgs = await checkArgsProgram(payload.on.check.args, payload.on.payload, check.args as never).run({ event: view }, lookups); } catch (error) { // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program and its type
         problems.push(error instanceof Error ? error.message : String(error));
       }
     }
     let args: Json | undefined;
     if (target !== undefined) {
-      try { args = await argsProgram(payload.do.args as ExprDef, payload.on.payload, target as never).run({ event: view, events: [view], trigger: { ...trigger, firings: 0 } }, lookups); } catch (error) { // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a stored gin program and its types
+      try { args = await argsProgram(payload.do.args, payload.on.payload, target).run({ event: view, events: [view], trigger: { ...trigger, firings: 0 } }, lookups); } catch (error) {  
         problems.push(error instanceof Error ? error.message : String(error));
       }
     } else {
@@ -350,7 +349,7 @@ export async function dryRun(payload: TriggerPayload, events: ReadonlyArray<{ vi
 
 /** An event view made from a sample payload, as a dry run reads it. */
 export function sampleView(name: QualifiedName, payload: Json, at: number): Parameters<ReturnType<typeof whenProgram>['run']>[0]['event'] {
-  return { id: 'evt_sample' as never, seq: 1, name, system: splitName(name).system as never, at, title: `A sample of ${name}`, depth: 0, sensitivity: 'normal', payload: isObject(payload) ? payload : {} }; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a sample's made-up ids
+  return { id: 'evt_sample', seq: 1, name, system: splitName(name).system as never, at, title: `A sample of ${name}`, depth: 0, sensitivity: 'normal', payload: isObject(payload) ? payload : {} }; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a sample's made-up ids
 }
 
 /** Build the chat fns. */
@@ -539,14 +538,14 @@ export function triggersFns(deps: TriggersFnsDeps): Fns {
           for (const pattern of payload.on.events.filter((one) => !one.includes('*')).slice(0, 5)) {
             const type = await ctx.fns.eventType({ event: QualifiedName.parse(pattern), recent: 5 });
             for (const recent of type.recent ?? []) {
-              const raw = await ctx.fns.eventGet({ id: String(recent.id), fence: false });
-              views.push({ view: { ...sampleView(QualifiedName.parse(raw.name), jsonOf(raw.payload ?? {}), raw.at instanceof Date ? raw.at.getTime() : Number(raw.at)), id: raw.id as never, title: raw.title, depth: raw.depth } }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- an event id as the hub gave it
+              const raw = await ctx.fns.eventGet({ id: recent.id, fence: false });
+              views.push({ view: { ...sampleView(QualifiedName.parse(raw.name), jsonOf(raw.payload ?? {}), raw.at instanceof Date ? raw.at.getTime() : Number(raw.at)), id: raw.id, title: raw.title, depth: raw.depth } });  
             }
           }
           if (views.length === 0) throw new Refused('There are no recent events of its types the person may see: test it on the sample.');
         } else {
           const raw = await ctx.fns.eventGet({ id: which, fence: false });
-          views.push({ view: { ...sampleView(QualifiedName.parse(raw.name), jsonOf(raw.payload ?? {}), raw.at instanceof Date ? raw.at.getTime() : Number(raw.at)), id: raw.id as never, title: raw.title, depth: raw.depth } }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- an event id as the hub gave it
+          views.push({ view: { ...sampleView(QualifiedName.parse(raw.name), jsonOf(raw.payload ?? {}), raw.at instanceof Date ? raw.at.getTime() : Number(raw.at)), id: raw.id, title: raw.title, depth: raw.depth } });  
         }
         const lookups = lookupsOf(ctx);
         const targetShape = await shapeOf(ctx, payload.do.fn);
@@ -573,7 +572,7 @@ export function triggersFns(deps: TriggersFnsDeps): Fns {
           ...(args.to === undefined ? [] : [{ field: 'at', op: '<' as const, value: args.to instanceof Date ? args.to.getTime() : Number(args.to) }]),
         ];
         const page = await ctx.data.find(triggers.types.Firing, { query: { filters: filters as never, sort: [{ field: 'at', dir: 'desc' }], limit: 50 } }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the filters as the data query takes them
-        return ctx.done({ items: page.items.map((record) => record.value as FiringShape), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) }); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a record's value is its type's
+        return ctx.done({ items: page.items.map((record) => record.value), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });  
       },
     },
 
@@ -598,7 +597,7 @@ export function triggersFns(deps: TriggersFnsDeps): Fns {
         return ctx.done({ sent: true });
       },
     },
-  } satisfies Fns as Fns;
+  } satisfies Fns;
 }
 
 export { kindRunLookups };
