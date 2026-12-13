@@ -111,22 +111,39 @@ export function limitsOf(config: LimitsInput | undefined): TaskLimits {
 // ── Records ─────────────────────────────────────────────────────────────────
 
 export const Task = type({
-  description: 'A task: something to be done by a person, an agent or someone outside the hub, on a board, with its state, priority, dates, estimates and actuals. Its relations to other tasks are kept by the tasks system (tasks/related).',
+  description: 'A task: something to be done by a person, an agent or someone outside the hub, on a board, with its state, priority, dates, estimates and actuals. Its relations to other tasks are refs to them: parent, waitsFor (its blockers), related, duplicateOf, repeatOf and discoveredFrom (tasks/related walks them).',
   shape: TaskShape,
   display: { label: 'Task', plural: 'Tasks', icon: 'check', color: '#3b82f6', title: 'name', subtitle: 'state' },
-  records: { shape: 'table', owner: 'shared', untrusted: ['details', 'result'], search: { text: ['name', 'details', 'result'], embed: true } },
+  records: {
+    shape: 'table', owner: 'shared', untrusted: ['details', 'result'], search: { text: ['name', 'details', 'result'], embed: true },
+    // a board with tasks on it isn't removed (tasks/setup_remove says so first); a removed task leaves the others' links
+    refs: {
+      board: { to: 'tasks/Board', inverse: 'tasks', onRemove: 'refuse' },
+      executor: { to: 'tasks/Executor', inverse: 'tasks', onRemove: 'clear' },
+      parent: { to: 'tasks/Task', inverse: 'children', onRemove: 'clear' },
+      waitsFor: { to: 'tasks/Task', many: true, inverse: 'blocks', onRemove: 'clear' },
+      related: { to: 'tasks/Task', many: true, onRemove: 'clear' },
+      duplicateOf: { to: 'tasks/Task', inverse: 'duplicates', onRemove: 'clear' },
+      repeatOf: { to: 'tasks/Task', inverse: 'repeats', onRemove: 'clear' },
+      discoveredFrom: { to: 'tasks/Task', inverse: 'discovered', onRemove: 'clear' },
+    },
+    indexes: ['state'],
+  },
 });
 export const TaskType = type({
   description: 'A task type: the fields and measures its tasks have, how to do one (read by agents), and what must hold before one is done.',
   shape: TaskTypeShape,
   display: { label: 'Task type', plural: 'Task types', icon: 'layers', title: 'label', subtitle: 'key' },
-  records: { shape: 'table', owner: 'shared', search: { text: ['label', 'key', 'description'], embed: false } },
+  records: {
+    shape: 'table', owner: 'shared', search: { text: ['label', 'key', 'description'], embed: false },
+    refs: { board: { to: 'tasks/Board', inverse: 'types' }, defaultExecutor: { to: 'tasks/Executor', onRemove: 'clear' } },
+  },
 });
 export const Category = type({
   description: 'A task category, for filtering and colouring tasks; a task may have many.',
   shape: CategoryShape,
   display: { label: 'Task category', plural: 'Task categories', icon: 'hash', title: 'label', subtitle: 'key' },
-  records: { shape: 'table', owner: 'shared', search: { text: ['label', 'key'], embed: false } },
+  records: { shape: 'table', owner: 'shared', search: { text: ['label', 'key'], embed: false }, refs: { board: { to: 'tasks/Board', inverse: 'categories' } } },
 });
 export const Board = type({
   description: 'A task board: a named set of tasks with the people who may see and change them. Every task is on exactly one board.',
@@ -144,19 +161,19 @@ export const Executor = type({
   description: 'A task executor: a fn, a chat or a Claude Code folder that does a task\'s work when it is ready, on request or at its scheduled time, within its limits, and reports to the task\'s assignee.',
   shape: ExecutorShape,
   display: { label: 'Executor', plural: 'Executors', icon: 'cpu', title: 'name' },
-  records: { shape: 'table', owner: 'shared', search: { text: ['name'], embed: false } },
+  records: { shape: 'table', owner: 'shared', search: { text: ['name'], embed: false }, refs: { board: { to: 'tasks/Board', inverse: 'executors' } } },
 });
 export const Comment = type({
   description: 'A comment on a task, by a person or an agent.',
   shape: CommentShape,
   display: { label: 'Task comment', plural: 'Task comments', icon: 'chat', title: 'body', subtitle: 'byName' },
-  records: { shape: 'table', owner: 'shared', untrusted: ['body'], search: { text: ['body'], embed: false } },
+  records: { shape: 'table', owner: 'shared', untrusted: ['body'], search: { text: ['body'], embed: false }, refs: { task: { to: 'tasks/Task', inverse: 'comments' } } },
 });
 export const Attachment = type({
   description: 'A resource, file or run attached to a task.',
   shape: AttachmentShape,
   display: { label: 'Task attachment', plural: 'Task attachments', icon: 'paperclip', title: 'name', subtitle: 'uri' },
-  records: { shape: 'table', owner: 'shared', untrusted: ['name', 'note'], search: { text: ['name', 'note'], embed: false } },
+  records: { shape: 'table', owner: 'shared', untrusted: ['name', 'note'], search: { text: ['name', 'note'], embed: false }, refs: { task: { to: 'tasks/Task', inverse: 'attachments' } } },
 });
 
 // ── Shapes the fns share ────────────────────────────────────────────────────

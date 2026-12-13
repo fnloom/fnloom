@@ -117,6 +117,17 @@ export const TaskShape = g.obj({
   source: Source,
   /** The task this one repeats (the series it belongs to). */
   repeatOf: g.optional(Id),
+  // Relations to other tasks, as record refs (`tasks/Task` ids); the store indexes them for the graph.
+  /** Its parent: the task it is part of (one at most). */
+  parent: g.optional(Id),
+  /** Tasks that must finish before it starts (each blocks it). */
+  waitsFor: g.optional(g.list(Id)),
+  /** Tasks it is related to, with no order (either task may hold the link). */
+  related: g.optional(g.list(Id)),
+  /** The task it duplicates. */
+  duplicateOf: g.optional(Id),
+  /** The task that was being done when this one was found. */
+  discoveredFrom: g.optional(Id),
   fields: g.optional(g.list(FieldValue)),
   checks: g.optional(g.list(CheckAnswer)),
   /** Why it was cancelled or failed. */

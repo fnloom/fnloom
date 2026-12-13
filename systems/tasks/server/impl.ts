@@ -5,13 +5,14 @@
  * sweeps lapsed claims, makes repeats due after the last is done and delivers notices.
  *
  * Records changed outside the system's fns reach it as record-changed events (`exec/changes.ts`); since the hub tells
- * at most once, the index is reconciled with the records when the system starts.
+ * at most once, the index is reconciled with the records when the system starts, after the relations kept in the store
+ * before they were record refs are moved into the records.
  */
 import type { SystemImpl } from '@fnloom/sdk';
 import type { TasksContract } from '../shared/index.ts';
 import { PERSONAL_EDITION, type TaskEdition } from './access.ts';
 import { calendarEntries } from './calendar.ts';
-import { onTaskRecordChanged, reconcile } from './exec/changes.ts';
+import { moveRelationsToRecords, onTaskRecordChanged, reconcile } from './exec/changes.ts';
 import { Dispatcher } from './exec/dispatcher.ts';
 import { execFns } from './exec/fns.ts';
 import { executorKind } from './exec/kind.ts';
@@ -72,6 +73,12 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
           edition.auditLog = capabilities.includes('audit.systems');
           edition.remoteExecutors = capabilities.includes('executors.remote');
         }
+        // relations kept in the store before they were record refs go into the records, once
+        await moveRelationsToRecords({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock }).then((moved) => {
+          if (moved.moved + moved.dropped + moved.left > 0) { ctx.log.info('tasks.relations.moved', moved); }
+        }).catch((error: unknown) => {
+          ctx.log.warn('tasks.relations.move_failed', { error: error instanceof Error ? error.message : String(error) });
+        });
         await reconcile({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock, styles: ctx.config }).catch((error: unknown) => {
           ctx.log.warn('tasks.reconcile.failed', { error: error instanceof Error ? error.message : String(error) });
         });

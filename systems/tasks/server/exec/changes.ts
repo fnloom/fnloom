@@ -9,7 +9,12 @@
  *   an after-done repeat on; what it blocked and is now ready, or was unblocked by a cancel, has its assignee told;
  *   review tells the assignee; a new assignee is told.
  *
- * Notices go to the outbox, which the dispatcher delivers.
+ * Notices go to the outbox, which the dispatcher delivers. The system's own saves are indexed by the fns that make
+ * them; should the hub tell of one it made for the system (a ref cleared because a task the system removed was named),
+ * it is indexed here when its row is behind.
+ *
+ * Relations kept in the store before they were record refs are written into the records that hold them once, at
+ * start (`moveRelationsToRecords`).
  */
 import type { RecordChange as HubRecordChange } from '@fnloom/core';
 import type { Data } from '@fnloom/sdk';
@@ -19,7 +24,9 @@ import { isClosed } from '../../shared/states.ts';
 import { subStatusAfterMove, type TaskStyles } from '../../shared/styles.ts';
 import type { TaskValue } from '../../shared/types.ts';
 import { refreshGraph } from '../graph.ts';
-import { assigneeKey, indexOf, onRecordChanged, type RecordChange } from '../records.ts';
+import type { Relation } from '../../shared/graph.ts';
+import { holderOf, withLink } from '../links.ts';
+import { assigneeKey, indexTask, onRecordChanged, type RecordChange } from '../records.ts';
 import { withSubStatus } from '../service.ts';
 import type { TaskStore } from '../store.ts';
 import { afterDone } from './series.ts';
@@ -65,7 +72,7 @@ async function followersOf(store: TaskStore, id: string): Promise<string[]> {
 /** A change from outside the fns: the index, a transition, and what closing or handing it over sets off. */
 export async function onTaskRecordChanged(change: HubRecordChange, deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly embed?: (texts: string[]) => Promise<number[][]>; readonly styles?: TaskStyles | undefined }): Promise<void> {
   const { store } = deps;
-  if (change.bySystem === 'tasks') { return; }
+  if (change.bySystem === 'tasks') { await catchUp(change, deps); return; }
   const before = change.type === Task.name ? await store.row(change.id) : undefined;
   const readyBefore = new Set<string>();
   const changedAfter = taskOf(change.after);
@@ -119,6 +126,72 @@ export async function onTaskRecordChanged(change: HubRecordChange, deps: { reado
 }
 
 /**
+ * A change the system made itself: the fn that saved it indexed it, but a save the hub made for it (a ref cleared from a
+ * task because a task it named was removed) has no fn behind it, so a row behind the record's version is indexed again
+ * (the hub tells a system of its own changes only in this case, if at all).
+ */
+async function catchUp(change: HubRecordChange, deps: { readonly store: TaskStore }): Promise<void> {
+  if (change.type !== Task.name || change.change === 'removed') { return; }
+  const value = taskOf(change.after);
+  const row = await deps.store.row(change.id);
+  if (value === undefined || row === undefined || row.version >= change.version) { return; }
+  await deps.store.serial(() => indexTask(deps.store, change.id, change.version, value, { created: row.created, updated: change.at }));
+}
+
+/**
+ * Move the relations kept in the store's old `relations` table (before relations were record refs) into the records
+ * that hold them (`links.ts`), once: each holder's record gets the ones it lacks (one save per task), is indexed again,
+ * and its old rows are deleted. A relation naming a task that is gone is dropped; one a one-only field can't take (a
+ * second parent, duplicate, repeat or find) is dropped too, the record's own kept. A record someone changed meanwhile
+ * keeps its old rows for the next start. Run at start before `reconcile`; with no old rows left it does nothing.
+ */
+export async function moveRelationsToRecords(deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number }): Promise<{ moved: number; dropped: number; left: number }> {
+  const { store, data } = deps;
+  const legacy = await store.legacyRelations();
+  if (legacy.length === 0) { return { moved: 0, dropped: 0, left: 0 }; }
+  const byHolder = new Map<string, Relation[]>();
+  for (const relation of legacy) {
+    const { holder } = holderOf(relation);
+    byHolder.set(holder, [...(byHolder.get(holder) ?? []), relation]);
+  }
+  const exists = new Map<string, boolean>();
+  const there = async (id: string): Promise<boolean> => {
+    const known = exists.get(id);
+    if (known !== undefined) { return known; }
+    const found = (await data.get(Task, id)) !== undefined;
+    exists.set(id, found);
+    return found;
+  };
+  let moved = 0;
+  let dropped = 0;
+  let left = 0;
+  for (const [holder, relations] of byHolder) {
+    const record = await data.get(Task, holder);
+    if (record === undefined) { await store.dropLegacy(relations); dropped += relations.length; continue; }
+    let value = record.value;
+    for (const relation of relations) {
+      const { other } = holderOf(relation);
+      const next = await there(other) ? withLink(value, holder, relation) : undefined;
+      if (next === undefined || 'problem' in next) { dropped += 1; continue; }
+      if (next !== value) { moved += 1; }
+      value = next;
+    }
+    try {
+      if (value !== record.value) {
+        const saved = await data.save(Task, value, { id: holder, expect: record.version });
+        const row = await store.row(holder);
+        await store.serial(() => indexTask(store, holder, saved.version, saved.value, { created: row?.created ?? saved.createdAt, updated: saved.updatedAt }));
+      }
+      await store.dropLegacy(relations);
+    } catch {
+      // changed meanwhile (or the hub refused it): its old rows stay for the next start
+      left += relations.length;
+    }
+  }
+  return { moved, dropped, left };
+}
+
+/**
  * A task whose state changed outside the fns: its sub-status as `subStatusAfterMove` says, saved again by the system
  * when that differs (only over the version the change made, so a later change is never overwritten): the record as
  * saved, or undefined when it was left as it is.
@@ -161,7 +234,7 @@ export async function reconcile(deps: { readonly store: TaskStore; readonly data
         current = await resetSubStatus(deps, item.id, item.version, { state: row.state, subStatus: row.sub_status ?? undefined }, item.value) ?? current;
       }
       const at = current;
-      await store.serial(() => store.putTask(indexOf(item.id, at.version, at.value, { created: row?.created ?? item.createdAt, updated: at.updatedAt }), at.value.categories));
+      await store.serial(() => indexTask(store, item.id, at.version, at.value, { created: row?.created ?? item.createdAt, updated: at.updatedAt }));
       changed += 1;
     }
     if (page.cursor === undefined) { break; }

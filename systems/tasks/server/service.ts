@@ -17,7 +17,7 @@ import { subStatusAfterMove, type TaskStyles } from '../shared/styles.ts';
 import { ASSIGNEE_KINDS, type Assignee, type BoardRole, type BoardValue, type FieldValue, type TaskBrief, type TaskTypeValue, type TaskValue } from '../shared/types.ts';
 import { accessTo, atLeast, refusal, whoOf, type TaskEdition, type Who } from './access.ts';
 import { refreshGraph } from './graph.ts';
-import { boardRows, indexOf } from './records.ts';
+import { boardRows, indexTask } from './records.ts';
 import { TaskStore, type IndexRow, type TasksDb } from './store.ts';
 
 /** The stored types, as `ctx.data` takes them. */
@@ -185,7 +185,7 @@ export class Session {
     }
     const record = recordOf(saved);
     if (before !== undefined && before.state !== record.value.state) { this.#subMoves.set(record.id, { from: before.sub_status ?? undefined, to: record.value.subStatus }); }
-    await this.store.putTask(indexOf(record.id, record.version, record.value, { created: options.created ?? record.createdAt, updated: record.updatedAt }), record.value.categories);
+    await indexTask(this.store, record.id, record.version, record.value, { created: options.created ?? record.createdAt, updated: record.updatedAt });
     await this.audit(options.id === undefined ? 'task.made' : 'task.changed', record.id, {
       name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version,
       ...(record.value.assignee === undefined ? {} : { assignee: `${record.value.assignee.kind}:${record.value.assignee.id}` }),

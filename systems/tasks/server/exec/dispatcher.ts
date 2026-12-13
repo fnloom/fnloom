@@ -26,7 +26,7 @@ import { subStatusAfterMove } from '../../shared/styles.ts';
 import type { ExecutorValue, TaskValue } from '../../shared/types.ts';
 import type { TaskEdition } from '../access.ts';
 import { refreshGraph } from '../graph.ts';
-import { indexOf } from '../records.ts';
+import { indexTask } from '../records.ts';
 import { taskStoreOf, withSubStatus } from '../service.ts';
 import { limitsOf } from '../../shared/index.ts';
 import type { TaskStore, TasksDb } from '../store.ts';
@@ -264,7 +264,7 @@ export async function sweepLapsed(ctx: Pick<TasksSystemCtx, 'data' | 'config'>, 
     // back to open: the sub-status becomes open's default
     const next: TaskValue = withSubStatus({ ...record.value, state: 'open' }, subStatusAfterMove(ctx.config, { state: 'active', subStatus: row.sub_status ?? undefined }, { ...record.value, state: 'open' }));
     const saved = await ctx.data.save(Task, next, { id: row.id });
-    await store.putTask(indexOf(saved.id, saved.version, saved.value, { created: row.created, updated: saved.updatedAt }), saved.value.categories);
+    await indexTask(store, saved.id, saved.version, saved.value, { created: row.created, updated: saved.updatedAt });
     await store.dropLease(row.id);
     await store.addTransition({ task: row.id, from: 'active', to: 'open', fromSub: row.sub_status ?? undefined, toSub: saved.value.subStatus, by: 'tasks', run: undefined, note: `The claim by ${row.lease_holder ?? 'someone'} ran out.`, at: now });
   }

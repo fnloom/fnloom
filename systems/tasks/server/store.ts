@@ -7,7 +7,10 @@
  *   level, earliest start and finish, slack, critical, urgency). Kept in step with the `tasks/Task` records by the fns
  *   that write them and by the record-changed handler for edits made elsewhere (`server/records.ts`).
  * - `task_categories`: a row per task and category, so categories filter here (the hub can't filter a list field).
- * - `relations`: the edges between tasks (`from`, `to`, `kind`), with who made them and when.
+ * - `links`: the relations between tasks (`from`, `to`, `kind`) and the task whose record holds each (`holder`): an
+ *   index of the records' relation refs (`links.ts`), rebuilt from a task's record whenever its index row is.
+ * - `relations`: where relations were kept before they were record refs; read once at start, its rows written into the
+ *   records that hold them and then deleted (`exec/changes.ts moveRelationsToRecords`).
  * - `transitions`: every state change (from, to, the sub-status before and after, by, run, note, when), for timing and
  *   audit; a sub-status change alone is one too, from and to the same state.
  * - `task_runs`: the runs that worked on a task and what they had spent when they started on it, so its actual cost
@@ -83,6 +86,7 @@ export interface TasksDb extends StoreDb {
   };
   task_categories: { task: string; category: string };
   relations: { from_id: string; to_id: string; kind: string; created_by: string; at: number };
+  links: { holder: string; from_id: string; to_id: string; kind: string; at: number };
   transitions: { id: string; task: string; from_state: string | null; to_state: string; from_sub: string | null; to_sub: string | null; by: string; run: string | null; note: string | null; at: number };
   task_runs: { task: string; run: string; cost_at_start: number };
   history: { task: string; type: string | null; assignee: string | null; board: string; text: string; embedding: unknown; estimate: unknown; actual: unknown; est_time: number | null; act_time: number | null; done_at: number };
@@ -278,6 +282,23 @@ export const tasksMigrations: readonly Migration[] = [
     await db.schema.alterTable('transitions').addColumn('from_sub', 'varchar(200)').execute();
     await db.schema.alterTable('transitions').addColumn('to_sub', 'varchar(200)').execute();
   }),
+  // relations as record refs: their index by the task holding each, filled from the old table so the graph stands
+  // until the records hold them (the old rows are moved into the records at start, then deleted)
+  migration('004-links', async (db) => {
+    await db.schema.createTable('links')
+      .addColumn('holder', 'varchar(128)', (c) => c.notNull())
+      .addColumn('from_id', 'varchar(128)', (c) => c.notNull())
+      .addColumn('to_id', 'varchar(128)', (c) => c.notNull())
+      .addColumn('kind', 'varchar(16)', (c) => c.notNull())
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .addPrimaryKeyConstraint('links_pk', ['holder', 'from_id', 'to_id', 'kind'])
+      .execute();
+    await db.schema.createIndex('links_from').on('links').columns(['from_id', 'kind']).execute();
+    await db.schema.createIndex('links_to').on('links').columns(['to_id', 'kind']).execute();
+    await db.insertInto('links').columns(['holder', 'from_id', 'to_id', 'kind', 'at'])
+      .expression(db.selectFrom('relations').select([sql<string>`case when kind in ('parent', 'blocks') then to_id else from_id end`.as('holder'), 'from_id', 'to_id', 'kind', 'at']))
+      .execute();
+  }),
 ];
 
 const RelationRow = z.object({ from_id: z.string(), to_id: z.string(), kind: z.enum(RELATION_KINDS) });
@@ -379,12 +400,15 @@ export class TaskStore {
     await this.markDirty(db);
   }
 
-  /** Forget a task: its row, categories, relations, runs; its history stays (estimates still learn from it). */
+  /**
+   * Forget a task: its row, categories, relations (the ones it held, and the others' links to it, which the hub clears
+   * from their records), runs; its history stays (estimates still learn from it).
+   */
   async dropTask(id: string, db: Db = this.db): Promise<Relation[]> {
     const relations = await this.relationsTouching([id], undefined, db);
     await db.deleteFrom('tasks').where('id', '=', id).execute();
     await db.deleteFrom('task_categories').where('task', '=', id).execute();
-    await db.deleteFrom('relations').where((eb) => eb.or([eb('from_id', '=', id), eb('to_id', '=', id)])).execute();
+    await db.deleteFrom('links').where((eb) => eb.or([eb('holder', '=', id), eb('from_id', '=', id), eb('to_id', '=', id)])).execute();
     await db.deleteFrom('task_runs').where('task', '=', id).execute();
     await this.markDirty(db);
     return relations;
@@ -460,11 +484,11 @@ export class TaskStore {
 
   // ── Relations ─────────────────────────────────────────────────────────────
 
-  /** Relations touching any of the ids, optionally only some kinds. */
+  /** Relations touching any of the ids (once each, whichever task holds them), optionally only some kinds. */
   async relationsTouching(ids: readonly string[], kinds?: readonly RelationKind[], db: Db = this.db): Promise<Relation[]> {
     const found = new Map<string, Relation>();
     for (const part of chunks([...new Set(ids)])) {
-      let query = db.selectFrom('relations').select(['from_id', 'to_id', 'kind']).where((eb) => eb.or([eb('from_id', 'in', part), eb('to_id', 'in', part)]));
+      let query = db.selectFrom('links').select(['from_id', 'to_id', 'kind']).where((eb) => eb.or([eb('from_id', 'in', part), eb('to_id', 'in', part)]));
       if (kinds !== undefined) { query = query.where('kind', 'in', [...kinds]); }
       for (const row of await query.execute()) {
         const parsed = RelationRow.parse(row);
@@ -474,38 +498,54 @@ export class TaskStore {
     return [...found.values()];
   }
 
-  /** Every ordering relation (parent and blocks): the graph the loop check and the levels read. */
+  /** Every ordering relation (parent and blocks), once each: the graph the loop check and the levels read. */
   async orderingRelations(db: Db = this.db): Promise<Relation[]> {
-    const rows = await db.selectFrom('relations').select(['from_id', 'to_id', 'kind']).where('kind', 'in', [...ORDERING_KINDS]).execute();
+    const rows = await db.selectFrom('links').select(['from_id', 'to_id', 'kind']).distinct().where('kind', 'in', [...ORDERING_KINDS]).execute();
     return rows.map((row) => RelationRow.parse(row)).map((row) => ({ from: row.from_id, to: row.to_id, kind: row.kind }));
   }
 
   /** How many relations a task has. */
   async relationCount(id: string, db: Db = this.db): Promise<number> {
-    const row = await db.selectFrom('relations').select((eb) => eb.fn.countAll().as('n')).where((eb) => eb.or([eb('from_id', '=', id), eb('to_id', '=', id)])).executeTakeFirst();
-    return CountRow.parse(row ?? { n: 0 }).n;
+    return (await this.relationsTouching([id], undefined, db)).length;
   }
 
-  /** Add relations (symmetric kinds kept once); ones already there are skipped. Returns how many were new. */
-  async addRelations(relations: readonly Relation[], by: string, at: number, db: Db = this.db): Promise<number> {
-    let added = 0;
-    for (const relation of relations.map(normalRelation)) {
-      const had = await db.selectFrom('relations').select('kind').where('from_id', '=', relation.from).where('to_id', '=', relation.to).where('kind', '=', relation.kind).executeTakeFirst();
-      if (had !== undefined) { continue; }
-      await db.insertInto('relations').values({ from_id: relation.from, to_id: relation.to, kind: relation.kind, created_by: by, at }).execute();
-      added += 1;
+  /** The relations a task's record holds, as indexed. */
+  async heldBy(holder: string, db: Db = this.db): Promise<Relation[]> {
+    const rows = await db.selectFrom('links').select(['from_id', 'to_id', 'kind']).where('holder', '=', holder).execute();
+    return rows.map((row) => RelationRow.parse(row)).map((row) => ({ from: row.from_id, to: row.to_id, kind: row.kind }));
+  }
+
+  /**
+   * Index the relations a task's record holds (`links.ts linksOf`), replacing what it held before; the graph is stale
+   * when they changed. Returns whether they did.
+   */
+  async putLinks(holder: string, relations: readonly Relation[], at: number, db: Db = this.db): Promise<boolean> {
+    const want = new Map(relations.map(normalRelation).map((r) => [`${r.from}\n${r.to}\n${r.kind}`, r]));
+    const had = new Map((await this.heldBy(holder, db)).map((r) => [`${r.from}\n${r.to}\n${r.kind}`, r]));
+    const gone = [...had].filter(([key]) => !want.has(key)).map(([, r]) => r);
+    const added = [...want].filter(([key]) => !had.has(key)).map(([, r]) => r);
+    for (const r of gone) {
+      await db.deleteFrom('links').where('holder', '=', holder).where('from_id', '=', r.from).where('to_id', '=', r.to).where('kind', '=', r.kind).execute();
     }
-    if (added > 0) { await this.markDirty(db); }
-    return added;
+    if (added.length > 0) {
+      await db.insertInto('links').values(added.map((r) => ({ holder, from_id: r.from, to_id: r.to, kind: r.kind, at }))).execute();
+    }
+    const changed = gone.length > 0 || added.length > 0;
+    if (changed) { await this.markDirty(db); }
+    return changed;
   }
 
-  /** Remove one relation; false when there was none. */
-  async removeRelation(relation: Relation, db: Db = this.db): Promise<boolean> {
-    const r = normalRelation(relation);
-    const result = await db.deleteFrom('relations').where('from_id', '=', r.from).where('to_id', '=', r.to).where('kind', '=', r.kind).executeTakeFirst();
-    const removed = Number(result.numDeletedRows) > 0;
-    if (removed) { await this.markDirty(db); }
-    return removed;
+  /** The relations still in the old table (before they were record refs), oldest first. */
+  async legacyRelations(db: Db = this.db): Promise<Relation[]> {
+    const rows = await db.selectFrom('relations').select(['from_id', 'to_id', 'kind']).orderBy('at').execute();
+    return rows.map((row) => RelationRow.parse(row)).map((row) => ({ from: row.from_id, to: row.to_id, kind: row.kind }));
+  }
+
+  /** Forget relations of the old table (moved into the records, or naming a task that is gone). */
+  async dropLegacy(relations: readonly Relation[], db: Db = this.db): Promise<void> {
+    for (const r of relations) {
+      await db.deleteFrom('relations').where('from_id', '=', r.from).where('to_id', '=', r.to).where('kind', '=', r.kind).execute();
+    }
   }
 
   // ── States, claims and runs ───────────────────────────────────────────────

@@ -1,7 +1,8 @@
 /**
- * Task records and the store's index kept in step: a task's index row from its record (`indexOf`), the assignee as
- * one text key (`assigneeKey`), and the handler for records changed outside this system's fns (the Data page,
- * `hub/record_save`), which rebuilds the task's index row and relations' view, or a board's access rows.
+ * Task records and the store's index kept in step: a task's index row and the relations its refs hold from its record
+ * (`indexOf`, `indexTask`), the assignee as one text key (`assigneeKey`), and the handler for records changed outside
+ * this system's fns (the Data page, `hub/record_save`), which rebuilds the task's index row and relations, or a board's
+ * access rows.
  *
  * **Dependency on the hub (record-changed events).** The hub is gaining an event that tells a stored type's own
  * system when one of its records is saved or removed. Until its shape lands in `@fnloom/core`'s `SystemEvent`, this
@@ -14,7 +15,8 @@ import { stored } from '../shared/index.ts';
 import { isClosed } from '../shared/states.ts';
 import { subStatusKey } from '../shared/styles.ts';
 import type { Assignee, BoardValue, TaskValue } from '../shared/types.ts';
-import type { IndexInput, TaskStore } from './store.ts';
+import { linksOf } from './links.ts';
+import type { Db, IndexInput, TaskStore } from './store.ts';
 
 /** The stored types, as `ctx.data` takes them. */
 const { Board, Task } = stored;
@@ -62,6 +64,15 @@ export function indexOf(id: string, version: number, task: TaskValue, times: { c
   };
 }
 
+/**
+ * Index a task from its record: its row and categories (`putTask`), and the relations its refs hold (`putLinks`), so
+ * the records stay the relations' source and the store their index.
+ */
+export async function indexTask(store: TaskStore, id: string, version: number, value: TaskValue, times: { created: number; updated: number }, db?: Db): Promise<void> {
+  await store.putTask(indexOf(id, version, value, times), value.categories, db);
+  await store.putLinks(id, linksOf(id, value), times.updated, db);
+}
+
 /** A board's access rows from its record. */
 export function boardRows(id: string, board: BoardValue): { row: { id: string; owner: string; name: string; paused: boolean }; members: Array<{ actor: string; role: BoardValue['members'][number]['role'] }> } {
   return { row: { id, owner: board.owner, name: board.name, paused: board.paused === true }, members: board.members.map((member) => ({ actor: member.actor, role: member.role })) };
@@ -79,8 +90,8 @@ export async function onRecordChanged(change: RecordChange, deps: { readonly sto
     if (value === undefined) { await deps.store.serial(() => deps.store.dropTask(change.id)); return; }
     const had = await deps.store.row(change.id);
     const now = deps.now();
-    const index = indexOf(change.id, change.version ?? record?.version ?? (had?.version ?? 0) + 1, value, { created: had?.created ?? record?.createdAt ?? now, updated: record?.updatedAt ?? now });
-    await deps.store.serial(() => deps.store.putTask(index, value.categories));
+    const version = change.version ?? record?.version ?? (had?.version ?? 0) + 1;
+    await deps.store.serial(() => indexTask(deps.store, change.id, version, value, { created: had?.created ?? record?.createdAt ?? now, updated: record?.updatedAt ?? now }));
     return;
   }
   if (change.type === Board.name) {
