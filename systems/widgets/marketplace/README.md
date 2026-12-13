@@ -36,6 +36,11 @@ Settings, or asked for when the widget is made.
 - A fn that returns a table to draw: a database query, an API request, a synced calendar. Install Database for SQL
   data.
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off): a widget saved, and a widget that no longer fits
+its source (a column it draws was renamed or removed), told once a day per widget.
+
 ## Limits
 
 - A proposed widget is a preview until the person saves it.
