@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/query-source.ts."
 question: "Which core types does packages/core/src/query-source.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/query-source.ts."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.query-ts"
 suggest: "none"
@@ -21,12 +21,14 @@ niche: "developer"
 
 const, type · declared in `packages/core/src/query-source.ts`
 
-Rows a source read: the column names once, then each row in column order (`$total` among them when counted).
+Rows a source read: the column names once, then each row in column order (`$total` among them when counted). A
+write says how many rows it changed (`affected`), with the rows it returned, if any.
 
 ```ts
 type QueryRows = {
   columns: string[];
   rows: z.core.util.JSONType[][];
+  affected?: number | undefined;
 };
 ```
 
@@ -62,6 +64,7 @@ type QueryRunRequest = {
     };
     run?: string | undefined;
   };
+  writes?: boolean | undefined;
 };
 ```
 
@@ -82,6 +85,8 @@ type QueryValidateAnswer = {
 const, type · declared in `packages/core/src/query-source.ts`
 
 `queryValidate`: a query the hub wrote and checked against the declared types (`@aeye/query` `QueryDef` JSON).
+`writes`: it changes rows (a generated create, update or remove the person will approve); a source that only reads
+says so. An older hub never sends it (its queries only read).
 
 ```ts
 type QueryValidateRequest = {
@@ -103,5 +108,6 @@ type QueryValidateRequest = {
     };
     run?: string | undefined;
   };
+  writes?: boolean | undefined;
 };
 ```

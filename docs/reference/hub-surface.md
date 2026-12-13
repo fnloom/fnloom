@@ -200,7 +200,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-188 fns: 62 for admins only, 90 tagged `read`, 5 never shown to the model.
+190 fns: 62 for admins only, 91 tagged `read`, 5 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -242,7 +242,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 | `hub/saved_fns` | `hub/chat*` | `hub/make_llm` | Fns made while you chat and saved for later: what they are, looking for one before making one, and calling what a maker gives back. |
 | `hub/examples` | `hub/chat*` | `hub/fns_examples` | More example calls of one fn, ranked closest to what you are about to do, for args that are long or easy to get wrong. |
 | `hub/background_runs` | `hub/chat*` | `hub/run_status`, `hub/run_wait` | Checking on a call that went to the background: hub/run_status without waiting, hub/run_wait to wait for it. |
-| `hub/data_query` | `hub/chat*` | `hub/records_types`, `hub/records_get_query`, `hub/records_run_query`, `hub/records_edit_query` | Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape. |
+| `hub/data_query` | `hub/chat*` | `hub/records_types`, `hub/records_get_query`, `hub/records_run_query`, `hub/records_edit_query`, `hub/records_fns_available`, `hub/records_fns_generate` | Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape. |
 | `hub/undo` | `hub/chat*` |  | What the person's Undo and Retry buttons put back, and what they can't; why you can't undo an earlier message yourself. |
 | `hub/later` | `hub/chat*` |  | Unless a system in this chat runs things at times, nothing runs later by itself, and there are no messages to anyone later: what to do now instead, and a quick way to ask again. |
 | `hub/limits` | `hub/chat*` |  | What the app can't do: no connecting accounts or setting up services, and no made-up setup steps. |
@@ -499,7 +499,7 @@ Named values fns need (API keys, account ids, regions) that admins protect: list
   limit?: num{whole=true, min=1, max=200}
 }` |
 
-### Data (`data`, 16)
+### Data (`data`, 18)
 
 Records of stored types: find, read, save, change and remove them, list the stored types, and read any fn's table with its visuals and row actions; query any data source in words (its types first).
 
@@ -541,6 +541,8 @@ Records of stored types: find, read, save, change and remove them, list the stor
 | `hub/records_edit_query` | Change a saved hub data query by instructions (another field, another filter, a different order). The old version is kept in its history; the new one is saved under the same name and run. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{ name, instructions … }` |
 | `hub/records_run_query` | Run a saved hub data query fn by its name with its args, without loading it into your tools first; it gives its rows. | anyone who sees it | no (`read`) | the model and people | `obj{ fn, args? … }` |
 | `hub/records_drill_down` | The records behind one group of a saved grouped hub data query (a bar, a slice, a grouped row clicked), a page at a time. | anyone who sees it | no (`read`) | people only | `obj{ fn, args?, group, limit?, offset? … }` |
+| `hub/records_fns_available` | Every fn that can be generated for one type, grouped, the most useful first (at most 40): read one record or a page, counts by a field, number stats, counts per day, week or month, a parent's children and counts per parent, derived values (aggregates of related records, parent fields, rank and share), and create, update and remove. Each says whether it is made already (current), not yet (new), or made for an older shape of the type (stale). | anyone who sees it | no (`read`) | the model and people | `obj{ type, source? … }` |
+| `hub/records_fns_generate` | Make (or bring up to date) some or all of one type's generated fns, by the names hub/records_fns_available lists, as saved query fns anyone can call (each reads as the person who calls it). Unchanged ones are left as they are; changed ones get a new version. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{ type, source?, names?, derived? … }` |
 | `hub/read_table` | Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. | anyone who sees it | no (`read`) | code only | `obj{fn: text, args: record<any>}` |
 | `hub/visuals` | Every visual of the hub's visual registry (hub/visuals), with its declared shape and the system that draws it, in registry order. | anyone who sees it | no (`read`) | code only | `obj` |
 | `hub/row_actions` | The actions rows of some types offer, as the run's person may use them: each type's methods, narrowed and relabelled by a widget's list, with any fn it binds to the row's columns. | anyone who sees it | no (`read`) | code only | `obj{ types, narrow? … }` |
