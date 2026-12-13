@@ -258,7 +258,9 @@ describe('web over the link', () => {
       await hub.run('web/read', { url: 'https://example.com/' });
       expect(payloads('page.read')).toEqual([expect.objectContaining({ url: 'https://example.com/', domain: 'example.com', title: 'An article', uri: 'hub://resources/web/article', rendered: false, chars: 14 })]);
       await hub.run('web/crawl', { url: 'https://example.com/', maxPages: 5 });
-      expect(payloads('crawl.finished')).toEqual([expect.objectContaining({ start: 'https://example.com/', pages: expect.any(Number), skipped: expect.any(Number) })]);
+      const matcher1: unknown = expect.any(Number);
+      const matcher2: unknown = expect.any(Number);
+      expect(payloads('crawl.finished')).toEqual([expect.objectContaining({ start: 'https://example.com/', pages: matcher1, skipped: matcher2 })]);
     });
 
     it('tells admins once in a while that search is refused, and that the browser did not start', async () => {
@@ -269,7 +271,8 @@ describe('web over the link', () => {
       launch.fail = true;
       await hub.run('web/screenshot', { url: 'https://example.com/' });
       await hub.run('web/screenshot', { url: 'https://example.com/' });
-      expect(payloads('browser.unavailable')).toEqual([{ why: expect.stringContaining('headless browser didn\'t start') }]);
+      const matcher1: unknown = expect.stringContaining('headless browser didn\'t start');
+      expect(payloads('browser.unavailable')).toEqual([{ why: matcher1 }]);
     });
   });
 

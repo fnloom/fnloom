@@ -249,7 +249,8 @@ describe('code events', () => {
     running.hub.onCall = async (call) => (call.fn === 'tickets/status' ? { status: 'failed', error: { class: 'caller', message: 'No such ticket.' } } : fallback(call));
     const failed = await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-404' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) });
     expect(failed).toMatchObject({ status: 'failed' });
-    expect(payloads(running, 'program.failed')).toEqual([expect.objectContaining({ fn: 'code/ticket_line', kind: 'failed', message: expect.stringContaining('No such ticket') })]);
+    const matcher1: unknown = expect.stringContaining('No such ticket');
+    expect(payloads(running, 'program.failed')).toEqual([expect.objectContaining({ fn: 'code/ticket_line', kind: 'failed', message: matcher1 })]);
     await running.hub.setEventsOn({ 'program.failed': false });
     await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-404' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) });
     expect(payloads(running, 'program.failed')).toHaveLength(1);

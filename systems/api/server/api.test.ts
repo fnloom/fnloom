@@ -302,7 +302,8 @@ describe('api events', () => {
     await call(running, { owner: 'acme', repo: 'web' });
     expect(running.hub.emitted()).toEqual([]);
     await call(running, { owner: 'acme', repo: 'gone' });
-    expect(payloads(running, 'request.failed')).toEqual([expect.objectContaining({ fn: 'api/tracker.fn', service: 'tracker', method: 'GET', host: 'tracker.test', status: 404, message: expect.stringContaining('Not Found') })]);
+    const matcher1: unknown = expect.stringContaining('Not Found');
+    expect(payloads(running, 'request.failed')).toEqual([expect.objectContaining({ fn: 'api/tracker.fn', service: 'tracker', method: 'GET', host: 'tracker.test', status: 404, message: matcher1 })]);
     await call(running, { owner: 'acme', repo: 'locked' });
     await call(running, { owner: 'acme', repo: 'locked' });
     expect(payloads(running, 'auth.failed')).toEqual([expect.objectContaining({ service: 'tracker', status: 401 })]);
@@ -317,7 +318,8 @@ describe('api events', () => {
     expect(payloads(running, 'credential.missing')).toEqual([expect.objectContaining({ fn: 'api/tracker.fn', service: 'tracker' })]);
     const escape = { ...ISSUES, request: { kind: 'new', type: { name: 'api/HttpRequest' }, value: { method: 'GET', url: '../../admin' } } };
     await running.hub.run(QualifiedName.parse('api/tracker.fn'), { owner: 'acme', repo: 'web' }, { kind: API_KIND, payload: encodeValue(ApiPayload, escape), ...connected('secret-token') });
-    expect(payloads(running, 'request.refused')).toEqual([expect.objectContaining({ why: expect.stringContaining('leaves the service') })]);
+    const matcher1: unknown = expect.stringContaining('leaves the service');
+    expect(payloads(running, 'request.refused')).toEqual([expect.objectContaining({ why: matcher1 })]);
     await running.call('save_api', { name: 'open_issues', description: 'Open issues.', payload: Json.parse(ISSUES) });
     expect(payloads(running, 'api_fn.saved')).toEqual([expect.objectContaining({ fn: 'api/open_issues', service: 'tracker', how: 'save_api' })]);
   });

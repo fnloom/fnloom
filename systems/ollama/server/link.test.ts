@@ -234,13 +234,15 @@ describe('the ollama system', () => {
       runner.children.at(-1)?.print('listening');
       runner.children.at(-1)?.exit(2);
       await expect.poll(() => payloads(hub, 'server.crashed').length).toBe(1);
-      expect(payloads(hub, 'server.crashed')[0]).toMatchObject({ instance: 'desk', code: 2, restartsLastHour: 1, outputTail: expect.stringContaining('listening') });
+      const matcher1: unknown = expect.stringContaining('listening');
+      expect(payloads(hub, 'server.crashed')[0]).toMatchObject({ instance: 'desk', code: 2, restartsLastHour: 1, outputTail: matcher1 });
       // it crashes every time it starts: after five in an hour it gives up
       runner.started = (child) => { setTimeout(() => { child.exit(1); }, 1); };
       runner.children.at(-1)?.exit(1);
       await expect.poll(() => payloads(hub, 'server.gave_up').length, { timeout: 5_000 }).toBe(1);
       expect(payloads(hub, 'server.gave_up')[0]).toMatchObject({ instance: 'desk', restartsLastHour: 5 });
-      expect(payloads(hub, 'server.state_changed').at(-1)).toMatchObject({ to: 'failed', problem: expect.stringContaining('crashed 5 times') });
+      const gaveUp: unknown = expect.stringContaining('crashed 5 times');
+      expect(payloads(hub, 'server.state_changed').at(-1)).toMatchObject({ to: 'failed', problem: gaveUp });
     });
 
     it('tells models pulled, failing to pull and removed, and the offered set changing', async () => {

@@ -352,7 +352,8 @@ describe('the mcp system', () => {
       dialers.fail = 1;
       dialers.endings.at(-1)?.('the server process exited (code 1)');
       await until(() => payloads(test, 'server.state_changed').some((payload) => z.object({ from: z.literal('unreachable') }).safeParse(payload).success), 'back');
-      expect(payloads(test, 'server.state_changed')).toContainEqual(expect.objectContaining({ from: 'connected', to: 'unreachable', problem: expect.stringContaining('exited') }));
+      const matcher1: unknown = expect.stringContaining('exited');
+      expect(payloads(test, 'server.state_changed')).toContainEqual(expect.objectContaining({ from: 'connected', to: 'unreachable', problem: matcher1 }));
     });
 
     it('tells a person signing in, and a sign-in that failed', async () => {

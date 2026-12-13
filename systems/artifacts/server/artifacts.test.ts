@@ -470,7 +470,8 @@ describe('artifacts events', () => {
     expect(payloads(running, 'artifact.reverted')).toEqual([expect.objectContaining({ artifact: id, to: 1 })]);
 
     await running.call('export', { id, format: 'md' });
-    expect(payloads(running, 'artifact.exported')).toEqual([expect.objectContaining({ artifact: id, format: 'md', uri: expect.stringContaining('hub://resources/') })]);
+    const matcher1: unknown = expect.stringContaining('hub://resources/');
+    expect(payloads(running, 'artifact.exported')).toEqual([expect.objectContaining({ artifact: id, format: 'md', uri: matcher1 })]);
 
     const shared = await running.call('share', { id });
     expect(payloads(running, 'artifact.shared')).toEqual([expect.objectContaining({ artifact: id, shared: shared.result.shared.id, again: false })]);
