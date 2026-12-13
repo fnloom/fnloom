@@ -73,14 +73,24 @@ export class MachineMetrics {
   #recording = false;
   #syncEvery = METRICS_SYNC_DEFAULT;
   #syncTimer: Timer | undefined;
+  readonly #listeners = new Set<(values: ReadonlyMap<string, number>) => void>();
 
   constructor(options: MachineMetricsOptions) {
     this.#now = options.now;
     this.#timers = options.timers ?? NODE_TIMERS;
     this.collector = new MachineCollector({
       os: options.os, now: options.now, timers: this.#timers,
-      onSample: (sample, values) => { this.#rr.record(sample.at.getTime(), values, metricMeta); },
+      onSample: (sample, values) => {
+        this.#rr.record(sample.at.getTime(), values, metricMeta);
+        for (const listener of this.#listeners) { listener(values); }
+      },
     });
+  }
+
+  /** Hear every sample's values by metric name (the admin's thresholds are judged on them); returns how to stop. */
+  listen(listener: (values: ReadonlyMap<string, number>) => void): () => void {
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
   }
 
   /** Whether this machine records now. */

@@ -16,6 +16,18 @@ run commands, and look at git history. Run one on each machine you want to reach
   runs on a server).
 - The folders it may use, chosen on its config page, each readable or writable.
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off):
+
+- A git commit a command made, and comments on files in the Files tab (added, replied to, resolved, deleted).
+- Off until an admin turns them on, since agents touch many files: each file written or deleted by the chat, each
+  command finishing, and files changed outside the hub (an editor, a sync, a build), gathered every few seconds into
+  one event per folder.
+- For admins: the systems this computer hosts (installed, failing to install, changing state, crashing), fs
+  restarting, and a machine metric crossing a threshold set in the config (`metrics.thresholds`: low disk space, high
+  memory, a hot GPU), told once each way.
+
 ## Limits
 
 - Its file fns never reach outside the chosen folders. A shell command that reaches outside them asks first, and with

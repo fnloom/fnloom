@@ -18,6 +18,7 @@ import {
 } from '@fnloom/sdk/server';
 import type { HostRefusal, RestartPolicy } from '@fnloom/core';
 import type { HostedStateValue } from '../shared/hosting.ts';
+import type { HostedTold } from './events.ts';
 import type { HostedLaunch, HostedRunner, RunnerStatus, StartOutcome } from './hosting.ts';
 
 /** An hour, the window restarts are counted in. */
@@ -55,6 +56,8 @@ export interface RunnerDeps {
   readonly wait: (ms: number) => Promise<void>;
   readonly now: () => number;
   readonly log: (key: string, fields: Record<string, string | number>) => void;
+  /** Told of every state change and crash of a hosted system (fs's events). */
+  readonly told?: (told: HostedTold) => void;
 }
 
 /** One hosted process and what is known of it. */
@@ -86,6 +89,7 @@ export class SupervisedRunner implements HostedRunner {
     const gate = this.#deps.gate([...launch.network, ...this.#directHosts()], (refusal) => { this.#refusedHost(launch, refusal.host, `${refusal.host}:${String(refusal.port)}`); });
     const entry: Entry = { launch, process: undefined, state: 'starting', output: '', restarts: [], stopping: false, said: undefined, gate: { gate, url: await gate.start() } };
     this.#entries.set(key, entry);
+    this.#deps.told?.({ kind: 'state', system: launch.ref.system, instance: launch.ref.instance, from: 'stopped', to: 'starting' });
     const child = this.#spawn(key, entry);
     const deadline = this.#deps.now() + timeout;
     const exited = child.exited.then((exit) => ({ exit }));
@@ -94,12 +98,12 @@ export class SupervisedRunner implements HostedRunner {
       // an exit before the hub saw it is the model's to fix: no restart for that one
       if (seen !== undefined) {
         entry.stopping = true;
-        entry.state = 'crashed';
+        this.#set(entry, 'crashed');
         await entry.gate.gate.close();
         return { exited: { code: seen.exit.code, output: seen.exit.output } };
       }
       const state = entry.said;
-      if (state !== undefined) { entry.state = state; return { state }; }
+      if (state !== undefined) { this.#set(entry, state); return { state }; }
       if (this.#deps.now() >= deadline) {
         await this.stop(key);
         return { timedOut: { output: entry.output } };
@@ -111,7 +115,7 @@ export class SupervisedRunner implements HostedRunner {
     const entry = this.#entries.get(key);
     if (entry === undefined) { return; }
     entry.stopping = true;
-    entry.state = 'stopped';
+    this.#set(entry, 'stopped');
     const child = entry.process;
     if (child !== undefined) {
       child.kill();
@@ -169,18 +173,25 @@ export class SupervisedRunner implements HostedRunner {
       if (this.#entries.get(key) !== entry) { return; }
       const decision = this.#deps.policy.decide(key, this.#deps.restart, exit, entry.stopping);
       this.#deps.log('fs.hosted.exited', { key, code: exit.code, action: decision.action });
+      if (!entry.stopping && decision.action !== 'stopped') {
+        const since = this.#deps.now() - HOUR;
+        this.#deps.told?.({
+          kind: 'crashed', system: launch.ref.system, instance: launch.ref.instance, code: exit.code, output: exit.output,
+          restartsLastHour: entry.restarts.filter((at) => at > since).length, gaveUp: decision.action === 'give-up',
+        });
+      }
       switch (decision.action) {
         case 'stopped':
           // an asked-for stop closes the gate itself
-          if (!entry.stopping) { entry.state = 'stopped'; await entry.gate.gate.close(); }
+          if (!entry.stopping) { this.#set(entry, 'stopped'); await entry.gate.gate.close(); }
           return;
-        case 'give-up': entry.state = 'disabled'; await entry.gate.gate.close(); return;
-        case 'restart': entry.state = 'crashed'; await this.#deps.wait(decision.wait); break;
+        case 'give-up': this.#set(entry, 'disabled'); await entry.gate.gate.close(); return;
+        case 'restart': this.#set(entry, 'crashed'); await this.#deps.wait(decision.wait); break;
         case 'restart-now': break;
       }
       if (entry.stopping || this.#entries.get(key) !== entry) { return; }
       entry.restarts.push(this.#deps.now());
-      entry.state = 'starting';
+      this.#set(entry, 'starting');
       const again = this.#spawn(key, entry);
       // once the hub sees it again it is connected; until then it is starting
       const watch = { gone: false };
@@ -189,11 +200,18 @@ export class SupervisedRunner implements HostedRunner {
       const waiting = (): boolean => !watch.gone && entry.process === again && entry.state === 'starting';
       while (waiting()) {
         const state = entry.said;
-        if (state !== undefined) { entry.state = state; break; }
+        if (state !== undefined) { this.#set(entry, state); break; }
         await this.#deps.wait(this.#deps.every);
       }
     });
     return child;
+  }
+
+  /** Set an entry's state, telling a change. */
+  #set(entry: Entry, state: HostedStateValue): void {
+    const from = entry.state;
+    entry.state = state;
+    if (from !== state) { this.#deps.told?.({ kind: 'state', system: entry.launch.ref.system, instance: entry.launch.ref.instance, from, to: state }); }
   }
 
   /** The hosts of the direct endpoints (the hub's), which skip the proxy. */
@@ -213,7 +231,7 @@ export class SupervisedRunner implements HostedRunner {
     if (status === 'connected' || status === 'needs-config') {
       entry.said = status;
       // a running one that changes between the two (its config changed) shows it
-      if (entry.state === 'connected' || entry.state === 'needs-config') { entry.state = status; }
+      if (entry.state === 'connected' || entry.state === 'needs-config') { this.#set(entry, status); }
     } else if (status === 'disconnected' || status === 'connecting') {
       entry.said = undefined;
     }

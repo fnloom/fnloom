@@ -38,9 +38,22 @@ export const METRIC_READ_MAX = 200;
 export const TOP_PROCESSES = 15;
 
 /** What `metrics` in fs's config says: whether this machine records, and how often it writes what it sampled. */
+/**
+ * A threshold an admin sets on a metric: the hub hears `fs/machine.threshold` when a value goes past it, and again when
+ * it comes back past it by the margin.
+ */
+export const MetricThreshold = g.obj({
+  metric: g.field(g.text({ minLength: 1 }), { docs: 'The metric (`memory`, `cpu`, `drive.C:.free`, `gpu.0.temp`; fs/metrics_list names them); a trailing `*` takes every metric starting with what comes before it (`drive.*`).' }),
+  above: g.field(g.optional(g.num()), { docs: 'Tell when the value goes over this (memory 90 percent, GPU 85 celsius).' }),
+  below: g.field(g.optional(g.num()), { docs: 'Tell when the value goes under this (a drive\'s free bytes). Give `above` or `below`.' }),
+  margin: g.field(g.optional(g.num({ min: 0 })), { docs: 'How far back past the threshold the value must come before it counts as cleared (default 5% of the threshold), so a value hovering at the line tells once.' }),
+});
+export type MetricThresholdValue = Infer<typeof MetricThreshold>;
+
 export const MetricsConfig = g.obj({
   record: g.field(g.optional(g.bool()), { docs: 'Record this machine\'s CPU, memory, drives, network, disk, GPU and busiest processes (off when left out).' }),
   syncEvery: g.field(g.optional(g.duration()), { docs: 'How often the samples are written to the store, in milliseconds (default 60000, a minute; at least 5000).' }),
+  thresholds: g.field(g.optional(g.list(MetricThreshold)), { docs: 'Thresholds on metrics an admin wants to hear about (fs/machine.threshold events), judged while the machine records.' }),
 });
 export type MetricsConfigValue = Infer<typeof MetricsConfig>;
 
