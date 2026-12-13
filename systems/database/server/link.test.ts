@@ -9,12 +9,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActorId, SystemPackageManifest, mintId, type Json, type OutcomeWire } from '@fnloom/core';
-import { CallFailed, hub as hubContract, SAVE_FN_TAKEN } from '@fnloom/sdk';
+import { CallFailed, eventDecl, hub as hubContract, SAVE_FN_TAKEN } from '@fnloom/sdk';
 import { TEST_USER, type FakeHub } from '@fnloom/sdk/server/testing';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { QUERY_KIND, QueryRun, database } from '../shared/index.ts';
+import { databaseEvents } from '../shared/events.ts';
 import { serveDatabase, shopConfig, shopFile, type RecordingHub, type ServedDatabase } from './fixture.ts';
 import type { DatabaseServer } from './impl.ts';
 
@@ -438,5 +439,59 @@ describe('the database system over the link', () => {
     const scan = server.current()?.pending?.scan ?? '';
     expect(done(await hub.run('database/apply_type_changes', { scan }))).toMatchObject({ types: ['database/main.orders'] });
     expect(await hub.run('database/apply_type_changes', { scan })).toMatchObject({ status: 'invalid-input' });
+  });
+
+  describe('events', () => {
+    const payloads = (name: string): unknown[] => hub.emitted(`database/${name}`).map((emit) => emit.payload);
+    const APPROVED = { by: TEST_USER.id, preview: { title: 'Change rows', parts: [], irreversible: false } };
+
+    it('declares every event with a valid sample', () => {
+      for (const [name, def] of Object.entries(databaseEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+    });
+
+    it('tells rows written by a saved query and by a query the hub wrote, and nothing for a read', async () => {
+      dir = shopFile().dir;
+      await start();
+      await keep(MARK_PAID);
+      const payload = hub.fns.kept.get('database/main.mark_paid')?.saved.payload ?? null;
+      await hub.run('database/main.mark_paid', {}, { kind: 'database/query', payload, approved: APPROVED });
+      expect(payloads('rows.written')).toEqual([{ instance: 'main', label: 'Shop', tables: ['orders'], count: 2, fn: 'database/main.mark_paid', by: TEST_USER.id }]);
+      await hub.queryRun({ query: { ...ORDERS_BY_STATUS.query, limit: { kind: 'param', name: 'limit' } }, params: { status: 'paid', limit: 10 }, includeTotal: false, maxRows: 10, timeout: 5_000, as: { user: TEST_USER } });
+      expect(payloads('rows.written')).toHaveLength(1);
+      await hub.queryRun({ query: MARK_PAID.query, params: {}, includeTotal: false, maxRows: 10, timeout: 5_000, as: { user: TEST_USER }, writes: true });
+      expect(payloads('rows.written')).toEqual([expect.anything(), { instance: 'main', label: 'Shop', tables: ['orders'], count: 0, by: TEST_USER.id }]);
+    });
+
+    it('tells a table made, the scan that found it, a breaking drift and the changes applied', async () => {
+      dir = shopFile().dir;
+      await start();
+      const args = { action: 'create', table: 'notes', database: 'main', type: { name: 'obj', props: { id: { type: { name: 'num', options: { whole: true } } }, body: { type: { name: 'text' } } } } };
+      await hub.run('database/change_schema', args);
+      expect(payloads('table.created')).toEqual([{ instance: 'main', label: 'Shop', table: 'notes', columns: ['id', 'body'], by: TEST_USER.id }]);
+      expect(payloads('schema.drift')).toContainEqual({ instance: 'main', label: 'Shop', added: ['notes'], changed: [], breaking: false, waiting: 0 });
+
+      await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
+      const db = new BetterSqlite3(join(dir, 'shop.db'));
+      db.exec('ALTER TABLE orders DROP COLUMN total');
+      db.close();
+      await hub.configure(shopConfig({ label: 'Shop (renamed)' }));
+      for (let wait = 0; hub.proposals.length === 0 && wait < 200; wait += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+      expect(payloads('schema.drift').at(-1)).toMatchObject({ label: 'Shop (renamed)', breaking: true, waiting: 1 });
+      const scan = server.current()?.pending?.scan ?? '';
+      await hub.run('database/apply_type_changes', { scan });
+      expect(payloads('schema.applied')).toEqual([{ instance: 'main', label: 'Shop (renamed)', tables: ['main.orders'], removed: [], by: TEST_USER.id }]);
+    });
+
+    it('tells a database that can\'t be reached once, and when it is back', async () => {
+      dir = shopFile().dir;
+      await start();
+      const missing = shopConfig({ connection: { kind: 'sqlite-file', path: join(dir, 'nowhere', 'gone.db') } });
+      await hub.configure(missing).catch(() => undefined);
+      await hub.configure(missing).catch(() => undefined);
+      await expect.poll(() => payloads('connection.failed').length).toBe(1);
+      expect(payloads('connection.failed')[0]).toMatchObject({ instance: 'main', label: 'Shop' });
+      await hub.configure(shopConfig()).catch(() => undefined);
+      await expect.poll(() => payloads('connection.restored').length).toBe(1);
+    });
   });
 });

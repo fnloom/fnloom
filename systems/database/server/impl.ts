@@ -8,7 +8,7 @@
  * the `query` kind runs them, and previews the writes among them for their approval.
  */
 import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type UserInfo } from '@fnloom/core';
-import { CallFailed, ginAs, sampleArgs, wireType, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
+import { CallFailed, ginAs, sampleArgs, wireType, type EventRef, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
 import { ParamValues, QueryPayload, WriteResult, Connection, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
@@ -103,7 +103,7 @@ export interface DatabaseDeps {
 }
 
 /** What configuring needs from the system: its model, log and proposals, and the hub's fleet and types. */
-export type ConfigureCtx = Pick<SystemCtx, 'llm' | 'log' | 'propose' | 'fleet' | 'types'>;
+export type ConfigureCtx = Pick<SystemCtx, 'llm' | 'log' | 'propose' | 'fleet' | 'types' | 'emit'>;
 
 /** A kind's check or describe before the database is open: the hub keeps the fn's last description then. */
 class NotOpenYet extends Error {
@@ -222,7 +222,20 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   // scan's types are on their way to it, so check and describe wait for this, never for the whole configure
   let scanned: Promise<DatabaseInstance | undefined> = Promise.resolve(undefined);
   // the system's side of the hub (its fleet and types), as the last configure gave it
-  let system: Pick<ConfigureCtx, 'fleet' | 'types'> | undefined;
+  let system: Pick<ConfigureCtx, 'fleet' | 'types' | 'emit' | 'log'> | undefined;
+  /** Whether the last open of the database failed (`connection.failed` was told, `connection.restored` is next). */
+  let unreachable = false;
+  /** Tell the hub an event as the system; never failing the work that tells it (a refused one is logged). */
+  const tell = async <P>(event: EventRef<QualifiedName, P>, payload: NoInfer<P>): Promise<void> => {
+    const ctx = system;
+    if (ctx === undefined) { return; }
+    await ctx.emit(event, payload).catch((error: unknown) => { ctx.log.warn('database.emit_failed', { event: event.name, problem: error instanceof Error ? error.message : String(error) }); });
+  };
+  /** A scan's report as `schema.drift`, when it found anything. */
+  const drift = async (report: ScanReport, label: string): Promise<void> => {
+    if (report.added.length + report.changed.length === 0 && report.pending === undefined) { return; }
+    await tell(database.events['schema.drift'], { instance: deps.instance, label, added: [...report.added], changed: [...report.changed], breaking: report.pending !== undefined, waiting: report.pending === undefined ? 0 : report.parts.length });
+  };
   const tableFnService = new TableFnService({ depth: s.DATABASE_TABLE_FNS_DEPTH, cap: s.DATABASE_TABLE_FNS_CAP, page: s.DATABASE_PAGE_ROWS, max: s.DATABASE_MAX_ROWS });
   const queries = new QueryService({ instance: () => instance, settings: s, refresh: (here, payload) => tableFnService.refreshPayload(here, payload) });
   const limits = { page: s.DATABASE_PAGE_ROWS, max: s.DATABASE_MAX_ROWS };
@@ -269,15 +282,25 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
       const before = instance;
       instance = undefined;
       await before?.close();
-      const opening = new DatabaseInstance(config, {
-        instance: deps.instance, dataDir: deps.dataDir, enricher: deps.enricher, hub: hubSide, limits,
-        distinctMax: s.DATABASE_DISTINCT_MAX, enrichParallel: s.DATABASE_ENRICH_PARALLEL, now: deps.now, ...(deps.open === undefined ? {} : { open: deps.open }),
-      });
+      let opening: DatabaseInstance | undefined;
       try {
+        opening = new DatabaseInstance(config, {
+          instance: deps.instance, dataDir: deps.dataDir, enricher: deps.enricher, hub: hubSide, limits,
+          distinctMax: s.DATABASE_DISTINCT_MAX, enrichParallel: s.DATABASE_ENRICH_PARALLEL, now: deps.now, ...(deps.open === undefined ? {} : { open: deps.open }),
+        });
         await opening.scan(ctx.llm);
       } catch (error) {
-        await opening.close();
+        await opening?.close();
+        if (!unreachable) {
+          unreachable = true;
+          const problem = error instanceof Error ? error.message : String(error);
+          await tell(database.events['connection.failed'], { instance: deps.instance, label: config.label, error: problem.length <= 500 ? problem : `${problem.slice(0, 499)}…` });
+        }
         throw error;
+      }
+      if (unreachable) {
+        unreachable = false;
+        await tell(database.events['connection.restored'], { instance: deps.instance, label: config.label, tables: opening.catalog.tables.length });
       }
       // open before the hub hears of the tables, so the saved queries it describes again see them
       instance = opening;
@@ -287,6 +310,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     const opened = await scanning;
     const report = await opened.publish();
     ctx.log.info('database.scanned', { tables: opened.catalog.tables.length, added: report.added.length, changed: report.changed.length, waiting: report.pending === undefined ? 0 : report.parts.length });
+    await drift(report, config.label);
     await proposePending(report, config.label, ctx);
     return report;
   }
@@ -367,13 +391,17 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     return 'invalid' in problem ? ctx.invalid(problem.invalid) : ctx.fail('caller', problem.failed);
   }
 
-  async function changeSchema(args: SchemaArgs, ctx: Pick<CtxOf<'change_schema'>, 'llm' | 'propose'>): Promise<SchemaChanged | QueryProblem> {
+  async function changeSchema(args: SchemaArgs, ctx: Pick<CtxOf<'change_schema'>, 'llm' | 'propose' | 'emit' | 'run'>): Promise<SchemaChanged | QueryProblem> {
     if (instance === undefined) { return { failed: 'This database is not configured yet.' }; }
     const planned = await schemaPlan(instance, args, hubSide);
     if ('refused' in planned) { return { invalid: planned.refused }; }
     await instance.db.write(planned.steps.flatMap((step) => step.sql.map((sql) => ({ sql, params: [] }))));
+    const columns = Object.keys(z.object({ props: z.record(z.string(), z.unknown()) }).safeParse(args.type).data?.props ?? {});
+    await ctx.emit(database.events[args.action === 'create' ? 'table.created' : 'table.altered'], { instance: deps.instance, label: instance.config.label, table: args.table, columns, by: ctx.run.user.id });
     // a change that breaks saved queries leaves the table's type waiting for an admin, as any rescan does
-    await proposePending(await instance.rescan(ctx.llm), instance.config.label, ctx);
+    const report = await instance.rescan(ctx.llm);
+    await drift(report, instance.config.label);
+    await proposePending(report, instance.config.label, ctx);
     return {
       database: instance.info,
       shown: `${planned.preview.title}: done.`,
@@ -475,6 +503,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
           if (instance === undefined) { return ctx.fail('caller', 'This database is not configured yet.'); }
           const applied = await instance.applyPending(args.scan);
           if ('problem' in applied) { return ctx.invalid(applied.problem); }
+          await ctx.emit('schema.applied', { instance: deps.instance, label: instance.config.label, tables: [...applied.applied], removed: [...applied.removed], by: ctx.run.user.id });
           return ctx.done({
             database: instance.info,
             shown: `The table types now match ${instance.config.label}: ${applied.applied.length} changed, ${applied.removed.length} removed.`,
@@ -501,6 +530,9 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         try {
           if (writes) {
             const written = await Promise.race([here.db.write([{ sql: emitted.sql, params: emitted.params }]), late]);
+            const compiled = compileQuery(here.catalog.engine, request.query, { readOnly: false });
+            const tables = 'query' in compiled ? [...effectsOf(compiled).writes] : [];
+            await tell(database.events['rows.written'], { instance: deps.instance, label: here.config.label, tables, count: written.affected, by: request.as.user.id });
             return { columns: written.columns, rows: written.rows.slice(0, request.maxRows), affected: written.affected };
           }
           const read = await Promise.race([here.db.read({ sql: emitted.sql, params: emitted.params }), late]);
@@ -568,7 +600,9 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
             if (!instance.writes) { return ctx.fail('caller', `${instance.config.label} is read-only now.`); }
             // a write always asks (its description says so); never run one the hub sent without an approval
             if (ctx.approved === undefined) { return ctx.fail('caller', 'This write needs the person to approve it first.'); }
-            return ctx.done(Json.parse(await queries.write(instance, compiled, plan, fn, { attach, watched: ctx.run.watched })));
+            const wrote = await queries.write(instance, compiled, plan, fn, { attach, watched: ctx.run.watched });
+            await ctx.emit(database.events['rows.written'], { instance: deps.instance, label: instance.config.label, tables: [...effectsOf(compiled).writes], count: wrote.affected, fn: ctx.run.fn, by: ctx.run.user.id });
+            return ctx.done(Json.parse(wrote));
           }
           // a grouped read says how a click on one of its groups reads the rows behind it (drill_down)
           return ctx.done(Json.parse(await queries.table(instance, compiled, plan, drillFor(compiled, ctx.run.fn, values))));
