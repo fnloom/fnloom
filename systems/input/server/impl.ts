@@ -6,7 +6,7 @@
  * draws; nothing here waits for the answers.
  */
 import { QualifiedName, type ActorId, type Json, type RunInfo, type ShareRule } from '@fnloom/core';
-import { CallFailed, SAVE_FN_TAKEN, encodeValue, g, parseValue, sampleOf, wireType, type FnCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
+import { CallFailed, SAVE_FN_TAKEN, encodeValue, g, parseValue, sampleOf, wireType, type FnCtx, type FnTypes, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { AuthoringError } from '@fnloom/sdk/server';
 import { Asked, FORM_KIND, WAIT_FOR_ANSWERS, input, nextAfterAsking, type AskedValue, type InputContract, type InputFormValue } from '../shared/index.ts';
 import { fieldsOf, formProblems, quickForms } from '../shared/forms.ts';
@@ -36,6 +36,18 @@ export function nameFor(base: string, attempt: number): string {
 
 /** An input fn's answer: the form, the saved form it came from, and what the caller does next (by whether anyone watches). */
 const asked = (ctx: { run: RunInfo }, form: InputFormValue, saved?: string): AskedValue => ({ form, next: nextAfterAsking(ctx.run), ...(saved === undefined ? {} : { saved: QualifiedName.parse(saved) }) });
+
+/** How a form came to be shown (`form.shown`'s `how`). */
+type ShownHow = 'get_input' | 'ask_text' | 'ask_choice' | 'ask_confirm' | 'ask_number' | 'ask_date' | 'form';
+
+/** Show a form: tell the hub (`form.shown`), and give the input fn's answer. */
+async function shown(ctx: { run: RunInfo } & Pick<FnCtx<FnTypes>, 'emit'>, form: InputFormValue, how: ShownHow, saved?: string): Promise<AskedValue> {
+  await ctx.emit(input.events['form.shown'], {
+    title: form.title, fields: fieldsOf(form.type).length, how, run: ctx.run.id, person: ctx.run.user.id,
+    ...(saved === undefined ? {} : { form: saved }), ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }),
+  });
+  return asked(ctx, form, saved);
+}
 
 /** `hub/fns_save` as a run of `save_form` or `get_input` calls it. */
 type SaveFn = FnCtx<TypesOf<InputContract['defs']['fns']['save_form']>>['fns']['saveFn'];
@@ -101,20 +113,20 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
           return Promise.resolve(ctx.done({ ok: problems.length === 0, problems, fields: fieldsOf(args.form.type).length }));
         },
       },
-      ask_text: { run: (args, ctx) => Promise.resolve(ctx.done(asked(ctx, quickForms.text(args)))) },
+      ask_text: { run: async (args, ctx) => ctx.done(await shown(ctx, quickForms.text(args), 'ask_text')) },
       ask_choice: {
         run: (args, ctx) => {
           const options = new Set(args.options.map((option) => option.trim()).filter((option) => option !== ''));
-          return Promise.resolve(options.size < 2 ? ctx.invalid([{ path: 'options', message: 'Give at least two different options.' }]) : ctx.done(asked(ctx, quickForms.choice(args))));
+          return options.size < 2 ? Promise.resolve(ctx.invalid([{ path: 'options', message: 'Give at least two different options.' }])) : shown(ctx, quickForms.choice(args), 'ask_choice').then((value) => ctx.done(value));
         },
       },
-      ask_confirm: { run: (args, ctx) => Promise.resolve(ctx.done(asked(ctx, quickForms.confirm(args)))) },
+      ask_confirm: { run: async (args, ctx) => ctx.done(await shown(ctx, quickForms.confirm(args), 'ask_confirm')) },
       ask_number: {
-        run: (args, ctx) => Promise.resolve(args.min !== undefined && args.max !== undefined && args.min > args.max
+        run: async (args, ctx) => (args.min !== undefined && args.max !== undefined && args.min > args.max
           ? ctx.invalid([{ path: 'max', message: 'max is below min.' }])
-          : ctx.done(asked(ctx, quickForms.number(args)))),
+          : ctx.done(await shown(ctx, quickForms.number(args), 'ask_number'))),
       },
-      ask_date: { run: (args, ctx) => Promise.resolve(ctx.done(asked(ctx, quickForms.date(args)))) },
+      ask_date: { run: async (args, ctx) => ctx.done(await shown(ctx, quickForms.date(args), 'ask_date')) },
       save_form: {
         async run(args, ctx) {
           const problems = formProblems(args.form.type);
@@ -125,6 +137,7 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
           const kept = await keepForm(ctx.fns.saveFn, { name: args.name, description: args.description, form: args.form, askedFor: args.askedFor, share: { visibility, with: shareWith } }, s.INPUT_NAME_TRIES);
           if (kept === undefined) { return ctx.fail('caller', `Every name tried for "${args.name}" is taken; give it another name.`, { code: SAVE_FN_TAKEN }); }
           ctx.log.info('input.saved', { form: kept.fn, visibility });
+          await ctx.emit('form.saved', { fn: kept.fn, title: args.form.title, fields: fieldsOf(args.form.type).length, how: 'save_form', by: ctx.run.user.id });
           return ctx.done({ fn: QualifiedName.parse(kept.fn), name: args.name.trim() });
         },
       },
@@ -139,6 +152,7 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
               // a new form is the person's own until they share it from under the form
               const kept = await keepForm(ctx.fns.saveFn, { name: form.title, description: form.description === '' ? form.title : form.description, form, askedFor, share: { visibility: 'private', with: [] } }, s.INPUT_NAME_TRIES);
               if (kept === undefined) { throw new Error(`Every name tried for "${form.title}" is taken; give the form another title.`); }
+              await ctx.emit('form.saved', { fn: kept.fn, title: form.title, fields: fieldsOf(form.type).length, how: 'get_input', by: ctx.run.user.id });
               return kept;
             },
           });
@@ -147,7 +161,7 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
             const { result } = await formAuthoring.run(await ctx.ai(), args.detailedDescription, state);
             const form = state.form;
             if (form === undefined) { return ctx.fail('caller', `The form authoring agent kept ${result.fn} without its form.`); }
-            return ctx.done({ ...asked(ctx, form, result.fn), call: result.call });
+            return ctx.done({ ...await shown(ctx, form, 'get_input', result.fn), call: result.call });
           } catch (error) {
             if (!(error instanceof AuthoringError)) { throw error; }
             const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
@@ -170,7 +184,7 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
           // called with nothing: the example shows what a filled form answers
           examples: [{ args: {}, note: `Shows the form "${payload.title}". The person's answers come in their next message, filled like ${JSON.stringify(sampleOf(payload.type))}.` }],
         }),
-        run: (payload, _args, ctx) => Promise.resolve(ctx.done(encodeValue(Asked, asked(ctx, parseValue(input.kinds.form.payload, payload), ctx.run.fn)))),
+        run: async (payload, _args, ctx) => ctx.done(encodeValue(Asked, await shown(ctx, parseValue(input.kinds.form.payload, payload), 'form', ctx.run.fn))),
       },
     },
   };

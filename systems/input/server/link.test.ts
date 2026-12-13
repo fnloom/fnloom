@@ -5,11 +5,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { QualifiedName, SystemPackageManifest, type Json, type OutcomeWire } from '@fnloom/core';
-import { hub as hubContract } from '@fnloom/sdk';
+import { eventDecl, hub as hubContract } from '@fnloom/sdk';
 import { serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub } from '@fnloom/sdk/server/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORM_KIND, HEADLESS_ASKED, WAIT_FOR_ANSWERS, input } from '../shared/index.ts';
+import { inputEvents } from '../shared/events.ts';
 import { ANSWER_FIELD, answerText, formProblems, quickForms } from '../shared/forms.ts';
 import { inputEnv } from './env.ts';
 import { createInputImpl, nameFor, slugOf } from './impl.ts';
@@ -146,6 +147,27 @@ describe('input over the link', () => {
     expect(done(await hub.run('input/project_details', {}, { kind: 'input/form', payload: PROJECT, run: closed }))).toMatchObject({ next: WAIT_FOR_ANSWERS });
     // a run that is not the chat's own (a nested agent, an MCP call): the caller is told not to wait for answers
     expect(done(await hub.run('input/project_details', {}, { kind: 'input/form', payload: PROJECT }))).toMatchObject({ next: HEADLESS_ASKED });
+  });
+
+  describe('events', () => {
+    const payloads = (name: string): unknown[] => hub.emitted(`input/${name}`).map((emit) => emit.payload);
+
+    it('declares every event with a valid sample', () => {
+      for (const [name, def] of Object.entries(inputEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+    });
+
+    it('tells forms shown (a quick ask, a saved form run) and a form saved, and nothing for a refused one', async () => {
+      await start();
+      const run = hub.runInfo(QualifiedName.parse('input/ask_confirm'), { inChat: true });
+      await hub.run('input/ask_confirm', { question: 'Book it?' }, { run });
+      expect(payloads('form.shown')).toEqual([{ title: 'Book it?', fields: 1, how: 'ask_confirm', run: run.id, person: run.user.id, ...(run.session === undefined ? {} : { chat: run.session }) }]);
+      await hub.run('input/ask_choice', { question: 'Size?', options: ['S', ' S '] });
+      expect(payloads('form.shown')).toHaveLength(1);
+      await hub.run('input/save_form', { name: 'Project details', description: 'What it is.', form: PROJECT });
+      expect(payloads('form.saved')).toEqual([expect.objectContaining({ fn: 'input/project_details', title: 'Project details', fields: 2, how: 'save_form' })]);
+      await hub.run('input/project_details', {}, { kind: 'input/form', payload: PROJECT });
+      expect(payloads('form.shown').at(-1)).toMatchObject({ form: 'input/project_details', how: 'form', fields: 2 });
+    });
   });
 });
 
