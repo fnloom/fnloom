@@ -23,6 +23,7 @@ import { API_KIND, API_SERVICE_RECORDS, API_SERVICE_TYPE, API_SYSTEM, ApiFnSpec,
 import { action, agents, authoredFn, context, fn, g, ginAs, hub, json, kind, system, type, wireType, type Infer } from '@fnloom/sdk';
 import { z } from 'zod';
 import { HttpBody, HttpHeader, HttpParam, HttpPart, HttpRequest, HttpResponse } from './http.ts';
+import { apiEvents } from './events.ts';
 
 export * from './http.ts';
 export * from './services.ts';
@@ -119,7 +120,8 @@ const declared = system(API_SYSTEM, {
   // the authoring agent is a model; api fns are hub fns it searches, reads and saves; services are records it reads and
   // adds; requests go to each service's base URL, known only from its record
   // vault: any entry whose placeholder a request carries, each sent only to a host on that entry's hosts
-  grants: { hub: ['ai', 'fns', 'search', 'connections', 'data', 'vault'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name], network: ['*'], vault: ['*'] },
+  // events: it tells the hub of api fns saved and requests that went wrong
+  grants: { hub: ['ai', 'fns', 'search', 'connections', 'data', 'vault', 'events'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name], network: ['*'], vault: ['*'] },
   // the services' admin page (client/ draws it): in the admin area, for admins, in its nav while the system is live
   pages: [{
     segment: API_SERVICES_PAGE, title: 'API services', description: 'The web APIs api fns call: each a base URL and how it signs in, and the fns sent to it.',
@@ -130,6 +132,7 @@ const declared = system(API_SYSTEM, {
 })
   .with({
     config: ApiConfig,
+    events: apiEvents,
     // the config page's checks (`configComponent.actions`): sent by an admin, before or after a config is saved
     actions: {
       request_defaults: action({ description: 'The machine\'s limits (redirects and program limits): what an empty field means.', input: g.obj({}), returns: RequestDefaults }),

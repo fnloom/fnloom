@@ -8,10 +8,10 @@
  */
 import { KindDescription, placeholdersIn, strongerMode, VaultNeed, Json, type QualifiedName, type ResourceUri, type UserInfo } from '@fnloom/core';
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
-import { CallFailed, credentialsFromForm, hub, sampleArgs, type Data, type Files, type KindCheckCtx, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, credentialsFromForm, hub, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type KindCheckCtx, type SystemImpl } from '@fnloom/sdk';
 import { calleesMode, hubProgramHost, programDefaults, kindCheckLookups, kindRunLookups, ProgramError, storedProgramScope, type ProgramLookups } from '@fnloom/sdk/program';
 import { AuthoringError, systemLookup, type HostLookup } from '@fnloom/sdk/server';
-import { HttpRequest, type ApiContract } from '../shared/index.ts';
+import { api, HttpRequest, type ApiContract } from '../shared/index.ts';
 import { ApiAuthoring, apiAuthoring } from './authoring.ts';
 import { checkService, serviceList } from './config-checks.ts';
 import type { ApiSettings } from './env.ts';
@@ -93,9 +93,55 @@ function failure(error: unknown): string | undefined {
   return undefined;
 }
 
+/** Text cut to `max` characters for an event. */
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+/** How often `auth.failed` is told per person and service, and `rate_limited` per service (ms). */
+const AUTH_FAILED_EVERY = 3_600_000;
+const RATE_LIMITED_EVERY = 600_000;
+
+/** The host of a URL, or the URL itself when it can't be read. */
+function hostOf(url: string): string {
+  try { return new URL(url).host; } catch { return url; }
+}
+
 /** Build the api implementation. */
 export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
   const lookup = deps.lookup ?? systemLookup;
+  /** When each throttled event was last told, by its key. */
+  const told = new Map<string, number>();
+  /** Whether a throttled event may be told now (and mark it told). */
+  const due = (key: string, every: number): boolean => {
+    const now = Date.now();
+    const last = told.get(key);
+    if (last !== undefined && now - last < every) return false;
+    told.set(key, now);
+    return true;
+  };
+  /** Tell what went wrong with an api fn's request: its run fails either way. */
+  const requestEvents = async (ctx: Pick<FnCtx<FnTypes>, 'emit' | 'run'>, service: string, error: unknown): Promise<void> => {
+    const fn = ctx.run.fn;
+    const person = ctx.run.user.id;
+    if (error instanceof NoCredential) {
+      await ctx.emit(api.events['credential.missing'], { fn, service, person, why: clip(error.message, 500) }, { dedupe: `${service}:${person}` });
+      return;
+    }
+    if (error instanceof ResponseFailed) {
+      const exchange = error.exchange;
+      const status = exchange.response?.status ?? 0;
+      const body = JSON.stringify(exchange.response?.body ?? '');
+      await ctx.emit(api.events['request.failed'], { fn, service, run: ctx.run.id, method: exchange.method, host: hostOf(exchange.url), status, message: clip(body, 300) });
+      if ((status === 401 || status === 403) && due(`auth:${service}:${person}`, AUTH_FAILED_EVERY)) await ctx.emit(api.events['auth.failed'], { fn, service, person, status });
+      if (status === 429 && due(`rate:${service}`, RATE_LIMITED_EVERY)) {
+        const retry = Number(exchange.response?.headers.find((header) => header.key.toLowerCase() === 'retry-after')?.value);
+        await ctx.emit(api.events.rate_limited, { fn, service, run: ctx.run.id, ...(Number.isFinite(retry) && retry >= 0 ? { retryAfter: retry } : {}) });
+      }
+      return;
+    }
+    if (error instanceof RequestRefused) await ctx.emit(api.events['request.refused'], { fn, service, run: ctx.run.id, why: clip(error.message, 500) });
+  };
   /** The services as a run's person sees them. */
   const servicesFor = (ctx: { readonly data: Data; readonly run: { readonly user: UserInfo } }) => new Services(ctx.data, viewerOf(ctx.run.user), lookup);
   return {
@@ -117,6 +163,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
             ...(args.share === undefined ? {} : { share: args.share }), ...(args.replace === true ? { replace: true } : {}),
           });
           ctx.log.info('api.saved', { fn: saved.fn, version: saved.version });
+          await ctx.emit('api_fn.saved', { fn: saved.fn, service: ApiFnSpec.parse(args.payload).service, version: saved.version, how: 'save_api', by: ctx.run.user.id });
           return ctx.done({ fn: saved.fn, version: saved.version });
         },
       },
@@ -150,6 +197,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
                   kind: API_KIND, name: save.name, description: save.description, instructions: `Asked for: ${args.request}`, payload: save.payload,
                   examples: save.examples, tags: ['api', save.service],
                 });
+                await ctx.emit('api_fn.saved', { fn: saved.fn, service: save.service, version: saved.version, how: 'make_api', by: ctx.run.user.id });
                 return { fn: saved.fn, version: saved.version };
               },
             },
@@ -242,6 +290,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
             ctx.log.info('api.exchange', { method: outcome.exchange.method, url: outcome.exchange.url, status: status ?? null, headers: outcome.exchange.headers.map((header) => `${header.key}: ${header.value}`) });
             return ctx.done(outcome.result ?? null);
           } catch (error) {
+            await requestEvents(ctx, spec.service, error);
             if (error instanceof NoCredential) return ctx.fail('caller', error.message, { code: 'not-connected' });
             const message = failure(error);
             if (message === undefined) throw error;
