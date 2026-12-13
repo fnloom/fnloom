@@ -7,7 +7,7 @@ summary: "Signatures and options for the server: serve and the implementation."
 question: "What are the exact signatures and options in the API of the server: serve and the implementation?"
 when: "When writing code for the server: serve and the implementation and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-13"
 parent: "fs/authoring.server"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -15,11 +15,11 @@ niche: "developer"
 choices:
   - to: "fs/authoring.server.reference.serve"
     when: "Pick this for serve, ServeOptions, McpServe, RunningSystem, RunningStatus, SystemImpl, FnImpl, ConnectImpl, SourceImpl, SourceCtx, SourceWatchCtx, SourceFile, ConnectionNeeded, loggedHost,…"
-  - to: "fs/authoring.server.reference.system-env"
-    when: "Pick this for SYSTEM_ENV, placeFolders, sdkEnv, SdkEnv, RESTART_CODE, SystemHost, LinkHost, LinkHostDeps, SystemStopped, SystemPatch, PairingDisplay, PairingShown, pairingDisplayFor,…"
+  - to: "fs/authoring.server.reference.defaultstatefolder"
+    when: "Pick this for defaultStateFolder, SYSTEM_ENV, placeFolders, sdkEnv, SdkEnv, RESTART_CODE, SystemHost, LinkHost, LinkHostDeps, SystemStopped, SystemPatch, PairingDisplay, PairingShown,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [serve … defaultStateFolder](context:fs/authoring.server.reference.serve)
-- [SYSTEM_ENV … QrRenderer](context:fs/authoring.server.reference.system-env)
+- [serve … systemState](context:fs/authoring.server.reference.serve)
+- [defaultStateFolder … QrRenderer](context:fs/authoring.server.reference.defaultstatefolder)

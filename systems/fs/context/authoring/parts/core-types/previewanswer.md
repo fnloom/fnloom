@@ -7,7 +7,7 @@ summary: "Core types: PreviewAnswer."
 question: "What fields does the core type PreviewAnswer have?"
 when: "When code uses the core type PreviewAnswer."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.limits-ts"
 suggest: "none"
@@ -567,7 +567,7 @@ type PreviewAnswer = {
         record: `${string}/${string}`;
         field: string;
       } | {
-        kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+        kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
         field: string;
       } | undefined;
       sensitivity?: "normal" | "personal" | undefined;

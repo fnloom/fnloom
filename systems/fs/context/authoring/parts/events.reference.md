@@ -7,7 +7,7 @@ summary: "Signatures and options for hub events: emitting and listening."
 question: "What are the exact signatures and options in the API of hub events: emitting and listening?"
 when: "When writing code for hub events: emitting and listening and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.events"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -34,7 +34,7 @@ A kit's shared event set: each event gets its key as its family, so systems that
 `events` emit one shape a listener names across all of them (`*\/mail.received`).
 
 ```ts
-function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): E;
+function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): KitEvents<E>;
 ```
 
 #### `eventDecl`
@@ -51,13 +51,13 @@ function eventDecl(name: string, def: AnyEventDef): EventDecl;
 
 function · `import { payloadOf } from '@fnloom/sdk'`
 
-An event's payload as its own event's type has it (dates as `Date`), for an `on` handler that hears it. Throws when it doesn't fit.
+An event's payload as one event's type has it (dates as `Date`), for an `on` handler whose pattern hears events of
+different types (`tasks/*`), where `event.payload` is `unknown`: name the one it is (`event.name`) and read it.
+Throws when it doesn't fit, or the event was kept as a summary (no payload).
 
 ```ts
-function payloadOf<P>(ref: Pick<EventRef<QualifiedName, P>, "payload" | "name">, event: Pick<EventView, "payload" | "name">): P;
+function payloadOf<P>(ref: { readonly payload: GinType<P>; }, event: { readonly name: string; readonly payload?: unknown; }): P;
 ```
-
-Refers to: [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname).
 
 #### `EventInput`
 
@@ -82,12 +82,15 @@ interface EventInput<P> {
   /** `personal` for someone's mail, calendar or files; default `normal`. */
   readonly sensitivity?: EventSensitivity;
   /** Top-level text fields outsiders wrote (a mail subject, a file name), fenced whenever a model reads them. */
-  readonly untrusted?: ReadonlyArray<keyof P & string>;
+  readonly untrusted?: ReadonlyArray<keyof NoInfer<P> & string>;
   /** Text fields searched with the title, and whether to ask for vectors. */
-  readonly search?: { readonly text: ReadonlyArray<keyof P & string>; readonly embed: boolean };
-  /** One payload, checked against the type now: used to test triggers, preview the builder and document it. */
-  readonly sample: P;
-  readonly examples?: ReadonlyArray<{ readonly payload: P; readonly note?: string }>;
+  readonly search?: { readonly text: ReadonlyArray<keyof NoInfer<P> & string>; readonly embed: boolean };
+  /**
+   * One payload, checked against the type now: used to test triggers, preview the builder and document it. It never
+   * widens the payload's type (`P` is the payload's alone), so an enum stays its values.
+   */
+  readonly sample: NoInfer<P>;
+  readonly examples?: ReadonlyArray<{ readonly payload: NoInfer<P>; readonly note?: string }>;
   /** Whether it is on when the system first goes live (default on). */
   readonly default?: 'on' | 'off';
   /** The emits per minute it expects at most (default 600). */
@@ -150,7 +153,7 @@ A hub event the system listens to (`listens`), delivered at least once: `event.i
 the person a person's event is for; act as them (`ctx.runs.start`), never as a super-user.
 
 ```ts
-type ListenHandler<Cfg, O extends AnyOwn = Own> = (event: EventView, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+type ListenHandler<Cfg, O extends AnyOwn = Own, P = unknown> = (event: ListenEvent<P>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 ```
 
 #### `EventEmits`
@@ -162,6 +165,12 @@ the event's type here, then by the hub, which stamps the run, its person and cha
 its log and hands it to whoever may listen. An event that is off, or a hub without events, is a quiet no-op
 (`stored: false`); a payload that doesn't fit, or an undeclared event, throws.
 
+Typed by the contract (`E`, its events' refs): `emit` takes only the system's own events, by ref
+(`contract.events['task.state_changed']`) or local name (`'task.state_changed'`), and the payload is exactly that
+event's type: every required field, no others, enums as their values. Another system's event, an undeclared name or
+a payload that doesn't fit is a compile error; the checks at run time stay for JavaScript callers. A context typed
+without a contract (`SystemCtx` as is) takes any event's ref, its payload typed by it, and no names.
+
 ```ts
 if (ctx.events.on(tasks.events['task.state_changed'])) {
   await ctx.emit(tasks.events['task.state_changed'], { task: task.id, name: task.name, from, to });
@@ -169,14 +178,11 @@ if (ctx.events.on(tasks.events['task.state_changed'])) {
 ```
 
 ```ts
-interface EventEmits {
-  emit<P>(event: EventRef<QualifiedName, P>, payload: P, options?: EmitOptions): Promise<EmitOutcome>;
-  emit(event: string, payload: Readonly<Record<string, unknown>>, options?: EmitOptions): Promise<EmitOutcome>;
-  readonly events: EventSwitches;
+interface EventEmits<E extends AnyEventRef = AnyEventRef> {
+  emit<R extends E | EventKey<E>>(event: R, payload: NoInfer<EmitPayload<E, R>>, options?: EmitOptions): Promise<EmitOutcome>;
+  readonly events: EventSwitches<E>;
 }
 ```
-
-Refers to: [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname).
 
 #### `EmitOptions`
 
@@ -218,12 +224,171 @@ Refers to: [`EventId`](context:fs/authoring.core-types.events-ts#core-eventid).
 interface · `import { EventSwitches } from '@fnloom/sdk'`
 
 Which of the system's declared events are on now, so it can skip building a costly payload for one that is off.
+Typed as `ctx.emit` is: only the contract's own events, by ref or local name.
 
 ```ts
-interface EventSwitches {
+interface EventSwitches<E extends AnyEventRef = AnyEventRef> {
   /** Whether the event is declared, the hub keeps events, and the admin has it on. */
-  on(event: EventRef | string): boolean;
+  on(event: E | EventKey<E>): boolean;
 }
+```
+
+#### `AnyEventRef`
+
+type · `import { AnyEventRef } from '@fnloom/sdk'`
+
+Any event's ref, whatever its system and payload: the bound every contract's own refs take.
+
+```ts
+type AnyEventRef = EventRef;
+```
+
+#### `EventKey`
+
+type · `import { EventKey } from '@fnloom/sdk'`
+
+The local names of a contract's own events (`E`, the union of their refs): what `ctx.emit` takes as a string.
+
+```ts
+type EventKey<E> = E extends EventRef<infer N> ? LocalOf<N> : never;
+```
+
+#### `EmitPayload`
+
+type · `import { EmitPayload } from '@fnloom/sdk'`
+
+What `ctx.emit` takes for `R`: the payload of that one event of `E` (its ref, or its local name), exactly as its gin
+type has it (required fields required, enums as literal unions).
+
+```ts
+type EmitPayload<E, R> = R extends string
+? EventPayloadOf<Extract<E, { readonly name: QualifiedName<string, R> }>>
+: EventPayloadOf<R>;
+```
+
+Refers to: [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname).
+
+#### `EventPayloadOf`
+
+type · `import { EventPayloadOf } from '@fnloom/sdk'`
+
+The payload type of an event ref (or of a declaration, a kit's event among them).
+
+```ts
+type EventPayloadOf<R> = R extends { readonly payload: GinType<infer P> } ? P : never;
+```
+
+#### `KitEventDef`
+
+type · `import { KitEventDef } from '@fnloom/sdk'`
+
+A kit's event (`kitEvents`): its declaration with its family, typed, so listening to `*\/<family>` (by giving it in
+`listens`) hears the family's payload type.
+
+```ts
+type KitEventDef<F extends string, P> = EventDef<P> & { readonly family: F };
+```
+
+#### `AnyKitEventDef`
+
+type · `import { AnyKitEventDef } from '@fnloom/sdk'`
+
+Any kit event, whatever its family and payload.
+
+```ts
+type AnyKitEventDef = KitEventDef<string, any>;
+```
+
+#### `KitEvents`
+
+type · `import { KitEvents } from '@fnloom/sdk'`
+
+A kit's events as `kitEvents` gives them: each its own family, by its key.
+
+```ts
+type KitEvents<E extends Record<string, AnyEventDef>> = { readonly [K in keyof E & string]: E[K] extends EventDef<infer P> ? KitEventDef<K, P> : never };
+```
+
+#### `ListenEntry`
+
+type · `import { ListenEntry } from '@fnloom/sdk'`
+
+What a contract's `listens` holds: a pattern (`hub/run.settled`, `tasks/*`, `*\/mail.received`), another system's
+event ref (`tasks.events['task.done']`, heard as `tasks/task.done`), or a kit's event (`syncEvents['sync.failed']`,
+heard as its family across systems, `*\/sync.failed`). A ref or a kit event types its `on` handler's payload.
+
+```ts
+type ListenEntry = string | AnyEventRef | AnyKitEventDef;
+```
+
+#### `ListenPattern`
+
+type · `import { ListenPattern } from '@fnloom/sdk'`
+
+The pattern a `listens` entry stands for: a string as it is, a ref's name, a kit event's family across systems.
+
+```ts
+type ListenPattern<L> = L extends string ? L : L extends { readonly ref: 'event'; readonly name: infer N extends string } ? N : L extends { readonly family: infer F extends string } ? `*/${F}` : never;
+```
+
+#### `listenPattern`
+
+function · `import { listenPattern } from '@fnloom/sdk'`
+
+A `listens` entry's pattern at run time (as `ListenPattern` types it).
+
+```ts
+function listenPattern(entry: ListenEntry): string;
+```
+
+#### `ListenEvent`
+
+interface · `import { ListenEvent } from '@fnloom/sdk'`
+
+A hub event as an `on` handler hears it: the event (`EventView`) with its payload typed `P`, read with the type the
+listen names (dates as `Date`). The payload is `undefined` when the event was kept as a summary, or when it doesn't
+fit that type (an emitter whose type changed: logged). Where the pattern hears events of different types, `P` is
+`unknown`: read it with `payloadOf(ref, event)` once `event.name` says which it is.
+
+```ts
+interface ListenEvent<P = unknown> extends Omit<EventView, 'payload'> {
+  readonly payload?: P | undefined;
+}
+```
+
+#### `OwnEvents`
+
+type · `import { OwnEvents } from '@fnloom/sdk'`
+
+The refs of a contract's own events, as a union: what its contexts' `emit` takes.
+
+```ts
+type OwnEvents<C extends ContractShape> = { [K in keyof C['events']]: C['events'][K] extends EventDef<infer P> ? EventRef<Q<C['system'], K>, P> : never }[keyof C['events']];
+```
+
+#### `ListenPatterns`
+
+type · `import { ListenPatterns } from '@fnloom/sdk'`
+
+The patterns a contract listens to: its `on` handlers' keys.
+
+```ts
+type ListenPatterns<C extends ContractShape> = ListenPattern<C['listens'][number]>;
+```
+
+#### `ListenPayload`
+
+type · `import { ListenPayload } from '@fnloom/sdk'`
+
+The payload an `on` handler for pattern `Pat` hears: the type of the event a `listens` ref or kit event names; for
+a string, the type of the contract's own event it names, or of its own kit family (`*\/sync.failed`); otherwise
+(another system's events by name, a wildcard over events of different types) `unknown`, read with `payloadOf`.
+
+```ts
+type ListenPayload<C extends ContractShape, Pat extends string> =
+[TypedListens<Extract<C['listens'][number], { readonly payload: unknown }>, Pat>] extends [never]
+  ? OwnListenPayload<C, Pat>
+  : EventPayloadOf<TypedListens<Extract<C['listens'][number], { readonly payload: unknown }>, Pat>>;
 ```
 
 #### `EVENTS_FEATURE`
@@ -285,7 +450,7 @@ type EventDecl = {
     record: `${string}/${string}`;
     field: string;
   } | {
-    kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+    kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
     field: string;
   } | undefined;
   sensitivity?: "normal" | "personal" | undefined;
@@ -455,7 +620,7 @@ type EventSubject = {
   record: `${string}/${string}`;
   field: string;
 } | {
-  kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+  kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
   field: string;
 };
 ```

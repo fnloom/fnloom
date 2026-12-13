@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -378,7 +378,7 @@ type Manifest = {
       record: `${string}/${string}`;
       field: string;
     } | {
-      kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+      kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
       field: string;
     } | undefined;
     sensitivity?: "normal" | "personal" | undefined;

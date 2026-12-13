@@ -68,8 +68,10 @@ export const template = system('template', {
     // events: facts this system tells the hub ("a thing was done"), each made with
     // `event({ description, title, payload, audience, sample })`: a `g.obj` payload of ids and short summaries (never
     // secrets), a title template over its fields, who may see one, and a sample checked against the payload. Code emits
-    // one with `ctx.emit(template.events['thing.done'], { ... })` (it needs `'events'` in `grants.hub`); the hub keeps it
-    // and hands it to whoever may listen. For example:
+    // one with `ctx.emit('thing.done', { ... })` or `ctx.emit(template.events['thing.done'], { ... })` (it needs
+    // `'events'` in `grants.hub`); the hub keeps it and hands it to whoever may listen. `ctx.emit` is typed by this
+    // contract: only its own events, each payload exactly its type, so a wrong field, a missing one, an extra one or
+    // another system's event doesn't compile. For example:
     //   events: {
     //     'thing.done': event({
     //       description: 'A thing was done. Fires once per thing, whoever did it.',
@@ -79,8 +81,10 @@ export const template = system('template', {
     //       sample: { thing: 't1', name: 'Water the plants' },
     //     }),
     //   },
-    // listens: the hub events its implementation handles in `on` (`'hub/run.settled'`, a family `'*/mail.received'`),
-    // delivered at least once (key what a handler does by `event.id`).
+    // listens: the hub events its implementation handles in `on`, keyed by pattern (`'hub/run.settled'`, a family
+    // `'*/mail.received'`), delivered at least once (key what a handler does by `event.id`). Give another system's ref
+    // (`tasks.events['task.done']`) or a kit's event (`syncEvents['sync.failed']`) instead of a pattern to type the
+    // handler's `event.payload`; a pattern over events of different types hears `unknown` (read it with `payloadOf`).
     // TODO: declare events and listens, or delete this comment.
 
     // hooks: user-message hooks that add information before the LLM sees a message, each made with

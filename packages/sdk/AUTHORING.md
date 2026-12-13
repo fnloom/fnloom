@@ -748,8 +748,10 @@ export const template = system('template', {
     // events: facts this system tells the hub ("a thing was done"), each made with
     // `event({ description, title, payload, audience, sample })`: a `g.obj` payload of ids and short summaries (never
     // secrets), a title template over its fields, who may see one, and a sample checked against the payload. Code emits
-    // one with `ctx.emit(template.events['thing.done'], { ... })` (it needs `'events'` in `grants.hub`); the hub keeps it
-    // and hands it to whoever may listen. For example:
+    // one with `ctx.emit('thing.done', { ... })` or `ctx.emit(template.events['thing.done'], { ... })` (it needs
+    // `'events'` in `grants.hub`); the hub keeps it and hands it to whoever may listen. `ctx.emit` is typed by this
+    // contract: only its own events, each payload exactly its type, so a wrong field, a missing one, an extra one or
+    // another system's event doesn't compile. For example:
     //   events: {
     //     'thing.done': event({
     //       description: 'A thing was done. Fires once per thing, whoever did it.',
@@ -759,8 +761,10 @@ export const template = system('template', {
     //       sample: { thing: 't1', name: 'Water the plants' },
     //     }),
     //   },
-    // listens: the hub events its implementation handles in `on` (`'hub/run.settled'`, a family `'*/mail.received'`),
-    // delivered at least once (key what a handler does by `event.id`).
+    // listens: the hub events its implementation handles in `on`, keyed by pattern (`'hub/run.settled'`, a family
+    // `'*/mail.received'`), delivered at least once (key what a handler does by `event.id`). Give another system's ref
+    // (`tasks.events['task.done']`) or a kit's event (`syncEvents['sync.failed']`) instead of a pattern to type the
+    // handler's `event.payload`; a pattern over events of different types hears `unknown` (read it with `payloadOf`).
     // TODO: declare events and listens, or delete this comment.
 
     // hooks: user-message hooks that add information before the LLM sees a message, each made with
@@ -1130,9 +1134,11 @@ interface ContractShape {
   events: Record<string, AnyEventDef>;
   /**
    * The hub events its implementation listens to: names (`tasks/task.done`), families (`*\/mail.received`) or a
-   * system's every event (`tasks/*`). Each needs an `on` handler; the hub delivers them at least once.
+   * system's every event (`tasks/*`); or, to type the handler's payload, another system's event ref
+   * (`tasks.events['task.done']`) or a kit's event (`syncEvents['sync.failed']`, its family across systems). Each
+   * needs an `on` handler, keyed by its pattern; the hub delivers them at least once.
    */
-  listens: readonly string[];
+  listens: readonly ListenEntry[];
   /** Model providers it brings (`provider()`), served by its implementation. */
   providers: Record<string, ProviderDef>;
   /**
@@ -1228,7 +1234,7 @@ type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
         : K extends 'sources'
           ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
         : K extends 'listens'
-          ? (P extends { listens: infer X extends readonly string[] } ? readonly [...C['listens'], ...X] : C['listens'])
+          ? (P extends { listens: infer X extends readonly ListenEntry[] } ? readonly [...C['listens'], ...X] : C['listens'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
@@ -9945,8 +9951,11 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly resources?: ResourceProvider;
   /** Hub events to receive. */
   readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
-  /** A handler for each pattern the contract `listens` to (`ListenHandler`). */
-  readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
+  /**
+   * A handler for each pattern the contract `listens` to (`ListenHandler`), keyed by the pattern; its event's
+   * payload is typed by what the pattern names (`ListenPayload`).
+   */
+  readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
   readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
@@ -10549,7 +10558,7 @@ What a run gets besides its args. Typed by its fn: only its deps can be called, 
 progress steps can be reported, and the outcome helpers take its result, undo and resume types.
 
 ```ts
-interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
+interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits<O['events']> {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */
@@ -10667,7 +10676,7 @@ Refers to: [`Link`](#core-link), [`QualifiedName`](#core-qualifiedname).
 interface · `import { SystemCtx } from '@fnloom/sdk'`
 
 ```ts
-interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
+interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits<O['events']> {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -11994,13 +12003,21 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
 
 ### Emitting
 
-The `events` grant lets a system emit. `ctx.emit` takes the event's ref (typed by its payload) or its name:
+The `events` grant lets a system emit. `ctx.emit` takes one of the contract's own events, by its ref or its local
+name, and its payload:
 
 ```ts
 if (ctx.events.on(chores.events['task.moved'])) {
   await ctx.emit(chores.events['task.moved'], { task: task.id, name: task.name, to: 'done' });
 }
+await ctx.emit('task.moved', { task: task.id, name: task.name, to: 'open' }, { dedupe: `${task.id}:open` });
 ```
+
+Every context the implementation gets is typed by its own contract, so mistakes don't compile: a field of the wrong
+type, a missing field, a field the payload doesn't have, a value outside an enum, an undeclared name, another system's
+event, or options of the wrong type. `ctx.events.on` takes the same. The payload's type is the event's own (from its
+ref or name), never widened by what is passed. A context typed without a contract (a helper taking `SystemCtx`) takes
+any event's ref, its payload typed by that ref, and no names; the SDK checks every emit at run time too, for JavaScript.
 
 Inside a run, the hub stamps the run, its person and its chat; outside one, the system itself. `ctx.events.on` says
 whether an event is on now (an admin may turn it off), so a costly payload is built only when it will be kept. An emit
@@ -12010,25 +12027,35 @@ sync loop that may see an item again); `cause` names the event this one follows 
 
 ### Listening
 
-A system hears hub events by naming them in `listens` and handling them in `on`:
+A system hears hub events by naming them in `listens` and handling them in `on`, keyed by pattern. A pattern is a
+string (`'hub/run.settled'`, `'tasks/*'`, `'*/mail.received'`); to type a handler's payload, give another system's
+event ref (heard as its name) or a kit's event (heard as its family, across systems) instead:
 
 ```ts
-.with({ listens: ['hub/run.settled', '*/mail.received'] })
+.with({ listens: ['hub/run.settled', 'tasks/*', tasks.events['task.done'], mailEvents['mail.received']] })
 
 chores.implement({
   on: {
-    'hub/run.settled': async (event, ctx) => { … },
-    '*/mail.received': async (event, ctx) => { … },
+    'tasks/task.done': async (event, ctx) => { event.payload?.name; },       // typed: { task, name } | undefined
+    '*/mail.received': async (event, ctx) => { event.payload?.subject; },    // the family's type
+    'tasks/*': async (event, ctx) => {                                       // events of several types: unknown
+      if (event.name === tasks.events['task.added'].name) { const added = payloadOf(tasks.events['task.added'], event); }
+    },
+    'hub/run.settled': async (event, ctx) => { … },                          // unknown
   },
 });
 ```
+
+`on` takes only the patterns `listens` names. A string naming the contract's own event, or its own kit family, is typed
+too. A typed handler's payload is read with its type (dates as `Date`); it is `undefined` when the event was kept as
+a summary, or when it doesn't fit (an emitter whose type changed, logged), so one stale listener never blocks delivery.
 
 Delivery is at least once: `event.id` is the key to make a handler idempotent (the SDK skips an id it already handled in
 this process), and a handler that throws has the hub send the batch again later. The system hears only what it may
 see: its own events, `members` events, record events of its own types (any type with the `data` grant), runs of its own
 fns, and person events (personal ones only when an admin allows it), each with `event.for` the person it is about; act
 as them (`ctx.runs.start`), never as a super-user. While it is disconnected its place is kept, and it catches up when
-it connects. `payloadOf(ref, event)` reads a payload as its event's type.
+it connects. `payloadOf(ref, event)` reads an `unknown` payload as one event's type, throwing when it doesn't fit.
 
 ### Reference: hub events: emitting and listening
 
@@ -12050,7 +12077,7 @@ A kit's shared event set: each event gets its key as its family, so systems that
 `events` emit one shape a listener names across all of them (`*\/mail.received`).
 
 ```ts
-function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): E;
+function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): KitEvents<E>;
 ```
 
 #### `eventDecl`
@@ -12067,13 +12094,13 @@ function eventDecl(name: string, def: AnyEventDef): EventDecl;
 
 function · `import { payloadOf } from '@fnloom/sdk'`
 
-An event's payload as its own event's type has it (dates as `Date`), for an `on` handler that hears it. Throws when it doesn't fit.
+An event's payload as one event's type has it (dates as `Date`), for an `on` handler whose pattern hears events of
+different types (`tasks/*`), where `event.payload` is `unknown`: name the one it is (`event.name`) and read it.
+Throws when it doesn't fit, or the event was kept as a summary (no payload).
 
 ```ts
-function payloadOf<P>(ref: Pick<EventRef<QualifiedName, P>, "payload" | "name">, event: Pick<EventView, "payload" | "name">): P;
+function payloadOf<P>(ref: { readonly payload: GinType<P>; }, event: { readonly name: string; readonly payload?: unknown; }): P;
 ```
-
-Refers to: [`QualifiedName`](#core-qualifiedname).
 
 #### `EventInput`
 
@@ -12098,12 +12125,15 @@ interface EventInput<P> {
   /** `personal` for someone's mail, calendar or files; default `normal`. */
   readonly sensitivity?: EventSensitivity;
   /** Top-level text fields outsiders wrote (a mail subject, a file name), fenced whenever a model reads them. */
-  readonly untrusted?: ReadonlyArray<keyof P & string>;
+  readonly untrusted?: ReadonlyArray<keyof NoInfer<P> & string>;
   /** Text fields searched with the title, and whether to ask for vectors. */
-  readonly search?: { readonly text: ReadonlyArray<keyof P & string>; readonly embed: boolean };
-  /** One payload, checked against the type now: used to test triggers, preview the builder and document it. */
-  readonly sample: P;
-  readonly examples?: ReadonlyArray<{ readonly payload: P; readonly note?: string }>;
+  readonly search?: { readonly text: ReadonlyArray<keyof NoInfer<P> & string>; readonly embed: boolean };
+  /**
+   * One payload, checked against the type now: used to test triggers, preview the builder and document it. It never
+   * widens the payload's type (`P` is the payload's alone), so an enum stays its values.
+   */
+  readonly sample: NoInfer<P>;
+  readonly examples?: ReadonlyArray<{ readonly payload: NoInfer<P>; readonly note?: string }>;
   /** Whether it is on when the system first goes live (default on). */
   readonly default?: 'on' | 'off';
   /** The emits per minute it expects at most (default 600). */
@@ -12166,7 +12196,7 @@ A hub event the system listens to (`listens`), delivered at least once: `event.i
 the person a person's event is for; act as them (`ctx.runs.start`), never as a super-user.
 
 ```ts
-type ListenHandler<Cfg, O extends AnyOwn = Own> = (event: EventView, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+type ListenHandler<Cfg, O extends AnyOwn = Own, P = unknown> = (event: ListenEvent<P>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 ```
 
 #### `EventEmits`
@@ -12178,6 +12208,12 @@ the event's type here, then by the hub, which stamps the run, its person and cha
 its log and hands it to whoever may listen. An event that is off, or a hub without events, is a quiet no-op
 (`stored: false`); a payload that doesn't fit, or an undeclared event, throws.
 
+Typed by the contract (`E`, its events' refs): `emit` takes only the system's own events, by ref
+(`contract.events['task.state_changed']`) or local name (`'task.state_changed'`), and the payload is exactly that
+event's type: every required field, no others, enums as their values. Another system's event, an undeclared name or
+a payload that doesn't fit is a compile error; the checks at run time stay for JavaScript callers. A context typed
+without a contract (`SystemCtx` as is) takes any event's ref, its payload typed by it, and no names.
+
 ```ts
 if (ctx.events.on(tasks.events['task.state_changed'])) {
   await ctx.emit(tasks.events['task.state_changed'], { task: task.id, name: task.name, from, to });
@@ -12185,14 +12221,11 @@ if (ctx.events.on(tasks.events['task.state_changed'])) {
 ```
 
 ```ts
-interface EventEmits {
-  emit<P>(event: EventRef<QualifiedName, P>, payload: P, options?: EmitOptions): Promise<EmitOutcome>;
-  emit(event: string, payload: Readonly<Record<string, unknown>>, options?: EmitOptions): Promise<EmitOutcome>;
-  readonly events: EventSwitches;
+interface EventEmits<E extends AnyEventRef = AnyEventRef> {
+  emit<R extends E | EventKey<E>>(event: R, payload: NoInfer<EmitPayload<E, R>>, options?: EmitOptions): Promise<EmitOutcome>;
+  readonly events: EventSwitches<E>;
 }
 ```
-
-Refers to: [`QualifiedName`](#core-qualifiedname).
 
 #### `EmitOptions`
 
@@ -12234,12 +12267,171 @@ Refers to: [`EventId`](#core-eventid).
 interface · `import { EventSwitches } from '@fnloom/sdk'`
 
 Which of the system's declared events are on now, so it can skip building a costly payload for one that is off.
+Typed as `ctx.emit` is: only the contract's own events, by ref or local name.
 
 ```ts
-interface EventSwitches {
+interface EventSwitches<E extends AnyEventRef = AnyEventRef> {
   /** Whether the event is declared, the hub keeps events, and the admin has it on. */
-  on(event: EventRef | string): boolean;
+  on(event: E | EventKey<E>): boolean;
 }
+```
+
+#### `AnyEventRef`
+
+type · `import { AnyEventRef } from '@fnloom/sdk'`
+
+Any event's ref, whatever its system and payload: the bound every contract's own refs take.
+
+```ts
+type AnyEventRef = EventRef;
+```
+
+#### `EventKey`
+
+type · `import { EventKey } from '@fnloom/sdk'`
+
+The local names of a contract's own events (`E`, the union of their refs): what `ctx.emit` takes as a string.
+
+```ts
+type EventKey<E> = E extends EventRef<infer N> ? LocalOf<N> : never;
+```
+
+#### `EmitPayload`
+
+type · `import { EmitPayload } from '@fnloom/sdk'`
+
+What `ctx.emit` takes for `R`: the payload of that one event of `E` (its ref, or its local name), exactly as its gin
+type has it (required fields required, enums as literal unions).
+
+```ts
+type EmitPayload<E, R> = R extends string
+? EventPayloadOf<Extract<E, { readonly name: QualifiedName<string, R> }>>
+: EventPayloadOf<R>;
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `EventPayloadOf`
+
+type · `import { EventPayloadOf } from '@fnloom/sdk'`
+
+The payload type of an event ref (or of a declaration, a kit's event among them).
+
+```ts
+type EventPayloadOf<R> = R extends { readonly payload: GinType<infer P> } ? P : never;
+```
+
+#### `KitEventDef`
+
+type · `import { KitEventDef } from '@fnloom/sdk'`
+
+A kit's event (`kitEvents`): its declaration with its family, typed, so listening to `*\/<family>` (by giving it in
+`listens`) hears the family's payload type.
+
+```ts
+type KitEventDef<F extends string, P> = EventDef<P> & { readonly family: F };
+```
+
+#### `AnyKitEventDef`
+
+type · `import { AnyKitEventDef } from '@fnloom/sdk'`
+
+Any kit event, whatever its family and payload.
+
+```ts
+type AnyKitEventDef = KitEventDef<string, any>;
+```
+
+#### `KitEvents`
+
+type · `import { KitEvents } from '@fnloom/sdk'`
+
+A kit's events as `kitEvents` gives them: each its own family, by its key.
+
+```ts
+type KitEvents<E extends Record<string, AnyEventDef>> = { readonly [K in keyof E & string]: E[K] extends EventDef<infer P> ? KitEventDef<K, P> : never };
+```
+
+#### `ListenEntry`
+
+type · `import { ListenEntry } from '@fnloom/sdk'`
+
+What a contract's `listens` holds: a pattern (`hub/run.settled`, `tasks/*`, `*\/mail.received`), another system's
+event ref (`tasks.events['task.done']`, heard as `tasks/task.done`), or a kit's event (`syncEvents['sync.failed']`,
+heard as its family across systems, `*\/sync.failed`). A ref or a kit event types its `on` handler's payload.
+
+```ts
+type ListenEntry = string | AnyEventRef | AnyKitEventDef;
+```
+
+#### `ListenPattern`
+
+type · `import { ListenPattern } from '@fnloom/sdk'`
+
+The pattern a `listens` entry stands for: a string as it is, a ref's name, a kit event's family across systems.
+
+```ts
+type ListenPattern<L> = L extends string ? L : L extends { readonly ref: 'event'; readonly name: infer N extends string } ? N : L extends { readonly family: infer F extends string } ? `*/${F}` : never;
+```
+
+#### `listenPattern`
+
+function · `import { listenPattern } from '@fnloom/sdk'`
+
+A `listens` entry's pattern at run time (as `ListenPattern` types it).
+
+```ts
+function listenPattern(entry: ListenEntry): string;
+```
+
+#### `ListenEvent`
+
+interface · `import { ListenEvent } from '@fnloom/sdk'`
+
+A hub event as an `on` handler hears it: the event (`EventView`) with its payload typed `P`, read with the type the
+listen names (dates as `Date`). The payload is `undefined` when the event was kept as a summary, or when it doesn't
+fit that type (an emitter whose type changed: logged). Where the pattern hears events of different types, `P` is
+`unknown`: read it with `payloadOf(ref, event)` once `event.name` says which it is.
+
+```ts
+interface ListenEvent<P = unknown> extends Omit<EventView, 'payload'> {
+  readonly payload?: P | undefined;
+}
+```
+
+#### `OwnEvents`
+
+type · `import { OwnEvents } from '@fnloom/sdk'`
+
+The refs of a contract's own events, as a union: what its contexts' `emit` takes.
+
+```ts
+type OwnEvents<C extends ContractShape> = { [K in keyof C['events']]: C['events'][K] extends EventDef<infer P> ? EventRef<Q<C['system'], K>, P> : never }[keyof C['events']];
+```
+
+#### `ListenPatterns`
+
+type · `import { ListenPatterns } from '@fnloom/sdk'`
+
+The patterns a contract listens to: its `on` handlers' keys.
+
+```ts
+type ListenPatterns<C extends ContractShape> = ListenPattern<C['listens'][number]>;
+```
+
+#### `ListenPayload`
+
+type · `import { ListenPayload } from '@fnloom/sdk'`
+
+The payload an `on` handler for pattern `Pat` hears: the type of the event a `listens` ref or kit event names; for
+a string, the type of the contract's own event it names, or of its own kit family (`*\/sync.failed`); otherwise
+(another system's events by name, a wildcard over events of different types) `unknown`, read with `payloadOf`.
+
+```ts
+type ListenPayload<C extends ContractShape, Pat extends string> =
+[TypedListens<Extract<C['listens'][number], { readonly payload: unknown }>, Pat>] extends [never]
+  ? OwnListenPayload<C, Pat>
+  : EventPayloadOf<TypedListens<Extract<C['listens'][number], { readonly payload: unknown }>, Pat>>;
 ```
 
 #### `EVENTS_FEATURE`
@@ -12301,7 +12493,7 @@ type EventDecl = {
     record: `${string}/${string}`;
     field: string;
   } | {
-    kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+    kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
     field: string;
   } | undefined;
   sensitivity?: "normal" | "personal" | undefined;
@@ -12471,7 +12663,7 @@ type EventSubject = {
   record: `${string}/${string}`;
   field: string;
 } | {
-  kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+  kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
   field: string;
 };
 ```
@@ -12593,7 +12785,8 @@ where a plain `SystemCtx` is taken and the other way round.
 type OwnOf<C extends ContractShape, Db extends StoreDb = StoreDb> = Own<
   { [K in keyof C['kinds']]: C['kinds'][K] extends KindDef<infer P> ? KindRef<Q<C['system'], K>, P> : never }[keyof C['kinds']],
   { [K in keyof C['pages']]: PageRef<Q<C['system'], K>> }[keyof C['pages']],
-  C['store'] extends StoreDecl ? SystemStore<Db> : SystemStore<StoreDb> | undefined
+  C['store'] extends StoreDecl ? SystemStore<Db> : SystemStore<StoreDb> | undefined,
+  OwnEvents<C>
 >;
 ```
 
@@ -12608,9 +12801,11 @@ types every ctx it hands out with its own (`OwnOf`), so another system's kind, f
 own do, and `ctx.store` is typed by the system's table interface (`implement<Db>`), or absent without a store.
 
 ```ts
-interface Own<K extends AnyKindRef = AnyKindRef, P extends AnyPageRef = AnyPageRef, S = SystemStore<StoreDb> | undefined> {
+interface Own<K extends AnyKindRef = AnyKindRef, P extends AnyPageRef = AnyPageRef, S = SystemStore<StoreDb> | undefined, E extends AnyEventRef = AnyEventRef> {
   readonly kinds: K;
   readonly pages: P;
+  /** The refs of its declared events: what `ctx.emit` and `ctx.events.on` take (by ref or local name). */
+  readonly events: E;
   /**
    * What `ctx.store` is (a type only): the store over the system's own tables (`SystemStore<Db>`) for a contract that
    * declares one; for one that doesn't, the plain context's (it is `undefined` at run time).
@@ -25279,7 +25474,7 @@ type PreviewAnswer = {
         record: `${string}/${string}`;
         field: string;
       } | {
-        kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+        kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
         field: string;
       } | undefined;
       sensitivity?: "normal" | "personal" | undefined;
@@ -27249,7 +27444,7 @@ type Manifest = {
       record: `${string}/${string}`;
       field: string;
     } | {
-      kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+      kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
       field: string;
     } | undefined;
     sensitivity?: "normal" | "personal" | undefined;

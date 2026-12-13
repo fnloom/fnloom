@@ -7,7 +7,7 @@ summary: "Signatures and options for the contract."
 question: "What are the exact signatures and options in the API of the contract?"
 when: "When writing code for the contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.contract"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -132,9 +132,11 @@ interface ContractShape {
   events: Record<string, AnyEventDef>;
   /**
    * The hub events its implementation listens to: names (`tasks/task.done`), families (`*\/mail.received`) or a
-   * system's every event (`tasks/*`). Each needs an `on` handler; the hub delivers them at least once.
+   * system's every event (`tasks/*`); or, to type the handler's payload, another system's event ref
+   * (`tasks.events['task.done']`) or a kit's event (`syncEvents['sync.failed']`, its family across systems). Each
+   * needs an `on` handler, keyed by its pattern; the hub delivers them at least once.
    */
-  listens: readonly string[];
+  listens: readonly ListenEntry[];
   /** Model providers it brings (`provider()`), served by its implementation. */
   providers: Record<string, ProviderDef>;
   /**
@@ -230,7 +232,7 @@ type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
         : K extends 'sources'
           ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
         : K extends 'listens'
-          ? (P extends { listens: infer X extends readonly string[] } ? readonly [...C['listens'], ...X] : C['listens'])
+          ? (P extends { listens: infer X extends readonly ListenEntry[] } ? readonly [...C['listens'], ...X] : C['listens'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
