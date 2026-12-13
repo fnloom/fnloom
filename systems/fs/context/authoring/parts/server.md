@@ -7,7 +7,7 @@ summary: "serve() and the implementation object the contract types."
 question: "How do I write a system's server/impl.ts and server/main.ts?"
 when: "When writing serve() and the implementation object the contract types."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.ctx"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: The run context and services."
 ---
 
-## 21. The server: serve and the implementation
+## 22. The server: serve and the implementation
 
 `serve(contract, impl, options, host?)` (from `@fnloom/sdk/server`) connects to the hub, pairs the first time, sends the
 manifest (or nothing when the hub already has this version of it), and serves the implementation over the link. It

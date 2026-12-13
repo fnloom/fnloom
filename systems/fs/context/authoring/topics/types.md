@@ -7,7 +7,7 @@ summary: "How every shape is written with gin, named types with methods, and sto
 question: "How does a harness system describe its values and keep its data?"
 when: "When writing the shape of args, results or config, a named type, records the hub keeps, or a store of the system's own."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -21,6 +21,8 @@ choices:
     when: "Pick this when the system keeps data people see, search or share: it lives in hub records, never in a file of its own."
   - to: "fs/authoring.store"
     when: "Pick this when the system keeps working tables of its own (a queue, an index, vectors it manages) that only its code reads."
+  - to: "fs/authoring.query"
+    when: "Pick this when the system's data lives outside the hub (a database, a service) and people should query it as they query the hub's records."
 ---
 
 # Types and data: gin, named types and stored types
@@ -31,5 +33,6 @@ How every shape is written with gin, named types with methods, and stored types 
 - [Named types and methods](context:fs/authoring.named-types): Named types (type()) and the methods on them.
 - [Stored types and the data system](context:fs/authoring.data): Stored types: records the hub keeps, checks, versions and searches; ctx.data to find, save and remove them.
 - [A store of the system’s own](context:fs/authoring.store): A store of the system’s own: store() in the contract, migrations, ctx.store (Kysely plus vectors) on SQLite, the hub, Postgres or SQL Server.
+- [Query sources](context:fs/authoring.query): Query sources: declaring queryable types (TypeDecl.query) and checking and running the hub data query's queries over them (impl.query: validate, run).
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

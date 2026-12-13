@@ -7,7 +7,7 @@ summary: "Kinds that make fns from a payload, and agents that are a prompt with 
 question: "How do I write a kind or an agent?"
 when: "When a system makes fns from a payload (a kind) or declares an agent: a prompt with the fns it may call."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.settings-attachments"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Settings and attachments."
 ---
 
-## 12. Kinds and agents
+## 13. Kinds and agents
 
 ### Kinds
 

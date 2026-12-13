@@ -16,34 +16,35 @@ _Every code sample is a compiled file of the repository, so it is correct for th
 5. [Named types and methods](#5-named-types-and-methods)
 6. [Stored types and the data system](#6-stored-types-and-the-data-system)
 7. [A store of the system’s own](#7-a-store-of-the-systems-own)
-8. [Fns](#8-fns)
-9. [Handlers and progress](#9-handlers-and-progress)
-10. [Session state, forms and display](#10-session-state-forms-and-display)
-11. [Outcomes: done, invalid input, failed, paused, cancelled, undo](#11-outcomes-done-invalid-input-failed-paused-cancelled-undo)
-12. [Kinds and agents](#12-kinds-and-agents)
-13. [Settings and attachments](#13-settings-and-attachments)
-14. [Context and commands](#14-context-and-commands)
-15. [Hooks](#15-hooks)
-16. [Mentions](#16-mentions)
-17. [Actions](#17-actions)
-18. [Model providers](#18-model-providers)
-19. [Resources, embedders and sectioners](#19-resources-embedders-and-sectioners)
-20. [The hub contract](#20-the-hub-contract)
-21. [The server: serve and the implementation](#21-the-server-serve-and-the-implementation)
-22. [The run context and services](#22-the-run-context-and-services)
-23. [Calling other fns](#23-calling-other-fns)
-24. [Config, events, lifecycle and data](#24-config-events-lifecycle-and-data)
-25. [Hub events: emitting and listening](#25-hub-events-emitting-and-listening)
-26. [Runs a system starts by itself, and notices](#26-runs-a-system-starts-by-itself-and-notices)
-27. [Remote services: fleets, sign-in and connections per instance](#27-remote-services-fleets-sign-in-and-connections-per-instance)
-28. [The client: renderers, inputs, resource views and pages](#28-the-client-renderers-inputs-resource-views-and-pages)
-29. [Visuals and widgets](#29-visuals-and-widgets)
-30. [Packaging: system.json, build, pack, install](#30-packaging-systemjson-build-pack-install)
-31. [Testing](#31-testing)
-32. [Common mistakes](#32-common-mistakes)
-33. [Worked examples](#33-worked-examples)
-34. [Runtime internals](#34-runtime-internals)
-35. [Core types](#35-core-types)
+8. [Query sources](#8-query-sources)
+9. [Fns](#9-fns)
+10. [Handlers and progress](#10-handlers-and-progress)
+11. [Session state, forms and display](#11-session-state-forms-and-display)
+12. [Outcomes: done, invalid input, failed, paused, cancelled, undo](#12-outcomes-done-invalid-input-failed-paused-cancelled-undo)
+13. [Kinds and agents](#13-kinds-and-agents)
+14. [Settings and attachments](#14-settings-and-attachments)
+15. [Context and commands](#15-context-and-commands)
+16. [Hooks](#16-hooks)
+17. [Mentions](#17-mentions)
+18. [Actions](#18-actions)
+19. [Model providers](#19-model-providers)
+20. [Resources, embedders and sectioners](#20-resources-embedders-and-sectioners)
+21. [The hub contract](#21-the-hub-contract)
+22. [The server: serve and the implementation](#22-the-server-serve-and-the-implementation)
+23. [The run context and services](#23-the-run-context-and-services)
+24. [Calling other fns](#24-calling-other-fns)
+25. [Config, events, lifecycle and data](#25-config-events-lifecycle-and-data)
+26. [Hub events: emitting and listening](#26-hub-events-emitting-and-listening)
+27. [Runs a system starts by itself, and notices](#27-runs-a-system-starts-by-itself-and-notices)
+28. [Remote services: fleets, sign-in and connections per instance](#28-remote-services-fleets-sign-in-and-connections-per-instance)
+29. [The client: renderers, inputs, resource views and pages](#29-the-client-renderers-inputs-resource-views-and-pages)
+30. [Visuals and widgets](#30-visuals-and-widgets)
+31. [Packaging: system.json, build, pack, install](#31-packaging-systemjson-build-pack-install)
+32. [Testing](#32-testing)
+33. [Common mistakes](#33-common-mistakes)
+34. [Worked examples](#34-worked-examples)
+35. [Runtime internals](#35-runtime-internals)
+36. [Core types](#36-core-types)
 
 ## 1. Start here
 
@@ -2342,9 +2343,23 @@ tidy: {
 },
 ```
 
+**Filtering a list field.** A top-level list of texts (`tags: g.list(g.text())`, or a list of a text enum) is filtered
+by its values wherever records are found (`ctx.data.find`, `hub/records_find`, the Data page): `has`, `hasAny`,
+`hasAll`, `hasNone` (values compared exactly), `contains` (any value holds the text, any case), `empty` and
+`notEmpty`. A list is never sorted on.
+
+```ts
+await ctx.data.find(Task, { query: { filters: [{ field: 'tags', op: 'hasAll', values: ['home', 'urgent'] }] } });
+```
+
 The hub's own fns read and write records too (`hub/records_find`, `hub/record_get`, `hub/records_table`,
 `hub/record_save`, `hub/record_remove`, `hub/data_sets`), so the chat can work with a system's data without the system
 writing a fn for every question. In tests the fake hub keeps records in memory (`kit.records(type)`, **Testing**).
+
+People and agents also query records of any shape (joins over declared refs, groups, sums) with the hub data query
+(`hub/records_types`, `hub/records_get_query`, saved `hub/data.<name>` queries), which the hub writes and runs over
+every stored type the asker sees; a system adds nothing for it. Data a system keeps outside the hub (a database, a
+service) joins in as a query source (**Query sources**).
 
 ### Reference: stored types and the data system
 
@@ -3091,7 +3106,128 @@ interface StoreDeadLetter {
 }
 ```
 
-## 8. Fns
+## 8. Query sources
+
+A system whose data lives outside the hub (a database, a service's tables) can let people query it the way they query
+the hub's own records, with the hub data query (`hub/records_types`, `hub/records_get_query`, saved `hub/data.<name>`
+queries, drill-down, the Data page's tables). It becomes a **query source**: it declares a query type for each of its
+queryable types, and checks and runs the queries the hub writes over them.
+
+**The hub is the only query author.** People and agents ask in words; the hub's authoring agent writes the query
+against the declared types, checks it, saves it, pages it, limits it and keeps it as a fn. A source never writes,
+edits or saves a query: it says what it can't run, and runs what it is given. A system with its own chat fns over its
+data still hands the writing to the hub's pipeline (`@fnloom/sdk/query`), as the database system's `get_query` does.
+
+### Declaring queryable types: `TypeDecl.query`
+
+A type is queryable when its declaration carries a `QueryTypeDecl` (`@fnloom/core`'s `query-source.ts`) in `query`:
+
+- `def`: the type's `@aeye/query` `TypeDef` as JSON: its fields with their field types, relations by name (joins),
+  indexes, identity and an estimate of its row count. Its `name` is the type's name in queries (a table's, `orders`).
+  The hub parses it with `@aeye/query` and checks every query against it; the backing (how a field is read, which
+  table it is) stays in the system.
+- `visibility`: who sees each field, by name: `user` (people only), `llm` (models only), `query` (only queries use
+  it: an internal id). A field it leaves out is everyone's.
+- `option`: `{ label, description? }`, the fields that label a record in search, pickers and mentions.
+- `describe`: an `@aeye/query` expression that reads a record as text in the person's own words.
+
+The manifest carries the declarations, so the hub knows every source's types without asking; they show in
+`hub/records_types` beside the hub's own stored types, one source per system instance, each person seeing the types
+whose audience lets them in (a `user` field is left out of what models read). The database system declares
+one per table after each scan (`systems/database/server/catalog.ts`: the engine's type of the table, its title column
+as `option.label`).
+
+### Checking and running: `impl.query`
+
+The implementation's `query: { validate, run }` (`QueryImpl` in `@fnloom/sdk`) serves the two link calls. Having it
+makes the system's hello say the `query` feature (`QUERY_FEATURE`), so a hub that doesn't know query sources, or a
+system without it, never sends either.
+
+Before calling either, the hub has already checked the query against the declared types (`@aeye/query`): it only
+reads, its joins chain at most two deep (four per select), every type and field it names is one the asker may see,
+and a saved query whose types changed since it was written is refused as stale. Before a run, the hub's cost estimate
+(the declared row counts) must be under the admin's cost limit (Admin › Limits › Data query).
+
+- `validate(request, ctx)` → `string[]`: the source's own checks, one problem per line (none: it can run it). The
+  request is `{ query, as }`: the query (`@aeye/query` `QueryDef` JSON) and who it is for. Refuse here what only the
+  source knows: not configured yet, a person it isn't shared with, a function its dialect lacks, a write on a read-only
+  database. The hub calls it on each draft the authoring agent tries, and again before every run.
+- `run(request, ctx)` → `QueryRows` (`{ columns, rows }`: the column names once, then each row in column order). The
+  request adds:
+  - `params`: the values of the query's params, bound by name. The page is a param too (`limit`, `offset`): the hub
+    pages every call (50 rows when a call gives no limit, at most 500), so the query arrives already paged;
+  - `includeTotal`: count the whole result too (`@aeye/query`'s `includeTotal`, a `$total` column among the rows);
+  - `maxRows`: answer at most this many rows (the page and one more, so the hub knows there is a next page);
+  - `timeout`: how long it may take, in ms (the admin's time limit); stop it and throw past it. The hub stops waiting
+    a moment after it anyway, and answers the person that the query ran too long;
+  - `as`: `{ user, run? }`, the person it runs for (and their run). Apply the source's own audience and row rules as
+    that person; never run it with more than they may see.
+
+  Compile it the source's own way, read only: the database system parses it with `parseQueryRequest`, emits SQL for
+  its dialect with its engine's `toSQL(query, dialect, { params, includeTotal })` over its own backings, and reads it
+  in a read-only transaction. Throw to refuse (the person sees the message).
+
+`ctx` is the system context: the config, the data folder, `ctx.data` as the system. Only an instance connected now
+whose hello says `query` is a source: one that is not is left out of `hub/records_types`, and a run that needs it is
+refused (`QUERY_SOURCE_GONE`, try again once it is connected).
+
+One query reads one source for now: the hub's records, or one system instance's types. Queries across sources are a
+later step.
+
+### The worked example: the database system
+
+`systems/database/server` is the query source to copy. `catalog.ts` declares each scanned table's `query` (the engine
+type, the title column); `impl.ts`'s `query` checks a request with `sourceProblems` (configured, `mayUse` on the
+database's audience for `request.as.user`, `compileQuery(engine, query, { readOnly: true })`) and runs it compiled for
+the database's own dialect (SQLite, Postgres, SQL Server), its rows cut to `maxRows`, refused past `timeout`:
+
+```ts
+system.implement({
+  fns: { … },
+  query: {
+    validate: (request) => Promise.resolve(sourceProblems(request.query, request.as.user)),
+    async run(request) {
+      const problems = sourceProblems(request.query, request.as.user);
+      if (problems.length > 0) { throw new Error(problems.join(' ')); }
+      const parsed = parseQueryRequest(engine, { query: request.query });
+      if (parsed.query === null) { throw new Error('The query could not be read.'); }
+      const emitted = engine.toSQL(parsed.query.toJSON(), dialect, { params: request.params, includeTotal: request.includeTotal });
+      const read = await withTimeout(db.read({ sql: emitted.sql, params: emitted.params }), request.timeout);
+      return { columns: read.columns, rows: read.rows.slice(0, request.maxRows) };
+    },
+  },
+});
+```
+
+### Testing a source
+
+`FakeHub` asks the connected system as the hub would: `hub.queryValidate({ query, as })` answers `{ problems }`, and
+`hub.queryRun({ query, params, includeTotal, maxRows, timeout, as })` answers the rows (or rejects with the source's
+refusal). Test what the source decides: a good query runs, a field it doesn't have and a write are problems, a person
+it isn't shared with is refused by both, rows stop at `maxRows`. `systems/database/server/link.test.ts` does each.
+
+### Reference: query sources
+
+#### `QueryImpl`
+
+interface · `import { QueryImpl } from '@fnloom/sdk'`
+
+A query source (`@fnloom/core`'s `query-source.ts`): the system's queryable types (`TypeDecl.query`) are checked
+and run here, over queries the hub wrote and checked against the declared types; the system never writes a query
+itself. `validate` says what it can't run (none: it can); `run` runs one read only, within `request.timeout` ms,
+as `request.as` (apply the source's own audience), answering at most `request.maxRows` rows. Having it makes the
+hello say the `query` feature, so an older hub (or system) never sends either call.
+
+```ts
+interface QueryImpl<Cfg, O extends AnyOwn = Own> {
+  validate(request: QueryValidateRequest, ctx: SystemCtx<Cfg, O>): Promise<string[]>;
+  run(request: QueryRunRequest, ctx: SystemCtx<Cfg, O>): Promise<QueryRows>;
+}
+```
+
+Refers to: [`QueryRows`](#core-queryrows), [`QueryRunRequest`](#core-queryrunrequest), [`QueryValidateRequest`](#core-queryvalidaterequest).
+
+## 9. Fns
 
 A **fn** is something people, agents and code can run: a name, a description, typed args and a typed result. A
 **native** fn is implemented in code by its own system and declared with `fn({ … })`. Only `description`, `args` and
@@ -3326,6 +3462,31 @@ waits or holds anyone up, and an agent with `toolExecution: 'sequential'` runs e
 really clashes (two writes to one file, two schema changes to one table): every claim can slow an agent down. Like
 `flags`, `claims` must not change anything. `kit.claims('<fn>', args)` gives a call's claims as the hub works them
 out (**Testing**).
+
+**Calendar sources.** A read fn tagged `calendar` puts the system's dated things (tasks by due date, bookings,
+deliveries) on the Schedule page's calendar (`/s/schedule/calendar`) beside the schedules' runs, in their colours, with
+a toggle per source. Spread `calendarSource` (`@fnloom/sdk`) into the fn: it sets the args (`{ from, to }`, ms since
+the epoch), the result (`{ entries }`), the tag and read mode; the fn keeps its own description. The calendar runs it
+as the person viewing, for the range it shows, so read with `ctx.data` as usual and return only what they may see:
+
+```ts
+calendar: fn({ description: 'Tasks by their scheduled time, else their due date.', ...calendarSource }),
+// in the implementation:
+calendar: {
+  async run({ from, to }, ctx) {
+    const due = await dueBetween(ctx, from, to);
+    return ctx.done({ entries: due.map((task) => ({
+      id: task.id, title: task.title, start: task.due, due: true, allDay: true, category: 'Work', colour: '#d97706',
+      link: { page: { system: 'tasks', page: 'board', path: ['main'], query: { task: task.id } } },
+    })) });
+  },
+},
+```
+
+An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `title` and a `start`, and optionally an
+`end` (a span), `allDay`, `due` (a deadline), `colour` (`#rrggbb`, else the source's), `category`, `detail` and `link`
+(a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
+most 100 days. A source that fails is named on the calendar and the others still show.
 
 **API groups.** `system(name, { groups: [{ name, title, description }] })` names the groups a system's fns are listed
 in, and `fn({ group })` puts a fn in one. The hub keeps an index item per system (`<system>/api`, its groups as
@@ -4230,7 +4391,7 @@ const calendarSource = {
 
 Refers to: [`CalendarRange`](#core-calendarrange), [`CalendarSourceResult`](#core-calendarsourceresult).
 
-## 9. Handlers and progress
+## 10. Handlers and progress
 
 ### Handlers
 
@@ -4497,7 +4658,7 @@ P extends StepsProgress<infer S> ? { steps: { [K in keyof S]: StepWire } } :
 undefined;
 ```
 
-## 10. Session state, forms and display
+## 11. Session state, forms and display
 
 ### Session state
 
@@ -4611,7 +4772,7 @@ interface SessionState<S extends object> {
 }
 ```
 
-## 11. Outcomes: done, invalid input, failed, paused, cancelled, undo
+## 12. Outcomes: done, invalid input, failed, paused, cancelled, undo
 
 Every run ends in an **outcome**, built with the ctx helpers, which are typed to the fn (its result, undo and resume
 types). Return exactly one; never throw to report something the caller should hear.
@@ -4988,7 +5149,7 @@ type SettledRunStatus = { [S in RunStatus]: (typeof SETTLED_BY_STATUS)[S] extend
 
 Refers to: [`RunStatus`](#core-runstatus).
 
-## 12. Kinds and agents
+## 13. Kinds and agents
 
 ### Kinds
 
@@ -5924,7 +6085,7 @@ The authoring agents' tunables.
 const authoringEnv: Env<EnvOutput<{}, { readonly FNLOOM_AUTHORING_FIXES: z.ZodDefault<z.ZodCoercedNumber<unknown>>; readonly FNLOOM_AUTHORING_ROUNDS: z.ZodDefault<z.ZodCoercedNumber<unknown>>; readonly FNLOOM_AUTHORING_MAX_TOKENS: z.ZodDefault<z.ZodCoercedNumber<unknown>>; }>>;
 ```
 
-## 13. Settings and attachments
+## 14. Settings and attachments
 
 ### Settings
 
@@ -6054,7 +6215,7 @@ interface AttachmentRef<N extends QualifiedName, T> {
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
 
-## 14. Context and commands
+## 15. Context and commands
 
 **Context** is text for the LLM: a guide, a skill, a reference, the state of something. The hub suggests it when a
 message is about it, an agent can always have it (`agent({ context })`), it can be injected into agents' system
@@ -6665,7 +6826,7 @@ const agents: { readonly all: "*"; readonly of: <const S extends string>(system:
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
 
-## 15. Hooks
+## 16. Hooks
 
 A **hook** adds information to each user message before the LLM sees it (the git branch, the pinned notes, the open
 ticket). Declare it with `hook({ description, order?, timeout? })`: lower `order` runs first (default 100), and after
@@ -6801,7 +6962,7 @@ type AnyHookRef = HookRef<QualifiedName>;
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
 
-## 16. Mentions
+## 17. Mentions
 
 A **mention provider** lets people point at things the system knows with `@` in the chat (a file, a database row, a
 note). Declare it with `mention({ title, description, target, of? })`: `target` is the gin type of the key that gets
@@ -6952,7 +7113,7 @@ interface MentionRef<N extends QualifiedName, T> {
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
 
-## 17. Actions
+## 18. Actions
 
 An **action** is a typed message the system's renderers send it ("pin", "approve", "load more"). Declare it with
 `action({ description, input, returns?, state?, expires? })`: without `returns` it returns nothing, `state` declares
@@ -7068,7 +7229,7 @@ interface ActionRef<N extends QualifiedName, I, R> {
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
 
-## 18. Model providers
+## 19. Model providers
 
 A system can bring **model providers**: models whose calls run in the system (a GPU box, a private API, a gateway the
 hub can't reach). Declare each in the contract with `provider({ description, models })`: every model's id, abilities
@@ -7233,7 +7394,7 @@ tells a system's provider the lane, so a service that queues work can serve it i
 const EMBED_LANES: readonly ["chat", "chat-work", "background"];
 ```
 
-## 19. Resources, embedders and sectioners
+## 20. Resources, embedders and sectioners
 
 ### Resources
 
@@ -7394,7 +7555,7 @@ function sectionKeys(paths: readonly (readonly string[])[]): SectionKey[];
 
 Refers to: [`SectionKey`](#core-sectionkey).
 
-## 20. The hub contract
+## 21. The hub contract
 
 The hub is a system too, named `hub`, declared with the same SDK as the contract `hub` (`import { hub } from
 '@fnloom/sdk'`). Systems use it like any other contract: depend on its fns (`deps: { ask: hub.fns.ask_user }`), give
@@ -9744,7 +9905,7 @@ proposals lapse (the hub's context history, `context-owners`).
 const ContextUndo: ObjType<{ run: string; }>;
 ```
 
-## 21. The server: serve and the implementation
+## 22. The server: serve and the implementation
 
 `serve(contract, impl, options, host?)` (from `@fnloom/sdk/server`) connects to the hub, pairs the first time, sends the
 manifest (or nothing when the hub already has this version of it), and serves the implementation over the link. It
@@ -10531,7 +10692,7 @@ Turns text into a QR code drawn with UTF-8 block characters.
 type QrRenderer = (text: string) => Promise<string>;
 ```
 
-## 22. The run context and services
+## 23. The run context and services
 
 Every implementation gets a context (`ctx`) typed by what it implements.
 
@@ -11542,7 +11703,7 @@ function wireRequest(request: Request): LlmRequest;
 
 Refers to: [`LlmRequest`](#core-llmrequest).
 
-## 23. Calling other fns
+## 24. Calling other fns
 
 A fn calls another fn (of its own system, another system or the hub) by declaring it as a **dep** with its ref, then
 calling it through `ctx.fns`. Nothing else can be called, and the args, result and handlers are typed by the ref:
@@ -11717,7 +11878,7 @@ class HandlerFailed extends Error {
 
 Refers to: [`FnError`](#core-fnerror).
 
-## 24. Config, events, lifecycle and data
+## 25. Config, events, lifecycle and data
 
 ### Config
 
@@ -11832,7 +11993,31 @@ config actions answer for each state.
 message), `run` (a run's status, progress, operations or cost changed), `resources` (resources changed), `system` (a
 system connected, disconnected or was removed) and `fns` (fns were `added`, `removed`, or `changed`: saved again, or
 their availability moved). The update that settles a run also says `notified`: whether it, or a run under it, told its
-person something. Each handler is `async (event, ctx) => void`, with the event typed by its `type`.
+person something. Each handler is `async (event, ctx) => void`, with the event typed by its `type`. (Events systems
+emit, and listening to them with `listens` and `on`, are **Hub events: emitting and listening**.)
+
+### Record changes made outside the system: `onRecordChanged`
+
+A system that keeps something in step with its own records (an index, a schedule, a sync's other side) is told when a
+record of one of its own stored types is created, changed or removed by anyone else: the Data page,
+`hub/records_save`, another system. Give the implementation `onRecordChanged(change, ctx)` (a `RecordChangedHandler`,
+with the system context); the SDK then says so in the manifest (`recordChanges: true`), and only such a system is sent
+them, never for a change it made itself, to every connected instance.
+
+```ts
+system.implement({
+  fns: { … },
+  onRecordChanged: async (change, ctx) => {
+    if (change.type === contract.types.Task.name) { await reindex(ctx, change.id, change.after); }
+  },
+});
+```
+
+A `RecordChange` has the qualified `type`, the record `id`, `change` (`created`, `updated`, `removed`), the record's
+`version` after it, its value `before` and `after` (absent for a creation and a removal), its `owner` (a person-owned
+type), who made it (`by`, `bySystem`, `run`) and `at`. Delivery is at most once and never retried: a system that must
+not miss one also reconciles from its records when it starts (`lifecycle.started`, reading `ctx.data.find` sorted by
+`updatedAt`). A hub on an older link protocol sends none. In tests, `kit.recordChanged('<Type>', change)` sends one.
 
 ### Lifecycle
 
@@ -12022,26 +12207,7 @@ type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, 
 
 Refers to: [`RecordChange`](#core-recordchange).
 
-#### `QueryImpl`
-
-interface · `import { QueryImpl } from '@fnloom/sdk'`
-
-A query source (`@fnloom/core`'s `query-source.ts`): the system's queryable types (`TypeDecl.query`) are checked
-and run here, over queries the hub wrote and checked against the declared types; the system never writes a query
-itself. `validate` says what it can't run (none: it can); `run` runs one read only, within `request.timeout` ms,
-as `request.as` (apply the source's own audience), answering at most `request.maxRows` rows. Having it makes the
-hello say the `query` feature, so an older hub (or system) never sends either call.
-
-```ts
-interface QueryImpl<Cfg, O extends AnyOwn = Own> {
-  validate(request: QueryValidateRequest, ctx: SystemCtx<Cfg, O>): Promise<string[]>;
-  run(request: QueryRunRequest, ctx: SystemCtx<Cfg, O>): Promise<QueryRows>;
-}
-```
-
-Refers to: [`QueryRows`](#core-queryrows), [`QueryRunRequest`](#core-queryrunrequest), [`QueryValidateRequest`](#core-queryvalidaterequest).
-
-## 25. Hub events: emitting and listening
+## 26. Hub events: emitting and listening
 
 ### Declaring the events a system emits
 
@@ -12788,7 +12954,7 @@ type EmitResult = {
 
 Refers to: [`EventDropReason`](#core-eventdropreason), [`EventId`](#core-eventid).
 
-## 26. Runs a system starts by itself, and notices
+## 27. Runs a system starts by itself, and notices
 
 A system that owns a kind can run its people's fns of that kind later by itself, outside any chat, and tell those
 people how each run went. It declares the `runs` hub grant (`grants: { hub: ['runs', …] }`); the review page flags it
@@ -12846,16 +13012,18 @@ limit per person, counted together with chat notices. The answer says whom it to
 
 ### The hub's capabilities and its audit log
 
-`ctx.hubCapabilities()` (no grant) gives the hub's capabilities by name (`people.manage`, `audit.export`), so a system
+`ctx.hubCapabilities()` (no grant) gives the hub's capabilities by name (`people.manage`, `audit.systems`), so a system
 offers only what the hub has. `ctx.audit({ action, target: { type, id }, actor?, detail? })` (the `audit` grant) adds
 an entry to the hub's audit log: `action` is lower case words joined by dots (`task.state`), `actor` whom the system
-acted for, `detail` a little JSON (at most 4000 characters). On a hub with `audit.export` it answers
-`{ recorded: true }`; on any other it answers `{ recorded: false }` and never fails for that, so a system can call it
-wherever it runs.
+acted for, `detail` a little JSON (at most 4000 characters). On a hub with the `audit.systems` capability (its audit
+log keeps what systems record; Enterprise) it answers `{ recorded: true }`; on any other, `audit.export` alone included
+(an audit log that keeps only the hub's own entries), it answers `{ recorded: false }` and never fails for that, so a
+system can call it wherever it runs. Check `ctx.hubCapabilities()` for `audit.systems` before offering people an audit
+trail; an event declared with `audit: true` writes its entry the same way.
 
 In tests, `FakeHub` keeps each notice in `peopleNotices` (answered by `onNotifyPeople`, default: everyone named told),
 its capabilities in `capabilities` (default the public build's), and each audit entry in `audits` (recorded when
-`capabilities` has `audit.export`).
+`capabilities` has `audit.systems`).
 
 ### Removing a saved fn
 
@@ -13220,7 +13388,7 @@ interface AuditEntry {
 
 Refers to: [`ActorId`](#core-actorid), [`Json`](#core-json).
 
-## 27. Remote services: fleets, sign-in and connections per instance
+## 28. Remote services: fleets, sign-in and connections per instance
 
 A system that calls a remote service it was set up for (an MCP server) is a fleet: one instance per service, added from
 the browser with its config (`instances: "many"` in `system.json`). A system that authors code calling many services
@@ -13612,7 +13780,7 @@ Headers with the secret ones masked (`••••` and their last four characte
 function maskHeaders(headers: Readonly<Record<string, string>>, secret: ReadonlySet<string>): Record<string, string>;
 ```
 
-## 28. The client: renderers, inputs, resource views and pages
+## 29. The client: renderers, inputs, resource views and pages
 
 A system can draw its things in the chat with **Vue 3 components**. `client(contract, renderers)` in `client/index.ts`
 (default export) registers them, and each component's props are typed by the contract, so a component with the wrong
@@ -13814,7 +13982,20 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run in a harness chat (made the first time, named by `title`, or `attach(session)`ed), so approval rules apply and the chat records it; it resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). The chat's `approvals` (with `argsOf(run)`) are answered with `approve`; `close()` when the page goes |
 | `inbox` | the approvals waiting outside any chat, for runs the page knows wait on the person: `load(runs)`, `byRun(run)`, `decide` |
 | `notify` / `format` / `live(refresh, every)` | the app's toasts (`ok`, `error`); money and times as the app writes them (`cost`, `relativeTime`, `fullTime`); and keeping the page live (every `every` ms while it is in view, once more when it comes back) |
-| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer` and `ValueEditor`; and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+
+**Picking records.** A field that holds the ids of records of a stored type (a task's project, a declared ref) is
+picked by the records' titles, never typed as an id. On a page, `host.components.RecordPicker` (`RecordPickerProps`:
+`v-model` of ids, `type` such as `tasks/Task`, `label`, `max` (1 for one record), `placeholder`, `hint`, `error`)
+searches the type's records as the person sees them (by words, and by meaning for an embedded type), newest first
+with nothing typed, and labels the chosen ones by their titles. A config page uses `ConfigRecords` from
+`@fnloom/sdk/client-ui`, kept as ids the same way. Both ask the hub's pickers (`pick` with `source: 'record'` and
+`type: 'tasks/Task'`, `PickQuery` in `@fnloom/core`), which answer only records the asker may see; a chip whose record
+is gone shows as missing. The Data page draws a declared ref's cells with the same picker.
+
+```vue
+<RecordPicker v-model="task.project" type="tasks/Project" label="Project" :max="1" />
+```
 
 A link a renderer or page builds from data (a URL a system, a model or a web page sent) goes through `safeHref(url)`
 first: it gives back the URL when a link may go there (http and https, mail, places in the app, resource URIs) and
@@ -16009,7 +16190,7 @@ A place inside the app: a path or a relative path. Never `//host`, nor `/\host`,
 const APP_PATH: RegExp;
 ```
 
-## 29. Visuals and widgets
+## 30. Visuals and widgets
 
 A fn that returns a `ResultTable` (a database query, `hub/records_table`, any fn of that shape) is drawn by the result
 view, which offers every **visual** that can draw it. The hub and the web app have only two of their own, the table and
@@ -16673,7 +16854,7 @@ function ginTypeOf(def: GinTypeDef, scope?: TypeScope): GinType;
 
 Refers to: [`GinTypeDef`](#core-gintypedef).
 
-## 30. Packaging: system.json, build, pack, install
+## 31. Packaging: system.json, build, pack, install
 
 ### `system.json`
 
@@ -17204,7 +17385,7 @@ The hub versions a system built with this SDK is for: this SDK's minor version u
 function hubRangeFor(sdk?: string): string;
 ```
 
-## 31. Testing
+## 32. Testing
 
 Every system tests itself with the SDK's **test kit** (`@fnloom/sdk/testing`), in vitest, with no setup:
 
@@ -17276,6 +17457,10 @@ definitions (`onTypes`), resource reads (`onResource`), and setting values (`set
   'done', result }`, `{ status: 'invalid-input', invalid }`, `{ status: 'failed', error }`, …).
 - What the system sent is recorded: `hub.manifests`, `hub.attachments`, `hub.progress`, `hub.calls`, `hub.logs`, and
   the rest; `hub.peer()` calls the system's link endpoints directly (`embed`, `hook`, `mention`, …).
+- A record change made outside the system: `kit.recordChanged('<Type>', change)` runs its `onRecordChanged`. A query source:
+  `hub.queryValidate({ query, as })` and `hub.queryRun({ query, params, includeTotal, maxRows, timeout, as })` ask it as the
+  hub data query does (**Query sources**). Notices to people, the hub's capabilities and audit entries:
+  `hub.peopleNotices`, `hub.capabilities`, `hub.audits` (**Runs a system starts by itself, and notices**).
 - `hub.configure(value)` changes the config; `hub.drop()` drops the link to test reconnects.
 
 _From `scripts/docs/example/server/notes.test.ts`:_
@@ -19048,7 +19233,7 @@ class CheckClock {
 }
 ```
 
-## 32. Common mistakes
+## 33. Common mistakes
 
 ### Mistakes the compiler refuses
 
@@ -19497,7 +19682,7 @@ reason given. If you see one of these errors, the fix is in the reason.
 - **Vague descriptions.** The LLM picks fns by their description and fills args from their types and docs: say exactly
   what the fn does and give examples for args that are easy to get wrong.
 
-## 33. Worked examples
+## 34. Worked examples
 
 ### The notes system, whole
 
@@ -21442,7 +21627,7 @@ export type PreviousValue = Infer<typeof Previous>;
 export type BashOutput = Infer<typeof BashResult>;
 ```
 
-## 34. Runtime internals
+## 35. Runtime internals
 
 The rest of what the SDK exports: the pieces `serve` is built from (the manifest builder, keys, the outcome journal, the
 link transport, the LLM wire, the MCP face, files and process control, client bundles). A system rarely uses these
@@ -23104,7 +23289,7 @@ The sha-256 of a file, hex.
 function fileHash(file: string): Promise<string>;
 ```
 
-## 35. Core types
+## 36. Core types
 
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.

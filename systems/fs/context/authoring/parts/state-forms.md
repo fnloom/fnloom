@@ -7,7 +7,7 @@ summary: "Session state, forms that ask the person, and how runs display."
 question: "How does a fn keep session state or ask the person with a form?"
 when: "When fns share values within a chat, a fn asks the person something with a form, or a run's display matters."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.outcomes"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Outcomes: done, invalid input, failed, paused, cancelled, undo."
 ---
 
-## 10. Session state, forms and display
+## 11. Session state, forms and display
 
 ### Session state
 

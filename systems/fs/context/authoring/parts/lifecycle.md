@@ -7,7 +7,7 @@ summary: "Config, events, the lifecycle hooks and the data folders."
 question: "How does a system handle its config, events and lifecycle?"
 when: "When a system has config, reacts to hub events, starts and stops work, or keeps files in its data folders."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.events"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Hub events: emitting and listening."
 ---
 
-## 24. Config, events, lifecycle and data
+## 25. Config, events, lifecycle and data
 
 ### Config
 
@@ -135,7 +135,31 @@ config actions answer for each state.
 message), `run` (a run's status, progress, operations or cost changed), `resources` (resources changed), `system` (a
 system connected, disconnected or was removed) and `fns` (fns were `added`, `removed`, or `changed`: saved again, or
 their availability moved). The update that settles a run also says `notified`: whether it, or a run under it, told its
-person something. Each handler is `async (event, ctx) => void`, with the event typed by its `type`.
+person something. Each handler is `async (event, ctx) => void`, with the event typed by its `type`. (Events systems
+emit, and listening to them with `listens` and `on`, are [Hub events: emitting and listening](context:fs/authoring.events).)
+
+### Record changes made outside the system: `onRecordChanged`
+
+A system that keeps something in step with its own records (an index, a schedule, a sync's other side) is told when a
+record of one of its own stored types is created, changed or removed by anyone else: the Data page,
+`hub/records_save`, another system. Give the implementation `onRecordChanged(change, ctx)` (a `RecordChangedHandler`,
+with the system context); the SDK then says so in the manifest (`recordChanges: true`), and only such a system is sent
+them, never for a change it made itself, to every connected instance.
+
+```ts
+system.implement({
+  fns: { … },
+  onRecordChanged: async (change, ctx) => {
+    if (change.type === contract.types.Task.name) { await reindex(ctx, change.id, change.after); }
+  },
+});
+```
+
+A `RecordChange` has the qualified `type`, the record `id`, `change` (`created`, `updated`, `removed`), the record's
+`version` after it, its value `before` and `after` (absent for a creation and a removal), its `owner` (a person-owned
+type), who made it (`by`, `bySystem`, `run`) and `at`. Delivery is at most once and never retried: a system that must
+not miss one also reconciles from its records when it starts (`lifecycle.started`, reading `ctx.data.find` sorted by
+`updatedAt`). A hub on an older link protocol sends none. In tests, `kit.recordChanged('<Type>', change)` sends one.
 
 ### Lifecycle
 

@@ -116,7 +116,20 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run in a harness chat (made the first time, named by `title`, or `attach(session)`ed), so approval rules apply and the chat records it; it resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). The chat's `approvals` (with `argsOf(run)`) are answered with `approve`; `close()` when the page goes |
 | `inbox` | the approvals waiting outside any chat, for runs the page knows wait on the person: `load(runs)`, `byRun(run)`, `decide` |
 | `notify` / `format` / `live(refresh, every)` | the app's toasts (`ok`, `error`); money and times as the app writes them (`cost`, `relativeTime`, `fullTime`); and keeping the page live (every `every` ms while it is in view, once more when it comes back) |
-| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer` and `ValueEditor`; and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+
+**Picking records.** A field that holds the ids of records of a stored type (a task's project, a declared ref) is
+picked by the records' titles, never typed as an id. On a page, `host.components.RecordPicker` (`RecordPickerProps`:
+`v-model` of ids, `type` such as `tasks/Task`, `label`, `max` (1 for one record), `placeholder`, `hint`, `error`)
+searches the type's records as the person sees them (by words, and by meaning for an embedded type), newest first
+with nothing typed, and labels the chosen ones by their titles. A config page uses `ConfigRecords` from
+`@fnloom/sdk/client-ui`, kept as ids the same way. Both ask the hub's pickers (`pick` with `source: 'record'` and
+`type: 'tasks/Task'`, `PickQuery` in `@fnloom/core`), which answer only records the asker may see; a chip whose record
+is gone shows as missing. The Data page draws a declared ref's cells with the same picker.
+
+```vue
+<RecordPicker v-model="task.project" type="tasks/Project" label="Project" :max="1" />
+```
 
 A link a renderer or page builds from data (a URL a system, a model or a web page sent) goes through `safeHref(url)`
 first: it gives back the URL when a link may go there (http and https, mail, places in the app, resource URIs) and

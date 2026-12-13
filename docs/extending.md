@@ -255,9 +255,19 @@ interface StoreConnection {
   migrateIndexes(scope): Promise<{ embedders; rebuiltVectors }>;   // the indexes' own tables (FTS5's virtual table, vec0 tables)
   optimize?(): Promise<void>;                  // optional: the planner's statistics after migrate (SQLite: PRAGMA optimize)
   backup?(file): Promise<void>;                // optional: copy the whole database to a file while it runs (SQLite: VACUUM INTO)
+  dataQuery?: DataQueryPort;                   // optional: the hub data query's reads (below); absent: the hub says its store can't run queries yet
   close(): Promise<void>;
 }
 ```
+
+**The hub data query's reads.** `dataQuery` (`DataQueryPort`: `dialect`, `read(statement, limits)`) runs one statement
+the hub wrote with `@aeye/query` in the port's `dialect` (`sqlite` or `postgres`) over the `records` table. A driver
+runs it read only (a statement that would write is a `StoreError('not-a-read')`), stops it past `limits.deadline`
+(`StoreError('timeout')`), keeps at most `limits.maxRows` rows, binds its params, and answers cells as JSON. Inside
+`actingAs` it reads as that person, so a database that keeps rows apart by person applies its rules too; a system
+outside a run reads as the hub. SQLite: a statement it marks read-only, read row by row against the deadline.
+Postgres (Enterprise): a `READ ONLY` transaction with `statement_timeout`, as the person's reader role under
+row-level security.
 
 **Several hubs on one database.** An update can start the new version beside the old one, and a cluster runs
 replicas, so a driver's ports must work across processes: `setIfNotExists` atomic (scheduled job firings, run

@@ -7,7 +7,7 @@ summary: "Context items and /commands, static or dynamic, and the context/ folde
 question: "How does a system offer context items and /commands?"
 when: "When a system offers guides, references or state as context, a /command, or a context/ folder of markdown items."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.hooks"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -22,7 +22,7 @@ choices:
     when: "Pick this to go on in order: Hooks."
 ---
 
-## 14. Context and commands
+## 15. Context and commands
 
 **Context** is text for the LLM: a guide, a skill, a reference, the state of something. The hub suggests it when a
 message is about it, an agent can always have it (`agent({ context })`), it can be injected into agents' system

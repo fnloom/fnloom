@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Runs a system starts by itself, and notices."
 ---
 
-## 25. Hub events: emitting and listening
+## 26. Hub events: emitting and listening
 
 ### Declaring the events a system emits
 

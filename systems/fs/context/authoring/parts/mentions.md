@@ -7,7 +7,7 @@ summary: "@ mentions: search, hover cards and the text the model gets."
 question: "How do people @ mention a system's things?"
 when: "When people should @ mention a system's things in a message: the search, the hover card and the text the model gets."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.actions"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Actions."
 ---
 
-## 16. Mentions
+## 17. Mentions
 
 A **mention provider** lets people point at things the system knows with `@` in the chat (a file, a database row, a
 note). Declare it with `mention({ title, description, target, of? })`: `target` is the gin type of the key that gets

@@ -102,7 +102,7 @@ export const AUTHORING_GROUPS: readonly AuthoringGroup[] = [
     choice: 'Pick this when you write args, results, config or a named type, or the system keeps data.',
     question: 'How does a harness system describe its values and keep its data?',
     when: 'When writing the shape of args, results or config, a named type, records the hub keeps, or a store of the system\'s own.',
-    topics: ['gin', 'named-types', 'data', 'store'],
+    topics: ['gin', 'named-types', 'data', 'store', 'query'],
   },
   {
     id: 'fns',
@@ -181,6 +181,10 @@ export const PART_WORDS: Readonly<Record<string, PartWords>> = {
   store: {
     summary: 'A store of the system’s own: store() in the contract, migrations, ctx.store (Kysely plus vectors) on SQLite, the hub, Postgres or SQL Server.', choice: 'Pick this when the system keeps working tables of its own (a queue, an index, vectors it manages) that only its code reads.',
     question: 'How does a system keep working tables of its own in a store?', when: 'When a system needs a private SQL database for what only its code reads: a queue, an index, vectors it manages itself.',
+  },
+  query: {
+    summary: 'Query sources: declaring queryable types (TypeDecl.query) and checking and running the hub data query\'s queries over them (impl.query: validate, run).', choice: 'Pick this when the system\'s data lives outside the hub (a database, a service) and people should query it as they query the hub\'s records.',
+    question: 'How does a system make its own data queryable by the hub data query?', when: 'When a system declares query types for data it keeps outside the hub, and checks and runs the queries the hub writes over them (impl.query).',
   },
   widgets: {
     summary: 'Visuals in the hub registry with their shapes, and widgets: saved views of a table fn with controls, paging and row actions.', choice: 'Pick this when the system adds a visual, or works with widgets.',

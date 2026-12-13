@@ -7,7 +7,7 @@ summary: "Declaring a native fn: description, instructions, args, returns, examp
 question: "How do I declare a native fn and its options?"
 when: "When declaring a fn: its description, instructions, args, result, examples, effects and the other options."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.handlers-progress"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Handlers and progress."
 ---
 
-## 8. Fns
+## 9. Fns
 
 A **fn** is something people, agents and code can run: a name, a description, typed args and a typed result. A
 **native** fn is implemented in code by its own system and declared with `fn({ … })`. Only `description`, `args` and
@@ -255,6 +255,31 @@ waits or holds anyone up, and an agent with `toolExecution: 'sequential'` runs e
 really clashes (two writes to one file, two schema changes to one table): every claim can slow an agent down. Like
 `flags`, `claims` must not change anything. `kit.claims('<fn>', args)` gives a call's claims as the hub works them
 out ([Testing](context:fs/authoring.testing)).
+
+**Calendar sources.** A read fn tagged `calendar` puts the system's dated things (tasks by due date, bookings,
+deliveries) on the Schedule page's calendar (`/s/schedule/calendar`) beside the schedules' runs, in their colours, with
+a toggle per source. Spread `calendarSource` (`@fnloom/sdk`) into the fn: it sets the args (`{ from, to }`, ms since
+the epoch), the result (`{ entries }`), the tag and read mode; the fn keeps its own description. The calendar runs it
+as the person viewing, for the range it shows, so read with `ctx.data` as usual and return only what they may see:
+
+```ts
+calendar: fn({ description: 'Tasks by their scheduled time, else their due date.', ...calendarSource }),
+// in the implementation:
+calendar: {
+  async run({ from, to }, ctx) {
+    const due = await dueBetween(ctx, from, to);
+    return ctx.done({ entries: due.map((task) => ({
+      id: task.id, title: task.title, start: task.due, due: true, allDay: true, category: 'Work', colour: '#d97706',
+      link: { page: { system: 'tasks', page: 'board', path: ['main'], query: { task: task.id } } },
+    })) });
+  },
+},
+```
+
+An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `title` and a `start`, and optionally an
+`end` (a span), `allDay`, `due` (a deadline), `colour` (`#rrggbb`, else the source's), `category`, `detail` and `link`
+(a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
+most 100 days. A source that fails is named on the calendar and the others still show.
 
 **API groups.** `system(name, { groups: [{ name, title, description }] })` names the groups a system's fns are listed
 in, and `fn({ group })` puts a fn in one. The hub keeps an index item per system (`<system>/api`, its groups as

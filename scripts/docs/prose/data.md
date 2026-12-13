@@ -89,6 +89,20 @@ Work over many records a page at a time, following `cursor` with a stable sort, 
 
 <!-- include: scripts/docs/example/server/impl.ts#impl-tidy -->
 
+**Filtering a list field.** A top-level list of texts (`tags: g.list(g.text())`, or a list of a text enum) is filtered
+by its values wherever records are found (`ctx.data.find`, `hub/records_find`, the Data page): `has`, `hasAny`,
+`hasAll`, `hasNone` (values compared exactly), `contains` (any value holds the text, any case), `empty` and
+`notEmpty`. A list is never sorted on.
+
+```ts
+await ctx.data.find(Task, { query: { filters: [{ field: 'tags', op: 'hasAll', values: ['home', 'urgent'] }] } });
+```
+
 The hub's own fns read and write records too (`hub/records_find`, `hub/record_get`, `hub/records_table`,
 `hub/record_save`, `hub/record_remove`, `hub/data_sets`), so the chat can work with a system's data without the system
 writing a fn for every question. In tests the fake hub keeps records in memory (`kit.records(type)`, **Testing**).
+
+People and agents also query records of any shape (joins over declared refs, groups, sums) with the hub data query
+(`hub/records_types`, `hub/records_get_query`, saved `hub/data.<name>` queries), which the hub writes and runs over
+every stored type the asker sees; a system adds nothing for it. Data a system keeps outside the hub (a database, a
+service) joins in as a query source (**Query sources**).

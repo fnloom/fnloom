@@ -7,7 +7,7 @@ summary: "Resources, embedders and sectioners a system serves."
 question: "How does a system serve files or documents as resources?"
 when: "When a system serves files or documents as resources, or adds an embedder or a sectioner."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: The hub contract."
 ---
 
-## 19. Resources, embedders and sectioners
+## 20. Resources, embedders and sectioners
 
 ### Resources
 

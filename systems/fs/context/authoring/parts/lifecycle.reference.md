@@ -7,7 +7,7 @@ summary: "Signatures and options for config, events, lifecycle and data."
 question: "What are the exact signatures and options in the API of config, events, lifecycle and data?"
 when: "When writing code for config, events, lifecycle and data and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.lifecycle"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -156,22 +156,3 @@ type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, 
 ```
 
 Refers to: [`RecordChange`](context:fs/authoring.core-types.data-ts#core-recordchange).
-
-#### `QueryImpl`
-
-interface · `import { QueryImpl } from '@fnloom/sdk'`
-
-A query source (`@fnloom/core`'s `query-source.ts`): the system's queryable types (`TypeDecl.query`) are checked
-and run here, over queries the hub wrote and checked against the declared types; the system never writes a query
-itself. `validate` says what it can't run (none: it can); `run` runs one read only, within `request.timeout` ms,
-as `request.as` (apply the source's own audience), answering at most `request.maxRows` rows. Having it makes the
-hello say the `query` feature, so an older hub (or system) never sends either call.
-
-```ts
-interface QueryImpl<Cfg, O extends AnyOwn = Own> {
-  validate(request: QueryValidateRequest, ctx: SystemCtx<Cfg, O>): Promise<string[]>;
-  run(request: QueryRunRequest, ctx: SystemCtx<Cfg, O>): Promise<QueryRows>;
-}
-```
-
-Refers to: [`QueryRows`](context:fs/authoring.core-types.query-source-ts#core-queryrows), [`QueryRunRequest`](context:fs/authoring.core-types.query-source-ts#core-queryrunrequest), [`QueryValidateRequest`](context:fs/authoring.core-types.query-source-ts#core-queryvalidaterequest).

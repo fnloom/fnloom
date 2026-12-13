@@ -7,7 +7,7 @@ summary: "Testing a system against a fake hub, and the live tests."
 question: "How do I test a system?"
 when: "When writing or running a system's tests against a fake hub, or its live tests."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.mistakes"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Common mistakes."
 ---
 
-## 31. Testing
+## 32. Testing
 
 Every system tests itself with the SDK's **test kit** (`@fnloom/sdk/testing`), in vitest, with no setup:
 
@@ -92,6 +92,10 @@ definitions (`onTypes`), resource reads (`onResource`), and setting values (`set
   'done', result }`, `{ status: 'invalid-input', invalid }`, `{ status: 'failed', error }`, …).
 - What the system sent is recorded: `hub.manifests`, `hub.attachments`, `hub.progress`, `hub.calls`, `hub.logs`, and
   the rest; `hub.peer()` calls the system's link endpoints directly (`embed`, `hook`, `mention`, …).
+- A record change made outside the system: `kit.recordChanged('<Type>', change)` runs its `onRecordChanged`. A query source:
+  `hub.queryValidate({ query, as })` and `hub.queryRun({ query, params, includeTotal, maxRows, timeout, as })` ask it as the
+  hub data query does ([Query sources](context:fs/authoring.query)). Notices to people, the hub's capabilities and audit entries:
+  `hub.peopleNotices`, `hub.capabilities`, `hub.audits` ([Runs a system starts by itself, and notices](context:fs/authoring.owner-runs)).
 - `hub.configure(value)` changes the config; `hub.drop()` drops the link to test reconnects.
 
 _From `scripts/docs/example/server/notes.test.ts`:_

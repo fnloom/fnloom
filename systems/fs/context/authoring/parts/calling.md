@@ -7,7 +7,7 @@ summary: "Calling other fns from a run, with deps and handlers."
 question: "How does a fn call another fn from its run?"
 when: "When a fn calls another system's fn (or a hub fn) with deps and handlers."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.lifecycle"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Config, events, lifecycle and data."
 ---
 
-## 23. Calling other fns
+## 24. Calling other fns
 
 A fn calls another fn (of its own system, another system or the hub) by declaring it as a **dep** with its ref, then
 calling it through `ctx.fns`. Nothing else can be called, and the args, result and handlers are typed by the ref:
