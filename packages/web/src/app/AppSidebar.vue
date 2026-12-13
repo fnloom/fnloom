@@ -104,7 +104,11 @@ function onUserAction(action: UserAction): void {
 .head-tools { display: flex; gap: 2px; }
 .collapsed .head { flex-direction: column; padding-left: 0; gap: var(--space-2); }
 .collapsed .head-tools { flex-direction: column; }
-.entries { display: grid; gap: 2px; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+/* the pages scroll between the head and the person's footer, which stays put, when they don't all fit (a phone) */
+.entries {
+  display: grid; align-content: start; gap: 2px; flex: 0 1 auto; min-height: 0; margin: var(--space-2) calc(var(--space-3) * -1) 0;
+  padding: 2px var(--space-3); list-style: none; overflow-y: auto; overscroll-behavior: contain;
+}
 .entry {
   display: flex; align-items: center; gap: var(--space-3); height: var(--control); padding: 0 var(--space-3); border-radius: var(--radius);
   color: var(--text-dim); font-weight: var(--weight-medium); text-decoration: none;
