@@ -239,6 +239,7 @@ interface StoreSql {
   containsText(value, needle, json): RawBuilder<SqlBool>; // case-insensitive contains: instr(lower(..)); strpos(lower(..)); charindex
   columns(db, table): Promise<Set<string>>;               // pragma_table_info; information_schema.columns
   order(value, 'asc' | 'desc'): RawBuilder;               // absent values first ascending, last descending: nulls first/last; SQL Server's default
+  caseless?(value, json): RawBuilder;                     // optional: the value as a list sorts it, text without regard to case, others as they are (SQLite: collate nocase); absent: lower() on a text column
   concat(a, b): RawBuilder;                               // a || b; a + b or concat()
   upsert(db, { table, key, rows, conflict }): Promise<bigint>;  // on conflict do nothing / do update; merge
   generatedKey(column): ColumnDefinitionBuilder;          // integer primary key; generated always as identity; identity(1,1)

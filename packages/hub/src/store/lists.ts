@@ -1,6 +1,6 @@
 /**
- * List queries in SQL: a list's filters (`Filter`, the one filter model of `ListQuery`), its sort and its page, run
- * by the database over one hub table, with each list field read where it lives in the row: a scalar column, a value
+ * List queries in SQL: a list's filters (`Filter`, the one filter model of `ListQuery`), its sort (text without regard
+ * to case, `sortSql`) and its page, run by the database over one hub table, with each list field read where it lives in the row: a scalar column, a value
  * inside a JSON column (the driver's `StoreSql.jsonValue` with a bound path, so a field never becomes SQL), or an array inside one (a
  * filter matches when any element does, through `json_each`). What an absent value reads as is said per field (an
  * absent origin is `system`, an absent switch is off), so the database compares what the list shows. Free text (`words`)
@@ -150,6 +150,25 @@ export function filterSql(dialect: StoreSql, where: FilterAt, filter: Filter): R
   }
 }
 
+/**
+ * The `order by` items of one sort key of a list (lists and records). Text sorts without regard to case: by the value
+ * folded (`StoreSql.caseless`; without it, `lower()` on a plain text column), then by the value as stored, so values that
+ * differ only in case keep one order (upper case first ascending, on SQLite and Postgres' code-point text). `text`:
+ * the value may be text (a text column, or a value inside JSON); a number, a flag or a worked-out value orders as it is.
+ * Lists page by offset into this order, so the order is all a page needs to stay put.
+ */
+export function sortSql(dialect: StoreSql, at: FilterAt, text: boolean, direction: 'asc' | 'desc'): Array<RawBuilder<unknown>> {
+  if (!text) return [dialect.order(at.value, direction)];
+  const folded = dialect.caseless?.(at.value, at.json) ?? (at.json ? undefined : sql`lower(${at.value})`);
+  return folded === undefined ? [dialect.order(at.value, direction)] : [dialect.order(folded, direction), dialect.order(at.value, direction)];
+}
+
+/** Whether a list field's value may be text: a text column, or a value inside a JSON column (not one worked out). */
+function mayBeText(table: TableName, field: ListColumn): boolean {
+  if (field.compute !== undefined) return false;
+  return field.path !== undefined || tableLayout(table).get(field.column) === 'text';
+}
+
 /** A field checked against the table's layout: its column exists, and a path is read only from a JSON column. */
 function checked(table: TableName, name: string, field: ListColumn): ListColumn {
   const kind = tableLayout(table).get(field.column);
@@ -257,11 +276,11 @@ export class SqlListQueries implements ListQueries {
       ...(query.words === undefined ? [] : wordsSql(dialect, query.table, query.words.text, query.words.columns)),
     ];
     const condition = where.length === 0 ? TRUE : sql<SqlBool>`${sql.join(where, sql` and `)}`;
-    // each sort key, then the key, so every row has one place
+    // each sort key (text without regard to case), then the key, so every row has one place
     const order = [
-      ...query.sort.map((s) => {
-        const at = valueOf(dialect, field(s.field));
-        return dialect.order(at.value, s.dir);
+      ...query.sort.flatMap((s) => {
+        const sorted = field(s.field);
+        return sortSql(dialect, valueOf(dialect, sorted), mayBeText(query.table, sorted), s.dir);
       }),
       sql`${sql.ref(KEY_COLUMN)} asc`,
     ];

@@ -73,6 +73,13 @@ export interface StoreSql {
    * Postgres: `nulls first` / `nulls last`; SQL Server already orders nulls that way).
    */
   order(value: RawBuilder<unknown>, direction: 'asc' | 'desc'): RawBuilder<unknown>;
+  /**
+   * A value as a list sorts it without regard to case (`sortSql`): text compared with its ASCII letters folded to lower
+   * case, any other value (a number, a flag) as it is, so the value may be of any type (`json`: read from inside a JSON
+   * column, whose type each row decides). SQLite: `value collate nocase`. Absent: a plain text column sorts by
+   * `lower(value)` and a value inside JSON as it is (case and all).
+   */
+  caseless?(value: RawBuilder<unknown>, json: boolean): RawBuilder<unknown>;
   /** Two text values joined (`a || b`; SQL Server `a + b` or `concat`). */
   concat(a: RawBuilder<unknown>, b: RawBuilder<unknown>): RawBuilder<unknown>;
   /**
