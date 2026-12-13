@@ -13,12 +13,13 @@ import {
 } from '@ayepi/mcp';
 import { ActorId, SystemPackageManifest, type FnDecl, type Json, mintId, type ContextDecl, type OutcomeWire, type RunConnection } from '@fnloom/core';
 import { MCP_TOOL_KIND, McpToolSpec } from '../shared/servers.ts';
-import { sampleArgs } from '@fnloom/sdk';
+import { eventDecl, sampleArgs } from '@fnloom/sdk';
 import { testHub, TEST_USER, type TestSystem } from '@fnloom/sdk/testing';
 import type { RunningSystem, SystemPatch } from '@fnloom/sdk/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ElicitationReply, mcp, type McpContract } from '../shared/index.ts';
+import { mcpEvents } from '../shared/events.ts';
 import type { DialerFactory, OpenedTransport, Signer } from './dial.ts';
 import { mcpEnv } from './env.ts';
 import { createMcpImpl, type McpServer as McpSystem } from './impl.ts';
@@ -316,5 +317,66 @@ describe('the mcp system', () => {
     expect(test.hub.proposals).toHaveLength(1);
     await test.hub.approveProposal(test.hub.proposals[0]?.key ?? '', { answer: { project: 'Website' } });
     expect(done(await first)).toEqual({ text: JSON.stringify({ action: 'accept', content: { project: 'Website' } }) });
+  });
+
+  describe('events', () => {
+    const payloads = (test: TestSystem<'mcp', McpContract['defs']>, name: string): unknown[] => test.hub.emitted(`mcp/${name}`).map((emit) => emit.payload);
+
+    it('declares every event with a valid sample', () => {
+      for (const [name, def] of Object.entries(mcpEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+    });
+
+    it('tells the server connecting, its mirror, a list it changed, and a tool failing', async () => {
+      const { tools, server } = fixture();
+      const test = await start(new MemoryDialers(server));
+      await until(() => payloads(test, 'mirror.updated').length > 0, 'the mirror event');
+      expect(payloads(test, 'server.state_changed')).toEqual([{ instance: 'main', label: 'Fixture', from: 'connecting', to: 'connected' }]);
+      expect(payloads(test, 'mirror.updated')).toEqual([{ instance: 'main', label: 'Fixture', tools: 5, toolsChanged: 5, prompts: 1, promptsChanged: 1, resources: 1, leftOut: 0 }]);
+
+      tools.define({ name: 'again', description: 'New.', inputSchema: { type: 'object' }, run: () => textResult('again') });
+      await until(() => payloads(test, 'mirror.updated').length > 1, 'the second mirror event');
+      expect(payloads(test, 'server.list_changed')).toContainEqual({ instance: 'main', label: 'Fixture', list: 'tools' });
+      expect(payloads(test, 'mirror.updated')[1]).toMatchObject({ tools: 6, toolsChanged: 1 });
+
+      await runTool(test, 'main_boom', {});
+      expect(payloads(test, 'tool.failed')).toEqual([expect.objectContaining({ instance: 'main', tool: 'boom', fn: 'mcp/main_boom', code: 'tool-error', message: 'it broke' })]);
+      // a tool that works tells nothing of its own (its run settling is the hub's)
+      await runTool(test, 'main_add', { a: 1, b: 2 });
+      expect(payloads(test, 'tool.failed')).toHaveLength(1);
+    });
+
+    it('tells the server going away and coming back', async () => {
+      const dialers = new MemoryDialers(fixture().server);
+      const test = await start(dialers);
+      await until(() => payloads(test, 'server.state_changed').length > 0, 'connected');
+      dialers.fail = 1;
+      dialers.endings.at(-1)?.('the server process exited (code 1)');
+      await until(() => payloads(test, 'server.state_changed').some((payload) => z.object({ from: z.literal('unreachable') }).safeParse(payload).success), 'back');
+      expect(payloads(test, 'server.state_changed')).toContainEqual(expect.objectContaining({ from: 'connected', to: 'unreachable', problem: expect.stringContaining('exited') }));
+    });
+
+    it('tells a person signing in, and a sign-in that failed', async () => {
+      const test = await start(new MemoryDialers(fixture().server), { ...CONFIG, auth: { kind: 'bearer', per: 'person' } });
+      const id = mintId('connection');
+      await test.hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: 'https://hub.test/connect/callback', answer: { form: { token: 'tok-ada-1234' } } });
+      expect(payloads(test, 'oauth.connected')).toEqual([{ instance: 'main', label: 'Fixture', person: TEST_USER.id, account: 'Token ending 1234' }]);
+      await test.hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: 'https://hub.test/connect/callback', answer: { form: {} } });
+      expect(payloads(test, 'oauth.failed')).toEqual([{ instance: 'main', label: 'Fixture', person: TEST_USER.id, error: 'Give your token.' }]);
+    });
+
+    it('tells a server\'s question asked of the call\'s person and how it was settled, and nothing for an event turned off', async () => {
+      const test = await start(new MemoryDialers(fixture().server));
+      await until(() => fnsSent(test).length > 0, 'the mirror');
+      const call = runTool(test, 'main_choose', {});
+      await until(() => test.hub.proposals.length === 1, 'the question');
+      expect(payloads(test, 'elicitation.asked')).toEqual([expect.objectContaining({ instance: 'main', person: TEST_USER.id, message: 'Which project?' })]);
+      await test.hub.declineProposal(test.hub.proposals[0]?.key ?? '', 'not now');
+      await call;
+      expect(payloads(test, 'elicitation.answered')).toEqual([expect.objectContaining({ person: TEST_USER.id, outcome: 'decline' })]);
+
+      await test.hub.setEventsOn({ 'tool.failed': false });
+      await runTool(test, 'main_boom', {});
+      expect(payloads(test, 'tool.failed')).toEqual([]);
+    });
   });
 });

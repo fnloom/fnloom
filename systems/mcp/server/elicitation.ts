@@ -15,12 +15,22 @@ import { ginOfJsonSchema } from './schema.ts';
 /** What asking needs of the call's run: proposing under it, and its end. */
 export interface AskingRun extends Proposals {
   readonly signal: AbortSignal;
+  /** The call's run and its person. */
+  readonly run: { readonly id?: RunId; readonly user: { readonly id: string } };
 }
 
 interface Waiting {
   readonly resolve: (answer: McpElicitResult) => void;
   run?: RunId;
+  /** Who is asked, and the call's run, for the events. */
+  readonly person: string;
+  readonly call?: RunId | undefined;
 }
+
+/** A question asked or settled, for the instance to tell the hub (`elicitation.asked` / `elicitation.answered`). */
+export type ElicitationTold =
+  | { readonly what: 'asked'; readonly request: string; readonly person: string; readonly run?: RunId | undefined; readonly message: string }
+  | { readonly what: 'answered'; readonly request: string; readonly person: string; readonly run?: RunId | undefined; readonly outcome: McpElicitResult['action'] };
 
 /** Run statuses that end a proposed answer without an answer. */
 const UNANSWERED: ReadonlySet<RunStatus> = new Set(['cancelled', 'failed', 'invalid-input', 'undone']);
@@ -29,9 +39,11 @@ const UNANSWERED: ReadonlySet<RunStatus> = new Set(['cancelled', 'failed', 'inva
 export class Elicitations {
   readonly #waiting = new Map<string, Waiting>();
   readonly #label: string;
+  readonly #told: (told: ElicitationTold) => void;
 
-  constructor(label: string) {
+  constructor(label: string, told: (told: ElicitationTold) => void = () => undefined) {
     this.#label = label;
+    this.#told = told;
   }
 
   /** How many are waiting. */
@@ -43,10 +55,12 @@ export class Elicitations {
     const id = randomUUID();
     const form = ginOfJsonSchema(Json.parse(request.requestedSchema), { object: true });
     let waiting: Waiting | undefined;
+    const person = run.run.user.id;
     const answered = new Promise<McpElicitResult>((resolve) => {
-      waiting = { resolve };
+      waiting = { resolve, person, call: run.run.id };
       this.#waiting.set(id, waiting);
     });
+    this.#told({ what: 'asked', request: id, person, run: run.run.id, message: request.message });
     const done = (answer: McpElicitResult): void => { this.#finish(id, answer); };
     const onAbort = (): void => { done({ action: 'cancel' }); };
     run.signal.addEventListener('abort', onAbort, { once: true });
@@ -97,6 +111,7 @@ export class Elicitations {
     const waiting = this.#waiting.get(id);
     if (waiting === undefined) { return false; }
     this.#waiting.delete(id);
+    this.#told({ what: 'answered', request: id, person: waiting.person, run: waiting.call, outcome: answer.action });
     waiting.resolve(answer);
     return true;
   }
