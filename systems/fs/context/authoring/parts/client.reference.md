@@ -17,15 +17,15 @@ choices:
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
   - to: "fs/authoring.client.reference.visualsource"
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
-  - to: "fs/authoring.client.reference.pageview"
-    when: "Pick this for PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps,…"
-  - to: "fs/authoring.client.reference.approvalprops"
-    when: "Pick this for ApprovalProps, ConversationCall, ConversationPiece, ConversationEntry, ConversationProps, ComposerProps, APP_PARTS, AppParts, AppPartComponents, AppPlace, TabChoice, TabsProps,…"
+  - to: "fs/authoring.client.reference.events-mcp"
+    when: "Pick this for EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind,…"
+  - to: "fs/authoring.client.reference.bannerprops"
+    when: "Pick this for BannerProps, BadgeProps, SkeletonProps, FnPillProps, ApprovalProps, ConversationCall, ConversationPiece, ConversationEntry, ConversationProps, ComposerProps, APP_PARTS, AppParts,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
 - [VisualSource … McpPresetOptions](context:fs/authoring.client.reference.visualsource)
-- [PageView … FnPillProps](context:fs/authoring.client.reference.pageview)
-- [ApprovalProps … APP_PATH](context:fs/authoring.client.reference.approvalprops)
+- [EVENTS_MCP … FormProps](context:fs/authoring.client.reference.events-mcp)
+- [BannerProps … APP_PATH](context:fs/authoring.client.reference.bannerprops)

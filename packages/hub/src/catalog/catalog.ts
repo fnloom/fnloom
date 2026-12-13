@@ -29,6 +29,7 @@ import { Serial } from './serial.ts';
 import { fnSignature } from './signature.ts';
 import { itemChanges, latestItemVersion, writeItemVersions } from './versions.ts';
 import { apiIndexDecls, isApiIndexName } from './api-index.ts';
+import { withEventLines } from './event-lines.ts';
 import { AGENT_KIND, agentNames } from './injections.ts';
 
 /** What the catalog needs. */
@@ -622,8 +623,10 @@ export class StoreCatalog implements Catalog {
 
   // ─── The import itself ────────────────────────────────────────────────────
 
-  async #import(next: Manifest, force: boolean): Promise<ImportReport> {
+  async #import(given: Manifest, force: boolean): Promise<ImportReport> {
     await this.#load();
+    // a system's `basics` item names the events it records, generated from its declarations (`event-lines.ts`)
+    const next = withEventLines(given);
     const { store, log, clock } = this.options;
     const system = next.name;
     const previous = this.#manifests.get(system);

@@ -201,7 +201,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-193 fns: 62 for admins only, 94 tagged `read`, 5 never shown to the model.
+196 fns: 63 for admins only, 96 tagged `read`, 5 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -245,6 +245,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 | `hub/background_runs` | `hub/chat*` | `hub/run_status`, `hub/run_wait` | Checking on a call that went to the background: hub/run_status without waiting, hub/run_wait to wait for it. |
 | `hub/data_query` | `hub/chat*` | `hub/records_types`, `hub/records_get_query`, `hub/records_run_query`, `hub/records_edit_query`, `hub/records_fns_available`, `hub/records_fns_generate` | Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape. |
 | `hub/undo` | `hub/chat*` |  | What the person's Undo and Retry buttons put back, and what they can't; why you can't undo an earlier message yourself. |
+| `hub/events` | `hub/chat*` | `hub/events_catalog`, `hub/event_type`, `hub/events_search`, `hub/event_get`, `hub/event_wait` | What hub events are (facts systems and the hub record as things happen), finding their types, searching what happened, waiting for the next one, and reacting with a trigger. |
 | `hub/later` | `hub/chat*` |  | Unless a system in this chat runs things at times, nothing runs later by itself, and there are no messages to anyone later: what to do now instead, and a quick way to ask again. |
 | `hub/limits` | `hub/chat*` |  | What the app can't do: no connecting accounts or setting up services, and no made-up setup steps. |
 
@@ -686,17 +687,23 @@ Budgets, priorities and approval policies.
 | `hub/policies_list` | Every policy: who it is for, which fns, and whether they run, ask or are refused. | admins | no (`read`) | the model and people | `obj` |
 | `hub/priority_rules_list` | Every priority rule: the default and highest priority of the hub, groups, people and sessions. | admins | no (`read`) | the model and people | `obj` |
 
-### Events (`events`, 3)
+### Events (`events`, 6)
 
-The events the hub and its systems record as things happen: which you may listen to, one type in full with its sample and latest events, and one event.
+The events the hub and its systems record as things happen: which you may listen to (by words or meaning, under a budget), one type in full with its sample and latest events, searching what happened, one event, waiting for the next one, and a test event (admins).
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
-| `hub/events_catalog` | The event types you may listen to, grouped by system: as many as fit with descriptions and payload fields, then descriptions only, then names only. Narrow with `systems`, `events` (names or patterns) or `query` (words). | anyone who sees it | no (`read`) | the model and people | `obj{ systems?, events?, query? … }` |
+| `hub/events_catalog` | The event types you may listen to, as much as fits a character budget: in full (payload fields with docs, title, sample, who sees one), then descriptions and field names, then descriptions, then names; what was left out and calls that show it. Narrow with `systems`, `events` (names or patterns) or `query` (words or meaning). | anyone who sees it | no (`read`) | the model and people | `obj{ systems?, events?, query?, budget? … }` |
 | `hub/event_type` | One event type in full: its description, title, payload type and fields with their docs, a sample payload, who sees it, whether it is on and whether you may listen to it; with `recent`, its latest events you may see. | anyone who sees it | no (`read`) | the model and people | `obj{ event, recent? … }` |
 | `hub/event_get` | One stored event by its id, when you may see it: its source, subject, payload (untrusted fields fenced) and cause. | anyone who sees it | no (`read`) | the model and people | `obj{
   /* The event id (`evt_…`). */ id: text,
   /* Leave out: untrusted fields come fenced. */ fence?: bool
+}` |
+| `hub/events_search` | Search the events that happened, by words and meaning (best first) or newest first without words: narrowed by event names or patterns, systems, what they are about, who caused them and a time range. Only events you may see. | anyone who sees it | no (`read`) | the model and people | `obj{ query?, events?, systems?, subject?, actor?, from?, to?, match?, limit? … }` |
+| `hub/event_wait` | Wait for the next event you may see that matches names or patterns (and a simple payload filter): it answers with the event, or after the wait with `timeout`, always with a cursor to continue from. | anyone who sees it | no (`read`) | the model and people | `obj{ events, where?, after?, seconds? … }` |
+| `hub/event_emit_test` | Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a trigger's test) hear it; it is never searched. | admins | yes, unless a policy allows | the model and people | `obj{
+  /* The event's full name (`tasks/task.state_changed`). */ event: text,
+  /* The payload; the type's sample when empty. */ payload?: any
 }` |
 
 ### Hub MCPs (`mcp`, 8)
@@ -726,7 +733,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-421 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
+422 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1457,6 +1464,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `eventLog` | POST | signed in | `EventLogQuery` | `EventLogPage` |  | A page of the log, newest first, of what the person may see. |
 | `eventGet` | POST | signed in | `EventGet` | `EventDetail` |  | One event in full, with its cause and what it caused (404 when the person may not see it). |
 | `eventTypes` | POST | signed in | `EventCatalogQuery` | `EventTypeRecord[]` |  | The event types the person may listen to (on, not gone, and open to them), for building reactions. |
+| `eventSearch` | POST | signed in | `EventSearchQuery` | `EventSearchPage` |  | Search the log by words and meaning (best first), or newest first without words, of what the person may see: the search page's Events facet and a record's "Events about this" (`subject`). |
 | `eventCatalog` | POST | signed in, admin | `EventCatalogQuery` | `EventTypeRow[]` |  | Every event type with its settings, its counts over the asked days and the consumers that hear it. |
 | `setEventSettings` | POST | signed in, admin | `SetEventSettings` | `EventTypeRecord` |  | Change one type's settings: on or off, who may listen, retention, keep, embed, rate cap. |
 | `setSystemEvents` | POST | signed in, admin | `SetSystemEvents` | `{ changed: number }` |  | Turn a system's types on or off (all, one origin, or those off by default); answers how many changed. |

@@ -15,8 +15,10 @@
  *   (`{ kind: 'person', scope, groups }`) and which tells the triggers system which triggers each event is for (and
  *   which are stale). The runs the system starts carry their cause (`startRun`'s `cause`, kept on the turn), which
  *   `runCauseOf` reads for `EventServiceDeps.runCause`, so events they cause are stamped with depth and trigger.
- * - **Search and embedding**: `service.onStored` hears every stored event after its commit (index it), and the
- *   retention sweep's `removed` hook takes the ids it deletes (drop their text and vectors).
+ * - **Search and embedding** (`search.ts`, `EventIndex`): `service.onStored` hears every stored event after its commit
+ *   and indexes it (words for all; vectors in the background lane for types that declare `search.embed`, personal ones
+ *   only by a local embedder unless the admin allows a cloud one, screened again before every embedding); the
+ *   retention sweep's `removed` hook drops their text and vectors; the catalog's types are indexed too (`eventType`).
  * - **Agent fns**: `service.page`/`get` with the asker's viewer, `catalog.list` for the catalog fn.
  */
 import { splitName, SystemName, type JsonObject, type QualifiedName } from '@fnloom/core';
@@ -35,6 +37,7 @@ import { EventsAdmin, readEventsSettings } from './admin.ts';
 import { NativeEventBridge } from './native.ts';
 import { RecordEvents, recordEventDecls } from './records.ts';
 import { allRows } from '../store/rows.ts';
+import { EventIndex } from './search.ts';
 
 export { AudienceJudge, type EventViewer, type EventVisibility } from './audience.ts';
 export { EventCatalog, HUB_EVENTS_SYSTEM, catalogStoredEvents, defaultSettings, typeHashOf, type CatalogEntry, type EventSettingChange } from './catalog.ts';
@@ -44,8 +47,9 @@ export { sweepEvents, type SweepReport } from './retention.ts';
 export { EventService, raiseSeqFloor, SEQ_KEY, type EmitDone, type EmitSource, type HubEmit, type RunCause } from './service.ts';
 export { SystemListeners, eventsLinkPlugin, EVENTS_LINK_SPEC } from './link.ts';
 export { runCauseOf, TriggerListeners, type ListeningTrigger, type TriggerListenersDeps } from './triggers.ts';
-export { EventsAdmin, logItem, readEventsSettings, type EventsAsker } from './admin.ts';
+export { EventsAdmin, logItem, readEventsSettings, withheldFrom, type EventsAsker } from './admin.ts';
 export { NativeEventBridge, licenseEnding, LICENSE_WARN_DAYS } from './native.ts';
+export { EventIndex, eventText, eventTypeText, isLocalEmbedder, nameWords, typeEmbeds } from './search.ts';
 export { RecordEvents, recordEventDecls, recordPayload, changedFields, isSyncedType, type RecordChangeIn, type RecordChangeBy, type StoredType } from './records.ts';
 
 /** The events module's services (`HubServices.events`). */
@@ -60,6 +64,10 @@ export interface EventsServices {
   readonly records: RecordEvents;
   /** The admin API: the log, one event, the catalog and its switches, counts, consumers, settings, the tail. */
   readonly admin: EventsAdmin;
+  /** Events in the hub's index: words for every one, vectors where declared, searched by audience; the catalog's types too. */
+  readonly search: EventIndex;
+  /** Resolves at the next stored event (here or on another hub on the data), or after `ms`, or when `signal` aborts. */
+  nextEvent(ms: number, signal?: AbortSignal): Promise<void>;
   /** Catalog a system's record events from its stored types now (its contract changed). */
   syncRecordEvents(system: SystemName): Promise<void>;
   /** Its scheduled jobs (retention, hourly), which the hub runs once across the hubs on the data. */
@@ -113,6 +121,27 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     notify: (input) => hub.chat.notifications.notify(input),
   });
   const records = new RecordEvents({ service: () => service });
+  const search = new EventIndex({
+    store: hub.store, log: hub.log, catalog,
+    indexer: () => hub.index.indexer, search: () => hub.index.search, embedders: () => hub.index.embedders,
+    settings: async () => (await readEventsSettings(hub.store)).value,
+  });
+  /** Who waits for the next stored event (`hub/event_wait`). */
+  const waiters = new Set<() => void>();
+  const wake = (): void => { for (const waiter of [...waiters]) waiter(); };
+  const nextEvent = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((resolve) => {
+    const done = (): void => { clearTimeout(timer); waiters.delete(done); signal?.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, ms);
+    waiters.add(done);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+  /** Index the catalog's types a moment after a contract changed (several changes, one pass). */
+  let typesTimer: NodeJS.Timeout | undefined;
+  const indexTypesSoon = (wait = 2_000): void => {
+    clearTimeout(typesTimer);
+    typesTimer = setTimeout(() => { void search.indexTypes().catch((error: unknown) => { hub.log.warn('events.index.types-failed', { error: error instanceof Error ? error.message : String(error) }); }); }, wait);
+    typesTimer.unref();
+  };
   const admin = new EventsAdmin({ store: hub.store, clock: hub.clock, catalog, scope: (actor) => hub.access.scope(actor), bus: hub.bus });
   const native = new NativeEventBridge({
     bus: hub.bus, service: () => service, store: hub.store, log: hub.log,
@@ -145,12 +174,13 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     run: async (signal) => {
       await sweepEvents({
         store: hub.store, clock: hub.clock, log: hub.log,
+        removed: (events) => search.removed(events),
         lost: (consumer, lost) => emitHub('consumer.behind', { consumer: consumer.id, kind: consumer.kind, lag: 0, age: 0, lost, why: 'retention removed events it had not read' }),
       }, signal);
     },
   }];
   return {
-    services: { service, catalog, consumers, systems, records, admin, syncRecordEvents, triggers, jobs },
+    services: { service, catalog, consumers, systems, records, admin, search, nextEvent, syncRecordEvents, triggers, jobs },
     hooks: {
       work: {
         up: async () => {
@@ -164,11 +194,17 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
             await syncRecordEvents(system).catch((error: unknown) => { hub.log.warn('events.records.sync-failed', { system, error: error instanceof Error ? error.message : String(error) }); });
           }
           service.start();
+          // every stored event goes in the index (words; vectors where declared), screened before every embedding
+          stops.push(service.onStored((record) => { search.stored(record); }));
+          const unscreen = hub.index.indexer.screenWith?.(search.screen);
+          if (unscreen !== undefined) stops.push(unscreen);
+          indexTypesSoon(0);
           native.start();
           // a stored event (here, or on another hub on the data) wakes the consumers at once
-          stops.push(hub.bus.subscribe('event', () => { consumers.poke(); }));
-          if (context.remoteBus !== undefined) stops.push(context.remoteBus.subscribe('event', () => { consumers.poke(); }));
+          stops.push(hub.bus.subscribe('event', () => { consumers.poke(); wake(); }));
+          if (context.remoteBus !== undefined) stops.push(context.remoteBus.subscribe('event', () => { consumers.poke(); wake(); }));
           stops.push(hub.bus.subscribe('system.contract', ({ system }) => {
+            indexTypesSoon();
             void syncRecordEvents(system).catch((error: unknown) => { hub.log.warn('events.records.sync-failed', { system, error: error instanceof Error ? error.message : String(error) }); });
             return systems.contractChanged(system);
           }));
@@ -183,6 +219,9 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
           native.stop();
           await native.idle();
           for (const stop of stops.splice(0)) stop();
+          clearTimeout(typesTimer);
+          wake();
+          await search.flush();
           await systems.stop();
           await triggers.stop();
           await consumers.stop();

@@ -8388,14 +8388,10 @@ This is the hub contract as the SDK declares it now:
     skipped?: list<obj{name: text, why: text}>
   }
   ```
-- `hub/events_catalog`: The event types you may listen to, grouped by system: as many as fit with descriptions and payload fields, then descriptions only, then names only. Narrow with `systems`, `events` (names or patterns) or `query` (words). Tags: `read`.
+- `hub/events_catalog`: The event types you may listen to, as much as fits a character budget: in full (payload fields with docs, title, sample, who sees one), then descriptions and field names, then descriptions, then names; what was left out and calls that show it. Narrow with `systems`, `events` (names or patterns) or `query` (words or meaning). Tags: `read`.
 
   ```text
-  (obj{
-    /* Only these systems' events (`tasks`, `hub`). */ systems?: list<text>,
-    /* Only these events: names or patterns (`tasks/task.state_changed`, `*/mail.received`, `tasks/*`). */ events?: list<text>,
-    /* Words the name or description should have ("task done", "mail arrives"). */ query?: text
-  }) => obj{ detail, types, left, hint? … }
+  (obj{ systems?, events?, query?, budget? … }) => obj{ detail, level?, types, left, budget?, omitted?, more?, hint? … }
   ```
 - `hub/event_type`: One event type in full: its description, title, payload type and fields with their docs, a sample payload, who sees it, whether it is on and whether you may listen to it; with `recent`, its latest events you may see. Tags: `read`.
 
@@ -8412,6 +8408,29 @@ This is the hub contract as the SDK declares it now:
     /* The event id (`evt_…`). */ id: text,
     /* Leave out: untrusted fields come fenced. */ fence?: bool
   }) => obj{ id, name, at, title, system, instance?, actor?, run?, chat?, subject?, payload?, cause?, causeTrigger?, depth, test? … }
+  ```
+- `hub/events_search`: Search the events that happened, by words and meaning (best first) or newest first without words: narrowed by event names or patterns, systems, what they are about, who caused them and a time range. Only events you may see. Tags: `read`.
+
+  ```text
+  (obj{ query?, events?, systems?, subject?, actor?, from?, to?, match?, limit? … }) => obj{ events … }
+  ```
+- `hub/event_wait`: Wait for the next event you may see that matches names or patterns (and a simple payload filter): it answers with the event, or after the wait with `timeout`, always with a cursor to continue from. Tags: `read`.
+
+  ```text
+  (obj{ events, where?, after?, seconds? … }) => obj{ event?, timeout?, cursor … }
+  ```
+- `hub/event_emit_test`: Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a trigger's test) hear it; it is never searched. Tags: `admin`.
+
+  ```text
+  (obj{
+    /* The event's full name (`tasks/task.state_changed`). */ event: text,
+    /* The payload; the type's sample when empty. */ payload?: any
+  }) => obj{
+    stored: bool,
+    id?: text,
+    /* Why it was not stored (off, invalid, …). */ why?: text,
+    problem?: text
+  }
   ```
 - `hub/vault_list`: The vault entries you may use or change: each one's name, what it holds, its type, whether it is secret, whether a value is set for you (and where), and which fns need it. Never a secret's value. Tags: `read`.
 
@@ -9440,7 +9459,7 @@ The keys of the hub's own context items: the markdown files in the hub's `contex
 at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
 
 ```ts
-const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
+const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "events", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
 ```
 
 #### `HubContextKey`
@@ -12355,7 +12374,8 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
   (`{ person: field }`), named people or groups (`{ people: field }`), a fn's sharing (`{ fn: field }`), everyone who
   sees the system (`'members'`) or admins (`'admins'`); a list lets in anyone one of them does.
 - `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
-  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed.
+  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed (see
+  [Searching and embedding](#searching-and-embedding)).
 - **The sample** is checked against the payload as the contract is built; it is what triggers are tested with.
 - `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by
   default; more is dropped and counted, never queued); `audit: true` also writes an audit entry.
@@ -12472,13 +12492,29 @@ floor an admin can only tighten, and an event only admins could see is only for 
 A system that `listens` to other people's `personal` events (their mail, calendar, files) hears them only once an
 admin ticks each one for it on Admin › Events; a person's own connection's events need no tick.
 
+### Searching and embedding
+
+Every stored event is in the hub's full-text index: its title, its name's words and the payload fields `search.text`
+names. Only types that declare `search: { …, embed: true }` (and that the admin leaves embedded) get a vector, made in
+the background lane behind every chat, so declare `embed` for events people will look for by what they mean (a task
+done, a mail received, a decision) and leave it off for chatty ones (passes, status, every run). A `personal` event is
+embedded only by a local embedder (one the `ollama` system serves) unless the admin allows a cloud one. Retention takes
+an event's text and vector with it.
+
+People find events on the Data page ("Events about this" on a record, by its `subject`) and agents with
+`hub/events_search` (words and meaning, or newest first, narrowed by names, systems, subject and time), each seeing only
+what its audience lets them. `hub/events_catalog` finds event types by words and meaning under a character budget, and
+`hub/event_wait` lets an outside agent loop on the next event. A system's `basics` context item gets a line naming the
+events it declares, generated as its contract is imported, so declare a `basics` item if agents should know them.
+
 ### Reacting for people: triggers
 
 A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the
 first-party `triggers` system keeps one hub consumer for every trigger, judged as each trigger's owner, and starts the
 firings as them. A system needs nothing to be reacted to beyond declaring its events well: a description that says
 when it fires and when not, a sample, `subject` (the default per-key order and debounce key), and `untrusted` for every
-field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`.
+field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`; the hub
+MCP preset `events` gives outside agents the same fns, `hub/events_search` and `hub/event_wait`.
 
 A hub consumer kept for a system besides its own `listens` (the trigger engine's `triggers`) hands its batches to the
 implementation's `consumers` handler of that id, whole: `consumers: { triggers: async (batch, ctx) => { … } }`, where
@@ -15439,6 +15475,30 @@ interface McpPresetOptions extends McpPresetInput {
   readonly description?: string;
   readonly icon?: string;
 }
+```
+
+#### `EVENTS_MCP`
+
+const · `import { EVENTS_MCP } from '@fnloom/sdk'`
+
+The hub MCP preset `events`: the event fns (catalog, type, search, get, wait) and the triggers system's fns and
+context, so an outside agent finds events, reacts by waiting on them, or makes a trigger. Admin-only fns are never
+exposed (`hub/event_emit_test`).
+
+```ts
+const EVENTS_MCP = {
+  slug: 'events',
+  name: 'Events',
+  instructions: 'Events on this hub: hub/events_catalog lists the event types you may listen to (narrow it with words), hub/event_type loads one in full, hub/events_search finds events that happened, hub/event_get reads one, and hub/event_wait waits for the next one (loop on it with the cursor it gives). To react without a loop, make a trigger (triggers/make_trigger) where the triggers system is installed.',
+  rules: {
+    include: {
+      fns: [{ fn: 'hub/events_catalog' }, { fn: 'hub/event_type' }, { fn: 'hub/events_search' }, { fn: 'hub/event_get' }, { fn: 'hub/event_wait' }, { system: 'triggers' }],
+      context: ['hub/events', 'triggers/*'],
+    },
+    exclude: {},
+  },
+  toolMode: 'each',
+} as const satisfies McpPresetInput;
 ```
 
 #### `PageView`

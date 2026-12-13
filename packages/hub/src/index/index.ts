@@ -11,7 +11,7 @@
  * Systems that need embeddings ask through the hub link's `model` (modality `embed`), recorded like any model call.
  */
 import type {
-  ConvertedVersion, EmbedderAbilities, EmbedImage, EmbedInput, EmbedTask, IndexSpace, FormKind, IndexedKind, IndexStatus, QualifiedName, ResourceLink, ResourceRoot, ResourceStat, ResourceUri, SearchHit, SectionDiff, SessionId, SystemName,
+  ConvertedVersion, EmbedderAbilities, IndexEntry, EmbedImage, EmbedInput, EmbedTask, IndexSpace, FormKind, IndexedKind, IndexStatus, QualifiedName, ResourceLink, ResourceRoot, ResourceStat, ResourceUri, SearchHit, SectionDiff, SessionId, SystemName,
 } from '@fnloom/core';
 import type { AttributionShare, SemanticOver, Suggestion } from '@fnloom/core';
 import type { EmbedLane } from './batch.ts';
@@ -104,9 +104,21 @@ export interface Indexer {
    * resource's primary form instead of its raw text). Returns the stop, after which the router's raw text is read again.
    */
   readWith(reader: IndexReader): () => void;
+  /**
+   * Screen rows before they are embedded from now on (`EmbedScreen`): the rows it withholds from an embedder are kept
+   * by words alone (their index rows in that space and any vectors dropped; their full-text entries stay). Returns the
+   * stop. The events module's: a personal event never reaches a cloud embedder unless the admin allows it.
+   */
+  screenWith?(screen: EmbedScreen): () => void;
   /** How far embedding has got: text items waiting for a vector (asked of the database), a catch-up running or retrying, the last failure. */
   status(): Promise<IndexStatus>;
 }
+
+/**
+ * Which of some rows waiting for a vector may not be embedded by an embedder: their `compositeKey`s. Asked just before
+ * each embedding, so a row copied into a space being built is screened against that space's embedder too.
+ */
+export type EmbedScreen = (rows: readonly IndexEntry[], embedder: Embedder) => Promise<ReadonlySet<string>>;
 
 /** A resource's text in the form sectioning and the index read. */
 export interface PrimaryText {

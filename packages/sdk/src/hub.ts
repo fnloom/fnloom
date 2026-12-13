@@ -15,7 +15,7 @@ import {
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
   ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, ChatInstancesArgs, ChatInstancesResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
   NOTIFY_PLATFORMS, NOTIFIED_MESSAGE_TAG, NotifyMeArgs, NotifyMeResult, TELLS_PERSON_TAG,
-  ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, type McpPresetInput,
+  ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, type McpPresetInput, EVENTS_CATALOG_BUDGET_MIN,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -506,11 +506,19 @@ const dataQueryStatus = (active: string, done: string, failed: string) => ({
  */
 const EVENTS_ABOUT = 'Events are facts the hub and its systems record as they happen (a task changed state, a mail arrived, a run settled), each with a typed payload. A trigger (triggers/make_trigger) reacts to them: it runs a fn with args worked out from the event.';
 
+/** One payload field of an event type: its name, its type in words and its docs. */
+const EventFieldLine = g.obj({ name: g.text(), type: g.text(), docs: g.optional(g.text()) });
+
 /** One event type as the catalog fn lists it, as much as its detail allows. */
 const EventTypeLine = g.obj({
   name: g.field(g.text(), { docs: 'The event\'s full name (`tasks/task.state_changed`).' }),
   description: g.field(g.optional(g.text()), { docs: 'What happened, when it fires and when it does not.' }),
   fields: g.field(g.optional(g.list(g.text())), { docs: 'Its payload\'s top-level fields.' }),
+  title: g.field(g.optional(g.text()), { docs: 'Full detail: the one line each event shows, over its payload fields (`{{field}}`).' }),
+  payload: g.field(g.optional(g.list(EventFieldLine)), { docs: 'Full detail: each payload field with its type and docs.' }),
+  sample: g.field(g.optional(json()), { docs: 'Full detail: a sample payload.' }),
+  audience: g.field(g.optional(g.text()), { docs: 'Full detail: who sees one, in words.' }),
+  personal: g.field(g.optional(g.bool()), { docs: 'Someone\'s own mail, calendar or files: seen by them (and admins).' }),
   family: g.field(g.optional(g.text()), { docs: 'Its family, shared by every system that emits the same shape (`*/mail.received`).' }),
   on: g.field(g.bool(), { docs: 'Whether it is on (an admin may turn events off; an off event never fires).' }),
 });
@@ -527,25 +535,52 @@ const EventShown = g.obj({
   test: g.optional(g.bool()),
 });
 
+/** How the catalog answers under its budget (`hub/events_catalog`). */
+const EVENTS_CATALOG_GUIDE = 'Call it before writing a trigger or searching for events, then load the type that fits with hub/event_type. It answers under a character budget (50,000 by default), as much detail as fits: full (each payload field with its docs, the title, a sample, who sees one), then descriptions and field names, then descriptions, then names alone. `omitted` says what was left out and `more` gives calls that show it: make one of those calls, or narrow with `systems`, `events` or `query`.';
+
+/** One event a search found, as the search fn gives it. */
+const EventFound = g.obj({
+  id: g.text(), name: g.text(), at: g.timestamp(),
+  title: g.field(g.text(), { docs: 'Its one line; fenced when outsiders wrote part of it.' }),
+  system: g.text(),
+  subject: g.optional(g.obj({ kind: g.text(), id: g.text() })),
+  actor: g.optional(g.text()), run: g.optional(g.text()), chat: g.optional(g.text()),
+  matched: g.field(g.optional(g.enum(['words', 'meaning', 'both'])), { docs: 'Which index found it.' }),
+  similarity: g.field(g.optional(g.num()), { docs: 'How close its meaning is to the query (0 to 1), when compared.' }),
+});
+
 /** The hub's event fns. */
 const eventFns = {
   events_catalog: fn({
-    description: 'The event types you may listen to, grouped by system: as many as fit with descriptions and payload fields, then descriptions only, then names only. Narrow with `systems`, `events` (names or patterns) or `query` (words).',
-    instructions: [EVENTS_ABOUT, 'Call it before writing a trigger, then load the ones that fit with hub/event_type. `left` says how many were left out: narrow to see them.'].join(' '),
+    description: 'The event types you may listen to, as much as fits a character budget: in full (payload fields with docs, title, sample, who sees one), then descriptions and field names, then descriptions, then names; what was left out and calls that show it. Narrow with `systems`, `events` (names or patterns) or `query` (words or meaning).',
+    instructions: [EVENTS_ABOUT, EVENTS_CATALOG_GUIDE].join(' '),
     args: g.obj({
       systems: g.field(g.optional(g.list(g.text())), { docs: 'Only these systems\' events (`tasks`, `hub`).' }),
       events: g.field(g.optional(g.list(g.text())), { docs: 'Only these events: names or patterns (`tasks/task.state_changed`, `*/mail.received`, `tasks/*`).' }),
-      query: g.field(g.optional(g.text()), { docs: 'Words the name or description should have ("task done", "mail arrives").' }),
+      query: g.field(g.optional(g.text()), { docs: 'What you are looking for, in words or meaning ("a task is finished", "an email comes in"): best first.' }),
+      budget: g.field(g.optional(g.num({ min: EVENTS_CATALOG_BUDGET_MIN, whole: true })), { docs: 'The most characters the answer may take (50,000 when empty).' }),
     }),
     returns: g.obj({
-      detail: g.field(g.enum(['fields', 'descriptions', 'names']), { docs: 'How much of each type fit.' }),
+      detail: g.field(g.enum(['full', 'fields', 'descriptions', 'names']), { docs: 'How much of each type fit: full (fields with docs, title, sample, who sees it), fields (descriptions and field names), descriptions, or names only.' }),
+      level: g.field(g.optional(g.num({ min: 1, max: 4, whole: true })), { docs: 'The same as a number: 1 full … 4 names only.' }),
       types: g.list(EventTypeLine),
-      left: g.field(g.num({ min: 0, whole: true }), { docs: 'Types that matched but did not fit.' }),
+      left: g.field(g.num({ min: 0, whole: true }), { docs: 'Types that matched but did not fit at all.' }),
+      budget: g.field(g.optional(g.num({ min: 0, whole: true })), { docs: 'The character budget the answer kept to.' }),
+      omitted: g.field(g.optional(g.obj({
+        types: g.field(g.num({ min: 0, whole: true }), { docs: 'Types left out altogether.' }),
+        details: g.field(g.num({ min: 0, whole: true }), { docs: 'Types listed with less than full detail.' }),
+        chars: g.field(g.num({ min: 0, whole: true }), { docs: 'About how many characters full detail of everything would have added.' }),
+      })), { docs: 'What was left out to fit the budget; absent when nothing was.' }),
+      more: g.field(g.optional(g.list(g.obj({
+        args: g.field(g.obj({ systems: g.optional(g.list(g.text())), events: g.optional(g.list(g.text())), query: g.optional(g.text()) }), { docs: 'The args of a call of hub/events_catalog that shows more.' }),
+        gives: g.field(g.text(), { docs: 'What that call shows.' }),
+      }))), { docs: 'Calls that show what was left out, each fitting the budget.' }),
       hint: g.optional(g.text()),
     }),
     examples: [
       { args: {}, note: 'Everything you may listen to, as much as fits.' },
       { args: { query: 'task finished' }, note: 'Events about tasks being done.' },
+      { args: { events: ['*/mail.received'] }, note: 'Every system\'s mail received event, in full.' },
       { args: { systems: ['hub'], query: 'run settled' }, note: 'The hub\'s own run events.' },
     ],
     tags: [READ_TAG],
@@ -595,6 +630,68 @@ const eventFns = {
     tags: [READ_TAG],
     display: 'message',
     effects: { mode: 'read', free: true },
+  }),
+  events_search: fn({
+    description: 'Search the events that happened, by words and meaning (best first) or newest first without words: narrowed by event names or patterns, systems, what they are about, who caused them and a time range. Only events you may see.',
+    instructions: [EVENTS_ABOUT, 'Use it for "what happened" questions (when did the deploy task finish, which mails came from Ann this week). Events are kept 30 days unless an admin keeps them longer. Load an event with hub/event_get for its payload; hub/events_catalog lists the names.'].join(' '),
+    args: g.obj({
+      query: g.field(g.optional(g.text()), { docs: 'Words or what you mean ("the release notes task was done"); leave out for the newest first.' }),
+      events: g.field(g.optional(g.list(g.text())), { docs: 'Only these events: names or patterns (`tasks/task.state_changed`, `*/mail.received`, `tasks/*`).' }),
+      systems: g.field(g.optional(g.list(g.text())), { docs: 'Only events of these systems.' }),
+      subject: g.field(g.optional(g.obj({ kind: g.text(), id: g.text() })), { docs: 'Only events about this: a record\'s type and id (`{ "kind": "tasks/Task", "id": "rec_…" }`), or a run, chat or fn.' }),
+      actor: g.field(g.optional(g.text()), { docs: 'Only events this person (actor id) caused.' }),
+      from: g.field(g.optional(g.timestamp()), { docs: 'Only events at or after this time.' }),
+      to: g.field(g.optional(g.timestamp()), { docs: 'Only events before this time.' }),
+      match: g.field(g.optional(g.enum(['words', 'meaning', 'both'])), { docs: 'Words alone, meaning alone, or both (the default).' }),
+      limit: g.field(g.optional(g.num({ min: 1, max: 100, whole: true })), { docs: 'How many (20 when empty).' }),
+    }),
+    returns: g.obj({ events: g.list(EventFound) }),
+    examples: [
+      { args: { query: 'release notes finished' }, note: 'Events about the release notes being done, best first.' },
+      { args: { events: ['tasks/task.state_changed'], limit: 10 }, note: 'The ten latest task state changes.' },
+      { args: { subject: { kind: 'tasks/Task', id: 'rec_01HZX3' } }, note: 'Everything that happened to one task.' },
+    ],
+    tags: [READ_TAG],
+    display: 'message',
+    effects: { mode: 'read', free: true },
+  }),
+  event_wait: fn({
+    description: 'Wait for the next event you may see that matches names or patterns (and a simple payload filter): it answers with the event, or after the wait with `timeout`, always with a cursor to continue from.',
+    instructions: [EVENTS_ABOUT, 'For agents and MCP clients that can\'t take pushes: loop on it, passing the `cursor` it answered as `after`, and no event is missed in between. It waits at most a minute (ten minutes on hubs with more than one person). To react to events without a loop, make a trigger instead (triggers/make_trigger).'].join(' '),
+    args: g.obj({
+      events: g.field(g.list(g.text(), { minLength: 1 }), { docs: 'Names or patterns to wait for (`tasks/task.state_changed`, `*/mail.received`, `tasks/*`).' }),
+      where: g.field(g.optional(g.record(g.or([g.text(), g.num(), g.bool()]))), { docs: 'Payload fields that must equal these values (`{ "to": "done" }`).' }),
+      after: g.field(g.optional(g.num({ min: 0, whole: true })), { docs: 'The cursor the last call answered: only events after it. Empty: only events from now on.' }),
+      seconds: g.field(g.optional(g.num({ min: 1, max: 600, whole: true })), { docs: 'How long to wait (60 when empty; at most 60, or 600 on hubs with more than one person).' }),
+    }),
+    returns: g.obj({
+      event: g.field(g.optional(EventShown), { docs: 'The event, its untrusted fields fenced; absent on a timeout.' }),
+      timeout: g.field(g.optional(g.bool()), { docs: 'True when nothing came in time.' }),
+      cursor: g.field(g.num({ min: 0, whole: true }), { docs: 'Pass it as `after` next time.' }),
+    }),
+    examples: [
+      { args: { events: ['tasks/task.state_changed'], where: { to: 'done' } }, note: 'Wait for a task to be done.' },
+      { args: { events: ['*/mail.received'], after: 1042 }, note: 'The next mail after the one the last call gave.' },
+    ],
+    tags: [READ_TAG],
+    display: 'hidden',
+    effects: { mode: 'read', free: true },
+  }),
+  event_emit_test: fn({
+    description: 'Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a trigger\'s test) hear it; it is never searched.',
+    instructions: [EVENTS_ABOUT, 'Use it to try a trigger or a listening system end to end. The payload is checked against the type like any emit; hub/event_type shows the sample.'].join(' '),
+    args: g.obj({
+      event: g.field(g.text(), { docs: 'The event\'s full name (`tasks/task.state_changed`).' }),
+      payload: g.field(g.optional(json()), { docs: 'The payload; the type\'s sample when empty.' }),
+    }),
+    returns: g.obj({
+      stored: g.bool(), id: g.optional(g.text()),
+      why: g.field(g.optional(g.text()), { docs: 'Why it was not stored (off, invalid, …).' }),
+      problem: g.optional(g.text()),
+    }),
+    examples: [{ args: { event: 'tasks/task.state_changed' }, note: 'A test task state change with the sample payload.' }],
+    tags: [ADMIN_TAG],
+    display: 'message',
   }),
 };
 
@@ -1479,6 +1576,25 @@ export function mcpPreset(input: McpPresetOptions): ContributionDecl {
   });
 }
 
+/**
+ * The hub MCP preset `events`: the event fns (catalog, type, search, get, wait) and the triggers system's fns and
+ * context, so an outside agent finds events, reacts by waiting on them, or makes a trigger. Admin-only fns are never
+ * exposed (`hub/event_emit_test`).
+ */
+export const EVENTS_MCP = {
+  slug: 'events',
+  name: 'Events',
+  instructions: 'Events on this hub: hub/events_catalog lists the event types you may listen to (narrow it with words), hub/event_type loads one in full, hub/events_search finds events that happened, hub/event_get reads one, and hub/event_wait waits for the next one (loop on it with the cursor it gives). To react without a loop, make a trigger (triggers/make_trigger) where the triggers system is installed.',
+  rules: {
+    include: {
+      fns: [{ fn: 'hub/events_catalog' }, { fn: 'hub/event_type' }, { fn: 'hub/events_search' }, { fn: 'hub/event_get' }, { fn: 'hub/event_wait' }, { system: 'triggers' }],
+      context: ['hub/events', 'triggers/*'],
+    },
+    exclude: {},
+  },
+  toolMode: 'each',
+} as const satisfies McpPresetInput;
+
 /** The hub's contract as declared (`hub` adds the refs to its own context items). */
 const hubContract = system('hub', {
   description: 'The hub: search and load fns and context, follow runs, ask people, and run agents.',
@@ -1487,8 +1603,12 @@ const hubContract = system('hub', {
     'image-actions': { description: 'Actions on any picture the app shows (its action bar when opened large, and its corner menu): each system adds its own (`client({ imageActions })`), listed here so the app loads its client build.', data: ImageActionViewType },
     'mcp-presets': { description: 'Ready-made hub MCP tool selections (a system\'s fns, types and context for outside MCP clients such as Claude Code): each system offers its own (`mcpPreset()`), and Admin › Hub MCP makes an MCP from one in one click.', data: ginAs(McpPresetDecl) },
   },
-  // the app's own visuals (the table, value cards and the chart families), drawn by the web app; systems add the rest
-  contributes: [...BUILT_IN_CONTRIBUTIONS],
+  // the app's own visuals (the table, value cards and the chart families), drawn by the web app; systems add the rest;
+  // and the events MCP Admin › Hub MCP makes in one click
+  contributes: [...BUILT_IN_CONTRIBUTIONS, mcpPreset({
+    ...EVENTS_MCP, label: 'Events', icon: 'bell',
+    description: 'The hub\'s events for outside agents (Claude Code): the catalog, one type, search, one event, waiting for the next one, and the triggers fns where that system is installed.',
+  })],
 })
   .with({
     types: {
@@ -1990,7 +2110,7 @@ const hubContract = system('hub', {
  * at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
  */
 export const HUB_CONTEXT_KEYS = [
-  'asking', 'attached_files', 'background_runs', 'data_query', 'earlier_chats', 'examples', 'finding_fns', 'images', 'later', 'limits', 'memory', 'resources',
+  'asking', 'attached_files', 'background_runs', 'data_query', 'earlier_chats', 'events', 'examples', 'finding_fns', 'images', 'later', 'limits', 'memory', 'resources',
   'saved_fns', 'undo',
 ] as const;
 /** One of the hub's own context items, by key. */
@@ -2006,7 +2126,7 @@ function hubContextRef<K extends HubContextKey>(key: K): ContextRef<QualifiedNam
 
 const hubContextRefs: HubContextRefs = {
   asking: hubContextRef('asking'), attached_files: hubContextRef('attached_files'), background_runs: hubContextRef('background_runs'), data_query: hubContextRef('data_query'),
-  earlier_chats: hubContextRef('earlier_chats'), examples: hubContextRef('examples'), finding_fns: hubContextRef('finding_fns'),
+  earlier_chats: hubContextRef('earlier_chats'), events: hubContextRef('events'), examples: hubContextRef('examples'), finding_fns: hubContextRef('finding_fns'),
   images: hubContextRef('images'), later: hubContextRef('later'), limits: hubContextRef('limits'), memory: hubContextRef('memory'),
   resources: hubContextRef('resources'), saved_fns: hubContextRef('saved_fns'), undo: hubContextRef('undo'),
 };

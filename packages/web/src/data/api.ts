@@ -20,6 +20,8 @@ export function dataApi(hub: Hub) {
     saveRecord: hub.caller('saveRecord', { invalidates: [RECORDS_TAG] }),
     removeRecord: hub.caller('removeRecord', { invalidates: [RECORDS_TAG] }),
     recordVersions: hub.caller('recordVersions', { dedupe: true }),
+    /** The events about a record ("Events about this"), as the person may see them. */
+    eventSearch: hub.caller('eventSearch', { dedupe: true }),
     /** The actions rows of some types offer, narrowed by a widget's list. */
     rowActions: hub.caller('rowActions', { cache: { ttl: 30_000 }, dedupe: true }),
     /** Run a read fn as the person outside any session and give its output (a widget's quiet reads). */

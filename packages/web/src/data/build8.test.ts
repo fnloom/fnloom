@@ -125,6 +125,9 @@ describe('the Data pages', () => {
     const panel = document.body.querySelector('[data-testid=record-panel]');
     expect(panel?.getAttribute('data-record')).toBe('rec_note_1');
     expect(document.body.querySelectorAll('[data-testid=record-version]')).toHaveLength(1);
+    // "Events about this": the events whose subject is the record, as the person may see them
+    expect(data.eventSearch.calls.at(-1)?.[0]).toMatchObject({ subject: { kind: NOTE_TYPE, id: 'rec_note_1' } });
+    expect([...document.body.querySelectorAll('[data-testid=record-event]')].map((row) => row.textContent)).toEqual([expect.stringContaining('Plan the trip was changed')]);
     document.body.querySelector<HTMLButtonElement>('[data-testid=record-edit]')?.click();
     await flushPromises();
     document.body.querySelector<HTMLFormElement>('[data-testid=record-panel] form')?.dispatchEvent(new Event('submit'));

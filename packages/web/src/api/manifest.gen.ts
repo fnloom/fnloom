@@ -8804,6 +8804,34 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "eventSearch": {
+      "method": "POST",
+      "path": "/eventSearch",
+      "ws": "eventSearch",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "query",
+        "events",
+        "systems",
+        "subject",
+        "actor",
+        "from",
+        "to",
+        "match",
+        "limit"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "eventCatalog": {
       "method": "POST",
       "path": "/eventCatalog",

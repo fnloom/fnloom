@@ -63,7 +63,8 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
   (`{ person: field }`), named people or groups (`{ people: field }`), a fn's sharing (`{ fn: field }`), everyone who
   sees the system (`'members'`) or admins (`'admins'`); a list lets in anyone one of them does.
 - `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
-  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed.
+  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed (see
+  [Searching and embedding](#searching-and-embedding)).
 - **The sample** is checked against the payload as the contract is built; it is what triggers are tested with.
 - `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by
   default; more is dropped and counted, never queued); `audit: true` also writes an audit entry.
@@ -180,13 +181,29 @@ floor an admin can only tighten, and an event only admins could see is only for 
 A system that `listens` to other people's `personal` events (their mail, calendar, files) hears them only once an
 admin ticks each one for it on Admin › Events; a person's own connection's events need no tick.
 
+### Searching and embedding
+
+Every stored event is in the hub's full-text index: its title, its name's words and the payload fields `search.text`
+names. Only types that declare `search: { …, embed: true }` (and that the admin leaves embedded) get a vector, made in
+the background lane behind every chat, so declare `embed` for events people will look for by what they mean (a task
+done, a mail received, a decision) and leave it off for chatty ones (passes, status, every run). A `personal` event is
+embedded only by a local embedder (one the `ollama` system serves) unless the admin allows a cloud one. Retention takes
+an event's text and vector with it.
+
+People find events on the Data page ("Events about this" on a record, by its `subject`) and agents with
+`hub/events_search` (words and meaning, or newest first, narrowed by names, systems, subject and time), each seeing only
+what its audience lets them. `hub/events_catalog` finds event types by words and meaning under a character budget, and
+`hub/event_wait` lets an outside agent loop on the next event. A system's `basics` context item gets a line naming the
+events it declares, generated as its contract is imported, so declare a `basics` item if agents should know them.
+
 ### Reacting for people: triggers
 
 A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the
 first-party `triggers` system keeps one hub consumer for every trigger, judged as each trigger's owner, and starts the
 firings as them. A system needs nothing to be reacted to beyond declaring its events well: a description that says
 when it fires and when not, a sample, `subject` (the default per-key order and debounce key), and `untrusted` for every
-field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`.
+field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`; the hub
+MCP preset `events` gives outside agents the same fns, `hub/events_search` and `hub/event_wait`.
 
 A hub consumer kept for a system besides its own `listens` (the trigger engine's `triggers`) hands its batches to the
 implementation's `consumers` handler of that id, whole: `consumers: { triggers: async (batch, ctx) => { … } }`, where
