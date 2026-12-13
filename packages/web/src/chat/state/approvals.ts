@@ -3,7 +3,7 @@
  * what each run would do (`approvals`), and answered from there. An answered one leaves at once and comes back if the
  * hub refuses the answer.
  */
-import type { Approval, Json, RunId } from '@fnloom/core';
+import type { Approval, Json, Remember, RunId } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { problemText } from '../../state/problems.ts';
 import type { ChatApi } from '../api.ts';
@@ -57,14 +57,17 @@ export class ApprovalDesk {
     this.byRun.value = new Map([...this.byRun.value, [approval.run, { ...shown, ...approval }]]);
   }
 
-  /** Approve (with the filled form of one that asks, `answer`) or decline once; false (with `problem` set) when the hub refused. */
-  async decide(approval: Approval, approve: boolean, reason: string, answer?: Json): Promise<boolean> {
+  /**
+   * Approve (with the filled form of one that asks, `answer`) or decline, once unless `remember` says for longer; false
+   * (with `problem` set) when the hub refused.
+   */
+  async decide(approval: Approval, approve: boolean, reason: string, answer?: Json, remember: Remember = 'once'): Promise<boolean> {
     const before = this.byRun.value;
     const next = new Map(before);
     next.delete(approval.run);
     this.byRun.value = next;
     try {
-      await this.#api.approve.call({ approval: approval.id, approve, remember: 'once', ...(reason === '' ? {} : { reason }), ...(answer === undefined ? {} : { answer }) });
+      await this.#api.approve.call({ approval: approval.id, approve, remember, ...(reason === '' ? {} : { reason }), ...(answer === undefined ? {} : { answer }) });
       return true;
     } catch (error) {
       this.byRun.value = before;

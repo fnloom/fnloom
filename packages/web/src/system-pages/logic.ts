@@ -89,7 +89,7 @@ export interface PageHostDeps {
   readonly components: SharedComponents;
   /** Start a chat as the person (running a fn first) and go to it (`openChat` in `chat/state/open-chat.ts`). */
   readonly openChat: (start: ChatStart) => Promise<void>;
-  /** A page's runs in a chat of the person's (`ChatRuns`), its inbox approvals and its toasts. */
+  /** A page's runs as the person's own, outside any chat (`PersonRuns`), its inbox approvals and its toasts. */
   readonly runs: PageHost['runs'];
   readonly inbox: PageHost['inbox'];
   readonly notify: PageHost['notify'];

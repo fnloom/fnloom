@@ -206,6 +206,7 @@ export function fakeChatApi() {
     tree: fakeCaller<'tree'>(() => Promise.resolve(tree())),
     treeRefresh: fakeCaller<'tree'>(() => Promise.resolve(tree())),
     run: fakeCaller<'run'>(({ run: id }) => Promise.resolve(run({ id }))),
+    startRun: fakeCaller<'startRun'>(() => Promise.resolve(({ turn: TurnId.parse('trn_page'), run: RunId.parse('run_page') }))),
     llmCall: fakeCaller<'llmCall'>(({ id }) => Promise.resolve(llmCall({ id }))),
     suggest: fakeCaller<'suggest'>(() => Promise.resolve([])),
     requestWarning: fakeCaller<'requestWarning'>(() => Promise.resolve({ on: false, value: {} })),

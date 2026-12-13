@@ -3,12 +3,13 @@
  * The Sync section of a per-person system's page (a system with the sync fns: Gmail, Outlook mail, the calendars):
  * the account's syncs with their state, progress, storage and last problem, and buttons to sync now, pause, resume,
  * start over, turn off, turn on again and delete the copy; and a form to turn a sync on. Every button runs the
- * system's own sync fn as the person, in a chat of its own, so the hub's approvals apply (turning on asks once,
- * deleting the copy every time: the approval waits in that chat and in the inbox).
+ * system's own sync fn as the person (outside any chat: no chat is made), so the hub's approvals apply (turning on
+ * asks once, deleting the copy every time: the approval waits in the inbox).
  */
 import { QualifiedName, type Json } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ChatRuns } from '../system-pages/runs.ts';
+import { PersonRuns, runsDeps } from '../system-pages/runs.ts';
+import { problemText } from '../state/problems.ts';
 import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiInput, relativeTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
@@ -25,9 +26,9 @@ const props = defineProps<{
   scopeWord?: string;
 }>();
 
-const { chat } = useStores();
+const { chat, data } = useStores();
 const now = useNow();
-const runs = new ChatRuns(chat, { title: () => `Sync (${props.system})` });
+const runs = new PersonRuns(runsDeps(chat));
 const answer = ref<SyncAnswer | undefined>(undefined);
 const busy = ref('');
 const problem = ref('');
@@ -44,7 +45,17 @@ async function call(fn: SyncAction['fn'] | 'sync_status', args: Record<string, J
   problem.value = '';
   waiting.value = false;
   try {
-    const outcome = await runs.run(QualifiedName.parse(`${props.system}/${fn}`), { account: props.connection, ...args }, { waiting: () => { waiting.value = true; } });
+    const name = QualifiedName.parse(`${props.system}/${fn}`);
+    // how the syncs stand is a plain read (no run of the person's to keep); the buttons are the person's own runs
+    if (fn === 'sync_status') {
+      try {
+        answer.value = syncAnswer(await data.readFn(name, { account: props.connection })) ?? answer.value;
+      } catch (error) {
+        problem.value = problemText(error, "Couldn't read your syncs.");
+      }
+      return;
+    }
+    const outcome = await runs.run(name, { account: props.connection, ...args }, { waiting: () => { waiting.value = true; } });
     if (!outcome.ok) { problem.value = outcome.problem; return; }
     answer.value = syncAnswer(outcome.output) ?? answer.value;
     if (fn === 'sync_on') { scopes.value = ''; }
@@ -79,7 +90,7 @@ onBeforeUnmount(() => { runs.close(); });
 <template>
   <UiCard title="Sync" subtitle="Keep a copy here as your own records, searchable by words and meaning, kept up to date in the background." compact data-testid="connect-sync">
     <UiBanner v-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
-    <p v-if="waiting" class="note">Waiting for your approval: answer it in the chat this opened, or in your inbox.</p>
+    <p v-if="waiting" class="note">Waiting for your approval: answer it in your inbox.</p>
     <ul v-if="rows.length > 0" class="syncs">
       <li v-for="row in rows" :key="row.scope" class="sync">
         <div class="head">
