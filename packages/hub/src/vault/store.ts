@@ -108,6 +108,11 @@ export function guardedStore(store: HubStore, guard: VaultGuard): HubStore {
     // bookkeeping and backups hold no secrets a run wrote
     meta: store.meta,
     ...(store.backup === undefined ? {} : { backup: (file: string) => store.backup?.(file) ?? Promise.resolve(false) }),
+    // what the driver serves beyond the tables, passed through as the store has it: an update installer's SQL (its own,
+    // never a run's output) and the hub data query (reads only). Every optional member of `HubStore` has to be named
+    // here: one left out is silently absent on the real hub, whose store is always this one
+    get updateSql() { return store.updateSql; },
+    get dataQuery() { return store.dataQuery; },
     migrate: () => store.migrate(),
     // the indexes stored types ask for hold no values
     ...(store.recordIndexes === undefined ? {} : { recordIndexes: (wanted: Parameters<NonNullable<HubStore['recordIndexes']>>[0]) => store.recordIndexes?.(wanted) ?? Promise.resolve({ created: [], dropped: [] }) }),

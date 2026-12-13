@@ -18,6 +18,7 @@ import {
   argProblems, argsTypeOf, drillOf, queryAuthoring, QueryAuthoring, QueryPayload, signatureOf, SortArg,
   type AuthoringSource, type CompiledQuery, type DraftTrial, type EditedQuery, type QueryAnswer, type QueryDraft, type QueryRun, type SavedQueryRef,
 } from '@fnloom/sdk/query';
+import type { z } from 'zod';
 import { ginAs, hub, sampleArgs, wireType } from '@fnloom/sdk';
 import { AuthoringError, hubAiOf, resultBlock } from '@fnloom/sdk/server';
 import {
@@ -331,10 +332,12 @@ export class DataQueryFns {
       }
       const decl = FnDecl.parse({
         name: local, description: draft.description, instructions: `${draft.title}, over ${where}. You get the columns, counts and first rows; a person watching the chat is shown the rows too. Page with limit and offset.`,
-        kind: DATA_QUERY_KIND, payload: Json.parse(payload), args, returns: wireType(ginAs(ResultTable)), deps: [], handlers: {},
+        kind: DATA_QUERY_KIND, payload: Json.parse(payload), args, returns: wireType(ginAs(ResultTable)), deps: [], handlers: {}, progress: { type: 'none' },
         operations: { cancel: true, pause: false, undo: false, background: false }, display: 'card', limits: {}, visibility: 'both', tags: ['data', 'query', 'read'],
         examples: [{ args: Json.parse({ ...extra.args }), note: extra.askedFor }],
-      });
+        // typed as the declaration's input, so a field it needs fails to compile here (`progress` was once left out,
+        // and every new query was refused at save)
+      } satisfies z.input<typeof FnDecl>);
       const report = await catalog.declare(HUB, decl, person.id);
       const refused = report.refused[0];
       if (refused !== undefined) { return { invalid: refused.problems.join('; ') || `${name} was refused` }; }
