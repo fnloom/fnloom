@@ -9,11 +9,12 @@
 import { readFileSync } from 'node:fs';
 import { reject } from '@ayepi/core';
 import { Json, QualifiedName, ResourceRecord, SystemPackageManifest, mintId, type RunSettled } from '@fnloom/core';
-import { hub, manifestOf } from '@fnloom/sdk';
+import { eventDecl, hub, manifestOf } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { artifacts } from '../shared/index.ts';
+import { artifactsEvents } from '../shared/events.ts';
 import { artifactsEnv } from './env.ts';
 import { bestSection, createArtifactsImpl, searchText } from './impl.ts';
 import { RunUploads } from './outputs.ts';
@@ -438,5 +439,61 @@ describe('search text and sections', () => {
     expect(searchText('page', '<title>T</title><p>Hello</p>')).toContain('Hello');
     expect(bestSection(DOC, 'goals people')).toMatchObject({ section: 'Plan > Goals' });
     expect(bestSection('no headings here', 'zzz').section).toBeUndefined();
+  });
+});
+
+describe('artifacts events', () => {
+  const payloads = (running: Kit, name: string): unknown[] => running.hub.emitted(`artifacts/${name}`).map((emit) => emit.payload);
+
+  it('declares every event with a valid sample, and no record events for its types', async () => {
+    for (const [name, def] of Object.entries(artifactsEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+    const manifest = await manifestOf(artifacts, { version: '0.1.0' });
+    expect(manifest.types.map((type) => type.records?.events)).toEqual([false, false]);
+  });
+
+  it('tells an artifact made, changed once per run in a while, broken, reverted, exported, shared, copied and deleted', async () => {
+    const { kit: running } = await start();
+    const { result } = await running.call('create', { kind: 'document', title: 'Plan', source: DOC });
+    const id = result.artifact.id;
+    const by = running.hub.runInfo('artifacts/create').user.id;
+    expect(payloads(running, 'artifact.created')).toEqual([expect.objectContaining({ artifact: id, kind: 'document', title: 'Plan', version: 1, how: 'create', by })]);
+
+    // two edits in one run are one event; another run tells again
+    const run = running.hub.runInfo('artifacts/edit');
+    await running.run('edit', { id, edits: [{ find: 'Ship the beta.', replace: 'Ship it.' }] }, { run });
+    await running.run('edit', { id, edits: [{ find: 'Ship it.', replace: 'Ship the beta now.' }] }, { run });
+    expect(payloads(running, 'artifact.changed')).toEqual([expect.objectContaining({ artifact: id, version: 2, op: 'edit' })]);
+    await running.call('rewrite', { id, source: DOC });
+    expect(payloads(running, 'artifact.changed')).toHaveLength(2);
+
+    await running.call('revert', { id, version: 1 });
+    expect(payloads(running, 'artifact.reverted')).toEqual([expect.objectContaining({ artifact: id, to: 1 })]);
+
+    await running.call('export', { id, format: 'md' });
+    expect(payloads(running, 'artifact.exported')).toEqual([expect.objectContaining({ artifact: id, format: 'md', uri: expect.stringContaining('hub://resources/') })]);
+
+    const shared = await running.call('share', { id });
+    expect(payloads(running, 'artifact.shared')).toEqual([expect.objectContaining({ artifact: id, shared: shared.result.shared.id, again: false })]);
+    const copied = await running.call('copy', { id: shared.result.shared.id });
+    expect(payloads(running, 'artifact.copied')).toEqual([expect.objectContaining({ artifact: copied.result.artifact.id, from: shared.result.shared.id })]);
+    expect(payloads(running, 'artifact.created').at(-1)).toMatchObject({ how: 'copy' });
+    await running.call('unshare', { id });
+    expect(payloads(running, 'artifact.unshared')).toEqual([expect.objectContaining({ artifact: id, shared: shared.result.shared.id })]);
+
+    await running.call('remove', { id });
+    expect(payloads(running, 'artifact.removed')).toEqual([expect.objectContaining({ artifact: id, title: 'Plan' })]);
+
+    // a change that breaks a diagram tells once, not again while it stays broken
+    const flow = (await running.call('create', { kind: 'diagram', title: 'Flow', source: FLOW })).result.artifact.id;
+    await running.call('rewrite', { id: flow, source: 'flowchart TD\n A -->' });
+    await running.call('rewrite', { id: flow, source: 'flowchart TD\n B -->' });
+    expect(payloads(running, 'artifact.check_failed')).toEqual([expect.objectContaining({ artifact: flow, kind: 'diagram', errors: 1, first: matching(/line 2/i) })]);
+  });
+
+  it('stores nothing for an event an admin turned off', async () => {
+    const { kit: running } = await start();
+    await running.hub.setEventsOn({ 'artifact.created': false });
+    await running.call('create', { kind: 'document', title: 'Quiet', source: DOC });
+    expect(payloads(running, 'artifact.created')).toEqual([]);
   });
 });

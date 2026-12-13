@@ -159,7 +159,16 @@ async function restoreShared(data: Data, before: { id: string; value: SharedValu
 }
 
 /** The parts of a run's ctx a shared write helper answers through: its data, and done or invalid with the fn's own outcome. */
-interface Answering<R, O> {
+/** What a write needs of a run: its data, and its run and emit for the events. */
+type WriteCtx = { readonly data: Data } & Pick<FnCtx<FnTypes>, 'emit' | 'run'>;
+
+/** What a write is, beyond a plain change: a new artifact imported or copied, or a revert to an older version. */
+type WriteHow = 'import' | 'copy' | { readonly revertedTo: number };
+
+/** How long changes of one artifact in one run are told as one `artifact.changed` (ms). */
+const CHANGED_EVERY = 30_000;
+
+interface Answering<R, O> extends Pick<FnCtx<FnTypes>, 'emit' | 'run'> {
   readonly data: Data;
   done(result: R, options: { undo: BeforeValue }): O;
   invalid(problems: Array<{ path: string; message: string }>): O;
@@ -314,11 +323,47 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     return source.length > s.ARTIFACTS_MAX_SOURCE ? `The source is ${String(source.length)} characters; an artifact holds at most ${String(s.ARTIFACTS_MAX_SOURCE)}. Split it into several artifacts.` : undefined;
   }
 
+  /** When each artifact last told `artifact.changed` in each run, by `<artifact>:<run>`. */
+  const changedAt = new Map<string, number>();
+
+  /**
+   * Tell what a write did: `artifact.created` for a new one, `artifact.reverted` for a revert, else `artifact.changed`
+   * (once per artifact per run every `CHANGED_EVERY`); and `artifact.check_failed` when it broke a clean artifact.
+   */
+  async function told(ctx: WriteCtx, saved: StoredRecord<ArtifactValue>, before: ArtifactValue | null, how: WriteHow | undefined, checked: CheckResult): Promise<void> {
+    const value = saved.value;
+    const about = { artifact: saved.id, kind: value.kind, title: value.title };
+    const by = ctx.run.user.id;
+    if (before === null) {
+      const made = how === 'import' || how === 'copy' ? how : 'create';
+      await ctx.emit(artifacts.events['artifact.created'], { ...about, version: saved.version, how: made, by, ...(value.chat === undefined ? {} : { chat: value.chat }) });
+    } else if (typeof how === 'object') {
+      await ctx.emit(artifacts.events['artifact.reverted'], { ...about, version: saved.version, to: how.revertedTo, by });
+    } else {
+      const now = Date.now();
+      for (const [key, at] of changedAt) { if (now - at >= CHANGED_EVERY) { changedAt.delete(key); } }
+      const key = `${saved.id}:${ctx.run.id}`;
+      if (!changedAt.has(key)) {
+        changedAt.set(key, now);
+        const op = ctx.run.fn.slice(ctx.run.fn.indexOf('/') + 1);
+        await ctx.emit(artifacts.events['artifact.changed'], { ...about, version: saved.version, op, by });
+      }
+    }
+    if (checked.errors > 0 && (before === null || before.errors === 0)) { await checkFailed(ctx, saved.id, value, checked); }
+  }
+
+  /** Tell a check that found errors. */
+  async function checkFailed(ctx: Pick<WriteCtx, 'emit'>, id: string, value: Pick<ArtifactValue, 'kind' | 'title'>, checked: CheckResult): Promise<void> {
+    const first = checked.problems.find((problem) => problem.severity === 'error');
+    const words = first === undefined ? 'An error.' : `${first.line === undefined ? '' : `Line ${String(first.line)}: `}${first.message}`;
+    await ctx.emit(artifacts.events['artifact.check_failed'], { artifact: id, kind: value.kind, title: value.title, errors: checked.errors, first: words.length <= 200 ? words : `${words.slice(0, 199)}…` });
+  }
+
   /**
    * Save a new value of an artifact (or a new artifact) with its search text and check, against the version read.
    * Gives the written view and the undo, or a problem for the caller.
    */
-  async function write(ctx: { data: Data }, given: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, at: { id?: RecordId; expect?: number; before: ArtifactValue | null }): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
+  async function write(ctx: WriteCtx, given: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, at: { id?: RecordId; expect?: number; before: ArtifactValue | null; how?: WriteHow }): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
     const big = tooBig(given.source);
     if (big !== undefined) { return big; }
     const value = { ...given, source: prepared(given.kind, given.source) };
@@ -326,6 +371,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const full: ArtifactValue = { ...value, text: searchText(value.kind, value.source), errors: checked.errors, warnings: checked.warnings };
     try {
       const saved = await ctx.data.save(Artifact, full, { ...(at.id === undefined ? {} : { id: at.id }), ...(at.expect === undefined ? {} : { expect: at.expect }) });
+      await told(ctx, saved, at.before, at.how, checked);
       return { written: { artifact: viewOf(saved), check: checked }, undo: { id: saved.id, value: at.before } };
     } catch (error) {
       if (movedOn(error)) { return `The artifact changed since version ${String(at.expect ?? 0)} (someone edited it meanwhile): read it again and redo your change.`; }
@@ -334,7 +380,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   /** Change an existing artifact's source by `change`, saving against `expect` (or the version read). */
-  async function change(ctx: { data: Data }, id: string, expect: number | undefined, kind: ArtifactKind | undefined, change: (value: ArtifactValue) => { source: string; title?: string; about?: string; tags?: string[] } | string): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
+  async function change(ctx: WriteCtx, id: string, expect: number | undefined, kind: ArtifactKind | undefined, change: (value: ArtifactValue) => { source: string; title?: string; about?: string; tags?: string[] } | string, how?: WriteHow): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
     const record = await load(ctx.data, id);
     if (typeof record === 'string') { return record; }
     if (kind !== undefined && record.value.kind !== kind) { return `${id} is a ${record.value.kind}, not a ${kind}: this fn is for ${kind}s.`; }
@@ -342,11 +388,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const next = change(record.value);
     if (typeof next === 'string') { return next; }
     const { text: _text, errors: _errors, warnings: _warnings, ...rest } = record.value;
-    return write(ctx, { ...rest, ...next }, { id: record.id, expect: expect ?? record.version, before: record.value });
+    return write(ctx, { ...rest, ...next }, { id: record.id, expect: expect ?? record.version, before: record.value, ...(how === undefined ? {} : { how }) });
   }
 
   /** Change an artifact of one kind by `make` on its source; gives the written artifact or the problem. */
-  function kindWrite(ctx: { data: Data }, id: string, expect: number | undefined, kind: ArtifactKind, make: (source: string) => { source: string } | string) {
+  function kindWrite(ctx: WriteCtx, id: string, expect: number | undefined, kind: ArtifactKind, make: (source: string) => { source: string } | string) {
     return change(ctx, id, expect, kind, (value) => make(value.source));
   }
 
@@ -364,7 +410,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   /** Change a deck artifact's source. */
-  function deckWrite(ctx: { data: Data }, id: string, expect: number | undefined, make: (source: string) => { source: string } | string) {
+  function deckWrite(ctx: WriteCtx, id: string, expect: number | undefined, make: (source: string) => { source: string } | string) {
     return kindWrite(ctx, id, expect, 'deck', make);
   }
 
@@ -516,7 +562,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
         async run(args, ctx) {
           const record = await loadAny(ctx.data, args.id);
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
-          return ctx.done(await check(record.value.kind, record.value.source));
+          const checked = await check(record.value.kind, record.value.source);
+          if (checked.errors > 0) { await checkFailed(ctx, record.id, record.value, checked); }
+          return ctx.done(checked);
         },
       },
       render: {
@@ -551,6 +599,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const kept = await keep(ctx, record, args.format, { page: paged ? (args.page ?? 1) : undefined, range: args.range, sheet: args.sheet });
           if ('problem' in kept) { return ctx.fail('caller', `${record.value.title} could not be exported as ${args.format}: ${kept.problem}`); }
           ctx.log.info('artifacts.exported', { id: record.id, format: args.format, size: kept.size, made: kept.made !== undefined });
+          await ctx.emit('artifact.exported', { artifact: record.id, kind: record.value.kind, title: record.value.title, format: args.format, uri: kept.uri, size: kept.size, by: ctx.run.user.id });
           return ctx.done({ uri: kept.uri, name: kept.name, mime: kept.mime, size: kept.size, format: args.format });
         },
       },
@@ -595,7 +644,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (/!\[[^\]]*\]\((?!hub:|file:)/.test(source)) { lost.push('Pictures inside the file were not kept as resources; their places are marked.'); }
           }
           const title = args.title ?? name.replace(/\.[^.]+$/, '');
-          const written = await write(ctx, { kind, title, about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id }, { before: null });
+          const written = await write(ctx, { kind, title, about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id }, { before: null, how: 'import' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'uri', message: written }]); }
           return ctx.done({ ...written.written, lost }, { undo: written.undo });
         },
@@ -640,7 +689,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           const older = await versionOf(ctx.fns.versions, record.id, args.version);
           if (older === undefined) { return ctx.invalid([{ path: 'version', message: `${args.id} has no version ${String(args.version)}; artifacts/versions lists them.` }]); }
-          const written = await change(ctx, args.id, record.version, undefined, () => ({ source: older.source, title: older.title, about: older.about, tags: older.tags }));
+          const written = await change(ctx, args.id, record.version, undefined, () => ({ source: older.source, title: older.title, about: older.about, tags: older.tags }), { revertedTo: args.version });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'id', message: written }]); }
           return ctx.done(written.written, { undo: written.undo });
         },
@@ -651,6 +700,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const record = await load(ctx.data, args.id);
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           await ctx.data.remove(Artifact, record.id);
+          await ctx.emit('artifact.removed', { artifact: record.id, kind: record.value.kind, title: record.value.title, by: ctx.run.user.id });
           return ctx.done({ removed: true, title: record.value.title }, { undo: { id: record.id, value: record.value } });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
@@ -664,6 +714,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const value: SharedValue = { ...record.value, sharedFrom: record.id, sharedBy: person };
           const saved = await ctx.data.save(SharedArtifact, value, earlier === undefined ? {} : { id: earlier.id });
           ctx.log.info('artifacts.shared', { id: record.id, shared: saved.id, again: earlier !== undefined });
+          await ctx.emit('artifact.shared', { artifact: record.id, shared: saved.id, kind: record.value.kind, title: record.value.title, again: earlier !== undefined, by: person });
           return ctx.done({ shared: viewOf(saved), updated: earlier !== undefined }, { undo: { id: saved.id, value: earlier?.value ?? null } });
         },
         undo: (payload, ctx) => restoreShared(ctx.data, payload),
@@ -677,6 +728,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (shared === undefined) { return ctx.invalid([{ path: 'id', message: `${args.id} is not in the shared library (artifacts/list with library: shared lists what is).` }]); }
           if (shared.value.sharedBy !== person) { return ctx.invalid([{ path: 'id', message: `"${shared.value.title}" was shared by someone else: only they can take it out of the shared library.` }]); }
           await ctx.data.remove(SharedArtifact, shared.id);
+          await ctx.emit('artifact.unshared', { artifact: shared.value.sharedFrom, shared: shared.id, kind: shared.value.kind, title: shared.value.title, by: person });
           return ctx.done({ removed: true, title: shared.value.title }, { undo: { id: shared.id, value: shared.value } });
         },
         undo: (payload, ctx) => restoreShared(ctx.data, payload),
@@ -691,8 +743,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             kind: record.value.kind, title: (args.title ?? record.value.title).trim(), about, source: record.value.source, tags: record.value.tags,
             ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           };
-          const written = await write(ctx, value, { before: null });
+          const written = await write(ctx, value, { before: null, how: 'copy' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'id', message: written }]); }
+          await ctx.emit('artifact.copied', { artifact: written.written.artifact.id, from: record.id, kind: record.value.kind, title: written.written.artifact.title, by: ctx.run.user.id });
           return ctx.done(written.written, { undo: written.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),

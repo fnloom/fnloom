@@ -15,6 +15,12 @@ change is checked, drawn as a picture, and can be exported.
 - Nothing to set up. The Web system draws its Mermaid diagrams (flowcharts, sequence diagrams and more); Widgets and
   Images add charts and pictures.
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off): an artifact made, changed (once per chat turn in a
+while, not for every small edit), found broken by its check, reverted, exported, shared or taken out of the shared
+library, copied and deleted. Each is seen by whoever sees the artifact.
+
 ## Limits
 
 - Exports, by kind: a document as PDF, Word, HTML, Markdown or a PNG of a page; a diagram as SVG, PNG, PDF or
