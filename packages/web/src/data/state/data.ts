@@ -2,11 +2,11 @@
  * The Data pages' state (build 8): the stored types the person sees (by words and system, a page at a time) (the saved
  * widgets are the widgets system's own page, `/s/widgets/saved`), the actions rows offer, an export, and one
  * stored type's records page with the record opened from it: its value, saving it (with the version it changes, so two
- * people editing at once don't overwrite each other), removing it and its history. Every read is the hub's query with
- * a page; nothing here holds a whole set.
+ * people editing at once don't overwrite each other), removing it, its history, and the events about it ("Events about
+ * this", `eventSearch` by its subject). Every read is the hub's query with a page; nothing here holds a whole set.
  */
 import {
-  type DataRecord, type DataSetView, type ExportQuery, type Json, type QualifiedName, type RecordId, type RecordPage, type RecordQuery, type RecordTableQuery,
+  type DataRecord, type DataSetView, type EventSearchHit, type ExportQuery, type Json, type QualifiedName, type RecordId, type RecordPage, type RecordQuery, type RecordTableQuery,
   type RecordVersion, type ResultTable, type RowActionsQuery, type SystemName, type RowActionOption,
 } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
@@ -24,7 +24,10 @@ export interface DataSetFilter {
   readonly system: SystemName | undefined;
 }
 
-type StoreApi = Pick<DataApi, 'dataSets' | 'records' | 'rowActions' | 'readFn' | 'exportCsv' | 'recordTable' | 'record' | 'saveRecord' | 'removeRecord' | 'recordVersions'>;
+type StoreApi = Pick<DataApi, 'dataSets' | 'records' | 'rowActions' | 'readFn' | 'exportCsv' | 'recordTable' | 'record' | 'saveRecord' | 'removeRecord' | 'recordVersions'> & Partial<Pick<DataApi, 'eventSearch'>>;
+
+/** How many of a record's events its panel shows ("Events about this"). */
+export const RECORD_EVENTS = 20;
 
 /** The Data pages. */
 export class DataStore {
@@ -89,6 +92,9 @@ export class RecordsStore {
   readonly versionsNext = ref<string | undefined>(undefined);
   readonly versionsLoading = ref(false);
   readonly versionsProblem = ref('');
+  /** The events about it the person may see, newest first ("Events about this"). */
+  readonly events = shallowRef<readonly EventSearchHit[]>([]);
+  readonly eventsProblem = ref('');
   /** Saving or removing a record. */
   readonly saving = new Task();
 
@@ -112,6 +118,7 @@ export class RecordsStore {
     await Promise.all([
       this.record.load(async () => (await this.#api.record.call({ type, id })).record, "Couldn't load this record.", same),
       this.#history(type, id, true),
+      this.#events(type, id),
     ]);
   }
 
@@ -120,6 +127,8 @@ export class RecordsStore {
     this.versions.value = [];
     this.versionsNext.value = undefined;
     this.versionsProblem.value = '';
+    this.events.value = [];
+    this.eventsProblem.value = '';
   }
 
   /** More of the opened record's history. */
@@ -159,6 +168,19 @@ export class RecordsStore {
   async #refresh(): Promise<void> {
     const query = this.#query;
     if (query !== undefined) { await this.table.load(() => this.#api.recordTable.call(query), "Couldn't load these records.", true); }
+  }
+
+  /** The newest events about a record (its record events, and any other event whose subject it is). */
+  async #events(type: QualifiedName, id: RecordId): Promise<void> {
+    const search = this.#api.eventSearch;
+    if (search === undefined) { return; }
+    this.eventsProblem.value = '';
+    try {
+      const page = await search.call({ subject: { kind: type, id }, limit: RECORD_EVENTS });
+      if (this.record.value.value === undefined || this.record.value.value.id === id) { this.events.value = page.items; }
+    } catch {
+      this.eventsProblem.value = "Couldn't load the events about this record.";
+    }
   }
 
   async #history(type: QualifiedName, id: RecordId, first: boolean): Promise<void> {

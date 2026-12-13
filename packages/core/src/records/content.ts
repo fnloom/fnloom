@@ -52,8 +52,13 @@ export type SectionDiff = z.infer<typeof SectionDiff>;
  * content). A `contextContent` row is never in the full-text index (the `context` row's text covers the question, the
  * `when` and the content); it is a part of its item (`parent`), searched by meaning when a search asks for
  * `semanticOver: 'content'`, and found as its item.
+ *
+ * An `event` is one stored hub event, keyed `event#<audience owner or ->#<id>` (`eventIndexKey`): every one is in the
+ * full-text index, and only those of types that declare `search.embed` (and that the admin leaves embedded) get a
+ * vector. An `eventType` is one type of the events catalog (keyed by its name), indexed like a fn so the catalog fn
+ * finds types by meaning; never offered as a tool.
  */
-export const INDEXED_KINDS = ['fn', 'context', 'section', 'message', 'type', 'example', 'record', 'contextSection', 'image', 'contextContent'] as const;
+export const INDEXED_KINDS = ['fn', 'context', 'section', 'message', 'type', 'example', 'record', 'contextSection', 'image', 'contextContent', 'event', 'eventType'] as const;
 export const IndexedKind = z.enum(INDEXED_KINDS);
 export type IndexedKind = z.infer<typeof IndexedKind>;
 

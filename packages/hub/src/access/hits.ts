@@ -31,8 +31,9 @@ export async function seesHit(access: AccessScope, lookups: HitLookups, hit: Pic
     return parent.success && seesContextNamed(access, lookups.context, parent.data, session);
   }
   // messages carry no session the person could be checked against; examples are read through their fn (`hub/fns_examples`);
-  // records are searched only through the data system, which checks their type and owner
-  if (hit.kind === 'message' || hit.kind === 'example' || hit.kind === 'record') return false;
+  // records are searched only through the data system, which checks their type and owner; events only through the event
+  // search (`hub/events_search`), which judges each one's audience, and event types through the events catalog fn
+  if (hit.kind === 'message' || hit.kind === 'example' || hit.kind === 'record' || hit.kind === 'event' || hit.kind === 'eventType') return false;
   const name = QualifiedName.safeParse(hit.key);
   if (!name.success) return false;
   const { system } = splitName(name.data);

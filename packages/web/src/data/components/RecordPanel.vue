@@ -3,9 +3,10 @@
  * One record of a stored type (build 8): its value drawn by the type (so a system's components draw its named types),
  * Edit (a form for the type, saved with the version it changes so two people editing at
  * once don't overwrite each other), Remove (asked first; its history stays), and its history, newest first (the first row
- * says who changed it last and when, by name), each version opening its value. With no record it is the form for a new one.
+ * says who changed it last and when, by name), each version opening its value; then "Events about this", the events about
+ * it the person may see, newest first. With no record it is the form for a new one.
  */
-import type { DataRecord, Json, RecordVersion } from '@fnloom/core';
+import type { DataRecord, EventSearchHit, Json, RecordVersion } from '@fnloom/core';
 import { ref, watch } from 'vue';
 import GinForm from '../../gin/GinForm.vue';
 import GinValueView from '../../gin/GinValueView.vue';
@@ -27,7 +28,10 @@ const props = withDefaults(defineProps<{
   problem?: string;
   /** People's names for the actor ids in the history. */
   nameOf?: NameOf;
-}>(), { nameOf: (actor: string) => actor, record: undefined, versions: () => [], moreVersions: false, versionsLoading: false, versionsProblem: '', busy: false, problem: '' });
+  /** The events about it the person may see, newest first ("Events about this"). */
+  events?: readonly EventSearchHit[];
+  eventsProblem?: string;
+}>(), { nameOf: (actor: string) => actor, record: undefined, versions: () => [], moreVersions: false, versionsLoading: false, versionsProblem: '', busy: false, problem: '', events: () => [], eventsProblem: '' });
 const emit = defineEmits<{ save: [value: Json]; remove: []; more: []; cancel: [] }>();
 
 const now = useNow();
@@ -72,6 +76,19 @@ watch(() => props.record?.version, () => { editing.value = props.record === unde
         </ol>
         <UiButton v-if="moreVersions" size="sm" variant="ghost" :loading="versionsLoading" @click="emit('more')">Older versions</UiButton>
       </section>
+      <section v-if="events.length > 0 || eventsProblem !== ''" class="history" data-testid="record-events">
+        <h3 class="heading">Events about this</h3>
+        <p v-if="eventsProblem !== ''" class="problem">{{ eventsProblem }}</p>
+        <ol class="list">
+          <li v-for="event in events" :key="event.id" class="row event" data-testid="record-event" :data-event="event.name">
+            <span class="title">{{ event.title }}</span>
+            <span class="when">
+              <template v-if="event.actor">{{ nameOf(event.actor) }} · </template>
+              <time :datetime="new Date(event.at).toISOString()" :title="fullTime(event.at)">{{ relativeTime(event.at, now) }}</time>
+            </span>
+          </li>
+        </ol>
+      </section>
       <UiDialog v-model:open="removing" title="Remove this record?" description="It goes from the list; its history stays." role="alertdialog" width="400px">
         <template #footer>
           <UiButton variant="ghost" @click="removing = false">Cancel</UiButton>
@@ -100,4 +117,7 @@ watch(() => props.record?.version, () => { editing.value = props.record === unde
 .current { padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-dim); font-size: var(--text-xs); }
 .when { margin-left: auto; color: var(--text-faint); font-size: var(--text-xs); }
 .value { margin: 0 var(--space-3) var(--space-3); }
+.row.event { cursor: default; }
+.row.event:hover { background: transparent; }
+.title { min-width: 0; overflow-wrap: anywhere; }
 </style>

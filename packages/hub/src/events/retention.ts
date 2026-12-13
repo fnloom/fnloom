@@ -11,7 +11,7 @@
 import type { Logger } from '@ayepi/log';
 import {
   EVENT_COUNTS_DAYS, EVENT_DEDUPE_WINDOW, EVENT_RETENTION_DAYS, matchesEventPattern,
-  type EventConsumerRecord, type EventId, type EventTypeRecord,
+  type EventConsumerRecord, type EventRecord, type EventTypeRecord,
 } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
@@ -25,8 +25,8 @@ export interface EventRetentionDeps {
   readonly store: HubStore;
   readonly clock: () => number;
   readonly log: Pick<Logger, 'info' | 'warn'>;
-  /** Remove what the index keeps of these events (text and vectors); the search piece wires it. */
-  readonly removed?: (ids: readonly EventId[]) => Promise<void>;
+  /** Remove what the index keeps of these events (text, index rows and vectors): the event index's (`search.ts`). */
+  readonly removed?: (events: ReadonlyArray<Pick<EventRecord, 'id' | 'audOwner'>>) => Promise<void>;
   /** Tell a consumer it lost events it hadn't read. */
   readonly lost?: (consumer: EventConsumerRecord, lost: number) => Promise<void>;
 }
@@ -72,7 +72,7 @@ async function sweepType(deps: EventRetentionDeps, type: EventTypeRecord, before
   for (;;) {
     const batch = (await table.find({ where, order: [['seq', 'asc']], limit: RETENTION_BATCH })).items;
     if (batch.length === 0) break;
-    await deps.removed?.(batch.map((event) => event.id));
+    await deps.removed?.(batch.map((event) => ({ id: event.id, ...(event.audOwner === undefined ? {} : { audOwner: event.audOwner }) })));
     removed += await table.removeWhere({ ...where, seq: { lte: batch.at(-1)?.seq ?? 0 } }, { limit: RETENTION_BATCH });
     if (batch.length < RETENTION_BATCH) break;
   }

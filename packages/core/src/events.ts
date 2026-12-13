@@ -804,6 +804,68 @@ export const EventDetail = z.object({
 });
 export type EventDetail = z.infer<typeof EventDetail>;
 
+// ─── Search ───────────────────────────────────────────────────────────────────
+
+/**
+ * A stored event's key in the hub's index: `event#<audience owner>#<id>`, the owner being the person the audience
+ * names first (`audOwner`) and `-` when it names none. A key prefix then keeps a search to one person's own events
+ * cheaply, as records are keyed `<type>#<owner>#<id>`; other audiences are judged after, joined to the log.
+ */
+export function eventIndexKey(record: Pick<EventRecord, 'id' | 'audOwner'>): string {
+  return `event#${record.audOwner ?? '-'}#${record.id}`;
+}
+
+/** The id at the end of an event's index key, when it is one. */
+export function eventIdOfKey(key: string): EventId | undefined {
+  const parsed = EventId.safeParse(key.slice(key.lastIndexOf('#') + 1));
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** How many hits an event search gives at most. */
+export const EVENT_SEARCH_MAX = 100;
+
+/**
+ * A search of the log by words and meaning (`hub/events_search`, the web's `eventSearch`): best first when there are
+ * words, else newest first; narrowed by names or patterns, systems, subject ("Events about this": a record's type and
+ * id), who caused it and a time range. Only what the asker may see.
+ */
+export const EventSearchQuery = z.object({
+  /** Words, or what you mean: matched against each event's title and search fields by words and meaning. */
+  query: z.string().max(500).optional(),
+  /** Names or patterns (`tasks/task.state_changed`, `*\/mail.received`, `tasks/*`). */
+  events: z.array(z.string().min(1).max(200)).max(50).optional(),
+  systems: z.array(SystemName).max(50).optional(),
+  subject: EventSubjectRef.optional(),
+  actor: ActorId.optional(),
+  from: Timestamp.optional(),
+  to: Timestamp.optional(),
+  /** Words alone, meaning alone, or both (the default). */
+  match: z.enum(['words', 'meaning', 'both']).optional(),
+  limit: z.number().int().min(1).max(EVENT_SEARCH_MAX).optional(),
+});
+export type EventSearchQuery = z.infer<typeof EventSearchQuery>;
+
+/** One event a search found: as a list shows it, with which index found it and how close its meaning is. */
+export const EventSearchHit = EventLogItem.extend({
+  /** Which index found it: words, meaning or both (`SearchMatchedBy`, not imported here: records/content imports this module's neighbours). */
+  matched: z.enum(['words', 'meaning', 'both']).optional(),
+  /** Cosine similarity of meaning (0 to 1), when its vector was compared. */
+  similarity: z.number().min(-1).max(1).optional(),
+});
+export type EventSearchHit = z.infer<typeof EventSearchHit>;
+
+export const EventSearchPage = z.object({ items: z.array(EventSearchHit) });
+export type EventSearchPage = z.infer<typeof EventSearchPage>;
+
+/** The catalog fn's default character budget (`hub/events_catalog`), and the least it takes. */
+export const EVENTS_CATALOG_BUDGET = 50_000;
+export const EVENTS_CATALOG_BUDGET_MIN = 1_000;
+
+/** The longest `hub/event_wait` waits, in seconds: a minute, ten with more than one person (Pro and Enterprise). */
+export const EVENT_WAIT_SECONDS = 60;
+export const EVENT_WAIT_SECONDS_PRO = 600;
+
+
 /** Counts per event over a time range (hourly rows summed across hubs), or per hour of one event. */
 export const EventCountsQuery = z.object({
   names: z.array(QualifiedName).max(500).optional(),

@@ -46,7 +46,7 @@ import type { HubStore, Where } from '../store/index.ts';
 import type { EmbedBatcher } from './batch.ts';
 import { contextSectionItems } from './context-sections.ts';
 import { contextImageItems, isPicture, resourceImageItem } from './images.ts';
-import type { Embedder, Embedders, ImageSpace, IndexItem, IndexReader, Indexer, PrimaryText, VectorTiming } from './index.ts';
+import type { EmbedScreen, Embedder, Embedders, ImageSpace, IndexItem, IndexReader, Indexer, PrimaryText, VectorTiming } from './index.ts';
 import type { Sectioning } from './sectioning.ts';
 
 /** What the indexer needs. */
@@ -204,6 +204,8 @@ export class StoreIndexer implements Indexer {
   /** Embedding, one call of `#embed` at a time. */
   readonly #embedding = new Serial();
   #reader: IndexReader | undefined;
+  /** What screens rows before they are embedded (`screenWith`). */
+  #screen: EmbedScreen | undefined;
   /** The backfill waiting to try again after a failed embedding, and how long the next wait is. */
   #retry: { timer: NodeJS.Timeout | undefined; wait: number };
   /** Whether the indexer follows the bus (only then are failed embeddings tried again on their own). */
@@ -307,6 +309,38 @@ export class StoreIndexer implements Indexer {
       clearTimeout(this.#soon);
       this.#soon = undefined;
     };
+  }
+
+  screenWith(screen: EmbedScreen): () => void {
+    this.#screen = screen;
+    return () => { if (this.#screen === screen) { this.#screen = undefined; } };
+  }
+
+  /**
+   * The rows an embedder may embed: those the screen withholds are kept by words alone from now on (their index row in
+   * that space, and any vector there, dropped; their full-text entry stays), so a backfill never asks for them again.
+   */
+  async #screened(rows: readonly IndexEntry[], embedder: Embedder): Promise<IndexEntry[]> {
+    const screen = this.#screen;
+    if (screen === undefined || rows.length === 0) { return [...rows]; }
+    const withheld = await screen(rows, embedder);
+    if (withheld.size === 0) { return [...rows]; }
+    const { store, log } = this.#options;
+    const kept: IndexEntry[] = [];
+    const dropped = new Map<string, IndexEntry[]>();
+    for (const row of rows) {
+      if (!withheld.has(compositeKey(row.kind, row.key))) { kept.push(row); continue; }
+      const key = `${row.embedder}\u0000${row.kind}`;
+      dropped.set(key, [...(dropped.get(key) ?? []), row]);
+    }
+    for (const group of dropped.values()) {
+      const [first] = group;
+      if (first === undefined) { continue; }
+      for (const row of group) { await breathe(); await store.table('index').remove({ embedder: row.embedder, kind: row.kind, key: row.key }); }
+      await store.vectors.remove(first.embedder, first.kind, group.map((row) => row.key));
+    }
+    log.info('index.embed.withheld', { embedder: embedder.name, rows: rows.length - kept.length });
+    return kept;
   }
 
   readWith(reader: IndexReader): () => void {
@@ -771,9 +805,9 @@ export class StoreIndexer implements Indexer {
     const space = embedders.images();
     const building = embedders.building?.();
     const served = rows.filter((row) => row.embedder === document);
-    const texts = active === undefined ? [] : served.filter((row) => row.kind !== 'image');
+    const texts = active === undefined ? [] : await this.#screened(served.filter((row) => row.kind !== 'image'), active.document);
     const pictures = space === undefined ? [] : served.filter((row) => row.kind === 'image');
-    const built = building === undefined || building.space.document === document ? [] : rows.filter((row) => row.embedder === building.space.document && row.kind !== 'image');
+    const built = building === undefined || building.space.document === document ? [] : await this.#screened(rows.filter((row) => row.embedder === building.space.document && row.kind !== 'image'), building.document);
     if (texts.length + pictures.length + built.length === 0) { return true; }
     const progress = { done: 0 };
     this.#embeddingNow = true;

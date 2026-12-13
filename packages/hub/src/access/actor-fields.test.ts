@@ -36,6 +36,10 @@ const WEB: Readonly<Record<string, { readonly paths: readonly string[]; readonly
   setChatSettingsPolicy: { paths: ['.value.actors[].actor'], gate: 'chat-policy slice: adminOnly; whose chat settings a rule defaults, locks or hides, never who is acting (api/web/chat-policy.test "…only admins set them")' },
   setNotifyMeSettings: { paths: ['.value.groups[]'], gate: 'inbox slice: adminOnly; the groups only narrow which of a chat\'s own people a notice may reach, never who is acting (chat/notify-me.test "…outside the admin\'s groups")' },
   toolUsage: { paths: ['.person'], gate: 'spending slice: adminOnly; a filter on whose calls are counted, never who is acting' },
+  eventLog: { paths: ['.actor'], gate: 'hub events slice: a filter on who caused an event; every event is judged by the asker\'s audience (events/admin.ts log)' },
+  eventSearch: { paths: ['.actor'], gate: 'hub events slice: a filter on who caused an event; every hit is judged by the asker\'s audience (events/search.ts, search.test "keeps to what the asker may see")' },
+  setEventSettings: { paths: ['.settings.listeners[]'], gate: 'hub events slice: adminOnly; the groups only narrow who may listen, never who is acting' },
+  setEventsSettings: { paths: ['.value.triggers.who[]'], gate: 'hub events slice: adminOnly; the groups only narrow who may make triggers, never who is acting' },
 };
 
 /** The system link's endpoints that name an actor (a connected system asks). */

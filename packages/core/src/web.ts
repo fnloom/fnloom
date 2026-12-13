@@ -27,7 +27,7 @@ import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
 import { MarketplaceDetailsRequest, MarketplaceDetailsView } from './marketplace-details.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
-import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents } from './events.ts';
+import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventSearchPage, EventSearchQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents } from './events.ts';
 import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -808,6 +808,11 @@ export const hubEventsSlice = mergeSpecs(
       eventGet: { body: EventGet, response: EventDetail, ws: 'eventGet' },
       /** The event types the person may listen to (on, not gone, and open to them), for building reactions. */
       eventTypes: { body: EventCatalogQuery, response: z.array(EventTypeRecord), ws: 'eventTypes' },
+      /**
+       * Search the log by words and meaning (best first), or newest first without words, of what the person may see:
+       * the search page's Events facet and a record's "Events about this" (`subject`).
+       */
+      eventSearch: { body: EventSearchQuery, response: EventSearchPage, ws: 'eventSearch' },
     }),
     events: {
       /** Each event stored from now on that the person may see, without its payload. */

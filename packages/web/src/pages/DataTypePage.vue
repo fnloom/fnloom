@@ -200,6 +200,7 @@ async function generateFns(): Promise<void> {
         <RecordPanel
           v-if="ref_ && (opened === NEW || record)" :key="opened" :type="ref_" :record="opened === NEW ? undefined : record" :versions="records.versions.value"
           :more-versions="records.versionsNext.value !== undefined" :versions-loading="records.versionsLoading.value" :versions-problem="records.versionsProblem.value"
+          :events="records.events.value" :events-problem="records.eventsProblem.value"
           :name-of="nameOf" :busy="records.saving.busy.value" :problem="records.saving.problem.value || records.record.problem.value" @save="save" @remove="remove" @more="records.moreVersions()" @cancel="open(undefined)"
         />
         <p v-else-if="records.record.loading.value" class="dim">Loading…</p>

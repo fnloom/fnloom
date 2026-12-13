@@ -398,7 +398,7 @@ describe('retention', () => {
     await emit(w, note(3));
     const report = await sweepEvents({
       store: w.store, clock: () => w.now, log: memoryLog().log,
-      removed: (ids) => { removed.push(...ids); return Promise.resolve(); },
+      removed: (events) => { removed.push(...events.map((event) => event.id)); return Promise.resolve(); },
       lost: (consumer, n) => { lost.push([consumer.id, n]); return Promise.resolve(); },
     });
     expect(report.events).toBe(2);

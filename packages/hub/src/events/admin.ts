@@ -43,7 +43,7 @@ const LOG_SCAN_PAGES = 5;
 const DAY = 86_400_000;
 
 /** The payload hidden from an admin looking at someone else's personal event. */
-function withheldFrom(record: EventRecord, viewer: EventViewer): boolean {
+export function withheldFrom(record: EventRecord, viewer: EventViewer): boolean {
   return viewer.kind === 'person' && viewer.scope.admin && record.sensitivity === 'personal' && record.audOwner !== viewer.scope.actor;
 }
 
