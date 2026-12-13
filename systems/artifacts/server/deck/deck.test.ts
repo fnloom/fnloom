@@ -301,7 +301,7 @@ describe('checking a deck', () => {
   it('measures each slide and says which are too full, by how much', async () => {
     const bullets = Array.from({ length: 40 }, (_, index) => `- Point number ${String(index + 1)}`).join('\n');
     const source = `<!-- slide: short -->\n# Short\n\n- One\n\n---\n<!-- slide: long -->\n# Long\n\n${bullets}\n\n---\n<!-- slide: pic -->\n<!-- layout: image -->\n# Picture\n\n![p](hub://resources/p.png)\n`;
-    const measured = measureDeck(parseDeck(source).front, parseDeck(source).slides);
+    const measured = await measureDeck(parseDeck(source).front, parseDeck(source).slides);
     if ('problem' in measured) { throw new Error(measured.problem); }
     expect(measured.fullness.map((one) => one.height > one.room)).toEqual([false, true, false]);
     const problems = await checkDeck(source, deps);

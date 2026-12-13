@@ -12,9 +12,10 @@ import { toDocx, mathKey, type DocxAssets, type DocxPicture } from './markdown/d
 import { escapeHtml, toHtml, type HtmlAssets } from './markdown/html.ts';
 import { parseDoc, walkTree, type ParsedDoc } from './markdown/parse.ts';
 import { toTypst, str, type Asset, type DocAssets } from './markdown/typst.ts';
-import { drawPure, drawsWithoutBrowser } from './mermaid/draw.ts';
-import { svgToPng } from './render/png.ts';
-import { compileTypst, shadowName, type TypstOutput } from './render/typst.ts';
+import { drawsWithoutBrowser } from './mermaid/draw.ts';
+import { compileTypst, drawPure, svgToPng } from './render/offload.ts';
+import { RenderTimedOut } from './render/pool.ts';
+import { shadowName, type TypstOutput } from './render/typst.ts';
 import { makeDeckFile } from './deck/make.ts';
 import { makePageFile } from './page/make.ts';
 import { makeSheetFile } from './sheet/files.ts';
@@ -101,7 +102,7 @@ export async function drawDiagram(source: string, outside: Outside, notes: strin
   if (drawsWithoutBrowser(source)) {
     try {
       if (browser !== undefined) { notes.push(`The web system's browser couldn't draw a diagram (${browser.problem}); it was drawn without it.`); }
-      return normalizeSvg(drawPure(source));
+      return normalizeSvg(await drawPure(source));
     } catch (error) {
       return { problem: `The diagram couldn't be drawn: ${error instanceof Error ? error.message : String(error)}` };
     }
@@ -204,7 +205,7 @@ export async function typstOf(doc: ParsedDoc, embeds: Embeds, raster: boolean): 
 /** Compile a document to Typst's outputs (`raster`: for page pictures). */
 export async function compileDoc(doc: ParsedDoc, embeds: Embeds, raster: boolean): Promise<TypstOutput & { problems: string[] }> {
   const { source, files, problems } = await typstOf(doc, embeds, raster);
-  return { ...compileTypst(source, files), problems };
+  return { ...(await compileTypst(source, files)), problems };
 }
 
 /** A maths formula drawn by Typst as a PNG (Word holds maths as pictures). */
@@ -214,7 +215,7 @@ export async function mathPng(tex: string, display: boolean): Promise<DocxPictur
   if (typst.problems.length > 0) { return { problem: typst.problems.join(' ') }; }
   const page = `#set page(width: auto, height: auto, margin: 2pt)\n#set text(size: 12pt)\n${typst.source.split('\n').filter((line) => !line.startsWith('#set page') && !line.startsWith('#set text')).join('\n')}`;
   try {
-    const out = compileTypst(page);
+    const out = await compileTypst(page);
     const svg = out.svgs[0];
     if (svg === undefined) { return { problem: 'empty' }; }
     const width = rootNumber(svg.replace(/pt"/g, '"'), 'width') ?? 50;
@@ -279,14 +280,23 @@ function htmlAssets(embeds: Embeds): HtmlAssets {
 }
 
 /** A whole diagram page for PDF: the drawing on a page its own size. */
-function diagramPdf(drawing: Drawing): Uint8Array {
+async function diagramPdf(drawing: Drawing): Promise<Uint8Array> {
   const bytes = encoder.encode(drawing.svg);
   const name = shadowName(bytes, 'svg');
-  return compileTypst(`#set page(width: auto, height: auto, margin: 16pt)\n#image(${str(`/${name}`)}, width: ${String(drawing.width * PT)}pt)\n`, new Map([[name, bytes]])).pdf;
+  return (await compileTypst(`#set page(width: auto, height: auto, margin: 16pt)\n#image(${str(`/${name}`)}, width: ${String(drawing.width * PT)}pt)\n`, new Map([[name, bytes]]))).pdf;
 }
 
-/** Make a file of an artifact. `page` is for a document's or deck's PNG, `width` for any PNG, `range` and `sheet` for a sheet's. */
-export async function makeFile(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined }, outside: Outside): Promise<Made | { problem: string }> {
+/** Make a file of an artifact. `page` is for a document's or deck's PNG, `width` for any PNG, `range` and `sheet` for a sheet's. A render over its time limit is a problem, not a crash. */
+export async function makeFile(input: Parameters<typeof makeFileNow>[0], outside: Outside): Promise<Made | { problem: string }> {
+  try {
+    return await makeFileNow(input, outside);
+  } catch (error) {
+    if (error instanceof RenderTimedOut) { return { problem: error.message }; }
+    throw error;
+  }
+}
+
+async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined }, outside: Outside): Promise<Made | { problem: string }> {
   const { kind, source, format } = input;
   const type = MIMES[format];
   if (kind === 'sheet') { return makeSheetFile({ id: input.id ?? '', title: input.title, source, format, range: input.range, sheet: input.sheet, width: input.width }, outside); }
@@ -308,7 +318,7 @@ export async function makeFile(input: { id?: string; kind: ArtifactKind; title: 
       const png = await svgToPng(drawn.svg, { width: input.width ?? Math.min(2400, Math.round(drawn.width * 2)) });
       return { bytes: png.bytes, ...type, width: png.width, height: png.height, pages: 1, notes };
     }
-    if (format === 'pdf') { return { bytes: diagramPdf(drawn), ...type, pages: 1, notes }; }
+    if (format === 'pdf') { return { bytes: await diagramPdf(drawn), ...type, pages: 1, notes }; }
     return { problem: `A diagram exports as svg, png, pdf or mmd, not ${format}.` };
   }
   if (format === 'md') { return { bytes: encoder.encode(source), ...type, notes: [] }; }

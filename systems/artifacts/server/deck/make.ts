@@ -7,8 +7,8 @@ import type { ParsedDoc } from '../markdown/parse.ts';
 import { parseDoc } from '../markdown/parse.ts';
 import type { Asset, DocAssets } from '../markdown/typst.ts';
 import { makeEmbeds, MIMES, pictureSize, type Embeds, type Made, type Outside } from '../pipeline.ts';
-import { svgToPng } from '../render/png.ts';
-import { compileTypst, shadowName } from '../render/typst.ts';
+import { compileTypst, svgToPng } from '../render/offload.ts';
+import { shadowName, type TypstOutput } from '../render/typst.ts';
 import { deckHtml } from './html.ts';
 import { parseDeck, type DeckFront, type Slide } from './parse.ts';
 import { deckPptx } from './pptx.ts';
@@ -78,11 +78,11 @@ async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, f
 }
 
 /** Compile the deck with Typst (`raster`: pictures as PNG, for pictures of slides). */
-export async function compileDeck(front: DeckFront, made: readonly MadeSlide[], raster: boolean): Promise<ReturnType<typeof compileTypst> & { problems: string[] }> {
+export async function compileDeck(front: DeckFront, made: readonly MadeSlide[], raster: boolean): Promise<TypstOutput & { problems: string[] }> {
   const files = new Map<string, Uint8Array>();
   const slides = await Promise.all(made.map(async (one) => ({ slide: one.slide, doc: one.doc, assets: await slideAssets(one, front, raster, files) })));
   const typst = deckTypst(front, slides);
-  return { ...compileTypst(typst.source, files), problems: typst.problems };
+  return { ...(await compileTypst(typst.source, files)), problems: typst.problems };
 }
 
 /** Make a file of a deck. `page` is the slide a PNG shows (1-based), `width` its width in pixels. */

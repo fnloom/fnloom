@@ -9,7 +9,7 @@ import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
 import { plainText } from '../markdown/parse.ts';
 import { pictureSize } from '../pipeline.ts';
-import { svgToPng } from '../render/png.ts';
+import { svgToPng } from '../render/offload.ts';
 import type { MadeSlide } from './make.ts';
 import type { DeckFront } from './parse.ts';
 import { GUTTER, MARGIN, SLIDE_SIZES, THEMES, slideParts, type ThemeLook } from './typst.ts';

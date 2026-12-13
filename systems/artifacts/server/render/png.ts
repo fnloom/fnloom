@@ -12,13 +12,16 @@ export interface Png {
   readonly height: number;
 }
 
-/** Draw an SVG as a PNG `width` pixels wide (its own width when absent), on white unless `background` says otherwise. */
-export function svgToPng(svg: string, options: { width?: number | undefined; background?: string | undefined } = {}): Promise<Png> {
+/**
+ * Draw an SVG as a PNG `width` pixels wide (its own width when absent), on white unless `background` says otherwise, on
+ * this thread (resvg holds it while it draws): the render worker's job; everything else calls `svgToPng` (offload.ts).
+ */
+export function svgToPngHere(svg: string, options: { width?: number | undefined; background?: string | undefined } = {}): Png {
   const resvg = new Resvg(svg, {
     font: { fontFiles: sansFontFiles(), loadSystemFonts: false, defaultFontFamily: SANS, sansSerifFamily: SANS },
     background: options.background ?? '#ffffff',
     ...(options.width === undefined ? {} : { fitTo: { mode: 'width' as const, value: Math.round(options.width) } }),
   });
   const rendered = resvg.render();
-  return Promise.resolve({ bytes: new Uint8Array(rendered.asPng()), width: rendered.width, height: rendered.height });
+  return { bytes: new Uint8Array(rendered.asPng()), width: rendered.width, height: rendered.height };
 }

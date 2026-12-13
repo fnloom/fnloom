@@ -7,7 +7,7 @@ import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { checkSource, isResourceUri, checkOf } from '../check.ts';
 import { applyEdits, occurrences } from '../edits.ts';
-import { compileTypst } from '../render/typst.ts';
+import { compileTypstHere as compileTypst } from '../render/typst.ts';
 import { toDocx, mathKey, type DocxPicture } from './docx.ts';
 import { escapeHtml, toHtml } from './html.ts';
 import { insertAfter, moveSection, outline, readSection, replaceSection } from './ops.ts';

@@ -13,7 +13,7 @@
  * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
  * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details.
  */
-import { computed, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 import { UiIcon, UiIconButton } from '../../ui/index.ts';
 import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
@@ -88,6 +88,22 @@ const streamed = computed(() => (isSettled(props.run.status) ? [] : lastLines(pr
 const subagent = computed(() => props.run.fn === SUBAGENT_FN);
 /** The instance it ran on, shown when the system runs as a fleet (anything but its main instance). */
 const instance = computed(() => (props.run.instance === undefined || props.run.instance === MAIN_INSTANCE ? undefined : props.run.instance));
+/**
+ * A run that failed because its system wasn't connected (it dropped or restarted mid-run) offers Try again: the same fn
+ * and args, sent as a rerun of this one, so the person doesn't have to ask the chat again. Never automatic: the fn may write.
+ */
+const retryable = computed(() => error.value?.code === 'not-connected' && props.run.args !== undefined && stores?.chat.current.value !== undefined);
+const retrying = ref(false);
+async function tryAgain(): Promise<void> {
+  const session = stores?.chat.current.value;
+  if (session === undefined || props.run.args === undefined || retrying.value) { return; }
+  retrying.value = true;
+  try {
+    await stores?.chat.thread(session).invoke(props.run.fn, props.run.args, props.run.instance, props.run.id);
+  } finally {
+    retrying.value = false;
+  }
+}
 const canBackground = computed(() => props.run.allowed?.background === true && !props.run.background && !isSettled(props.run.status));
 </script>
 
@@ -119,6 +135,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <span v-if="elapsed !== undefined" class="elapsed" :class="{ ticking: active }">{{ formatDuration(elapsed) }}</span>
         <RunCostTag class="cost" :run="run" />
       </span>
+      <UiIconButton v-if="retryable" size="sm" icon="refresh" label="Try again" data-testid="run-try-again" :disabled="retrying" @click="tryAgain()" />
       <UiIconButton v-if="canBackground" size="sm" icon="to-background" label="Move to background" @click="emit('background')" />
       <!-- every card opens: at least its foot (Details, About this fn) is below its line -->
       <UiIconButton size="sm" :icon="collapsed ? 'chevron-down' : 'chevron-up'" :label="collapsed ? 'Expand' : 'Collapse'" @click="emit('toggle', !collapsed)" />

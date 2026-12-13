@@ -13,6 +13,9 @@
       "happy-dom": "^20.14.6"
     }
   },
+  "permissions": {
+    "workers": true
+  },
   "client": {
     "entry": "client/index.ts"
   },

@@ -7,8 +7,7 @@
 import type { ArtifactDefaultsValue, ArtifactsConfigValue, RenderersCheckValue } from '../shared/index.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
-import { svgToPng } from './render/png.ts';
-import { compileTypst } from './render/typst.ts';
+import { compileTypst, svgToPng } from './render/offload.ts';
 
 /** The settings a run uses: the config's, over the machine's. */
 export function effectiveSettings(machine: ArtifactsSettings, config: ArtifactsConfigValue | undefined): ArtifactsSettings {
@@ -53,7 +52,7 @@ export async function checkRenderers(renderers: Renderers, now: () => number = (
     const found = await renderers.mermaid.check('flowchart LR\n  A[Start] --> B[Done]');
     if (!found.ok) { throw new Error(found.message); }
   }, now);
-  const pdf = await timed(() => Promise.resolve(compileTypst('= A heading\n\nA line of text.')), now);
+  const pdf = await timed(() => (compileTypst('= A heading\n\nA line of text.')), now);
   const pictures = await timed(() => svgToPng('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#2563eb"/></svg>'), now);
   return { diagrams, pdf, pictures };
 }
