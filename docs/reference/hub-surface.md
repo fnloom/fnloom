@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-74 endpoints a system calls on the hub, 55 the hub calls on a system.
+75 endpoints a system calls on the hub, 55 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -108,6 +108,7 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `hubCapabilities` (`hcp`) | linked system | `{}` | `HubCapabilityList` | The hub's capabilities by name (`ctx.hubCapabilities`), so a system can offer what the hub has (`audit.systems`). |
 | `systemAudit` (`sau`) | linked system; capability `audit` | `SystemAuditRequest` | `SystemAudited` | Capability `audit`: an entry for the hub's audit log (`ctx.audit`). Kept (`recorded: true`) when the hub has the `audit.systems` capability (its audit log keeps systems' entries); otherwise answered `recorded: false`, never refused for that. |
 | `emitEvents` (`eve`) | linked system; capability `events` | `EmitEventsRequest` | `EmitEventsAnswer` | Capability `events`: emit events the system's contract declares (`ctx.emit`, batched). Each is checked against its declared payload type, stamped with its source (the run's person and chat, never the caller's word) and stored, or dropped and counted (off, over its rate, invalid, too big, a duplicate) and answered so: never refused for being off. Only to a hub whose welcome names the `events` feature. |
+| `connectionProblem` (`cpb`) | linked system | `ConnectionProblem` |  | A person's connection failed even after a refresh (a 401, a revoked grant): the hub marks it as needing to be connected again and fires `hub/connection.needs_reconnect` once, until it is (`ctx.connectionProblem`). Refused unless the connection is this system's (and this instance's, for an instance-scoped one). Only to a hub whose welcome names the `events` feature; an older hub hears it as `connectionUpdate` with `expired`. |
 | `reportRefusal` (`rx`) | linked system; capability `approvals` | `HostRefusal` |  | A host reports what its supervisor refused on the machine for an instance it hosts (`HostRefusal`: a host outside `grants.network`, a path outside `grants.files`). Refused unless that instance's `host` is this one. |
 | `mentionResources` (`mr`) | linked system; capability `resources` | `MentionResourceSearch` | `MentionResourceHits` | Search the hub's resources for an `@` search the hub sent this system (`MentionResourceSearch.request`), as the person who is mentioning. Refused when the request is unknown, stale or another system's. |
 | `records` (`rq`) | linked system; capability `data` | `RecordQuery` | `RecordPage` | The data system (`data.ts`), as the run's person (`run`), or as the system outside a run. Capability `data`. |
@@ -710,7 +711,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-409 endpoints and 3 event channels; 173 endpoints are for admins only, and 132 are also hub fns.
+420 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1432,6 +1433,26 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `guideFacts` | POST | signed in | `{}` | `GuideFacts` |  | What the hub is set up with now: models, search by meaning, systems, context, fns, connections and chats. |
 | `myGuide` | POST | signed in | `{}` | `GuideProgress` |  | Your guide progress: the steps you marked, how far each tour got, whether you put the first-sign-in card away. |
 | `setMyGuide` | POST | signed in | `GuideProgress` | `GuideProgress` |  | Replace your guide progress; answers it as kept. |
+
+### `hubEvents`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `eventLog` | POST | signed in | `EventLogQuery` | `EventLogPage` |  | A page of the log, newest first, of what the person may see. |
+| `eventGet` | POST | signed in | `EventGet` | `EventDetail` |  | One event in full, with its cause and what it caused (404 when the person may not see it). |
+| `eventTypes` | POST | signed in | `EventCatalogQuery` | `EventTypeRecord[]` |  | The event types the person may listen to (on, not gone, and open to them), for building reactions. |
+| `eventCatalog` | POST | signed in, admin | `EventCatalogQuery` | `EventTypeRow[]` |  | Every event type with its settings, its counts over the asked days and the consumers that hear it. |
+| `setEventSettings` | POST | signed in, admin | `SetEventSettings` | `EventTypeRecord` |  | Change one type's settings: on or off, who may listen, retention, keep, embed, rate cap. |
+| `setSystemEvents` | POST | signed in, admin | `SetSystemEvents` | `{ changed: number }` |  | Turn a system's types on or off (all, one origin, or those off by default); answers how many changed. |
+| `eventCounts` | POST | signed in, admin | `EventCountsQuery` | `EventCounts` |  | Counts per event over a time range, or per hour of one. |
+| `eventConsumers` | POST | signed in, admin | `{}` | `EventConsumerRecord[]` |  | Every durable consumer: its cursor, lag, status, errors, and what it hears. |
+| `setConsumerPersonal` | POST | signed in, admin | `SetConsumerPersonal` | `EventConsumerRecord` |  | Set the personal events of other people a listening system may hear (each ticked by an admin). |
+| `eventsSettings` | POST | signed in, admin | `{}` | `EventsHubSettingsView` |  | The hub's events settings (who may make triggers, caps, depth, personal embedding, pause all triggers). |
+| `setEventsSettings` | POST | signed in, admin | `{ value: EventsHubSettings }` | `EventsHubSettingsView` |  |  |
+
+| Event (ws) | Who | Data | What it is |
+|---|---|---|---|
+| `eventTail` (`on.eventTail`) | signed in, `tailEvents` | `EventLogItem` | Each event stored from now on that the person may see, without its payload. |
 
 ### `events`
 
