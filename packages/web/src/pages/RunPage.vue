@@ -7,9 +7,10 @@
  * notification's second link, its chat, the run that called it), its details (args, result, changes, errors, JSON; the
  * tab in the URL) and what it called, as a tree whose runs open their own pages. Undo takes back a run outside a chat
  * (it and everything it called) for the person it ran for. The hub checks who may see it: anyone else reads it as
- * missing. Live while it is going.
+ * missing. Live while it is going. A run a trigger started (its firing, or what the firing called) says so: "Started by
+ * trigger X on event Y", each a link (the trigger's page when the triggers system is live, the event's own page).
  */
-import { RunId, type Json, type LlmInteractionId } from '@fnloom/core';
+import { RunId, splitName, type Json, type LlmInteractionId } from '@fnloom/core';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
@@ -26,12 +27,13 @@ import { fnLabel } from '../chat/logic/labels.ts';
 import { RunTab, TAB_KEYS } from '../chat/logic/inspect.ts';
 import { useFnModal } from '../fns/state/fn-modal.ts';
 import { useFnNotice } from '../fns/state/fn-notices.ts';
-import { alsoOf, canUndo, hasBranch, isLive, relatedLinks, undoSummary } from '../runs/logic.ts';
+import { alsoOf, canUndo, hasBranch, isLive, relatedLinks, triggerStartOf, undoSummary, type TriggerStart } from '../runs/logic.ts';
+import { TRIGGERS } from '../components/events/logic.ts';
 import { useStores } from '../state/stores.ts';
 import { UiBanner, UiButton, UiCard, UiEmpty, UiIcon, fullTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
 
-const { chat, session, toasts, runPage } = useStores();
+const { chat, session, toasts, runPage, pages: systemPages } = useStores();
 const route = useRoute();
 const router = useRouter();
 const now = useNow(1_000);
@@ -56,6 +58,19 @@ const undoable = computed(() => record.value !== undefined && canUndo(record.val
 const view = computed(() => (record.value === undefined ? undefined : chat.renderers.fnView(record.value, {})));
 const argsType = computed(() => (record.value === undefined ? undefined : chat.capabilities.invocation(record.value.fn)?.args));
 const collapsed = ref(false);
+
+/** The trigger and event behind this run: its own firing's, or its parent's (the target the firing called). */
+const started = shallowRef<TriggerStart | undefined>(undefined);
+watch(record, async (next) => {
+  if (next === undefined) { started.value = undefined; return; }
+  const own = triggerStartOf(next);
+  if (own !== undefined || next.parent === undefined) { started.value = own; return; }
+  if (started.value !== undefined && started.value.of === next.id) { return; }
+  const parent = await chat.runs.run.call({ run: next.parent }).catch(() => undefined);
+  const found = parent === undefined ? undefined : triggerStartOf(parent);
+  started.value = found === undefined ? undefined : { ...found, of: next.id };
+}, { immediate: true });
+const triggerTo = computed(() => (started.value === undefined || systemPages.page(TRIGGERS, 'item') === undefined ? undefined : links.systemPage(TRIGGERS, 'item', [splitName(started.value.trigger).local])));
 
 /** The notification's second link, where it leads (resolved once: a run in it may be in a chat). */
 const also = computed(() => alsoOf(alsoText.value));
@@ -119,6 +134,14 @@ function openLlm(call: LlmInteractionId): void {
           <template #actions><UiButton size="sm" variant="ghost" @click="router.push(links.inbox())">Inbox</UiButton></template>
         </UiBanner>
 
+        <p v-if="started" class="started" data-testid="run-started-by-trigger">
+          <UiIcon name="bell" :size="14" />
+          <span>Started by trigger
+            <RouterLink v-if="triggerTo" :to="triggerTo" data-testid="run-trigger-link">{{ splitName(started.trigger).local.replace(/_/g, ' ') }}</RouterLink><code v-else>{{ started.trigger }}</code>
+            on <RouterLink :to="links.event(started.event)" data-testid="run-event-link">an event</RouterLink>
+          </span>
+        </p>
+
         <RunCard :run="record" :now="now" :collapsed="collapsed" :view="view" :notice="noticeOf(record.fn)" @toggle="collapsed = $event" @open="tab = 'overview'; show('run-details')" @background="background" />
 
         <nav v-if="related.length > 0" class="related" aria-label="Related pages" data-testid="run-related">
@@ -146,6 +169,7 @@ function openLlm(call: LlmInteractionId): void {
 
 <style scoped>
 .run-page { display: grid; gap: var(--space-4); min-width: 0; }
+.started { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .related { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .part { min-width: 0; scroll-margin-top: var(--space-6); }
 .crumb { display: inline-flex; align-items: center; gap: 2px; color: var(--text-dim); font-size: var(--text-sm); text-decoration: none; }

@@ -5,7 +5,7 @@
  * the pages it relates to are its chat, the run that called it, and the second link of the notification that led here
  * (`also`, carried in the page's URL so a refresh keeps it).
  */
-import { isSettled, NotificationAlso, type ActorId, type Run, type RunId, type TreeNode } from '@fnloom/core';
+import { isSettled, NotificationAlso, TRIGGER_KIND, type ActorId, type QualifiedName, type Run, type RunId, type TreeNode } from '@fnloom/core';
 import type { RouteLocationRaw } from 'vue-router';
 import type { IconName } from '../ui/index.ts';
 
@@ -94,4 +94,19 @@ export function undoSummary(report: { readonly undone: readonly unknown[]; reado
     ...(report.notUndoable.length === 0 ? [] : [`${report.notUndoable.length} have no undo`]),
   ];
   return { tone: report.failed.length > 0 ? 'warn' : 'ok', body: `${parts.join(', ')}.` };
+}
+
+/** The trigger and event a run's firing reacted to; `of` the run it was worked out for (a firing's target, its parent's). */
+export interface TriggerStart {
+  readonly trigger: QualifiedName;
+  readonly event: string;
+  readonly of?: RunId;
+}
+
+/** A trigger's firing (a run of a `triggers/trigger` fn, its args naming the event): which trigger, on which event. */
+export function triggerStartOf(run: Pick<Run, 'fn' | 'kind' | 'args'>): TriggerStart | undefined {
+  if (run.kind !== TRIGGER_KIND) { return undefined; }
+  const args = run.args;
+  const event = typeof args === 'object' && args !== null && !Array.isArray(args) ? args['event'] : undefined;
+  return typeof event === 'string' && event.startsWith('evt_') ? { trigger: run.fn, event } : undefined;
 }

@@ -53,7 +53,7 @@ const components: SharedComponents = {
   Markdown: slot('div'), Empty: slot('div'), Reasoning: slot('div'), Typing: slot('div'), ResourceViewer: slot('div'), ValueEditor: slot('div'),
   Select: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'), Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'),
   Button: defineComponent({ props: ['disabled', 'loading', 'icon', 'size', 'variant'], emits: ['click'], setup(props, { slots, emit }) { return () => h('button', { disabled: props['disabled'] === true, onClick: () => { emit('click'); } }, slots['default']?.()); } }),
-  FnPill: slot('span'), Image: Picture, ImageMarkup: Marks, RecordPicker: slot('div'),
+  FnPill: slot('span'), Image: Picture, ImageMarkup: Marks, RecordPicker: slot('div'), Events: slot('div'), Sharing: slot('div'),
 };
 
 /** An image as fns return it. */
@@ -255,7 +255,7 @@ function page(path: string[], records: DataRecord[], outcomes: RunOutcome[] = []
       bind: (key: string) => ({ get value() { return query[key] ?? ''; }, set value(next: string) { query[key] = next; } }),
     },
     href: () => '', go: (to) => { went.push(to); }, components, chatHref: (session) => `/c/${session}`, goChat: () => undefined,
-    runHref: (run) => `/run/${run}`, goRun: () => undefined, openChat: () => Promise.resolve(),
+    runHref: (run) => `/run/${run}`, eventHref: (event) => `/event/${event}`, goEvent: () => undefined, goRun: () => undefined, openChat: () => Promise.resolve(),
     runs: fake.runs,
     inbox: { byRun: () => undefined, load: () => Promise.resolve(), decide: () => Promise.resolve(false), problem: '' },
     notify: { ok: (title) => { notes.push(title); }, error: (title) => { notes.push(`error: ${title}`); } },

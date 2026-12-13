@@ -26,6 +26,7 @@ import GeneratedFns from '../data/components/GeneratedFns.vue';
 import RecordFilters from '../data/components/RecordFilters.vue';
 import { fnsMadeOf, GENERATE_FNS_FN, type FnsMade } from '../data/logic/ask.ts';
 import RecordPanel from '../data/components/RecordPanel.vue';
+import { recordEventNames, TRIGGERS } from '../components/events/logic.ts';
 import { choiceOf, choiceParam, filtersOf, filtersParam, recordIdOf, recordsFrame, recordTableQuery, sortParam, typeOf, type RecordsUrl } from '../data/logic/data.ts';
 import { RecordsTableSource, recordsTableHost } from '../data/state/records-table.ts';
 import { PersonRuns, runsDeps } from '../system-pages/runs.ts';
@@ -37,7 +38,7 @@ import { UiButton, UiIcon, UiInput, useMediaQuery } from '../ui/index.ts';
 /** The id that opens the form for a new record. */
 const NEW = 'new';
 
-const { data, chat, toasts } = useStores();
+const { data, chat, toasts, pages: systemPages } = useStores();
 const route = useRoute();
 const router = useRouter();
 const phone = useMediaQuery(COMPACT_QUERY);
@@ -59,6 +60,8 @@ const url = computed((): RecordsUrl => ({
 const tableQuery = computed(() => (type.value === undefined ? undefined : recordTableQuery(type.value, url.value)));
 const filters = computed(() => filtersOf(where.value));
 const ref_ = computed(() => (type.value === undefined ? undefined : { name: type.value }));
+/** The trigger builder on this type's record events ("React when this changes…"), when the triggers system is live. */
+const reactTo = computed(() => (type.value === undefined || systemPages.page(TRIGGERS, 'new') === undefined ? undefined : links.systemPage(TRIGGERS, 'new', [], { events: recordEventNames(type.value).join(',') })));
 
 watch(() => JSON.stringify(tableQuery.value), () => { if (tableQuery.value !== undefined) { void records.show(tableQuery.value); } }, { immediate: true });
 watch([type, opened], () => {
@@ -179,6 +182,7 @@ async function generateFns(): Promise<void> {
     <template #actions>
       <UiButton size="sm" variant="ghost" icon="code" :loading="generating" data-testid="generate-fns" @click="generateFns">Generate fns</UiButton>
       <UiButton size="sm" variant="ghost" icon="grid" :loading="asking" data-testid="show-as-widget" @click="showAsWidget">Show as widget</UiButton>
+      <UiButton v-if="reactTo" size="sm" variant="ghost" icon="bell" data-testid="data-make-trigger" @click="router.push(reactTo)">Make a trigger</UiButton>
       <UiButton size="sm" variant="primary" icon="plus" data-testid="record-new" @click="open(NEW)">New record</UiButton>
     </template>
     <LoadState
@@ -200,7 +204,7 @@ async function generateFns(): Promise<void> {
         <RecordPanel
           v-if="ref_ && (opened === NEW || record)" :key="opened" :type="ref_" :record="opened === NEW ? undefined : record" :versions="records.versions.value"
           :more-versions="records.versionsNext.value !== undefined" :versions-loading="records.versionsLoading.value" :versions-problem="records.versionsProblem.value"
-          :events="records.events.value" :events-problem="records.eventsProblem.value"
+          :events="records.events.value" :events-problem="records.eventsProblem.value" :event-to="links.event" :react-to="reactTo"
           :name-of="nameOf" :busy="records.saving.busy.value" :problem="records.saving.problem.value || records.record.problem.value" @save="save" @remove="remove" @more="records.moreVersions()" @cancel="open(undefined)"
         />
         <p v-else-if="records.record.loading.value" class="dim">Loading…</p>

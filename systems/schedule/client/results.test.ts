@@ -36,7 +36,7 @@ const slot = (tag: string): Component => defineComponent({ setup(_, { slots }) {
 const parts: SharedComponents = {
   Frame: slot('main'), LoadState: slot('section'), Icon: slot('i'), Badge: slot('em'), Input: slot('input'),
   Markdown: slot('div'), Empty: slot('div'), Reasoning: slot('div'), Typing: slot('div'), ResourceViewer: slot('div'), ValueEditor: slot('div'),
-  Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'), Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), RecordPicker: slot('div'),
+  Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'), Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), RecordPicker: slot('div'), Events: slot('div'), Sharing: slot('div'),
   Button: slot('button'),
   FnPill: defineComponent((props: FnPillProps) => () => h('span', { class: 'pill' }, props.name), { props: ['name', 'off'] }),
 };

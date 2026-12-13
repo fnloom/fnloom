@@ -65,6 +65,8 @@ const host = pageHost({
   goChat: (id) => { void router.push(links.session(id)); },
   runHref: (run) => router.resolve(links.run(run)).href,
   goRun: (run) => { void router.push(links.run(run)); },
+  eventHref: (event) => router.resolve(links.event(event)).href,
+  goEvent: (event) => { void router.push(links.event(event)); },
 });
 provide(PAGE_HOST, host);
 provide(APP_PARTS, appParts({

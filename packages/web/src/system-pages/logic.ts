@@ -99,6 +99,8 @@ export interface PageHostDeps {
   readonly goChat: PageHost['goChat'];
   readonly runHref: PageHost['runHref'];
   readonly goRun: PageHost['goRun'];
+  readonly eventHref: PageHost['eventHref'];
+  readonly goEvent: PageHost['goEvent'];
 }
 
 /** The host a system page is handed. Its query and user read the route and session live. */
@@ -138,6 +140,8 @@ export function pageHost(deps: PageHostDeps): PageHost {
     goChat: (session) => { deps.goChat(session); },
     runHref: (run) => deps.runHref(run),
     goRun: (run) => { deps.goRun(run); },
+    eventHref: (event) => deps.eventHref(event),
+    goEvent: (event) => { deps.goEvent(event); },
     go: (to, options) => { deps.navigate(target(to), options?.replace === true); },
     openChat: (start) => deps.openChat(start),
     components: deps.components,

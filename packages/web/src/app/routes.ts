@@ -22,6 +22,7 @@ import { NoticeVia, OPEN_KEY, VIA_KEY } from '../state/push-payload.ts';
 import { REPLY_KEY, REPLY_PATH } from '../state/notice-push.ts';
 import { NEEDS_APPROVAL, queryParam } from '../state/query.ts';
 import { alsoParam } from '../runs/logic.ts';
+import { CatalogFilterChoice } from '../components/events/logic.ts';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -92,6 +93,18 @@ export const ROUTES = {
   modelCalls: 'model-calls',
   /** Admin › Workers (`/admin/workers`): the hub's workers, the switch, the work queue and how responsive the hub is. */
   adminWorkers: 'admin-workers',
+  /** Admin › Events (`/admin/events`): every event type, its switches, counts and listeners. */
+  adminEvents: 'admin-events',
+  /** Admin › Events › Log (`/admin/events/log`): the live tail and history of every event. */
+  adminEventLog: 'admin-event-log',
+  /** One event in the admin area (`/admin/events/log/<id>`). */
+  adminEvent: 'admin-event',
+  /** Admin › Events › Listeners (`/admin/events/listeners`): every durable consumer and the triggers by owner. */
+  adminEventListeners: 'admin-event-listeners',
+  /** Admin › Events › Settings (`/admin/events/settings`): who may make triggers, presets, caps, the kill switch. */
+  adminEventSettings: 'admin-event-settings',
+  /** One event for anyone who may see it (`/event/<id>`): "Events about this" and "My events" lead here. */
+  event: 'event',
   mcps: 'mcps',
   mcp: 'mcp',
   pair: 'pair',
@@ -181,6 +194,10 @@ export const QUERIES = {
   [ROUTES.dataType]: RecordsUrl,
   [ROUTES.modelCalls]: z.object({ q: z.string(), run: RunId, call: ModelCallId, [TAB_KEYS.llm]: LlmCallTab }).partial(),
   [ROUTES.fns]: z.object({ q: z.string() }).partial(),
+  /** The catalog's words, filter chip and the type open. */
+  [ROUTES.adminEvents]: z.object({ q: z.string(), filter: CatalogFilterChoice, type: z.string() }).partial(),
+  /** The log narrowed to an event or pattern. */
+  [ROUTES.adminEventLog]: z.object({ event: z.string() }).partial(),
   /** The words My fns is narrowed by. */
   [ROUTES.myFns]: z.object({ q: z.string() }).partial(),
   /** The vault's words and which entries (all, waiting for a value, mine). */
@@ -321,6 +338,15 @@ export const links = {
   /** The hub MCPs; `create: '1'` opens the new MCP dialog. */
   mcps: (query: RouteQuery<typeof ROUTES.mcps> = {}): RouteLocationRaw => ({ name: ROUTES.mcps, ...queryOf(ROUTES.mcps, query) }),
   adminWorkers: (): RouteLocationRaw => ({ name: ROUTES.adminWorkers }),
+  /** Admin › Events: the catalog, open on one type (`type`), narrowed by words (`q`). */
+  adminEvents: (query: RouteQuery<typeof ROUTES.adminEvents> = {}): RouteLocationRaw => ({ name: ROUTES.adminEvents, ...queryOf(ROUTES.adminEvents, query) }),
+  /** Admin › Events › Log, narrowed to an event or pattern (`event`). */
+  adminEventLog: (query: RouteQuery<typeof ROUTES.adminEventLog> = {}): RouteLocationRaw => ({ name: ROUTES.adminEventLog, ...queryOf(ROUTES.adminEventLog, query) }),
+  adminEvent: (id: string): RouteLocationRaw => ({ name: ROUTES.adminEvent, params: { id } }),
+  adminEventListeners: (): RouteLocationRaw => ({ name: ROUTES.adminEventListeners }),
+  adminEventSettings: (): RouteLocationRaw => ({ name: ROUTES.adminEventSettings }),
+  /** One event, for anyone who may see it. */
+  event: (id: string): RouteLocationRaw => ({ name: ROUTES.event, params: { id } }),
   /** One hub MCP, on one of its tabs. */
   mcp: (id: HubMcpId, tab: McpTab = 'rules'): RouteLocationRaw => ({ name: ROUTES.mcp, params: tab === 'rules' ? { id } : { id, tab } }),
   /** The page a system's pairing QR code opens: approve it with its instance and config. */
@@ -426,6 +452,8 @@ export const routes: RouteRecordRaw[] = [
   // a system's page: the host finds it among the live systems' pages, or says the system isn't installed (keeping the URL)
   { path: '/s/:system/:page/:path(.*)*', name: ROUTES.systemPage, component: () => import('../system-pages/SystemPageHost.vue'), meta: { title: 'Page' } },
   { path: '/connect/:system', name: ROUTES.connect, component: () => import('../pages/ConnectPage.vue'), meta: { title: 'Connect' } },
+  // one event for anyone who may see it (the hub answers 404 to anyone else)
+  { path: '/event/:id', name: ROUTES.event, component: () => import('../pages/EventPage.vue'), meta: { title: 'Event' } },
   // one run for its own person (and admins): where a run outside any chat opens
   { path: '/run/:run', name: ROUTES.run, component: () => import('../pages/RunPage.vue'), meta: { title: 'Run' } },
   // saved llm fns, made and changed by anyone signed in (the hub checks who may change one)
@@ -464,6 +492,11 @@ export const routes: RouteRecordRaw[] = [
       // one call by its address: the list with that call open
       { path: 'model-calls/:id', redirect: (to) => ({ name: ROUTES.modelCalls, query: { ...to.query, call: to.params['id'] } }) },
       { path: 'workers', name: ROUTES.adminWorkers, component: () => import('../admin/views/WorkersView.vue'), meta: { title: 'Workers' } },
+      { path: 'events', name: ROUTES.adminEvents, component: () => import('../admin/views/EventsView.vue'), meta: { title: 'Events' } },
+      { path: 'events/log', name: ROUTES.adminEventLog, component: () => import('../admin/views/EventLogView.vue'), meta: { title: 'Event log' } },
+      { path: 'events/log/:id', name: ROUTES.adminEvent, component: () => import('../admin/views/EventView.vue'), meta: { title: 'Event' } },
+      { path: 'events/listeners', name: ROUTES.adminEventListeners, component: () => import('../admin/views/EventListenersView.vue'), meta: { title: 'Listeners' } },
+      { path: 'events/settings', name: ROUTES.adminEventSettings, component: () => import('../admin/views/EventSettingsView.vue'), meta: { title: 'Events settings' } },
       { path: 'vault', name: ROUTES.adminVault, component: () => import('../admin/views/VaultView.vue'), meta: { title: 'Vault' } },
       { path: 'vault/:name', name: ROUTES.adminVaultEntry, component: () => import('../pages/VaultEntryPage.vue'), meta: { title: 'Vault' } },
       { path: 'mcps', name: ROUTES.mcps, component: () => import('../admin/views/McpsView.vue'), meta: { title: 'Hub MCP' } },

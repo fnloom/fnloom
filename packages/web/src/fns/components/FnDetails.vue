@@ -12,8 +12,11 @@
  * fn) has two tabs (`v-model:tab`, URL-bound by the page or the modal): About (all of the above) and Injected (what is
  * injected into its system prompt, each item with its per-agent switch and order, `InjectedList`).
  */
-import type { InjectionView, QualifiedName, RunId } from '@fnloom/core';
+import { TRIGGER_KIND, type InjectionView, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, onBeforeUnmount, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { links } from '../../app/routes.ts';
+import { TRIGGERS } from '../../components/events/logic.ts';
 import InjectedList from '../../admin/components/InjectedList.vue';
 import LoadState from '../../admin/components/LoadState.vue';
 import { AGENT_KIND, fnTabs, type FnTab } from '../../admin/logic/injected.ts';
@@ -45,7 +48,10 @@ const tab = defineModel<FnTab>('tab', { default: 'about' });
 const emit = defineEmits<{ run: [run: RunId]; runs: [fn: QualifiedName]; switched: [fn: QualifiedName, on: boolean] }>();
 const slots = defineSlots<{ runs?: () => unknown }>();
 
-const { admin, chat, fns, toasts } = useStores();
+const { admin, chat, fns, toasts, pages: systemPages } = useStores();
+const router = useRouter();
+/** "Run this when…": the trigger builder with this fn as what it runs, when the triggers system is live. */
+const whenTo = computed(() => (systemPages.page(TRIGGERS, 'new') === undefined || record.value?.decl.kind === TRIGGER_KIND ? undefined : links.systemPage(TRIGGERS, 'new', [], { target: props.name })));
 const store = admin.fn;
 const now = useNow(30_000);
 /** The fn's record once it is this fn's (a fn opened in place of another shows a skeleton until its own arrives). */
@@ -122,6 +128,7 @@ onBeforeUnmount(() => { store.close(); fns.close(); injected.close(); });
             <UiSwitch :model-value="!record.disabled" label="In use" :disabled="store.switching.busy.value" data-testid="fn-on" @update:model-value="switchOn" />
             <UiBadge v-if="record.paused">Paused</UiBadge>
             <UiBadge v-for="tag in record.decl.tags" :key="tag">{{ tag }}</UiBadge>
+            <UiButton v-if="whenTo" size="sm" variant="ghost" icon="bell" data-testid="fn-run-when" @click="router.push(whenTo)">Run this when…</UiButton>
           </template>
           <template v-if="slots.runs" #runs><slot name="runs" /></template>
         </FnOverview>

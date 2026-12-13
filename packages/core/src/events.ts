@@ -244,6 +244,43 @@ export function payloadFields(def: GinTypeDef): string[] {
   return props.success ? Object.keys(props.data) : [];
 }
 
+/** How a payload field reads, for forms and tables: its kind, whether it may be missing, and an enum's values. */
+export interface PayloadField {
+  readonly name: string;
+  readonly docs: string;
+  /** May be missing (`optional<T>`). */
+  readonly optional: boolean;
+  /** `other`: a list, object or anything a field rule can't compare. */
+  readonly kind: 'text' | 'num' | 'bool' | 'enum' | 'timestamp' | 'other';
+  /** An enum's values. */
+  readonly values?: readonly (string | number)[];
+  /** The field's own type definition (inside `optional`). */
+  readonly type: GinTypeDef;
+}
+
+const OptionalDef = z.object({ name: z.literal('optional'), generic: z.object({ T: GinTypeDef }) }).loose();
+const EnumDef = z.object({ name: z.literal('enum'), options: z.object({ values: z.array(z.union([z.string(), z.number()])) }).loose() }).loose();
+
+/** The kind of a field's type, for a field rule or a table. */
+function fieldKind(def: GinTypeDef): PayloadField['kind'] {
+  if (def.name === 'text' || def.name === 'num' || def.name === 'bool' || def.name === 'timestamp') return def.name;
+  return EnumDef.safeParse(def).success ? 'enum' : 'other';
+}
+
+/** The top-level fields of a payload type with their docs and kinds (none for any other shape than an object). */
+export function payloadFieldsOf(def: GinTypeDef): PayloadField[] {
+  if (def.name !== 'obj') return [];
+  const props = ObjProps.safeParse(def.props ?? {});
+  if (!props.success) return [];
+  return Object.entries(props.data).map(([name, prop]): PayloadField => {
+    const optional = OptionalDef.safeParse(prop.type);
+    const type = optional.success ? optional.data.generic.T : prop.type;
+    const values = EnumDef.safeParse(type);
+    const docs = typeof prop['docs'] === 'string' ? prop['docs'] : '';
+    return { name, docs, optional: optional.success, kind: fieldKind(type), type, ...(values.success ? { values: values.data.options.values } : {}) };
+  });
+}
+
 /** The `{{path}}` placeholders of a title, as written. */
 export function titleFields(title: string): string[] {
   return [...title.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\}\}/g)].map((match) => match[1] ?? '');
