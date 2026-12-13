@@ -28,8 +28,15 @@ import { ActorId, IDS, InstanceName, JsonObject, LocalName, QualifiedName, RunId
 
 /** The feature a hub names in its welcome (`Welcome.features`) when it keeps events. */
 export const EVENTS_FEATURE = 'events';
+/**
+ * The feature a hub names in its welcome when it knows a stored type's declared refs and indexes (`RecordStorage.refs`,
+ * `RecordStorage.indexes`) and a queryable type (`TypeDecl.query`). A hub without it (0.12 and before) drops them from a
+ * manifest, and hashes a contract that has them differently (an install card's check), so a system sends them only to
+ * a hub that names it (the SDK's `manifestForHub`, `previewForHub`).
+ */
+export const REFS_FEATURE = 'refs';
 /** The features this code's hub has. */
-export const HUB_FEATURES = [EVENTS_FEATURE] as const;
+export const HUB_FEATURES = [EVENTS_FEATURE, REFS_FEATURE] as const;
 
 /** The largest payload, encoded as JSON (bytes). Carry ids and short summaries, never bodies or secrets. */
 export const EVENT_PAYLOAD_MAX = 65_536;
