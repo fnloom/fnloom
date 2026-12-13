@@ -2,8 +2,9 @@
 /**
  * The Artifacts page (`/s/artifacts/library`): the person's documents, diagrams, sheets, decks and pages, or the
  * shared library (`?library=shared`), searched by the hub (`?q=`) and filtered by kind (`?kind=`), newest change first.
- * `/s/artifacts/library/<id>` opens one: its source in an editor beside a live preview (stacked on a phone), drawn as
- * it is typed (a deck as slides, a page in its sandboxed frame); a sheet as a grid whose cells are set one at a time
+ * Each row stacks its title, its about (two lines at most) and a line with its kind, errors and when it changed.
+ * `/s/artifacts/library/<id>` opens one in two tabs (`?tab=`): View (the default), its live preview (a deck as slides, a
+ * page in its sandboxed frame), and Source, its editor, which View draws as it is typed; a sheet as a grid whose cells are set one at a time
  * (`artifacts/sheet_set`). Save keeps the source as a new version through `artifacts/rewrite` (the person's own run,
  * so its check comes back and it can be undone); the exact look (Render), the versions with their changes and
  * Restore, downloads, Share (a copy into the shared library) and, for a shared copy, Copy to mine. Widgets and sheet
@@ -24,6 +25,10 @@ const kindFilter = view.host.query.bind('kind');
 const scopeQuery = view.host.query.bind('library');
 const scope = computed<LibraryScope>(() => (scopeQuery.value === 'shared' ? 'shared' : 'mine'));
 const openId = computed(() => view.path[0]);
+/** The open artifact's tab: View (the default) or Source. */
+const tabQuery = view.host.query.bind('tab');
+const tab = computed<'view' | 'source'>(() => (tabQuery.value === 'source' ? 'source' : 'view'));
+const TABS: ReadonlyArray<{ value: 'view' | 'source'; label: string; icon: string }> = [{ value: 'view', label: 'View', icon: 'eye' }, { value: 'source', label: 'Source', icon: 'code' }];
 
 // ─── The list ───
 const items = ref<readonly Opened[]>([]);
@@ -92,6 +97,8 @@ async function loadOne(id: string): Promise<void> {
 }
 watch(openId, (id) => { if (id !== undefined) { void loadOne(id); } }, { immediate: true });
 // the preview follows the editor a moment after typing stops
+// back on View, it shows what was typed at once
+watch(tab, (now) => { if (now === 'view') { shown.value = draft.value; } });
 watch(draft, (text) => {
   if (typing !== undefined) { clearTimeout(typing); }
   typing = setTimeout(() => { shown.value = text; }, 300);
@@ -245,7 +252,7 @@ async function restore(from: number): Promise<void> {
 </script>
 
 <template>
-  <Frame v-if="openId === undefined" title="Artifacts" description="Your documents, diagrams, sheets, decks and pages, and what people shared. Open one to edit it beside a live preview, see its versions, download or share it." width="wide">
+  <Frame v-if="openId === undefined" keep-title title="Artifacts" description="Your documents, diagrams, sheets, decks and pages, and what people shared. Open one to edit it beside a live preview, see its versions, download or share it." width="wide">
     <div class="bar">
       <Input v-model="search.value" type="search" icon="search" label="Search artifacts" placeholder="Search artifacts" hide-label clearable data-testid="artifacts-search" />
       <div class="kinds" role="group" aria-label="Library">
@@ -267,12 +274,13 @@ async function restore(from: number): Promise<void> {
             <Icon :name="ICONS[item.value.kind]" :size="16" class="lead" />
             <span class="main">
               <span class="name">{{ item.value.title }}</span>
-              <span v-if="item.value.about !== ''" class="about">{{ item.value.about }}</span>
-            </span>
-            <span class="meta">
-              <Badge tone="neutral">{{ kindLabel(item.value.kind) }}</Badge>
-              <span v-if="item.value.errors > 0" class="errors">{{ item.value.errors }} {{ item.value.errors === 1 ? 'error' : 'errors' }}</span>
-              <span class="when">{{ when(item.updatedAt) }}</span>
+              <span v-if="item.value.about !== ''" class="about" :title="item.value.about">{{ item.value.about }}</span>
+              <span class="meta">
+                <Badge tone="neutral">{{ kindLabel(item.value.kind) }}</Badge>
+                <Badge v-if="item.shared !== undefined" tone="accent">Shared</Badge>
+                <span v-if="item.value.errors > 0" class="errors">{{ item.value.errors }} {{ item.value.errors === 1 ? 'error' : 'errors' }}</span>
+                <span class="when">{{ when(item.updatedAt) }}</span>
+              </span>
             </span>
           </button>
         </li>
@@ -323,18 +331,27 @@ async function restore(from: number): Promise<void> {
       <section v-if="opened.value.kind === 'sheet'" class="grid-view" aria-label="Sheet">
         <ArtifactPreview :id="opened.id" kind="sheet" :source="opened.value.source" :widget="widget" :set-cell="readOnly ? undefined : setCell" />
       </section>
-      <div v-else class="split">
-        <label class="editor">
-          <span class="label">Source ({{ SOURCE_NAMES[opened.value.kind] }})</span>
-          <textarea v-model="draft" spellcheck="false" :readonly="readOnly" data-testid="artifact-source" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
-        </label>
-        <section class="live" aria-label="Preview">
-          <span class="label">Preview</span>
-          <div class="sheet">
-            <ArtifactPreview :id="opened.id" :kind="opened.value.kind" :source="drawn" :widget="widget" />
-          </div>
-        </section>
-      </div>
+      <template v-else>
+        <div class="tabs" role="tablist" aria-label="Show">
+          <Button
+            v-for="choice in TABS" :key="choice.value" size="sm" :icon="choice.icon" :variant="tab === choice.value ? 'secondary' : 'ghost'" role="tab"
+            :aria-selected="tab === choice.value ? 'true' : 'false'" :data-testid="`artifact-tab-${choice.value}`" @click="tabQuery.value = choice.value === 'view' ? '' : choice.value"
+          >
+            {{ choice.label }}
+          </Button>
+        </div>
+        <div class="panes">
+          <label v-show="tab === 'source'" class="editor">
+            <span class="label">Source ({{ SOURCE_NAMES[opened.value.kind] }})</span>
+            <textarea v-model="draft" spellcheck="false" :readonly="readOnly" data-testid="artifact-source" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
+          </label>
+          <section v-if="tab === 'view'" class="live" aria-label="View" data-testid="artifact-view">
+            <div class="sheet">
+              <ArtifactPreview :id="opened.id" :kind="opened.value.kind" :source="drawn" :widget="widget" />
+            </div>
+          </section>
+        </div>
+      </template>
       <section v-if="picture !== undefined" class="exact" aria-label="Exact look" data-testid="artifact-exact">
         <div class="pager">
           <Button size="sm" variant="ghost" icon="chevron-left" :disabled="pageShown <= 1" @click="turn(-1)">Earlier</Button>
@@ -359,15 +376,16 @@ async function restore(from: number): Promise<void> {
 .list.dim { opacity: 0.6; }
 .list > li + li { border-top: 1px solid var(--border); }
 .row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); width: 100%;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); width: 100%;
   padding: var(--space-3) var(--space-4); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .row:hover, .row:focus-visible { background: var(--surface-2); }
-.lead { color: var(--text-faint); }
-.main { display: grid; gap: 2px; min-width: 0; }
+.lead { margin-top: 2px; color: var(--text-faint); }
+.main { display: grid; gap: var(--space-1); min-width: 0; }
 .name { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.about { color: var(--text-dim); font-size: var(--text-sm); }
-.meta { display: flex; align-items: center; gap: var(--space-2); color: var(--text-faint); font-size: var(--text-xs); }
+/* the about under the title, two lines at most */
+.about { display: -webkit-box; overflow: hidden; color: var(--text-dim); font-size: var(--text-sm); line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-faint); font-size: var(--text-xs); }
 .errors { color: var(--danger); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
 .spacer { flex: 1; }
@@ -382,8 +400,10 @@ async function restore(from: number): Promise<void> {
 .versions .num { min-width: 2.5ch; font-weight: var(--weight-medium); }
 .versions .change { color: var(--text-faint); }
 .diff { max-height: 18rem; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--surface-2); border-radius: var(--radius-sm); font: var(--text-xs) / 1.5 var(--font-mono, monospace); white-space: pre; }
-.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); min-height: 60vh; }
-.editor, .live { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
+.tabs { display: flex; gap: var(--space-1); margin-bottom: var(--space-2); }
+.panes { display: grid; min-height: 60vh; }
+.editor { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
+.live { display: grid; min-width: 0; }
 .label { color: var(--text-faint); font-size: var(--text-xs); }
 textarea {
   width: 100%; min-height: 60vh; resize: vertical; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -395,7 +415,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; 
 .exact { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .pager { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 @media (max-width: 760px) {
-  .split { grid-template-columns: minmax(0, 1fr); }
-  textarea, .sheet { min-height: 40vh; }
+  textarea, .sheet { min-height: 50vh; }
+  .row { padding: var(--space-3); }
 }
 </style>
