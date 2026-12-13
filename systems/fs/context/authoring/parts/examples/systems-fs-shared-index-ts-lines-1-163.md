@@ -7,9 +7,9 @@ summary: "Worked examples: systems/fs/shared/index.ts, lines 1-163."
 question: "What is in the worked example file systems/fs/shared/index.ts, lines 1-163?"
 when: "When copying from systems/fs/shared/index.ts, lines 1-163 of a working system."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-13"
 parent: "fs/authoring.examples"
-next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-164-340"
+next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-164-329"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"
@@ -35,6 +35,7 @@ import { type Infer, type ValueOf, action, agent, agents, arg, attachment, conte
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
 import { MACHINES_PAGE, MachineNow, MachineNowArgs, MetricsConfig, MetricsList, MetricsRead, MetricsReadArgs, TopProcesses } from './metrics.ts';
+import { fsEvents } from './events.ts';
 
 export * from './hosting.ts';
 export * from './metrics.ts';
@@ -152,7 +153,8 @@ export const fs = system('fs', {
   ].join(' '),
   // its authoring agents use models; installs wait for an admin and pair what they start; it keeps each person's cwd,
   // reads the shell setting, serves and announces resources, and shares the fns it writes
-  grants: { hub: ['ai', 'approvals', 'fns', 'state', 'settings', 'resources', 'search'], calls: ['hub/search_resources'] },
+  // and tells the hub what happens to files, commands, comments, hosted systems and the machine (events)
+  grants: { hub: ['ai', 'approvals', 'fns', 'state', 'settings', 'resources', 'search', 'events'], calls: ['hub/search_resources'] },
   // its API groups: the hub indexes its fns by them (`fs/api`, `fs/api.<group>`)
   groups: [
     { name: 'files', title: 'Files', description: 'Read, write, edit, delete and search files under the roots, and ask questions about the code.' },
@@ -185,8 +187,6 @@ export const fs = system('fs', {
       // out: none, so fs's own keys never reach a command
       commandEnv: g.field(g.optional(g.list(g.text({ minLength: 1 }))), { docs: 'Env variables commands also get, by name. Others are never passed on.' }),
       // how many undo copies fs keeps (server/snapshots.ts); left out: SNAPSHOT_DEFAULTS
-      snapshots: g.field(g.optional(SnapshotLimits), { docs: 'How many undo copies to keep per file, and how much space they may use in all.' }),
-      // whether this machine records its metrics into the store (server/metrics/); left out: it doesn't
 ```
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.
