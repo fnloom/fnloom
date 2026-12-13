@@ -12,6 +12,7 @@
 import { CODE_KIND, CODE_SYSTEM, CodeFnSpec } from './program.ts';
 import { action, agents, authoredFn, context, fn, g, ginAs, hub, json, kind, system, type Infer } from '@fnloom/sdk';
 import { ShareRule } from '@fnloom/core';
+import { codeEvents } from './events.ts';
 
 /** A code fn's payload, as gin (`CodeFnSpec`'s type). */
 export const CodePayload = ginAs(CodeFnSpec);
@@ -81,13 +82,15 @@ export const code = system(CODE_SYSTEM, {
   // the authoring agent is a model; code fns are hub fns it searches, reads and saves; a saved program calls fns by
   // name (its kind's deps), which the hub checks per call
   // vault: the entries a code fn declares in its needs, read as plain values for its run's person
-  grants: { hub: ['ai', 'fns', 'search', 'vault'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name], vault: ['*'] },
+  // events: it tells the hub of code fns saved and failing
+  grants: { hub: ['ai', 'fns', 'search', 'vault', 'events'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name], vault: ['*'] },
   // its config page (client/CodeConfig.vue): how far a program may go, with the machine's limits shown and a test run
   configComponent: { component: 'CodeConfig', mode: 'replace', actions: ['program_defaults', 'try_program'] },
 })
   .with({
     // nothing is needed to start: an empty config keeps the machine's limits
     config: CodeConfig,
+    events: codeEvents,
     // the config page's checks (`configComponent.actions`): sent by an admin, before or after a config is saved
     actions: {
       program_defaults: action({

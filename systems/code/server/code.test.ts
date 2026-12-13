@@ -6,10 +6,11 @@
  */
 import { Json, QualifiedName, mintId, type LlmForward, type RunSettled } from '@fnloom/core';
 import { CODE_KIND, type CodeFnSpec } from '../shared/program.ts';
-import { encodeValue, hub, sampleArgs } from '@fnloom/sdk';
+import { encodeValue, eventDecl, hub, sampleArgs } from '@fnloom/sdk';
 import { examplesChecked, mockModel, testHub, toolCall, type ScriptStep, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { code, CodePayload } from '../shared/index.ts';
+import { codeEvents } from '../shared/events.ts';
 import { CODE_EXAMPLES } from './authoring.ts';
 import { codeEnv } from './env.ts';
 import { createCodeImpl } from './impl.ts';
@@ -213,5 +214,44 @@ describe('save_code', () => {
     expect(result).toEqual({ fn: 'code/key_length', version: 1 });
     expect(running.hub.fns.kept.get('code/key_length')?.saved).toMatchObject({ kind: CODE_KIND, payload: { needs: [{ name: 'api_key', hosts: ['api.example.com'] }] }, share: { visibility: 'public' } });
     expect(running.hub.forwards).toHaveLength(0);
+  });
+});
+
+describe('code events', () => {
+  const CALLS: CodeFnSpec = { ...CODE_EXAMPLES.callsFn.signature, program: CODE_EXAMPLES.callsFn.program };
+  const payloads = (running: Kit, name: string): unknown[] => running.hub.emitted(`code/${name}`).map((emit) => emit.payload);
+
+  it('declares every event with a valid sample', () => {
+    for (const [name, def] of Object.entries(codeEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+  });
+
+  it('tells a code fn saved, by save_code and by make_code', async () => {
+    const running = await start([
+      toolCall('search', { text: 'price with tax' }),
+      toolCall('examples', {}),
+      toolCall('signature', CODE_EXAMPLES.priceWithTax.signature),
+      toolCall('set', { draft: { name: 'price_with_tax', description: 'The amount with tax at a percentage rate, and a note.', program: CODE_EXAMPLES.priceWithTax.program, sample: { amount: 100, rate: 8.25 } } }),
+      toolCall('return', {}),
+      'Saved code/price_with_tax.',
+    ]);
+    await running.call('make_code', { request: 'A price with tax.' });
+    await running.call('save_code', { name: 'two', description: 'A price with tax, kept as given.', payload: Json.parse(PRICE) });
+    expect(payloads(running, 'program.saved')).toEqual([
+      expect.objectContaining({ fn: 'code/price_with_tax', version: 1, how: 'make_code', request: 'A price with tax.' }),
+      expect.objectContaining({ fn: 'code/two', version: 1, how: 'save_code' }),
+    ]);
+  });
+
+  it('tells a program run that failed in a fn it calls, and nothing for an event turned off', async () => {
+    const running = await start([]);
+    scriptHub(running);
+    const fallback = running.hub.onCall;
+    running.hub.onCall = async (call) => (call.fn === 'tickets/status' ? { status: 'failed', error: { class: 'caller', message: 'No such ticket.' } } : fallback(call));
+    const failed = await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-404' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) });
+    expect(failed).toMatchObject({ status: 'failed' });
+    expect(payloads(running, 'program.failed')).toEqual([expect.objectContaining({ fn: 'code/ticket_line', kind: 'failed', message: expect.stringContaining('No such ticket') })]);
+    await running.hub.setEventsOn({ 'program.failed': false });
+    await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-404' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) });
+    expect(payloads(running, 'program.failed')).toHaveLength(1);
   });
 });
