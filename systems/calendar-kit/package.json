@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "license": "Apache-2.0",
   "type": "module",
-  "description": "What google-calendar and outlook-calendar share: the one fn shape (Event, args, returns), RRULE handling, free time, approval cards and retrying. Not a system of its own.",
+  "description": "What google-calendar and outlook-calendar share: the one fn shape (Event, args, returns), RRULE handling, free time, approval cards, retrying, and the calendar events both emit. Not a system of its own.",
   "exports": {
     "./shapes": "./shared/shapes.ts",
     "./rrule": "./shared/rrule.ts",
@@ -13,7 +13,8 @@
     "./retry": "./shared/retry.ts",
     "./zones": "./shared/zones.ts",
     "./config": "./shared/config.ts",
-    "./sync": "./shared/sync.ts"
+    "./sync": "./shared/sync.ts",
+    "./events": "./shared/events.ts"
   },
   "dependencies": {
     "@fnloom/core": "*",
