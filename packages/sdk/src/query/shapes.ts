@@ -256,3 +256,93 @@ export const TypesAnswer = z.object({
   unknown: z.array(z.string()).optional().describe('Types or fields asked for that aren\'t there (or that you may not see).'),
 });
 export type TypesAnswer = z.infer<typeof TypesAnswer>;
+
+// ─── Generated fns ───────────────────────────────────────────────────────────
+
+/**
+ * The ops a type's generated fns are made from (`@aeye/query`'s `tableFns`, the ones the hub offers): reads of one
+ * record or a page, counts by a field, number stats, date buckets, a parent's children and counts per parent, derived
+ * values (aggregates of related records, parent fields, rank and share), and writes (create, update, remove; a
+ * relation's setter is an update). The hub's records change through the record save and remove checks, never a query.
+ */
+export const GENERATED_FN_KINDS = ['selectOne', 'selectPage', 'countBy', 'stats', 'buckets', 'childrenOf', 'countPerParent', 'derived', 'create', 'update', 'remove'] as const;
+
+/** The most generated fns one type offers (and makes at once). */
+export const GENERATED_FNS_CAP = 40;
+
+/** `fns_available`'s args: the type, and where it lives. */
+export const GeneratedFnsArgs = z.object({
+  type: z.string().min(1).describe('The type, as the Data page or hub/records_types names it: `tasks/Task` or `tasks.Task` for the hub\'s data; a source system\'s type by its name in `types` (`orders`).'),
+  source: z.string().min(1).optional().describe('Where the type lives, as hub/records_types named it (`hub`, `database/main`); found from the type when empty.'),
+});
+export type GeneratedFnsArgs = z.infer<typeof GeneratedFnsArgs>;
+
+/** How a generated fn stands in the hub: not made yet, made for the type as it is, or made for an older shape of it. */
+export const GeneratedFnState = z.enum(['new', 'current', 'stale']);
+export type GeneratedFnState = z.infer<typeof GeneratedFnState>;
+
+/** One fn a type could have. */
+export const GeneratedFnEntry = z.object({
+  name: z.string().describe('Its name within the type (`selectPage`, `countByState`): what `names` takes.'),
+  fn: FnNameValue.describe('The fn it is (or would be) saved as (`hub/data.tasks.Task_countByState`).'),
+  about: z.string(),
+  signature: z.string(),
+  mode: z.enum(['read', 'write', 'delete']),
+  state: GeneratedFnState,
+  version: z.number().int().min(1).optional(),
+});
+export type GeneratedFnEntry = z.infer<typeof GeneratedFnEntry>;
+
+/** A group of a type's fns: `crud`, `columns`, `table`, or the relation they come from. */
+export const GeneratedFnGroup = z.object({ group: z.string(), fns: z.array(GeneratedFnEntry) });
+export type GeneratedFnGroup = z.infer<typeof GeneratedFnGroup>;
+
+/** A saved query (written in words, not generated) that reads the type and no longer fits it: change it with edit_query. */
+export const StaleSavedQuery = z.object({ fn: FnNameValue, why: z.string() });
+export type StaleSavedQuery = z.infer<typeof StaleSavedQuery>;
+
+/** What `fns_available` answers: the type's fns by group, the most useful first, capped, each marked as it stands. */
+export const GeneratedFnsList = z.object({
+  source: z.string(),
+  type: z.string().describe('The type\'s name in queries (`tasks.Task`).'),
+  hash: z.string().describe('The type\'s shape now: a generated fn made for another is stale (it is rebuilt when it runs).'),
+  groups: z.array(GeneratedFnGroup),
+  more: z.number().int().min(0).describe('How many more fns the type could have past the cap.'),
+  stale: z.array(StaleSavedQuery).describe('Saved queries over this type written before it changed: each must be changed with hub/records_edit_query before it runs again.'),
+});
+export type GeneratedFnsList = z.infer<typeof GeneratedFnsList>;
+
+/** `fns_generate`'s args: the type, which fns (all it offers when empty), and derived fields to add to `selectPage`. */
+export const GeneratedFnsGenerateArgs = GeneratedFnsArgs.extend({
+  names: z.array(z.string().min(1)).max(GENERATED_FNS_CAP).optional().describe('The fns to make, by the names fns_available lists (`selectPage`, `countByState`, `create`); every fn it lists when empty.'),
+  derived: z.array(z.string().min(1)).max(20).optional().describe('Derived fields (names of fns_available\'s derived fns, such as `tasksTaskCount`) to add to selectPage, to show, sort and filter on.'),
+});
+export type GeneratedFnsGenerateArgs = z.infer<typeof GeneratedFnsGenerateArgs>;
+
+/** One generated fn made: its name, signature, version, and whether it is new, changed, or as it was. */
+export const GeneratedFnMade = z.object({
+  fn: FnNameValue,
+  signature: z.string(),
+  version: z.number().int().min(1),
+  status: z.enum(['created', 'updated', 'unchanged']),
+});
+export type GeneratedFnMade = z.infer<typeof GeneratedFnMade>;
+
+/** What `fns_generate` answers. */
+export const GeneratedFnsMade = z.object({
+  source: z.string(),
+  type: z.string(),
+  fns: z.array(GeneratedFnMade),
+  /** Fns asked for that weren't made, each with why. */
+  skipped: z.array(z.object({ name: z.string(), why: z.string() })).optional(),
+});
+export type GeneratedFnsMade = z.infer<typeof GeneratedFnsMade>;
+
+/** What a generated fn that writes answers: in words, how many records or rows it changed, and their ids. */
+export const GeneratedWrite = z.object({
+  shown: z.string(),
+  affected: z.number().int().min(0),
+  ids: z.array(z.string()).optional().describe('The ids of the records it added, changed or removed (the hub\'s data).'),
+  rows: ResultBlock.optional().describe('The rows a source answered the write with.'),
+});
+export type GeneratedWrite = z.infer<typeof GeneratedWrite>;

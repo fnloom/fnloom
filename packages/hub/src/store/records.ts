@@ -1,6 +1,6 @@
 /**
  * Queries on the data system's records (build 8, `core/data.ts`): filters and sorts on the top-level fields of a
- * record's value (filters on a list-of-text field test its elements: `has`, `hasAny`, `hasAll`, `hasNone`), pushed into SQL with the driver's JSON value (`StoreSql.jsonValue`, SQLite's `json_extract`), counted and paged by offset. The value is JSON text in the
+ * record's value (filters on a list-of-text field test its elements: `has`, `hasAny`, `hasAll`, `hasNone`), pushed into SQL with the driver's JSON value (`StoreSql.jsonValue`, SQLite's `json_extract`), counted up to a cap and paged by offset. The value is JSON text in the
  * `records` table's `value` column; each field is read with a bound JSON path, so a field name never becomes SQL.
  * The data service checks field names against the stored type before it asks; this only reads.
  */
@@ -12,7 +12,7 @@ import { CellSchema, type Scope, type StoredRow } from './db.ts';
 import type { StoreSql } from './driver.ts';
 import { StoreError } from './errors.ts';
 import { type FilterAt, filterSql, listFilterSql } from './lists.ts';
-import { TABLE_DEFS, tableLayout } from './schema.ts';
+import { KEY_COLUMN, TABLE_DEFS, tableLayout } from './schema.ts';
 
 /** One read of a stored type's records. */
 export interface RecordFind {
@@ -30,12 +30,20 @@ export interface RecordFind {
   readonly sort: readonly Sort[];
   readonly offset: number;
   readonly limit: number;
+  /**
+   * The most matches the total counts: the database stops one past it (`RecordFound.capped`), never counting every
+   * record of a big type. Absent: the end of this page (`offset + limit`), enough to tell whether more follow.
+   */
+  readonly countCap?: number | undefined;
 }
 
-/** A page of records and how many match in all. */
+/** A page of records and how many match, counted up to the cap. */
 export interface RecordFound {
   readonly items: DataRecord[];
+  /** How many match; when `capped`, the cap (more match). */
   readonly total: number;
+  /** More than `total` match: the count stopped at its cap. */
+  readonly capped?: true;
 }
 
 /** How many records each type has (that one person sees), and when one last changed. */
@@ -77,7 +85,8 @@ function whereOf(dialect: StoreSql, query: Pick<RecordFind, 'type' | 'owner' | '
   const parts = [
     sql<SqlBool>`${sql.ref('type')} = ${query.type}`,
     ...(query.owner === undefined ? [] : [sql<SqlBool>`${sql.ref('owner')} = ${query.owner}`]),
-    ...(query.ids === undefined ? [] : [sql<SqlBool>`${sql.ref('id')} in (${sql.join([...query.ids])})`]),
+    // by key: a record's key is its id, and the primary key finds it
+    ...(query.ids === undefined ? [] : [sql<SqlBool>`${sql.ref(KEY_COLUMN)} in (${sql.join([...query.ids])})`]),
     // each filter: the shared translation (`lists.ts`) on the field's value, or on its elements for a list
     ...query.filters.map((filter) => fieldFilter(dialect, filter, lists)),
   ];
@@ -108,11 +117,13 @@ export class SqlRecordQueries implements RecordQueries {
     ];
     const { db } = this.#scope;
     const rows = await sql<StoredRow>`select * from ${sql.table('records')} where ${where} order by ${sql.join(order)} limit ${query.limit} offset ${query.offset}`.execute(db);
-    const total = await sql`select count(*) as n from ${sql.table('records')} where ${where}`.execute(db);
-    return {
-      items: rows.rows.map((row) => this.#codec.decode(z.record(z.string(), CellSchema).parse(row))),
-      total: Number(Count.parse(total.rows[0] ?? { n: 0 }).n),
-    };
+    const items = rows.rows.map((row) => this.#codec.decode(z.record(z.string(), CellSchema).parse(row)));
+    // a capped count (as the lists count): the database stops one past the cap
+    const cap = query.countCap ?? query.offset + query.limit;
+    if (!Number.isInteger(cap) || cap < 1) throw new StoreError('bad-query', `records: a count's cap must be a whole number of at least 1, not ${cap}`);
+    const total = await sql`select count(*) as n from (select 1 as one from ${sql.table('records')} where ${where} limit ${cap + 1}) as capped`.execute(db);
+    const n = Number(Count.parse(total.rows[0] ?? { n: 0 }).n);
+    return n > cap ? { items, total: cap, capped: true } : { items, total: n };
   }
 
   async counts(types: readonly QualifiedName[], owner?: ActorId): Promise<ReadonlyMap<QualifiedName, RecordCount>> {

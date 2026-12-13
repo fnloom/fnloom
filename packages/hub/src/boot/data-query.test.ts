@@ -3,7 +3,9 @@
  * SQLite database file, as an installed hub runs: a scripted chat model asks `hub/records_get_query` in words, the
  * authoring agent (the same scripted model) finds the type, drafts a grouped query, sees its preview and saves it;
  * the chat then runs the saved query with `hub/records_run_query` and drills into one group with
- * `hub/records_drill_down`.
+ * `hub/records_drill_down`. Then a type's generated fns (`hub/records_fns_generate`): made, listed as current, a read run
+ * as a widget reads it, and writes (create, update, remove) through the record checks; and a database system's saved
+ * query copied to the hub by the data step that moves them (`data/query/migrate.ts`).
  *
  * The data query's own tests run on the bare store; the real hub's store is the vault's guarded one, which once left
  * the driver's `dataQuery` out, so every real hub said "This hub's store can't run hub data queries yet."
@@ -11,7 +13,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ActorId, QualifiedName, ResultTable, mintId, type Manifest, type SessionId, type TurnId } from '@fnloom/core';
+import { ActorId, FnDecl, QualifiedName, ResultTable, SystemName, mintId, modelFnName, type Json, type Manifest, type SessionId, type TurnId } from '@fnloom/core';
+import { ginAs, kind, system, wireType } from '@fnloom/sdk';
+import { GeneratedFnsList, QueryPayload, QueryPayloadStored } from '@fnloom/sdk/query';
+import { z } from 'zod';
+import { moveDatabaseQueries } from '../data/query/migrate.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, testSettings } from '../api/testing/rig.ts';
 import { manifestFor, shop } from '../catalog/fixtures.ts';
@@ -163,5 +169,113 @@ describe('the hub data query on a real hub', () => {
     const behind = ResultTable.parse(await tables.readAs({ fn: drill.fn, args: { ...drill.args, group: home } }, ada));
     const titles = behind.rows.map((row) => row[behind.columns.findIndex((column) => column.name === 'title')]).sort();
     expect(titles).toEqual(['Mow the lawn', 'Pay rent']);
+  });
+});
+
+/** A quiet read as the person, as the web's readFn and a widget read it. */
+async function readAsAda(fn: string, args: Record<string, Json>): Promise<ResultTable> {
+  const tables = tableServiceOf(running.services);
+  const ada = { kind: 'user' as const, id: ADA, name: 'Ada', email: 'ada@example.com', role: 'admin' as const };
+  return ResultTable.parse(await tables.readAs({ fn: QualifiedName.parse(fn), args }, ada));
+}
+
+/** The tasks as the person sees them, by title. */
+async function taskTitles(): Promise<string[]> {
+  const asker = { actor: ADA, access: await running.services.access.scope(ADA) };
+  const page = await running.services.data.find({ type: TASK, query: { filters: [], sort: [], limit: 50 } }, asker);
+  return page.items.map((record) => record.title).sort();
+}
+
+describe('generated fns on a real hub', () => {
+  it('generates a type\'s fns, lists them current, runs a read, and writes through the record checks', async () => {
+    const made = await chat('Make the ready-made fns for tasks', [
+      calls([['hub__fns_load', { fns: ['hub/records_fns_generate', 'hub/records_fns_available'] }]]),
+      calls([['hub__records_fns_generate', { type: 'shop/Task', names: ['selectPage', 'countByDone', 'create', 'update', 'remove'] }]]),
+      calls([['hub__records_fns_available', { type: 'shop.Task' }]]),
+      says('Made them.'),
+    ]);
+    expect(await runsOf(made.turn)).toEqual([{ fn: 'hub/fns_load', status: 'done' }, { fn: 'hub/records_fns_generate', status: 'done' }, { fn: 'hub/records_fns_available', status: 'done' }]);
+    // the model reads each fn's name as its tools spell it
+    expect(made.results[1]?.match(/"status":"created"/g)).toHaveLength(5);
+    expect(made.results[1]).toContain(`"fn":"${modelFnName(QualifiedName.parse('hub/data.shop.Task_countByDone'))}"`);
+    const count = await running.services.catalog.fn(QualifiedName.parse('hub/data.shop.Task_countByDone'));
+    expect(count?.decl.kind).toBe('hub/records_query');
+    expect(QueryPayload.parse(count?.decl.payload).generated?.op).toMatchObject({ kind: 'countBy', table: 'shop.Task', column: 'done' });
+    const listed = GeneratedFnsList.omit({ groups: true }).extend({ groups: z.array(z.object({ group: z.string(), fns: z.array(z.object({ name: z.string(), state: z.string() })) })) }).parse(JSON.parse(made.results[2] ?? '{}'));
+    const states = new Map(listed.groups.flatMap((group) => group.fns.map((fn) => [fn.name, fn.state] as const)));
+    expect([states.get('countByDone'), states.get('create'), states.get('selectOne')]).toEqual(['current', 'current', 'new']);
+
+    // a read, as a widget reads it
+    const counted = await readAsAda('hub/data.shop.Task_countByDone', {});
+    // SQLite reads a JSON bool as 0 or 1
+    expect(counted.rows).toEqual(expect.arrayContaining([[0, 3], [1, 1]]));
+    // generating again changes nothing
+    const again = await chat('Make them again', [
+      calls([['hub__records_fns_generate', { type: 'shop/Task', names: ['countByDone'] }]]),
+      says('Done.'),
+    ]);
+    expect(again.results[0]).toContain('"status":"unchanged"');
+
+    // writes: create a task, mark it done, remove it (each saved with the record checks, as hub/record_save does)
+    const create = modelFnName(QualifiedName.parse('hub/data.shop.Task_create'));
+    const added = await chat('Add a task to water the plants', [
+      calls([['hub__fns_load', { fns: ['hub/data.shop.Task_create'] }]]),
+      calls([[create, { title: 'Water the plants', list: 'Home', done: false }]]),
+      says('Added.'),
+    ]);
+    expect(added.results[1]).toContain('Water the plants');
+    expect(await taskTitles()).toContain('Water the plants');
+    const asker = { actor: ADA, access: await running.services.access.scope(ADA) };
+    const water = (await running.services.data.find({ type: TASK, search: 'Water the plants', query: { filters: [{ field: 'title', op: 'is', value: 'Water the plants' }], sort: [], limit: 1 } }, asker)).items[0];
+    if (water === undefined) throw new Error('the new task is not there');
+    const update = modelFnName(QualifiedName.parse('hub/data.shop.Task_update'));
+    await chat('Mark it done', [
+      calls([['hub__fns_load', { fns: ['hub/data.shop.Task_update'] }]]),
+      calls([[update, { id: water.id, setDone: true }]]),
+      says('Done.'),
+    ]);
+    const changed = await running.services.data.get({ type: TASK, id: water.id }, asker);
+    expect(changed?.value).toMatchObject({ title: 'Water the plants', list: 'Home', done: true });
+    expect(changed?.version).toBe(2);
+    const remove = modelFnName(QualifiedName.parse('hub/data.shop.Task_remove'));
+    await chat('Remove it', [
+      calls([['hub__fns_load', { fns: ['hub/data.shop.Task_remove'] }]]),
+      calls([[remove, { id: water.id }]]),
+      says('Removed.'),
+    ]);
+    expect(await taskTitles()).not.toContain('Water the plants');
+  });
+
+  it('copies a database system\'s saved query to the hub, keeping the old one and its owner', async () => {
+    // the database system's kind, as its contract declares it (the system itself isn't running here)
+    const databaseSystem = system('database', { description: 'Databases.' }).with({
+      kinds: { query: kind({ description: 'A saved query over one database.', applicability: 'Questions about a database.', payload: ginAs(QueryPayloadStored) }) },
+    });
+    const { catalog, access } = running.services;
+    const base = await manifestFor(databaseSystem);
+    expect((await catalog.importManifest(base)).refused).toEqual([]);
+    const payload = {
+      instance: 'main', description: 'Orders with a status.', sorters: ['total'], list: true,
+      query: { kind: 'select', fields: [{ expr: { kind: 'field-ref', source: 'orders', field: 'id' }, as: 'id' }], from: { kind: 'type', type: 'orders' }, where: [{ kind: 'comparison', op: '=', left: { kind: 'field-ref', source: 'orders', field: 'status' }, right: { kind: 'param', name: 'status' } }] },
+    };
+    const old = FnDecl.parse({
+      name: 'main.orders_by_status', description: 'Orders with a status.', instructions: 'Give the status.', kind: 'database/query', payload,
+      args: { name: 'obj', props: { status: { type: { name: 'text' } } } }, returns: wireType(ginAs(ResultTable)), deps: [], handlers: {}, progress: { type: 'none' },
+      operations: { cancel: true, pause: false, undo: false, background: false }, display: 'card', limits: {}, visibility: 'both', tags: ['database', 'query', 'read'],
+      routing: { to: 'instance', instance: 'main' },
+    });
+    expect((await catalog.declare(SystemName.parse('database'), old, ADA)).refused).toEqual([]);
+    await access.own({ kind: 'fn', fn: QualifiedName.parse('database/main.orders_by_status') }, ADA, { visibility: 'private', with: [] });
+
+    expect(await moveDatabaseQueries({ catalog, access, log: memoryLog().log })).toBe(1);
+    const moved = await catalog.fn(QualifiedName.parse('hub/database_main.orders_by_status'));
+    expect(moved?.decl.kind).toBe('hub/records_query');
+    expect(QueryPayload.parse(moved?.decl.payload)).toMatchObject({ source: 'database/main', description: 'Orders with a status.', sorters: ['total'] });
+    expect(moved?.decl.args).toEqual(old.args);
+    expect((await access.sharing({ kind: 'fn', fn: QualifiedName.parse('hub/database_main.orders_by_status') })).owner).toBe(ADA);
+    // the old one stays, so it still runs by its name
+    expect((await catalog.fn(QualifiedName.parse('database/main.orders_by_status')))?.decl.kind).toBe('database/query');
+    // once is enough
+    expect(await moveDatabaseQueries({ catalog, access, log: memoryLog().log })).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Build 7 on the real stack, API-level, with the projects/owners sample (the `work` database): a table's generated
- * fns are listed by group and made idempotently, then run; `get_query` with the free model writes and saves a query
+ * fns (the hub's, over the database as a query source) are listed by group and made idempotently, then run; `get_query` with the free model writes and saves a query
  * fn over the sample; `get_input` draws a form; and the graph endpoint answers a system's nodes and edges, its
  * references into other systems greyed, and narrows them by filters; and `harness test` runs a system's own tests on
  * the SDK test kit. (Installed-then-live and refusals are in `install.e2e.test.ts`.)
@@ -10,14 +10,14 @@ import { nodeIo, runCli } from '@fnloom/cli';
 import { QualifiedName, SystemName, SystemTestReport, type Json, type SessionId } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SignedIn } from '../scripts/hub-client.ts';
-import { TableFnsGenerated, TableFnsList } from '../systems/database/shared/shapes.ts';
+import { GeneratedFnsList, GeneratedFnsMade } from '@fnloom/sdk/query';
 import { admin, invoke, settings, settle } from './kit.ts';
 
 const TURN = settings.FNLOOM_E2E_TURN_TIMEOUT;
 /** An authoring agent on the free model takes several slow turns. */
 const AUTHORING = TURN * 2;
-const AVAILABLE = QualifiedName.parse('database/table_fns_available');
-const GENERATE = QualifiedName.parse('database/table_fns_generate');
+const AVAILABLE = QualifiedName.parse('hub/records_fns_available');
+const GENERATE = QualifiedName.parse('hub/records_fns_generate');
 
 let me: SignedIn;
 let session: SessionId;
@@ -39,21 +39,21 @@ afterAll(() => { me.close(); });
 
 describe('generated table fns', () => {
   it('lists CRUD and relation-derived fns for projects and owners, and makes them idempotently', async () => {
-    const projects = TableFnsList.parse(await result(AVAILABLE, { table: 'projects', database: 'work' }));
+    const projects = GeneratedFnsList.parse(await result(AVAILABLE, { type: 'projects', source: 'database/work' }));
     const names = projects.groups.flatMap((group) => group.fns.map((fn) => fn.name));
     expect(names).toEqual(expect.arrayContaining(['create', 'update', 'remove', 'selectPage']));
     expect(projects.groups[0]?.group).toBe('crud');
-    const owners = TableFnsList.parse(await result(AVAILABLE, { table: 'owners', database: 'work' }));
+    const owners = GeneratedFnsList.parse(await result(AVAILABLE, { type: 'owners', source: 'database/work' }));
     expect(owners.groups.flatMap((group) => group.fns.map((fn) => fn.name))).toContain('projectCount');
 
-    const first = TableFnsGenerated.parse(await result(GENERATE, { table: 'projects', database: 'work', names: ['selectPage', 'create'] }));
+    const first = GeneratedFnsMade.parse(await result(GENERATE, { type: 'projects', source: 'database/work', names: ['selectPage', 'create'] }));
     expect(first.fns.map((fn) => fn.status)).toEqual(['created', 'created']);
-    const again = TableFnsGenerated.parse(await result(GENERATE, { table: 'projects', database: 'work', names: ['selectPage', 'create'] }));
+    const again = GeneratedFnsMade.parse(await result(GENERATE, { type: 'projects', source: 'database/work', names: ['selectPage', 'create'] }));
     expect(again.fns.map((fn) => fn.status)).toEqual(['unchanged', 'unchanged']);
-    const listed = TableFnsList.parse(await result(AVAILABLE, { table: 'projects', database: 'work' }));
+    const listed = GeneratedFnsList.parse(await result(AVAILABLE, { type: 'projects', source: 'database/work' }));
     expect(listed.groups.flatMap((group) => group.fns).find((fn) => fn.name === 'selectPage')).toMatchObject({ state: 'current', version: 1 });
 
-    const page = await result(QualifiedName.parse('database/work.projects_selectPage'), {});
+    const page = await result(QualifiedName.parse('hub/database_work.projects_selectPage'), {});
     expect(page).toMatchObject({ total: 3 });
   }, TURN);
 });

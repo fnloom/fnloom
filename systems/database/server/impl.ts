@@ -8,7 +8,7 @@
  * that has the database (`at_instance`, forwarded with `on` when that is another one). Saved queries live in the hub;
  * the `query` kind runs them, and previews the writes among them for their approval.
  */
-import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type RunInfo, type UserInfo } from '@fnloom/core';
+import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type UserInfo } from '@fnloom/core';
 import { CallFailed, ginAs, sampleArgs, wireType, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
@@ -21,8 +21,8 @@ import { openDatabase, type Database } from './drivers/index.ts';
 import type { DatabaseSettings } from './env.ts';
 import { DatabaseInstance, changeWords, widens, type HubSide, type ScanReport } from './instance.ts';
 import { QueryService, callArgs, drillFor, isProblem, mayUse, notYours, queryInstance, type QueryProblem, type QueryRunCtx } from './queries.ts';
-import { TableFnService, type TableFnsCtx, type TableFnsReadCtx } from './table-fns.ts';
-import { hubTypeOf, qualifiedTypeOf, tableMetaOf, tableRefOf } from './types.ts';
+import { TableFnService } from './table-fns.ts';
+import { hubTypeOf, qualifiedTypeOf, tableMetaOf } from './types.ts';
 
 /** The run context of one of the contract's fns. */
 type CtxOf<K extends keyof DatabaseContract['defs']['fns']> = FnCtx<TypesOf<DatabaseContract['defs']['fns'][K]>, DatabaseConfig>;
@@ -315,27 +315,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     };
   }
 
-  /** The read side of the generated table fns: the hub's saved queries as the run's person, and which of them exist. */
-  function tableFnsReadCtx(ctx: ReadCtx): TableFnsReadCtx {
-    return {
-      log: ctx.log,
-      getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }),
-      existing: async (names) => {
-        const found = new Set<string>();
-        for (let at = 0; at < names.length; at += 100) {
-          const page = await ctx.searchFns({ names: names.slice(at, at + 100).map((name) => QualifiedName.parse(name)), kinds: [QUERY_KIND], items: ['fn'], available: false, limit: 100 });
-          for (const hit of page.items) { found.add(hit.name); }
-        }
-        return found;
-      },
-    };
-  }
-
-  /** The run's side of the generated table fns: its query tools, and which saved queries exist (by the hub's search). */
-  function tableFnsCtx(ctx: CtxOf<'at_instance'>): TableFnsCtx {
-    return { ...runCtx(ctx), ...tableFnsReadCtx(ctx) };
-  }
-
   /** The instance the run's person reaches here; tables a scan outside a run left plain are enriched with its model. */
   async function hereFor(ctx: Pick<ReadCtx, 'run' | 'llm'>): Promise<DatabaseInstance | QueryProblem> {
     const here = queries.instance(ctx.run.user);
@@ -346,16 +325,9 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
 
   /** Do one reading tool's work here. */
   async function readHere(op: ReadInstanceOp, here: DatabaseInstance, ctx: ReadCtx): Promise<InstanceAnswer | QueryProblem> {
-    switch (op.op) {
-      case 'table-fns': {
-        const list = await tableFnService.list(here, op.table, tableFnsReadCtx(ctx));
-        return 'groups' in list ? { op: 'table-fns', list } : list;
-      }
-      case 'drill': {
-        const table = await queries.drill(here, op.drill, { getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }) });
-        return 'columns' in table ? { op: 'drill', table } : table;
-      }
-    }
+    // the one reading op left: the rows behind a group
+    const table = await queries.drill(here, op.drill, { getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }) });
+    return 'columns' in table ? { op: 'drill', table } : table;
   }
 
   /** Do one tool's work here: the reads as `readHere` does them, and the writes. */
@@ -363,14 +335,10 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     const here = await hereFor(ctx);
     if (!('db' in here)) { return here; }
     switch (op.op) {
-      case 'table-fns': case 'drill': return readHere(op, here, ctx);
+      case 'drill': return readHere(op, here, ctx);
       case 'run': {
         const ran = await queries.run(here, op.fn, op.args ?? {}, runCtx(ctx));
         return 'source' in ran ? { op: 'run', run: ran } : ran;
-      }
-      case 'table-fns-generate': {
-        const made = await tableFnService.generate(here, op.table, op.names, op.derived ?? [], tableFnsCtx(ctx));
-        return Array.isArray(made) ? { op: 'table-fns-generate', generated: { database: here.info, table: op.table, fns: made } } : made;
       }
     }
   }
@@ -419,11 +387,13 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
    * What this database finds wrong with a query the hub wrote (none: it runs it): not configured, not the person's
    * database, or a query its tables can't run (the hub's data query only reads).
    */
-  function sourceProblems(query: Json, user: UserInfo): string[] {
+  function sourceProblems(query: Json, user: UserInfo, writes = false): string[] {
     const here = instance;
     if (here === undefined) { return ['This database is not configured yet: an admin sets its connection on the system\'s page.']; }
     if (!mayUse(here.config.audience, user)) { return [notYours(here.config.label).invalid]; }
-    const compiled = compileQuery(here.catalog.engine, query, { readOnly: true });
+    // a write (a generated create, update or remove, approved by the person) only where rows may be written
+    if (writes && !here.writes) { return [`Rows of the ${here.config.label} database can only be read (an admin can allow row writes on the system's page).`]; }
+    const compiled = compileQuery(here.catalog.engine, query, { readOnly: !writes });
     return 'query' in compiled ? [] : compiled.problems;
   }
 
@@ -471,26 +441,9 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
       drill_down: {
         async run(args, ctx) {
           const target = queryInstance(args.fn);
-          if (target === undefined) { return ctx.invalid([{ path: 'fn', message: `"${args.fn}" isn't a saved query fn: give a saved query's name as a search hit, database/get_query or database/table_fns_generate gave it.` }]); }
+          if (target === undefined) { return ctx.invalid([{ path: 'fn', message: `"${args.fn}" isn't a saved query fn: give a saved query's name as a search hit gave it.` }]); }
           const drill = { ...args, fn: qualify(database.name, target.local) };
           const answer = await at(ctx, target.instance, { op: 'drill', drill }, (found) => (found.op === 'drill' ? found.table : undefined));
-          return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
-        },
-      },
-      table_fns_available: {
-        async run(args, ctx) {
-          const target = await tableTarget(args, ctx);
-          if ('invalid' in target) { return ctx.invalid([{ path: 'database', message: target.invalid }]); }
-          const answer = await at(ctx, target.instance, { op: 'table-fns', table: target.table }, (found) => (found.op === 'table-fns' ? found.list : undefined));
-          return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
-        },
-      },
-      table_fns_generate: {
-        async run(args, ctx) {
-          const target = await tableTarget(args, ctx);
-          if ('invalid' in target) { return ctx.invalid([{ path: 'database', message: target.invalid }]); }
-          const op: InstanceOp = { op: 'table-fns-generate', table: target.table, names: args.names, ...(args.derived === undefined ? {} : { derived: args.derived }) };
-          const answer = await at(ctx, target.instance, op, (found) => (found.op === 'table-fns-generate' ? found.generated : undefined));
           return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
         },
       },
@@ -498,7 +451,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         async run(args, ctx) {
           const target = queryInstance(args.fn);
           if (!ParamValues.optional().safeParse(args.args).success) { return ctx.invalid([NOT_VALUES]); }
-          if (target === undefined) { return ctx.invalid([{ path: 'fn', message: `"${args.fn}" isn't a saved query fn: give a saved query's name as a search hit, database/get_query or database/table_fns_generate gave it.` }]); }
+          if (target === undefined) { return ctx.invalid([{ path: 'fn', message: `"${args.fn}" isn't a saved query fn: give a saved query's name as a search hit gave it.` }]); }
           const answer = await at(ctx, target.instance, { op: 'run', fn: qualify(database.name, target.local), ...(args.args === undefined ? {} : { args: args.args }) }, (found) => (found.op === 'run' ? found.run : undefined));
           return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
         },
@@ -535,9 +488,10 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     // a query source: the hub writes every query over this database's tables (their `TypeDecl.query`); this checks
     // and runs them, compiled for this database's dialect over its own backings, read only, as the person
     query: {
-      validate: (request) => Promise.resolve(sourceProblems(request.query, request.as.user)),
+      validate: (request) => Promise.resolve(sourceProblems(request.query, request.as.user, request.writes === true)),
       async run(request) {
-        const problems = sourceProblems(request.query, request.as.user);
+        const writes = request.writes === true;
+        const problems = sourceProblems(request.query, request.as.user, writes);
         const here = instance;
         if (problems.length > 0 || here === undefined) { throw new Error(problems.join(' ') || 'This database is not configured yet.'); }
         const parsed = parseQueryRequest(here.catalog.engine, { query: request.query });
@@ -546,6 +500,10 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { reject(new Error(`The query ran past its ${String(request.timeout)} ms and was stopped.`)); }, request.timeout); });
         try {
+          if (writes) {
+            const written = await Promise.race([here.db.write([{ sql: emitted.sql, params: emitted.params }]), late]);
+            return { columns: written.columns, rows: written.rows.slice(0, request.maxRows), affected: written.affected };
+          }
           const read = await Promise.race([here.db.read({ sql: emitted.sql, params: emitted.params }), late]);
           return { columns: read.columns, rows: read.rows.slice(0, request.maxRows) };
         } finally {
@@ -631,29 +589,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
       },
     },
   };
-
-
-  /**
-   * The instance and table a table fn is about: the database named, else the one in the type name (any spelling
-   * `tableRefOf` reads: `database/main.projects`, `database__main__projects`, `main.projects`), else the only one the
-   * person may use.
-   */
-  async function tableTarget(args: { table: string; database?: string | undefined }, ctx: Fleets & { readonly run: RunInfo }): Promise<{ instance: string; table: string } | { invalid: string }> {
-    const ref = tableRefOf(args.table);
-    const table = ref.table;
-    const named = args.database ?? ref.instance;
-    if (named !== undefined) { return { instance: named.replace(/^database(\/|__)/, ''), table }; }
-    const here = instance;
-    if (here === undefined) { return { invalid: 'This database is not configured yet.' }; }
-    const members = (await deps.fleet.members(selfMember(here), ctx))
-      .filter((member) => member.audience === undefined || mayUse(member.audience, ctx.run.user));
-    const [only, ...others] = members;
-    if (only === undefined || others.length > 0) {
-      const named = members.map((member) => `${member.instance} (${member.label})`).join(', ');
-      return { invalid: `Say which database: ${named === '' ? 'there is none you may use' : named}.` };
-    }
-    return { instance: only.instance, table };
-  }
 
   /**
    * `create_table` / `alter_table`'s approval: the row type is read first (a type that can't be read is refused before

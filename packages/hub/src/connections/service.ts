@@ -1253,7 +1253,7 @@ export class StoreConnectionService implements ConnectionService {
       for (let offset = 0; ; offset += KEY_PAGE) {
         const page = await this.#keyRecords(type, filters, offset, KEY_PAGE);
         out.push(...page.items.flatMap((value) => { const entry = keyEntryOf(value); return entry === undefined ? [] : [keyView(entry)]; }));
-        if (page.items.length === 0 || offset + page.items.length >= page.total) break;
+        if (page.items.length === 0 || (!page.more && offset + page.items.length >= page.total)) break;
       }
     }
     return out;
@@ -1269,9 +1269,10 @@ export class StoreConnectionService implements ConnectionService {
   }
 
   /** A page of a key type's record values, by name. */
-  async #keyRecords(type: QualifiedName, filters: readonly Filter[], offset: number, limit: number): Promise<{ items: Json[]; total: number }> {
+  async #keyRecords(type: QualifiedName, filters: readonly Filter[], offset: number, limit: number): Promise<{ items: Json[]; total: number; more: boolean }> {
     const found = await this.#deps.store.recordQueries.find({ type, filters, sort: [{ field: 'name', dir: 'asc' }], offset, limit });
-    return { items: found.items.map((record) => record.value), total: found.total };
+    // the total is counted to the end of this page: capped, more follow
+    return { items: found.items.map((record) => record.value), total: found.total, more: found.capped === true };
   }
 
   /** The instances of an instance-scoped system people connect to (those that said how), for its page. */

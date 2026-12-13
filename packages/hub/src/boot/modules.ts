@@ -355,7 +355,7 @@ export function registerHubContract(
   registerDataQueryFns(module.hubFns, {
     query: () => { const query = hub.data.query; if (query === undefined) throw new Error('the hub data query is not built'); return query; },
     access: (actor) => hub.access.scope(actor), catalog: () => hub.catalog, sharing: () => hub.access, store: () => hub.store, fns: () => hub.fns,
-    gateway: () => hub.execution.llm, attach: async (run, part) => { await hub.chat.turns.attach(run, part); },
+    gateway: () => hub.execution.llm, attach: async (run, part) => { await hub.chat.turns.attach(run, part); }, data: () => hub.data,
   });
   registerVaultFns(module.hubFns, { vault: () => hub.vault });
   // context owners and groups, proposals, history, the sweep and Review, as the run's person and with the run

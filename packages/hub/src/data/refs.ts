@@ -118,20 +118,22 @@ export async function applyRemovalRules(
   const holders = async (from: QualifiedName, field: string, ref: RecordRef, limit: number) => {
     const { filters, lists } = naming(field, removed.id, ref.many === true);
     const found = await tx.recordQueries.find({ type: from, filters, lists, sort: [], offset: 0, limit });
-    return { items: found.items.filter((record) => record.id !== removed.id), total: found.total - found.items.filter((record) => record.id === removed.id).length };
+    // counted to the page's end (`limit`): "more than" past it
+    const total = found.total - found.items.filter((record) => record.id === removed.id).length;
+    return { items: found.items.filter((record) => record.id !== removed.id), total, many: `${found.capped === true ? 'more than ' : ''}${String(total)}` };
   };
   // refusals first, so a refused removal changes nothing
   for (const { from, field, ref } of rules.filter(({ ref }) => ref.onRemove === 'refuse')) {
     const found = await holders(from, field, ref, 2);
     if (found.total > 0) {
-      throw reject(409, 'RECORD_REFERENCED', `${removed.id} is named by ${String(found.total)} ${from} record${found.total === 1 ? '' : 's'} (${field}), which refuse its removal: change or remove them first`);
+      throw reject(409, 'RECORD_REFERENCED', `${removed.id} is named by ${found.many} ${from} record${found.many === '1' ? '' : 's'} (${field}), which refuse its removal: change or remove them first`);
     }
   }
   const clears: Array<{ from: QualifiedName; field: string; ref: RecordRef; items: DataRecord[] }> = [];
   for (const { from, field, ref } of rules.filter(({ ref }) => ref.onRemove === 'clear')) {
     const found = await holders(from, field, ref, clearMax + 1);
     if (found.total > clearMax) {
-      throw reject(409, 'RECORD_REFERENCED', `${removed.id} is named by ${String(found.total)} ${from} records (${field}), more than the ${String(clearMax)} a removal clears: change some of them first`);
+      throw reject(409, 'RECORD_REFERENCED', `${removed.id} is named by ${found.many} ${from} records (${field}), more than the ${String(clearMax)} a removal clears: change some of them first`);
     }
     if (found.items.length > 0) clears.push({ from, field, ref, items: found.items });
   }

@@ -2,8 +2,9 @@
 /**
  * The Data page (build 8): the stored types the person sees (`/data`), grouped by system, each with how it keeps its
  * records and how many there are, searched by words in the URL (`q`) and opening its records, read from the hub's
- * query a page at a time. The saved widgets are the widgets system's own page (`/s/widgets/saved`; `/data/widgets`
- * redirects there).
+ * query a page at a time. Above them, "Ask in words" (`DataAsk`): a question about the records, answered by a saved
+ * query drawn as a table, which can be kept as a widget. The saved widgets are the widgets system's own page
+ * (`/s/widgets/saved`; `/data/widgets` redirects there).
  */
 import { SystemName } from '@fnloom/core';
 import { computed, watch } from 'vue';
@@ -11,6 +12,7 @@ import AppPage from '../app/AppPage.vue';
 import { links, ROUTES } from '../app/routes.ts';
 import { useRouteQuery } from '../app/url.ts';
 import LoadState from '../admin/components/LoadState.vue';
+import DataAsk from '../data/components/DataAsk.vue';
 import { bySystem, recordCount, storageWords } from '../data/logic/data.ts';
 import { useStores } from '../state/stores.ts';
 import { UiButton, UiIcon, UiInput, relativeTime } from '../ui/index.ts';
@@ -31,7 +33,8 @@ const groups = computed(() => bySystem(data.sets.items.value));
 </script>
 
 <template>
-  <AppPage title="Data" description="Records systems keep in the hub, by type. Open one to search, sort and edit its records.">
+  <AppPage title="Data" description="Records systems keep in the hub, by type. Ask about them in words, or open a type to search, sort and edit its records.">
+    <DataAsk />
     <div class="bar">
       <UiInput v-model="words.draft.value" type="search" icon="search" placeholder="Search stored data" label="Search stored data" hide-label clearable data-testid="data-search" />
     </div>

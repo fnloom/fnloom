@@ -23,6 +23,7 @@ import { PostgresDialect, QueryEngine, SqliteDialect, SqlText, createRegistry, t
 import { isRecordTarget, relationsOf, type ActorId, type GinTypeDef, type QualifiedName, type RecordRelation, type RecordStorage, type TypeRecord } from '@fnloom/core';
 import { z } from 'zod';
 import { RECORD_FIELD } from '../../store/records.ts';
+import { KEY_COLUMN } from '../../store/schema.ts';
 
 /** A stored type as the engine is built from it: its record, how many records the asker sees, and whether only theirs. */
 export interface EngineType {
@@ -67,6 +68,8 @@ export interface RecordQueryType {
   readonly fields: readonly RecordQueryField[];
   /** A digest of its shape (its fields and their types), so a saved query knows when the type changed. */
   readonly hash: string;
+  /** Each ref field that joins, by the relation beside it (`board` → `board_record`): what generated fns join over. */
+  readonly refs: ReadonlyMap<string, string>;
 }
 
 /** The engine over the stored types one asker sees. */
@@ -142,7 +145,12 @@ function jsonPath(path: readonly string[]): string {
   return `$.${path.join('.')}`;
 }
 
-/** A field's value read from a record's `value`, as the dialect reads JSON. */
+/**
+ * A field's value read from a record's `value`, as the dialect reads JSON. For a top-level field this is the SQL the
+ * record indexes are made on (`store/record-indexes.ts`), so a filter, join or group on a declared ref or a listed field
+ * reads its index: SQLite's is `StoreSql.jsonIndexValue`'s `json_extract(value, '$.field')` (the table alias doesn't
+ * matter to the planner); Postgres' is the text read (`#>>`, `StoreSql.queryIndexValue`), before any cast.
+ */
 function valueSql(dialect: 'sqlite' | 'postgres', alias: string, path: readonly string[], kind: FieldTypeDef['kind'], ctx: SqlContext): SqlText {
   const value = ctx.dialect.field(alias, 'value');
   if (dialect === 'sqlite') { return SqlText.concat([SqlText.raw('json_extract('), value, SqlText.raw(`, '${jsonPath(path)}')`)]); }
@@ -167,6 +175,18 @@ function timeSql(dialect: 'sqlite' | 'postgres', alias: string, column: string, 
   return dialect === 'sqlite'
     ? SqlText.concat([SqlText.raw('strftime(\'%Y-%m-%dT%H:%M:%fZ\', '), value, SqlText.raw(' / 1000.0, \'unixepoch\')')])
     : SqlText.concat([SqlText.raw('to_timestamp('), value, SqlText.raw(' / 1000.0)')]);
+}
+
+/**
+ * A declared ref's join: the ref's value is the target's id, read from its key (`_key`, the primary key). On SQLite
+ * the equality is written twice, against the key as a column and against `+key` (no affinity): the column's text
+ * affinity keeps the planner from probing the ref's expression index with it (the index's expression has none), so a
+ * join from the target's side (a board's tasks, the has-many) would read every record of the type; the column form
+ * keeps the primary key for a join from the ref's side. Postgres has no affinity: one equality serves both.
+ */
+function refJoinSql(dialect: 'sqlite' | 'postgres', value: SqlText, id: SqlText): SqlText {
+  const equal = SqlText.concat([value, SqlText.raw(' = '), id]);
+  return dialect === 'sqlite' ? SqlText.concat([SqlText.raw('('), equal, SqlText.raw(' AND '), value, SqlText.raw(' = +'), id, SqlText.raw(')')]) : equal;
 }
 
 /** The name of the relation a ref field gets beside it: `<field>_record` (another when a field takes it). */
@@ -235,12 +255,15 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
     const { defs, fields } = fieldsOf(one);
     const identity = fields.find((field) => field.source.from === 'column' && field.source.column === 'id')?.name ?? 'id';
     const fieldBackings: NonNullable<TypeBacking['fields']> = {};
+    const refs = new Map<string, string>();
     for (const field of fields) {
       const source = field.source;
       if (source.from === 'column' && source.time === true) {
         fieldBackings[field.name] = { compute: { sql: (alias, ctx) => timeSql(dialectName, alias, source.column, ctx) } };
       } else if (source.from === 'column') {
-        if (source.column !== field.name) { fieldBackings[field.name] = { name: source.column }; }
+        // the record's id is read from its key (`_key`, the same text), so a filter, join or lookup by id uses the primary key
+        const column = source.column === 'id' ? KEY_COLUMN : source.column;
+        if (column !== field.name) { fieldBackings[field.name] = { name: column }; }
       } else {
         fieldBackings[field.name] = { compute: { sql: (alias, ctx) => valueSql(dialectName, alias, source.path, source.kind, ctx) } };
       }
@@ -255,11 +278,12 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
       const path = field.source.path;
       // the field keeps the id it holds; the relation beside it (`board_record`) is the record it names, joined by name
       const name = relationFieldName(relation.field, defs);
+      refs.set(relation.field, name);
       defs.push({ name, type: { kind: 'relation', to: target, count: 1, ...(relation.inverse === undefined ? {} : { inverseRelation: relation.inverse }) }, nullable: true, insertable: false, updatable: false, description: `The ${relation.to} record ${relation.field} names (join over it by this name).` });
       fieldBackings[name] = {
         relation: {
           on: {
-            sql: (local, joined, ctx) => SqlText.concat([valueSql(dialectName, local, path, 'text', ctx), SqlText.raw(' = '), ctx.dialect.field(joined, 'id')]),
+            sql: (local, joined, ctx) => refJoinSql(dialectName, valueSql(dialectName, local, path, 'text', ctx), ctx.dialect.field(joined, KEY_COLUMN)),
           },
         },
       };
@@ -293,7 +317,7 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
       search: { sql: () => SqlText.raw('(1 = 0)') },
       semantic: { sql: () => SqlText.raw('0') },
     };
-    types.set(name, { name, stored: one, def, fields, hash: createHash('sha256').update(JSON.stringify(defs)).digest('hex').slice(0, 24) });
+    types.set(name, { name, stored: one, def, fields, hash: createHash('sha256').update(JSON.stringify(defs)).digest('hex').slice(0, 24), refs });
   }
   for (const type of types.values()) { registry.registerType(registry.parseType(type.def)); }
   const engine = new QueryEngine(registry, { backings, textCasing: 'exact' });
