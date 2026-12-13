@@ -100,28 +100,34 @@ const relationColor = (k: (typeof RELATION_KINDS)[number]) => config.value.relat
     </ConfigSection>
 
     <ConfigSection title="Priorities" about="Each priority’s colour and icon, on cards, rows and the task page." icon="arrow-up" testid="tasks-priorities">
-      <ul class="looks">
-        <li v-for="p in PRIORITIES" :key="p" class="look" :data-testid="`tasks-priority-${p}`">
-          <ColorField :model-value="priorityEntry(p)?.color" :label="PRIORITY_STYLE_DEFAULTS[p].label" :fallback="pair(PRIORITY_STYLE_DEFAULTS[p].color)" @update:model-value="props.change(withPriorityStyle(config, p, { color: $event }))" />
-          <IconField :model-value="priorityEntry(p)?.icon" :label="PRIORITY_STYLE_DEFAULTS[p].label" :fallback="PRIORITY_STYLE_DEFAULTS[p].icon" @update:model-value="props.change(withPriorityStyle(config, p, { icon: $event }))" />
-          <span>{{ PRIORITY_STYLE_DEFAULTS[p].label }}</span>
-        </li>
-      </ul>
+      <div class="look-group">
+        <ul class="looks">
+          <li v-for="p in PRIORITIES" :key="p" class="look" :data-testid="`tasks-priority-${p}`">
+            <ColorField :model-value="priorityEntry(p)?.color" :label="PRIORITY_STYLE_DEFAULTS[p].label" :fallback="pair(PRIORITY_STYLE_DEFAULTS[p].color)" @update:model-value="props.change(withPriorityStyle(config, p, { color: $event }))" />
+            <IconField :model-value="priorityEntry(p)?.icon" :label="PRIORITY_STYLE_DEFAULTS[p].label" :fallback="PRIORITY_STYLE_DEFAULTS[p].icon" @update:model-value="props.change(withPriorityStyle(config, p, { icon: $event }))" />
+            <span class="look-name">{{ PRIORITY_STYLE_DEFAULTS[p].label }}</span>
+          </li>
+        </ul>
+      </div>
     </ConfigSection>
 
     <ConfigSection title="Markers and links" about="The colours that flag a task (overdue, on the critical path, blocked), and of each kind of link between tasks in the graph and the gantt." icon="palette" testid="tasks-markers">
-      <ul class="looks">
-        <li v-for="m in MARKERS" :key="m" class="look" :data-testid="`tasks-marker-${m}`">
-          <ColorField :model-value="config.markers?.[m]" :label="MARKER_STYLE_DEFAULTS[m].label" :fallback="pair(MARKER_STYLE_DEFAULTS[m].color)" @update:model-value="props.change(withMarker(config, m, $event))" />
-          <span>{{ MARKER_STYLE_DEFAULTS[m].label }}</span>
-        </li>
-      </ul>
-      <ul class="looks">
-        <li v-for="k in RELATION_KINDS" :key="k" class="look" :data-testid="`tasks-relation-${k}`">
-          <ColorField :model-value="relationColor(k)" :label="RELATION_STYLE_DEFAULTS[k].label" :fallback="pair(RELATION_STYLE_DEFAULTS[k].color)" @update:model-value="props.change(withRelationColor(config, k, $event))" />
-          <span>{{ RELATION_STYLE_DEFAULTS[k].label }}</span>
-        </li>
-      </ul>
+      <div class="look-group">
+        <ul class="looks">
+          <li v-for="m in MARKERS" :key="m" class="look plain" :data-testid="`tasks-marker-${m}`">
+            <ColorField :model-value="config.markers?.[m]" :label="MARKER_STYLE_DEFAULTS[m].label" :fallback="pair(MARKER_STYLE_DEFAULTS[m].color)" @update:model-value="props.change(withMarker(config, m, $event))" />
+            <span class="look-name">{{ MARKER_STYLE_DEFAULTS[m].label }}</span>
+          </li>
+        </ul>
+      </div>
+      <div class="look-group">
+        <ul class="looks">
+          <li v-for="k in RELATION_KINDS" :key="k" class="look plain" :data-testid="`tasks-relation-${k}`">
+            <ColorField :model-value="relationColor(k)" :label="RELATION_STYLE_DEFAULTS[k].label" :fallback="pair(RELATION_STYLE_DEFAULTS[k].color)" @update:model-value="props.change(withRelationColor(config, k, $event))" />
+            <span class="look-name">{{ RELATION_STYLE_DEFAULTS[k].label }}</span>
+          </li>
+        </ul>
+      </div>
     </ConfigSection>
 
     <ConfigAdvanced v-model:open="advancedOpen" summary="How big a plan, a board and a task’s links may get." testid="tasks-advanced">
@@ -151,9 +157,13 @@ const relationColor = (k: (typeof RELATION_KINDS)[number]) => config.value.relat
 .warn { display: flex; align-items: center; gap: var(--space-1); color: var(--warn); }
 .targets { display: grid; gap: var(--space-2); }
 .states { display: grid; min-width: 0; }
-.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; }
-.looks + .looks { padding-top: var(--space-3); border-top: 1px solid var(--border); }
-.look { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+/* Each look group is one of the section's rows, so it takes the kit's row padding and divider. Inside, the items sit
+   in equal columns, each in fixed tracks: the swatch (its × room always kept), the icon, then the name. */
+.look-group { min-width: 0; }
+.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.look { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.look.plain { grid-template-columns: auto minmax(0, 1fr); }
+.look-name { min-width: 0; overflow-wrap: anywhere; }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: 0 var(--space-1); }
 .link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent); text-decoration: none; }
 .link:hover { text-decoration: underline; }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * A colour for the tasks config: a swatch that opens the system's colour picker, showing the built-in colour (`fallback`)
- * until one is chosen, and × to go back to it (`v-model` is the hex colour, or undefined for the default).
+ * until one is chosen, and × to go back to it (`v-model` is the hex colour, or undefined for the default). The ×’s room
+ * is kept while the default shows, so swatches, icons and names line up across rows whether or not a colour is chosen.
  */
 import { useConfigParts } from '@fnloom/sdk/client-ui/state';
 
@@ -19,6 +20,7 @@ const picked = (event: Event) => { if (event.target instanceof HTMLInputElement)
       <input type="color" class="picker" :value="six(color ?? props.fallback)" :aria-label="`${label} colour`" @change="picked">
     </label>
     <button v-if="color !== undefined" type="button" class="reset" :aria-label="`${label}: back to the default colour`" title="Back to the default colour" @click="color = undefined"><component :is="Icon" name="x" :size="12" /></button>
+    <span v-else class="reset" aria-hidden="true" />
   </span>
 </template>
 
@@ -29,5 +31,6 @@ const picked = (event: Event) => { if (event.target instanceof HTMLInputElement)
 .swatch:focus-within { box-shadow: var(--ring); }
 .picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .reset { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-dim); cursor: pointer; }
-.reset:hover { background: var(--surface-2); color: var(--text); }
+.reset:is(span) { cursor: default; }
+.reset:is(button):hover { background: var(--surface-2); color: var(--text); }
 </style>

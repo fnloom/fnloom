@@ -71,7 +71,9 @@ const labelText = (event: Event): string | undefined => { const value = event.ta
 <style scoped>
 .state { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--border); min-width: 0; }
 .state:first-child { border-top: 0; padding-top: 0; }
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+/* Fixed tracks, so every state's swatch, icon, name box and badge line up whatever its badge says. */
+.head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 7rem; align-items: center; gap: var(--space-2); min-width: 0; }
+.head .preview { justify-self: start; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .name, .sub-text { flex: 1 1 8rem; min-width: 0; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-sm); }
 .name:focus, .sub-text:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .sub-text.bad { border-color: var(--danger); }
