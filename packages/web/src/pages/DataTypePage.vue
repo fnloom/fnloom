@@ -23,7 +23,8 @@ import { TABLE_HOST } from '../components/tables/tables.ts';
 import RecordFilters from '../data/components/RecordFilters.vue';
 import RecordPanel from '../data/components/RecordPanel.vue';
 import { choiceOf, choiceParam, filtersOf, filtersParam, recordIdOf, recordsFrame, recordTableQuery, sortParam, typeOf, type RecordsUrl } from '../data/logic/data.ts';
-import { RecordsRuns, RecordsTableSource, recordsTableHost } from '../data/state/records-table.ts';
+import { RecordsTableSource, recordsTableHost } from '../data/state/records-table.ts';
+import { PersonRuns, runsDeps } from '../system-pages/runs.ts';
 import { COMPACT_QUERY } from '../state/layout.ts';
 import { useActorNames } from '../state/actor-names.ts';
 import { useStores } from '../state/stores.ts';
@@ -60,8 +61,8 @@ watch([type, opened], () => {
   const id = RecordId.safeParse(opened.value);
   if (type.value !== undefined && id.success) { void records.open(type.value, id.data); } else { records.close(); }
 }, { immediate: true });
-/** Row actions and inline edits run as the person's runs, in a chat made for this page the first time one runs. */
-const runs = new RecordsRuns(chat, () => `Data: ${param('local')}`);
+/** Row actions and inline edits run as the person's own runs, outside any chat (one that asks waits in the inbox). */
+const runs = new PersonRuns(runsDeps(chat));
 onBeforeUnmount(() => { records.close(); runs.close(); });
 
 const table = computed(() => records.table.value.value);

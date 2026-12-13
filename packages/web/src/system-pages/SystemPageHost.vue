@@ -18,7 +18,7 @@ import { openChat } from '../chat/state/open-chat.ts';
 import { useStores } from '../state/stores.ts';
 import { UiBanner, UiButton, UiEmpty, UiSkeleton, UiSpinner } from '../ui/index.ts';
 import { appParts, areaOf, missingPage, pageAddress, pageHost, queryValues, type PageHere } from './logic.ts';
-import { ChatRuns, pageInbox } from './runs.ts';
+import { pageInbox, PersonRuns, runsDeps } from './runs.ts';
 import { APP_PART_COMPONENTS, PAGE_FORMAT, pageBytes, SHARED_COMPONENTS } from './shared.ts';
 
 const { pages, chat, session, layout, toasts } = useStores();
@@ -56,7 +56,7 @@ const host = pageHost({
   hub: pages.hub,
   components: SHARED_COMPONENTS,
   openChat: async (start) => { await openChat({ chat, push: (to) => router.push(to) }, start); },
-  runs: (options) => new ChatRuns(chat, options),
+  runs: (options) => new PersonRuns(runsDeps(chat), options),
   inbox: pageInbox(chat.approvals),
   notify: { ok: (title, detail) => { toasts.ok(title, detail); }, error: (title, detail) => { toasts.error(title, detail); } },
   format: PAGE_FORMAT,

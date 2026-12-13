@@ -2,40 +2,74 @@
  * What a system page runs and answers through its host (item 8/9): `host.runs` (the SDK's `PageRuns`) and
  * `host.inbox` (`PageInbox`).
  *
- * The runs a page starts are the person's own runs in a harness chat, so the hub's approval rules see them and the chat
- * records them: an item's own chat when the page `attach`es one, else one made for the page the first time something
- * runs. A run resolves only once it has settled with its outcome (`settledRun`: the hub's `done` event comes before the
- * run's record, so it never reports a run that worked as failed). A run that stops for approval waits in the chat's
- * approvals, which the page answers in place.
+ * The runs a page starts are the person's own runs, outside any chat (`startRun`): no chat is made for them, so the
+ * chat list only holds conversations. The hub's approval rules see them as the person's runs, and one that stops for
+ * approval waits in the person's inbox, which the page answers in place (`approvals`, `approve`). A run is followed by
+ * its own record until it settles with its outcome; Undo works on its turn, as on its run page. A page that ties runs
+ * to an item's own chat (`attach`) runs them there instead, and answers that chat's approvals.
  */
-import type { Approval, InstanceName, Json, QualifiedName, Remember, RunId, SessionId } from '@fnloom/core';
+import type { Approval, InstanceName, Json, QualifiedName, Remember, Run, RunId, SessionId } from '@fnloom/core';
 import type { PageInbox, PageRuns, PageRunsOptions, RunOutcome } from '@fnloom/sdk';
-import { ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch, type WatchStopHandle } from 'vue';
+import type { ChatApi } from '../chat/api.ts';
+import { runEnding } from '../chat/logic/runs.ts';
 import type { ApprovalDesk } from '../chat/state/approvals.ts';
 import type { ChatStore } from '../chat/state/chat.ts';
+import { OUTCOME_READS, settledRun } from '../chat/state/table-host.ts';
 import type { ThreadStore } from '../chat/state/thread.ts';
-import { settledRun } from '../chat/state/table-host.ts';
+import { isSuperseded, problemText } from '../state/problems.ts';
 
-/** What the runs need of the chat. */
-export type RunsChat = Pick<ChatStore, 'sessions' | 'thread'>;
+/** What the runs need of the app: the hub's run callers, the inbox's approvals, and chats only for an `attach`ed one. */
+export interface RunsDeps {
+  readonly api: Pick<ChatApi, 'startRun' | 'run'>;
+  readonly desk: Pick<ApprovalDesk, 'byRun' | 'load' | 'decide' | 'problem'>;
+  readonly chat: Pick<ChatStore, 'thread'>;
+}
 
-/** One chat that runs a page's calls, opened on first use (or at once, for an `attach`ed one). */
-export class ChatRuns implements PageRuns {
-  readonly #chat: RunsChat;
-  readonly #title: () => string;
-  #opening: Promise<ThreadStore | undefined> | undefined;
+/** The runs' deps from the chat store. */
+export function runsDeps(chat: Pick<ChatStore, 'runs' | 'approvals' | 'thread'>): RunsDeps {
+  return { api: chat.runs, desk: chat.approvals, chat };
+}
+
+/**
+ * How long a run's follower waits before reading its record again (ms), step by step; the last step repeats. An
+ * approval answered meanwhile (the inbox hears it) reads it at once.
+ */
+export const FOLLOW_STEPS: readonly number[] = [150, 300, 600, 1_000, 1_500, 2_500];
+
+/** How many reads in a row may fail before the follower gives up on a run. */
+export const FOLLOW_MISSES = 5;
+
+/** A page's runs as the person's own, outside any chat (or in an `attach`ed one). */
+export class PersonRuns implements PageRuns {
+  readonly #deps: RunsDeps;
   #closed = false;
+  #attached: SessionId | undefined;
+  #opening: Promise<ThreadStore | undefined> | undefined;
   readonly #problem = ref('');
-  /** The chat's thread once it is open. */
+  /** The runs started here outside a chat, with the args they were started with. */
+  readonly #mine = shallowRef<ReadonlyMap<RunId, Json>>(new Map());
+  /** Wakes the followers waiting between reads (an approval came or went). */
+  readonly #wakers = new Set<() => void>();
+  readonly #stopWatch: WatchStopHandle;
+  /** An attached chat's thread once it is open. */
   readonly thread = shallowRef<ThreadStore | undefined>(undefined);
+  /** The approvals the inbox holds for the runs started here, oldest first. */
+  readonly #waiting = computed(() => {
+    const byRun = this.#deps.desk.byRun.value;
+    return [...this.#mine.value.keys()].flatMap((run) => { const found = byRun.get(run); return found === undefined ? [] : [found]; });
+  });
 
-  constructor(chat: RunsChat, options: PageRunsOptions) {
-    this.#chat = chat;
-    this.#title = options.title;
+  /** `options.title` named the chat runs were made in; runs make none now, so it is not read. */
+  constructor(deps: RunsDeps, _options?: PageRunsOptions) {
+    this.#deps = deps;
+    // an approval of one of these runs coming or going means the run moved on: its followers read it at once
+    this.#stopWatch = watch(this.#waiting, () => { for (const wake of [...this.#wakers]) { wake(); } });
   }
 
   get approvals(): readonly Approval[] {
-    return this.thread.value?.approvals.value ?? [];
+    const inChat = this.thread.value?.approvals.value ?? [];
+    return [...inChat, ...this.#waiting.value].sort((a, b) => a.createdAt - b.createdAt);
   }
 
   get problem(): string {
@@ -43,38 +77,54 @@ export class ChatRuns implements PageRuns {
   }
 
   argsOf(run: RunId): Json | undefined {
-    return this.thread.value?.runs.value.get(run)?.args;
+    return this.#mine.value.get(run) ?? this.thread.value?.runs.value.get(run)?.args;
   }
 
   attach(session: SessionId): void {
-    this.#opening ??= this.#open(session);
+    if (this.#attached !== undefined) { return; }
+    this.#attached = session;
+    this.#opening = this.#open(session);
   }
 
   async run(fn: QualifiedName, args: Json, options: { readonly on?: InstanceName; readonly waiting?: () => void } = {}): Promise<RunOutcome> {
-    const thread = await (this.#opening ??= this.#open(undefined));
-    if (thread === undefined) {
-      this.#opening = undefined;
-      return { ok: false, problem: this.#chat.sessions.problem.value || "Couldn't start a chat to run it in." };
+    this.#problem.value = '';
+    if (this.#opening !== undefined) { return this.#runInChat(this.#opening, fn, args, options); }
+    let started: { readonly run: RunId };
+    try {
+      started = await this.#deps.api.startRun.call({ fn, args, ...(options.on === undefined ? {} : { on: options.on }) });
+    } catch (error) {
+      const problem = problemText(error, "Couldn't run that.");
+      this.#problem.value = problem;
+      return { ok: false, problem };
     }
-    const id = await thread.invoke(fn, args, options.on);
-    if (id === undefined) { return { ok: false, problem: thread.problem.value || "Couldn't run that." }; }
-    return settledRun(thread, id, options.waiting);
+    this.#mine.value = new Map([...this.#mine.value, [started.run, args]]);
+    // the inbox hears this run's approval from now on (and reads one that came before it asked)
+    void this.#deps.desk.load([started.run]);
+    return this.#follow(started.run, options.waiting);
   }
 
   async approve(approval: Approval, approve: boolean, remember: Remember, reason: string, answer: Json | undefined): Promise<boolean> {
-    const thread = this.thread.value;
-    if (thread === undefined) { this.#problem.value = 'That approval is no longer open here.'; return false; }
     this.#problem.value = '';
-    return thread.approve(approval.id, approve, remember, reason, answer);
+    const thread = this.thread.value;
+    if (thread?.approvals.value.some((one) => one.id === approval.id) === true) { return thread.approve(approval.id, approve, remember, reason, answer); }
+    if (!this.#mine.value.has(approval.run)) { this.#problem.value = 'That approval is no longer open here.'; return false; }
+    // outside a chat there is no chat to remember an answer for: "for this chat" is this run only ("always" stays)
+    const ok = await this.#deps.desk.decide(approval, approve, reason, answer, remember === 'session' ? 'once' : remember);
+    if (!ok) { this.#problem.value = this.#deps.desk.problem.value || "Couldn't send your answer."; }
+    return ok;
   }
 
   refresh(): void {
     const thread = this.thread.value;
     if (thread !== undefined) { for (const approval of thread.approvals.value) { void thread.ensureRun(approval.run); } }
+    const mine = [...this.#mine.value.keys()];
+    if (mine.length > 0) { void this.#deps.desk.load(mine, true); }
   }
 
   close(): void {
     this.#closed = true;
+    this.#stopWatch();
+    for (const wake of [...this.#wakers]) { wake(); }
     this.thread.value?.close();
   }
 
@@ -83,10 +133,70 @@ export class ChatRuns implements PageRuns {
     return this.#closed;
   }
 
-  async #open(existing: SessionId | undefined): Promise<ThreadStore | undefined> {
-    const session = existing ?? await this.#chat.sessions.create({ title: this.#title() });
-    if (session === undefined || this.#isClosed()) { return undefined; }
-    const thread = this.#chat.thread(session);
+  /**
+   * Follow a run by its record until it settles with its outcome (`runEnding`): read again step by step, and at once
+   * when its approval comes or goes. A settled run whose outcome isn't stored yet is read a few times more
+   * (`OUTCOME_READS`), then what is known stands. `waiting` is called once when it stops for approval.
+   */
+  async #follow(id: RunId, waiting: (() => void) | undefined): Promise<RunOutcome> {
+    let told = false;
+    let misses = 0;
+    let step = 0;
+    let settledReads = 0;
+    for (;;) {
+      if (this.#isClosed()) { return { ok: false, problem: 'The page closed before the run ended.' }; }
+      let record: Run | undefined;
+      try {
+        record = await this.#deps.api.run.call({ run: id });
+        misses = 0;
+      } catch (error) {
+        if (!isSuperseded(error)) { misses += 1; }
+        if (misses >= FOLLOW_MISSES) {
+          const problem = problemText(error, "Couldn't follow the run.");
+          this.#problem.value = problem;
+          return { ok: false, problem };
+        }
+      }
+      if (record !== undefined) {
+        if (!told && record.status === 'awaiting-approval') {
+          told = true;
+          waiting?.();
+          void this.#deps.desk.load([id], true);
+        }
+        const ending = runEnding(record, settledReads >= OUTCOME_READS.length);
+        if (ending !== undefined) { return ending; }
+        if (runEnding(record, true) !== undefined) {
+          // settled, its outcome not stored yet: read it again shortly
+          await this.#pause(OUTCOME_READS[settledReads] ?? 0);
+          settledReads += 1;
+          continue;
+        }
+      }
+      await this.#pause(FOLLOW_STEPS[Math.min(step, FOLLOW_STEPS.length - 1)] ?? 1_000);
+      step += 1;
+    }
+  }
+
+  /** Wait `ms`, or less when an approval of these runs comes or goes, or the page closes. */
+  #pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const wake = (): void => { clearTimeout(timer); this.#wakers.delete(wake); resolve(); };
+      const timer = setTimeout(wake, ms);
+      this.#wakers.add(wake);
+    });
+  }
+
+  async #runInChat(opening: Promise<ThreadStore | undefined>, fn: QualifiedName, args: Json, options: { readonly on?: InstanceName; readonly waiting?: () => void }): Promise<RunOutcome> {
+    const thread = await opening;
+    if (thread === undefined) { return { ok: false, problem: "Couldn't open the chat to run it in." }; }
+    const id = await thread.invoke(fn, args, options.on);
+    if (id === undefined) { return { ok: false, problem: thread.problem.value || "Couldn't run that." }; }
+    return settledRun(thread, id, options.waiting);
+  }
+
+  async #open(session: SessionId): Promise<ThreadStore | undefined> {
+    if (this.#isClosed()) { return undefined; }
+    const thread = this.#deps.chat.thread(session);
     await thread.open();
     // the page may have left while the thread opened
     if (this.#isClosed()) { thread.close(); return undefined; }

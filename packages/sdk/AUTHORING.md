@@ -13979,10 +13979,10 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `openChat({ title, run? })` | starts a new chat as the person, runs `run` (`{ fn, args }`) there first as the person's own run, and goes to it (the widgets page opens a saved widget this way) |
 | `chatHref(session)` / `goChat(session)` | a link to, and a move to, one of the person's chats (an item's own chat) |
 | `runHref(run)` / `goRun(run)` | a link to, and a move to, a run's own page (`/run/<run>`: its result, tree, approval card and Undo), for a run outside any chat |
-| `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run in a harness chat (made the first time, named by `title`, or `attach(session)`ed), so approval rules apply and the chat records it; it resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). The chat's `approvals` (with `argsOf(run)`) are answered with `approve`; `close()` when the page goes |
+| `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run, started outside any chat, so approval rules apply and its run page records it (result, tree, Undo); no chat is made for it. It resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). A run that asks first waits in the person's inbox and in `approvals` (with `argsOf(run)`), answered on the page with `approve` (`waiting` is called once when it stops). `attach(session)` runs them in a chat the page chose on purpose (an item's own chat) instead, and its approvals join `approvals`. `run` is for changes the person makes: read what the page shows through `hub` (`records`, `readFn`), never with `run`, so a visit leaves no runs behind. `close()` when the page goes (`title` once named a chat; no chat is made now) |
 | `inbox` | the approvals waiting outside any chat, for runs the page knows wait on the person: `load(runs)`, `byRun(run)`, `decide` |
 | `notify` / `format` / `live(refresh, every)` | the app's toasts (`ok`, `error`); money and times as the app writes them (`cost`, `relativeTime`, `fullTime`); and keeping the page live (every `every` ms while it is in view, once more when it comes back) |
-| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`, so it may be remembered), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
 
 **Picking records.** A field that holds the ids of records of a stored type (a task's project, a declared ref) is
 picked by the records' titles, never typed as an id. On a page, `host.components.RecordPicker` (`RecordPickerProps`:
@@ -15324,7 +15324,7 @@ interface PageHost {
    */
   openChat(start: ChatStart): Promise<void>;
   readonly components: SharedComponents;
-  /** Runs the page starts and waits on, as the person's own runs in a harness chat (made on first use, or `attach`ed). */
+  /** Runs the page starts and waits on, as the person's own runs outside any chat (or in an `attach`ed one). */
   runs(options: PageRunsOptions): PageRuns;
   /** The approvals waiting on the person outside any chat. */
   readonly inbox: PageInbox;
@@ -15607,20 +15607,22 @@ interface RecordPickerProps {
 
 interface · `import { PageRuns } from '@fnloom/sdk'`
 
-Runs a page starts (`host.runs({ title })`): each is the person's own run in a harness chat, so the hub's approval
-rules see it and the chat records it. The chat is made the first time something runs, unless `attach` names one (an
-item's own chat). A run that stops for approval waits in `approvals`, answered on the page (`components.Approval`
-with `inChat`) or in the chat. Its fields are reactive.
+Runs a page starts (`host.runs({ title })`): each is the person's own run, started outside any chat, so the hub's approval
+rules see it and its run page records it (its result, tree and Undo), and no chat is made for it. A run that stops
+for approval waits in the person's inbox and in `approvals`, answered on the page (`components.Approval`) or from the
+inbox. `attach` ties the runs to a chat the page chose on purpose (an item's own chat) instead: they run there and
+its approvals are in `approvals` too. Use `run` for changes the person makes; read what a page shows with the hub
+client's reads (`host.hub`), never with `run`, so a visit leaves no runs behind. Its fields are reactive.
 
 ```ts
 interface PageRuns {
-  /** The approvals waiting in the chat, oldest first. */
+  /** The approvals waiting on the person for these runs (and in an attached chat), oldest first. */
   readonly approvals: readonly Approval[];
-  /** What the chat's last call or answer couldn't do, in words; '' when nothing failed. */
+  /** What the last run or answer couldn't do, in words; '' when nothing failed. */
   readonly problem: string;
-  /** A run's args in the chat, once known (to tell which approvals are about what the page shows). */
+  /** A run's args, once known (to tell which approvals are about what the page shows). */
   argsOf(run: RunId): Json | undefined;
-  /** Run in this chat instead of making one; nothing changes once a chat is open. */
+  /** Run in this chat (an item's own) instead of outside any chat; the first one attached stays. */
   attach(session: SessionId): void;
   /**
    * Run a fn, resolving when it settles with its output or why not (never early: a run the hub says is done ends with
@@ -15631,7 +15633,7 @@ interface PageRuns {
   approve(approval: Approval, approve: boolean, remember: Remember, reason: string, answer: Json | undefined): Promise<boolean>;
   /** Read the runs the approvals wait on again (one may have been answered elsewhere). */
   refresh(): void;
-  /** Stop listening to the chat (the page left). */
+  /** Stop following the runs (the page left). */
   close(): void;
 }
 ```
@@ -15642,7 +15644,8 @@ Refers to: [`Approval`](#core-approval), [`InstanceName`](#core-instancename), [
 
 interface · `import { PageRunsOptions } from '@fnloom/sdk'`
 
-What a page's runs are called in: the chat made for them is named by `title` (read when it is made).
+Options of `host.runs`. `title` (the page's name for its runs) once named a chat made for them; runs make no chat
+now, so the app doesn't read it.
 
 ```ts
 interface PageRunsOptions {

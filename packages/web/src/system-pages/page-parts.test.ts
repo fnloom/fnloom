@@ -1,10 +1,11 @@
 /**
- * What a system page reaches through its host besides the hub (item 8/9), on the app's real code: runs in a chat of
- * the person's (`ChatRuns` over a real `ThreadStore`), resolving only once the run settled with its outcome (the
+ * What a system page reaches through its host besides the hub (item 8/9), on the app's real code: the person's own
+ * runs outside any chat (`PersonRuns`: no chat is ever made, an approval waits in the inbox and is answered from the
+ * page), or in an attached chat over a real `ThreadStore`, resolving only once the run settled with its outcome (the
  * regression for the Claude page's false "send failed"); the inbox's approvals; a conversation drawn with the chat's own
  * parts; the chat's composer; the approval card; and the old `/claude` URLs redirecting to the claude system's pages.
  */
-import { ApprovalId, InstanceName, RunId, SessionId, type ProposalAsk } from '@fnloom/core';
+import { ApprovalId, InstanceName, QualifiedName, RunId, SessionId, type ProposalAsk } from '@fnloom/core';
 import type { ConversationEntry } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +21,7 @@ import { callRun, conversationItems, NO_TIME, PAGE_AGENT } from './conversation.
 import PageApproval from './PageApproval.vue';
 import PageComposer from './PageComposer.vue';
 import PageConversation from './PageConversation.vue';
-import { ChatRuns, pageInbox } from './runs.ts';
+import { FOLLOW_STEPS, pageInbox, PersonRuns, runsDeps } from './runs.ts';
 
 const SEND = 'claude/send' as const;
 const S1 = SessionId.parse('ses_1');
@@ -28,73 +29,136 @@ const S1 = SessionId.parse('ses_1');
 beforeEach(() => { document.body.innerHTML = ''; });
 afterEach(() => { document.body.innerHTML = ''; });
 
-describe('a page’s runs in a chat (host.runs)', () => {
-  it('makes a chat for its runs on first use, named by the page', async () => {
-    const api = fakeChatApi();
-    const { chat } = fakeChat({ api });
-    const runs = new ChatRuns(chat, { title: () => 'Claude: shop' });
-    void runs.run(SEND, { text: 'hi' });
-    await flushPromises();
-    expect(api.createSession.calls[0]?.[0]).toMatchObject({ title: 'Claude: shop' });
-    expect(api.invoke.calls[0]?.[0]).toMatchObject({ fn: SEND, args: { text: 'hi' } });
-    runs.close();
-  });
+describe('a page’s runs (host.runs)', () => {
+  afterEach(() => { vi.useRealTimers(); });
 
-  it('runs in an attached chat on the instance named, without making one', async () => {
+  it('runs as the person outside any chat: no chat is made, and it resolves with the run’s outcome', async () => {
     const api = fakeChatApi();
+    api.run = fakeCaller<'run'>(() => Promise.resolve(sampleRun({ id: 'run_page', fn: SEND, status: 'done', outcome: { status: 'done', result: { sent: true } } })));
     const { chat } = fakeChat({ api });
-    const runs = new ChatRuns(chat, { title: () => 'unused' });
-    runs.attach(S1);
-    void runs.run(SEND, { text: 'hi' }, { on: InstanceName.parse('laptop') });
-    await flushPromises();
+    const runs = new PersonRuns(runsDeps(chat), { title: () => 'Claude: shop' });
+    const outcome = await runs.run(SEND, { text: 'hi' }, { on: InstanceName.parse('laptop') });
+    expect(outcome).toEqual({ ok: true, output: { sent: true } });
+    expect(api.startRun.calls[0]?.[0]).toEqual({ fn: SEND, args: { text: 'hi' }, on: 'laptop' });
     expect(api.createSession.calls).toHaveLength(0);
-    expect(api.invoke.calls[0]?.[0]).toMatchObject({ session: 'ses_1', fn: SEND, on: 'laptop' });
+    expect(api.invoke.calls).toHaveLength(0);
+    expect(runs.argsOf(RunId.parse('run_page'))).toEqual({ text: 'hi' });
     runs.close();
   });
 
-  it('counts a run as done when the done event comes before its outcome (no false "It ended done.")', async () => {
+  it('never makes a chat, even when the run can’t start', async () => {
     const api = fakeChatApi();
-    let recorded = sampleRun({ id: 'run_inv', fn: SEND, status: 'running' });
+    api.startRun = fakeCaller<'startRun'>(() => Promise.reject(new Error('No fn claude/send.')));
+    const { chat } = fakeChat({ api });
+    const runs = new PersonRuns(runsDeps(chat));
+    expect(await runs.run(SEND, { text: 'hi' })).toEqual({ ok: false, problem: "Couldn't run that." });
+    expect(runs.problem).toBe("Couldn't run that.");
+    expect(api.createSession.calls).toHaveLength(0);
+    runs.close();
+  });
+
+  it('follows the run until its outcome is stored (no false "It ended done.")', async () => {
+    vi.useFakeTimers();
+    const api = fakeChatApi();
+    let recorded = sampleRun({ id: 'run_page', fn: SEND, status: 'running' });
     api.run = fakeCaller<'run'>(() => Promise.resolve(recorded));
-    const { chat, sessionEvents } = fakeChat({ api });
-    const runs = new ChatRuns(chat, { title: () => 'Claude' });
-    runs.attach(S1);
+    const { chat } = fakeChat({ api });
+    const runs = new PersonRuns(runsDeps(chat));
     let outcome: unknown;
     void runs.run(SEND, { text: 'hi' }).then((o) => { outcome = o; });
-    await flushPromises();
-    // the hub says done before the run's record (with the outcome) is read
-    recorded = sampleRun({ id: 'run_inv', fn: SEND, status: 'done', outcome: { status: 'done', result: { status: 'working' } } });
-    sessionEvents.push(S1, { type: 'run', run: RunId.parse('run_inv'), fn: SEND, update: { type: 'status', status: 'done' } });
+    await vi.advanceTimersByTimeAsync(FOLLOW_STEPS[0] ?? 0);
+    // done, but the record doesn't carry the outcome yet
+    recorded = sampleRun({ id: 'run_page', fn: SEND, status: 'done' });
+    await vi.advanceTimersByTimeAsync(FOLLOW_STEPS[1] ?? 0);
     expect(outcome).toBeUndefined();
-    await flushPromises();
+    recorded = sampleRun({ id: 'run_page', fn: SEND, status: 'done', outcome: { status: 'done', result: { status: 'working' } } });
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(outcome).toEqual({ ok: true, output: { status: 'working' } });
-    expect(runs.problem).toBe('');
     runs.close();
   });
 
   it('says why a declined run did not finish', async () => {
     const api = fakeChatApi();
     const declined = { class: 'caller' as const, code: 'denied', message: 'Declined by Ada: not now' };
-    api.run = fakeCaller<'run'>(() => Promise.resolve(sampleRun({ id: 'run_inv', fn: SEND, status: 'cancelled', outcome: { status: 'cancelled', error: declined }, errors: [{ attempt: 1, at: 0, error: declined, cost: 0 }] })));
-    const { chat, sessionEvents } = fakeChat({ api });
-    const runs = new ChatRuns(chat, { title: () => 'Claude' });
-    runs.attach(S1);
+    api.run = fakeCaller<'run'>(() => Promise.resolve(sampleRun({ id: 'run_page', fn: SEND, status: 'cancelled', outcome: { status: 'cancelled', error: declined }, errors: [{ attempt: 1, at: 0, error: declined, cost: 0 }] })));
+    const { chat } = fakeChat({ api });
+    const runs = new PersonRuns(runsDeps(chat));
     let waited = false;
-    const outcome = runs.run(SEND, { text: 'hi' }, { waiting: () => { waited = true; } });
-    await flushPromises();
-    sessionEvents.push(S1, { type: 'run', run: RunId.parse('run_inv'), fn: SEND, update: { type: 'status', status: 'cancelled' } });
-    expect(await outcome).toEqual({ ok: false, problem: 'Declined by Ada: not now' });
+    expect(await runs.run(SEND, { text: 'hi' }, { waiting: () => { waited = true; } })).toEqual({ ok: false, problem: 'Declined by Ada: not now' });
     expect(waited).toBe(false);
     runs.close();
   });
 
-  it('gives its chat’s approvals and their runs’ args, and answers one there', async () => {
+  it('a run that asks first waits in the inbox, and is answered from the page', async () => {
+    vi.useFakeTimers();
+    const api = fakeChatApi();
+    const asked = sampleApproval({ id: ApprovalId.parse('apr_p'), run: RunId.parse('run_page'), fn: 'claude/permit' });
+    let recorded = sampleRun({ id: 'run_page', fn: 'claude/permit', status: 'awaiting-approval' });
+    api.run = fakeCaller<'run'>(() => Promise.resolve(recorded));
+    api.approvals = fakeCaller<'approvals'>(({ runs: asking }) => Promise.resolve(asking.includes(asked.run) && recorded.status === 'awaiting-approval' ? [asked] : []));
+    const { chat, pushUser } = fakeChat({ api });
+    chat.start();
+    const runs = new PersonRuns(runsDeps(chat));
+    let waited = 0;
+    let outcome: unknown;
+    void runs.run(QualifiedName.parse('claude/permit'), { tool: 'Bash' }, { waiting: () => { waited += 1; } }).then((o) => { outcome = o; });
+    await vi.advanceTimersByTimeAsync(FOLLOW_STEPS[0] ?? 0);
+    expect(waited).toBe(1);
+    // the inbox has it, and so does the page
+    expect(chat.approvals.byRun.value.get(asked.run)?.id).toBe('apr_p');
+    expect(runs.approvals.map((a) => a.id)).toEqual(['apr_p']);
+    expect(api.createSession.calls).toHaveLength(0);
+    // "for this chat" means nothing outside one: it is this run only
+    expect(await runs.approve(asked, true, 'session', '', undefined)).toBe(true);
+    expect(api.approve.calls.at(-1)?.[0]).toMatchObject({ approval: 'apr_p', approve: true, remember: 'once' });
+    expect(runs.approvals).toEqual([]);
+    recorded = sampleRun({ id: 'run_page', fn: 'claude/permit', status: 'done', outcome: { status: 'done', result: 'allowed' } });
+    pushUser({ type: 'approval', approval: { ...asked, status: 'approved' } });
+    await vi.advanceTimersByTimeAsync(FOLLOW_STEPS.at(-1) ?? 0);
+    expect(outcome).toEqual({ ok: true, output: 'allowed' });
+    expect(waited).toBe(1);
+    chat.stop();
+    runs.close();
+  });
+
+  it('runs in an attached chat on the instance named, without making one', async () => {
+    const api = fakeChatApi();
+    const { chat } = fakeChat({ api });
+    const runs = new PersonRuns(runsDeps(chat));
+    runs.attach(S1);
+    void runs.run(SEND, { text: 'hi' }, { on: InstanceName.parse('laptop') });
+    await flushPromises();
+    expect(api.createSession.calls).toHaveLength(0);
+    expect(api.startRun.calls).toHaveLength(0);
+    expect(api.invoke.calls[0]?.[0]).toMatchObject({ session: 'ses_1', fn: SEND, on: 'laptop' });
+    runs.close();
+  });
+
+  it('counts an attached chat’s run as done when the done event comes before its outcome', async () => {
+    const api = fakeChatApi();
+    let recorded = sampleRun({ id: 'run_inv', fn: SEND, status: 'running' });
+    api.run = fakeCaller<'run'>(() => Promise.resolve(recorded));
+    const { chat, sessionEvents } = fakeChat({ api });
+    const runs = new PersonRuns(runsDeps(chat));
+    runs.attach(S1);
+    let outcome: unknown;
+    void runs.run(SEND, { text: 'hi' }).then((o) => { outcome = o; });
+    await flushPromises();
+    recorded = sampleRun({ id: 'run_inv', fn: SEND, status: 'done', outcome: { status: 'done', result: { status: 'working' } } });
+    sessionEvents.push(S1, { type: 'run', run: RunId.parse('run_inv'), fn: SEND, update: { type: 'status', status: 'done' } });
+    expect(outcome).toBeUndefined();
+    await flushPromises();
+    expect(outcome).toEqual({ ok: true, output: { status: 'working' } });
+    runs.close();
+  });
+
+  it('gives an attached chat’s approvals and their runs’ args, and answers one there', async () => {
     const api = fakeChatApi();
     const waiting = sampleApproval({ id: ApprovalId.parse('apr_w'), run: RunId.parse('run_w'), fn: 'claude/permit' });
     api.waiting = fakeCaller<'waiting'>(() => Promise.resolve({ approvals: [waiting], handlers: [] }));
     api.run = fakeCaller<'run'>(() => Promise.resolve(sampleRun({ id: 'run_w', fn: 'claude/permit', status: 'awaiting-approval', args: { session: 'abc' } })));
     const { chat } = fakeChat({ api });
-    const runs = new ChatRuns(chat, { title: () => 'Claude' });
+    const runs = new PersonRuns(runsDeps(chat));
     expect(runs.approvals).toEqual([]);
     runs.attach(S1);
     await flushPromises();
@@ -102,8 +166,8 @@ describe('a page’s runs in a chat (host.runs)', () => {
     await flushPromises();
     expect(runs.approvals.map((a) => a.id)).toEqual(['apr_w']);
     expect(runs.argsOf(RunId.parse('run_w'))).toEqual({ session: 'abc' });
-    expect(await runs.approve(waiting, true, 'once', '', undefined)).toBe(true);
-    expect(api.approve.calls.at(-1)?.[0]).toMatchObject({ approval: 'apr_w', approve: true });
+    expect(await runs.approve(waiting, true, 'session', '', undefined)).toBe(true);
+    expect(api.approve.calls.at(-1)?.[0]).toMatchObject({ approval: 'apr_w', approve: true, remember: 'session' });
     runs.close();
   });
 });

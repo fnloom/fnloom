@@ -776,6 +776,28 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "startRun": {
+      "method": "POST",
+      "path": "/startRun",
+      "ws": "startRun",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "fn",
+        "args",
+        "on"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "llmCall": {
       "method": "POST",
       "path": "/llmCall",

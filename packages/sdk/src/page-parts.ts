@@ -1,31 +1,36 @@
 /**
  * What a system page reaches through its host besides the hub client (item 8/9): runs it starts as the person's own
- * runs in a harness chat (`host.runs`), the approvals waiting outside a chat (`host.inbox`), short notes to the person
+ * runs, outside any chat (`host.runs`), the approvals waiting outside a chat (`host.inbox`), short notes to the person
  * (`host.notify`), and the props of the app's controls and chat parts it draws with (`host.components`). The app
  * implements them with its own stores and components, so a page never draws a copy of the chat.
  */
 import type { Approval, InstanceName, Json, QualifiedName, Remember, RunId, SessionId } from '@fnloom/core';
 import type { RunOutcome } from './client.ts';
 
-/** What a page's runs are called in: the chat made for them is named by `title` (read when it is made). */
+/**
+ * Options of `host.runs`. `title` (the page's name for its runs) once named a chat made for them; runs make no chat
+ * now, so the app doesn't read it.
+ */
 export interface PageRunsOptions {
   readonly title: () => string;
 }
 
 /**
- * Runs a page starts (`host.runs({ title })`): each is the person's own run in a harness chat, so the hub's approval
- * rules see it and the chat records it. The chat is made the first time something runs, unless `attach` names one (an
- * item's own chat). A run that stops for approval waits in `approvals`, answered on the page (`components.Approval`
- * with `inChat`) or in the chat. Its fields are reactive.
+ * Runs a page starts (`host.runs({ title })`): each is the person's own run, started outside any chat, so the hub's approval
+ * rules see it and its run page records it (its result, tree and Undo), and no chat is made for it. A run that stops
+ * for approval waits in the person's inbox and in `approvals`, answered on the page (`components.Approval`) or from the
+ * inbox. `attach` ties the runs to a chat the page chose on purpose (an item's own chat) instead: they run there and
+ * its approvals are in `approvals` too. Use `run` for changes the person makes; read what a page shows with the hub
+ * client's reads (`host.hub`), never with `run`, so a visit leaves no runs behind. Its fields are reactive.
  */
 export interface PageRuns {
-  /** The approvals waiting in the chat, oldest first. */
+  /** The approvals waiting on the person for these runs (and in an attached chat), oldest first. */
   readonly approvals: readonly Approval[];
-  /** What the chat's last call or answer couldn't do, in words; '' when nothing failed. */
+  /** What the last run or answer couldn't do, in words; '' when nothing failed. */
   readonly problem: string;
-  /** A run's args in the chat, once known (to tell which approvals are about what the page shows). */
+  /** A run's args, once known (to tell which approvals are about what the page shows). */
   argsOf(run: RunId): Json | undefined;
-  /** Run in this chat instead of making one; nothing changes once a chat is open. */
+  /** Run in this chat (an item's own) instead of outside any chat; the first one attached stays. */
   attach(session: SessionId): void;
   /**
    * Run a fn, resolving when it settles with its output or why not (never early: a run the hub says is done ends with
@@ -36,7 +41,7 @@ export interface PageRuns {
   approve(approval: Approval, approve: boolean, remember: Remember, reason: string, answer: Json | undefined): Promise<boolean>;
   /** Read the runs the approvals wait on again (one may have been answered elsewhere). */
   refresh(): void;
-  /** Stop listening to the chat (the page left). */
+  /** Stop following the runs (the page left). */
   close(): void;
 }
 

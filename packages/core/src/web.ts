@@ -486,6 +486,12 @@ export const runsSlice = spec({
     continueTurn: { body: z.object({ turn: TurnId }), response: z.object({ turn: TurnId, run: RunId }), ws: 'continueTurn' },
     tree: { body: z.object({ turn: TurnId }), response: TreeNode, ws: 'tree' },
     run: { body: z.object({ run: RunId }), response: Run, ws: 'run' },
+    /**
+     * Run a fn as the signed-in person outside any chat (a system page's `host.runs`, the Data page's actions), in a
+     * turn of its own: its run and turn, followed with `run`. A run that stops for approval waits in the person's inbox
+     * (`approvals`, `approve`); its turn is undone with `undoTurn`. No chat is made.
+     */
+    startRun: { body: z.object({ fn: QualifiedName, args: Json, on: InstanceName.optional() }), response: z.object({ turn: TurnId, run: RunId }), ws: 'startRun' },
     llmCall: { body: z.object({ id: LlmInteractionId }), response: LlmInteraction, ws: 'llmCall' },
     /** What waits on the signed-in person in a session: pending approvals of its runs, and questions its runs asked them. */
     waiting: { body: z.object({ session: SessionId }), response: Waiting, ws: 'waiting' },

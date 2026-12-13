@@ -3,7 +3,7 @@
  * about a check, the Markdown a preview draws (a diagram fenced, a widget left for its own view), a deck's slides as
  * the browser splits them, the page's reads (the person's artifacts and the shared library through the hub's records,
  * read fns run as the person: versions, diff, export, render, widgets/draw) and its writes (rewrite, revert, a sheet's
- * cells, share and copy as the person's own runs, so their checks and undo are the chat's). Every output read from the
+ * cells, share and copy as the person's own runs, so the hub's checks apply and each can be undone from its run). Every output read from the
  * hub is parsed, never assumed.
  */
 import { QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type DataRecord, type Json, type ReadFnArgs, type RecordGet, type RecordPage, type RecordQuery } from '@fnloom/core';

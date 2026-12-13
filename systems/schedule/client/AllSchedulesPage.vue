@@ -2,7 +2,7 @@
 /**
  * Every schedule on the hub (`/s/schedule/all`, admins): each schedule fn with its owner, the fn it runs, what it says,
  * its next run and whether it is paused, searched (`?q=`) and paged by the hub's fns list, so an admin can see and
- * stop anything that runs by itself. Pause and Resume run the schedule fns as the admin, in a chat made for the page.
+ * stop anything that runs by itself. Pause and Resume run the schedule fns as the admin's own runs (no chat is made).
  */
 import type { Json, QualifiedName } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';

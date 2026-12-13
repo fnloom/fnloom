@@ -7,7 +7,7 @@ summary: "Signatures and options for the client: renderers, inputs, resource vie
 question: "What are the exact signatures and options in the API of the client: renderers, inputs, resource views and pages?"
 when: "When writing code for the client: renderers, inputs, resource views and pages and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.client"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -19,13 +19,13 @@ choices:
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
   - to: "fs/authoring.client.reference.pageview"
     when: "Pick this for PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps,…"
-  - to: "fs/authoring.client.reference.conversationcall"
-    when: "Pick this for ConversationCall, ConversationPiece, ConversationEntry, ConversationProps, ComposerProps, APP_PARTS, AppParts, AppPartComponents, AppPlace, TabChoice, TabsProps, SegmentChoice,…"
+  - to: "fs/authoring.client.reference.approvalprops"
+    when: "Pick this for ApprovalProps, ConversationCall, ConversationPiece, ConversationEntry, ConversationProps, ComposerProps, APP_PARTS, AppParts, AppPartComponents, AppPlace, TabChoice, TabsProps,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
 - [VisualSource … McpPresetOptions](context:fs/authoring.client.reference.visualsource)
-- [PageView … ApprovalProps](context:fs/authoring.client.reference.pageview)
-- [ConversationCall … APP_PATH](context:fs/authoring.client.reference.conversationcall)
+- [PageView … FnPillProps](context:fs/authoring.client.reference.pageview)
+- [ApprovalProps … APP_PATH](context:fs/authoring.client.reference.approvalprops)

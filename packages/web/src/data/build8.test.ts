@@ -210,8 +210,9 @@ describe('the Data pages', () => {
     expect(lines).toEqual(['Plan the trip: title “Plan the trip” → “Plan the walk”, words 6 → 7']);
     document.body.querySelector<HTMLButtonElement>('[data-testid=record-edits-save]')?.click();
     await flushPromises();
-    expect(chat.api.createSession.calls.map((call) => call[0])).toEqual([{ title: 'Data: Note' }]);
-    expect(chat.api.invoke.calls.map((call) => [call[0].fn, call[0].args])).toEqual([['hub/record_update', { type: NOTE_TYPE, id: 'rec_note_1', set: { title: 'Plan the walk', words: 7 } }]]);
+    // the person's own run, outside any chat: no chat is made for the page
+    expect(chat.api.createSession.calls).toEqual([]);
+    expect(chat.api.startRun.calls.map((call) => [call[0].fn, call[0].args])).toEqual([['hub/record_update', { type: NOTE_TYPE, id: 'rec_note_1', set: { title: 'Plan the walk', words: 7 } }]]);
     expect(app.find('[data-testid=record-edits-review]').exists()).toBe(false);
     expect(app.get('[data-testid=widget-status]').text()).toBe('1 record saved.');
     expect(data.rowActions.calls.at(-1)?.[0]).toEqual({ types: [NOTE_TYPE] });
@@ -250,7 +251,7 @@ describe('the Data pages', () => {
     expect([...document.body.querySelectorAll('[data-testid=record-edit-line]')].map((line) => line.textContent)).toEqual(['Plan the trip: owner Ann → act_bob']);
     document.body.querySelector<HTMLButtonElement>('[data-testid=record-edits-save]')?.click();
     await flushPromises();
-    expect(chat.api.invoke.calls.map((call) => [call[0].fn, call[0].args])).toEqual([['hub/record_update', { type: NOTE_TYPE, id: 'rec_note_1', set: { owner: 'act_bob' } }]]);
+    expect(chat.api.startRun.calls.map((call) => [call[0].fn, call[0].args])).toEqual([['hub/record_update', { type: NOTE_TYPE, id: 'rec_note_1', set: { owner: 'act_bob' } }]]);
     app.unmount();
 
     // where the table isn't edited in place (a chat's result), a ref cell names what it names and links to its record
@@ -280,7 +281,8 @@ describe('the Data pages', () => {
     await flushPromises();
     document.body.querySelector<HTMLButtonElement>('[data-testid=widget-action-run]')?.click();
     await flushPromises();
-    expect(chat.api.invoke.calls.map((call) => call[0].fn)).toEqual(['notes/Note.archive']);
+    expect(chat.api.startRun.calls.map((call) => call[0].fn)).toEqual(['notes/Note.archive']);
+    expect(chat.api.createSession.calls).toEqual([]);
     await app.findAll('[data-testid=result-row-open]')[0]?.trigger('click');
     await flushPromises();
     choices()[0]?.click();

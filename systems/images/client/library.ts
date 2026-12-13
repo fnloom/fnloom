@@ -3,7 +3,7 @@
  * how marks were sent, the page's reads (the person's images and the shared library through the hub's records, search
  * by words and by what the pictures show through `images/search`, versions, the image models with their prices, a
  * picture's download link) and its writes (edit, revert, copy, share, remove, a saved markup layer) as the person's own
- * runs, so their approvals, cost and undo are the chat's. Every output read from the hub is parsed, never assumed.
+ * runs, so their approvals (in the inbox), cost and undo are as for any of their runs. Every output read from the hub is parsed, never assumed.
  */
 import { formatCost, QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type DataRecord, type Json, type Markup, type ReadFnArgs, type RecordGet, type RecordPage, type RecordQuery } from '@fnloom/core';
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
