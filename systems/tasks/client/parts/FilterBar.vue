@@ -99,13 +99,13 @@ const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)'
         <fieldset v-if="setup.types.value.length > 0">
           <legend>Type</legend>
           <div class="chips">
-            <button v-for="t in setup.types.value" :key="t.id" type="button" class="chip" :aria-pressed="filters.types.includes(t.value.key)" @click="change({ types: toggle(filters.types, t.value.key) })">{{ t.value.label }}</button>
+            <button v-for="t in setup.types.value" :key="t.id" type="button" class="chip" :aria-pressed="filters.types.includes(t.id)" @click="change({ types: toggle(filters.types, t.id) })">{{ t.value.label }}</button>
           </div>
         </fieldset>
         <fieldset v-if="setup.categories.value.length > 0">
           <legend>Category</legend>
           <div class="chips">
-            <button v-for="c in setup.categories.value" :key="c.id" type="button" class="chip" :aria-pressed="filters.categories.includes(c.value.key)" @click="change({ categories: toggle(filters.categories, c.value.key) })"><span class="dot" :style="{ background: color(c.value.key) }" />{{ c.value.label }}</button>
+            <button v-for="c in setup.categories.value" :key="c.id" type="button" class="chip" :aria-pressed="filters.categories.includes(c.id)" @click="change({ categories: toggle(filters.categories, c.id) })"><span class="dot" :style="{ background: color(c.id) }" />{{ c.value.label }}</button>
           </div>
         </fieldset>
         <fieldset>

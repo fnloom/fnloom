@@ -27,7 +27,7 @@ import type { McpRules } from '@fnloom/core';
 import type { z } from 'zod';
 import { STATE_WORDS, TASK_STATES } from './states.ts';
 import {
-  Amounts, Assignee, AssigneeQuery, AttachmentShape, BoardMember, BoardShape, CategoryFields, CategoryShape, CheckAnswer, CommentShape, DIRECTIONS, EXECUTOR_APPROVALS, EXECUTOR_TARGETS, ExecutorFields, ExecutorShape, ExecutorTarget, Id, Key, Link,
+  Amounts, Assignee, AssigneeQuery, KeyOrId, AttachmentShape, BoardMember, BoardShape, CategoryFields, CategoryShape, CheckAnswer, CommentShape, DIRECTIONS, EXECUTOR_APPROVALS, EXECUTOR_TARGETS, ExecutorFields, ExecutorShape, ExecutorTarget, Id, Key, Link,
   NewTask, PlayerShape, PriorityType, RelationKindType, RelationView, SORTS, State, TaskBrief, TaskChange, TaskShape, TaskTypeFields, TaskTypeShape, TaskView, When,
 } from './types.ts';
 import { styleFields } from './styles.ts';
@@ -116,9 +116,17 @@ export const Task = type({
   display: { label: 'Task', plural: 'Tasks', icon: 'check', color: '#3b82f6', title: 'name', subtitle: 'state' },
   records: {
     shape: 'table', owner: 'shared', untrusted: ['details', 'result'], search: { text: ['name', 'details', 'result'], embed: true },
-    // a board with tasks on it isn't removed (tasks/setup_remove says so first); a removed task leaves the others' links
+    // a board with tasks on it isn't removed (tasks/setup_remove says so first); a removed task leaves the others' links;
+    // a removed type or category leaves its tasks without it (as removing one always did); a removed player leaves its
+    // tasks unassigned (tasks/setup_remove, or the record-changed handler, clears the assignee too)
     refs: {
       board: { to: 'tasks/Board', inverse: 'tasks', onRemove: 'refuse' },
+      type: { to: 'tasks/TaskType', inverse: 'tasks', onRemove: 'clear' },
+      categories: { to: 'tasks/Category', many: true, inverse: 'tasks', onRemove: 'clear' },
+      // the assignee as refs, one per kind that names a person or a record (kept by the system from `assignee`)
+      assigneePerson: { to: 'person' },
+      assigneeGroup: { to: 'group' },
+      assigneePlayer: { to: 'tasks/Player', inverse: 'tasks', onRemove: 'clear' },
       executor: { to: 'tasks/Executor', inverse: 'tasks', onRemove: 'clear' },
       parent: { to: 'tasks/Task', inverse: 'children', onRemove: 'clear' },
       waitsFor: { to: 'tasks/Task', many: true, inverse: 'blocks', onRemove: 'clear' },
@@ -407,7 +415,10 @@ export const tasks = system('tasks', {
         group: 'tasks',
         description: 'One task in full: every field, what blocks it, its open children, whether it is ready, its level and slack, its claim, and its type\'s instructions and done checks.',
         args: TaskArg,
-        returns: g.obj({ view: TaskView, type: g.optional(TaskTypeShape), comments: g.num({ whole: true }), attachments: g.list(g.obj({ name: g.text(), uri: g.text() })) }),
+        returns: g.obj({
+          view: TaskView, type: g.field(g.optional(TaskTypeShape), { docs: 'Its task type (the record `view.task.type` names), with its key and label.' }),
+          categories: g.field(g.optional(g.list(g.obj({ id: Id, key: Key, label: g.text() }))), { docs: 'Its categories, by id with their keys and labels.' }),
+          comments: g.num({ whole: true }), attachments: g.list(g.obj({ name: g.text(), uri: g.text() })) }),
         tags: ['read'],
         effects: READ,
         status: phases('Reading a task…', 'Read a task', 'Reading a task failed'),
@@ -461,8 +472,8 @@ export const tasks = system('tasks', {
           text: g.field(g.optional(g.text()), { docs: 'Words or a meaning to look for in names, details and results.' }),
           ...Scope,
           states: g.field(g.optional(g.list(State)), { docs: `Only these states (default all but done and cancelled). ${TASK_STATES.map((s) => `${s}: ${STATE_WORDS[s]}`).join('; ')}.` }),
-          types: g.field(g.optional(g.list(Key)), { docs: 'Only these task types.' }),
-          categories: g.field(g.optional(g.list(Key)), { docs: 'Only tasks with any of these categories.' }),
+          types: g.field(g.optional(g.list(KeyOrId)), { docs: 'Only these task types, by key (every type with that key) or id.' }),
+          categories: g.field(g.optional(g.list(KeyOrId)), { docs: 'Only tasks with any of these categories, by key (every category with that key) or id.' }),
           assignee: g.field(g.optional(AssigneeQuery), { docs: 'Only tasks assigned to this one; `me` for the person.' }),
           priorities: g.field(g.optional(g.list(PriorityType)), { docs: 'Only these priorities.' }),
           dueBefore: g.field(g.optional(When), { docs: 'Due before this.' }),
@@ -527,7 +538,7 @@ export const tasks = system('tasks', {
           task: g.field(g.optional(Id), { docs: 'An existing task to estimate; or describe one with the fields below.' }),
           name: g.field(g.optional(g.text()), { docs: 'The task\'s name, when it is not made yet.' }),
           details: g.optional(g.text()),
-          type: g.optional(Key),
+          type: g.field(g.optional(KeyOrId), { docs: 'Its task type, by key or id.' }),
           assignee: g.optional(Assignee),
           estimate: g.field(g.optional(Amounts), { docs: 'An estimate already given, to correct by how far similar tasks ran over theirs.' }),
         }),

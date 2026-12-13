@@ -6,7 +6,8 @@
  *
  * Records changed outside the system's fns reach it as record-changed events (`exec/changes.ts`); since the hub tells
  * at most once, the index is reconciled with the records when the system starts, after the relations kept in the store
- * before they were record refs are moved into the records.
+ * before they were record refs are moved into the records, and (once) the type and category keys of tasks kept from
+ * before they were refs become ids, with the assignee refs written (`typerefs.ts`).
  */
 import type { SystemImpl } from '@fnloom/sdk';
 import type { TasksContract } from '../shared/index.ts';
@@ -18,9 +19,11 @@ import { execFns } from './exec/fns.ts';
 import { executorKind } from './exec/kind.ts';
 import { seriesKind } from './exec/series.ts';
 import { guard, taskFns } from './fns.ts';
+import { indexTask } from './records.ts';
 import { Session, taskStoreOf } from './service.ts';
 import { setupFns } from './setup.ts';
 import type { TasksDb } from './store.ts';
+import { moveTypesToRecords } from './typerefs.ts';
 import { viewFnsImpl } from './views.ts';
 
 /** What the implementation is built from: the clock (a test's fake one), the edition's seams, and the loop's pace. */
@@ -78,6 +81,19 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
           if (moved.moved + moved.dropped + moved.left > 0) { ctx.log.info('tasks.relations.moved', moved); }
         }).catch((error: unknown) => {
           ctx.log.warn('tasks.relations.move_failed', { error: error instanceof Error ? error.message : String(error) });
+        });
+        // type and category keys become ids, and the assignee refs are written, once
+        const store = taskStoreOf(ctx.store);
+        await moveTypesToRecords({
+          store, data: ctx.data,
+          reindex: async (saved) => {
+            const row = await store.row(saved.id);
+            await store.serial(() => indexTask(store, saved.id, saved.version, saved.value, { created: row?.created ?? saved.createdAt, updated: saved.updatedAt }));
+          },
+        }).then((moved) => {
+          if (moved !== undefined && moved.moved + moved.dropped + moved.left + moved.history > 0) { ctx.log.info('tasks.type_refs.moved', moved); }
+        }).catch((error: unknown) => {
+          ctx.log.warn('tasks.type_refs.move_failed', { error: error instanceof Error ? error.message : String(error) });
         });
         await reconcile({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock, styles: ctx.config }).catch((error: unknown) => {
           ctx.log.warn('tasks.reconcile.failed', { error: error instanceof Error ? error.message : String(error) });

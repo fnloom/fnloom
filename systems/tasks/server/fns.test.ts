@@ -134,7 +134,7 @@ describe('create', () => {
     const type = await s.kit.run('create', { tasks: [{ name: 'A', type: 'bug' }] }, as(s, 'create'));
     expect(JSON.stringify(type.outcome)).toContain('no task type');
     const category = await s.kit.run('create', { tasks: [{ name: 'A', categories: ['marketing'] }] }, as(s, 'create'));
-    expect(JSON.stringify(category.outcome)).toContain('No such categories: marketing');
+    expect(JSON.stringify(category.outcome)).toContain('No such categories for this board: marketing');
   });
 
   it('reads a whole day as the end of that day in the person\'s zone', () => {

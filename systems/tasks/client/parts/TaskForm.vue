@@ -57,7 +57,7 @@ watch(open, (now) => {
   details.value = t?.details ?? '';
   const editable = setup.boards.value.filter((b) => b.role !== 'viewer');
   boardId.value = t?.board ?? props.board ?? editable[0]?.id ?? '';
-  type.value = t?.type ?? setup.boards.value.find((b) => b.id === boardId.value)?.value.defaultType ?? '';
+  type.value = t?.type ?? setup.typeIdFor(setup.boards.value.find((b) => b.id === boardId.value)?.value.defaultType, boardId.value) ?? '';
   categories.value = [...(t?.categories ?? [])];
   priority.value = t?.priority ?? 'normal';
   assignee.value = t?.assignee;
@@ -77,7 +77,7 @@ watch(open, (now) => {
 });
 
 const boards = computed(() => setup.boards.value.filter((b) => b.role !== 'viewer').map((b) => ({ value: b.id, label: b.value.name })));
-const types = computed(() => [{ value: '', label: 'No type' }, ...setup.types.value.filter((t) => t.value.board === undefined || t.value.board === boardId.value).map((t) => ({ value: t.value.key, label: t.value.label }))]);
+const types = computed(() => [{ value: '', label: 'No type' }, ...setup.types.value.filter((t) => t.value.board === undefined || t.value.board === boardId.value).map((t) => ({ value: t.id, label: t.value.label }))]);
 const typeDef = computed(() => setup.typeOf(type.value === '' ? undefined : type.value));
 const executors = computed(() => [{ value: '', label: 'None' }, ...setup.executors.value.filter((e) => e.value.board === undefined || e.value.board === boardId.value).map((e) => ({ value: e.id, label: e.value.name }))]);
 const priorities = PRIORITIES.map((p) => ({ value: p, label: setup.look('priority', p).label }));
@@ -174,7 +174,7 @@ async function save(): Promise<void> {
       <fieldset v-if="cats.length > 0">
         <legend>Categories</legend>
         <div class="chips">
-          <button v-for="c in cats" :key="c.id" type="button" class="chip" :aria-pressed="categories.includes(c.value.key)" @click="toggleCategory(c.value.key)"><span class="dot" :style="{ background: c.value.color ?? 'var(--text-faint)' }" />{{ c.value.label }}</button>
+          <button v-for="c in cats" :key="c.id" type="button" class="chip" :aria-pressed="categories.includes(c.id)" @click="toggleCategory(c.id)"><span class="dot" :style="{ background: c.value.color ?? 'var(--text-faint)' }" />{{ c.value.label }}</button>
         </div>
       </fieldset>
       <div class="two">

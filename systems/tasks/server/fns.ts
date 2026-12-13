@@ -31,6 +31,7 @@ import { afterDone, repeatGate, repeatMade } from './exec/series.ts';
 import type { SeriesRow } from './exec/store.ts';
 import { holderOf, idsIn, LINK_FIELDS, mapLinks, withLink, withoutLink } from './links.ts';
 import { assigneeKey, indexTask } from './records.ts';
+import { saveTaskRecord } from './typerefs.ts';
 import { briefOf, fieldProblems, invalid, Refused, refused, Session, type ServiceDeps, type TaskCtx, type TaskRecord } from './service.ts';
 import type { IndexRow, TasksDb } from './store.ts';
 
@@ -145,7 +146,7 @@ export async function remember(s: Session, record: TaskRecord, value: TaskValue)
 
 /** Done, or review when the type asks: the record saved, its lease dropped, its history kept, what became ready. */
 export async function finish(s: Session, record: TaskRecord, change: Partial<TaskValue>, runGet: (args: { run: string }) => PromiseLike<unknown>, note?: string, options: { readonly review?: string } = {}): Promise<{ task: TaskBrief; nowReady: TaskBrief[] }> {
-  const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+  const type = (await s.taskType(record.value))?.value;
   // `options.review`: an executor's work whose done checks went unanswered goes to a person, whatever the type says
   const review = options.review !== undefined || type?.review === 'always' || (type?.review === 'agents' && s.who.agent);
   const to: TaskState = review && record.value.state !== 'review' ? 'review' : 'done';
@@ -170,7 +171,7 @@ export async function finish(s: Session, record: TaskRecord, change: Partial<Tas
   await tellReady(s, ready);
   if (to === 'done') { await afterDone(s.store, record.id, s.now); }
   const row = await s.store.row(record.id);
-  return { task: row === undefined ? fallbackBrief(saved) : briefOf(row, { now: s.now }), nowReady: ready };
+  return { task: await s.keyedOne(row === undefined ? fallbackBrief(saved) : briefOf(row, { now: s.now })), nowReady: await s.keyed(ready) };
 }
 
 /** Tell the assignees of tasks that just became ready (people and groups; agents find them with tasks/ready). */
@@ -199,7 +200,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
   const briefs = async (s: Session, ids: readonly string[]): Promise<TaskBrief[]> => {
     const rows = new Map((await s.store.rows(ids)).map((row) => [row.id, row]));
     const { blockedBy } = await s.blockers([...rows.keys()]);
-    return ids.flatMap((id) => { const row = rows.get(id); return row === undefined ? [] : [briefOf(row, { blockedBy: blockedBy.get(id), now: s.now })]; });
+    return s.keyed(ids.flatMap((id) => { const row = rows.get(id); return row === undefined ? [] : [briefOf(row, { blockedBy: blockedBy.get(id), now: s.now })]; }));
   };
 
   return {
@@ -229,9 +230,12 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             if (change.details !== undefined) { next.details = change.details; }
             if (change.result !== undefined) { next.result = change.result; }
             if (change.categories !== undefined) {
-              const unknown = await s.unknownCategories(change.categories, board);
-              if (unknown.length > 0) { throw invalid(`No such categories: ${unknown.join(', ')}. tasks/setup lists them; tasks/category_propose asks for a new one.`, [{ path: `tasks.${i}.categories`, message: 'unknown category' }]); }
-              next.categories = [...new Set(change.categories)];
+              const { ids, unknown } = await s.categoriesFor(change.categories, board);
+              if (unknown.length > 0) { throw invalid(`No such categories for this board: ${unknown.join(', ')}. tasks/setup lists them; tasks/category_propose asks for a new one.`, [{ path: `tasks.${i}.categories`, message: 'unknown category' }]); }
+              next.categories = ids;
+            } else if (board !== record.value.board) {
+              // moved to another board: each category becomes that board's of the same key, where it has one
+              next.categories = await sameOnBoard(s, next.categories, board, 'category');
             }
             if (change.priority !== undefined) { next.priority = change.priority; }
             if (change.subStatus !== undefined && subStatusKey(change.subStatus) === '') { delete next.subStatus; }
@@ -255,14 +259,17 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
               next[key] = when.at;
               if (key === 'due') { next.dueAllDay = when.allDay; }
             }
+            if (change.type === undefined && next.type !== undefined && board !== record.value.board) {
+              // moved to another board: its type becomes that board's of the same key, where it has one
+              next.type = (await sameOnBoard(s, [next.type], board, 'type'))[0] ?? next.type;
+            }
             if (change.type !== undefined || change.fields !== undefined) {
-              const typeKey = change.type ?? next.type;
-              const type = typeKey === undefined ? undefined : await s.typeOf(typeKey, board);
-              if (typeKey !== undefined && type === undefined) { throw invalid(`There is no task type "${typeKey}". tasks/setup lists them.`, [{ path: `tasks.${i}.type`, message: 'unknown type' }]); }
+              const type = change.type !== undefined ? await s.typeOf(change.type, board) : await s.taskType({ type: next.type, board });
+              if (change.type !== undefined && type === undefined) { throw invalid(`There is no task type "${change.type}" for this board. tasks/setup lists them.`, [{ path: `tasks.${i}.type`, message: 'unknown type' }]); }
               const fields = change.fields ?? next.fields;
               const problems = fieldProblems(type?.value, fields, `tasks.${i}`);
               if (problems.length > 0) { throw invalid('Some field values don\'t fit the task type.', problems); }
-              if (typeKey !== undefined) { next.type = typeKey; }
+              if (type !== undefined) { next.type = type.id; }
               if (fields !== undefined) { next.fields = fields; }
             }
             const saved = await s.saveTask(next, { id: record.id, created: record.createdAt, ...(change.expect === undefined ? {} : { expect: change.expect }) });
@@ -273,7 +280,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             const row = await s.store.row(saved.id);
             updated.push(row === undefined ? fallbackBrief(saved) : briefOf(row, { now: s.now }));
           }
-          return ctx.done({ updated });
+          return ctx.done({ updated: await s.keyed(updated) });
         });
       },
     },
@@ -286,7 +293,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           await s.fresh();
           const row = await s.store.row(record.id);
           const { blockedBy, openChildren } = await s.blockers([record.id]);
-          const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+          const type = (await s.taskType(record.value))?.value;
           const comments = await ctx.data.find(Comment, { query: { filters: [Filter.parse({ field: 'task', op: 'is', value: record.id })], limit: 200 } });
           const attachments = await ctx.data.find(Attachment, { query: { filters: [Filter.parse({ field: 'task', op: 'is', value: record.id })], limit: 50 } });
           const author = record.updatedBy ?? record.value.createdBy.actor;
@@ -306,6 +313,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
               ...(claimed && row.lease_holder !== null ? { claimedBy: row.lease_holder, claimedUntil: new Date(row.lease_until ?? s.now) } : {}),
             },
             ...(type === undefined ? {} : { type }),
+            ...(record.value.categories.length === 0 ? {} : { categories: await s.categoryNames(record.value.categories) }),
             comments: comments.items.length,
             attachments: attachments.items.map((item) => ({ name: item.value.name, uri: item.value.uri })),
           });
@@ -411,10 +419,11 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             ids = found;
           }
           const assignee = assigneeFilter(s, args.assignee);
+          const named = await s.filterIds(args.types, args.categories);
           const filter = {
             ids, boards: scope.boards,
             states: args.states ?? TASK_STATES.filter((state) => !CLOSED_STATES.includes(state)),
-            types: args.types, categories: args.categories, priorities: args.priorities, ...assignee,
+            types: named.types, categories: named.categories, priorities: args.priorities, ...assignee,
             dueBefore: args.dueBefore === undefined ? undefined : s.instant(args.dueBefore).at.getTime(),
             dueAfter: args.dueAfter === undefined ? undefined : s.instant(args.dueAfter).at.getTime(),
             ready: args.ready, blocked: args.blocked, critical: args.critical,
@@ -442,7 +451,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             ids: scope.ids, boards: scope.boards, ready: true, ...assigneeFilter(s, args.assignee),
             ...(args.unassigned === true ? { unassigned: true } : {}), ...(args.executor === undefined ? {} : { executor: args.executor }),
           }, 'urgency', { offset: 0, limit: args.limit ?? 50 });
-          return ctx.done({ tasks: rows.map((row) => briefOf(row, { now: s.now })) });
+          return ctx.done({ tasks: await s.keyed(rows.map((row) => briefOf(row, { now: s.now }))) });
         });
       },
     },
@@ -465,10 +474,10 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const numbers = [...byLevel.keys()].sort((a, b) => a - b);
           const shown = numbers.flatMap((n) => (byLevel.get(n) ?? []).slice(0, perLevel).map((row) => row.id));
           const { blockedBy } = await s.blockers(shown);
-          const levels = numbers.map((n, i) => {
+          const levels = await Promise.all(numbers.map(async (n, i) => {
             const all = byLevel.get(n) ?? [];
-            return { level: i, tasks: all.slice(0, perLevel).map((row) => briefOf(row, { blockedBy: blockedBy.get(row.id), now: s.now })), more: Math.max(0, all.length - perLevel) };
-          });
+            return { level: i, tasks: await s.keyed(all.slice(0, perLevel).map((row) => briefOf(row, { blockedBy: blockedBy.get(row.id), now: s.now }))), more: Math.max(0, all.length - perLevel) };
+          }));
           return ctx.done({ levels, stuck });
         });
       },
@@ -533,8 +542,12 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           } else {
             throw invalid('Give a task id, or a name for a task not made yet.', [{ path: 'name', message: 'a name or a task' }]);
           }
-          const type = draft.type === undefined ? undefined : await s.typeOf(draft.type, draft.board);
-          const rows = await s.store.historyFor({ type: draft.type, assignee: assigneeKey(draft.assignee) ?? undefined, limit: 200 });
+          // a key for the task's board (or a shared one), else the type the record names, else any type of that key
+          const typeRef = draft.type;
+          const type = typeRef === undefined ? undefined
+            : await s.typeOf(typeRef, draft.board) ?? await s.taskType({ type: typeRef, board: draft.board ?? '' }) ?? (await s.lookup()).typeById((await s.lookup()).typeIds([typeRef])[0] ?? '');
+          if (typeRef !== undefined && type === undefined) { throw invalid(`There is no task type "${typeRef}". tasks/setup lists them.`, [{ path: 'type', message: 'unknown type' }]); }
+          const rows = await s.store.historyFor({ type: type?.id, assignee: assigneeKey(draft.assignee) ?? undefined, limit: 200 });
           const text = [draft.name, draft.details ?? ''].join('\n').trim();
           let embedding: number[] | undefined;
           if (rows.some((row) => row.embedding !== undefined)) {
@@ -543,7 +556,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const given = measuresOf(draft.estimate);
           const measures = ['time', 'cost', ...(type?.value.measures ?? []).map((m) => m.key)];
           const suggestions = measures.map((measure) => {
-            const base: Draft = { text, type: draft.type, assignee: assigneeKey(draft.assignee) ?? undefined, embedding, estimate: given[measure] };
+            const base: Draft = { text, type: type?.id, assignee: assigneeKey(draft.assignee) ?? undefined, embedding, estimate: given[measure] };
             const found = suggest(base, rows, measure);
             return { ...found, similar: [...found.similar] };
           });
@@ -576,10 +589,10 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             await s.moved(record.id, state, 'active', `Claimed by ${s.who.caller}.`);
           }
           await s.store.addRun(record.id, s.who.workRun, await spentBy(ctx.fns.runGet, s.who.workRun));
-          const type = value.type === undefined ? undefined : (await s.typeOf(value.type, value.board))?.value;
+          const type = (await s.taskType(value))?.value;
           const fresh = await s.store.row(record.id);
           return ctx.done({
-            task: fresh === undefined ? fallbackBrief({ ...record, value }) : briefOf(fresh, { now: s.now }),
+            task: await s.keyedOne(fresh === undefined ? fallbackBrief({ ...record, value }) : briefOf(fresh, { now: s.now })),
             until: new Date(until),
             ...(type?.instructions === undefined ? {} : { instructions: type.instructions }),
             doneChecks: (type?.doneChecks ?? []).map((check) => ({ key: check.key, check: check.check })),
@@ -621,7 +634,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           }
           if (args.note !== undefined) { await ctx.data.save(Comment, { task: record.id, body: args.note, by: s.who.caller, byName: s.who.agent ? s.who.caller : s.who.name, byKind: s.who.agent ? 'agent' : 'person' }); }
           const fresh = await s.store.row(record.id);
-          return ctx.done({ task: fresh === undefined ? fallbackBrief(record) : briefOf(fresh, { now: s.now }) });
+          return ctx.done({ task: await s.keyedOne(fresh === undefined ? fallbackBrief(record) : briefOf(fresh, { now: s.now })) });
         });
       },
     },
@@ -631,7 +644,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
         return guard(ctx, async () => {
           const s = open(ctx);
           const record = await s.task(args.task, 'editor');
-          const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+          const type = (await s.taskType(record.value))?.value;
           const problem = moveProblem(record.value.state, 'active', type?.states);
           if (problem !== undefined) { throw refused(problem, 'bad-move'); }
           await mustBeUnblocked(s, record.id, 'started');
@@ -640,7 +653,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           await s.moved(record.id, record.value.state, 'active', args.note);
           if (s.who.agent) { await s.store.addRun(record.id, s.who.workRun, 0); }
           const row = await s.store.row(record.id);
-          return ctx.done({ task: row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now }) });
+          return ctx.done({ task: await s.keyedOne(row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now })) });
         });
       },
     },
@@ -663,7 +676,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             const names = (await s.store.rows(children)).map((r) => `"${r.name}" (${r.id})`);
             throw invalid(`"${record.value.name}" has open children: ${names.join(', ')}. Finish them first, or call again with children: "done" to mark them done too, or "cancel" to cancel them.`, [{ path: 'children', message: 'open children' }]);
           }
-          const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+          const type = (await s.taskType(record.value))?.value;
           const checkProblems = doneCheckProblems(type, args.checks);
           if (checkProblems.length > 0) { throw invalid(`Its type ${type?.label ?? ''} must pass every done check first.`, checkProblems); }
           await s.spend(1 + children.length);
@@ -694,7 +707,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           await s.moved(record.id, record.value.state, 'failed', args.reason);
           await s.tell(record.value.assignee, record.id, `Task failed: ${record.value.name}`, args.reason);
           const row = await s.store.row(record.id);
-          return ctx.done({ task: row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now }) });
+          return ctx.done({ task: await s.keyedOne(row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now })) });
         });
       },
     },
@@ -733,7 +746,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             await s.tell(dependent?.value.assignee, row.id, `Unblocked: ${row.name}`, `"${record.value.name}" was cancelled, so "${row.name}" no longer waits for it.`);
           }
           const row = await s.store.row(record.id);
-          return ctx.done({ task: row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now }), unblocked: unblockedRows.filter((r) => !isClosed(r.state)).map((r) => briefOf(r, { now: s.now })) });
+          return ctx.done({ task: await s.keyedOne(row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now })), unblocked: await s.keyed(unblockedRows.filter((r) => !isClosed(r.state)).map((r) => briefOf(r, { now: s.now }))) });
         });
       },
     },
@@ -744,7 +757,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const s = open(ctx);
           const record = await s.task(args.task, 'editor');
           const from = record.value.state;
-          const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+          const type = (await s.taskType(record.value))?.value;
           const problem = moveProblem(from, args.state, type?.states);
           if (problem !== undefined) { throw refused(problem, 'bad-move'); }
           if (args.state === 'done') {
@@ -763,7 +776,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           if (args.state !== 'active') { await s.store.dropLease(record.id); }
           await s.moved(record.id, from, args.state, args.note);
           const row = await s.store.row(record.id);
-          return ctx.done({ task: row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now }) });
+          return ctx.done({ task: await s.keyedOne(row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now })) });
         });
       },
     },
@@ -787,7 +800,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             await s.subMoved(record.id, state, record.value.subStatus, next, args.note);
           }
           const row = await s.store.row(record.id);
-          return ctx.done({ task: row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now }) });
+          return ctx.done({ task: await s.keyedOne(row === undefined ? fallbackBrief(record) : briefOf(row, { now: s.now })) });
         });
       },
     },
@@ -1013,20 +1026,19 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
   const values: TaskValue[] = [];
   for (const [i, item] of items.entries()) {
     const board = boards[i] ?? await boardOf(i);
-    const typeKey = item.type;
-    const type = typeKey === undefined ? undefined : await s.typeOf(typeKey, board);
-    if (typeKey !== undefined && type === undefined) { throw invalid(`There is no task type "${typeKey}". tasks/setup lists them; tasks/type_propose asks for a new one.`, [{ path: `tasks.${i}.type`, message: 'unknown type' }]); }
+    const type = item.type === undefined ? undefined : await s.typeOf(item.type, board);
+    if (item.type !== undefined && type === undefined) { throw invalid(`There is no task type "${item.type}" for this board. tasks/setup lists them; tasks/type_propose asks for a new one.`, [{ path: `tasks.${i}.type`, message: 'unknown type' }]); }
     const problems = fieldProblems(type?.value, item.fields, `tasks.${i}`);
     if (problems.length > 0) { throw invalid('Some field values don\'t fit their task type.', problems); }
-    const unknown = await s.unknownCategories(item.categories ?? [], board);
-    if (unknown.length > 0) { throw invalid(`No such categories: ${unknown.join(', ')}. tasks/setup lists them; tasks/category_propose asks for a new one.`, [{ path: `tasks.${i}.categories`, message: 'unknown category' }]); }
+    const categories = await s.categoriesFor(item.categories ?? [], board);
+    if (categories.unknown.length > 0) { throw invalid(`No such categories for this board: ${categories.unknown.join(', ')}. tasks/setup lists them; tasks/category_propose asks for a new one.`, [{ path: `tasks.${i}.categories`, message: 'unknown category' }]); }
     if (item.subStatus !== undefined && subStatusKey(item.subStatus) !== '') {
       const problem = subStatusProblem(s.styles, item.state ?? 'open', item.subStatus);
       if (problem !== undefined) { throw invalid(problem, [{ path: `tasks.${i}.subStatus`, message: 'not a sub-status of its state' }]); }
     }
     // a key's id isn't known until it is saved: `source.from` names existing tasks only (the relation refs link keys)
     const existingOnly = (ref: string | undefined): string | undefined => (ref === undefined || keys.has(ref) ? undefined : ref);
-    const value = newTaskValue(s, item, board, type?.value, { discoveredFrom: existingOnly(item.discoveredFrom), repeatOf: existingOnly(item.repeatOf) });
+    const value = newTaskValue(s, { ...item, categories: categories.ids, ...(type === undefined ? {} : { type: type.id }) }, board, type?.value, { discoveredFrom: existingOnly(item.discoveredFrom), repeatOf: existingOnly(item.repeatOf) });
     values.push(repeat === undefined ? value : { ...value, source: { how: 'repeat', from: repeat.series.id } });
   }
 
@@ -1090,7 +1102,7 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
       const full = want.get(`new:${i}`) ?? values[i];
       if (full === undefined) { continue; }
       const value = mapLinks(full, real);
-      const saved = await s.ctx.data.save(Task, value);
+      const saved = await saveTaskRecord(s.ctx.data, value);
       made[i] = recordOfSaved(saved);
       if (named(full).some((j) => made[j] === undefined)) { again.push(i); }
     }
@@ -1098,12 +1110,12 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
       const had = made[i];
       const full = want.get(`new:${i}`);
       if (had === undefined || full === undefined) { continue; }
-      made[i] = recordOfSaved(await s.ctx.data.save(Task, mapLinks(full, real), { id: had.id, expect: had.version }));
+      made[i] = recordOfSaved(await saveTaskRecord(s.ctx.data, mapLinks(full, real), { id: had.id, expect: had.version }));
     }
     for (const [id, record] of linked) {
       const full = want.get(id);
       if (full === undefined || full === record.value) { continue; }
-      await s.ctx.data.save(Task, mapLinks(full, real), { id, expect: record.version });
+      await saveTaskRecord(s.ctx.data, mapLinks(full, real), { id, expect: record.version });
       changedExisting.push(id);
     }
   } catch (error) {
@@ -1141,6 +1153,19 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
     created: saved.map((record, i) => ({ ...keyOf(items[i]), id: record.id, name: record.value.name, ready: rows.get(record.id)?.ready ?? false })),
     relations: extra.length,
   };
+}
+
+/**
+ * Types or categories (ids) as another board has them: each becomes that board's one of the same key where the board
+ * may not use it but has one of that key; else it stays.
+ */
+async function sameOnBoard(s: Session, ids: readonly string[], board: string, kind: 'type' | 'category'): Promise<string[]> {
+  const lookup = await s.lookup();
+  return [...new Set(ids.map((id) => {
+    const had = kind === 'type' ? lookup.typeById(id) : lookup.categoryById(id);
+    if (had === undefined || had.value.board === undefined || had.value.board === board) { return id; }
+    return (kind === 'type' ? lookup.type(had.value.key, board) : lookup.category(had.value.key, board))?.id ?? id;
+  }))];
 }
 
 /** A saved task record as the fns hold it. */

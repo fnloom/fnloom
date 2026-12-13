@@ -4,13 +4,13 @@
  * first category's colour (else its board's), with its state as the word beside it and a link to its page. Read from
  * the index, at most the calendar's limit, soonest first.
  */
-import { CALENDAR_ENTRIES_MAX, Filter, SystemName, type CalendarEntry } from '@fnloom/core';
+import { CALENDAR_ENTRIES_MAX, SystemName, type CalendarEntry } from '@fnloom/core';
 import { sql } from 'kysely';
 import { stored } from '../shared/index.ts';
 import { calendarDate, CLOSED_STATES } from '../shared/states.ts';
 import type { Session } from './service.ts';
 
-const { Category, Task } = stored;
+const { Task } = stored;
 
 const COLOUR = /^#[0-9a-fA-F]{6}$/;
 const SYSTEM = SystemName.parse('tasks');
@@ -32,11 +32,10 @@ export async function calendarEntries(s: Session, range: { from: number; to: num
   const rows = await query.execute();
   if (rows.length === 0) { return []; }
   const categories = await s.store.categoriesOf(rows.map((r) => r.id));
-  const keys = [...new Set([...categories.values()].flat())];
   const colours = new Map<string, string>();
-  if (keys.length > 0) {
-    const page = await s.ctx.data.find(Category, { query: { filters: [Filter.parse({ field: 'key', op: 'in', values: keys })], limit: 200 } });
-    for (const item of page.items) { if (item.value.color !== undefined && COLOUR.test(item.value.color)) { colours.set(item.value.key, item.value.color); } }
+  if (categories.size > 0) {
+    // a task's categories are ids (`typerefs.ts`)
+    for (const item of (await s.lookup()).categories) { if (item.value.color !== undefined && COLOUR.test(item.value.color)) { colours.set(item.id, item.value.color); } }
   }
   const boardColours = new Map<string, string>();
   const entries: CalendarEntry[] = [];
@@ -50,7 +49,7 @@ export async function calendarEntries(s: Session, range: { from: number; to: num
       const board = await s.ctx.data.get(stored.Board, row.board);
       boardColours.set(row.board, board?.value.color !== undefined && COLOUR.test(board.value.color) ? board.value.color : '');
     }
-    const colour = (categories.get(row.id) ?? []).map((key) => colours.get(key)).find((c) => c !== undefined) ?? (boardColours.get(row.board) || undefined);
+    const colour = (categories.get(row.id) ?? []).map((id) => colours.get(id)).find((c) => c !== undefined) ?? (boardColours.get(row.board) || undefined);
     entries.push({
       id: row.id,
       title: task.name.slice(0, 200),

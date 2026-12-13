@@ -37,8 +37,8 @@ const names = computed((): GroupNames => ({
   state: setup.stateLabel, priority: (p) => setup.look('priority', p).label, styles: setup.styles.value,
   me, now: now.value,
   known: {
-    category: setup.categories.value.map((c) => c.value.key),
-    type: setup.types.value.filter((t) => t.value.board === undefined || filters.value.board === undefined || t.value.board === filters.value.board).map((t) => t.value.key),
+    category: setup.categories.value.filter((c) => c.value.board === undefined || filters.value.board === undefined || c.value.board === filters.value.board).map((c) => c.id),
+    type: setup.types.value.filter((t) => t.value.board === undefined || filters.value.board === undefined || t.value.board === filters.value.board).map((t) => t.id),
     executor: setup.executors.value.filter((e) => e.value.board === undefined || filters.value.board === undefined || e.value.board === filters.value.board).map((e) => e.id),
     board: filters.value.board === undefined ? setup.boards.value.map((b) => b.id) : [],
   },

@@ -13,6 +13,10 @@
  * them; should the hub tell of one it made for the system (a ref cleared because a task the system removed was named),
  * it is indexed here when its row is behind.
  *
+ * - a task whose hidden assignee refs no longer follow its assignee (the assignee changed there, or a removed player's
+ *   ref was cleared) is saved again by the system with them in step (`putInStep`; a player that is gone leaves the task
+ *   unassigned).
+ *
  * Relations kept in the store before they were record refs are written into the records that hold them once, at
  * start (`moveRelationsToRecords`).
  */
@@ -29,9 +33,10 @@ import { holderOf, withLink } from '../links.ts';
 import { assigneeKey, indexTask, onRecordChanged, type RecordChange } from '../records.ts';
 import { withSubStatus } from '../service.ts';
 import type { TaskStore } from '../store.ts';
+import { assigneeRef, assigneeRefsInStep, saveTaskRecord, withAssigneeRefs } from '../typerefs.ts';
 import { afterDone } from './series.ts';
 
-const { Board, Task } = stored;
+const { Board, Player, Task } = stored;
 
 /** The hub's change as the index handler takes it. */
 export function recordChangeOf(change: HubRecordChange): RecordChange {
@@ -78,9 +83,10 @@ export async function onTaskRecordChanged(change: HubRecordChange, deps: { reado
   const changedAfter = taskOf(change.after);
   const was = taskOf(change.before);
   const from = was?.state ?? before?.state;
-  // a state change made elsewhere resets the sub-status too (the record is saved again by the system)
-  const reset = changedAfter === undefined || from === changedAfter.state ? undefined
-    : await resetSubStatus(deps, change.id, change.version, { state: from, subStatus: was?.subStatus ?? before?.sub_status ?? undefined }, changedAfter);
+  // a state change made elsewhere resets the sub-status too, and the assignee refs follow the assignee (the record is
+  // saved again by the system)
+  const reset = changedAfter === undefined ? undefined
+    : await putInStep(deps, change.id, change.version, { state: from, subStatus: was?.subStatus ?? before?.sub_status ?? undefined }, changedAfter);
   const after = reset?.value ?? changedAfter;
   const closing = before !== undefined && after !== undefined && !isClosed(before.state) && isClosed(after.state);
   const followers = closing ? await followersOf(store, change.id) : [];
@@ -178,7 +184,7 @@ export async function moveRelationsToRecords(deps: { readonly store: TaskStore; 
     }
     try {
       if (value !== record.value) {
-        const saved = await data.save(Task, value, { id: holder, expect: record.version });
+        const saved = await saveTaskRecord(data, value, { id: holder, expect: record.version });
         const row = await store.row(holder);
         await store.serial(() => indexTask(store, holder, saved.version, saved.value, { created: row?.created ?? saved.createdAt, updated: saved.updatedAt }));
       }
@@ -192,20 +198,29 @@ export async function moveRelationsToRecords(deps: { readonly store: TaskStore; 
 }
 
 /**
- * A task whose state changed outside the fns: its sub-status as `subStatusAfterMove` says, saved again by the system
- * when that differs (only over the version the change made, so a later change is never overwritten): the record as
- * saved, or undefined when it was left as it is.
+ * A task changed outside the fns, put back in step: its sub-status as `subStatusAfterMove` says when its state changed,
+ * and its hidden assignee refs following its assignee (an assignee player that is gone leaves it unassigned). Saved
+ * again by the system when that differs (only over the version the change made, so a later change is never
+ * overwritten): the record as saved, or undefined when it was left as it is.
  */
-async function resetSubStatus(
+export async function putInStep(
   deps: { readonly data: Data; readonly styles?: TaskStyles | undefined },
   id: string, version: number | undefined,
   before: { readonly state: TaskValue['state'] | undefined; readonly subStatus: string | undefined },
   after: TaskValue,
 ): Promise<{ value: TaskValue; version: number; updatedAt: number } | undefined> {
-  const sub = subStatusAfterMove(deps.styles, before.state === undefined ? undefined : { state: before.state, subStatus: before.subStatus }, after);
-  if (sub === after.subStatus) { return undefined; }
+  const moved = before.state !== undefined && before.state !== after.state;
+  const sub = moved ? subStatusAfterMove(deps.styles, { state: before.state, subStatus: before.subStatus }, after) : after.subStatus;
+  if (sub === after.subStatus && assigneeRefsInStep(after)) { return undefined; }
+  let next = withSubStatus(after, sub);
+  const want = assigneeRef(next);
+  if (want?.field === 'assigneePlayer' && next.assigneePlayer !== want.id && await deps.data.get(Player, want.id).catch(() => undefined) === undefined) {
+    next = { ...next };
+    delete next.assignee;
+  }
+  next = withAssigneeRefs(next);
   try {
-    const saved = await deps.data.save(Task, withSubStatus(after, sub), { id, ...(version === undefined ? {} : { expect: version }) });
+    const saved = await saveTaskRecord(deps.data, next, { id, ...(version === undefined ? {} : { expect: version }) });
     return { value: saved.value, version: saved.version, updatedAt: saved.updatedAt };
   } catch {
     // someone changed it again meanwhile: their change comes as its own event
@@ -229,10 +244,8 @@ export async function reconcile(deps: { readonly store: TaskStore; readonly data
       const row = await store.row(item.id);
       if (row !== undefined && row.version === item.version) { continue; }
       let current = { version: item.version, value: item.value, updatedAt: item.updatedAt };
-      if (row !== undefined && row.state !== item.value.state) {
-        // moved while the system was away: the sub-status resets as on any state change
-        current = await resetSubStatus(deps, item.id, item.version, { state: row.state, subStatus: row.sub_status ?? undefined }, item.value) ?? current;
-      }
+      // moved while the system was away: the sub-status resets as on any state change; the assignee refs follow
+      current = await putInStep(deps, item.id, item.version, { state: row?.state, subStatus: row?.sub_status ?? undefined }, item.value) ?? current;
       const at = current;
       await store.serial(() => indexTask(store, item.id, at.version, at.value, { created: row?.created ?? item.createdAt, updated: at.updatedAt }));
       changed += 1;

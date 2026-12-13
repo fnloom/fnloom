@@ -13,14 +13,14 @@
  */
 import { Filter, type PreviewAnswer, type PreviewPart } from '@fnloom/core';
 import { encodeValue, type Infer } from '@fnloom/sdk';
-import { ExecutorPayload, stored, type TasksContract } from '../shared/index.ts';
+import { ExecutorPayload, stored, type SETUP_KINDS, type TasksContract } from '../shared/index.ts';
 import type { BoardValue, CategoryValue, ExecutorValue, PlayerValue, TaskTypeValue } from '../shared/types.ts';
 import { TASK_STATES } from '../shared/states.ts';
 import { defaultSubStatus, subStatusesOf } from '../shared/styles.ts';
 import { targetProblems } from './exec/kind.ts';
 import type { TaskFns } from './fns.ts';
 import { guard } from './fns.ts';
-import { boardRows } from './records.ts';
+import { boardRows, indexTask } from './records.ts';
 import { invalid, refused, Session, type ServiceDeps, type TaskCtx } from './service.ts';
 
 /** The stored types, as `ctx.data` takes them. */
@@ -203,11 +203,37 @@ export function setupFns(deps: ServiceDeps): Pick<TaskFns, 'setup' | 'board_save
           const had = await ctx.data.get<{ owner: string; board?: string | undefined }>(type, args.id);
           if (had === undefined) { return ctx.done({ removed: false }); }
           if (had.value.owner !== s.who.id) { await mayChange(s, undefined, had.value.board); }
-          return ctx.done({ removed: await ctx.data.remove(type, args.id) });
+          // a type or category in use is cleared from its tasks by the hub (the ref's onRemove), as removing one always
+          // left them without it; their index follows. A removed player's tasks become unassigned.
+          const naming = args.kind === 'types' ? await s.store.tasksNaming('type', args.id)
+            : args.kind === 'categories' ? await s.store.tasksNaming('category', args.id)
+              : args.kind === 'players' ? await s.store.tasksAssigned(`player:${args.id}`) : [];
+          const removed = await ctx.data.remove(type, args.id);
+          if (removed) { await afterRemoval(s, args.kind, args.id, naming); }
+          return ctx.done({ removed });
         });
       },
     },
   };
+}
+
+/**
+ * After a type, category or player is removed: each task that named it (the hub cleared the ref) is indexed again, and a
+ * task assigned to the removed player loses its assignee (its hidden ref is gone with the player).
+ */
+async function afterRemoval(s: Session, kind: (typeof SETUP_KINDS)[number], id: string, tasks: readonly string[]): Promise<void> {
+  for (const task of tasks) {
+    const record = await s.ctx.data.get(stored.Task, task);
+    if (record === undefined) { continue; }
+    if (kind === 'players' && record.value.assignee?.kind === 'player' && record.value.assignee.id === id) {
+      const next = { ...record.value };
+      delete next.assignee;
+      await s.saveTask(next, { id: task, created: record.createdAt }).catch(() => undefined);
+      continue;
+    }
+    const row = await s.store.row(task);
+    await s.store.serial(() => indexTask(s.store, task, record.version, record.value, { created: row?.created ?? record.createdAt, updated: record.updatedAt }));
+  }
 }
 
 /** The fields of `args` that are given, else the record's, for optional fields of one type. */

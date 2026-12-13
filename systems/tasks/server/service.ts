@@ -8,20 +8,21 @@
  * fix (a wrong key, a missing done check: the model reads the problem and calls again), `caller` for a real refusal
  * (no access, a cap reached, someone else holds the claim).
  */
-import { fenceUntrusted, Filter, type InputProblem, type Json, type RunInfo } from '@fnloom/core';
+import { fenceUntrusted, type InputProblem, type Json, type RunInfo } from '@fnloom/core';
 import type { Data, StoredRecord, SystemStore } from '@fnloom/sdk';
 import { z } from 'zod';
 import { stored, limitsOf, type LimitsInput, type TaskLimits } from '../shared/index.ts';
 import { isClosed } from '../shared/states.ts';
 import { subStatusAfterMove, type TaskStyles } from '../shared/styles.ts';
-import { ASSIGNEE_KINDS, type Assignee, type BoardRole, type BoardValue, type FieldValue, type TaskBrief, type TaskTypeValue, type TaskValue } from '../shared/types.ts';
+import { ASSIGNEE_KINDS, type Assignee, type BoardRole, type BoardValue, type CategoryValue, type FieldValue, type TaskBrief, type TaskTypeValue, type TaskValue } from '../shared/types.ts';
 import { accessTo, atLeast, refusal, whoOf, type TaskEdition, type Who } from './access.ts';
 import { refreshGraph } from './graph.ts';
 import { boardRows, indexTask } from './records.ts';
 import { TaskStore, type IndexRow, type TasksDb } from './store.ts';
+import { saveTaskRecord, SetupLookup, type Entry } from './typerefs.ts';
 
 /** The stored types, as `ctx.data` takes them. */
-const { Board, Category, Task, TaskType } = stored;
+const { Board, Task } = stored;
 
 const DAY = 86_400_000;
 
@@ -91,6 +92,8 @@ export class Session {
   readonly now: number;
   /** The sub-status before and after each state change `saveTask` made, for the transition `moved` records. */
   readonly #subMoves = new Map<string, { from: string | undefined; to: string | undefined }>();
+  /** The task types and categories, read once a run needs them. */
+  #lookup: Promise<SetupLookup> | undefined;
 
   constructor(ctx: TaskCtx, deps: ServiceDeps) {
     this.ctx = ctx;
@@ -173,10 +176,11 @@ export class Session {
   async saveTask(given: TaskValue, options: { id?: string; expect?: number; created?: number } = {}): Promise<TaskRecord> {
     const before = options.id === undefined ? undefined : await this.store.row(options.id);
     const sub = subStatusAfterMove(this.styles, before === undefined ? undefined : { state: before.state, subStatus: before.sub_status ?? undefined }, given);
-    const value = withSubStatus(given, sub);
+    // type and category keys (a record kept from before they were refs) become ids; the assignee refs follow it
+    const value = (await this.lookup()).withIds(withSubStatus(given, sub));
     let saved: StoredRecord<TaskValue>;
     try {
-      saved = await this.ctx.data.save(Task, value, { ...(options.id === undefined ? {} : { id: options.id }), ...(options.expect === undefined ? {} : { expect: options.expect }) });
+      saved = await saveTaskRecord(this.ctx.data, value, options);
     } catch (error) {
       if (options.expect !== undefined && /version|expect|conflict|changed/i.test(error instanceof Error ? error.message : String(error))) {
         throw refused(`Someone changed "${value.name}" (${options.id ?? ''}) since version ${options.expect}: read it again (tasks/get) and redo your change.`, 'conflict');
@@ -223,20 +227,65 @@ export class Session {
     }
   }
 
-  /** A task type by key, among those the board may use; undefined when there is none. */
-  async typeOf(key: string, board?: string): Promise<{ id: string; value: TaskTypeValue } | undefined> {
-    const page = await this.ctx.data.find(TaskType, { query: { filters: [Filter.parse({ field: 'key', op: 'is', value: key })], limit: 20 } });
-    const fits = page.items.filter((item) => item.value.board === undefined || item.value.board === board);
-    const best = fits.find((item) => item.value.board === board) ?? fits[0];
-    return best === undefined ? undefined : { id: best.id, value: best.value };
+  /** The task types and categories, read once per run (`typerefs.ts`). */
+  lookup(): Promise<SetupLookup> {
+    this.#lookup ??= SetupLookup.load(this.ctx.data);
+    return this.#lookup;
   }
 
-  /** Category keys that don't exist for a board. */
-  async unknownCategories(keys: readonly string[], board: string): Promise<string[]> {
-    if (keys.length === 0) { return []; }
-    const page = await this.ctx.data.find(Category, { query: { filters: [Filter.parse({ field: 'key', op: 'in', values: [...new Set(keys)] })], limit: 200 } });
-    const known = new Set(page.items.filter((item) => item.value.board === undefined || item.value.board === board).map((item) => item.value.key));
-    return keys.filter((key) => !known.has(key));
+  /**
+   * A task type a task on `board` may have, by key (the board's own, else the shared one) or id; undefined when there
+   * is none.
+   */
+  async typeOf(ref: string, board?: string): Promise<Entry<TaskTypeValue> | undefined> {
+    return (await this.lookup()).type(ref, board);
+  }
+
+  /** The type a task's record names (an id; a key kept from before refs is resolved for its board). */
+  async taskType(value: Pick<TaskValue, 'type' | 'board'>): Promise<Entry<TaskTypeValue> | undefined> {
+    if (value.type === undefined) { return undefined; }
+    const lookup = await this.lookup();
+    return lookup.typeById(value.type) ?? lookup.type(value.type, value.board);
+  }
+
+  /** Categories by key or id for a board: the ids (once each, in order), and the refs that name none. */
+  async categoriesFor(refs: readonly string[], board: string): Promise<{ ids: string[]; unknown: string[] }> {
+    const lookup = await this.lookup();
+    const ids: string[] = [];
+    const unknown: string[] = [];
+    for (const ref of refs) {
+      const found = lookup.category(ref, board);
+      if (found === undefined) { unknown.push(ref); } else if (!ids.includes(found.id)) { ids.push(found.id); }
+    }
+    return { ids, unknown };
+  }
+
+  /** A task's categories as `get` gives them: id, key and label. */
+  async categoryNames(ids: readonly string[]): Promise<Array<{ id: string; key: string; label: string }>> {
+    const lookup = await this.lookup();
+    return ids.flatMap((id) => { const found: Entry<CategoryValue> | undefined = lookup.categoryById(id); return found === undefined ? [] : [{ id, key: found.value.key, label: found.value.label }]; });
+  }
+
+  /** The type and category ids a list's filters mean (a key: every one with that key), or undefined for none. */
+  async filterIds(types: readonly string[] | undefined, categories: readonly string[] | undefined): Promise<{ types: string[] | undefined; categories: string[] | undefined }> {
+    if (types === undefined && categories === undefined) { return { types: undefined, categories: undefined }; }
+    const lookup = await this.lookup();
+    return { types: types === undefined ? undefined : lookup.typeIds(types), categories: categories === undefined ? undefined : lookup.categoryIds(categories) };
+  }
+
+  /** Briefs with their type's key beside its id. */
+  async keyed(briefs: readonly TaskBrief[]): Promise<TaskBrief[]> {
+    if (briefs.every((brief) => brief.type === undefined)) { return [...briefs]; }
+    const lookup = await this.lookup();
+    return briefs.map((brief) => {
+      const key = brief.type === undefined ? undefined : lookup.typeById(brief.type)?.value.key;
+      return key === undefined ? brief : { ...brief, typeKey: key };
+    });
+  }
+
+  /** One brief with its type's key. */
+  async keyedOne(brief: TaskBrief): Promise<TaskBrief> {
+    return (await this.keyed([brief]))[0] ?? brief;
   }
 
   // ── The graph, read from the store ────────────────────────────────────────

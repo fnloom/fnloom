@@ -36,10 +36,11 @@ async function filtered(s: Session, args: FilterArgs): Promise<{ rows: IndexRow[
   const assignee = args.assignee;
   const who = assignee === undefined ? {} : assignee.me === true ? { assignee: `person:${s.who.id}` } : assignee.kind !== undefined && assignee.id !== undefined ? { assignee: `${assignee.kind}:${assignee.id}` } : assignee.kind !== undefined ? { assigneePrefix: `${assignee.kind}:` } : {};
   const limit = args.limit ?? VIEW_DEFAULT;
+  const named = await s.filterIds(args.types, args.categories);
   return s.store.find({
     ids, boards: scope.boards,
     states: args.states ?? TASK_STATES.filter((state) => state !== 'draft'),
-    types: args.types, categories: args.categories, priorities: args.priorities, ...who,
+    types: named.types, categories: named.categories, priorities: args.priorities, ...who,
     ...(args.unassigned === true ? { unassigned: true } : {}),
     dueBefore: args.dueBefore === undefined ? undefined : s.instant(args.dueBefore).at.getTime(),
     dueAfter: args.dueAfter === undefined ? undefined : s.instant(args.dueAfter).at.getTime(),
