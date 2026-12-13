@@ -15,11 +15,11 @@ niche: "developer"
 choices:
   - to: "fs/authoring.server.reference.serve"
     when: "Pick this for serve, ServeOptions, McpServe, RunningSystem, RunningStatus, SystemImpl, FnImpl, ConnectImpl, SourceImpl, SourceCtx, SourceWatchCtx, SourceFile, ConnectionNeeded, loggedHost,…"
-  - to: "fs/authoring.server.reference.defaultstatefolder"
-    when: "Pick this for defaultStateFolder, SYSTEM_ENV, placeFolders, sdkEnv, SdkEnv, RESTART_CODE, SystemHost, LinkHost, LinkHostDeps, SystemStopped, SystemPatch, PairingDisplay, PairingShown,…"
+  - to: "fs/authoring.server.reference.systemstate"
+    when: "Pick this for systemState, defaultStateFolder, SYSTEM_ENV, placeFolders, sdkEnv, SdkEnv, RESTART_CODE, SystemHost, LinkHost, LinkHostDeps, SystemStopped, SystemPatch, PairingDisplay, PairingShown,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [serve … systemState](context:fs/authoring.server.reference.serve)
-- [defaultStateFolder … QrRenderer](context:fs/authoring.server.reference.defaultstatefolder)
+- [serve … systemFields](context:fs/authoring.server.reference.serve)
+- [systemState … QrRenderer](context:fs/authoring.server.reference.systemstate)

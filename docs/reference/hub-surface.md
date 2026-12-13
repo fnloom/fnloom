@@ -200,7 +200,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-188 fns: 62 for admins only, 90 tagged `read`, 5 never shown to the model.
+191 fns: 62 for admins only, 93 tagged `read`, 5 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -682,6 +682,19 @@ Budgets, priorities and approval policies.
 | `hub/budgets_list` | Every budget rule with what it has spent so far. | admins | no (`read`) | the model and people | `obj` |
 | `hub/policies_list` | Every policy: who it is for, which fns, and whether they run, ask or are refused. | admins | no (`read`) | the model and people | `obj` |
 | `hub/priority_rules_list` | Every priority rule: the default and highest priority of the hub, groups, people and sessions. | admins | no (`read`) | the model and people | `obj` |
+
+### Events (`events`, 3)
+
+The events the hub and its systems record as things happen: which you may listen to, one type in full with its sample and latest events, and one event.
+
+| Fn | What it does | Who may run it | Asks first | Shown to | Args |
+|---|---|---|---|---|---|
+| `hub/events_catalog` | The event types you may listen to, grouped by system: as many as fit with descriptions and payload fields, then descriptions only, then names only. Narrow with `systems`, `events` (names or patterns) or `query` (words). | anyone who sees it | no (`read`) | the model and people | `obj{ systems?, events?, query? … }` |
+| `hub/event_type` | One event type in full: its description, title, payload type and fields with their docs, a sample payload, who sees it, whether it is on and whether you may listen to it; with `recent`, its latest events you may see. | anyone who sees it | no (`read`) | the model and people | `obj{ event, recent? … }` |
+| `hub/event_get` | One stored event by its id, when you may see it: its source, subject, payload (untrusted fields fenced) and cause. | anyone who sees it | no (`read`) | the model and people | `obj{
+  /* The event id (`evt_…`). */ id: text,
+  /* Leave out: untrusted fields come fenced. */ fence?: bool
+}` |
 
 ### Hub MCPs (`mcp`, 8)
 

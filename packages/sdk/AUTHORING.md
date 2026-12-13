@@ -8317,6 +8317,31 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ fn, args?, group, limit?, offset? … }) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, titles?, drill? … }
   ```
+- `hub/events_catalog`: The event types you may listen to, grouped by system: as many as fit with descriptions and payload fields, then descriptions only, then names only. Narrow with `systems`, `events` (names or patterns) or `query` (words). Tags: `read`.
+
+  ```text
+  (obj{
+    /* Only these systems' events (`tasks`, `hub`). */ systems?: list<text>,
+    /* Only these events: names or patterns (`tasks/task.state_changed`, `*/mail.received`, `tasks/*`). */ events?: list<text>,
+    /* Words the name or description should have ("task done", "mail arrives"). */ query?: text
+  }) => obj{ detail, types, left, hint? … }
+  ```
+- `hub/event_type`: One event type in full: its description, title, payload type and fields with their docs, a sample payload, who sees it, whether it is on and whether you may listen to it; with `recent`, its latest events you may see. Tags: `read`.
+
+  ```text
+  (obj{
+    /* The event's full name (`tasks/task.state_changed`). */ event: text,
+    /* How many of its latest events you may see to include (at most 10). */ recent?: num{min=0, max=10, whole=true}
+  }) => obj{ name, system, description, title, family?, group?, payload, typeHash, fields, sample, audience, sensitivity, untrusted, on, status, mayListen, forOnePerson, recent? … }
+  ```
+- `hub/event_get`: One stored event by its id, when you may see it: its source, subject, payload (untrusted fields fenced) and cause. Tags: `read`.
+
+  ```text
+  (obj{
+    /* The event id (`evt_…`). */ id: text,
+    /* Leave out: untrusted fields come fenced. */ fence?: bool
+  }) => obj{ id, name, at, title, system, instance?, actor?, run?, chat?, subject?, payload?, cause?, causeTrigger?, depth, test? … }
+  ```
 - `hub/vault_list`: The vault entries you may use or change: each one's name, what it holds, its type, whether it is secret, whether a value is set for you (and where), and which fns need it. Never a secret's value. Tags: `read`.
 
   ```text
@@ -10189,6 +10214,8 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
    * payload is typed by what the pattern names (`ListenPayload`).
    */
   readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
+  /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`triggers`). */
+  readonly consumers?: { readonly [id: string]: ConsumerHandler<ConfigOf<C>, OwnOf<C, Db>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
   /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */
@@ -12316,6 +12343,18 @@ fns, and person events (personal ones only when an admin allows it), each with `
 as them (`ctx.runs.start`), never as a super-user. While it is disconnected its place is kept, and it catches up when
 it connects. `payloadOf(ref, event)` reads an `unknown` payload as one event's type, throwing when it doesn't fit.
 
+### Reacting for people: triggers
+
+A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the
+first-party `triggers` system keeps one hub consumer for every trigger, judged as each trigger's owner, and starts the
+firings as them. A system needs nothing to be reacted to beyond declaring its events well: a description that says
+when it fires and when not, a sample, `subject` (the default per-key order and debounce key), and `untrusted` for every
+field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`.
+
+A hub consumer kept for a system besides its own `listens` (the trigger engine's `triggers`) hands its batches to the
+implementation's `consumers` handler of that id, whole: `consumers: { triggers: async (batch, ctx) => { … } }`, where
+`batch.triggers` says which triggers each event is for. Only the triggers system has one today.
+
 ### Reference: hub events: emitting and listening
 
 #### `event`
@@ -12806,6 +12845,7 @@ type EventView = {
   subjectKey?: string | undefined;
   payload?: Record<string, z.core.util.JSONType> | undefined;
   cause?: string | undefined;
+  causeTrigger?: `${string}/${string}` | undefined;
   test?: true | undefined;
   family?: string | undefined;
   for?: string | undefined;
@@ -12975,7 +13015,9 @@ system's kind, fn or page doesn't compile.
   `background` priority by default and with its budget lowered to `maxSpend`. The system is its caller, so the owner's
   policies, approvals and budgets apply as at any call. `key` is required: the same key is the same run, so a retried
   or doubled start never runs twice. The hub refuses (with the reason) when the owner can no longer use the hub, the
-  system isn't live, or the fn isn't of one of its kinds.
+  system isn't live, or the fn isn't of one of its kinds. `cause` names the event the run reacts to (the triggers system's
+  firings): the hub checks it exists and stamps the run's turn with it, so every event the run, or a run below it, causes
+  carries the chain's next depth and this fn as its trigger (the loop guards read them).
 - `notify(fn, notice)`: an inbox item and a push to the fn's owner, and no one else.
 
 ### Notices
@@ -13174,10 +13216,15 @@ interface StartAsOwner {
    * The owner's zone when left out.
    */
   readonly timeZone?: string;
+  /**
+   * The event the run reacts to (a trigger's firing): the hub stamps the run's turn with it, so every event the run or a
+   * run below it causes carries the chain's depth and this fn as its trigger.
+   */
+  readonly cause?: EventId;
 }
 ```
 
-Refers to: [`Json`](#core-json), [`Usd`](#core-usd).
+Refers to: [`EventId`](#core-eventid), [`Json`](#core-json), [`Usd`](#core-usd).
 
 #### `OwnerRuns`
 

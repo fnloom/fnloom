@@ -129,4 +129,16 @@ fns, and person events (personal ones only when an admin allows it), each with `
 as them (`ctx.runs.start`), never as a super-user. While it is disconnected its place is kept, and it catches up when
 it connects. `payloadOf(ref, event)` reads an `unknown` payload as one event's type, throwing when it doesn't fit.
 
+### Reacting for people: triggers
+
+A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the
+first-party `triggers` system keeps one hub consumer for every trigger, judged as each trigger's owner, and starts the
+firings as them. A system needs nothing to be reacted to beyond declaring its events well: a description that says
+when it fires and when not, a sample, `subject` (the default per-key order and debounce key), and `untrusted` for every
+field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`.
+
+A hub consumer kept for a system besides its own `listens` (the trigger engine's `triggers`) hands its batches to the
+implementation's `consumers` handler of that id, whole: `consumers: { triggers: async (batch, ctx) => { … } }`, where
+`batch.triggers` says which triggers each event is for. Only the triggers system has one today.
+
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.
