@@ -13,7 +13,7 @@
 import type { ChatFnMode, QualifiedName, SessionCost } from '@fnloom/core';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { UiIcon, UiMenu, type MenuItem } from '../../ui/index.ts';
-import { FN_MODE_CHOICES, FN_MODE_HINTS, FN_MODE_WORDS } from '../logic/modes.ts';
+import { FN_MODE_CHOICES, FN_MODE_HINTS, FN_MODE_LOOKS, FN_MODE_WORDS, fnModeTone } from '../logic/modes.ts';
 import type { BudgetMeter as Meter } from '../logic/session.ts';
 import BudgetMeter from './BudgetMeter.vue';
 
@@ -43,12 +43,13 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ settings: []; model: []; background: []; agent: [fn: QualifiedName]; fnMode: [mode: ChatFnMode]; compare: [] }>();
 
 /**
- * The fn mode menu: every mode with what it allows (on hover), the current one checked. The ceilings (Read only, Up
- * to write, Up to delete) say they only limit; Auto and Full access, which decide for the person, come after a line.
+ * The fn mode menu: every mode with its own icon and what it allows (on hover), the current one checked. The ceilings
+ * (Read only, Up to write, Up to delete) say they only limit; Auto and Full access, which decide for the person, come
+ * after a line, and Full access reads as the risk it is.
  */
 const modeItems = computed<MenuItem<ChatFnMode>[]>(() => FN_MODE_CHOICES.flatMap((mode): MenuItem<ChatFnMode>[] => [
   ...(mode === 'auto' ? [{ kind: 'separator' as const }] : []),
-  { value: mode, label: FN_MODE_WORDS[mode].label, icon: mode === props.fnMode ? 'check' : 'shield', about: FN_MODE_WORDS[mode].about, ...(FN_MODE_HINTS[mode] === undefined ? {} : { hint: FN_MODE_HINTS[mode] }) },
+  { value: mode, label: FN_MODE_WORDS[mode].label, icon: mode === props.fnMode ? 'check' : FN_MODE_LOOKS[mode].icon, ...(mode === 'full' ? { danger: true } : {}), about: FN_MODE_WORDS[mode].about, ...(FN_MODE_HINTS[mode] === undefined ? {} : { hint: FN_MODE_HINTS[mode] }) },
 ]));
 
 function chooseMode(mode: ChatFnMode): void {
@@ -64,18 +65,18 @@ const agentItems = computed<MenuItem<QualifiedName | 'settings'>[]>(() => [
 
 /**
  * The row, measured so its words give way to icons rather than be cut short, a step at a time: first every word but the
- * model's (the agent, fn mode, systems and Compare keep their icons and tooltips), then the model's "Model:" label, then
- * its name too.
+ * model's and the fn mode's short name ("Full", "Read"; the agent, systems and Compare keep their icons and tooltips),
+ * then the model's "Model:" label, then its name, and last the fn mode's short name (its own icon and tone still say it).
  */
 const row = ref<HTMLElement>();
-/** The steps: every word; only the model's ("Model: …"); only the model's name; icons and numbers only. */
-const LAST_STEP = 3;
+/** The steps: every word; the model's ("Model: …") and the mode's short name; the model's name and the mode's; the mode's; icons and numbers only. */
+const LAST_STEP = 4;
 /** How far the words gave way (a step of `LAST_STEP`). */
 const squeeze = ref(0);
-/** The words don't fit: icons and numbers only (but for the model's name, while it fits). */
+/** The words don't fit: icons and numbers only (but for the model's name and the fn mode's short name, while they fit). */
 const dense = computed(() => squeeze.value > 0);
 /** The width the row needs at each step, as last measured there. */
-const needs: number[] = [0, 0, 0];
+const needs: number[] = [0, 0, 0, 0];
 function fit(): void {
   const el = row.value;
   if (el === undefined) { return; }
@@ -111,6 +112,8 @@ watch(() => [props.agent, props.model, props.fnMode, props.systems.total, props.
   void nextTick(fit);
 });
 const words = computed(() => !props.compact && !dense.value);
+/** The fn mode's words on its button: its label, its short name once the row is dense, none at the last step. */
+const modeText = computed(() => (squeeze.value === 0 ? FN_MODE_WORDS[props.fnMode].label : squeeze.value < LAST_STEP ? FN_MODE_WORDS[props.fnMode].short : ''));
 /** The model chip's tooltip: the model, then its id and how it is chosen. */
 const modelTip = computed(() => [`Model: ${props.model}`, props.modelTitle].filter((part) => part !== '').join('\n'));
 
@@ -135,11 +138,11 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
       <UiMenu :items="modeItems" label="What the agent may do" side="top" align="start" @select="chooseMode">
         <template #trigger="{ toggle, attrs }">
           <button
-            type="button" class="item mode" :class="{ warn: fnMode === 'delete' }" :title="`${FN_MODE_WORDS[fnMode].label}: ${FN_MODE_WORDS[fnMode].about}`" v-bind="attrs"
+            type="button" class="item mode" :class="fnModeTone(fnMode)" :title="`${FN_MODE_WORDS[fnMode].label}: ${FN_MODE_WORDS[fnMode].about}`" v-bind="attrs"
             :aria-label="`What the agent may do: ${FN_MODE_WORDS[fnMode].label}`" data-testid="fn-mode-picker" :data-mode="fnMode" @click="toggle"
           >
-            <UiIcon name="shield" :size="14" />
-            <span v-if="!dense" class="text">{{ FN_MODE_WORDS[fnMode].label }}</span>
+            <UiIcon :name="FN_MODE_LOOKS[fnMode].icon" :size="14" />
+            <span v-if="modeText !== ''" class="text" data-testid="fn-mode-label">{{ modeText }}</span>
             <UiIcon name="chevron-down" :size="12" />
           </button>
         </template>
@@ -151,7 +154,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
       @click="owner && emit('model')"
     >
       <UiIcon :name="modelWarning === undefined ? 'cpu' : 'warning'" :size="14" />
-      <span v-if="squeeze < LAST_STEP" class="text"><span v-if="squeeze < 2" class="label">Model: </span>{{ model }}</span>
+      <span v-if="squeeze < LAST_STEP - 1" class="text"><span v-if="squeeze < 2" class="label">Model: </span>{{ model }}</span>
     </component>
     <template v-if="owner">
       <button
@@ -190,6 +193,9 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
 .item:hover { background: var(--surface-2); color: var(--text-dim); }
 .item:focus-visible { outline: none; box-shadow: var(--ring); }
 .item.warn { color: var(--warn); }
+/* Full access: every call goes ahead, so it stays red and tinted, words or not */
+.item.danger { color: var(--danger); background: var(--danger-soft); }
+.item.danger:hover { color: var(--danger); }
 /* each item keeps its full width, so a row that doesn't fit overflows (and turns dense) rather than squeezing words */
 .item { flex: none; }
 /* never cut short: when words don't fit the row turns dense (icons and numbers) instead */

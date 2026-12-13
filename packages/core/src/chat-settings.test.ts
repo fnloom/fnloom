@@ -110,6 +110,15 @@ describe('telling the model', () => {
     expect(changeLine([{ setting: 'instructions', label: 'Instructions', from: 'x' }])).toBe('Removed the chat’s instructions');
   });
 
+  it('names fn modes by the labels the composer shows, older lines included', () => {
+    const changes = describeChanges({ ...before, fnMode: 'delete' }, { ...before, fnMode: 'full' });
+    expect(changes).toEqual([{ setting: 'fnMode', label: 'Fn mode', from: 'Up to delete', to: 'Full access' }]);
+    expect(changeLine(changes)).toBe('Changed fn mode to Full access');
+    // a line saved before the labels kept the mode's id
+    expect(changeLine([{ setting: 'fnMode', label: 'Fn mode', from: 'read', to: 'auto' }])).toBe('Changed fn mode to Auto');
+    expect(settingsChangedXml([{ setting: 'fnMode', label: 'Fn mode', from: 'read', to: 'full' }])).toContain('- Fn mode: Read only → Full access.');
+  });
+
   it('tells settings changes in a block, leaving instructions and systems to their own blocks', () => {
     const xml = settingsChangedXml(describeChanges(before, { ...before, model: undefined, instructions: 'new', systems: [] }));
     expect(xml).toBe('<settings_changed note="The person changed these chat settings since their last message.">\n- Model: a → the agent’s own.\n</settings_changed>');

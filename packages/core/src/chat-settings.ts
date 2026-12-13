@@ -18,7 +18,7 @@
  */
 import { z } from 'zod';
 import { ModelChoice } from './llm.ts';
-import { ChatModeConfig, ChatFnMode, ContextorConfig } from './modes.ts';
+import { ChatModeConfig, ChatFnMode, ContextorConfig, fnModeLabel } from './modes.ts';
 import { QualifiedName, type ActorId } from './primitives.ts';
 import { CHAT_SETTING_KEYS, type ChatPolicyView, type ChatSettingKey, type ChatSettingRules, type ChatSettingsPolicy, type ChatSettingState } from './chat-policy.ts';
 import { ReasoningEffortChoice, ReasoningKeep, type ChatReasoning } from './reasoning.ts';
@@ -366,10 +366,16 @@ export function chatDefaults(view: ChatPolicyView): ChatDefaults {
  */
 export const TOLD_SETTINGS: ReadonlySet<ChatSettingKey> = new Set(['agent', 'model', 'reasoningEffort', 'reasoningKeep', 'mode', 'fnMode', 'instructions', 'contextor', 'citations', 'systems']);
 
-/** A change line's words: "Changed system prompt", "Switched model to X", "Changed model and chat mode". */
+/** A change in words: an older fn mode line kept the mode's id ("full"), read now as its label ("Full access"). */
+function readable(change: SettingChange): SettingChange {
+  if (change.setting !== 'fnMode') return change;
+  return { ...change, ...(change.from === undefined ? {} : { from: fnModeLabel(change.from) }), ...(change.to === undefined ? {} : { to: fnModeLabel(change.to) }) };
+}
+
+/** A change line's words: "Changed system prompt", "Switched model to X", "Changed fn mode to Full access". */
 export function changeLine(changes: readonly SettingChange[]): string {
   if (changes.length === 1) {
-    const [only] = changes;
+    const only = changes[0] === undefined ? undefined : readable(changes[0]);
     if (only === undefined) return '';
     if (only.setting === 'instructions') return only.to === undefined ? 'Removed the chat’s instructions' : only.from === undefined ? 'Set the chat’s instructions' : 'Changed the chat’s instructions';
     if (only.setting === 'citations') return only.to === 'On' ? 'Turned citations on' : 'Turned citations off';
@@ -412,7 +418,7 @@ export function describeChanges(before: ToldSettingsOf, after: ToldSettingsOf): 
   add('reasoningEffort', before.reasoning?.effort === undefined ? undefined : EFFORT_TEXT[before.reasoning.effort], after.reasoning?.effort === undefined ? undefined : EFFORT_TEXT[after.reasoning.effort]);
   add('reasoningKeep', before.reasoning?.keep === undefined ? undefined : KEEP_TEXT[before.reasoning.keep], after.reasoning?.keep === undefined ? undefined : KEEP_TEXT[after.reasoning.keep]);
   add('mode', before.mode === undefined ? undefined : MODE_TEXT[before.mode.type] ?? before.mode.type, after.mode === undefined ? undefined : MODE_TEXT[after.mode.type] ?? after.mode.type);
-  add('fnMode', before.fnMode, after.fnMode);
+  add('fnMode', before.fnMode === undefined ? undefined : fnModeLabel(before.fnMode), after.fnMode === undefined ? undefined : fnModeLabel(after.fnMode));
   add('instructions', before.instructions?.trim() || undefined, after.instructions?.trim() || undefined);
   add('contextor', before.contextor === undefined ? undefined : CONTEXTOR_TEXT[before.contextor.type] ?? before.contextor.type, after.contextor === undefined ? undefined : CONTEXTOR_TEXT[after.contextor.type] ?? after.contextor.type);
   add('citations', before.citations === true ? 'On' : 'Off', after.citations === true ? 'On' : 'Off');
@@ -427,7 +433,7 @@ export function describeChanges(before: ToldSettingsOf, after: ToldSettingsOf): 
  * `<systems_changed>` block the hub already sends says what went on or off). Undefined when nothing is left to say.
  */
 export function settingsChangedXml(changes: readonly SettingChange[]): string | undefined {
-  const lines = changes.filter((change) => change.setting !== 'instructions' && change.setting !== 'systems').map((change) => {
+  const lines = changes.filter((change) => change.setting !== 'instructions' && change.setting !== 'systems').map(readable).map((change) => {
     const to = change.to ?? 'the agent’s own';
     return change.from === undefined ? `- ${change.label}: now ${to}.` : `- ${change.label}: ${change.from} → ${to}.`;
   });
