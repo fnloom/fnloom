@@ -351,7 +351,7 @@ describe('records changed elsewhere', () => {
     await onRecordChanged({ type: 'tasks/Task', id: 'rec_t1', change: 'saved', version: 3, value }, { store: index, data, now: () => NOW });
     expect(await index.row('rec_t1')).toMatchObject({ name: 'Edited on the Data page', priority: 'high', version: 3, due: Date.UTC(2026, 11, 20) });
     expect((await index.categoriesOf(['rec_t1'])).get('rec_t1')).toEqual(['ops']);
-    await index.addRelations([{ from: 'rec_t0', to: 'rec_t1', kind: 'blocks' }], 'act_tester', NOW);
+    await index.putLinks('rec_t1', [{ from: 'rec_t0', to: 'rec_t1', kind: 'blocks' }], NOW);
     await onRecordChanged({ type: 'tasks/Task', id: 'rec_t1', change: 'removed' }, { store: index, data, now: () => NOW });
     expect(await index.row('rec_t1')).toBeUndefined();
     expect(await index.relationsTouching(['rec_t1'])).toEqual([]);

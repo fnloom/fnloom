@@ -5,8 +5,9 @@
  * - **create** makes a plan all or nothing: every key, board, type, category and link is checked, and every new
  *   ordering link is checked for a loop against the graph as it would be, before anything is saved; a save that fails
  *   part-way removes the records already made.
- * - **update**, **relate**, **unrelate** change tasks and relations; **related** walks the relations a level at a
- *   time; **search**, **ready**, **levels** and **critical_path** read the index and its cached graph columns.
+ * - **update**, **relate**, **unrelate** change tasks and relations (record refs on the task that holds each,
+ *   `links.ts`, indexed in the store); **related** walks the relations a level at a time; **search**, **ready**,
+ *   **levels** and **critical_path** read the index and its cached graph columns.
  * - **claim**, **renew**, **release** hold a task under a lease (one update, so two claimers never both win);
  *   **start**, **complete**, **fail**, **cancel** and **set_state** move it along the allowed transitions, with the
  *   type's done checks and review, a parent's open children, its runs' spend, the estimate history, and the
@@ -28,7 +29,8 @@ import type { CLEARABLE, Amounts, Assignee, Direction, NewTask, TaskBrief, TaskT
 import { refreshGraph, graphTaskOf, loadGraph } from './graph.ts';
 import { afterDone, repeatGate, repeatMade } from './exec/series.ts';
 import type { SeriesRow } from './exec/store.ts';
-import { assigneeKey, indexOf } from './records.ts';
+import { holderOf, idsIn, LINK_FIELDS, mapLinks, withLink, withoutLink } from './links.ts';
+import { assigneeKey, indexTask } from './records.ts';
 import { briefOf, fieldProblems, invalid, Refused, refused, Session, type ServiceDeps, type TaskCtx, type TaskRecord } from './service.ts';
 import type { IndexRow, TasksDb } from './store.ts';
 
@@ -326,8 +328,13 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             const others = await s.store.relationsTouching([relation.from, relation.to]);
             const problem = new TaskGraph(graph.tasks.values(), [...graph.relations, ...others.filter((r) => !['parent', 'blocks'].includes(r.kind))]).relationProblem(relation);
             if (problem !== undefined) { throw invalid(problem, [{ path: 'to', message: 'refused: see above' }]); }
+            // the relation is a ref on the task that holds it (the child, the waiting task, else `from`)
+            const { holder } = holderOf(relation);
+            const record = await s.task(holder, 'editor');
+            const next = withLink(record.value, holder, relation);
+            if ('problem' in next) { throw invalid(next.problem, [{ path: 'to', message: 'refused: see above' }]); }
             await s.spend(1);
-            await s.store.addRelations([relation], s.who.caller, s.now);
+            if (next !== record.value) { await s.saveTask(next, { id: holder, created: record.createdAt }); }
             await s.audit('task.related', relation.from, { kind: relation.kind, to: relation.to });
             const ready = await nowReady(s, [relation.from, relation.to]);
             return ctx.done({ relation, ready: ready.map((brief) => brief.id) });
@@ -344,7 +351,17 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           await s.task(args.to, 'editor');
           return s.store.serial(async () => {
             await s.spend(1);
-            const removed = await s.store.removeRelation({ from: args.from, to: args.to, kind: args.kind });
+            // taken off whichever task holds it (either, for a related pair)
+            const relation = { from: args.from, to: args.to, kind: args.kind };
+            const { holder, other } = holderOf(relation);
+            let removed = false;
+            for (const id of relation.kind === 'related' ? [holder, other] : [holder]) {
+              const record = await s.task(id, 'editor');
+              const next = withoutLink(record.value, id, relation);
+              if (next === undefined) { continue; }
+              await s.saveTask(next, { id, created: record.createdAt });
+              removed = true;
+            }
             if (removed) { await s.audit('task.unrelated', args.from, { kind: args.kind, to: args.to }); }
             const ready = removed ? await nowReady(s, [args.from, args.to, ...await s.descendants(args.to)]) : [];
             return ctx.done({ removed, ready: ready.map((brief) => brief.id) });
@@ -701,10 +718,10 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const before = (await s.blockers(candidates)).blockedBy;
           if (args.children === 'cancel') { for (const child of children) { await closeQuietly(s, child, 'cancelled', `Cancelled with its parent ${record.id}.`); } }
           const reason = args.reason ?? (args.duplicateOf === undefined ? undefined : `Duplicate of ${args.duplicateOf}.`);
-          await s.saveTask({ ...record.value, state: 'cancelled', ...(reason === undefined ? {} : { reason }) }, { id: record.id, created: record.createdAt });
+          // a duplicate names the task it duplicates (its `duplicateOf` ref, replacing any before)
+          await s.saveTask({ ...record.value, state: 'cancelled', ...(reason === undefined ? {} : { reason }), ...(args.duplicateOf === undefined || args.duplicateOf === record.id ? {} : { duplicateOf: args.duplicateOf }) }, { id: record.id, created: record.createdAt });
           await s.store.dropLease(record.id);
           await s.moved(record.id, record.value.state, 'cancelled', reason);
-          if (args.duplicateOf !== undefined) { await s.store.serial(() => s.store.addRelations([{ from: record.id, to: args.duplicateOf ?? '', kind: 'duplicate' }], s.who.caller, s.now)); }
           // a cancelled blocker unblocks its dependent, and the dependent's assignee is told (decided)
           const after = (await s.blockers(candidates)).blockedBy;
           const unblockedIds = candidates.filter((id) => (before.get(id) ?? []).includes(record.id) && (after.get(id) ?? []).length === 0);
@@ -1007,7 +1024,7 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
       const problem = subStatusProblem(s.styles, item.state ?? 'open', item.subStatus);
       if (problem !== undefined) { throw invalid(problem, [{ path: `tasks.${i}.subStatus`, message: 'not a sub-status of its state' }]); }
     }
-    // a key's id isn't known until it is saved: `source.from` and `repeatOf` name existing tasks only (the relation links keys)
+    // a key's id isn't known until it is saved: `source.from` names existing tasks only (the relation refs link keys)
     const existingOnly = (ref: string | undefined): string | undefined => (ref === undefined || keys.has(ref) ? undefined : ref);
     const value = newTaskValue(s, item, board, type?.value, { discoveredFrom: existingOnly(item.discoveredFrom), repeatOf: existingOnly(item.repeatOf) });
     values.push(repeat === undefined ? value : { ...value, source: { how: 'repeat', from: repeat.series.id } });
@@ -1019,7 +1036,7 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
   const nodes: GraphTask[] = [...graph.tasks.values(), ...values.map((value, i) => ({ id: `new:${i}`, state: value.state, name: value.name }))];
   let relations: Relation[] = [...graph.relations];
   const seenLinks = new Set<string>();
-  const extra: Relation[] = [];
+  const extra: Array<{ relation: Relation; path: string }> = [];
   for (const link of links) {
     const relation = normalRelation({ from: temp(link.from), to: temp(link.to), kind: link.kind });
     const id = `${relation.from}\n${relation.to}\n${relation.kind}`;
@@ -1032,42 +1049,103 @@ export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ 
     } else if (relation.from === relation.to) {
       throw invalid(`A task can't be ${RELATION_WORDS[relation.kind]} itself.`, [{ path: link.path, message: 'self' }]);
     }
-    extra.push(relation);
+    extra.push({ relation, path: link.path });
+  }
+
+  // each relation as a ref on the task that holds it (`links.ts`), by temporary id; a related pair is held by a new
+  // task where there is one (the later, between two), so an existing task changes only when it must
+  const want = new Map<string, TaskValue>(values.map((value, i) => [`new:${i}`, value]));
+  const linked = new Map<string, TaskRecord>();
+  const order = (id: string): number => (id.startsWith('new:') ? Number(id.slice(4)) : -1);
+  for (const { relation, path } of extra) {
+    const holder = relation.kind === 'related' ? (order(relation.to) > order(relation.from) ? relation.to : relation.from) : holderOf(relation).holder;
+    let value = want.get(holder);
+    if (value === undefined) {
+      const record = await s.task(holder, 'editor');
+      linked.set(holder, record);
+      value = record.value;
+    }
+    const next = withLink(value, holder, relation);
+    if ('problem' in next) { throw invalid(next.problem.replace(/"([^"]*)" \(new:\d+\)/g, '"$1"'), [{ path, message: 'one only' }]); }
+    want.set(holder, next);
   }
   await s.spend(items.length + extra.length);
 
-  // save the records; if one fails, remove the ones made, so nothing is half made
-  const made: TaskRecord[] = [];
+  // save the records, each after the new tasks it names where it can (a task naming a later one is saved again once
+  // that one has its id), then the existing tasks the plan links; if one fails, remove the ones made, so nothing is half made
+  const made: Array<TaskRecord | undefined> = new Array<TaskRecord | undefined>(values.length).fill(undefined);
+  const real = (tempId: string): string | undefined => (tempId.startsWith('new:') ? made[Number(tempId.slice(4))]?.id : tempId);
+  const named = (value: TaskValue | undefined): number[] => (value === undefined ? [] : LINK_FIELDS.flatMap((field) => idsIn(value, field)).filter((id) => id.startsWith('new:')).map((id) => Number(id.slice(4))));
+  const saveOrder: number[] = [];
+  const pending = new Set(values.keys());
+  while (pending.size > 0) {
+    const next = [...pending].find((i) => named(want.get(`new:${i}`)).every((j) => j === i || !pending.has(j))) ?? Math.min(...pending);
+    saveOrder.push(next);
+    pending.delete(next);
+  }
+  const changedExisting: string[] = [];
   try {
-    for (const value of values) {
+    const again: number[] = [];
+    for (const i of saveOrder) {
+      const full = want.get(`new:${i}`) ?? values[i];
+      if (full === undefined) { continue; }
+      const value = mapLinks(full, real);
       const saved = await s.ctx.data.save(Task, value);
-      made.push({ id: saved.id, version: saved.version, value: saved.value, createdAt: saved.createdAt, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy });
+      made[i] = recordOfSaved(saved);
+      if (named(full).some((j) => made[j] === undefined)) { again.push(i); }
+    }
+    for (const i of again) {
+      const had = made[i];
+      const full = want.get(`new:${i}`);
+      if (had === undefined || full === undefined) { continue; }
+      made[i] = recordOfSaved(await s.ctx.data.save(Task, mapLinks(full, real), { id: had.id, expect: had.version }));
+    }
+    for (const [id, record] of linked) {
+      const full = want.get(id);
+      if (full === undefined || full === record.value) { continue; }
+      await s.ctx.data.save(Task, mapLinks(full, real), { id, expect: record.version });
+      changedExisting.push(id);
     }
   } catch (error) {
-    for (const record of made) { await s.ctx.data.remove(Task, record.id).catch(() => false); }
+    for (const record of made) { if (record !== undefined) { await s.ctx.data.remove(Task, record.id).catch(() => false); } }
+    // the hub cleared the existing tasks' refs to the removed ones: their index follows
+    for (const id of changedExisting) {
+      const record = await s.ctx.data.get(Task, id);
+      if (record !== undefined) { await indexTask(s.store, id, record.version, record.value, { created: linked.get(id)?.createdAt ?? record.createdAt, updated: record.updatedAt }); }
+    }
+    if (error instanceof Error && /version|expect|conflict|moved/i.test(error.message)) {
+      throw refused('Someone changed a task this plan links to while it was being made: nothing was made. Call again.', 'conflict');
+    }
     throw error;
   }
-  const real = (tempId: string): string => (tempId.startsWith('new:') ? made[Number(tempId.slice(4))]?.id ?? tempId : tempId);
-  const finalRelations = extra.map((r) => normalRelation({ from: real(r.from), to: real(r.to), kind: r.kind }));
+  const saved = made.filter((record): record is TaskRecord => record !== undefined);
+  const relinked = await Promise.all(changedExisting.map(async (id) => ({ id, record: await s.ctx.data.get(Task, id) })));
   await s.store.tx(async (tx) => {
-    for (const record of made) {
-      await s.store.putTask(indexOf(record.id, record.version, record.value, { created: record.createdAt, updated: record.updatedAt }), record.value.categories, tx);
+    for (const record of saved) {
+      await indexTask(s.store, record.id, record.version, record.value, { created: record.createdAt, updated: record.updatedAt }, tx);
       await s.store.addTransition({ task: record.id, from: undefined, to: record.value.state, toSub: record.value.subStatus, by: s.who.caller, run: s.ctx.run.id, note: 'Made.', at: s.now }, tx);
     }
-    await s.store.addRelations(finalRelations, s.who.caller, s.now, tx);
+    for (const { id, record } of relinked) {
+      if (record !== undefined) { await indexTask(s.store, id, record.version, record.value, { created: linked.get(id)?.createdAt ?? record.createdAt, updated: record.updatedAt }, tx); }
+    }
   });
   await refreshGraph(s.store, s.now, true);
-  for (const record of made) {
+  for (const record of saved) {
     await s.audit('task.made', record.id, { name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version });
     if (record.value.assignee !== undefined) { await s.tell(record.value.assignee, record.id, `Assigned to you: ${record.value.name}`, `${s.who.agent ? s.who.caller : s.who.name} made this task for you.`); }
   }
-  const first = made[0];
+  const first = saved[0];
   if (repeat !== undefined && first !== undefined) { await repeatMade(s, repeat.series, first.id); }
-  const rows = new Map((await s.store.rows(made.map((r) => r.id))).map((row) => [row.id, row]));
+  const rows = new Map((await s.store.rows(saved.map((r) => r.id))).map((row) => [row.id, row]));
   return {
-    created: made.map((record, i) => ({ ...keyOf(items[i]), id: record.id, name: record.value.name, ready: rows.get(record.id)?.ready ?? false })),
-    relations: finalRelations.length,
+    created: saved.map((record, i) => ({ ...keyOf(items[i]), id: record.id, name: record.value.name, ready: rows.get(record.id)?.ready ?? false })),
+    relations: extra.length,
   };
+}
+
+/** A saved task record as the fns hold it. */
+function recordOfSaved(saved: { id: string; version: number; value: TaskValue; createdAt: number; updatedAt: number; updatedBy?: string | undefined }): TaskRecord {
+  return { id: saved.id, version: saved.version, value: saved.value, createdAt: saved.createdAt, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy };
 }
 
 /** A create item's key, when it has one. */

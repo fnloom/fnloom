@@ -353,6 +353,18 @@ function mock(): MockTasks {
 const OPEN_STATES: readonly TaskState[] = ['open', 'active', 'waiting', 'review', 'failed'];
 const BUT_DRAFT: readonly TaskState[] = ['open', 'active', 'waiting', 'review', 'failed', 'done', 'cancelled'];
 
+/** A task's relations as the refs its record holds: the child holds its parent, the waiting task its blockers, else `from`. */
+function refsOf(id: string, relations: MockTasks['relations']): { parent?: string; waitsFor?: string[]; related?: string[]; duplicateOf?: string; repeatOf?: string; discoveredFrom?: string } {
+  const out = (kind: RelationKind) => relations.filter((r) => r.kind === kind && r.from === id).map((r) => r.to);
+  const parent = relations.find((r) => r.kind === 'parent' && r.to === id)?.from;
+  const waitsFor = relations.filter((r) => r.kind === 'blocks' && r.to === id).map((r) => r.from);
+  const [related, [duplicateOf], [repeatOf], [discoveredFrom]] = [out('related'), out('duplicate'), out('repeat'), out('discovered')];
+  return {
+    ...(parent === undefined ? {} : { parent }), ...(waitsFor.length === 0 ? {} : { waitsFor }), ...(related.length === 0 ? {} : { related }),
+    ...(duplicateOf === undefined ? {} : { duplicateOf }), ...(repeatOf === undefined ? {} : { repeatOf }), ...(discoveredFrom === undefined ? {} : { discoveredFrom }),
+  };
+}
+
 /** A row as `search` and `related` give it. */
 function brief(row: TaskRow, all: readonly TaskRow[], relations: MockTasks['relations']) {
   const blockedBy = relations.filter((r) => r.kind === 'blocks' && r.to === row.id).map((r) => r.from).filter((b) => { const s = all.find((x) => x.id === b)?.state; return s !== undefined && !isClosed(s); });
@@ -412,6 +424,7 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
         ...(task.due === undefined ? {} : { due: new Date(task.due), dueAllDay: true }), ...(task.startedAt === undefined ? {} : { startedAt: new Date(task.startedAt) }), ...(task.doneAt === undefined ? {} : { doneAt: new Date(task.doneAt) }),
         ...(task.fields !== undefined ? { fields: task.fields } : task.type === 'page' ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
         ...(task.executor === undefined ? {} : { executor: task.executor }), ...(task.id === 'rec_t_redirects' ? { spent: 0.42 } : {}),
+        ...refsOf(id, m.relations),
       };
       return encodeValue(FNS.get.returns, {
         view: {
