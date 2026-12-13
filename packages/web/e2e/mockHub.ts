@@ -49,6 +49,7 @@ import { fsAuthoringGraph } from './fsGraph.ts';
 import { contextFolderSamples, FS_CLIENT, HOSTED_RANDOM, MOCK_CLIENTS, MockExplorer, systemPartsOf, WIDGETS_CLIENT } from './mockBuild6.ts';
 import { DATABASE_CONFIG_TYPE, SHOP_CONFIG, shopFns, shopTypes } from './mockDatabase.ts';
 import { drillRead } from './mockDrill.ts';
+import { recordsQueryRead } from './mockRecordsQuery.ts';
 import { withOpenable } from './mockOpenable.ts';
 import { fakeAdminApi, systemCounts, systemView } from '../src/admin/test/fakes.ts';
 import { instanceView } from '../src/admin/test/build2.ts';
@@ -776,7 +777,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       describeInstance: ({ data }) => build2.describe(data),
       // build 9: MCP servers and API services added from the browser, and a server's status
       addInstance: ({ data }) => build9.add(data),
-      readFn: ({ data }) => options.pages?.read(data) ?? build9.read(data) ?? drillRead(data) ?? null,
+      readFn: ({ data }) => options.pages?.read(data) ?? build9.read(data) ?? drillRead(data) ?? recordsQueryRead(data) ?? null,
       // the pages a test or screenshot run gives the mock, with their fleets' instances
       systemPages: () => [...(options.pages?.pages ?? [])],
       systemInstances: ({ data }) => [...(options.pages?.instances[data.system] ?? [])],

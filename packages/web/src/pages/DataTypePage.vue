@@ -5,10 +5,12 @@
  * (`sort`) by the hub, with the visual picked (`view`), all in the URL; the view reads the next window only when a page
  * needs it. Editable fields are edited in place: changes are staged, then "Save N changes" asks once and saves each
  * record. Opening a row shows the record (`/data/notes/Note/rec_…`) beside it with its value, Edit, Remove and history;
- * New record adds one. "Show as widget" asks the agent, in a new chat, to make a widget of these records.
+ * New record adds one. "Show as widget" asks the agent, in a new chat, to make a widget of these records. "Generate fns"
+ * makes (or brings up to date) the type's generated query fns (`hub/records_fns_generate`) as the person's run, then
+ * lists what it made.
  */
 import { RecordId, type Filter, type Json, type ResultSort } from '@fnloom/core';
-import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
 import { links, ROUTES } from '../app/routes.ts';
@@ -20,7 +22,9 @@ import { RESULTS_HOST, type ResultsHost } from '../components/results/builtin.ts
 import type { RowOpener } from '../components/results/visuals.ts';
 import TableView from '../components/tables/TableView.vue';
 import { TABLE_HOST } from '../components/tables/tables.ts';
+import GeneratedFns from '../data/components/GeneratedFns.vue';
 import RecordFilters from '../data/components/RecordFilters.vue';
+import { fnsMadeOf, GENERATE_FNS_FN, type FnsMade } from '../data/logic/ask.ts';
 import RecordPanel from '../data/components/RecordPanel.vue';
 import { choiceOf, choiceParam, filtersOf, filtersParam, recordIdOf, recordsFrame, recordTableQuery, sortParam, typeOf, type RecordsUrl } from '../data/logic/data.ts';
 import { RecordsRuns, RecordsTableSource, recordsTableHost } from '../data/state/records-table.ts';
@@ -142,6 +146,29 @@ async function showAsWidget(): Promise<void> {
     asking.value = false;
   }
 }
+
+/** Make (or bring up to date) the type's generated fns, as the person's run, then show what was made. */
+const generating = ref(false);
+const made = shallowRef<FnsMade | undefined>(undefined);
+const madeOpen = ref(false);
+async function generateFns(): Promise<void> {
+  if (type.value === undefined) { return; }
+  generating.value = true;
+  try {
+    const waiting = (): void => {
+      const session = runs.session;
+      toasts.push({ title: 'Waiting for your approval', body: 'Generating fns asks first: approve it in the chat.', ...(session === undefined ? {} : { action: { label: 'Open the chat', run: () => { void router.push(links.session(session)); } } }) });
+    };
+    const outcome = await runs.run(GENERATE_FNS_FN, { type: type.value }, waiting);
+    if (!outcome.ok) { toasts.error("Couldn't generate fns", outcome.problem); return; }
+    const answer = fnsMadeOf(outcome.output);
+    if (answer === undefined) { toasts.error("Couldn't generate fns", "The hub's answer didn't list any fns."); return; }
+    made.value = answer;
+    madeOpen.value = true;
+  } finally {
+    generating.value = false;
+  }
+}
 </script>
 
 <template>
@@ -150,6 +177,7 @@ async function showAsWidget(): Promise<void> {
       <RouterLink :to="links.data()" class="crumb" data-testid="back-to-data"><UiIcon name="chevron-left" :size="14" />Data</RouterLink>
     </template>
     <template #actions>
+      <UiButton size="sm" variant="ghost" icon="code" :loading="generating" data-testid="generate-fns" @click="generateFns">Generate fns</UiButton>
       <UiButton size="sm" variant="ghost" icon="grid" :loading="asking" data-testid="show-as-widget" @click="showAsWidget">Show as widget</UiButton>
       <UiButton size="sm" variant="primary" icon="plus" data-testid="record-new" @click="open(NEW)">New record</UiButton>
     </template>
@@ -178,6 +206,7 @@ async function showAsWidget(): Promise<void> {
         <p v-else class="dim" data-testid="record-missing">{{ records.record.problem.value || 'No record by that id, or you may not see it.' }}</p>
       </PanelFrame>
     </PanelHost>
+    <GeneratedFns v-if="made" v-model:open="madeOpen" :made="made" :label="param('local')" />
   </AppPage>
 </template>
 

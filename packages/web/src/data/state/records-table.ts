@@ -6,7 +6,7 @@
  * rules see it and its run records it. Those runs go to one chat made for the page the first time something runs
  * ("Data: Note"), where a run that asks first is approved.
  */
-import { DataRecord, QualifiedName, type Json, type RecordTableQuery, type RecordUpdate } from '@fnloom/core';
+import { DataRecord, QualifiedName, type Json, type RecordTableQuery, type RecordUpdate, type SessionId } from '@fnloom/core';
 import type { ChatStore } from '../../chat/state/chat.ts';
 import type { ThreadStore } from '../../chat/state/thread.ts';
 import { settledRun } from '../../chat/state/table-host.ts';
@@ -46,6 +46,7 @@ export class RecordsRuns {
   readonly #chat: Pick<ChatStore, 'sessions' | 'thread'>;
   readonly #title: () => string;
   #thread: Promise<ThreadStore | undefined> | undefined;
+  #session: SessionId | undefined;
   #closed = false;
 
   constructor(chat: Pick<ChatStore, 'sessions' | 'thread'>, title: () => string) {
@@ -65,6 +66,11 @@ export class RecordsRuns {
     return settledRun(thread, id, waiting);
   }
 
+  /** The page's chat, once something ran in it (where a run that asks first is approved). */
+  get session(): SessionId | undefined {
+    return this.#session;
+  }
+
   /** Stop listening to the page's chat (the page left). */
   close(): void {
     this.#closed = true;
@@ -74,6 +80,7 @@ export class RecordsRuns {
   async #open(): Promise<ThreadStore | undefined> {
     const session = await this.#chat.sessions.create({ title: this.#title() });
     if (session === undefined) { return undefined; }
+    this.#session = session;
     const thread = this.#chat.thread(session);
     if (!this.#closed) { await thread.open(); }
     return thread;

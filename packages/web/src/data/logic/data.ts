@@ -25,8 +25,11 @@ export const RecordsUrl = z.object({
 }).partial();
 export type RecordsUrl = z.infer<typeof RecordsUrl>;
 
-/** The stored types list's query: words and a system. */
-export const DataSetsUrl = z.object({ q: z.string(), system: z.string() }).partial();
+/**
+ * The stored types list's query: words and a system; and the saved query an answer in words showed (`query`), the
+ * values it ran with (`args`, JSON) and the visual picked for it (`view`), so a reload reads it again without asking.
+ */
+export const DataSetsUrl = z.object({ q: z.string(), system: z.string(), query: z.string(), args: z.string(), view: z.string() }).partial();
 export type DataSetsUrl = z.infer<typeof DataSetsUrl>;
 
 /** A stored type's qualified name from the route's two parts (`notes` and `Note`). */

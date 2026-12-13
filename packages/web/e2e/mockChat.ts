@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
 import { selectionReport } from '../src/chat/test/fakes.ts';
 import { NOTE_TYPE, NOTES_WIDGET, SAMPLE_PAGED_WIDGET, SAMPLE_PROPOSAL, SAMPLE_TABLE, SAMPLE_WIDGET } from '../src/data/test/samples.ts';
+import { recordsQueryRunOutput } from './mockRecordsQuery.ts';
 import { BASH_CHANGES, FLAGGED_COMMAND, FLAGGED_PREVIEW, RELEASE_COMMAND, RELEASE_PREVIEW, RELEASE_RUN, widgetRunOutput } from './mockBuild8.ts';
 import { galleryResult } from './mockDrill.ts';
 import { GALLERY } from '../src/components/tables/test/gallery.ts';
@@ -670,7 +671,7 @@ export class MockChat {
   #settle(id: SessionId, run: RunId, status: 'done' | 'cancelled'): void {
     const current = this.runs.get(run);
     if (current !== undefined) {
-      const result = widgetRunOutput(current.fn, current.args)
+      const result = widgetRunOutput(current.fn, current.args) ?? recordsQueryRunOutput(current.fn, current.args)
         ?? (current.fn === BASH ? Json.parse({ exitCode: 0, stdout: bashStandIn(current.args).stdout, stderr: '' }) : current.fn === WRITE ? { created: true } : '# Harness\n\nA web-based agent harness…');
       this.runs.set(run, { ...current, status, endedAt: this.#now(), ...(status === 'done' ? { outcome: { status: 'done', result } } : {}) });
     }
