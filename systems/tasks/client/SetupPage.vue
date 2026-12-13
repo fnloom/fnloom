@@ -91,7 +91,7 @@ function editType(id?: string): void {
 }
 function editExecutor(id?: string): void {
   const e = setup.executors.value.find((one) => one.id === id);
-  const { owner: _owner, ...rest } = e?.value ?? { name: '', target: { kind: 'fn' as const }, trigger: 'on-request' as const, approval: 'each' as const, limits: {}, enabled: true, owner: '' };
+  const { owner: _owner, ...rest } = e?.value ?? { name: '', target: { kind: 'fn' as const }, starts: 'on-request' as const, approval: 'each' as const, limits: {}, enabled: true, owner: '' };
   editorKind.value = 'executors';
   editorValue.value = Json.parse(JSON.parse(JSON.stringify({ ...(id === undefined ? {} : { id }), ...rest })));
   editorOpen.value = true;
@@ -234,7 +234,7 @@ const targetWords = (t: { kind: string; fn?: string | undefined; chat?: string |
         <ul class="cards">
           <li v-for="e in setup.executors.value" :key="e.id" class="card">
             <div class="card-head"><strong>{{ e.value.name }}</strong><component :is="Badge" :tone="e.value.enabled ? 'ok' : 'neutral'">{{ e.value.enabled ? 'On' : 'Off' }}</component></div>
-            <p class="dim">{{ targetWords(e.value.target) }} · {{ e.value.trigger === 'when-ready' ? 'starts when ready' : e.value.trigger === 'on-request' ? 'starts when asked' : 'starts at the scheduled time' }} · asks {{ e.value.approval === 'each' ? 'before each run' : e.value.approval === 'once' ? 'once' : 'never' }}</p>
+            <p class="dim">{{ targetWords(e.value.target) }} · {{ e.value.starts === 'when-ready' ? 'starts when ready' : e.value.starts === 'on-request' ? 'starts when asked' : 'starts at the scheduled time' }} · asks {{ e.value.approval === 'each' ? 'before each run' : e.value.approval === 'once' ? 'once' : 'never' }}</p>
             <p class="dim"><template v-if="e.value.limits.spendPerRun !== undefined">${{ e.value.limits.spendPerRun }} a run · </template><template v-if="e.value.limits.runsPerDay !== undefined">{{ e.value.limits.runsPerDay }} runs a day · </template>{{ e.value.limits.concurrency ?? 1 }} at once</p>
             <div class="card-actions">
               <component :is="Button" size="sm" variant="secondary" icon="edit" @click="editExecutor(e.id)">Change</component>

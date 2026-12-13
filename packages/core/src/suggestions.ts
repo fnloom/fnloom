@@ -283,7 +283,7 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(LIMITS_OPTION), value: LimitSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** Whether chats' agents may notify their people, how often and how (`notify-me.ts`). */
   z.object({ key: z.literal(NOTIFY_ME_OPTION), value: NotifyMeSettings, setBy: ActorId, updatedAt: Timestamp }),
-  /** Who may make triggers, people's daily caps, the cause-chain depth, embedding personal events, pause all triggers (`events.ts`). */
+  /** Who may make hooks, people's daily caps, the cause-chain depth, embedding personal events, pause all hooks (`events.ts`). */
   z.object({ key: z.literal(EVENTS_OPTION), value: EventsHubSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** Admins' defaults, locks and hides for chat settings, for everyone and per person or group (`chat-settings.ts`). */
   z.object({ key: z.literal(CHAT_SETTINGS_POLICY_OPTION), value: ChatSettingsPolicy, setBy: ActorId, updatedAt: Timestamp }),

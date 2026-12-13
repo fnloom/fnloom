@@ -588,7 +588,7 @@ async function start(starter: Starter): Promise<void> {
 // ── composer ──────────────────────────────────────────────────────────────────
 
 const picker = computed(() => ({
-  open: composer.pickerOpen.value, kind: composer.trigger.value?.kind, items: composer.pickerItems.value, active: composer.pickerActive.value, loading: composer.pickerLoading.value,
+  open: composer.pickerOpen.value, kind: composer.cue.value?.kind, items: composer.pickerItems.value, active: composer.pickerActive.value, loading: composer.pickerLoading.value,
 }));
 const replyView = computed(() => {
   const id = composer.replyTo.value;

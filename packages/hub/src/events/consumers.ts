@@ -1,5 +1,5 @@
 /**
- * Durable consumers: whoever must hear events at least once (the trigger engine, each system that listens, a
+ * Durable consumers: whoever must hear events at least once (the hook engine, each system that listens, a
  * forwarder) reads the log after its cursor, kept in `eventConsumers` so it survives restarts and moves between hubs.
  *
  * - **One hub at a time** drives a consumer, through a named lease (`events:consumer:<id>`, as scheduled jobs use);
@@ -36,7 +36,7 @@ export class ConsumerPaused extends Error {
 
 /** A durable consumer. */
 export interface ConsumerSpec {
-  /** `<kind>:<name>` (`system:tasks`), or a module's own (`triggers`). */
+  /** `<kind>:<name>` (`system:tasks`), or a module's own (`hooks`). */
   readonly id: string;
   readonly kind: EventConsumerKind;
   /** The patterns it hears (`tasks/task.done`, `*\/mail.received`, `tasks/*`). */
@@ -45,13 +45,13 @@ export interface ConsumerSpec {
   readonly visible?: (event: EventRecord, judge: AudienceJudge) => Promise<EventVisibility>;
   /** Whether it hears test events. */
   readonly tests?: boolean;
-  /** The person told when it falls behind (a trigger's owner), besides admins. */
+  /** The person told when it falls behind (a hook's owner), besides admins. */
   readonly owner?: ActorId;
   /** Take a batch; resolve once it is durably taken. Throw `ConsumerPaused` when it can't take any now. */
   handle(events: readonly EventView[]): Promise<void>;
   /**
    * An event type it hears was turned off by an admin (it hears nothing of it until it is on again), or on again:
-   * told once per switch, so the trigger engine can pause its triggers and tell their owners once.
+   * told once per switch, so the hook engine can pause its hooks and tell their owners once.
    */
   switched?(name: QualifiedName, enabled: boolean): void | Promise<void>;
 }

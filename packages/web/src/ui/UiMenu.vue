@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="V extends string">
 /**
- * A menu of actions opened from a trigger (the `trigger` slot, given `toggle`, `open` and the ARIA attributes to bind).
+ * A menu of actions opened from an opener (the `opener` slot, given `toggle`, `open` and the ARIA attributes to bind).
  * Arrow keys, Home and End move between actions, a letter jumps to the next action starting with it, Enter chooses,
  * Escape and Tab close. Choosing emits `select` with the action's value. `show()` opens it from elsewhere.
  */
@@ -50,7 +50,7 @@ function toggle(): void {
 /** Open the menu from elsewhere (a long press on what it belongs to), its first action focused. */
 defineExpose({ show: () => show('first') });
 
-function onTriggerKey(event: KeyboardEvent): void {
+function onOpenerKey(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     void show(event.key === 'ArrowDown' ? 'first' : 'last');
@@ -88,12 +88,12 @@ function onListKey(event: KeyboardEvent): void {
   }
 }
 
-defineSlots<{ trigger: (props: { toggle: () => void; open: boolean; attrs: { 'aria-haspopup': 'menu'; 'aria-expanded': 'true' | 'false' } }) => unknown }>();
+defineSlots<{ opener: (props: { toggle: () => void; open: boolean; attrs: { 'aria-haspopup': 'menu'; 'aria-expanded': 'true' | 'false' } }) => unknown }>();
 </script>
 
 <template>
-  <span ref="anchor" class="ui-menu-trigger" @keydown="onTriggerKey">
-    <slot name="trigger" :toggle="toggle" :open="open" :attrs="{ 'aria-haspopup': 'menu', 'aria-expanded': open ? 'true' : 'false' }" />
+  <span ref="anchor" class="ui-menu-opener" @keydown="onOpenerKey">
+    <slot name="opener" :toggle="toggle" :open="open" :attrs="{ 'aria-haspopup': 'menu', 'aria-expanded': open ? 'true' : 'false' }" />
   </span>
   <UiPopover v-model:open="open" :anchor="anchor" :side="side" :align="align" role="menu" :label="label" :take-focus="false">
     <div ref="list" class="ui-menu" @keydown="onListKey">
@@ -113,7 +113,7 @@ defineSlots<{ trigger: (props: { toggle: () => void; open: boolean; attrs: { 'ar
 </template>
 
 <style scoped>
-.ui-menu-trigger { display: inline-flex; }
+.ui-menu-opener { display: inline-flex; }
 .ui-menu { display: grid; padding: var(--space-1); min-width: 180px; }
 .item {
   display: flex; align-items: center; gap: var(--space-3); min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm);

@@ -107,8 +107,8 @@ const PLAYERS: Array<{ id: string; version: number; value: PlayerValue }> = [
   { id: 'rec_player_fibre', version: 1, value: { name: 'Fibrelink', about: 'The internet provider at the new office.', owner: ME } },
 ];
 const EXECUTORS: Array<{ id: string; version: number; value: ExecutorValue }> = [
-  { id: 'rec_exec_builder', version: 1, value: { name: 'Web builder', target: { kind: 'fn', fn: 'code/web_builder' }, trigger: 'when-ready', approval: 'once', limits: { spendPerRun: 2, runsPerDay: 20, concurrency: 2 }, enabled: true, board: 'rec_board_web', owner: ME } },
-  { id: 'rec_exec_claude', version: 1, value: { name: 'Office helper', target: { kind: 'claude', folder: 'D:/office' }, trigger: 'on-request', approval: 'each', limits: { runsPerDay: 5 }, enabled: false, owner: ME } },
+  { id: 'rec_exec_builder', version: 1, value: { name: 'Web builder', target: { kind: 'fn', fn: 'code/web_builder' }, starts: 'when-ready', approval: 'once', limits: { spendPerRun: 2, runsPerDay: 20, concurrency: 2 }, enabled: true, board: 'rec_board_web', owner: ME } },
+  { id: 'rec_exec_claude', version: 1, value: { name: 'Office helper', target: { kind: 'claude', folder: 'D:/office' }, starts: 'on-request', approval: 'each', limits: { runsPerDay: 5 }, enabled: false, owner: ME } },
 ];
 
 /** The project, made around `now` so its dates are always near today. */
@@ -360,12 +360,12 @@ class MockTasks {
 }
 
 /** The executors' runs on some tasks, for their history (`ago`: how long ago each started). */
-const EXECUTIONS: Readonly<Record<string, ReadonlyArray<{ executor: string; status: string; trigger: string; spent: number; ago: number; run?: string; note?: string }>>> = {
+const EXECUTIONS: Readonly<Record<string, ReadonlyArray<{ executor: string; status: string; cause: string; spent: number; ago: number; run?: string; note?: string }>>> = {
   rec_t_redirects: [
-    { executor: 'rec_exec_builder', status: 'failed', trigger: 'when-ready', spent: 0.42, ago: DAY, run: 'run_01JTASKSREDIRECT', note: 'The host refused the redirect file.' },
-    { executor: 'rec_exec_builder', status: 'refused', trigger: 'when-ready', spent: 0, ago: 2 * DAY, note: 'The board was paused.' },
+    { executor: 'rec_exec_builder', status: 'failed', cause: 'when-ready', spent: 0.42, ago: DAY, run: 'run_01JTASKSREDIRECT', note: 'The host refused the redirect file.' },
+    { executor: 'rec_exec_builder', status: 'refused', cause: 'when-ready', spent: 0, ago: 2 * DAY, note: 'The board was paused.' },
   ],
-  rec_t_copy: [{ executor: 'rec_exec_builder', status: 'running', trigger: 'on-request', spent: 0.12, ago: HOUR, run: 'run_01JTASKSCOPYRUN' }],
+  rec_t_copy: [{ executor: 'rec_exec_builder', status: 'running', cause: 'on-request', spent: 0.12, ago: HOUR, run: 'run_01JTASKSCOPYRUN' }],
 };
 
 let state: MockTasks | undefined;

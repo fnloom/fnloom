@@ -10,7 +10,7 @@
  * A type new to the catalog takes its declaration's default (on unless it says `off`). A type a system stops declaring
  * is kept as `gone`, so its stored events stay readable. When a system's update changes a payload type, gin's
  * `compatible()` decides: a type that still accepts the old one (new optional fields, wider enums) is fine; one that
- * doesn't (or drops a field the old had) is marked `changed`, which the trigger engine reads to pause the triggers that no longer type-check.
+ * doesn't (or drops a field the old had) is marked `changed`, which the hook engine reads to pause the hooks that no longer type-check.
  *
  * Admin switches (`setEnabled`, `setSystemEnabled`, `update`) change settings, never declarations, and each is
  * reported (`hub/events.setting_changed`) through the `changed` listener the service wires; the admin API and pages

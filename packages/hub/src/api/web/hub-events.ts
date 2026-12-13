@@ -66,7 +66,7 @@ export function hubEventsPlugin(hub: HubServices, systems: ReturnType<typeof sys
       eventGet: ({ data, user }) => admin().get(data.id, data.details === true, user),
       eventTypes: ({ data, user }) => admin().types(data, user),
       eventSearch: async ({ data, user }) => ({ items: await hub.events.search.search(data, await admin().viewer(user.id)) }),
-      triggerRules: ({ user }) => admin().rules(user),
+      hookRules: ({ user }) => admin().rules(user),
       eventCatalog: ({ data }) => admin().catalog(data),
       setEventSettings: ({ data, user }) => admin().setSettings(data.name, data.settings, user.id),
       setSystemEvents: async ({ data, user }) => ({ changed: await admin().setSystem(data, user.id) }),

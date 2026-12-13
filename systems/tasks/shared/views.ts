@@ -108,7 +108,7 @@ export type Transition = Infer<typeof Transition>;
 
 /** One executor run on a task: which executor, how it is going (starting, running, sent, done, failed, cancelled, refused), its hub run, when, and what it spent. */
 export const Execution = g.obj({
-  executor: Id, status: g.text(), run: g.optional(g.text()), trigger: g.text(), started: g.timestamp(), ended: g.optional(g.timestamp()), spent: g.num({ min: 0 }), note: g.optional(g.text()),
+  executor: Id, status: g.text(), run: g.optional(g.text()), cause: g.text(), started: g.timestamp(), ended: g.optional(g.timestamp()), spent: g.num({ min: 0 }), note: g.optional(g.text()),
 });
 export type Execution = Infer<typeof Execution>;
 

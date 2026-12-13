@@ -18,7 +18,7 @@ quoted and turned into context later.
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): a crawl finished; each search and each page read,
+What a hook can react to (Admin › Events turns each on or off): a crawl finished; each search and each page read,
 off until an admin turns them on since agents make many; and for admins, the search service refusing (no key, the
 plan or its quota) and the headless browser failing to start.
 

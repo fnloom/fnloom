@@ -520,8 +520,8 @@ type Needs<K extends string, T> = [keyof T] extends [never] ? { readonly [P in K
 export type ListenHandler<Cfg, O extends AnyOwn = Own, P = unknown> = (event: ListenEvent<P>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 
 /**
- * A batch from a hub consumer the hub keeps for the system beside its own `listens` (the trigger engine's
- * `triggers`): the whole batch with what the hub says of each event. Throw to have it sent again (at least once).
+ * A batch from a hub consumer the hub keeps for the system beside its own `listens` (the hook engine's
+ * `hooks`): the whole batch with what the hub says of each event. Throw to have it sent again (at least once).
  */
 export type ConsumerHandler<Cfg, O extends AnyOwn = Own> = (batch: HubEventsBatch, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 
@@ -602,7 +602,7 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
      * payload is typed by what the pattern names (`ListenPayload`).
      */
     readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
-    /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`triggers`). */
+    /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`hooks`). */
     readonly consumers?: { readonly [id: string]: ConsumerHandler<ConfigOf<C>, OwnOf<C, Db>> };
     /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
     readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;

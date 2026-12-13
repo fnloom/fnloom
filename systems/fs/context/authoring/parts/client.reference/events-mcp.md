@@ -21,19 +21,19 @@ niche: "developer"
 
 const · `import { EVENTS_MCP } from '@fnloom/sdk'`
 
-The hub MCP preset `events`: the event fns (catalog, type, search, get, wait) and the triggers system's fns and
-context, so an outside agent finds events, reacts by waiting on them, or makes a trigger. Admin-only fns are never
+The hub MCP preset `events`: the event fns (catalog, type, search, get, wait) and the hooks system's fns and
+context, so an outside agent finds events, reacts by waiting on them, or makes a hook. Admin-only fns are never
 exposed (`hub/event_emit_test`).
 
 ```ts
 const EVENTS_MCP = {
   slug: 'events',
   name: 'Events',
-  instructions: 'Events on this hub: hub/events_catalog lists the event types you may listen to (narrow it with words), hub/event_type loads one in full, hub/events_search finds events that happened, hub/event_get reads one, and hub/event_wait waits for the next one (loop on it with the cursor it gives). To react without a loop, make a trigger (triggers/make_trigger) where the triggers system is installed.',
+  instructions: 'Events on this hub: hub/events_catalog lists the event types you may listen to (narrow it with words), hub/event_type loads one in full, hub/events_search finds events that happened, hub/event_get reads one, and hub/event_wait waits for the next one (loop on it with the cursor it gives). To react without a loop, make a hook (hooks/make_hook) where the hooks system is installed.',
   rules: {
     include: {
-      fns: [{ fn: 'hub/events_catalog' }, { fn: 'hub/event_type' }, { fn: 'hub/events_search' }, { fn: 'hub/event_get' }, { fn: 'hub/event_wait' }, { system: 'triggers' }],
-      context: ['hub/events', 'triggers/*'],
+      fns: [{ fn: 'hub/events_catalog' }, { fn: 'hub/event_type' }, { fn: 'hub/events_search' }, { fn: 'hub/event_get' }, { fn: 'hub/event_wait' }, { system: 'hooks' }],
+      context: ['hub/events', 'hooks/*'],
     },
     exclude: {},
   },
@@ -404,7 +404,7 @@ interface EventsProps { event?: string; subject?: { kind: string; id: string } |
 interface · `import { SharingProps } from '@fnloom/sdk'`
 
 Props of the app's sharing card (`SharedComponents.Sharing`): who may see and use one of the person's saved fns (a
-trigger, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
+hook, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
 person.
 
 ```ts

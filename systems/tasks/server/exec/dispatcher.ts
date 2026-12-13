@@ -2,7 +2,7 @@
  * The dispatcher: the tasks system's own loop (in its system context, from `lifecycle.started`), which starts
  * executors' runs and keeps the rest moving between fn calls:
  *
- * - **Triggers** (decided: the executor's own setting): `when-ready` starts a run for a ready task of the executor;
+ * - **Start modes** (decided: the executor's own setting): `when-ready` starts a run for a ready task of the executor;
  *   `at-scheduled-time` for a ready task whose scheduled time has come; `on-request` only when asked (`tasks/run`,
  *   `tasks/run_level`, kept in `exec_requests`). A request waits while the executor is at its limits (how many at once,
  *   runs per day) and is refused, with the owner told, when something must change first (switched off, board paused,
@@ -33,7 +33,7 @@ import type { TaskStore, TasksDb } from '../store.ts';
 import { saveTaskRecord } from '../typerefs.ts';
 import { claimLapsed, emit, graphFlips, scanDates, SCAN_EVERY } from '../events.ts';
 import { blocker } from './limits.ts';
-import { execOf, type ExecRunRow, type ExecStore, type ExecTrigger } from './store.ts';
+import { execOf, type ExecRunRow, type ExecStore, type ExecCause } from './store.ts';
 import { startDueSeries } from './series.ts';
 
 const { Board, Executor, Task } = stored;
@@ -187,20 +187,20 @@ export class Dispatcher {
     const fns = await executorFns(ctx);
 
     // what to start: the runs asked for, then ready tasks of executors that start by themselves
-    const candidates: Array<{ task: string; executor: string; trigger: ExecTrigger; batch: string | null; request: boolean }> = [];
+    const candidates: Array<{ task: string; executor: string; cause: ExecCause; batch: string | null; request: boolean }> = [];
     for (const request of await exec.requests()) {
       const row = await store.row(request.task);
       const executor = request.executor ?? row?.executor ?? null;
       if (row === undefined || executor === null || isClosed(row.state)) { await exec.dropRequest(request.task); continue; }
-      candidates.push({ task: request.task, executor, trigger: request.batch === null ? 'request' : 'level', batch: request.batch, request: true });
+      candidates.push({ task: request.task, executor, cause: request.batch === null ? 'request' : 'level', batch: request.batch, request: true });
     }
     const { rows: ready } = await store.find({ ready: true }, 'urgency', { offset: 0, limit: 200 });
     for (const row of ready) {
       if (row.executor === null) { continue; }
       const executor = await executorOf(row.executor);
       if (executor === undefined) { continue; }
-      if (executor.trigger === 'when-ready') { candidates.push({ task: row.id, executor: row.executor, trigger: 'ready', batch: null, request: false }); }
-      if (executor.trigger === 'at-scheduled-time' && row.scheduled !== null && row.scheduled <= now) { candidates.push({ task: row.id, executor: row.executor, trigger: 'scheduled', batch: null, request: false }); }
+      if (executor.starts === 'when-ready') { candidates.push({ task: row.id, executor: row.executor, cause: 'ready', batch: null, request: false }); }
+      if (executor.starts === 'at-scheduled-time' && row.scheduled !== null && row.scheduled <= now) { candidates.push({ task: row.id, executor: row.executor, cause: 'scheduled', batch: null, request: false }); }
     }
 
     const seen = new Set<string>();
@@ -221,7 +221,7 @@ export class Dispatcher {
       const refuse = async (why: string) => {
         if (!candidate.request) { return; }
         await exec.dropRequest(candidate.task);
-        await exec.addRun({ id: `refused:${candidate.task}:${String(now)}`, task: candidate.task, executor: candidate.executor, board: row.board, run: null, status: 'refused', trigger: candidate.trigger, batch: candidate.batch, started: now, note: why });
+        await exec.addRun({ id: `refused:${candidate.task}:${String(now)}`, task: candidate.task, executor: candidate.executor, board: row.board, run: null, status: 'refused', cause: candidate.cause, batch: candidate.batch, started: now, note: why });
         await exec.update(`refused:${candidate.task}:${String(now)}`, { ended: now });
         if (fn !== undefined) { await ctx.runs.notify(fn, { title: `Didn't start: ${row.name}`, body: why, tone: 'failed', key: `tasks:refused:${candidate.task}` }).catch(() => undefined); }
         await emit(ctx, tasks.events['executor.refused'], { task: candidate.task, name: row.name, board: row.board, executor: candidate.executor, why });
@@ -249,7 +249,7 @@ export class Dispatcher {
           args: { task: candidate.task }, key, priority: 'background',
           ...(executor.limits.spendPerRun === undefined ? {} : { maxSpend: executor.limits.spendPerRun }),
         });
-        await exec.addRun({ id: key, task: candidate.task, executor: candidate.executor, board: row.board, run: started.run, status: 'starting', trigger: candidate.trigger, batch: candidate.batch, started: now });
+        await exec.addRun({ id: key, task: candidate.task, executor: candidate.executor, board: row.board, run: started.run, status: 'starting', cause: candidate.cause, batch: candidate.batch, started: now });
         await exec.dropRequest(candidate.task);
       } catch (error) {
         await refuse(`The hub didn't start it: ${error instanceof Error ? error.message : String(error)}`);

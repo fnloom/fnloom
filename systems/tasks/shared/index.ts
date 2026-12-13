@@ -698,7 +698,7 @@ export const tasks = system('tasks', {
       }),
       run: fn({
         group: 'tasks',
-        description: 'Ask a task\'s executor to work on it now, whatever its executor\'s trigger: it starts when the executor\'s limits allow (how many at once, runs per day, the board\'s spend cap), and reports to the task\'s assignee.',
+        description: 'Ask a task\'s executor to work on it now, whatever its executor\'s start mode: it starts when the executor\'s limits allow (how many at once, runs per day, the board\'s spend cap), and reports to the task\'s assignee.',
         args: g.obj({
           task: g.field(Id, { docs: 'The task\'s id.' }),
           executor: g.field(g.optional(Id), { docs: 'Another executor to use this time (tasks/setup lists them); default the task\'s own.' }),
@@ -788,7 +788,7 @@ export const tasks = system('tasks', {
           types: g.list(g.obj({ id: Id, key: g.text(), label: g.text(), description: g.optional(g.text()), fields: g.list(g.text()), doneChecks: g.num({ whole: true }), review: g.text() })),
           categories: g.list(g.obj({ id: Id, key: g.text(), label: g.text(), parent: g.optional(g.text()) })),
           players: g.list(g.obj({ id: Id, name: g.text(), about: g.optional(g.text()) })),
-          executors: g.list(g.obj({ id: Id, name: g.text(), target: g.text(), trigger: g.text(), enabled: g.bool() })),
+          executors: g.list(g.obj({ id: Id, name: g.text(), target: g.text(), starts: g.text(), enabled: g.bool() })),
           subStatuses: g.field(g.list(g.obj({ state: State, subStatuses: g.list(g.text()), default: g.optional(g.text()) })), { docs: 'The states that have sub-statuses: their texts in order, and the one a task gets on moving into the state.' }),
         }),
         tags: ['read'],
@@ -873,7 +873,7 @@ export const tasks = system('tasks', {
           id: g.optional(Id),
           name: g.optional(ExecutorFields.name),
           target: g.optional(ExecutorFields.target),
-          trigger: g.optional(ExecutorFields.trigger),
+          starts: g.optional(ExecutorFields.starts),
           approval: g.optional(ExecutorFields.approval),
           limits: g.optional(ExecutorFields.limits),
           enabled: g.optional(g.bool()),
@@ -885,7 +885,7 @@ export const tasks = system('tasks', {
         deps: { saveFn: hub.fns.fns_save, allowRuns: hub.fns.fns_allow_runs },
         effects: { mode: 'write', free: true, writes: ['tasks/Executor'] },
         status: phases('Saving an executor…', 'Saved an executor', 'Saving an executor failed'),
-        examples: [{ args: { name: 'Web builder', target: { kind: 'fn', fn: 'code/web_builder' }, trigger: 'on-request', approval: 'once', limits: { spendPerRun: 2, runsPerDay: 20 } } }],
+        examples: [{ args: { name: 'Web builder', target: { kind: 'fn', fn: 'code/web_builder' }, starts: 'on-request', approval: 'once', limits: { spendPerRun: 2, runsPerDay: 20 } } }],
       }),
       setup_remove: fn({
         group: 'setup',

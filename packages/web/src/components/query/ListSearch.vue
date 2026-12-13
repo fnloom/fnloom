@@ -177,7 +177,7 @@ defineExpose({ focus: () => { if (props.compact) { void openBox(); } else { box.
 <style scoped>
 .list-search { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2); min-width: 0; container-type: inline-size; }
 .side { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; min-height: var(--control); margin-left: auto; }
-.side :deep(.ui-menu-trigger) { min-width: 0; }
+.side :deep(.ui-menu-opener) { min-width: 0; }
 /* the page's additions stand as tall as the sort and in its type size, so the row's controls match */
 .extra { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .extra > :deep(*) { height: var(--control); font-size: var(--text-sm); }

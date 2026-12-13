@@ -1,7 +1,7 @@
 ### Declaring the events a system emits
 
 An event is a fact the system tells the hub: "a task moved", "mail came in", "a sync failed". The hub keeps each one in
-its ordered log, and whoever may see it (a person's trigger, another system that listens, an admin's page) hears it.
+its ordered log, and whoever may see it (a person's hook, another system that listens, an admin's page) hears it.
 Declare each beside the fns, in the contract's `events`, with `event()`:
 
 ```ts
@@ -41,7 +41,7 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
 - `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
   fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed (see
   [Searching and embedding](#searching-and-embedding)).
-- **The sample** is checked against the payload as the contract is built; it is what triggers are tested with.
+- **The sample** is checked against the payload as the contract is built; it is what hooks are tested with.
 - `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by
   default; more is dropped and counted, never queued); `audit: true` also writes an audit entry.
 - **Kits** share one set across systems with `kitEvents({ … })`: each event gets its key as its `family`, every event of
@@ -175,15 +175,15 @@ what its audience lets them. `hub/events_catalog` finds event types by words and
 `hub/event_wait` lets an outside agent loop on the next event. A system's `basics` context item gets a line naming the
 events it declares, generated as its contract is imported, so declare a `basics` item if agents should know them.
 
-### Reacting for people: triggers
+### Reacting for people: hooks
 
-A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the
-first-party `triggers` system keeps one hub consumer for every trigger, judged as each trigger's owner, and starts the
+A person who wants something done when an event happens makes a hook (`hooks/make_hook`), not a system: the
+first-party `hooks` system keeps one hub consumer for every hook, judged as each hook's owner, and starts the
 firings as them. A system needs nothing to be reacted to beyond declaring its events well: a description that says
 when it fires and when not, a sample, `subject` (the default per-key order and debounce key), and `untrusted` for every
 field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`; the hub
 MCP preset `events` gives outside agents the same fns, `hub/events_search` and `hub/event_wait`.
 
-A hub consumer kept for a system besides its own `listens` (the trigger engine's `triggers`) hands its batches to the
-implementation's `consumers` handler of that id, whole: `consumers: { triggers: async (batch, ctx) => { … } }`, where
-`batch.triggers` says which triggers each event is for. Only the triggers system has one today.
+A hub consumer kept for a system besides its own `listens` (the hook engine's `hooks`) hands its batches to the
+implementation's `consumers` handler of that id, whole: `consumers: { hooks: async (batch, ctx) => { … } }`, where
+`batch.hooks` says which hooks each event is for. Only the hooks system has one today.

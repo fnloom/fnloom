@@ -4,7 +4,7 @@ import { compactionFacts, compactionLine, inForce, placeCompactions, resolvedWor
 import { threadItems } from './thread.ts';
 
 describe('a compaction line', () => {
-  it('says the sizes, the trigger and the model; marks cut short and undone; says why one failed; and "Compacting…" while running', () => {
+  it('says the sizes, the cause and the model; marks cut short and undone; says why one failed; and "Compacting…" while running', () => {
     expect(compactionLine(compaction({ trigger: 'manual' }))).toEqual({ text: 'Compacted 142k → 6.0k tokens · Compact now · gpt-4.1-mini', tone: 'done' });
     expect(compactionLine(compaction({ trigger: 'threshold', cutShort: true })).text).toBe('Compacted 142k → 6.0k tokens · the next message went over the threshold · gpt-4.1-mini · cut short');
     expect(compactionLine(compaction({ undone: true })).tone).toBe('undone');

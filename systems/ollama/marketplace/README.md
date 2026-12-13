@@ -24,7 +24,7 @@ model can still be typed by name, with a hint when the name looks like a slip (`
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off), all for admins except the last:
+What a hook can react to (Admin › Events turns each on or off), all for admins except the last:
 
 - The server starting, running, stopping, crashing, and staying stopped after crashing too often.
 - Ollama installed, or an install that failed.

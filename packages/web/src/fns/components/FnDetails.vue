@@ -12,11 +12,11 @@
  * fn) has two tabs (`v-model:tab`, URL-bound by the page or the modal): About (all of the above) and Injected (what is
  * injected into its system prompt, each item with its per-agent switch and order, `InjectedList`).
  */
-import { TRIGGER_KIND, type InjectionView, type QualifiedName, type RunId } from '@fnloom/core';
+import { HOOK_KIND, type InjectionView, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, onBeforeUnmount, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { links } from '../../app/routes.ts';
-import { TRIGGERS } from '../../components/events/logic.ts';
+import { HOOKS } from '../../components/events/logic.ts';
 import InjectedList from '../../admin/components/InjectedList.vue';
 import LoadState from '../../admin/components/LoadState.vue';
 import { AGENT_KIND, fnTabs, type FnTab } from '../../admin/logic/injected.ts';
@@ -50,8 +50,8 @@ const slots = defineSlots<{ runs?: () => unknown }>();
 
 const { admin, chat, fns, toasts, pages: systemPages } = useStores();
 const router = useRouter();
-/** "Run this when…": the trigger builder with this fn as what it runs, when the triggers system is live. */
-const whenTo = computed(() => (systemPages.page(TRIGGERS, 'new') === undefined || record.value?.decl.kind === TRIGGER_KIND ? undefined : links.systemPage(TRIGGERS, 'new', [], { target: props.name })));
+/** "Run this when…": the hook builder with this fn as what it runs, when the hooks system is live. */
+const whenTo = computed(() => (systemPages.page(HOOKS, 'new') === undefined || record.value?.decl.kind === HOOK_KIND ? undefined : links.systemPage(HOOKS, 'new', [], { target: props.name })));
 const store = admin.fn;
 const now = useNow(30_000);
 /** The fn's record once it is this fn's (a fn opened in place of another shows a skeleton until its own arrives). */

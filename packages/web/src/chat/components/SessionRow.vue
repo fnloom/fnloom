@@ -85,7 +85,7 @@ function save(): void {
       </span>
     </button>
     <UiMenu v-if="!editing && !theirs" ref="menu" :items="items" :label="`${session.title} actions`" @select="choose">
-      <template #trigger="{ toggle, attrs }">
+      <template #opener="{ toggle, attrs }">
         <UiIconButton class="menu" size="sm" icon="more" :label="`More for ${session.title}`" v-bind="attrs" @click="toggle" />
       </template>
     </UiMenu>

@@ -38,7 +38,7 @@ Settings, or asked for when the widget is made.
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): a widget saved, and a widget that no longer fits
+What a hook can react to (Admin › Events turns each on or off): a widget saved, and a widget that no longer fits
 its source (a column it draws was renamed or removed), told once a day per widget.
 
 ## Limits

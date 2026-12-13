@@ -99,9 +99,9 @@ export const ROUTES = {
   adminEventLog: 'admin-event-log',
   /** One event in the admin area (`/admin/events/log/<id>`). */
   adminEvent: 'admin-event',
-  /** Admin › Events › Listeners (`/admin/events/listeners`): every durable consumer and the triggers by owner. */
+  /** Admin › Events › Listeners (`/admin/events/listeners`): every durable consumer and the hooks by owner. */
   adminEventListeners: 'admin-event-listeners',
-  /** Admin › Events › Settings (`/admin/events/settings`): who may make triggers, presets, caps, the kill switch. */
+  /** Admin › Events › Settings (`/admin/events/settings`): who may make hooks, presets, caps, the kill switch. */
   adminEventSettings: 'admin-event-settings',
   /** One event for anyone who may see it (`/event/<id>`): "Events about this" and "My events" lead here. */
   event: 'event',

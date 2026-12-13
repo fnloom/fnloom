@@ -5,7 +5,7 @@
  * typed and checked by the contract's gin types. Services are read when a fn runs, never while registering. Every one
  * keeps to what the run's person may see and use (their `AccessScope`): search hits, loads and results alike.
  */
-import { allowedPresets, mayMakeTriggers, TRIGGER_KIND, triggerPresetOf, itemVersionId, mintId, RULE_ONLY_NAMES, type Policy, mapConcurrent, clipMarked, ContextCrawlArgs, modelSeesContext, effectCovered, effectsLine, CtxSearchArgs, ctxSearchQuery, FnDecl, FnExamplesQuery, FnRouting, FnSearchArgs, fnsSearchQuery, modelSearchPage, QualifiedName, qualify, splitName, SystemName, type FnRefusal, type ContextCrawlResult, type ContextRecord, type CrawledContext, type FnSearchPage, type FnSearchQuery, type ModelSearchPage, type LoadContextResult, type LoadFnsResult, type SearchItemKind, type ActorId, type FnExample, Json, type IndexedKind, type RegistryEffect, type Participant, type Run, type Session, type SessionId, type UndoOutcome } from '@fnloom/core';
+import { allowedPresets, mayMakeHooks, HOOK_KIND, hookPresetOf, itemVersionId, mintId, RULE_ONLY_NAMES, type Policy, mapConcurrent, clipMarked, ContextCrawlArgs, modelSeesContext, effectCovered, effectsLine, CtxSearchArgs, ctxSearchQuery, FnDecl, FnExamplesQuery, FnRouting, FnSearchArgs, fnsSearchQuery, modelSearchPage, QualifiedName, qualify, splitName, SystemName, type FnRefusal, type ContextCrawlResult, type ContextRecord, type CrawledContext, type FnSearchPage, type FnSearchQuery, type ModelSearchPage, type LoadContextResult, type LoadFnsResult, type SearchItemKind, type ActorId, type FnExample, Json, type IndexedKind, type RegistryEffect, type Participant, type Run, type Session, type SessionId, type UndoOutcome } from '@fnloom/core';
 import { AllowedRuns, canonicalJson, hub, parseValue, RemovedFn, SAVE_FN_TAKEN, SavedFn, sha256, wireType } from '@fnloom/sdk';
 import type { AccessService } from '../access/index.ts';
 import type { FnFactsService, FnsServices } from '../fns/index.ts';
@@ -83,27 +83,27 @@ export interface HubFnDeps {
   readonly searchLoadMax?: number;
 }
 
-/** The error code of a trigger the admin's events settings don't allow its person to make (who may, which presets). */
-export const TRIGGER_NOT_ALLOWED = 'trigger-not-allowed';
+/** The error code of a hook the admin's events settings don't allow its person to make (who may, which presets). */
+export const HOOK_NOT_ALLOWED = 'hook-not-allowed';
 
 /**
- * Refuse a trigger (a fn of `triggers/trigger`) its person may not save: the admin chose who may make triggers
- * (`triggers.who`) and which reaction presets people who aren't admins may use (`triggers.kinds`, absent: all but
+ * Refuse a hook (a fn of `hooks/hook`) its person may not save: the admin chose who may make hooks
+ * (`hooks.who`) and which reaction presets people who aren't admins may use (`hooks.kinds`, absent: all but
  * "call any fn"). The preset is read from the target fn (`do.fn`) and its kind. Admins may use every preset.
  */
-export async function checkTriggerRules(deps: Pick<HubFnDeps, 'store' | 'access' | 'catalog'>, person: ActorId, payload: unknown): Promise<void> {
+export async function checkHookRules(deps: Pick<HubFnDeps, 'store' | 'access' | 'catalog'>, person: ActorId, payload: unknown): Promise<void> {
   const scope = await deps.access(person);
   const settings = (await readEventsSettings(deps.store())).value;
   const groups = (await allRows(deps.store().table('memberships'), { where: { user: person } })).map((row) => row.group);
-  if (!mayMakeTriggers(settings, scope.admin, groups)) throw new RunRefused(fnError('caller', 'An admin chose who may make triggers, and this person isn\'t one of them.', TRIGGER_NOT_ALLOWED));
+  if (!mayMakeHooks(settings, scope.admin, groups)) throw new RunRefused(fnError('caller', 'An admin chose who may make hooks, and this person isn\'t one of them.', HOOK_NOT_ALLOWED));
   const target = typeof payload === 'object' && payload !== null && 'do' in payload && typeof payload.do === 'object' && payload.do !== null && 'fn' in payload.do && typeof payload.do.fn === 'string' ? payload.do.fn : undefined;
   if (target === undefined) return;
   const name = QualifiedName.safeParse(target);
   const kind = name.success ? (await deps.catalog().fn(name.data))?.decl.kind : undefined;
-  const preset = triggerPresetOf(target, kind);
+  const preset = hookPresetOf(target, kind);
   const allowed = allowedPresets(settings, scope.admin);
   if (!allowed.includes(preset)) {
-    throw new RunRefused(fnError('caller', `An admin chose which reactions triggers may have, and ${target} (${preset === 'fn' ? 'calling any fn' : preset}) isn't one of them: use ${allowed.join(', ') || 'none'}.`, TRIGGER_NOT_ALLOWED));
+    throw new RunRefused(fnError('caller', `An admin chose which reactions hooks may have, and ${target} (${preset === 'fn' ? 'calling any fn' : preset}) isn't one of them: use ${allowed.join(', ') || 'none'}.`, HOOK_NOT_ALLOWED));
   }
 }
 
@@ -467,7 +467,7 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     if (existing?.origin === 'contract') throw new RunRefused(fnError('caller', `${name} is one of ${system}'s own fns and can't be saved over`, SAVE_FN_TAKEN));
     await checkDeclared(deps, parent, { thing: 'fns', action: existing === undefined ? 'create' : 'update', kind: kind.data });
     const person = ctx.request.run.user.id;
-    if (kind.data === TRIGGER_KIND) await checkTriggerRules(deps, person, args.payload);
+    if (kind.data === HOOK_KIND) await checkHookRules(deps, person, args.payload);
     const decl: FnDecl = {
       name: args.name, description: args.description, ...(args.instructions === undefined ? {} : { instructions: args.instructions }), kind: kind.data, payload: args.payload,
       // its kind works out the signature from the payload

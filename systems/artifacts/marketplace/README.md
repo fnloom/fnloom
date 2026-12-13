@@ -17,7 +17,7 @@ change is checked, drawn as a picture, and can be exported.
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): an artifact made, changed (once per chat turn in a
+What a hook can react to (Admin › Events turns each on or off): an artifact made, changed (once per chat turn in a
 while, not for every small edit), found broken by its check, reverted, exported, shared or taken out of the shared
 library, copied and deleted. Each is seen by whoever sees the artifact.
 

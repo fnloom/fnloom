@@ -67,7 +67,7 @@ export const EVENT_POISON_AFTER = 10;
 /** A consumer this many events behind, or this old (ms), is `behind`. */
 export const EVENT_BEHIND_EVENTS = 10_000;
 export const EVENT_BEHIND_AGE = 3_600_000;
-/** How deep a cause chain goes before triggers stop firing on it (an admin sets 1 to `EVENT_MAX_DEPTH_CAP`). */
+/** How deep a cause chain goes before hooks stop firing on it (an admin sets 1 to `EVENT_MAX_DEPTH_CAP`). */
 export const EVENT_MAX_DEPTH = 4;
 export const EVENT_MAX_DEPTH_CAP = 10;
 /** One save or remove call changing more records of a type than this emits one bulk event instead of one each. */
@@ -465,8 +465,8 @@ export const EventRecord = z.object({
   /** The event whose reaction caused this one, and how deep that chain is (0: nothing caused it). */
   cause: EventId.optional(),
   depth: z.number().int().min(0),
-  /** The trigger whose run caused it (its run, or a run below it, carried the trigger's cause). */
-  causeTrigger: QualifiedName.optional(),
+  /** The hook whose run caused it (its run, or a run below it, carried the hook's cause). */
+  causeHook: QualifiedName.optional(),
   dedupe: z.string().optional(),
   sensitivity: EventSensitivity,
   /** The payload's size, encoded (bytes). */
@@ -494,7 +494,7 @@ export const EventView = z.object({
   payload: JsonObject.optional(),
   cause: EventId.optional(),
   depth: z.number().int().min(0),
-  causeTrigger: QualifiedName.optional(),
+  causeHook: QualifiedName.optional(),
   sensitivity: EventSensitivity,
   test: z.literal(true).optional(),
   family: z.string().optional(),
@@ -514,7 +514,7 @@ export function eventView(record: EventRecord, extra: { readonly for?: ActorId |
     ...(record.subjectKey === undefined ? {} : { subjectKey: record.subjectKey }),
     ...(record.payload === undefined || extra.payload === false ? {} : { payload: record.payload }),
     ...(record.cause === undefined ? {} : { cause: record.cause }),
-    ...(record.causeTrigger === undefined ? {} : { causeTrigger: record.causeTrigger }),
+    ...(record.causeHook === undefined ? {} : { causeHook: record.causeHook }),
     ...(record.test === true ? { test: true as const } : {}),
     ...(record.family === undefined ? {} : { family: record.family }),
     ...(extra.for === undefined ? {} : { for: extra.for }),
@@ -572,11 +572,11 @@ export const PoisonedEvent = z.object({ seq: z.number().int().min(1), id: EventI
 export type PoisonedEvent = z.infer<typeof PoisonedEvent>;
 
 /** The kinds of durable consumer. */
-export const EVENT_CONSUMER_KINDS = ['system', 'triggers', 'forward', 'hub'] as const;
+export const EVENT_CONSUMER_KINDS = ['system', 'hooks', 'forward', 'hub'] as const;
 export const EventConsumerKind = z.enum(EVENT_CONSUMER_KINDS);
 export type EventConsumerKind = z.infer<typeof EventConsumerKind>;
 
-/** A durable consumer's cursor and state (`eventConsumers`). Its id is `<kind>:<name>` (`system:tasks`, `triggers`). */
+/** A durable consumer's cursor and state (`eventConsumers`). Its id is `<kind>:<name>` (`system:tasks`, `hooks`). */
 export const EventConsumerRecord = z.object({
   id: z.string().min(1),
   kind: EventConsumerKind,
@@ -634,8 +634,8 @@ export function eventHour(at: number): string {
 
 // ─── The link ─────────────────────────────────────────────────────────────────
 
-/** A cause a run carries: the event a trigger fired on, the trigger, and the chain's depth so far. */
-export const EventCause = z.object({ event: EventId, trigger: QualifiedName.optional(), depth: z.number().int().min(0) });
+/** A cause a run carries: the event a hook fired on, the hook, and the chain's depth so far. */
+export const EventCause = z.object({ event: EventId, hook: QualifiedName.optional(), depth: z.number().int().min(0) });
 export type EventCause = z.infer<typeof EventCause>;
 
 /** One emit, as a system sends it. */
@@ -646,7 +646,7 @@ export const EmitEvent = z.object({
   payload: JsonObject,
   /** The run it happens in: the hub stamps its person, chat and cause. Refused unless the run is this instance's. */
   run: RunId.optional(),
-  /** What this event follows from, when the system knows (a trigger's event it is reacting to). */
+  /** What this event follows from, when the system knows (a hook's event it is reacting to). */
   cause: EventId.optional(),
   /** Overrides the subject key the reactions keep in order (default: the subject). */
   subjectKey: z.string().min(1).max(200).optional(),
@@ -671,20 +671,20 @@ export const EmitEventsAnswer = z.object({ results: z.array(EmitResult) });
 export type EmitEventsAnswer = z.infer<typeof EmitEventsAnswer>;
 
 /**
- * For the trigger engine's consumer (`triggers`): which triggers one event is for, each judged as its owner (only
- * triggers whose owner may see the event now are named), and which of those the event's type changed under (the
- * catalog marked it `changed` and its hash is not the one the trigger's programs were checked against: stale).
+ * For the hook engine's consumer (`hooks`): which hooks one event is for, each judged as its owner (only
+ * hooks whose owner may see the event now are named), and which of those the event's type changed under (the
+ * catalog marked it `changed` and its hash is not the one the hook's programs were checked against: stale).
  */
-export const TriggerDelivery = z.object({ event: EventId, triggers: z.array(QualifiedName).min(1), stale: z.array(QualifiedName).optional() });
-export type TriggerDelivery = z.infer<typeof TriggerDelivery>;
+export const HookDelivery = z.object({ event: EventId, hooks: z.array(QualifiedName).min(1), stale: z.array(QualifiedName).optional() });
+export type HookDelivery = z.infer<typeof HookDelivery>;
 
 /** Events the hub pushes to a system that listens (`hubEvents`); answering OK takes them. */
 export const HubEventsBatch = z.object({
   consumer: z.string(),
   events: z.array(EventView).min(1).max(EVENT_BATCH_MAX),
-  /** The trigger engine's consumer only: the triggers each event is for. */
-  triggers: z.array(TriggerDelivery).optional(),
-  /** The trigger engine's consumer only: the admin's events settings it must keep to (Settings › Hub › Events). */
+  /** The hook engine's consumer only: the hooks each event is for. */
+  hooks: z.array(HookDelivery).optional(),
+  /** The hook engine's consumer only: the admin's events settings it must keep to (Settings › Hub › Events). */
   settings: z.object({ maxDepth: z.number().int().min(1), firingsPerDay: z.number().int().min(0) }).optional(),
 });
 export type HubEventsBatch = z.infer<typeof HubEventsBatch>;
@@ -693,76 +693,76 @@ export type HubEventsBatch = z.infer<typeof HubEventsBatch>;
 export const EventsOnNotice = z.object({ on: z.array(EventLocalName) });
 export type EventsOnNotice = z.infer<typeof EventsOnNotice>;
 
-/** The window modes a trigger gathers events in (the triggers system's payload builds on these). */
+/** The window modes a hook gathers events in (the hooks system's payload builds on these). */
 export const EVENT_WINDOW_MODES = ['each', 'debounce', 'batch', 'once'] as const;
 export const EventWindowMode = z.enum(EVENT_WINDOW_MODES);
 export type EventWindowMode = z.infer<typeof EventWindowMode>;
 
-// ─── Triggers ─────────────────────────────────────────────────────────────────
+// ─── Hooks ─────────────────────────────────────────────────────────────────
 
-/** The first-party system that reacts to events (`systems/triggers`). */
-export const TRIGGERS_SYSTEM = 'triggers';
-/** The kind its triggers are saved fns of. */
-export const TRIGGER_KIND = 'triggers/trigger';
-/** The id of the one durable consumer the hub keeps for every trigger (kind `triggers`). */
-export const TRIGGERS_CONSUMER = 'triggers';
-/** The most event patterns one trigger listens to. */
-export const TRIGGER_EVENTS_MAX = 20;
+/** The first-party system that reacts to events (`systems/hooks`). */
+export const HOOKS_SYSTEM = 'hooks';
+/** The kind its hooks are saved fns of. */
+export const HOOK_KIND = 'hooks/hook';
+/** The id of the one durable consumer the hub keeps for every hook (kind `hooks`). */
+export const HOOKS_CONSUMER = 'hooks';
+/** The most event patterns one hook listens to. */
+export const HOOK_EVENTS_MAX = 20;
 
 /**
- * The parts of a trigger's payload the hub reads to deliver events to it; the rest is the triggers system's own.
+ * The parts of a hook's payload the hub reads to deliver events to it; the rest is the hooks system's own.
  * `on.types` holds, per event name, the payload type hash (the catalog's `typeHash`) its programs were checked
  * against, so the hub can say when a type changed under it.
  */
-export const TriggerListen = z.object({
+export const HookListen = z.object({
   on: z.object({
-    events: z.array(EventPattern).min(1).max(TRIGGER_EVENTS_MAX),
+    events: z.array(EventPattern).min(1).max(HOOK_EVENTS_MAX),
     /** Whether it hears test events (`hub/event_emit_test`). */
     tests: z.boolean().optional(),
     types: z.record(z.string(), z.string()).optional(),
   }).loose(),
   paused: z.unknown().optional(),
 }).loose();
-export type TriggerListen = z.infer<typeof TriggerListen>;
+export type HookListen = z.infer<typeof HookListen>;
 
 // ─── The hub option and the admin API ─────────────────────────────────────────
 
 /** The hub option holding the events settings (`hubOptions`, Settings › Hub › Events). */
 export const EVENTS_OPTION = 'events';
 
-/** Who may make listeners (triggers): everyone, admins, or the members of some groups (and admins). */
+/** Who may make listeners (hooks): everyone, admins, or the members of some groups (and admins). */
 export const EventListenerMakers = z.union([z.enum(['everyone', 'admins']), z.array(ActorId).min(1)]);
 export type EventListenerMakers = z.infer<typeof EventListenerMakers>;
 
 /**
- * The hub's events settings: who may make triggers and with which reaction presets (absent: all but "call any fn"),
- * each person's daily caps, how deep a cause chain may go before triggers stop firing, whether personal events may be
- * embedded by a cloud embedder, and the kill switch that pauses every trigger (events still store).
+ * The hub's events settings: who may make hooks and with which reaction presets (absent: all but "call any fn"),
+ * each person's daily caps, how deep a cause chain may go before hooks stop firing, whether personal events may be
+ * embedded by a cloud embedder, and the kill switch that pauses every hook (events still store).
  */
 export const EventsHubSettings = z.object({
-  triggers: z.object({
+  hooks: z.object({
     who: EventListenerMakers,
-    /** The reaction presets people who aren't admins may use (the trigger builder's); absent: all but `fn`. */
+    /** The reaction presets people who aren't admins may use (the hook builder's); absent: all but `fn`. */
     kinds: z.array(z.string().min(1).max(40)).max(40).optional(),
   }),
   perPerson: z.object({
     firingsPerDay: z.number().int().min(0).max(100_000),
-    activeTriggers: z.number().int().min(0).max(10_000),
-    /** Spend through triggers a day (USD); absent: the person's own budgets decide. */
+    activeHooks: z.number().int().min(0).max(10_000),
+    /** Spend through hooks a day (USD); absent: the person's own budgets decide. */
     spendPerDay: z.number().min(0).max(100_000).optional(),
   }),
   maxDepth: z.number().int().min(1).max(EVENT_MAX_DEPTH_CAP),
   /** Embed `personal` events with a cloud embedder too (default: only a local one embeds them). */
   embedPersonalInCloud: z.boolean(),
-  /** "Pause all triggers": the trigger engine fires nothing while on; events still store. */
-  pauseTriggers: z.boolean(),
+  /** "Pause all hooks": the hook engine fires nothing while on; events still store. */
+  pauseHooks: z.boolean(),
 });
 export type EventsHubSettings = z.infer<typeof EventsHubSettings>;
 
 /**
- * The reaction presets of the trigger builder (`EventsHubSettings.triggers.kinds`), each a kind of target fn:
+ * The reaction presets of the hook builder (`EventsHubSettings.hooks.kinds`), each a kind of target fn:
  *
- * - `notify`: `triggers/notify` (a notice to the trigger's owner);
+ * - `notify`: `hooks/notify` (a notice to the hook's owner);
  * - `task`: `tasks/create`;
  * - `chat`: `hub/chat_send` (into a chat);
  * - `schedule`: `schedule/add` ("remind me a day before");
@@ -771,63 +771,63 @@ export type EventsHubSettings = z.infer<typeof EventsHubSettings>;
  * - `agent`: an agent (a model answers: `hub/agent`, `claude/send`, `tasks/worker`, a fn named `agent…` or `ask…`);
  * - `fn`: any other fn the person may run ("call any fn").
  */
-export const TRIGGER_PRESETS = ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'] as const;
-export const TriggerPreset = z.enum(TRIGGER_PRESETS);
-export type TriggerPreset = z.infer<typeof TriggerPreset>;
+export const HOOK_PRESETS = ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'] as const;
+export const HookPreset = z.enum(HOOK_PRESETS);
+export type HookPreset = z.infer<typeof HookPreset>;
 
 /** The presets people who aren't admins may use when the admin hasn't chosen: all but "call any fn". */
-export const TRIGGER_PRESETS_DEFAULT: readonly TriggerPreset[] = TRIGGER_PRESETS.filter((preset) => preset !== 'fn');
+export const HOOK_PRESETS_DEFAULT: readonly HookPreset[] = HOOK_PRESETS.filter((preset) => preset !== 'fn');
 
 /** The fixed target of each preset that has one. */
-export const TRIGGER_PRESET_FNS: Readonly<Partial<Record<TriggerPreset, string>>> = {
-  notify: 'triggers/notify', task: 'tasks/create', chat: 'hub/chat_send', schedule: 'schedule/add',
+export const HOOK_PRESET_FNS: Readonly<Partial<Record<HookPreset, string>>> = {
+  notify: 'hooks/notify', task: 'tasks/create', chat: 'hub/chat_send', schedule: 'schedule/add',
 };
 /** The kind of fn each preset that picks among fns of one kind runs. */
-export const TRIGGER_PRESET_KINDS: Readonly<Partial<Record<TriggerPreset, string>>> = { program: 'code/program', api: 'api/request' };
+export const HOOK_PRESET_KINDS: Readonly<Partial<Record<HookPreset, string>>> = { program: 'code/program', api: 'api/request' };
 
 /** Whether a fn answers with a model (an agent, a chat, Claude): such targets need a spend cap per firing. */
 export function isAgentFn(fn: string): boolean {
   return /^(hub\/(chat_send|subagent|agent|chat)|claude\/send|tasks\/worker)$/.test(fn) || /(^|\/)(agent|ask)[a-z_]*$/.test(fn);
 }
 
-/** Which preset a trigger's target is: by its fixed fn, its kind, or an agent; anything else is "call any fn". */
-export function triggerPresetOf(target: string, kind?: string): TriggerPreset {
-  for (const preset of TRIGGER_PRESETS) if (TRIGGER_PRESET_FNS[preset] === target) return preset;
-  for (const preset of TRIGGER_PRESETS) if (kind !== undefined && TRIGGER_PRESET_KINDS[preset] === kind) return preset;
+/** Which preset a hook's target is: by its fixed fn, its kind, or an agent; anything else is "call any fn". */
+export function hookPresetOf(target: string, kind?: string): HookPreset {
+  for (const preset of HOOK_PRESETS) if (HOOK_PRESET_FNS[preset] === target) return preset;
+  for (const preset of HOOK_PRESETS) if (kind !== undefined && HOOK_PRESET_KINDS[preset] === kind) return preset;
   return isAgentFn(target) ? 'agent' : 'fn';
 }
 
 /** The presets a person may use: every one for admins, else the admin's choice (absent: all but `fn`). */
-export function allowedPresets(settings: Pick<EventsHubSettings, 'triggers'>, admin: boolean): TriggerPreset[] {
-  if (admin) return [...TRIGGER_PRESETS];
-  const chosen = settings.triggers.kinds;
-  if (chosen === undefined) return [...TRIGGER_PRESETS_DEFAULT];
-  return TRIGGER_PRESETS.filter((preset) => chosen.includes(preset));
+export function allowedPresets(settings: Pick<EventsHubSettings, 'hooks'>, admin: boolean): HookPreset[] {
+  if (admin) return [...HOOK_PRESETS];
+  const chosen = settings.hooks.kinds;
+  if (chosen === undefined) return [...HOOK_PRESETS_DEFAULT];
+  return HOOK_PRESETS.filter((preset) => chosen.includes(preset));
 }
 
-/** Whether a person may make triggers at all: everyone, admins, or the members of the chosen groups (and admins). */
-export function mayMakeTriggers(settings: Pick<EventsHubSettings, 'triggers'>, admin: boolean, groups: readonly string[]): boolean {
-  const who = settings.triggers.who;
+/** Whether a person may make hooks at all: everyone, admins, or the members of the chosen groups (and admins). */
+export function mayMakeHooks(settings: Pick<EventsHubSettings, 'hooks'>, admin: boolean, groups: readonly string[]): boolean {
+  const who = settings.hooks.who;
   if (admin || who === 'everyone') return true;
   return who !== 'admins' && who.some((group) => groups.includes(group));
 }
 
-/** What the trigger builder may offer the person asking (`triggerRules`): whether they may make triggers, and with which presets. */
-export const TriggerRules = z.object({
+/** What the hook builder may offer the person asking (`hookRules`): whether they may make hooks, and with which presets. */
+export const HookRules = z.object({
   mayMake: z.boolean(),
-  presets: z.array(TriggerPreset),
+  presets: z.array(HookPreset),
   /** Admins may use every preset whatever the setting says. */
   admin: z.boolean(),
   /** How deep a cause chain may go (the admin's `maxDepth`), shown beside the limits. */
   maxDepth: z.number().int().min(1),
-  /** "Pause all triggers" is on: nothing fires (events still store). */
+  /** "Pause all hooks" is on: nothing fires (events still store). */
   paused: z.boolean(),
 });
-export type TriggerRules = z.infer<typeof TriggerRules>;
+export type HookRules = z.infer<typeof HookRules>;
 
 /** The events settings a hub starts with. */
 export const EVENTS_HUB_DEFAULT: EventsHubSettings = {
-  triggers: { who: 'everyone' }, perPerson: { firingsPerDay: 500, activeTriggers: 50 }, maxDepth: EVENT_MAX_DEPTH, embedPersonalInCloud: false, pauseTriggers: false,
+  hooks: { who: 'everyone' }, perPerson: { firingsPerDay: 500, activeHooks: 50 }, maxDepth: EVENT_MAX_DEPTH, embedPersonalInCloud: false, pauseHooks: false,
 };
 
 /** The events settings with who set them last. */
@@ -848,7 +848,7 @@ export type EventCatalogQuery = z.infer<typeof EventCatalogQuery>;
 export const EventTypeRow = EventTypeRecord.extend({
   count: z.number().int().min(0),
   dropped: z.number().int().min(0),
-  /** The durable consumers whose patterns match it (`system:tasks`, `triggers`). */
+  /** The durable consumers whose patterns match it (`system:tasks`, `hooks`). */
   heardBy: z.array(z.string()),
 });
 export type EventTypeRow = z.infer<typeof EventTypeRow>;

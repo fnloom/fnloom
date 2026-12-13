@@ -422,7 +422,7 @@ niche: "developer"
   (obj{
     /* The event id (`evt_…`). */ id: text,
     /* Leave out: untrusted fields come fenced. */ fence?: bool
-  }) => obj{ id, name, at, title, system, instance?, actor?, run?, chat?, subject?, payload?, cause?, causeTrigger?, depth, test? … }
+  }) => obj{ id, name, at, title, system, instance?, actor?, run?, chat?, subject?, payload?, cause?, causeHook?, depth, test? … }
   ```
 - `hub/events_search`: Search the events that happened, by words and meaning (best first) or newest first without words: narrowed by event names or patterns, systems, what they are about, who caused them and a time range. Only events you may see. Tags: `read`.
 
@@ -434,7 +434,7 @@ niche: "developer"
   ```text
   (obj{ events, where?, after?, seconds? … }) => obj{ event?, timeout?, cursor … }
   ```
-- `hub/event_emit_test`: Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a trigger's test) hear it; it is never searched. Tags: `admin`.
+- `hub/event_emit_test`: Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a hook's test) hear it; it is never searched. Tags: `admin`.
 
   ```text
   (obj{

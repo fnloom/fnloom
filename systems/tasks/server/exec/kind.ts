@@ -123,13 +123,13 @@ export async function runExecutor(deps: ServiceDeps, payload: ExecutorPayload, t
     // a run nobody queued: "run now" from the fn's page
     const id = `run:${ctx.run.id}`;
     const board = (await s.store.row(taskId))?.board ?? '';
-    await exec.addRun({ id, task: taskId, executor: payload.executor, board, run: ctx.run.id, status: 'running', trigger: 'request', batch: null, started: s.now });
-    return { id, trigger: 'request' as const };
+    await exec.addRun({ id, task: taskId, executor: payload.executor, board, run: ctx.run.id, status: 'running', cause: 'request', batch: null, started: s.now });
+    return { id, cause: 'request' as const };
   })();
   await exec.update(row.id, { status: 'running', run: ctx.run.id });
   const indexed = await s.store.row(taskId);
   const told = { exec: row.id, task: taskId, name: indexed?.name ?? taskId, board: indexed?.board ?? '', executor: payload.executor, executorName: payload.name, run: ctx.run.id };
-  await emit(ctx, tasks.events['executor.run_started'], { ...told, trigger: row.trigger });
+  await emit(ctx, tasks.events['executor.run_started'], { ...told, cause: row.cause });
 
   const end = async (outcome: ExecOutcomeName, task: { state: TaskValue['state'] }, extra: { result?: string; note?: string; status?: ExecStatus } = {}): Promise<Outcome> => {
     const spent = await spentBy(runGet, ctx.run.id);

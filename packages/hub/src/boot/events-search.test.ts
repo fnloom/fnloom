@@ -119,7 +119,7 @@ describe('event search on a real hub', () => {
   it('offers the events MCP preset and names a system\'s events in its basics item', async () => {
     const manifest = await running.services.catalog.manifest(SystemName.parse('hub'));
     const preset = manifest?.contributes?.find((entry) => entry.registry === HUB_MCP_PRESETS && entry.name === EVENTS_MCP.slug);
-    expect(preset?.mcp?.rules.include.fns?.map((one) => one.fn ?? one.system)).toEqual(['hub/events_catalog', 'hub/event_type', 'hub/events_search', 'hub/event_get', 'hub/event_wait', 'triggers']);
+    expect(preset?.mcp?.rules.include.fns?.map((one) => one.fn ?? one.system)).toEqual(['hub/events_catalog', 'hub/event_type', 'hub/events_search', 'hub/event_get', 'hub/event_wait', 'hooks']);
     const basics = await running.services.catalog.context(QualifiedName.parse('shop/basics'));
     expect(basics?.decl.content).toContain('The shop sells lamps.');
     expect(basics?.decl.content).toContain('`shop/mail.received`, `shop/order.placed`.');

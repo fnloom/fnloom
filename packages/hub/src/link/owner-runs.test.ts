@@ -145,14 +145,14 @@ describe('start', () => {
     expect((await turnOf(await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'bad', timeZone: 'Mars/Olympus' })))?.time.timeZone).toBe('Asia/Tokyo');
   });
 
-  it('stamps the turn with the event a trigger reacts to: its depth from the event, the started fn as the trigger', async () => {
+  it('stamps the turn with the event a hook reacts to: its depth from the event, the started fn as the hook', async () => {
     const w = await world();
     await w.save(savedFn('timer/weekly', 'timer/plan', {}));
     await w.store.table('events').insert({
       id: IDS.event.parse('evt_cause'), seq: 1, name: q('tasks/task.done'), system: SystemName.parse('tasks'), at: 1, aud: [], typeHash: 'h', title: 'Done', depth: 2, sensitivity: 'normal', size: 2,
     });
     const started = await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'caused', cause: IDS.event.parse('evt_cause') });
-    expect((await w.store.table('turns').get(started.turn))?.cause).toEqual({ event: 'evt_cause', trigger: 'timer/weekly', depth: 2 });
+    expect((await w.store.table('turns').get(started.turn))?.cause).toEqual({ event: 'evt_cause', hook: 'timer/weekly', depth: 2 });
     await expect(w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'nothing', cause: IDS.event.parse('evt_none') })).rejects.toMatchObject({ status: 404 });
   });
 

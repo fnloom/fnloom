@@ -8832,10 +8832,10 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
-    "triggerRules": {
+    "hookRules": {
       "method": "POST",
-      "path": "/triggerRules",
-      "ws": "triggerRules",
+      "path": "/hookRules",
+      "ws": "hookRules",
       "httpOnly": false,
       "streamIn": null,
       "itemsIn": false,

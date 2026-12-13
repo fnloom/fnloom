@@ -163,7 +163,7 @@ function childProps(piece: Extract<EditPiece, { kind: 'child' }>, indent: boolea
     <component :is="shape === 'inline' ? 'span' : 'div'" v-for="(line, r) in rows" :key="r" class="row" :class="{ head: r === 0, ind: line.indent }">
       <template v-for="(piece, i) in line.pieces" :key="i">
         <UiMenu v-if="piece.kind === 'keyword' && piece.menu" :items="menu" :label="`${label}: change`" align="start" @select="act">
-          <template #trigger="{ toggle, attrs }"><button type="button" class="kw kw-menu" v-bind="attrs" @click="toggle">{{ piece.text }}</button></template>
+          <template #opener="{ toggle, attrs }"><button type="button" class="kw kw-menu" v-bind="attrs" @click="toggle">{{ piece.text }}</button></template>
         </UiMenu>
         <code v-else-if="piece.kind === 'keyword'" class="kw">{{ piece.text }}</code>
         <code v-else-if="piece.kind === 'punct'" class="punct">{{ piece.text }}</code>
@@ -213,7 +213,7 @@ function childProps(piece: Extract<EditPiece, { kind: 'child' }>, indent: boolea
         />
         <GinNote v-if="view && (comment !== '' || isActive)" :model-value="comment" :label="`Comment on ${label}`" editable @update:model-value="scalar({ field: 'comment', text: $event })" />
         <UiMenu v-if="view && !keywordMenu" :items="menu" :label="`${label}: change`" align="start" @select="act">
-          <template #trigger="{ toggle, attrs }">
+          <template #opener="{ toggle, attrs }">
             <UiIconButton class="tool handle" icon="chevron-down" size="sm" :label="`Change ${label.toLowerCase()}`" v-bind="attrs" data-testid="gin-expr-menu" @click="toggle" />
           </template>
         </UiMenu>

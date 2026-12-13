@@ -7,8 +7,8 @@
  * notification's second link, its chat, the run that called it), its details (args, result, changes, errors, JSON; the
  * tab in the URL) and what it called, as a tree whose runs open their own pages. Undo takes back a run outside a chat
  * (it and everything it called) for the person it ran for. The hub checks who may see it: anyone else reads it as
- * missing. Live while it is going. A run a trigger started (its firing, or what the firing called) says so: "Started by
- * trigger X on event Y", each a link (the trigger's page when the triggers system is live, the event's own page).
+ * missing. Live while it is going. A run a hook started (its firing, or what the firing called) says so: "Started by
+ * hook X on event Y", each a link (the hook's page when the hooks system is live, the event's own page).
  */
 import { RunId, splitName, type Json, type LlmInteractionId } from '@fnloom/core';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
@@ -27,8 +27,8 @@ import { fnLabel } from '../chat/logic/labels.ts';
 import { RunTab, TAB_KEYS } from '../chat/logic/inspect.ts';
 import { useFnModal } from '../fns/state/fn-modal.ts';
 import { useFnNotice } from '../fns/state/fn-notices.ts';
-import { alsoOf, canUndo, hasBranch, isLive, relatedLinks, triggerStartOf, undoSummary, type TriggerStart } from '../runs/logic.ts';
-import { TRIGGERS } from '../components/events/logic.ts';
+import { alsoOf, canUndo, hasBranch, isLive, relatedLinks, hookstartOf, undoSummary, type Hookstart } from '../runs/logic.ts';
+import { HOOKS } from '../components/events/logic.ts';
 import { useStores } from '../state/stores.ts';
 import { UiBanner, UiButton, UiCard, UiEmpty, UiIcon, fullTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
@@ -59,18 +59,18 @@ const view = computed(() => (record.value === undefined ? undefined : chat.rende
 const argsType = computed(() => (record.value === undefined ? undefined : chat.capabilities.invocation(record.value.fn)?.args));
 const collapsed = ref(false);
 
-/** The trigger and event behind this run: its own firing's, or its parent's (the target the firing called). */
-const started = shallowRef<TriggerStart | undefined>(undefined);
+/** The hook and event behind this run: its own firing's, or its parent's (the target the firing called). */
+const started = shallowRef<Hookstart | undefined>(undefined);
 watch(record, async (next) => {
   if (next === undefined) { started.value = undefined; return; }
-  const own = triggerStartOf(next);
+  const own = hookstartOf(next);
   if (own !== undefined || next.parent === undefined) { started.value = own; return; }
   if (started.value !== undefined && started.value.of === next.id) { return; }
   const parent = await chat.runs.run.call({ run: next.parent }).catch(() => undefined);
-  const found = parent === undefined ? undefined : triggerStartOf(parent);
+  const found = parent === undefined ? undefined : hookstartOf(parent);
   started.value = found === undefined ? undefined : { ...found, of: next.id };
 }, { immediate: true });
-const triggerTo = computed(() => (started.value === undefined || systemPages.page(TRIGGERS, 'item') === undefined ? undefined : links.systemPage(TRIGGERS, 'item', [splitName(started.value.trigger).local])));
+const hookTo = computed(() => (started.value === undefined || systemPages.page(HOOKS, 'item') === undefined ? undefined : links.systemPage(HOOKS, 'item', [splitName(started.value.hook).local])));
 
 /** The notification's second link, where it leads (resolved once: a run in it may be in a chat). */
 const also = computed(() => alsoOf(alsoText.value));
@@ -134,10 +134,10 @@ function openLlm(call: LlmInteractionId): void {
           <template #actions><UiButton size="sm" variant="ghost" @click="router.push(links.inbox())">Inbox</UiButton></template>
         </UiBanner>
 
-        <p v-if="started" class="started" data-testid="run-started-by-trigger">
+        <p v-if="started" class="started" data-testid="run-started-by-hook">
           <UiIcon name="bell" :size="14" />
-          <span>Started by trigger
-            <RouterLink v-if="triggerTo" :to="triggerTo" data-testid="run-trigger-link">{{ splitName(started.trigger).local.replace(/_/g, ' ') }}</RouterLink><code v-else>{{ started.trigger }}</code>
+          <span>Started by hook
+            <RouterLink v-if="hookTo" :to="hookTo" data-testid="run-hook-link">{{ splitName(started.hook).local.replace(/_/g, ' ') }}</RouterLink><code v-else>{{ started.hook }}</code>
             on <RouterLink :to="links.event(started.event)" data-testid="run-event-link">an event</RouterLink>
           </span>
         </p>

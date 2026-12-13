@@ -2,7 +2,7 @@
  * The hub's event fns on a real store: the catalog lists what the asker may listen to (an admin-only type only for
  * admins), narrowed by words and patterns, under its character budget by progressive disclosure (levels, `omitted`,
  * `more` calls that each fit); one type comes in full with its fields, sample and the asker's latest events; one event
- * comes with its untrusted fields fenced, as written only for the triggers system's own runs, and not at all when the
+ * comes with its untrusted fields fenced, as written only for the hooks system's own runs, and not at all when the
  * asker may not see it; search finds only what the asker may see, titles of outsiders' words fenced; waiting gives the
  * next matching event or a timeout, and a loop on its cursor misses none; test events are for admins.
  */
@@ -88,7 +88,7 @@ describe('hub/event_type and hub/event_get', () => {
     const id = mine.id ?? IDS.event.parse('evt_none');
     const fenced = await w.call('event_get', { id }, ANN) as { payload: { title: string } }; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's answer, read as its contract shape
     expect(isFenced(fenced.payload.title)).toBe(true);
-    await expect(w.call('event_get', { id, fence: false }, ANN)).rejects.toThrow(/only the triggers system/);
+    await expect(w.call('event_get', { id, fence: false }, ANN)).rejects.toThrow(/only the hooks system/);
     await expect(w.call('event_get', { id }, BOB)).rejects.toThrow(/no event/);
   });
 

@@ -16,7 +16,7 @@ Each service is a record with its base URL and how it signs in; people sign in p
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): an api fn saved; a request the service answered
+What a hook can react to (Admin › Events turns each on or off): an api fn saved; a request the service answered
 with an error, refused the sign-in for (once an hour), or asked to slow down (429); a request refused before it was
 sent; and a person without a credential for the service. Services themselves are records, so adding, changing and
 removing one are the hub's record events.

@@ -5,7 +5,7 @@
  * once don't overwrite each other), Remove (asked first; its history stays), and its history, newest first (the first row
  * says who changed it last and when, by name), each version opening its value; then "Events about this", the events about
  * it the person may see, newest first, each opening the event (`eventTo`), with "React when this changes…" opening the
- * trigger builder on the type's record events (`reactTo`, when the triggers system is live). With no record it is the
+ * hook builder on the type's record events (`reactTo`, when the hooks system is live). With no record it is the
  * form for a new one.
  */
 import type { DataRecord, EventSearchHit, Json, RecordVersion } from '@fnloom/core';
@@ -36,7 +36,7 @@ const props = withDefaults(defineProps<{
   eventsProblem?: string;
   /** Where an event about it leads. */
   eventTo?: ((id: string) => RouteLocationRaw) | undefined;
-  /** The trigger builder on its type's record events. */
+  /** The hook builder on its type's record events. */
   reactTo?: RouteLocationRaw | undefined;
 }>(), { eventTo: undefined, reactTo: undefined, nameOf: (actor: string) => actor, record: undefined, versions: () => [], moreVersions: false, versionsLoading: false, versionsProblem: '', busy: false, problem: '', events: () => [], eventsProblem: '' });
 const emit = defineEmits<{ save: [value: Json]; remove: []; more: []; cancel: [] }>();

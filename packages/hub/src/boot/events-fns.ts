@@ -1,5 +1,5 @@
 /**
- * The hub's event fns (group `events`), read by agents, outside MCP clients and the triggers system. Each judges what
+ * The hub's event fns (group `events`), read by agents, outside MCP clients and the hooks system. Each judges what
  * the asker may see now, as the events module's audience judge does for every other path:
  *
  * - **`events_catalog`**: the event types the asker may listen to (on or off, never `gone`; an admin-only type only for
@@ -17,11 +17,11 @@
  * - **`event_type`**: one type in full (its payload type and fields with docs, sample, title, audience in words,
  *   whether it is on, its status, whether the asker may listen), and with `recent` its latest events they may see.
  * - **`event_get`**: one stored event they may see. Untrusted payload fields (written by outsiders) are fenced
- *   (`fenceRecordValue`); `fence: false` is only for runs the triggers system started (its dry runs read text as written).
+ *   (`fenceRecordValue`); `fence: false` is only for runs the hooks system started (its dry runs read text as written).
  */
 import {
   audienceRules, EVENT_WAIT_SECONDS, EVENT_WAIT_SECONDS_PRO, EVENTS_CATALOG_BUDGET, fenceRecordValue, fenceUntrusted, Json, JsonObject, matchesEventPattern, QualifiedName, splitName, SystemName,
-  titleFields, TRIGGERS_SYSTEM, ActorId, type EventAudienceRule, type EventRecord, type EventSearchHit, type EventTypeRecord, type GinTypeDef,
+  titleFields, HOOKS_SYSTEM, ActorId, type EventAudienceRule, type EventRecord, type EventSearchHit, type EventTypeRecord, type GinTypeDef,
 } from '@fnloom/core';
 import { hub as hubContract, type FnRef } from '@fnloom/sdk';
 import type { AccessScope } from '../access/index.ts';
@@ -97,7 +97,7 @@ function ruleWords(rule: EventAudienceRule): string {
 function shown(record: EventRecord, untrusted: readonly string[], fence: boolean): Shown {
   const payload = record.payload === undefined ? undefined : fence ? fenceRecordValue(record.payload, untrusted, { type: record.name, id: record.id }) : record.payload;
   const optional = Object.entries({
-    instance: record.instance, actor: record.actor, run: record.run, chat: record.chat, payload, cause: record.cause, causeTrigger: record.causeTrigger, test: record.test,
+    instance: record.instance, actor: record.actor, run: record.run, chat: record.chat, payload, cause: record.cause, causeHook: record.causeHook, test: record.test,
     subject: record.subjectKind === undefined || record.subjectId === undefined ? undefined : { kind: record.subjectKind, id: record.subjectId },
   }).filter(([, value]) => value !== undefined);
   return { id: record.id, name: record.name, at: new Date(record.at), title: record.title, system: record.system, depth: record.depth, ...Object.fromEntries(optional) };  
@@ -228,8 +228,8 @@ export function registerEventFns(fns: HubFns, deps: EventFnDeps): void {
     const id = args.id.startsWith('evt_') ? args.id : `evt_${args.id}`;
     const record = await deps.events().service.get(id, viewer);  
     if (record === undefined) throw new InvalidArgs([{ path: 'id', message: `There is no event ${args.id} you may see.` }]);
-    if (args.fence === false && !(await startedByTriggers(deps.store(), ctx))) {
-      throw new RunRefused(fnError('caller', 'Untrusted text comes fenced: only the triggers system\'s own runs read it as written.', 'fenced'));
+    if (args.fence === false && !(await startedByHooks(deps.store(), ctx))) {
+      throw new RunRefused(fnError('caller', 'Untrusted text comes fenced: only the hooks system\'s own runs read it as written.', 'fenced'));
     }
     const type = await deps.events().catalog.get(record.name);
     return shown(record, type?.record.decl.untrusted ?? [], args.fence !== false);
@@ -250,10 +250,10 @@ async function recentOf(deps: EventFnDeps, type: EventTypeRecord, viewer: EventV
   return out;
 }
 
-/** Whether the run was called by a run of the triggers system (its kind's runs, its fns). */
-async function startedByTriggers(store: HubStore, ctx: HubFnCtx): Promise<boolean> {
+/** Whether the run was called by a run of the hooks system (its kind's runs, its fns). */
+async function startedByHooks(store: HubStore, ctx: HubFnCtx): Promise<boolean> {
   const parent = ctx.request.run.parent === undefined ? undefined : await store.table('runs').get(ctx.request.run.parent);
-  return parent?.system === TRIGGERS_SYSTEM;
+  return parent?.system === HOOKS_SYSTEM;
 }
 
 /** A time an arg gives (a date, or ms). */
@@ -370,7 +370,7 @@ export function catalogAnswer(types: readonly EventTypeRecord[], budget: number,
   const hint = types.length === 0
     ? 'Nothing matched: try other words, or no filters at all.'
     : omitted === undefined
-      ? 'Load the one that fits with hub/event_type before writing a trigger on it or searching for its events.'
+      ? 'Load the one that fits with hub/event_type before writing a hook on it or searching for its events.'
       : 'Not everything fit: make one of the `more` calls, or narrow with `systems`, `events` or `query`. Load one in full with hub/event_type.';
   return {
     detail, level, types: kept, left: left.length, budget,

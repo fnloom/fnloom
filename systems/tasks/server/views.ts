@@ -157,7 +157,7 @@ export function viewFnsImpl(deps: ServiceDeps): Pick<TaskFns, 'graph' | 'table' 
           const runs = await s.store.runsOf(record.id);
           const exec = execOf(s.store);
           const executions = (await exec.runsOfTask(record.id)).sort((a, b) => b.started - a.started).map((r) => ({
-            executor: r.executor, status: r.status, trigger: r.trigger, started: new Date(r.started), spent: r.spent,
+            executor: r.executor, status: r.status, cause: r.cause, started: new Date(r.started), spent: r.spent,
             ...(r.run === null ? {} : { run: r.run }), ...(r.ended === null ? {} : { ended: new Date(r.ended) }), ...(r.note === null ? {} : { note: r.note }),
           }));
           const series = await exec.seriesOfTask(record.id);

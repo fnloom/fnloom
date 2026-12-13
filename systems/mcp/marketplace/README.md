@@ -16,7 +16,7 @@ prompts become /commands, and its resources can be browsed.
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off):
+What a hook can react to (Admin › Events turns each on or off):
 
 - For admins: a server connecting, going down, coming back or needing its sign-in fixed; a server saying its tools
   changed, and the hub's copy of them updated.

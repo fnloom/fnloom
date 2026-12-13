@@ -245,7 +245,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 | `hub/background_runs` | `hub/chat*` | `hub/run_status`, `hub/run_wait` | Checking on a call that went to the background: hub/run_status without waiting, hub/run_wait to wait for it. |
 | `hub/data_query` | `hub/chat*` | `hub/records_types`, `hub/records_get_query`, `hub/records_run_query`, `hub/records_edit_query`, `hub/records_fns_available`, `hub/records_fns_generate` | Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape. |
 | `hub/undo` | `hub/chat*` |  | What the person's Undo and Retry buttons put back, and what they can't; why you can't undo an earlier message yourself. |
-| `hub/events` | `hub/chat*` | `hub/events_catalog`, `hub/event_type`, `hub/events_search`, `hub/event_get`, `hub/event_wait` | What hub events are (facts systems and the hub record as things happen), finding their types, searching what happened, waiting for the next one, and reacting with a trigger. |
+| `hub/events` | `hub/chat*` | `hub/events_catalog`, `hub/event_type`, `hub/events_search`, `hub/event_get`, `hub/event_wait` | What hub events are (facts systems and the hub record as things happen), finding their types, searching what happened, waiting for the next one, and reacting with a hook. |
 | `hub/later` | `hub/chat*` |  | Unless a system in this chat runs things at times, nothing runs later by itself, and there are no messages to anyone later: what to do now instead, and a quick way to ask again. |
 | `hub/limits` | `hub/chat*` |  | What the app can't do: no connecting accounts or setting up services, and no made-up setup steps. |
 
@@ -701,7 +701,7 @@ The events the hub and its systems record as things happen: which you may listen
 }` |
 | `hub/events_search` | Search the events that happened, by words and meaning (best first) or newest first without words: narrowed by event names or patterns, systems, what they are about, who caused them and a time range. Only events you may see. | anyone who sees it | no (`read`) | the model and people | `obj{ query?, events?, systems?, subject?, actor?, from?, to?, match?, limit? … }` |
 | `hub/event_wait` | Wait for the next event you may see that matches names or patterns (and a simple payload filter): it answers with the event, or after the wait with `timeout`, always with a cursor to continue from. | anyone who sees it | no (`read`) | the model and people | `obj{ events, where?, after?, seconds? … }` |
-| `hub/event_emit_test` | Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a trigger's test) hear it; it is never searched. | admins | yes, unless a policy allows | the model and people | `obj{
+| `hub/event_emit_test` | Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a hook's test) hear it; it is never searched. | admins | yes, unless a policy allows | the model and people | `obj{
   /* The event's full name (`tasks/task.state_changed`). */ event: text,
   /* The payload; the type's sample when empty. */ payload?: any
 }` |
@@ -1465,14 +1465,14 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `eventGet` | POST | signed in | `EventGet` | `EventDetail` |  | One event in full, with its cause and what it caused (404 when the person may not see it). |
 | `eventTypes` | POST | signed in | `EventCatalogQuery` | `EventTypeRecord[]` |  | The event types the person may listen to (on, not gone, and open to them), for building reactions. |
 | `eventSearch` | POST | signed in | `EventSearchQuery` | `EventSearchPage` |  | Search the log by words and meaning (best first), or newest first without words, of what the person may see: the search page's Events facet and a record's "Events about this" (`subject`). |
-| `triggerRules` | POST | signed in | `{}` | `TriggerRules` |  | What the trigger builder may offer the person: whether they may make triggers, and with which reaction presets. |
+| `hookRules` | POST | signed in | `{}` | `HookRules` |  | What the hook builder may offer the person: whether they may make hooks, and with which reaction presets. |
 | `eventCatalog` | POST | signed in, admin | `EventCatalogQuery` | `EventTypeRow[]` |  | Every event type with its settings, its counts over the asked days and the consumers that hear it. |
 | `setEventSettings` | POST | signed in, admin | `SetEventSettings` | `EventTypeRecord` |  | Change one type's settings: on or off, who may listen, retention, keep, embed, rate cap. |
 | `setSystemEvents` | POST | signed in, admin | `SetSystemEvents` | `{ changed: number }` |  | Turn a system's types on or off (all, one origin, or those off by default); answers how many changed. |
 | `eventCounts` | POST | signed in, admin | `EventCountsQuery` | `EventCounts` |  | Counts per event over a time range, or per hour of one. |
 | `eventConsumers` | POST | signed in, admin | `{}` | `EventConsumerRecord[]` |  | Every durable consumer: its cursor, lag, status, errors, and what it hears. |
 | `setConsumerPersonal` | POST | signed in, admin | `SetConsumerPersonal` | `EventConsumerRecord` |  | Set the personal events of other people a listening system may hear (each ticked by an admin). |
-| `eventsSettings` | POST | signed in, admin | `{}` | `EventsHubSettingsView` |  | The hub's events settings (who may make triggers, caps, depth, personal embedding, pause all triggers). |
+| `eventsSettings` | POST | signed in, admin | `{}` | `EventsHubSettingsView` |  | The hub's events settings (who may make hooks, caps, depth, personal embedding, pause all hooks). |
 | `setEventsSettings` | POST | signed in, admin | `{ value: EventsHubSettings }` | `EventsHubSettingsView` |  |  |
 
 | Event (ws) | Who | Data | What it is |

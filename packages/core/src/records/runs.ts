@@ -235,7 +235,7 @@ export const Turn = z.object({
   compare: TurnCompare.optional(),
   /** A subagent's turn (`hub/subagent`): the turn of the run that started it, which its spend adds to as well. */
   parentTurn: TurnId.optional(),
-  /** The event a trigger's run reacts to (`startRun` with a cause): every event its runs cause is stamped from it. */
+  /** The event a hook's run reacts to (`startRun` with a cause): every event its runs cause is stamped from it. */
   cause: EventCause.optional(),
   createdAt: Timestamp,
   /** When a person last continued the turn after it stopped: its time budget counts from here. */

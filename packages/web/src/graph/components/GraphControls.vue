@@ -50,7 +50,7 @@ function unfocus(): void {
     <UiButton size="sm" variant="ghost" icon="x" @click="unfocus">Everything</UiButton>
   </div>
   <UiMenu v-if="!scoped && systems.length > 0" :items="collapseItems" label="Draw a system as one node" @select="toggleCollapse">
-    <template #trigger="{ toggle, attrs }">
+    <template #opener="{ toggle, attrs }">
       <UiButton size="sm" icon="layers" :variant="collapsed.length > 0 ? 'secondary' : 'ghost'" v-bind="attrs" data-testid="graph-collapse" @click="toggle">{{ collapseLabel }}</UiButton>
     </template>
   </UiMenu>

@@ -27,7 +27,7 @@ import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
 import { MarketplaceDetailsRequest, MarketplaceDetailsView } from './marketplace-details.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
-import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventSearchPage, EventSearchQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents, TriggerRules } from './events.ts';
+import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventSearchPage, EventSearchQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents, HookRules } from './events.ts';
 import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -813,8 +813,8 @@ export const hubEventsSlice = mergeSpecs(
        * the search page's Events facet and a record's "Events about this" (`subject`).
        */
       eventSearch: { body: EventSearchQuery, response: EventSearchPage, ws: 'eventSearch' },
-      /** What the trigger builder may offer the person: whether they may make triggers, and with which reaction presets. */
-      triggerRules: { body: z.object({}), response: TriggerRules, ws: 'triggerRules' },
+      /** What the hook builder may offer the person: whether they may make hooks, and with which reaction presets. */
+      hookRules: { body: z.object({}), response: HookRules, ws: 'hookRules' },
     }),
     events: {
       /** Each event stored from now on that the person may see, without its payload. */
@@ -835,7 +835,7 @@ export const hubEventsSlice = mergeSpecs(
       eventConsumers: { body: z.object({}), response: z.array(EventConsumerRecord), ws: 'eventConsumers' },
       /** Set the personal events of other people a listening system may hear (each ticked by an admin). */
       setConsumerPersonal: { body: SetConsumerPersonal, response: EventConsumerRecord, ws: 'setConsumerPersonal' },
-      /** The hub's events settings (who may make triggers, caps, depth, personal embedding, pause all triggers). */
+      /** The hub's events settings (who may make hooks, caps, depth, personal embedding, pause all hooks). */
       eventsSettings: { body: z.object({}), response: EventsHubSettingsView, ws: 'eventsSettings' },
       setEventsSettings: { body: z.object({ value: EventsHubSettings }), response: EventsHubSettingsView, ws: 'setEventsSettings' },
     }),

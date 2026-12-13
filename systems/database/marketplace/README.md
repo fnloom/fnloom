@@ -17,7 +17,7 @@ understands, and every query it writes is kept as a fn to run again.
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): rows written through the hub (by a saved query or a
+What a hook can react to (Admin › Events turns each on or off): rows written through the hub (by a saved query or a
 record change), and for admins, tables created or altered, a scan finding the tables changed (and whether that waits
 for approval), those changes applied, and the database becoming unreachable or reachable again. Databases don't say
 when rows change outside the hub: for "new rows in a table", run a query on a schedule.

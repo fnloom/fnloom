@@ -18,7 +18,7 @@ run commands, and look at git history. Run one on each machine you want to reach
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off):
+What a hook can react to (Admin › Events turns each on or off):
 
 - A git commit a command made, and comments on files in the Files tab (added, replied to, resolved, deleted).
 - Off until an admin turns them on, since agents touch many files: each file written or deleted by the chat, each

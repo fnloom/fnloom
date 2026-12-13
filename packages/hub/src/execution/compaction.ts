@@ -29,7 +29,7 @@ import type { Message, Request, Usage } from '@aeye/core';
 import { LlmPayloadType, parseValue } from '@fnloom/sdk';
 import {
   CHAT_READ_FN, CHAT_SEARCH_FN, Json, workingTranscript, COMPACTION_OPTION, COMPACTION_PURPOSE, COMPACTION_SETTING, CompactionSettings, compactionMessage, formatCost, mintId, ModelChoice, promptTokenCount,
-  type ActorId, type Compaction, type CompactionCheck, type CompactionEstimate, type CompactionOption, type CompactionId, type CompactionModelWhy, type CompactionsView, type CompactionTrigger, type ModelCall,
+  type ActorId, type Compaction, type CompactionCheck, type CompactionEstimate, type CompactionOption, type CompactionId, type CompactionModelWhy, type CompactionsView, type CompactionCause, type ModelCall,
   type ResolvedCompaction, type Run, type Session, type SessionCompacted, type SessionId, type Turn, type CompactionSettingFrom,
 } from '@fnloom/core';
 import type { PlannedPrompt, TokenEstimates, TokenEstimator } from '../contextor/index.ts';
@@ -308,7 +308,7 @@ export interface CompactorDeps extends ExecutionBase {
 /** Where a compaction runs: in a turn (charged to its run) or as the hub's own work for a person. */
 interface CompactInput {
   readonly session: Session;
-  readonly trigger: CompactionTrigger;
+  readonly trigger: CompactionCause;
   readonly by: ActorId;
   /** The chat's model, and the one it goes on with (another for a model switch). */
   readonly chat: { readonly model: string; readonly metadata: HubCallMetadata };

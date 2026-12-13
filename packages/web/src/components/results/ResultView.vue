@@ -147,7 +147,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', onKey); });
         <div v-if="toggled" class="families"><UiSegmented v-model="family" :options="families" label="Show as" icon-only class="compact" data-testid="result-visuals" /></div>
         <slot name="tools" />
         <UiMenu :items="menu" label="Widget menu" @select="pick">
-          <template #trigger="{ toggle: toggleMenu, attrs }">
+          <template #opener="{ toggle: toggleMenu, attrs }">
             <UiIconButton icon="more" label="More" size="sm" class="more" v-bind="attrs" data-testid="widget-more" @click="toggleMenu" />
           </template>
         </UiMenu>

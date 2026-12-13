@@ -54,7 +54,7 @@ export type ContextReceiptId = z.infer<typeof ContextReceiptId>;
 
 /**
  * What a cost was for. `op` always; the rest when known: the context `group` and its `owner`, the `source` and the
- * file in it (`sourceFile`, its path), the `item`, the person who triggered the work (`actor`), and the import or
+ * file in it (`sourceFile`, its path), the `item`, the person who started the work (`actor`), and the import or
  * sync it belongs to (`receipt`).
  */
 export const ContextAttribution = z.object({

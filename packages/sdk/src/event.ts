@@ -55,7 +55,7 @@ export interface EventInput<P> {
   /** Text fields searched with the title, and whether to ask for vectors. */
   readonly search?: { readonly text: ReadonlyArray<keyof NoInfer<P> & string>; readonly embed: boolean };
   /**
-   * One payload, checked against the type now: used to test triggers, preview the builder and document it. It never
+   * One payload, checked against the type now: used to test hooks, preview the builder and document it. It never
    * widens the payload's type (`P` is the payload's alone), so an enum stays its values.
    */
   readonly sample: NoInfer<P>;

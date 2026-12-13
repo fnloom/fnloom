@@ -20,7 +20,7 @@ import { Assignee } from './types.ts';
 import { RELATION_KINDS } from './graph.ts';
 
 /** What started an executor's run: a ready task, a request (`tasks/run`), its scheduled time, or a level run. */
-export const EXEC_TRIGGERS = ['ready', 'request', 'scheduled', 'level'] as const;
+export const EXEC_CAUSES = ['ready', 'request', 'scheduled', 'level'] as const;
 /** How an executor's run on a task ended (`EXEC_OUTCOMES` in the contract's own words). */
 const RUN_OUTCOMES = ['done', 'review', 'failed', 'sent', 'skipped', 'released', 'cancelled', 'refused', 'timeout'] as const;
 
@@ -260,10 +260,10 @@ const workEvents = {
     payload: g.obj({
       exec: g.field(g.text(), { docs: 'The executor run\'s key in the tasks system.' }), task: TASK, name: NAME, board: BOARD,
       executor: g.field(g.text(), { docs: 'The executor\'s record id (tasks/Executor).' }), executorName: g.field(g.text(), { docs: 'The executor\'s name.' }),
-      run: g.field(g.text(), { docs: 'The hub run doing the work.' }), trigger: g.field(g.enum([...EXEC_TRIGGERS]), { docs: 'What started it.' }),
+      run: g.field(g.text(), { docs: 'The hub run doing the work.' }), cause: g.field(g.enum([...EXEC_CAUSES]), { docs: 'What started it.' }),
     }),
     subject: ABOUT_TASK, audience: ON_TASK, untrusted: ['name'],
-    sample: { exec: 'tasks:rec_1:1', task: 'rec_1', name: 'Write the release notes', board: 'rec_b1', executor: 'rec_e1', executorName: 'Writer', run: 'run_1', trigger: 'ready' },
+    sample: { exec: 'tasks:rec_1:1', task: 'rec_1', name: 'Write the release notes', board: 'rec_b1', executor: 'rec_e1', executorName: 'Writer', run: 'run_1', cause: 'ready' },
     audit: true,
   }),
   'executor.run_finished': event({

@@ -90,7 +90,7 @@ function choose(action: HeaderAction): void {
         <UiIconButton v-if="owner" icon="settings" label="Chat settings" data-testid="open-settings" @click="emit('action', 'settings')" />
       </template>
       <UiMenu :items="overflow" label="Chat actions" @select="choose">
-        <template #trigger="{ toggle, attrs }">
+        <template #opener="{ toggle, attrs }">
           <UiIconButton icon="more" label="More" v-bind="attrs" data-testid="chat-menu" @click="toggle" />
         </template>
       </UiMenu>

@@ -2,15 +2,15 @@
  * The event pages: the logic (a payload as table rows with outside text marked, the filters as the log's query, the
  * live tail's buffer and filter, where a subject leads, the catalog's filters, a record's events), the log (history
  * and the live tail, paused and resumed, narrowed by a filter), one event (its cause chain, someone's personal event
- * withheld until "Show details"), the admin nav's Events group, and a run started by a trigger.
+ * withheld until "Show details"), the admin nav's Events group, and a run started by a hook.
  */
-import { type ActorId, EventId, QualifiedName, SystemName, TRIGGER_KIND, type EventDetail, type EventLogItem, type EventView } from '@fnloom/core';
+import { type ActorId, EventId, QualifiedName, SystemName, HOOK_KIND, type EventDetail, type EventLogItem, type EventView } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { adminNavGroups } from '../../admin/logic/nav.ts';
 import { ROUTES } from '../../app/routes.ts';
-import { triggerStartOf } from '../../runs/logic.ts';
+import { hookstartOf } from '../../runs/logic.ts';
 import { STORES } from '../../state/stores.ts';
 import { fakeCaller, fakeStores } from '../../test/fakes.ts';
 import { EVENTS_API, type EventsApi } from './api.ts';
@@ -76,9 +76,9 @@ describe('the event pages\' logic', () => {
     expect(events?.active).toBe(true);
   });
 
-  it('reads a run started by a trigger: which trigger, on which event', () => {
-    expect(triggerStartOf({ fn: QualifiedName.parse('triggers/notify_done'), kind: QualifiedName.parse(TRIGGER_KIND), args: { event: 'evt_1' } })).toEqual({ trigger: 'triggers/notify_done', event: 'evt_1' });
-    expect(triggerStartOf({ fn: QualifiedName.parse('tasks/create'), kind: 'native', args: { event: 'evt_1' } })).toBeUndefined();
+  it('reads a run started by a hook: which hook, on which event', () => {
+    expect(hookstartOf({ fn: QualifiedName.parse('hooks/notify_done'), kind: QualifiedName.parse(HOOK_KIND), args: { event: 'evt_1' } })).toEqual({ hook: 'hooks/notify_done', event: 'evt_1' });
+    expect(hookstartOf({ fn: QualifiedName.parse('tasks/create'), kind: 'native', args: { event: 'evt_1' } })).toBeUndefined();
   });
 });
 
@@ -91,7 +91,7 @@ function fakeEvents(detail?: (details: boolean) => EventDetail) {
     eventGet: fakeCaller<'eventGet'>(({ details }) => (detail === undefined ? unused() : Promise.resolve(detail(details === true)))),
     eventSearch: fakeCaller<'eventSearch'>(() => Promise.resolve({ items: [] })),
     eventTypes: fakeCaller<'eventTypes'>(() => Promise.resolve([])),
-    triggerRules: fakeCaller<'triggerRules'>(unused),
+    hookRules: fakeCaller<'hookRules'>(unused),
     tail: (_user: ActorId, listener: (item: EventLogItem) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     eventCatalog: fakeCaller<'eventCatalog'>(unused), setEventSettings: fakeCaller<'setEventSettings'>(unused), setSystemEvents: fakeCaller<'setSystemEvents'>(unused),
     eventCounts: fakeCaller<'eventCounts'>(unused), eventConsumers: fakeCaller<'eventConsumers'>(unused), setConsumerPersonal: fakeCaller<'setConsumerPersonal'>(unused),
@@ -136,7 +136,7 @@ describe('the log', () => {
 });
 
 describe('one event', () => {
-  const event: EventView = { ...item(7, { name: QualifiedName.parse('gmail/mail.received'), title: 'Mail from boss', sensitivity: 'personal', depth: 1, cause: EventId.parse('evt_t0006'), causeTrigger: QualifiedName.parse('triggers/boss') }), payload: { from: 'boss@example.com', subject: 'Numbers' } };
+  const event: EventView = { ...item(7, { name: QualifiedName.parse('gmail/mail.received'), title: 'Mail from boss', sensitivity: 'personal', depth: 1, cause: EventId.parse('evt_t0006'), causeHook: QualifiedName.parse('hooks/boss') }), payload: { from: 'boss@example.com', subject: 'Numbers' } };
   const detail = (details: boolean): EventDetail => ({
     event: details ? event : { ...event, payload: undefined }, ...(details ? {} : { withheld: true as const }), untrusted: ['subject'],
     cause: item(6), caused: [item(8, { title: 'boss notice sent', depth: 2 })],
@@ -148,7 +148,7 @@ describe('one event', () => {
     await flushPromises();
     expect(view.find('[data-testid=event-withheld]').exists()).toBe(true);
     expect(view.find('[data-testid=event-payload]').exists()).toBe(false);
-    expect(view.find('[data-testid=event-chain]').text()).toContain('triggers/boss');
+    expect(view.find('[data-testid=event-chain]').text()).toContain('hooks/boss');
     expect(view.find('[data-testid=event-caused]').text()).toContain('boss notice sent');
     await view.find('[data-testid=event-show-details]').trigger('click');
     await flushPromises();

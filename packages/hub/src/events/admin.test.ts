@@ -154,7 +154,7 @@ describe('the admin switches', () => {
   it('turning an event off pauses its listeners and tells each once; on again clears it', async () => {
     const w = await world();
     const switched: Array<[string, boolean]> = [];
-    const handle = w.consumers.register({ id: 'triggers', kind: 'triggers', filter: ['notes/note.public', 'hub/*'], handle: () => Promise.resolve(), switched: (name, enabled) => { switched.push([name, enabled]); } });
+    const handle = w.consumers.register({ id: 'hooks', kind: 'hooks', filter: ['notes/note.public', 'hub/*'], handle: () => Promise.resolve(), switched: (name, enabled) => { switched.push([name, enabled]); } });
     await handle.step();
     w.consumers.register({ id: 'system:other', kind: 'system', filter: ['tasks/*'], handle: () => Promise.resolve() });
     await w.admin.setSettings(QualifiedName.parse('notes/note.public'), { enabled: false }, ADMIN);
@@ -162,26 +162,26 @@ describe('the admin switches', () => {
     await w.admin.setSettings(QualifiedName.parse('notes/note.public'), { enabled: false }, ADMIN);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(switched).toEqual([['notes/note.public', false]]);
-    expect((await w.store.table('eventConsumers').get('triggers'))?.off).toEqual(['notes/note.public']);
+    expect((await w.store.table('eventConsumers').get('hooks'))?.off).toEqual(['notes/note.public']);
     // off: nothing stored, so nothing reaches the listener
     expect((await w.service.emit({ system: NOTES }, { name: 'note.public', payload: { note: 'n', title: 't', owner: ANN } })).why).toBe('off');
     await w.admin.setSettings(QualifiedName.parse('notes/note.public'), { enabled: true }, ADMIN);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(switched).toEqual([['notes/note.public', false], ['notes/note.public', true]]);
-    expect((await w.store.table('eventConsumers').get('triggers'))?.off).toBeUndefined();
+    expect((await w.store.table('eventConsumers').get('hooks'))?.off).toBeUndefined();
     await expect(w.admin.setSettings(QualifiedName.parse('notes/none'), { enabled: false }, ADMIN)).rejects.toMatchObject({ status: 404 });
   });
 
   it('lists the catalog with counts and listeners, turns a system\'s events off by origin, and sums counts', async () => {
     const w = await world();
-    w.consumers.register({ id: 'triggers', kind: 'triggers', filter: ['*/note.public'], handle: () => Promise.resolve() });
-    await w.consumers.get('triggers')?.step();
+    w.consumers.register({ id: 'hooks', kind: 'hooks', filter: ['*/note.public'], handle: () => Promise.resolve() });
+    await w.consumers.get('hooks')?.step();
     await w.emit('notes/note.public', ANN);
     await w.emit('notes/note.public', ANN);
     await w.service.flush();
     const rows = await w.admin.catalog({ system: NOTES });
     expect(rows.map((row) => row.name)).toEqual(['notes/chat.noted', 'notes/mail.got', 'notes/note.public', 'notes/note.saved', 'notes/note.secret', 'notes/note.team']);
-    expect(rows.find((row) => row.name === 'notes/note.public')).toMatchObject({ count: 2, dropped: 0, heardBy: ['triggers'] });
+    expect(rows.find((row) => row.name === 'notes/note.public')).toMatchObject({ count: 2, dropped: 0, heardBy: ['hooks'] });
     expect(await w.admin.setSystem({ system: NOTES, enabled: false, origin: 'declared' }, ADMIN)).toBe(6);
     expect(await w.admin.setSystem({ system: NOTES, enabled: false }, ADMIN)).toBe(0);
     expect((await w.admin.counts({ names: [QualifiedName.parse('notes/note.public')], from: 0, to: Date.parse('2027-01-01T00:00:00Z'), hourly: true })))
@@ -204,12 +204,12 @@ describe('the admin switches', () => {
     await w.consumers.get('system:tasks')?.step();
     expect((await w.admin.setPersonal('system:tasks', [QualifiedName.parse('notes/mail.got')], ADMIN)).personal).toEqual(['notes/mail.got']);
     await expect(w.admin.setPersonal('system:tasks', [QualifiedName.parse('notes/note.saved')], ADMIN)).rejects.toMatchObject({ code: 'NOT_PERSONAL' });
-    await expect(w.admin.setPersonal('triggers', [], ADMIN)).rejects.toMatchObject({ status: 404 });
+    await expect(w.admin.setPersonal('hooks', [], ADMIN)).rejects.toMatchObject({ status: 404 });
     expect(w.bus.of('admin.action')).toEqual([{ by: ADMIN, endpoint: 'setConsumerPersonal', read: false }]);
     expect((await w.admin.consumers()).map((row) => row.id)).toEqual(['system:tasks']);
     expect((await w.admin.settings()).value).toEqual(EVENTS_HUB_DEFAULT);
-    const set = await w.admin.setHubSettings({ ...EVENTS_HUB_DEFAULT, maxDepth: 2, pauseTriggers: true }, ADMIN);
-    expect(set).toMatchObject({ value: { maxDepth: 2, pauseTriggers: true }, setBy: ADMIN });
+    const set = await w.admin.setHubSettings({ ...EVENTS_HUB_DEFAULT, maxDepth: 2, pauseHooks: true }, ADMIN);
+    expect(set).toMatchObject({ value: { maxDepth: 2, pauseHooks: true }, setBy: ADMIN });
     expect((await w.admin.settings()).value.maxDepth).toBe(2);
   });
 });

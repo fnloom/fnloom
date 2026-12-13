@@ -1,17 +1,17 @@
 /**
  * Hub events on the mock hub (`mockHub.ts`): a small catalog (the tasks system's declared and record events, the hub's
- * own run events, a personal mail event, the triggers system's firings), a log of a morning's events with a cause chain
- * (a task done, the trigger that reacted, the notice it sent), one of Ann's personal mails an admin sees withheld,
+ * own run events, a personal mail event, the hooks system's firings), a log of a morning's events with a cause chain
+ * (a task done, the hook that reacted, the notice it sent), one of Ann's personal mails an admin sees withheld,
  * the durable consumers, the events settings, and a new event on the live tail every few seconds. `eventsRead`
- * answers the triggers pages' quiet reads (the person's triggers, a trigger's firings, a dry run, the fns the builder
- * reads), so the Admin › Events pages, "My events", the event page and the trigger builder draw against it.
+ * answers the hooks pages' quiet reads (the person's hooks, a hook's firings, a dry run, the fns the builder
+ * reads), so the Admin › Events pages, "My events", the event page and the hook builder draw against it.
  */
 import {
   ActorId, EVENTS_HUB_DEFAULT, EventTypeRow, type EventDecl, EventId, Json, QualifiedName, SystemName, type EventConsumerRecord, type EventDetail, type EventLogItem, type EventsHubSettings, type EventTypeRecord,
-  type EventView, type GinTypeDef, type ReadFnArgs, type TriggerRules, type EventLogQuery, type EventGet, type EventSearchQuery, type EventCatalogQuery, type SetEventSettings, type SetSystemEvents, type EventCountsQuery, type SetConsumerPersonal,
+  type EventView, type GinTypeDef, type ReadFnArgs, type HookRules, type EventLogQuery, type EventGet, type EventSearchQuery, type EventCatalogQuery, type SetEventSettings, type SetSystemEvents, type EventCountsQuery, type SetConsumerPersonal,
 } from '@fnloom/core';
 import { wireType } from '@fnloom/sdk';
-import { triggers } from '@fnloom/system-triggers';
+import { hooks } from '@fnloom/system-hooks';
 
 const HOUR = 3_600_000;
 const ME = 'act_admin';
@@ -32,7 +32,7 @@ const TASK_PAYLOAD: GinTypeDef = {
 const MAIL_PAYLOAD: GinTypeDef = { name: 'obj', props: { from: { type: { name: 'text' }, docs: 'Who sent it.' }, subject: { type: { name: 'text' }, docs: 'Its subject.' }, owner: { type: { name: 'text' } } } };
 const RUN_PAYLOAD: GinTypeDef = { name: 'obj', props: { run: { type: { name: 'text' } }, fn: { type: { name: 'text' } }, status: { type: { name: 'enum', options: { values: ['done', 'failed', 'cancelled'] } } }, person: { type: { name: 'text' } } } };
 const RECORD_PAYLOAD: GinTypeDef = { name: 'obj', props: { id: { type: { name: 'text' }, docs: 'The record’s id.' }, title: { type: { name: 'text' } }, owner: { type: { name: 'optional', generic: { T: { name: 'text' } } } } } };
-const FIRING_PAYLOAD: GinTypeDef = { name: 'obj', props: { firing: { type: { name: 'text' } }, trigger: { type: { name: 'text' } }, event: { type: { name: 'text' } }, status: { type: { name: 'text' } }, owner: { type: { name: 'text' } } } };
+const FIRING_PAYLOAD: GinTypeDef = { name: 'obj', props: { firing: { type: { name: 'text' } }, hook: { type: { name: 'text' } }, event: { type: { name: 'text' } }, status: { type: { name: 'text' } }, owner: { type: { name: 'text' } } } };
 
 /** One catalog entry. */
 function type(name: string, origin: EventTypeRecord['origin'], decl: Partial<EventDecl> & Pick<EventDecl, 'description' | 'title' | 'payload' | 'sample'>, row: Partial<EventTypeRow> = {}): EventTypeRow {
@@ -50,18 +50,18 @@ const CATALOG: EventTypeRow[] = [
     description: 'A task moved from one state to another (open, active, review, done). Fires once per move, never on a sync pass.', title: '{{name}} went to {{to}}',
     payload: TASK_PAYLOAD, sample: { task: 'rec_task_001', name: 'Write the release notes', board: 'Website relaunch', from: 'review', to: 'done', points: 3, note: 'Shipped with 2.4' },
     subject: { record: QualifiedName.parse('tasks/Task'), field: 'task' }, search: { text: ['name', 'note'], embed: true },
-  }, { count: 42, heardBy: ['triggers'] }),
+  }, { count: 42, heardBy: ['hooks'] }),
   type('tasks/task.assigned', 'declared', { description: 'A task was given to someone, or to an agent.', title: '{{name}} was given to {{to}}', payload: TASK_PAYLOAD, sample: { task: 'rec_task_002', name: 'Pick the movers', board: 'Office move', from: 'open', to: 'open', points: 2 } }, { count: 9 }),
   type('tasks/Task.created', 'record', { description: 'A task record was created.', title: 'Task {{title}} created', payload: RECORD_PAYLOAD, sample: { id: 'rec_task_009', title: 'Order desks' } }, { count: 6 }),
   type('tasks/Task.updated', 'record', { description: 'A task record was changed.', title: 'Task {{title}} changed', payload: RECORD_PAYLOAD, sample: { id: 'rec_task_009', title: 'Order desks' }, default: 'off' }, { count: 0, enabled: false }),
   type('tasks/Task.removed', 'record', { description: 'A task record was removed.', title: 'Task {{title}} removed', payload: RECORD_PAYLOAD, sample: { id: 'rec_task_009', title: 'Order desks' } }, { count: 1 }),
-  type('hub/run.settled', 'native', { description: 'A run finished: done, failed or cancelled.', title: '{{fn}} {{status}}', payload: RUN_PAYLOAD, sample: { run: 'run_1', fn: 'tasks/create', status: 'failed', person: ME }, audience: { run: 'run' } }, { count: 318, heardBy: ['triggers', 'system:tasks'] }),
+  type('hub/run.settled', 'native', { description: 'A run finished: done, failed or cancelled.', title: '{{fn}} {{status}}', payload: RUN_PAYLOAD, sample: { run: 'run_1', fn: 'tasks/create', status: 'failed', person: ME }, audience: { run: 'run' } }, { count: 318, heardBy: ['hooks', 'system:tasks'] }),
   type('hub/run.started', 'native', { description: 'A run started. Off by default: reactions want outcomes, not starts.', title: '{{fn}} started', payload: RUN_PAYLOAD, sample: { run: 'run_1', fn: 'tasks/create', status: 'done', person: ME }, default: 'off' }, { enabled: false }),
   type('gmail/mail.received', 'declared', {
     description: 'A mail arrived in a connected inbox (new since the last sync pass only).', title: 'Mail from {{from}}: {{subject}}', payload: MAIL_PAYLOAD, sample: { from: 'boss@example.com', subject: 'Quarterly numbers', owner: ANN },
     sensitivity: 'personal', untrusted: ['subject'], audience: { person: 'owner' }, family: 'mail.received', search: { text: ['subject'], embed: true },
   }, { count: 57, dropped: 3, heardBy: ['system:tasks'] }),
-  type('triggers/firing.finished', 'declared', { description: 'A trigger’s firing settled (not skipped).', title: '{{trigger}} {{status}}', payload: FIRING_PAYLOAD, sample: { firing: 'rec_f1', trigger: 'triggers/notify_done_tasks', event: 'evt_1', status: 'ran', owner: ME }, audience: { person: 'owner' } }, { count: 12 }),
+  type('hooks/firing.finished', 'declared', { description: 'A hook’s firing settled (not skipped).', title: '{{hook}} {{status}}', payload: FIRING_PAYLOAD, sample: { firing: 'rec_f1', hook: 'hooks/notify_done_tasks', event: 'evt_1', status: 'ran', owner: ME }, audience: { person: 'owner' } }, { count: 12 }),
 ];
 
 const T0 = Date.parse('2026-12-14T09:00:00Z');
@@ -72,7 +72,7 @@ function logOf(now: number): Array<EventView & { readonly withheld?: true }> {
   const base = Math.max(T0, now - 6 * HOUR);
   const at = (minutes: number): number => base + minutes * 60_000;
   return [
-    { id: id(12), seq: 12, name: QualifiedName.parse('triggers/firing.finished'), system: SystemName.parse('triggers'), at: at(301), actor: ME, title: 'notify done tasks ran', depth: 1, cause: id(11), causeTrigger: QualifiedName.parse('triggers/notify_done_tasks'), sensitivity: 'normal', payload: { firing: 'rec_f9', trigger: 'triggers/notify_done_tasks', event: id(11), status: 'ran', owner: ME } },
+    { id: id(12), seq: 12, name: QualifiedName.parse('hooks/firing.finished'), system: SystemName.parse('hooks'), at: at(301), actor: ME, title: 'notify done tasks ran', depth: 1, cause: id(11), causeHook: QualifiedName.parse('hooks/notify_done_tasks'), sensitivity: 'normal', payload: { firing: 'rec_f9', hook: 'hooks/notify_done_tasks', event: id(11), status: 'ran', owner: ME } },
     { id: id(11), seq: 11, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: at(300), actor: ME, subject: { kind: 'tasks/Task', id: 'rec_task_001' }, title: 'Write the release notes went to done', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_001', name: 'Write the release notes', board: 'Website relaunch', from: 'review', to: 'done', points: 3, note: 'Shipped with 2.4' } },
     { id: id(10), seq: 10, name: QualifiedName.parse('gmail/mail.received'), system: SystemName.parse('gmail'), at: at(280), actor: ANN, title: 'Mail from boss@example.com: Quarterly numbers', depth: 0, sensitivity: 'personal', family: 'mail.received', payload: { from: 'boss@example.com', subject: 'Quarterly numbers', owner: ANN }, withheld: true },
     { id: id(9), seq: 9, name: QualifiedName.parse('hub/run.settled'), system: SystemName.parse('hub'), at: at(250), actor: ME, run: 'run_mock_9', subject: { kind: 'run', id: 'run_mock_9' }, title: 'tasks/create failed', depth: 0, sensitivity: 'normal', payload: { run: 'run_mock_9', fn: 'tasks/create', status: 'failed', person: ME } },
@@ -90,10 +90,10 @@ const item = (view: EventView & { readonly withheld?: true }): EventLogItem => {
 
 /** The mock's events state, its handlers and its tail. */
 export function mockEvents(now: () => number) {
-  let settings: EventsHubSettings = { ...EVENTS_HUB_DEFAULT, triggers: { who: 'everyone' } };
+  let settings: EventsHubSettings = { ...EVENTS_HUB_DEFAULT, hooks: { who: 'everyone' } };
   let catalog = CATALOG.map((row) => ({ ...row }));
   let consumers: EventConsumerRecord[] = [
-    { id: 'triggers', kind: 'triggers', filter: ['tasks/task.state_changed', 'hub/run.settled'], cursor: 12, gaps: [], poisoned: [], failures: 0, status: 'running', lag: 0, age: 0, updatedAt: now() - 60_000 },
+    { id: 'hooks', kind: 'hooks', filter: ['tasks/task.state_changed', 'hub/run.settled'], cursor: 12, gaps: [], poisoned: [], failures: 0, status: 'running', lag: 0, age: 0, updatedAt: now() - 60_000 },
     { id: 'system:tasks', kind: 'system', filter: ['hub/run.settled', '*/mail.received'], cursor: 10, gaps: [], poisoned: [], failures: 0, status: 'behind', lag: 2, age: 95_000, updatedAt: now() - 30_000, personal: [] },
     { id: 'system:notes', kind: 'system', filter: [], cursor: 4, gaps: [], poisoned: [{ seq: 4, id: id(4), error: 'notes could not read the payload', at: now() - 2 * HOUR }], failures: 3, lastError: 'notes answered 500: the store is locked', status: 'paused', updatedAt: now() - HOUR },
   ];
@@ -101,7 +101,7 @@ export function mockEvents(now: () => number) {
   const log = (): Array<EventView & { readonly withheld?: true }> => logOf(now());
   const find = (event: string) => log().find((one) => one.id === event) ?? fresh.find((one) => one.id === event);
   const fresh: Array<EventView & { readonly withheld?: true }> = [];
-  const rules = (): TriggerRules => ({ mayMake: true, presets: ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'], admin: true, maxDepth: settings.maxDepth, paused: settings.pauseTriggers });
+  const rules = (): HookRules => ({ mayMake: true, presets: ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'], admin: true, maxDepth: settings.maxDepth, paused: settings.pauseHooks });
 
   return {
     /** A new event for the live tail (a task moved), as the hub would send it. */
@@ -146,7 +146,7 @@ export function mockEvents(now: () => number) {
         const text = data.text?.toLowerCase() ?? '';
         return catalog.filter((row) => row.enabled && (text === '' || `${row.name} ${row.decl.description}`.toLowerCase().includes(text))).map(({ count: _c, dropped: _d, heardBy: _h, ...record }) => record);
       },
-      triggerRules: () => rules(),
+      hookRules: () => rules(),
       eventCatalog: () => catalog,
       setEventSettings: ({ data }: { data: SetEventSettings }) => {
         const changed = (row: EventTypeRow): EventTypeRow => EventTypeRow.parse({ ...row, ...data.settings, updatedBy: ME, updatedAt: now() });
@@ -188,29 +188,29 @@ export function mockEvents(now: () => number) {
   };
 }
 
-// ─── the triggers system's quiet reads ───────────────────────────────────────
+// ─── the hooks system's quiet reads ───────────────────────────────────────
 
-const NOTIFY_ARGS = wireType(triggers.fns.notify.args);
-const NOTIFY_RETURNS = wireType(triggers.fns.notify.returns);
+const NOTIFY_ARGS = wireType(hooks.fns.notify.args);
+const NOTIFY_RETURNS = wireType(hooks.fns.notify.returns);
 const TASKS_CREATE_ARGS: GinTypeDef = { name: 'obj', props: { name: { type: { name: 'text' }, docs: 'The task’s name.' }, board: { type: { name: 'optional', generic: { T: { name: 'text' } } }, docs: 'The board it goes on.' }, details: { type: { name: 'optional', generic: { T: { name: 'text' } } } } } };
 const WHEN_DONE = {
   kind: 'if', ifs: [{ condition: { kind: 'get', path: [{ prop: 'event' }, { prop: 'payload' }, { prop: 'to' }, { prop: 'eq' }, { args: { other: { kind: 'new', type: { name: 'enum', options: { values: ['open', 'active', 'review', 'done'] } }, value: 'done' } } }] }, body: { kind: 'get', path: [{ prop: 'event' }, { prop: 'payload' }, { prop: 'board' }, { prop: 'contains' }, { args: { search: { kind: 'new', type: { name: 'text' }, value: 'Website' } } }] } }],
   else: { kind: 'new', type: { name: 'bool' }, value: false },
 };
 const NOTICE = { kind: 'new', type: NOTIFY_ARGS, value: { title: { kind: 'template', template: 'Done: {p0}', params: { kind: 'new', type: { name: 'obj', props: { p0: { type: { name: 'any' } } } }, value: { p0: { kind: 'get', path: [{ prop: 'event' }, { prop: 'payload' }, { prop: 'name' }] } } } } } };
-const TRIGGER_PAYLOAD = { on: { events: ['tasks/task.state_changed'], when: WHEN_DONE, whenAsked: 'to is done and board contains Website', payload: TASK_PAYLOAD }, do: { fn: 'triggers/notify', args: NOTICE }, limits: { perHour: 20 }, notify: 'failed' };
+const HOOK_PAYLOAD = { on: { events: ['tasks/task.state_changed'], when: WHEN_DONE, whenAsked: 'to is done and board contains Website', payload: TASK_PAYLOAD }, do: { fn: 'hooks/notify', args: NOTICE }, limits: { perHour: 20 }, notify: 'failed' };
 
-const TRIGGERS_LIST: Json = {
+const HOOKS_LIST: Json = {
   items: [
-    { trigger: 'triggers/notify_done_tasks', title: 'notify done tasks', events: ['tasks/task.state_changed'], when: 'to is done and board contains Website', target: 'triggers/notify', notify: 'failed', mode: 'each', last: { at: T0 + 301 * 60_000, status: 'ran', summary: 'Sent “Done: Write the release notes”' } },
-    { trigger: 'triggers/failed_runs_to_tasks', title: 'failed runs to tasks', events: ['hub/run.settled'], when: 'status is failed', target: 'tasks/create', notify: 'always', mode: 'once', last: { at: T0 + 250 * 60_000, status: 'failed', summary: 'tasks/create refused: the board is archived' } },
-    { trigger: 'triggers/boss_mail', title: 'boss mail', events: ['gmail/mail.received'], when: 'from contains boss', target: 'hub/chat_send', notify: 'failed', mode: 'debounce', paused: { why: 'Holiday' }, outsideInput: true },
+    { hook: 'hooks/notify_done_tasks', title: 'notify done tasks', events: ['tasks/task.state_changed'], when: 'to is done and board contains Website', target: 'hooks/notify', notify: 'failed', mode: 'each', last: { at: T0 + 301 * 60_000, status: 'ran', summary: 'Sent “Done: Write the release notes”' } },
+    { hook: 'hooks/failed_runs_to_tasks', title: 'failed runs to tasks', events: ['hub/run.settled'], when: 'status is failed', target: 'tasks/create', notify: 'always', mode: 'once', last: { at: T0 + 250 * 60_000, status: 'failed', summary: 'tasks/create refused: the board is archived' } },
+    { hook: 'hooks/boss_mail', title: 'boss mail', events: ['gmail/mail.received'], when: 'from contains boss', target: 'hub/chat_send', notify: 'failed', mode: 'debounce', paused: { why: 'Holiday' }, outsideInput: true },
   ],
 };
 
-/** A firing, as `triggers/history` gives it. */
+/** A firing, as `hooks/history` gives it. */
 const firing = (minutes: number, status: string, summary: string, event: number, run?: string): Json => ({
-  trigger: 'triggers/notify_done_tasks', version: 2, event: id(event), key: 'tasks/Task:rec_task_001', at: T0 + minutes * 60_000, status, summary, manual: false, ...(run === undefined ? {} : { run }),
+  hook: 'hooks/notify_done_tasks', version: 2, event: id(event), key: 'tasks/Task:rec_task_001', at: T0 + minutes * 60_000, status, summary, manual: false, ...(run === undefined ? {} : { run }),
 });
 const HISTORY: Json = {
   items: [
@@ -223,11 +223,11 @@ const HISTORY: Json = {
   ],
 };
 
-/** The triggers pages' quiet reads on the mock; undefined for any other. */
+/** The hooks pages' quiet reads on the mock; undefined for any other. */
 export function eventsRead(args: ReadFnArgs): Json | undefined {
-  if (args.fn === 'triggers/list') return TRIGGERS_LIST;
-  if (args.fn === 'triggers/history') return HISTORY;
-  if (args.fn === 'triggers/test') {
+  if (args.fn === 'hooks/list') return HOOKS_LIST;
+  if (args.fn === 'hooks/history') return HISTORY;
+  if (args.fn === 'hooks/test') {
     const definition = args.args['definition'];
     const on = typeof definition === 'object' && definition !== null && !Array.isArray(definition) ? definition['on'] : undefined;
     const events = typeof on === 'object' && on !== null && !Array.isArray(on) ? on['events'] : undefined;
@@ -236,9 +236,9 @@ export function eventsRead(args: ReadFnArgs): Json | undefined {
   }
   if (args.fn === 'hub/fns_get') {
     const fn = args.args['fn'];
-    if (fn === 'triggers/notify') return Json.parse({ fn, kind: 'native', description: 'Notify the person with a short title and text (their phone and inbox), with no chat.', version: 1, available: true, args: NOTIFY_ARGS, returns: NOTIFY_RETURNS });
+    if (fn === 'hooks/notify') return Json.parse({ fn, kind: 'native', description: 'Notify the person with a short title and text (their phone and inbox), with no chat.', version: 1, available: true, args: NOTIFY_ARGS, returns: NOTIFY_RETURNS });
     if (fn === 'tasks/create') return Json.parse({ fn, kind: 'native', description: 'Create a task on a board.', version: 1, available: true, args: TASKS_CREATE_ARGS, returns: { name: 'obj', props: { id: { type: { name: 'text' } } } } });
-    if (fn === 'triggers/notify_done_tasks') return Json.parse({ fn, kind: 'triggers/trigger', description: 'When a task on the Website board is done, notify me.', version: 2, owner: ME, available: true, payload: TRIGGER_PAYLOAD, args: { name: 'obj', props: {} }, returns: { name: 'any' } });
+    if (fn === 'hooks/notify_done_tasks') return Json.parse({ fn, kind: 'hooks/hook', description: 'When a task on the Website board is done, notify me.', version: 2, owner: ME, available: true, payload: HOOK_PAYLOAD, args: { name: 'obj', props: {} }, returns: { name: 'any' } });
   }
   return undefined;
 }

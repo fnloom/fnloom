@@ -3,9 +3,9 @@
  * One event in full (`/event/<id>` for everyone, Admin › Events › Log's event view): its title and time; where it
  * came from (system, instance, the run and chat it happened in, who caused it); what it is about (a record, a run, a
  * chat, a fn), linked; its payload as a field table with outside text marked; and its cause chain, up (the event a
- * trigger reacted to, and the trigger) and down (what it caused: other events, among them the triggers' firings).
+ * hook reacted to, and the hook) and down (what it caused: other events, among them the hooks' firings).
  * Someone's personal event opens for an admin without its payload; "Show details" hands it over and is recorded.
- * "Make a trigger" opens the trigger builder on its kind of event, when the triggers system is live.
+ * "Make a hook" opens the hook builder on its kind of event, when the hooks system is live.
  */
 import { EventId, type EventDetail } from '@fnloom/core';
 import { computed, ref, shallowRef, watch } from 'vue';
@@ -18,7 +18,7 @@ import { useNow } from '../../ui/now.ts';
 import { usePickerSources } from '../pickers/sources.ts';
 import { useEventsApi } from './api.ts';
 import EventRow from './EventRow.vue';
-import { eventWords, subjectTarget, TRIGGERS } from './logic.ts';
+import { eventWords, subjectTarget, HOOKS } from './logic.ts';
 import PayloadTable from './PayloadTable.vue';
 
 const props = withDefaults(defineProps<{
@@ -63,8 +63,8 @@ const subjectTo = computed((): RouteLocationRaw | undefined => {
   if (target.kind === 'fn' && props.admin) { return links.fn(target.id as never); } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- checked by subjectTarget
   return undefined;
 });
-const builder = computed(() => systemPages.page(TRIGGERS, 'new') !== undefined);
-const makeTo = computed(() => (event.value === undefined ? undefined : links.systemPage(TRIGGERS, 'new', [], { events: event.value.name })));
+const builder = computed(() => systemPages.page(HOOKS, 'new') !== undefined);
+const makeTo = computed(() => (event.value === undefined ? undefined : links.systemPage(HOOKS, 'new', [], { events: event.value.name })));
 const { nameOf } = useActorNames(usePickerSources().source('person'), () => [
   ...(event.value?.actor === undefined ? [] : [event.value.actor]),
   ...(detail.value?.caused ?? []).flatMap((item) => (item.actor === undefined ? [] : [item.actor])),
@@ -82,7 +82,7 @@ const { nameOf } = useActorNames(usePickerSources().source('person'), () => [
           <UiBadge tone="accent">{{ eventWords(event.name) }}</UiBadge>
           <UiBadge v-if="event.test">Test</UiBadge>
           <UiBadge v-if="event.sensitivity === 'personal'" tone="warn">Personal</UiBadge>
-          <RouterLink v-if="builder && makeTo" :to="makeTo" class="make" data-testid="event-make-trigger">Make a trigger on {{ eventWords(event.name) }}</RouterLink>
+          <RouterLink v-if="builder && makeTo" :to="makeTo" class="make" data-testid="event-make-hook">Make a hook on {{ eventWords(event.name) }}</RouterLink>
         </div>
       </header>
       <dl class="facts">
@@ -108,10 +108,10 @@ const { nameOf } = useActorNames(usePickerSources().source('person'), () => [
         <h3 id="event-chain-title" class="subtitle">Cause chain</h3>
         <p v-if="!detail?.cause && event.depth === 0 && (detail?.caused.length ?? 0) === 0" class="dim">Nothing caused it, and it caused nothing (yet).</p>
         <template v-if="detail?.cause">
-          <p class="dim">Caused by {{ event.causeTrigger ? `the trigger ${event.causeTrigger}, reacting to` : '' }}</p>
+          <p class="dim">Caused by {{ event.causeHook ? `the hook ${event.causeHook}, reacting to` : '' }}</p>
           <div class="list"><EventRow :item="detail.cause" :to="eventTo(detail.cause.id)" :now="now" :name-of="nameOf" /></div>
         </template>
-        <p v-else-if="event.depth > 0" class="dim">A trigger’s run caused it ({{ event.causeTrigger ?? 'a trigger' }}); the event it reacted to is past its retention or not yours to see.</p>
+        <p v-else-if="event.depth > 0" class="dim">A hook’s run caused it ({{ event.causeHook ?? 'a hook' }}); the event it reacted to is past its retention or not yours to see.</p>
         <template v-if="(detail?.caused.length ?? 0) > 0">
           <p class="dim">It caused</p>
           <ol class="list" data-testid="event-caused">

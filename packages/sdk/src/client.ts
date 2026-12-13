@@ -240,7 +240,7 @@ export interface RecordPickerProps {
 export interface EventsProps { event?: string; subject?: { kind: string; id: string } | undefined; live?: boolean }
 /**
  * Props of the app's sharing card (`SharedComponents.Sharing`): who may see and use one of the person's saved fns (a
- * trigger, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
+ * hook, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
  * person.
  */
 export interface SharingProps { fn: string; title?: string; label?: string }

@@ -103,7 +103,7 @@ function pick(account: ConnectionView): void {
       <div class="actions">
         <UiButton v-if="account.status !== 'connected' && account.status !== 'pending'" size="sm" variant="secondary" icon="refresh" :loading="busy" data-testid="connection-account-reconnect" @click="emit('reconnect', account.id)">Reconnect</UiButton>
         <UiMenu :items="actions(account)" :label="`${accountTitle(account)} actions`" @select="choose(account, $event)">
-          <template #trigger="{ toggle, attrs }">
+          <template #opener="{ toggle, attrs }">
             <button type="button" class="more" v-bind="attrs" :disabled="busy" :title="`${accountTitle(account)} actions`" data-testid="connection-account-menu" @click="toggle">
               <UiIcon name="more" :size="18" />
             </button>

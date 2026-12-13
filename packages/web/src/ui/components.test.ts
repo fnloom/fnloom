@@ -151,16 +151,16 @@ describe('UiMenu', () => {
   const menu = () => mount(UiMenu, {
     attachTo: document.body,
     props: { items: ITEMS, label: 'Actions' },
-    slots: { trigger: ({ toggle, attrs }: { toggle: () => void; attrs: Record<string, string> }) => h('button', { ...attrs, class: 'trigger', onClick: toggle }, 'Open') },
+    slots: { opener: ({ toggle, attrs }: { toggle: () => void; attrs: Record<string, string> }) => h('button', { ...attrs, class: 'opener', onClick: toggle }, 'Open') },
   });
 
   it('opens on click with focus on the first action, skips disabled ones, and chooses with a click', async () => {
     const host = menu();
-    const trigger = host.get('.trigger');
-    expect(trigger.attributes('aria-haspopup')).toBe('menu');
-    await trigger.trigger('click');
+    const opener = host.get('.opener');
+    expect(opener.attributes('aria-haspopup')).toBe('menu');
+    await opener.trigger('click');
     await flushPromises();
-    expect(trigger.attributes('aria-expanded')).toBe('true');
+    expect(opener.attributes('aria-expanded')).toBe('true');
     const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     expect(items.map((i) => i.textContent.trim())).toEqual(['Rename', 'Archive', 'Delete']);
     expect(document.activeElement).toBe(items[0]);
@@ -177,18 +177,18 @@ describe('UiMenu', () => {
     host.unmount();
   });
 
-  it('closes on Escape and gives focus back to the trigger', async () => {
+  it('closes on Escape and gives focus back to the opener', async () => {
     const host = menu();
-    const trigger = host.get('.trigger');
-    if (trigger.element instanceof HTMLElement) { trigger.element.focus(); }
-    key(trigger.element, 'ArrowUp');
+    const opener = host.get('.opener');
+    if (opener.element instanceof HTMLElement) { opener.element.focus(); }
+    key(opener.element, 'ArrowUp');
     await flushPromises();
     const items = document.querySelectorAll<HTMLElement>('[role="menuitem"]');
     expect(document.activeElement).toBe(items[2]);
     key(items[2] ?? document.body, 'Escape');
     await flushPromises();
-    expect(trigger.attributes('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(trigger.element);
+    expect(opener.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(opener.element);
     host.unmount();
   });
 });

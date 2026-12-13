@@ -20,7 +20,7 @@ const items = computed<readonly MenuItem<ResourceAction>[]>(() => {
 <template>
   <span class="resource-menu">
     <UiMenu :items="items" :label="`Actions for ${nameOf(record)}`" @select="emit('select', $event)">
-      <template #trigger="{ toggle, attrs }">
+      <template #opener="{ toggle, attrs }">
         <UiIconButton icon="more" size="sm" :label="`Actions for ${nameOf(record)}`" v-bind="attrs" data-testid="resource-menu" @click="toggle" />
       </template>
     </UiMenu>

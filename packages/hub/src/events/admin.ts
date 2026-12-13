@@ -12,9 +12,9 @@
  */
 import { reject } from '@ayepi/core';
 import {
-  allowedPresets, EVENT_PAGE, EVENTS_HUB_DEFAULT, mayMakeTriggers, EVENTS_OPTION, EventsHubSettings, eventView, matchesEventPattern, QualifiedName,
+  allowedPresets, EVENT_PAGE, EVENTS_HUB_DEFAULT, mayMakeHooks, EVENTS_OPTION, EventsHubSettings, eventView, matchesEventPattern, QualifiedName,
   type ActorId, type EventCatalogQuery, type EventConsumerRecord, type EventCounts, type EventCountsQuery, type EventDetail, type EventId, type EventLogItem, type EventLogPage,
-  type EventLogQuery, type EventRecord, type EventSettings, type EventsHubSettingsView, type EventTypeRecord, type EventTypeRow, type SetSystemEvents, type TriggerRules,
+  type EventLogQuery, type EventRecord, type EventSettings, type EventsHubSettingsView, type EventTypeRecord, type EventTypeRow, type SetSystemEvents, type HookRules,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
 import type { EventBus } from '../bus.ts';
@@ -268,12 +268,12 @@ export class EventsAdmin {
     return next;
   }
 
-  /** What the trigger builder may offer a person: whether they may make triggers, and with which presets. */
-  async rules(asker: EventsAsker): Promise<TriggerRules> {
+  /** What the hook builder may offer a person: whether they may make hooks, and with which presets. */
+  async rules(asker: EventsAsker): Promise<HookRules> {
     const settings = (await this.settings()).value;
     const viewer = await this.viewer(asker.id);
     const admin = viewer.scope.admin;
-    return { mayMake: mayMakeTriggers(settings, admin, viewer.groups), presets: allowedPresets(settings, admin), admin, maxDepth: settings.maxDepth, paused: settings.pauseTriggers };
+    return { mayMake: mayMakeHooks(settings, admin, viewer.groups), presets: allowedPresets(settings, admin), admin, maxDepth: settings.maxDepth, paused: settings.pauseHooks };
   }
 
   /** The hub's events settings (the defaults until an admin sets them). */
@@ -288,7 +288,7 @@ export class EventsAdmin {
   }
 }
 
-/** The hub's events settings as stored (the defaults until an admin sets them): what the trigger engine reads. */
+/** The hub's events settings as stored (the defaults until an admin sets them): what the hook engine reads. */
 export async function readEventsSettings(store: Pick<HubStore, 'table'>): Promise<EventsHubSettingsView> {
   const row = await store.table('hubOptions').get(EVENTS_OPTION);
   return row?.key === EVENTS_OPTION ? { value: row.value, setBy: row.setBy, updatedAt: row.updatedAt } : { value: EVENTS_HUB_DEFAULT };

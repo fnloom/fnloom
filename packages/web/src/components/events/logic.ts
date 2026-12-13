@@ -5,10 +5,10 @@
  * its counts).
  */
 import { z } from 'zod';
-import { matchesEventPattern, payloadFieldsOf, SystemName, TRIGGERS_SYSTEM, type EventDecl, type EventLogItem, type EventLogQuery, type EventSubjectRef, type EventTypeRecord, type GinTypeDef, type Json, type QualifiedName } from '@fnloom/core';
+import { matchesEventPattern, payloadFieldsOf, SystemName, HOOKS_SYSTEM, type EventDecl, type EventLogItem, type EventLogQuery, type EventSubjectRef, type EventTypeRecord, type GinTypeDef, type Json, type QualifiedName } from '@fnloom/core';
 
-/** The triggers system, whose builder (`new`) and "My events" (`events`) pages other pages link to when it is live. */
-export const TRIGGERS = SystemName.parse(TRIGGERS_SYSTEM);
+/** The hooks system, whose builder (`new`) and "My events" (`events`) pages other pages link to when it is live. */
+export const HOOKS = SystemName.parse(HOOKS_SYSTEM);
 
 /** A stored type's record events: `notes/Note` → `notes/Note.created`, `.updated`, `.removed`. */
 export function recordEventNames(type: string): string[] {
@@ -164,9 +164,9 @@ export function bySystem<T extends { readonly system: string }>(rows: readonly T
   return [...groups].map(([system, items]) => ({ system, rows: items }));
 }
 
-/** A consumer's id in words: `system:tasks` → "tasks (system)", `triggers` → "Triggers". */
+/** A consumer's id in words: `system:tasks` → "tasks (system)", `hooks` → "Hooks". */
 export function consumerWords(id: string): string {
-  if (id === 'triggers') { return 'Triggers'; }
+  if (id === 'hooks') { return 'Hooks'; }
   const at = id.indexOf(':');
   return at < 0 ? id : `${id.slice(at + 1)} (${id.slice(0, at)})`;
 }

@@ -41,9 +41,9 @@ system's kind, fn or page doesn't compile.
   `background` priority by default and with its budget lowered to `maxSpend`. The system is its caller, so the owner's
   policies, approvals and budgets apply as at any call. `key` is required: the same key is the same run, so a retried
   or doubled start never runs twice. The hub refuses (with the reason) when the owner can no longer use the hub, the
-  system isn't live, or the fn isn't of one of its kinds. `cause` names the event the run reacts to (the triggers system's
+  system isn't live, or the fn isn't of one of its kinds. `cause` names the event the run reacts to (the hooks system's
   firings): the hub checks it exists and stamps the run's turn with it, so every event the run, or a run below it, causes
-  carries the chain's next depth and this fn as its trigger (the loop guards read them).
+  carries the chain's next depth and this fn as its hook (the loop guards read them).
 - `notify(fn, notice)`: an inbox item and a push to the fn's owner, and no one else.
 
 ### Notices

@@ -127,7 +127,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
   <div ref="row" class="meta" :class="{ compact, dense }" data-testid="composer-meta" :data-dense="dense || undefined" :data-squeeze="squeeze">
     <template v-if="owner">
       <UiMenu :items="agentItems" label="Who answers" side="top" align="start" @select="chooseAgent">
-        <template #trigger="{ toggle, attrs }">
+        <template #opener="{ toggle, attrs }">
           <button type="button" class="item agent" :title="`${agent} answers here`" v-bind="attrs" :aria-label="`${agent} answers here`" data-testid="agent-picker" @click="toggle">
             <UiIcon name="sparkles" :size="14" />
             <span v-if="!dense" class="text">{{ agent }}</span>
@@ -136,7 +136,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
         </template>
       </UiMenu>
       <UiMenu :items="modeItems" label="What the agent may do" side="top" align="start" @select="chooseMode">
-        <template #trigger="{ toggle, attrs }">
+        <template #opener="{ toggle, attrs }">
           <button
             type="button" class="item mode" :class="fnModeTone(fnMode)" :title="`${FN_MODE_WORDS[fnMode].label}: ${FN_MODE_WORDS[fnMode].about}`" v-bind="attrs"
             :aria-label="`What the agent may do: ${FN_MODE_WORDS[fnMode].label}`" data-testid="fn-mode-picker" :data-mode="fnMode" @click="toggle"

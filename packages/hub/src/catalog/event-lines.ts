@@ -24,7 +24,7 @@ export function eventLines(system: Manifest['name'], emits: readonly EventDecl[]
   return [
     EVENTS_HEADING,
     '',
-    `${names}${more}.${records} A trigger (triggers/make_trigger) reacts to them; hub/events_search finds them; hub/event_type shows one in full.`,
+    `${names}${more}.${records} A hook (hooks/make_hook) reacts to them; hub/events_search finds them; hub/event_type shows one in full.`,
   ].join('\n');
 }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One event in a list (the log, the live tail, "Events about this"): its title, what kind of event it is and from
- * which system, who caused it and when; marked when it is a test, when a trigger's run caused it, and when it is
+ * which system, who caused it and when; marked when it is a test, when a hook's run caused it, and when it is
  * someone's personal event whose details open only on purpose. The whole row opens the event.
  */
 import type { EventLogItem } from '@fnloom/core';
@@ -31,7 +31,7 @@ withDefaults(defineProps<{
     </span>
     <span v-if="item.test || item.withheld || item.depth > 0" class="marks">
       <UiBadge v-if="item.test" tone="accent">Test</UiBadge>
-      <UiBadge v-if="item.depth > 0" title="A trigger's run caused it">From a trigger</UiBadge>
+      <UiBadge v-if="item.depth > 0" title="A hook's run caused it">From a hook</UiBadge>
       <UiBadge v-if="item.withheld" tone="warn" title="Someone's personal event: its details open only on purpose">Personal</UiBadge>
     </span>
   </RouterLink>

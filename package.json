@@ -63,7 +63,7 @@
     "systems/claude",
     "systems/schedule",
     "systems/tasks",
-    "systems/triggers",
+    "systems/hooks",
     "systems/ollama",
     "systems/artifacts",
     "systems/images"

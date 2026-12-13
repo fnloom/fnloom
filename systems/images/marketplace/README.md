@@ -18,7 +18,7 @@ cropped, resized and marked up, each kept with its versions in the person's libr
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): a picture made, given a new version, brought back
+What a hook can react to (Admin › Events turns each on or off): a picture made, given a new version, brought back
 to an older one, shared or taken out of the shared library, and deleted (seen by whoever sees the picture); a paid
 picture call waiting for you to agree to its cost, and a picture call that failed.
 

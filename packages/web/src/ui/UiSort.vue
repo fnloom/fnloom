@@ -59,7 +59,7 @@ function pick(field: string): void {
 
 <template>
   <UiMenu :items="items" :label="extra === undefined ? 'Sort by' : 'Sort and show'" @select="pick">
-    <template #trigger="{ toggle, attrs }">
+    <template #opener="{ toggle, attrs }">
       <button type="button" class="ui-sort" :class="{ compact }" v-bind="attrs" :aria-label="`Sorted by ${words}. Change the sort`" :title="`Sorted by ${words}`" data-testid="sort" @click="toggle">
         <UiIcon name="sort" :size="16" class="icon" />
         <span v-if="!compact" class="words">{{ words }}</span>

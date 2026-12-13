@@ -39,7 +39,7 @@ const WEB: Readonly<Record<string, { readonly paths: readonly string[]; readonly
   eventLog: { paths: ['.actor'], gate: 'hub events slice: a filter on who caused an event; every event is judged by the asker\'s audience (events/admin.ts log)' },
   eventSearch: { paths: ['.actor'], gate: 'hub events slice: a filter on who caused an event; every hit is judged by the asker\'s audience (events/search.ts, search.test "keeps to what the asker may see")' },
   setEventSettings: { paths: ['.settings.listeners[]'], gate: 'hub events slice: adminOnly; the groups only narrow who may listen, never who is acting' },
-  setEventsSettings: { paths: ['.value.triggers.who[]'], gate: 'hub events slice: adminOnly; the groups only narrow who may make triggers, never who is acting' },
+  setEventsSettings: { paths: ['.value.hooks.who[]'], gate: 'hub events slice: adminOnly; the groups only narrow who may make hooks, never who is acting' },
 };
 
 /** The system link's endpoints that name an actor (a connected system asks). */

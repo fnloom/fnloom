@@ -2,7 +2,7 @@ import { ActorId, HookBlock, ResolvedLimits, QualifiedName, RUN_STATUSES, RunId,
 import { describe, expect, it } from 'vitest';
 import { capabilities, llmCall, message, run, session, T0, tree } from '../test/fakes.ts';
 import {
-  commandArgs, commandHint, detectTrigger, draftParts, enterSends, insertText, leadingCommand, methodArgs, methodsOf, missingArgs, ownArgs, placeholderFor, pruneMentions, textParts,
+  commandArgs, commandHint, detectCue, draftParts, enterSends, insertText, leadingCommand, methodArgs, methodsOf, missingArgs, ownArgs, placeholderFor, pruneMentions, textParts,
   type DraftMention,
 } from './composer.ts';
 import { groupSummary } from './groups.ts';
@@ -372,11 +372,11 @@ describe('thread', () => {
 
 describe('composer rules', () => {
   it('opens the right picker at the caret', () => {
-    expect(detectTrigger('look at @har', 12)).toEqual({ kind: 'mention', query: 'har', start: 8, end: 12 });
-    expect(detectTrigger('/tre', 4)).toEqual({ kind: 'command', query: 'tre', start: 0, end: 4 });
-    expect(detectTrigger('!edit', 5)).toEqual({ kind: 'invoke', query: 'edit', start: 0, end: 5 });
-    expect(detectTrigger('mail me@home', 12)).toBeUndefined();
-    expect(detectTrigger('say /tre', 8)).toBeUndefined();
+    expect(detectCue('look at @har', 12)).toEqual({ kind: 'mention', query: 'har', start: 8, end: 12 });
+    expect(detectCue('/tre', 4)).toEqual({ kind: 'command', query: 'tre', start: 0, end: 4 });
+    expect(detectCue('!edit', 5)).toEqual({ kind: 'invoke', query: 'edit', start: 0, end: 5 });
+    expect(detectCue('mail me@home', 12)).toBeUndefined();
+    expect(detectCue('say /tre', 8)).toBeUndefined();
     expect(insertText('a @x b', 2, 4, '@File ')).toEqual({ text: 'a @File  b', caret: 8 });
   });
 

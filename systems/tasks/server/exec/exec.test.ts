@@ -1,10 +1,10 @@
 /**
  * Executors, the dispatcher, run_level and repeats on the SDK's fake hub with a real SQLite store. The fake hub keeps
  * what the dispatcher starts (`ctx.runs.start`); `runner` plays the hub's part: it runs each started executor or series
- * fn as its kind (`runKind`), then sends the run's settled event, so a test sees the whole loop: trigger → start →
+ * fn as its kind (`runKind`), then sends the run's settled event, so a test sees the whole loop: start mode → start →
  * claim → target → finish → report.
  *
- * Covered: the three trigger modes; leases held, renewed while the target works, and lapsed back to open; the four
+ * Covered: the three start modes; leases held, renewed while the target works, and lapsed back to open; the four
  * limits and the kill switch; run_level's parallelism and its failure policy; repeats on both anchors, the skip while
  * the last is open, the check fn and the condition; notices to other people through the hub; and a plan worked to done
  * level by level by a scripted agent.
@@ -152,9 +152,9 @@ function runInfo(kit: Kit, fn: string, now: number, who: { user?: UserInfo; agen
 const as = (s: Served, fn: string, who: { user?: UserInfo; agent?: boolean } = {}) => ({ run: runInfo(s.kit, fn, s.clock.t, who) });
 
 /** Save an executor and list its fn as the hub would (`kindFns`). */
-async function executor(s: Served, input: { name?: string; fn?: `${string}/${string}`; trigger: 'when-ready' | 'on-request' | 'at-scheduled-time'; limits?: { spendPerRun?: number; runsPerDay?: number; concurrency?: number }; target?: ExecutorTarget }): Promise<string> {
+async function executor(s: Served, input: { name?: string; fn?: `${string}/${string}`; starts: 'when-ready' | 'on-request' | 'at-scheduled-time'; limits?: { spendPerRun?: number; runsPerDay?: number; concurrency?: number }; target?: ExecutorTarget }): Promise<string> {
   const { result } = await s.kit.call('executor_save', {
-    name: input.name ?? 'Worker', target: input.target ?? { kind: 'fn', fn: input.fn ?? 'demo/worker' }, trigger: input.trigger, approval: 'never', limits: input.limits ?? {},
+    name: input.name ?? 'Worker', target: input.target ?? { kind: 'fn', fn: input.fn ?? 'demo/worker' }, starts: input.starts, approval: 'never', limits: input.limits ?? {},
   }, as(s, 'executor_save'));
   syncKindFns(s);
   return result.id;
@@ -183,13 +183,13 @@ function stateOf(s: Served, id: string): z.infer<typeof Stated> {
   return Stated.parse(record?.value);
 }
 
-describe('triggers', () => {
+describe('start modes', () => {
   it('when-ready starts by itself; on-request waits for tasks/run; at-scheduled-time waits for its time', async () => {
     const s = await served();
     s.targets.set('demo/worker', () => ({ result: 'Done it.' }));
-    const auto = await executor(s, { name: 'Auto', trigger: 'when-ready' });
-    const asked = await executor(s, { name: 'Asked', trigger: 'on-request' });
-    const timed = await executor(s, { name: 'Timed', trigger: 'at-scheduled-time' });
+    const auto = await executor(s, { name: 'Auto', starts: 'when-ready' });
+    const asked = await executor(s, { name: 'Asked', starts: 'on-request' });
+    const timed = await executor(s, { name: 'Timed', starts: 'at-scheduled-time' });
     const ids = await make(s, [
       { key: 'a', name: 'Auto task', executor: auto },
       { key: 'b', name: 'Asked task', executor: asked },
@@ -232,7 +232,7 @@ describe('leases', () => {
       await working;
       return { result: 'ok' };
     });
-    const ex = await executor(s, { trigger: 'on-request' });
+    const ex = await executor(s, { starts: 'on-request' });
     const ids = await make(s, [{ key: 'a', name: 'Long job', executor: ex }]);
     await s.kit.call('run', { task: ids['a'] ?? '' }, as(s, 'run'));
     const done = s.settle();
@@ -261,7 +261,7 @@ describe('limits', () => {
   it('runs per day and how many at once wait; a paused board, a switched-off executor and the board cap refuse', async () => {
     const s = await served();
     s.targets.set('demo/worker', () => ({ result: 'ok' }));
-    const ex = await executor(s, { trigger: 'on-request', limits: { runsPerDay: 1, spendPerRun: 0.5 } });
+    const ex = await executor(s, { starts: 'on-request', limits: { runsPerDay: 1, spendPerRun: 0.5 } });
     const ids = await make(s, [{ key: 'a', name: 'One', executor: ex }, { key: 'b', name: 'Two', executor: ex }]);
     await s.kit.call('run', { task: ids['a'] ?? '' }, as(s, 'run'));
     await s.kit.call('run', { task: ids['b'] ?? '' }, as(s, 'run'));
@@ -300,7 +300,7 @@ describe('limits', () => {
       active -= 1;
       return { result: 'ok' };
     });
-    const ex = await executor(s, { trigger: 'when-ready', limits: { concurrency: 1 } });
+    const ex = await executor(s, { starts: 'when-ready', limits: { concurrency: 1 } });
     await make(s, [{ key: 'a', name: 'One', executor: ex }, { key: 'b', name: 'Two', executor: ex }, { key: 'c', name: 'Three', executor: ex }]);
     await s.settle();
     expect(most).toBe(1);
@@ -310,7 +310,7 @@ describe('limits', () => {
   it('refuses a switched-off executor on request, and never starts on a paused board', async () => {
     const s = await served();
     s.targets.set('demo/worker', () => ({ result: 'ok' }));
-    const ex = await executor(s, { trigger: 'when-ready' });
+    const ex = await executor(s, { starts: 'when-ready' });
     const board = (await s.kit.call('board_save', { name: 'Paused', paused: true }, as(s, 'board_save'))).result.id;
     const ids = await make(s, [{ key: 'a', name: 'On a paused board', executor: ex, board }]);
     await s.settle();
@@ -327,7 +327,7 @@ describe('done proof', () => {
     const s = await served();
     await s.kit.call('type_save', { key: 'page', label: 'Page', doneChecks: [{ key: 'live', check: 'The page loads.' }] }, as(s, 'type_save'));
     s.targets.set('demo/worker', (text) => (text.includes('Proved') ? { result: { text: 'Published.', checks: [{ check: 'live', passed: true, note: 'Opened it.' }] } } : text.includes('Broken') ? { fail: 'The deploy key was refused.' } : { result: 'Published, I think.' }));
-    const ex = await executor(s, { trigger: 'when-ready' });
+    const ex = await executor(s, { starts: 'when-ready' });
     const ids = await make(s, [
       { key: 'a', name: 'Proved', type: 'page', executor: ex, assignee: { kind: 'person', id: 'act_member', name: 'Mo' } },
       { key: 'b', name: 'Unproved', type: 'page', executor: ex },
@@ -355,7 +355,7 @@ describe('run_level', () => {
       active -= 1;
       return text.includes('# Task: B') ? { fail: 'B broke.' } : { result: 'ok' };
     });
-    const ex = await executor(s, { trigger: 'on-request' });
+    const ex = await executor(s, { starts: 'on-request' });
     const ids = await make(s, [
       { key: 'plan', name: 'Plan' },
       { key: 'a', name: 'A', parent: 'plan', executor: ex },
@@ -477,7 +477,7 @@ describe('end to end', () => {
       expect(args['prompt']).toBe(text);
       return { result: `Made ${name}.\n\n\`\`\`json\n${JSON.stringify({ checks: [{ check: 'made', passed: true, note: 'Looked.' }] })}\n\`\`\`` };
     });
-    const { result: saved } = await s.kit.call('executor_save', { name: 'Agent', target: { kind: 'fn', fn: 'demo/agent', taskArg: 'prompt' }, trigger: 'on-request', approval: 'never', limits: {} }, as(s, 'executor_save'));
+    const { result: saved } = await s.kit.call('executor_save', { name: 'Agent', target: { kind: 'fn', fn: 'demo/agent', taskArg: 'prompt' }, starts: 'on-request', approval: 'never', limits: {} }, as(s, 'executor_save'));
     syncKindFns(s);
     const ids = await make(s, [
       { key: 'launch', name: 'Launch' },
@@ -574,12 +574,12 @@ describe('calendar', () => {
 describe('Enterprise seams', () => {
   it('executors on other hubs only where the edition has them; task changes go to the audit log where the hub keeps one', async () => {
     const personal = await served();
-    const refused = await personal.kit.run('executor_save', { name: 'Remote', target: { kind: 'hub', url: 'https://other.example/mcp/tasks', tool: 'tasks_do', credential: 'other_hub_secret' }, trigger: 'on-request', approval: 'each', limits: {} }, as(personal, 'executor_save'));
+    const refused = await personal.kit.run('executor_save', { name: 'Remote', target: { kind: 'hub', url: 'https://other.example/mcp/tasks', tool: 'tasks_do', credential: 'other_hub_secret' }, starts: 'on-request', approval: 'each', limits: {} }, as(personal, 'executor_save'));
     expect(refused.outcome).toMatchObject({ status: 'failed', error: { code: 'edition' } });
 
     const s = await served({}, { edition: { sharing: true, auditLog: true, remoteExecutors: true } });
     s.kit.hub.capabilities = [...s.kit.hub.capabilities, 'audit.systems'];
-    const saved = await s.kit.run('executor_save', { name: 'Remote', target: { kind: 'hub', url: 'https://other.example/mcp/tasks', tool: 'tasks_do', credential: 'other_hub_secret' }, trigger: 'on-request', approval: 'each', limits: {} }, as(s, 'executor_save'));
+    const saved = await s.kit.run('executor_save', { name: 'Remote', target: { kind: 'hub', url: 'https://other.example/mcp/tasks', tool: 'tasks_do', credential: 'other_hub_secret' }, starts: 'on-request', approval: 'each', limits: {} }, as(s, 'executor_save'));
     expect(saved.outcome.status).toBe('done');
     const ids = await make(s, [{ key: 'a', name: 'Audited' }]);
     await s.kit.call('complete', { task: ids['a'] ?? '' }, as(s, 'complete'));
@@ -726,11 +726,11 @@ describe('events', () => {
   it('executors: a run started and finished, a refusal, a level begun and ended, and the spend cap', async () => {
     const s = await served();
     s.targets.set('demo/worker', () => ({ result: 'Done it.' }));
-    const ex = await executor(s, { name: 'Worker', trigger: 'on-request' });
+    const ex = await executor(s, { name: 'Worker', starts: 'on-request' });
     const ids = await make(s, [{ key: 'a', name: 'Job', executor: ex }]);
     await s.kit.call('run', { task: ids['a'] ?? '' }, as(s, 'run'));
     await s.settle();
-    expect(told(s, 'executor.run_started')).toEqual([expect.objectContaining({ task: ids['a'], executor: ex, executorName: 'Worker', trigger: 'request' })]);
+    expect(told(s, 'executor.run_started')).toEqual([expect.objectContaining({ task: ids['a'], executor: ex, executorName: 'Worker', cause: 'request' })]);
     expect(told(s, 'executor.run_finished')).toEqual([expect.objectContaining({ task: ids['a'], outcome: 'done' })]);
     expect(told(s, 'task.claimed')).toEqual([expect.objectContaining({ task: ids['a'], holder: `executor:${ex}` })]);
 

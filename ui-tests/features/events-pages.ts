@@ -1,10 +1,10 @@
 /**
- * Hub events and triggers on the mock hub (`mockEvents.ts`), at desktop and phone, light and dark: Admin › Events (the
+ * Hub events and hooks on the mock hub (`mockEvents.ts`), at desktop and phone, light and dark: Admin › Events (the
  * catalog by system, one type's panel with its payload, sample, last day and settings), the log (the live tail and
  * the history), one event with its cause chain, someone's personal event withheld until "Show details", the listeners
- * and the events settings; "My events" and an event's own page for everyone; the triggers list, a trigger's firing
+ * and the events settings; "My events" and an event's own page for everyone; the hooks list, a hook's firing
  * timeline (filtered), and the builder step by step (an event found in the catalog, a field rule, the reaction with a
- * chip in its args, the limits) with its live preview, and opened on a saved trigger (Edit) with its rules read back;
+ * chip in its args, the limits) with its live preview, and opened on a saved hook (Edit) with its rules read back;
  * and "Events about this" on a record linking to the event, with "React when this changes…".
  */
 import type { Page } from 'puppeteer';
@@ -26,9 +26,9 @@ function text(page: Page, id: string): Promise<string> {
 }
 
 export default feature({
-  id: 'events-pages', ref: 'events piece 9 (2026-12-13)', title: 'Events and triggers: Admin › Events, My events, an event, the trigger builder and page',
+  id: 'events-pages', ref: 'events piece 9 (2026-12-13)', title: 'Events and hooks: Admin › Events, My events, an event, the hook builder and page',
   viewports: ['desktop', 'phone'],
-  mockOnly: 'the mock hub\'s events and triggers (mockEvents.ts)',
+  mockOnly: 'the mock hub\'s events and hooks (mockEvents.ts)',
   async run(ctx) {
     const { page } = ctx;
     await inEachScheme(ctx, async (shot) => {
@@ -74,7 +74,7 @@ export default feature({
       await shot('settings');
 
       // for everyone: My events and an event's own page
-      await open(ctx, '/s/triggers/events', tid('event-row'));
+      await open(ctx, '/s/hooks/events', tid('event-row'));
       await settle(page, 500);
       await fits(ctx, 'My events');
       await shot('my-events');
@@ -84,20 +84,20 @@ export default feature({
       await fits(ctx, 'an event');
       await shot('event');
 
-      // the triggers: the list and one trigger's firing timeline
-      await open(ctx, '/s/triggers/list', tid('trigger-row'));
+      // the hooks: the list and one hook's firing timeline
+      await open(ctx, '/s/hooks/list', tid('hook-row'));
       await settle(page, 400);
-      await shot('triggers');
-      await open(ctx, '/s/triggers/item/notify_done_tasks', tid('trigger-firing'));
+      await shot('hooks');
+      await open(ctx, '/s/hooks/item/notify_done_tasks', tid('hook-firing'));
       await settle(page, 400);
       check(await count(page, 'firing-event') >= 3, 'each firing links to its event');
-      await fits(ctx, 'a trigger');
-      await shot('trigger');
-      await open(ctx, '/s/triggers/item/notify_done_tasks?firings=failed', tid('trigger-firing'));
-      check(await count(page, 'trigger-firing') === 1, 'the failed filter keeps the one that failed');
+      await fits(ctx, 'a hook');
+      await shot('hook');
+      await open(ctx, '/s/hooks/item/notify_done_tasks?firings=failed', tid('hook-firing'));
+      check(await count(page, 'hook-firing') === 1, 'the failed filter keeps the one that failed');
 
       // the builder, step by step
-      await open(ctx, '/s/triggers/new', tid('trigger-builder'));
+      await open(ctx, '/s/hooks/new', tid('hook-builder'));
       await find(page, 'builder-catalog');
       await page.type(`${tid('builder-event-search')} input`, 'task');
       await page.waitForSelector(tid('builder-pick-tasks/task.state_changed'), { timeout: 15_000 });
@@ -127,10 +127,10 @@ export default feature({
       await settle(page, 400);
       await fits(ctx, 'the builder: limits');
       await shot('builder-limits');
-      // a saved trigger opened in the builder reads its rules back
-      await open(ctx, '/s/triggers/new?edit=notify_done_tasks&step=2', tid('builder-rule'));
+      // a saved hook opened in the builder reads its rules back
+      await open(ctx, '/s/hooks/new?edit=notify_done_tasks&step=2', tid('builder-rule'));
       await settle(page, 400);
-      check(await count(page, 'builder-rule') === 2, 'Edit reads the trigger\'s two rules back');
+      check(await count(page, 'builder-rule') === 2, 'Edit reads the hook\'s two rules back');
       await shot('builder-edit');
 
       // "Events about this" on a record, each opening its event

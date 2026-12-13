@@ -14,7 +14,7 @@ Small programs kept as fns: a calculation or a piece of logic the chat writes on
 
 ## Events
 
-What a trigger can react to (Admin › Events turns each on or off): a code fn saved (written from words or kept as
+What a hook can react to (Admin › Events turns each on or off): a code fn saved (written from words or kept as
 given), a code fn's run stopped by a limit or failing inside its program, and the agent giving up on writing one.
 
 ## Limits

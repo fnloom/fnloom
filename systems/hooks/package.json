@@ -1,0 +1,29 @@
+{
+  "name": "@fnloom/system-hooks",
+  "private": true,
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Development only: system.json holds this system's name, version and entries.",
+  "exports": {
+    ".": "./shared/index.ts",
+    "./server": "./server/index.ts",
+    "./client": "./client/index.ts"
+  },
+  "dependencies": {
+    "@aeye/gin": "^0.15.0",
+    "@aeye/schema": "^0.15.0",
+    "@ayepi/core": "^0.10.3",
+    "@ayepi/env": "^0.10.3",
+    "@fnloom/core": "*",
+    "@fnloom/sdk": "*",
+    "better-sqlite3": "^12.4.1",
+    "vue": "^3.5.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fnloom/hub": "*",
+    "@ayepi/sqlite": "^0.10.3",
+    "kysely": "^0.28.8"
+  }
+}

@@ -86,7 +86,7 @@ export function setupFns(deps: ServiceDeps): Pick<TaskFns, 'setup' | 'board_save
             types: kinds.has('types') ? (await list(TaskType)).filter((t) => fits(t.value.board)).map((t) => ({ id: t.id, key: t.value.key, label: t.value.label, ...(t.value.description === undefined ? {} : { description: t.value.description }), fields: t.value.fields.map((f) => `${f.key} (${f.kind})`), doneChecks: t.value.doneChecks.length, review: t.value.review })) : [],
             categories: kinds.has('categories') ? (await list(Category)).filter((c) => fits(c.value.board)).map((c) => ({ id: c.id, key: c.value.key, label: c.value.label, ...(c.value.parent === undefined ? {} : { parent: c.value.parent }) })) : [],
             players: kinds.has('players') ? (await list(Player)).map((p) => ({ id: p.id, name: p.value.name, ...(p.value.about === undefined ? {} : { about: s.fence(p.value.about, p.value.owner, 'player notes', p.id) ?? '' }) })) : [],
-            executors: kinds.has('executors') ? (await list(Executor)).filter((e) => fits(e.value.board)).map((e) => ({ id: e.id, name: e.value.name, target: targetWords(e.value), trigger: e.value.trigger, enabled: e.value.enabled })) : [],
+            executors: kinds.has('executors') ? (await list(Executor)).filter((e) => fits(e.value.board)).map((e) => ({ id: e.id, name: e.value.name, target: targetWords(e.value), starts: e.value.starts, enabled: e.value.enabled })) : [],
             subStatuses: TASK_STATES.flatMap((state) => {
               const texts = subStatusesOf(s.styles, state).map((def) => def.text);
               const fallback = defaultSubStatus(s.styles, state);
@@ -171,7 +171,7 @@ export function setupFns(deps: ServiceDeps): Pick<TaskFns, 'setup' | 'board_save
           const missing = targetProblems(target);
           if (missing.length > 0) { throw invalid(missing.join(' '), [{ path: 'target', message: 'incomplete' }]); }
           const value: ExecutorValue = {
-            name, target, trigger: args.trigger ?? had?.value.trigger ?? 'on-request', approval: args.approval ?? had?.value.approval ?? 'each',
+            name, target, starts: args.starts ?? had?.value.starts ?? 'on-request', approval: args.approval ?? had?.value.approval ?? 'each',
             limits: args.limits ?? had?.value.limits ?? {}, enabled: args.enabled ?? had?.value.enabled ?? true, owner: had?.value.owner ?? s.who.id,
             ...(board === undefined ? {} : { board }), ...pick(args, had?.value, ['instructions'] as const),
           };

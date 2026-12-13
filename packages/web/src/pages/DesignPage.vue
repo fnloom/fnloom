@@ -119,7 +119,7 @@ function openPopover(event: MouseEvent): void {
           </UiCard>
           <UiCard title="Menu" :subtitle="chosen === '' ? 'Arrow keys, Home, End and letters move; Enter chooses.' : `Chose: ${chosen}`">
             <UiMenu :items="MENU" label="Row actions" @select="chosen = $event">
-              <template #trigger="{ toggle, attrs }">
+              <template #opener="{ toggle, attrs }">
                 <UiButton icon="more" v-bind="attrs" data-testid="design-menu" @click="toggle">Actions</UiButton>
               </template>
             </UiMenu>

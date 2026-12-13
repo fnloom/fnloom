@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * Admin › Events › Settings (`/admin/events/settings`): the hub's events settings. Who may make triggers (everyone,
- * admins, or the members of some groups), which reactions people who aren't admins may use (the trigger builder offers
- * only those, and the hub refuses a trigger with any other when it is saved), each person's daily caps, how deep a
- * cause chain may go before triggers stop firing on it, whether a cloud embedder may embed personal events, and
- * "Pause all triggers".
+ * Admin › Events › Settings (`/admin/events/settings`): the hub's events settings. Who may make hooks (everyone,
+ * admins, or the members of some groups), which reactions people who aren't admins may use (the hook builder offers
+ * only those, and the hub refuses a hook with any other when it is saved), each person's daily caps, how deep a
+ * cause chain may go before hooks stop firing on it, whether a cloud embedder may embed personal events, and
+ * "Pause all hooks".
  */
-import { EVENT_MAX_DEPTH_CAP, EVENTS_HUB_DEFAULT, TRIGGER_PRESETS, TRIGGER_PRESETS_DEFAULT, type EventsHubSettings, type TriggerPreset } from '@fnloom/core';
+import { EVENT_MAX_DEPTH_CAP, EVENTS_HUB_DEFAULT, HOOK_PRESETS, HOOK_PRESETS_DEFAULT, type EventsHubSettings, type HookPreset } from '@fnloom/core';
 import { computed, onMounted, ref } from 'vue';
 import AppPage from '../../app/AppPage.vue';
 import { useEventsApi } from '../../components/events/api.ts';
@@ -24,23 +24,23 @@ const loaded = ref<EventsHubSettings | undefined>(undefined);
 interface Draft {
   who: 'everyone' | 'admins' | 'groups';
   groups: string;
-  presets: TriggerPreset[];
+  presets: HookPreset[];
   firingsPerDay: string;
-  activeTriggers: string;
+  activeHooks: string;
   spendPerDay: string;
   maxDepth: string;
   embedPersonalInCloud: boolean;
-  pauseTriggers: boolean;
+  pauseHooks: boolean;
 }
 const draft = ref<Draft>(draftOf(EVENTS_HUB_DEFAULT));
 
 function draftOf(value: EventsHubSettings): Draft {
-  const who = value.triggers.who;
+  const who = value.hooks.who;
   return {
     who: Array.isArray(who) ? 'groups' : who, groups: Array.isArray(who) ? who.join(', ') : '',
-    presets: value.triggers.kinds === undefined ? [...TRIGGER_PRESETS_DEFAULT] : TRIGGER_PRESETS.filter((preset) => value.triggers.kinds?.includes(preset)),
-    firingsPerDay: String(value.perPerson.firingsPerDay), activeTriggers: String(value.perPerson.activeTriggers), spendPerDay: value.perPerson.spendPerDay === undefined ? '' : String(value.perPerson.spendPerDay),
-    maxDepth: String(value.maxDepth), embedPersonalInCloud: value.embedPersonalInCloud, pauseTriggers: value.pauseTriggers,
+    presets: value.hooks.kinds === undefined ? [...HOOK_PRESETS_DEFAULT] : HOOK_PRESETS.filter((preset) => value.hooks.kinds?.includes(preset)),
+    firingsPerDay: String(value.perPerson.firingsPerDay), activeHooks: String(value.perPerson.activeHooks), spendPerDay: value.perPerson.spendPerDay === undefined ? '' : String(value.perPerson.spendPerDay),
+    maxDepth: String(value.maxDepth), embedPersonalInCloud: value.embedPersonalInCloud, pauseHooks: value.pauseHooks,
   };
 }
 
@@ -60,8 +60,8 @@ async function load(): Promise<void> {
 onMounted(() => { void load(); });
 
 const WHO = [{ value: 'everyone' as const, label: 'Everyone' }, { value: 'groups' as const, label: 'Admins and some groups' }, { value: 'admins' as const, label: 'Admins only' }];
-const PRESET_WORDS: Record<TriggerPreset, { label: string; about: string }> = {
-  notify: { label: 'Notify me', about: 'A notice to the trigger’s own person (their phone and inbox).' },
+const PRESET_WORDS: Record<HookPreset, { label: string; about: string }> = {
+  notify: { label: 'Notify me', about: 'A notice to the hook’s own person (their phone and inbox).' },
   task: { label: 'Create a task', about: 'tasks/create, one task per thing.' },
   chat: { label: 'Send to a chat', about: 'hub/chat_send: a message into a chat, answered by its agent.' },
   schedule: { label: 'Start a schedule', about: 'schedule/add: “remind me a day before”.' },
@@ -70,8 +70,8 @@ const PRESET_WORDS: Record<TriggerPreset, { label: string; about: string }> = {
   agent: { label: 'Ask an agent', about: 'A model answers, at background priority, with a spend cap per firing.' },
   fn: { label: 'Call any fn', about: 'Any fn the person may run. The hub checks each call either way; this is about what the builder offers.' },
 };
-function setPreset(preset: TriggerPreset, on: boolean): void {
-  draft.value.presets = TRIGGER_PRESETS.filter((one) => (one === preset ? on : draft.value.presets.includes(one)));
+function setPreset(preset: HookPreset, on: boolean): void {
+  draft.value.presets = HOOK_PRESETS.filter((one) => (one === preset ? on : draft.value.presets.includes(one)));
 }
 
 /** A whole number typed, within bounds, else the fallback. */
@@ -85,18 +85,18 @@ const value = computed((): EventsHubSettings => {
   const groups = draft.value.groups.split(',').map((one) => one.trim()).filter((one) => one !== '');
   const spend = Number(draft.value.spendPerDay);
   return {
-    triggers: {
+    hooks: {
       who: draft.value.who === 'groups' ? (groups.length > 0 ? groups : 'admins') : draft.value.who,  
       kinds: [...draft.value.presets],
     },
     perPerson: {
       firingsPerDay: whole(draft.value.firingsPerDay, 0, 100_000, base.perPerson.firingsPerDay),
-      activeTriggers: whole(draft.value.activeTriggers, 0, 10_000, base.perPerson.activeTriggers),
+      activeHooks: whole(draft.value.activeHooks, 0, 10_000, base.perPerson.activeHooks),
       ...(draft.value.spendPerDay.trim() !== '' && Number.isFinite(spend) && spend >= 0 ? { spendPerDay: spend } : {}),
     },
     maxDepth: whole(draft.value.maxDepth, 1, EVENT_MAX_DEPTH_CAP, base.maxDepth),
     embedPersonalInCloud: draft.value.embedPersonalInCloud,
-    pauseTriggers: draft.value.pauseTriggers,
+    pauseHooks: draft.value.pauseHooks,
   };
 });
 
@@ -116,20 +116,20 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <AppPage title="Events settings" description="Who may make triggers and with which reactions, how much they may do, and the switch that pauses them all." width="readable">
+  <AppPage title="Events settings" description="Who may make hooks and with which reactions, how much they may do, and the switch that pauses them all." width="readable">
     <LoadState :loading="loading" :problem="problem" :ready="loaded !== undefined" :empty="false" @retry="load()">
       <form class="form" data-testid="events-settings" @submit.prevent="save">
         <section class="card">
-          <h2 class="title">Who may make triggers</h2>
+          <h2 class="title">Who may make hooks</h2>
           <UiSelect v-model="draft.who" :options="WHO" label="Who" data-testid="events-settings-who" />
           <UiInput v-if="draft.who === 'groups'" v-model="draft.groups" label="Groups" placeholder="act_team, act_ops" hint="Group ids, separated by commas. Admins always may." />
-          <p class="note">Someone who may not make triggers hears nothing through the triggers they have.</p>
+          <p class="note">Someone who may not make hooks hears nothing through the hooks they have.</p>
         </section>
         <section class="card" data-testid="events-settings-presets">
           <h2 class="title">Reactions people may use</h2>
-          <p class="note">What the trigger builder offers people who aren’t admins. A trigger with any other reaction is refused when it is saved. Admins may use them all.</p>
+          <p class="note">What the hook builder offers people who aren’t admins. A hook with any other reaction is refused when it is saved. Admins may use them all.</p>
           <UiSwitch
-            v-for="preset in TRIGGER_PRESETS" :key="preset" :model-value="draft.presets.includes(preset)" :label="PRESET_WORDS[preset].label" :description="PRESET_WORDS[preset].about"
+            v-for="preset in HOOK_PRESETS" :key="preset" :model-value="draft.presets.includes(preset)" :label="PRESET_WORDS[preset].label" :description="PRESET_WORDS[preset].about"
             :data-testid="`events-preset-${preset}`" @update:model-value="setPreset(preset, $event)"
           />
         </section>
@@ -137,18 +137,18 @@ async function save(): Promise<void> {
           <h2 class="title">Each person’s limits</h2>
           <div class="grid">
             <UiInput v-model="draft.firingsPerDay" type="number" label="Firings a day" :placeholder="String(EVENTS_HUB_DEFAULT.perPerson.firingsPerDay)" data-testid="events-settings-firings" />
-            <UiInput v-model="draft.activeTriggers" type="number" label="Triggers at once" :placeholder="String(EVENTS_HUB_DEFAULT.perPerson.activeTriggers)" />
+            <UiInput v-model="draft.activeHooks" type="number" label="Hooks at once" :placeholder="String(EVENTS_HUB_DEFAULT.perPerson.activeHooks)" />
             <UiInput v-model="draft.spendPerDay" type="number" label="Spend a day ($)" placeholder="Their own budgets decide" />
           </div>
         </section>
         <section class="card">
           <h2 class="title">Loops and privacy</h2>
-          <UiInput v-model="draft.maxDepth" type="number" label="Deepest cause chain" :hint="`A trigger doesn't fire on an event caused by more than this many triggers in a row (1 to ${EVENT_MAX_DEPTH_CAP}). The event still stores.`" data-testid="events-settings-depth" />
+          <UiInput v-model="draft.maxDepth" type="number" label="Deepest cause chain" :hint="`A hook doesn't fire on an event caused by more than this many hooks in a row (1 to ${EVENT_MAX_DEPTH_CAP}). The event still stores.`" data-testid="events-settings-depth" />
           <UiSwitch v-model="draft.embedPersonalInCloud" label="Embed personal events with a cloud embedder" description="Off: personal events (someone’s mail, their calendar) are searched by meaning only when the hub embeds them itself, with a local model." />
         </section>
         <section class="card">
-          <UiSwitch v-model="draft.pauseTriggers" label="Pause all triggers" description="No trigger fires while this is on; events still store. Turning it off never replays what happened meanwhile." data-testid="events-settings-pause" />
-          <UiBanner v-if="draft.pauseTriggers" tone="warn">Every trigger is paused once you save.</UiBanner>
+          <UiSwitch v-model="draft.pauseHooks" label="Pause all hooks" description="No hook fires while this is on; events still store. Turning it off never replays what happened meanwhile." data-testid="events-settings-pause" />
+          <UiBanner v-if="draft.pauseHooks" tone="warn">Every hook is paused once you save.</UiBanner>
         </section>
         <div class="actions"><UiButton type="submit" variant="primary" :loading="saving" data-testid="events-settings-save">Save</UiButton></div>
       </form>

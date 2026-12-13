@@ -72,8 +72,8 @@ export const StartAsOwner = z.object({
    */
   timeZone: z.string().min(1).max(64).optional(),
   /**
-   * The event the run reacts to (the trigger engine's runs). The hub checks the event exists, then stamps the chain's
-   * depth from it and the started fn as its trigger, so every event the run (or a run below it) causes carries both.
+   * The event the run reacts to (the hook engine's runs). The hub checks the event exists, then stamps the chain's
+   * depth from it and the started fn as its hook, so every event the run (or a run below it) causes carries both.
    */
   cause: EventId.optional(),
 });

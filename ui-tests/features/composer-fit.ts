@@ -16,8 +16,8 @@ export default feature({
   async run(ctx) {
     const { page } = ctx;
     await openSession(ctx);
-    for (const trigger of ['/', '!'] as const) {
-      await compose(page, trigger);
+    for (const cue of ['/', '!'] as const) {
+      await compose(page, cue);
       await find(page, 'composer-picker');
       await settle(page, 400);
       const fit = await page.$eval(tid('composer-picker'), (el) => {
@@ -25,8 +25,8 @@ export default feature({
         const box = el.getBoundingClientRect();
         return { top: box.top, viewportTop: window.visualViewport?.offsetTop ?? 0, scrolls: list !== null && list.scrollHeight > list.clientHeight + 1, options: el.querySelectorAll('[role="option"]').length, listHeight: list?.clientHeight ?? 0 };
       });
-      check(fit.top >= fit.viewportTop - 1, `the ${trigger} picker is not cut off at the top (${JSON.stringify(fit)})`);
-      check(fit.listHeight > 0, `the ${trigger} picker shows its options (${JSON.stringify(fit)})`);
+      check(fit.top >= fit.viewportTop - 1, `the ${cue} picker is not cut off at the top (${JSON.stringify(fit)})`);
+      check(fit.listHeight > 0, `the ${cue} picker shows its options (${JSON.stringify(fit)})`);
       for (let i = 0; i < Math.min(fit.options - 1, 12); i += 1) { await page.keyboard.press('ArrowDown'); }
       await settle(page, 300);
       const shown = await page.$eval(`${tid('composer-picker')} [role="option"][aria-selected="true"]`, (el) => {
@@ -34,8 +34,8 @@ export default feature({
         const box = el.getBoundingClientRect();
         return list !== undefined && box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
       });
-      check(shown, `the highlighted ${trigger} option stays in view`);
-      await ctx.shot(trigger === '/' ? 'commands' : 'invoke');
+      check(shown, `the highlighted ${cue} option stays in view`);
+      await ctx.shot(cue === '/' ? 'commands' : 'invoke');
       await page.keyboard.press('Escape');
       await clearComposer(page);
     }

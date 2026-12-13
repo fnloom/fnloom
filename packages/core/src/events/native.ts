@@ -156,7 +156,7 @@ const CHATS = declare('chats', {
 /** §4.3 Runs, approvals and input. */
 const RUNS = declare('runs', {
   'run.started': { description: 'A run started. High volume, so off by default: reactions usually want `hub/run.settled`.', title: '{{fn}} started', subject: runSubject, audience: Ru, off: true,
-    fields: { run: text(), fn: text(), system: text(), chat: opt(text()), by: text(), parent: opt(text()), priority: text(), trigger: opt(text()) } },
+    fields: { run: text(), fn: text(), system: text(), chat: opt(text()), by: text(), parent: opt(text()), priority: text(), hook: opt(text()) } },
   'run.settled': { description: 'A run settled: done, failed, cancelled, undone or invalid input. Fires once per run.', title: '{{fn}} {{status}}', subject: runSubject, audience: Ru,
     fields: { run: text(), fn: text(), system: text(), status: oneOf('done', 'failed', 'cancelled', 'undone', 'invalid-input'), chat: opt(text()), by: text(), parent: opt(text()), ms: whole(), cost: num(), error: opt(text()), notified: bool() } },
   'run.waiting': { description: 'A run waits on an approval, a person\'s input, a budget or a pause.', title: '{{fn}} waits on {{why}}', subject: runSubject, audience: Ru,
@@ -357,7 +357,7 @@ const EVENTS = declare('events', {
     fields: { system: text(), event: text(), count: whole(), why: text() } },
   'events.setting_changed': { description: 'An admin turned an event on or off, or changed who may listen to it.', title: '{{event}}: {{setting}} changed', audience: A,
     fields: { event: text(), setting: text(), by: text(), from: text(), to: text() } },
-  'consumer.behind': { description: 'A durable consumer (the trigger engine, a system, a forwarder) is past its lag limit, lost events to retention, or parked a poisoned event.', title: '{{consumer}} is behind', audience: [A, P('owner')],
+  'consumer.behind': { description: 'A durable consumer (the hook engine, a system, a forwarder) is past its lag limit, lost events to retention, or parked a poisoned event.', title: '{{consumer}} is behind', audience: [A, P('owner')],
     fields: { consumer: text(), kind: text(), lag: whole(), age: whole(), lost: opt(whole()), why: opt(text()), owner: opt(text()) } },
   'webhook.received': { description: 'An admin-made inbound endpoint was called.', title: 'Webhook {{name}} called', audience: P('owner'), untrusted: ['body'],
     fields: { endpoint: text(), name: text(), owner: text(), method: text(), contentType: text(), body: text(), headers: r.obj({}) } },

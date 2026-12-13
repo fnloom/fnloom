@@ -50,7 +50,7 @@ const DEV_DATABASE = {
   audience: { visibility: 'private', with: [] },
 } as const satisfies NonNullable<StackOptions['systems']['databases']>[string];
 
-const COLOURS = { web: 36, hub: 35, worker: 90, fs: 33, 'web-system': 34, input: 94, widgets: 92, artifacts: 32, images: 95, code: 93, api: 90, calendar: 95, outlook: 94, database: 96, claude: 91, ollama: 97, schedule: 37, tasks: 92, triggers: 33 } as const satisfies Record<ComponentName, number>;
+const COLOURS = { web: 36, hub: 35, worker: 90, fs: 33, 'web-system': 34, input: 94, widgets: 92, artifacts: 32, images: 95, code: 93, api: 90, calendar: 95, outlook: 94, database: 96, claude: 91, ollama: 97, schedule: 37, tasks: 92, hooks: 33 } as const satisfies Record<ComponentName, number>;
 const isComponent = (name: string): name is ComponentName => COMPONENTS.some((c) => c === name);
 
 /**

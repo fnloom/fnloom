@@ -787,7 +787,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       eventGet: ({ data }) => events.handlers.eventGet({ data }),
       eventSearch: ({ data }) => events.handlers.eventSearch({ data }),
       eventTypes: ({ data }) => events.handlers.eventTypes({ data }),
-      triggerRules: () => events.handlers.triggerRules(),
+      hookRules: () => events.handlers.hookRules(),
       eventCatalog: () => events.handlers.eventCatalog(),
       setEventSettings: ({ data }) => events.handlers.setEventSettings({ data }),
       setSystemEvents: ({ data }) => events.handlers.setSystemEvents({ data }),
@@ -997,7 +997,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'searchDecisions', 'setSearchDecision', 'imageEmbedding', 'setImageEmbedding', 'embedder', 'setEmbedder',
     'vaultList', 'vaultGet', 'vaultDeclare', 'vaultSet', 'vaultClear', 'vaultShare', 'vaultHostDecide', 'vaultRemove', 'vaultUses', 'vaultReveal', 'vaultFnNeeds',
     'dataSets', 'records', 'recordTable', 'record', 'saveRecord', 'updateRecord', 'removeRecord', 'recordVersions', 'rowActions', 'itemVersions',
-    'eventLog', 'eventGet', 'eventSearch', 'eventTypes', 'triggerRules', 'eventCatalog', 'setEventSettings', 'setSystemEvents', 'eventCounts', 'eventConsumers', 'setConsumerPersonal', 'eventsSettings', 'setEventsSettings',
+    'eventLog', 'eventGet', 'eventSearch', 'eventTypes', 'hookRules', 'eventCatalog', 'setEventSettings', 'setSystemEvents', 'eventCounts', 'eventConsumers', 'setConsumerPersonal', 'eventsSettings', 'setEventsSettings',
   ] as const;
   // system names must match their pattern, which the generator can't read from a regex
   const systemName = (g: { rng: () => number }): string => SYSTEM_NAMES[Math.floor(g.rng() * SYSTEM_NAMES.length)] ?? 'fs';

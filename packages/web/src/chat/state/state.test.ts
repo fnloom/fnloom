@@ -626,7 +626,7 @@ describe('ComposerStore', () => {
 
     const none = make(memoryStore(), capabilities({ mentions: [], commands: [], invocations: [] })).composer;
     none.input('@x /y', 2);
-    expect(none.trigger.value).toBeUndefined();
+    expect(none.cue.value).toBeUndefined();
   });
 
   it('shows a command that can’t run now but never puts it in the draft', async () => {
@@ -639,7 +639,7 @@ describe('ComposerStore', () => {
     expect(composer.text.value).toBe('/gol');
   });
 
-  it('closes the picker on Escape until the caret leaves the trigger, and edits a message in place', async () => {
+  it('closes the picker on Escape until the caret leaves the cue, and edits a message in place', async () => {
     const { composer } = make();
     composer.input('/', 1);
     await nextTick();

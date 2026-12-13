@@ -272,7 +272,7 @@ export const ExecutorTarget = g.obj({
   credential: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'For kind hub: the vault entry holding the bearer secret for that endpoint.' }),
 });
 export type ExecutorTarget = Infer<typeof ExecutorTarget>;
-export const EXECUTOR_TRIGGERS = ['when-ready', 'on-request', 'at-scheduled-time'] as const;
+export const EXECUTOR_STARTS = ['when-ready', 'on-request', 'at-scheduled-time'] as const;
 export const EXECUTOR_APPROVALS = ['each', 'once', 'never'] as const;
 /** An executor's limits. */
 export const ExecutorLimits = g.obj({
@@ -285,7 +285,7 @@ export const ExecutorLimits = g.obj({
 export const ExecutorFields = {
   name: g.text({ minLength: 1, maxLength: 120 }),
   target: ExecutorTarget,
-  trigger: g.enum([...EXECUTOR_TRIGGERS]),
+  starts: g.enum([...EXECUTOR_STARTS]),
   approval: g.enum([...EXECUTOR_APPROVALS]),
   limits: ExecutorLimits,
   /** Off: it never starts (its kill switch). */

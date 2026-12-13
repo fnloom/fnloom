@@ -8407,7 +8407,7 @@ This is the hub contract as the SDK declares it now:
   (obj{
     /* The event id (`evt_…`). */ id: text,
     /* Leave out: untrusted fields come fenced. */ fence?: bool
-  }) => obj{ id, name, at, title, system, instance?, actor?, run?, chat?, subject?, payload?, cause?, causeTrigger?, depth, test? … }
+  }) => obj{ id, name, at, title, system, instance?, actor?, run?, chat?, subject?, payload?, cause?, causeHook?, depth, test? … }
   ```
 - `hub/events_search`: Search the events that happened, by words and meaning (best first) or newest first without words: narrowed by event names or patterns, systems, what they are about, who caused them and a time range. Only events you may see. Tags: `read`.
 
@@ -8419,7 +8419,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ events, where?, after?, seconds? … }) => obj{ event?, timeout?, cursor … }
   ```
-- `hub/event_emit_test`: Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a trigger's test) hear it; it is never searched. Tags: `admin`.
+- `hub/event_emit_test`: Admins: emit a test event of a type, with its sample payload or one you give. Only listeners that ask for test events (a hook's test) hear it; it is never searched. Tags: `admin`.
 
   ```text
   (obj{
@@ -10304,7 +10304,7 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
    * payload is typed by what the pattern names (`ListenPayload`).
    */
   readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
-  /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`triggers`). */
+  /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`hooks`). */
   readonly consumers?: { readonly [id: string]: ConsumerHandler<ConfigOf<C>, OwnOf<C, Db>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
@@ -12336,7 +12336,7 @@ Refers to: [`RecordChange`](#core-recordchange).
 ### Declaring the events a system emits
 
 An event is a fact the system tells the hub: "a task moved", "mail came in", "a sync failed". The hub keeps each one in
-its ordered log, and whoever may see it (a person's trigger, another system that listens, an admin's page) hears it.
+its ordered log, and whoever may see it (a person's hook, another system that listens, an admin's page) hears it.
 Declare each beside the fns, in the contract's `events`, with `event()`:
 
 ```ts
@@ -12376,7 +12376,7 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
 - `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
   fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed (see
   [Searching and embedding](#searching-and-embedding)).
-- **The sample** is checked against the payload as the contract is built; it is what triggers are tested with.
+- **The sample** is checked against the payload as the contract is built; it is what hooks are tested with.
 - `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by
   default; more is dropped and counted, never queued); `audit: true` also writes an audit entry.
 - **Kits** share one set across systems with `kitEvents({ … })`: each event gets its key as its `family`, every event of
@@ -12510,18 +12510,18 @@ what its audience lets them. `hub/events_catalog` finds event types by words and
 `hub/event_wait` lets an outside agent loop on the next event. A system's `basics` context item gets a line naming the
 events it declares, generated as its contract is imported, so declare a `basics` item if agents should know them.
 
-### Reacting for people: triggers
+### Reacting for people: hooks
 
-A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the
-first-party `triggers` system keeps one hub consumer for every trigger, judged as each trigger's owner, and starts the
+A person who wants something done when an event happens makes a hook (`hooks/make_hook`), not a system: the
+first-party `hooks` system keeps one hub consumer for every hook, judged as each hook's owner, and starts the
 firings as them. A system needs nothing to be reacted to beyond declaring its events well: a description that says
 when it fires and when not, a sample, `subject` (the default per-key order and debounce key), and `untrusted` for every
 field outsiders write. Agents read the catalog with `hub/events_catalog`, `hub/event_type` and `hub/event_get`; the hub
 MCP preset `events` gives outside agents the same fns, `hub/events_search` and `hub/event_wait`.
 
-A hub consumer kept for a system besides its own `listens` (the trigger engine's `triggers`) hands its batches to the
-implementation's `consumers` handler of that id, whole: `consumers: { triggers: async (batch, ctx) => { … } }`, where
-`batch.triggers` says which triggers each event is for. Only the triggers system has one today.
+A hub consumer kept for a system besides its own `listens` (the hook engine's `hooks`) hands its batches to the
+implementation's `consumers` handler of that id, whole: `consumers: { hooks: async (batch, ctx) => { … } }`, where
+`batch.hooks` says which hooks each event is for. Only the hooks system has one today.
 
 ### Reference: hub events: emitting and listening
 
@@ -12595,7 +12595,7 @@ interface EventInput<P> {
   /** Text fields searched with the title, and whether to ask for vectors. */
   readonly search?: { readonly text: ReadonlyArray<keyof NoInfer<P> & string>; readonly embed: boolean };
   /**
-   * One payload, checked against the type now: used to test triggers, preview the builder and document it. It never
+   * One payload, checked against the type now: used to test hooks, preview the builder and document it. It never
    * widens the payload's type (`P` is the payload's alone), so an enum stays its values.
    */
   readonly sample: NoInfer<P>;
@@ -13013,7 +13013,7 @@ type EventView = {
   subjectKey?: string | undefined;
   payload?: Record<string, z.core.util.JSONType> | undefined;
   cause?: string | undefined;
-  causeTrigger?: `${string}/${string}` | undefined;
+  causeHook?: `${string}/${string}` | undefined;
   test?: true | undefined;
   family?: string | undefined;
   for?: string | undefined;
@@ -13183,9 +13183,9 @@ system's kind, fn or page doesn't compile.
   `background` priority by default and with its budget lowered to `maxSpend`. The system is its caller, so the owner's
   policies, approvals and budgets apply as at any call. `key` is required: the same key is the same run, so a retried
   or doubled start never runs twice. The hub refuses (with the reason) when the owner can no longer use the hub, the
-  system isn't live, or the fn isn't of one of its kinds. `cause` names the event the run reacts to (the triggers system's
+  system isn't live, or the fn isn't of one of its kinds. `cause` names the event the run reacts to (the hooks system's
   firings): the hub checks it exists and stamps the run's turn with it, so every event the run, or a run below it, causes
-  carries the chain's next depth and this fn as its trigger (the loop guards read them).
+  carries the chain's next depth and this fn as its hook (the loop guards read them).
 - `notify(fn, notice)`: an inbox item and a push to the fn's owner, and no one else.
 
 ### Notices
@@ -13385,8 +13385,8 @@ interface StartAsOwner {
    */
   readonly timeZone?: string;
   /**
-   * The event the run reacts to (a trigger's firing): the hub stamps the run's turn with it, so every event the run or a
-   * run below it causes carries the chain's depth and this fn as its trigger.
+   * The event the run reacts to (a hook's firing): the hub stamps the run's turn with it, so every event the run or a
+   * run below it causes carries the chain's depth and this fn as its hook.
    */
   readonly cause?: EventId;
 }
@@ -15487,19 +15487,19 @@ interface McpPresetOptions extends McpPresetInput {
 
 const · `import { EVENTS_MCP } from '@fnloom/sdk'`
 
-The hub MCP preset `events`: the event fns (catalog, type, search, get, wait) and the triggers system's fns and
-context, so an outside agent finds events, reacts by waiting on them, or makes a trigger. Admin-only fns are never
+The hub MCP preset `events`: the event fns (catalog, type, search, get, wait) and the hooks system's fns and
+context, so an outside agent finds events, reacts by waiting on them, or makes a hook. Admin-only fns are never
 exposed (`hub/event_emit_test`).
 
 ```ts
 const EVENTS_MCP = {
   slug: 'events',
   name: 'Events',
-  instructions: 'Events on this hub: hub/events_catalog lists the event types you may listen to (narrow it with words), hub/event_type loads one in full, hub/events_search finds events that happened, hub/event_get reads one, and hub/event_wait waits for the next one (loop on it with the cursor it gives). To react without a loop, make a trigger (triggers/make_trigger) where the triggers system is installed.',
+  instructions: 'Events on this hub: hub/events_catalog lists the event types you may listen to (narrow it with words), hub/event_type loads one in full, hub/events_search finds events that happened, hub/event_get reads one, and hub/event_wait waits for the next one (loop on it with the cursor it gives). To react without a loop, make a hook (hooks/make_hook) where the hooks system is installed.',
   rules: {
     include: {
-      fns: [{ fn: 'hub/events_catalog' }, { fn: 'hub/event_type' }, { fn: 'hub/events_search' }, { fn: 'hub/event_get' }, { fn: 'hub/event_wait' }, { system: 'triggers' }],
-      context: ['hub/events', 'triggers/*'],
+      fns: [{ fn: 'hub/events_catalog' }, { fn: 'hub/event_type' }, { fn: 'hub/events_search' }, { fn: 'hub/event_get' }, { fn: 'hub/event_wait' }, { system: 'hooks' }],
+      context: ['hub/events', 'hooks/*'],
     },
     exclude: {},
   },
@@ -15870,7 +15870,7 @@ interface EventsProps { event?: string; subject?: { kind: string; id: string } |
 interface · `import { SharingProps } from '@fnloom/sdk'`
 
 Props of the app's sharing card (`SharedComponents.Sharing`): who may see and use one of the person's saved fns (a
-trigger, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
+hook, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
 person.
 
 ```ts

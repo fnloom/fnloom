@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { persisted, type KeyValueStore } from '../../state/persisted.ts';
 import type { ChatApi } from '../api.ts';
 import {
-  commandHint, detectTrigger, draftParts, insertText, mentionToken, methodArgs, pruneMentions, type Command, type DraftMention, type Invocation, type Trigger,
+  commandHint, detectCue, draftParts, insertText, mentionToken, methodArgs, pruneMentions, type Command, type DraftMention, type Invocation, type Cue,
 } from '../logic/composer.ts';
 import { fnLabel } from '../logic/labels.ts';
 import type { Outgoing } from './thread.ts';
@@ -96,18 +96,18 @@ export class ComposerStore {
   readonly pickerLoading = ref(false);
   readonly #dismissed = ref<string | undefined>(undefined);
 
-  /** The trigger at the caret, if the hub offers that power. */
-  readonly trigger = computed<Trigger | undefined>(() => {
-    const trigger = detectTrigger(this.text.value, this.caret.value);
+  /** The cue at the caret, if the hub offers that power. */
+  readonly cue = computed<Cue | undefined>(() => {
+    const cue = detectCue(this.text.value, this.caret.value);
     const caps = this.#deps.capabilities();
-    if (trigger === undefined || caps === undefined) { return undefined; }
-    const offered = trigger.kind === 'mention' ? caps.mentions.length > 0 : trigger.kind === 'command' ? caps.commands.length > 0 : caps.invocations.length > 0;
-    return offered ? trigger : undefined;
+    if (cue === undefined || caps === undefined) { return undefined; }
+    const offered = cue.kind === 'mention' ? caps.mentions.length > 0 : cue.kind === 'command' ? caps.commands.length > 0 : caps.invocations.length > 0;
+    return offered ? cue : undefined;
   });
   /** Whether the picker is open. */
   readonly pickerOpen = computed(() => {
-    const trigger = this.trigger.value;
-    return trigger !== undefined && this.#dismissed.value !== `${trigger.kind}:${trigger.start}`;
+    const cue = this.cue.value;
+    return cue !== undefined && this.#dismissed.value !== `${cue.kind}:${cue.start}`;
   });
   /** The command argument hint, while typing a command's arguments. */
   readonly hint = computed(() => commandHint(this.text.value, this.#deps.capabilities()?.commands ?? []));
@@ -129,7 +129,7 @@ export class ComposerStore {
       this.replyAll.value = saved.replyAll;
     }
     watch([this.text, this.mentions, this.replyTo, this.replyAll], () => { this.#save(); });
-    watch(() => [this.trigger.value?.kind, this.trigger.value?.query, this.trigger.value?.start], () => { this.#search(); });
+    watch(() => [this.cue.value?.kind, this.cue.value?.query, this.cue.value?.start], () => { this.#search(); });
   }
 
   /** The person typed: the text and where the caret is. */
@@ -151,28 +151,28 @@ export class ComposerStore {
     this.pickerActive.value = (this.pickerActive.value + delta + count) % count;
   }
 
-  /** Close the picker until the caret leaves this trigger. */
+  /** Close the picker until the caret leaves this cue. */
   dismissPicker(): void {
-    const trigger = this.trigger.value;
-    if (trigger !== undefined) { this.#dismissed.value = `${trigger.kind}:${trigger.start}`; }
+    const cue = this.cue.value;
+    if (cue !== undefined) { this.#dismissed.value = `${cue.kind}:${cue.start}`; }
   }
 
   /** Pick an item (the highlighted one by default). */
   pick(item: PickerItem | undefined = this.pickerItems.value[this.pickerActive.value]): void {
-    const trigger = this.trigger.value;
-    if (item === undefined || trigger === undefined) { return; }
+    const cue = this.cue.value;
+    if (item === undefined || cue === undefined) { return; }
     if (item.kind === 'mention') {
       const mention: DraftMention = { type: 'mention', provider: item.provider, label: item.option.label, target: item.option.target };
       const known = this.mentions.value.find((m) => sameTarget(m, mention));
       const chip = known ?? mention;
-      this.#replace(trigger, `${mentionToken(chip)} `);
+      this.#replace(cue, `${mentionToken(chip)} `);
       if (known === undefined) { this.mentions.value = [...this.mentions.value, chip]; }
     } else if (item.kind === 'command') {
       // a command that can't run now is shown with its reason, never put in the draft
       if (item.command.unavailable !== undefined) { return; }
-      this.#replace(trigger, `/${item.command.name} `);
+      this.#replace(cue, `/${item.command.name} `);
     } else {
-      this.#replace(trigger, '');
+      this.#replace(cue, '');
       this.invoking.value = item.invocation;
     }
   }
@@ -270,8 +270,8 @@ export class ComposerStore {
     this.uploads.clear();
   }
 
-  #replace(trigger: Trigger, insert: string): void {
-    const next = insertText(this.text.value, trigger.start, trigger.end, insert);
+  #replace(cue: Cue, insert: string): void {
+    const next = insertText(this.text.value, cue.start, cue.end, insert);
     this.text.value = next.text;
     this.caret.value = next.caret;
     this.caretRequest.value = next.caret;
@@ -286,25 +286,25 @@ export class ComposerStore {
     clearTimeout(this.#timer);
     const generation = ++this.#generation;
     this.pickerActive.value = 0;
-    const trigger = this.trigger.value;
+    const cue = this.cue.value;
     const caps = this.#deps.capabilities();
-    if (trigger === undefined || caps === undefined) {
+    if (cue === undefined || caps === undefined) {
       this.pickerItems.value = [];
       this.pickerLoading.value = false;
       return;
     }
-    if (trigger.kind === 'command') {
-      this.pickerItems.value = caps.commands.filter((c) => matches(trigger.query, c.name, c.description))
+    if (cue.kind === 'command') {
+      this.pickerItems.value = caps.commands.filter((c) => matches(cue.query, c.name, c.description))
         .slice(0, this.#settings.max).map((command) => ({ kind: 'command', key: `c:${command.context}:${command.name}`, command }));
       return;
     }
-    if (trigger.kind === 'invoke') {
-      this.pickerItems.value = caps.invocations.filter((i) => matches(trigger.query, i.fn, fnLabel(i.fn), i.description))
+    if (cue.kind === 'invoke') {
+      this.pickerItems.value = caps.invocations.filter((i) => matches(cue.query, i.fn, fnLabel(i.fn), i.description))
         .slice(0, this.#settings.max).map((invocation) => ({ kind: 'invoke', key: `i:${invocation.fn}`, invocation }));
       return;
     }
     this.pickerLoading.value = true;
-    this.#timer = setTimeout(() => { void this.#searchMentions(trigger.query, caps.mentions, generation); }, this.#settings.delay);
+    this.#timer = setTimeout(() => { void this.#searchMentions(cue.query, caps.mentions, generation); }, this.#settings.delay);
   }
 
   async #searchMentions(query: string, providers: ChatCapabilities['mentions'], generation: number): Promise<void> {

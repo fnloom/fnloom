@@ -4,7 +4,7 @@
  * message, in place of the messages it covers. Nothing is deleted: the full transcript stays (`Session.transcript`),
  * the chat still shows every message, and the compaction can be undone.
  *
- * Settings resolve chat › person › admin › hub default: the share of the window that triggers it (`threshold`), the
+ * Settings resolve chat › person › admin › hub default: the share of the window that starts it (`threshold`), the
  * summary's size, how long a chat's prompt cache counts as warm after its last model call (`oldChatMinutes`), and
  * whether the Compaction role's model always writes the summary (`alwaysCompactionModel`).
  *
@@ -17,9 +17,9 @@ import type { LlmMessage } from '../llm.ts';
 import { ActorId, CompactionId, MessageId, ModelCallId, QualifiedName, RunId, SessionId, Timestamp, TurnId, Usd } from '../primitives.ts';
 
 /** What started a compaction: the person (Compact now), the next message over the threshold, a step of a turn over it, or a model switch. */
-export const COMPACTION_TRIGGERS = ['manual', 'threshold', 'mid-turn', 'model-switch'] as const;
-export const CompactionTrigger = z.enum(COMPACTION_TRIGGERS);
-export type CompactionTrigger = z.infer<typeof CompactionTrigger>;
+export const COMPACTION_CAUSES = ['manual', 'threshold', 'mid-turn', 'model-switch'] as const;
+export const CompactionCause = z.enum(COMPACTION_CAUSES);
+export type CompactionCause = z.infer<typeof CompactionCause>;
 
 /**
  * Why a compaction used the model it did: the cheapest by estimate (`cheapest`), the Compaction role's because a
@@ -150,7 +150,7 @@ export const Compaction = z.object({
   id: CompactionId,
   session: SessionId,
   status: CompactionStatus,
-  trigger: CompactionTrigger,
+  trigger: CompactionCause,
   /** Who it was for: the person who asked, or whose message (or turn) went over the threshold. */
   by: ActorId,
   /** The transcript messages it stands for: `[0, upTo)` of the full transcript. */

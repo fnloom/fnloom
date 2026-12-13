@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
  * Admin › Events › Listeners (`/admin/events/listeners`): every durable consumer of the log (each listening system,
- * the trigger engine, forwarders) with how far behind it is, its state and its last error, the events it gave up on,
- * and for a system the personal events of other people it was let hear; then every trigger by its owner, paused or
- * not; and "Pause all triggers", the switch that stops every trigger firing while events still store.
+ * the hook engine, forwarders) with how far behind it is, its state and its last error, the events it gave up on,
+ * and for a system the personal events of other people it was let hear; then every hook by its owner, paused or
+ * not; and "Pause all hooks", the switch that stops every hook firing while events still store.
  */
-import { TRIGGER_KIND, type EventConsumerRecord, type EventsHubSettingsView, type FnRecord } from '@fnloom/core';
+import { HOOK_KIND, type EventConsumerRecord, type EventsHubSettingsView, type FnRecord } from '@fnloom/core';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
@@ -23,7 +23,7 @@ const api = useEventsApi();
 const { toasts } = useStores();
 const now = useNow(10_000);
 const consumers = shallowRef<EventConsumerRecord[]>([]);
-const triggers = shallowRef<FnRecord[]>([]);
+const hooks = shallowRef<FnRecord[]>([]);
 const settings = shallowRef<EventsHubSettingsView | undefined>(undefined);
 const loading = ref(true);
 const problem = ref('');
@@ -36,8 +36,8 @@ async function load(): Promise<void> {
     const [listening, hub] = await Promise.all([api.eventConsumers.call({}), api.eventsSettings.call({})]);
     consumers.value = listening;
     settings.value = hub;
-    // the triggers system may not be installed: its triggers are then none
-    triggers.value = await api.systemFns.call({ system: 'triggers' }).then((fns) => fns.filter((fn) => fn.decl.kind === TRIGGER_KIND), () => []);  
+    // the hooks system may not be installed: its hooks are then none
+    hooks.value = await api.systemFns.call({ system: 'hooks' }).then((fns) => fns.filter((fn) => fn.decl.kind === HOOK_KIND), () => []);  
   } catch (error) {
     problem.value = error instanceof Error ? error.message : 'Couldn’t load the listeners.';
   } finally {
@@ -51,8 +51,8 @@ async function pauseAll(on: boolean): Promise<void> {
   if (current === undefined) { return; }
   saving.value = true;
   try {
-    settings.value = await api.setEventsSettings.call({ value: { ...current, pauseTriggers: on } });
-    toasts.ok(on ? 'Every trigger is paused: events still store' : 'Triggers fire again (what happened meanwhile isn’t replayed)');
+    settings.value = await api.setEventsSettings.call({ value: { ...current, pauseHooks: on } });
+    toasts.ok(on ? 'Every hook is paused: events still store' : 'Hooks fire again (what happened meanwhile isn’t replayed)');
   } catch (error) {
     toasts.error('Couldn’t change it', error instanceof Error ? error.message : undefined);
   } finally {
@@ -63,7 +63,7 @@ async function pauseAll(on: boolean): Promise<void> {
 const STATUS: Record<EventConsumerRecord['status'], { readonly words: string; readonly tone: Tone }> = {
   running: { words: 'Keeping up', tone: 'ok' }, behind: { words: 'Behind', tone: 'warn' }, paused: { words: 'Paused', tone: 'neutral' },
 };
-const KIND: Record<EventConsumerRecord['kind'], string> = { system: 'A system', triggers: 'The trigger engine', forward: 'A forwarder', hub: 'The hub' };
+const KIND: Record<EventConsumerRecord['kind'], string> = { system: 'A system', hooks: 'The hook engine', forward: 'A forwarder', hub: 'The hub' };
 
 /** Milliseconds as people read them. */
 function age(ms: number): string {
@@ -72,10 +72,10 @@ function age(ms: number): string {
   return `${Math.max(0, Math.round(ms / 1_000))} s`;
 }
 
-/** Each owner's triggers, owners by name. */
+/** Each owner's hooks, owners by name. */
 const owners = computed(() => {
   const by = new Map<string, FnRecord[]>();
-  for (const fn of triggers.value) { const owner = fn.addedBy ?? 'unknown'; by.set(owner, [...(by.get(owner) ?? []), fn]); }
+  for (const fn of hooks.value) { const owner = fn.addedBy ?? 'unknown'; by.set(owner, [...(by.get(owner) ?? []), fn]); }
   return [...by].map(([owner, fns]) => ({ owner, fns }));
 });
 const { nameOf } = useActorNames(usePickerSources().source('person'), () => owners.value.map((one) => one.owner));
@@ -83,20 +83,20 @@ const pausedOf = (fn: FnRecord): boolean => { const payload: unknown = fn.decl.p
 </script>
 
 <template>
-  <AppPage title="Listeners" description="What listens to the event log, how far behind each is, and every trigger by its owner.">
+  <AppPage title="Listeners" description="What listens to the event log, how far behind each is, and every hook by its owner.">
     <LoadState :loading="loading" :problem="problem" :ready="settings !== undefined" :empty="false" @retry="load()">
       <section class="card" data-testid="events-pause-all">
         <UiSwitch
-          :model-value="settings?.value.pauseTriggers ?? false" :disabled="saving" label="Pause all triggers"
-          description="No trigger fires while this is on; events still store, and each trigger's own pause is kept. Turning it off never replays what happened meanwhile."
+          :model-value="settings?.value.pauseHooks ?? false" :disabled="saving" label="Pause all hooks"
+          description="No hook fires while this is on; events still store, and each hook's own pause is kept. Turning it off never replays what happened meanwhile."
           data-testid="events-pause-all-switch" @update:model-value="pauseAll"
         />
-        <UiBanner v-if="settings?.value.pauseTriggers" tone="warn">Every trigger is paused.</UiBanner>
+        <UiBanner v-if="settings?.value.pauseHooks" tone="warn">Every hook is paused.</UiBanner>
       </section>
 
       <section class="card" aria-labelledby="listeners-consumers" data-testid="events-consumers">
         <h2 id="listeners-consumers" class="title">Listening to the log</h2>
-        <p v-if="consumers.length === 0" class="note">Nothing listens yet: systems that hear events and the trigger engine show here once they connect.</p>
+        <p v-if="consumers.length === 0" class="note">Nothing listens yet: systems that hear events and the hook engine show here once they connect.</p>
         <ul v-else class="rows">
           <li v-for="one in consumers" :key="one.id" class="row" :data-testid="`consumer-${one.id}`">
             <span class="what">
@@ -115,16 +115,16 @@ const pausedOf = (fn: FnRecord): boolean => { const payload: unknown = fn.decl.p
         </ul>
       </section>
 
-      <section class="card" aria-labelledby="listeners-triggers" data-testid="events-triggers">
-        <h2 id="listeners-triggers" class="title">Triggers by owner</h2>
-        <p v-if="owners.length === 0" class="note">No one has a trigger yet.</p>
+      <section class="card" aria-labelledby="listeners-hooks" data-testid="events-hooks">
+        <h2 id="listeners-hooks" class="title">Hooks by owner</h2>
+        <p v-if="owners.length === 0" class="note">No one has a hook yet.</p>
         <div v-for="group in owners" :key="group.owner" class="owner">
           <h3 class="subtitle">{{ nameOf(group.owner) }} <span class="dim">({{ group.fns.length }})</span></h3>
           <ul class="rows">
             <li v-for="fn in group.fns" :key="fn.name" class="row">
               <span class="what"><RouterLink :to="links.fn(fn.name)"><code>{{ fn.name }}</code></RouterLink><span class="dim">{{ fn.decl.description }}</span></span>
               <UiBadge v-if="pausedOf(fn)" tone="neutral" dot>Paused</UiBadge>
-              <UiBadge v-else-if="settings?.value.pauseTriggers" tone="warn" dot>Paused by you</UiBadge>
+              <UiBadge v-else-if="settings?.value.pauseHooks" tone="warn" dot>Paused by you</UiBadge>
               <UiBadge v-else tone="ok" dot>On</UiBadge>
               <span v-if="fn.stats.lastRunAt" class="dim">last fired {{ relativeTime(fn.stats.lastRunAt, now) }}</span>
             </li>

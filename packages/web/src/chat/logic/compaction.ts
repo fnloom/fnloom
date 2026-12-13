@@ -4,17 +4,17 @@
  * forms' fields read and written back. Pure, so it is tested alone.
  */
 import type {
-  ChatMessage, Compaction, CompactionCheck, CompactionEstimate, CompactionSettingFrom, CompactionSettings, CompactionSize, CompactionTrigger, MessageId, ResolvedCompaction,
+  ChatMessage, Compaction, CompactionCheck, CompactionEstimate, CompactionSettingFrom, CompactionSettings, CompactionSize, CompactionCause, MessageId, ResolvedCompaction,
 } from '@fnloom/core';
 import { formatCost, formatTokens } from './format.ts';
 
 /** What started a compaction, in words, as the line says it after "Compacted …". */
-export const TRIGGER_WORDS = {
+export const CAUSE_WORDS = {
   manual: 'Compact now',
   threshold: 'the next message went over the threshold',
   'mid-turn': 'during a turn',
   'model-switch': 'before switching model',
-} as const satisfies Record<CompactionTrigger, string>;
+} as const satisfies Record<CompactionCause, string>;
 
 /** Where a setting came from, in words. */
 export const FROM_WORDS = {
@@ -40,7 +40,7 @@ export function compactionLine(c: Compaction): CompactionLine {
   if (c.status === 'running') { return { text: 'Compacting…', tone: 'running' }; }
   if (c.status === 'failed') { return { text: `Couldn’t compact: ${c.error ?? 'the model call failed'}. The chat carried on with its history as it was.`, tone: 'failed' }; }
   const sizes = `Compacted ${formatTokens(c.tokensBefore)} → ${formatTokens(c.tokensAfter ?? 0)} tokens`;
-  const parts = [sizes, TRIGGER_WORDS[c.trigger], c.model, ...(c.cutShort ? ['cut short'] : []), ...(c.undone ? ['Undone'] : [])];
+  const parts = [sizes, CAUSE_WORDS[c.trigger], c.model, ...(c.cutShort ? ['cut short'] : []), ...(c.undone ? ['Undone'] : [])];
   return { text: parts.join(' · '), tone: c.undone ? 'undone' : 'done' };
 }
 
@@ -59,7 +59,7 @@ export function estimatesText(estimates: readonly CompactionEstimate[]): string 
 /** The facts the compaction dialog lists, as label and value. */
 export function compactionFacts(c: Compaction): ReadonlyArray<{ readonly label: string; readonly value: string }> {
   return [
-    { label: 'When', value: TRIGGER_WORDS[c.trigger] === 'Compact now' ? 'Compact now' : `When ${TRIGGER_WORDS[c.trigger]}` },
+    { label: 'When', value: CAUSE_WORDS[c.trigger] === 'Compact now' ? 'Compact now' : `When ${CAUSE_WORDS[c.trigger]}` },
     { label: 'Prompt', value: `${formatTokens(c.tokensBefore)} → ${c.tokensAfter === undefined ? '…' : formatTokens(c.tokensAfter)} tokens of ${formatTokens(c.window)}` },
     { label: 'Summary', value: `asked for ${formatTokens(c.target)} tokens, capped at ${formatTokens(c.maxOutput)}${c.cutShort ? ' (cut short at the cap)' : ''}` },
     { label: 'Model', value: c.model },

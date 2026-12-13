@@ -1,6 +1,6 @@
 /**
  * The hub events callers (`hubEventsSlice`), made from the one hub client: for everyone, the log, one event, search,
- * the types they may listen to, what the trigger builder may offer and the live tail (their own); for admins, the
+ * the types they may listen to, what the hook builder may offer and the live tail (their own); for admins, the
  * catalog and its switches, counts, the durable consumers, personal ticks and the hub's events settings. Pages reach
  * them with `useEventsApi()`; a test provides its own under `EVENTS_API`.
  */
@@ -17,7 +17,7 @@ export function eventsApi(hub: HubClient) {
     eventGet: hub.caller('eventGet', { lastOnly: true }),
     eventSearch: hub.caller('eventSearch', { lastOnly: true }),
     eventTypes: hub.caller('eventTypes', { dedupe: true }),
-    triggerRules: hub.caller('triggerRules', { dedupe: true }),
+    hookRules: hub.caller('hookRules', { dedupe: true }),
     /** Each event stored from now on that `user` may see (only the signed-in person's own tail is allowed). */
     tail: (user: ActorId, listener: (item: EventLogItem) => void): (() => void) => hub.on('eventTail', { user }, listener),
     // admins
@@ -29,7 +29,7 @@ export function eventsApi(hub: HubClient) {
     setConsumerPersonal: hub.caller('setConsumerPersonal'),
     eventsSettings: hub.caller('eventsSettings', { dedupe: true }),
     setEventsSettings: hub.caller('setEventsSettings'),
-    /** A system's fns (admins): the triggers system's saved triggers, for the listeners page. */
+    /** A system's fns (admins): the hooks system's saved hooks, for the listeners page. */
     systemFns: hub.caller('systemFns', { dedupe: true }),
   };
 }

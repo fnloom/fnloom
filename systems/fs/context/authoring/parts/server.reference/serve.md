@@ -198,7 +198,7 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
    * payload is typed by what the pattern names (`ListenPayload`).
    */
   readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
-  /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`triggers`). */
+  /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`hooks`). */
   readonly consumers?: { readonly [id: string]: ConsumerHandler<ConfigOf<C>, OwnOf<C, Db>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;

@@ -79,7 +79,7 @@ function onUserAction(action: UserAction): void {
 
     <div v-if="user" class="foot">
       <UiMenu :items="userMenu" label="Account" side="top" align="start" @select="onUserAction">
-        <template #trigger="{ toggle, attrs }">
+        <template #opener="{ toggle, attrs }">
           <button type="button" class="person" v-bind="attrs" :title="collapsed ? user.name : undefined" data-testid="user-menu" @click="toggle">
             <UiAvatar :name="user.name" :size="30" />
             <span class="who">
@@ -124,7 +124,7 @@ function onUserAction(action: UserAction): void {
 .collapsed .label, .collapsed .count { display: none; }
 .middle { flex: 1; min-height: 0; overflow: auto; margin: 0 calc(var(--space-3) * -1); padding: 0 var(--space-3); }
 .foot { border-top: 1px solid var(--border); padding-top: var(--space-2); }
-.foot :deep(.ui-menu-trigger) { display: flex; }
+.foot :deep(.ui-menu-opener) { display: flex; }
 .person {
   display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; padding: var(--space-2); border: 0; border-radius: var(--radius);
   background: transparent; text-align: left; transition: background-color var(--fast) var(--ease);

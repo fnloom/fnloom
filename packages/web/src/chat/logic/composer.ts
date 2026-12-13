@@ -44,7 +44,7 @@ export function methodArgs(own: Json, self: Json): Json {
 }
 
 /** What the text at the caret asks for: a picker, and the span of text a pick replaces. */
-export interface Trigger {
+export interface Cue {
   readonly kind: 'mention' | 'command' | 'invoke';
   readonly query: string;
   readonly start: number;
@@ -52,7 +52,7 @@ export interface Trigger {
 }
 
 /** The picker the caret is in, if any: `@word` anywhere at a word start; `/word` and `!word` at the very start. */
-export function detectTrigger(text: string, caret: number): Trigger | undefined {
+export function detectCue(text: string, caret: number): Cue | undefined {
   const before = text.slice(0, caret);
   const lead = /^([/!])(\S*)$/.exec(before);
   if (lead !== null) {

@@ -176,7 +176,7 @@ const ORIGIN: Record<EventTypeRow['origin'], string> = { native: 'Hub', declared
           <h2 class="system">{{ group.system }}</h2>
           <span class="dim">{{ group.rows.filter((row) => row.enabled).length }} of {{ group.rows.length }} on</span>
           <UiMenu :items="BULK" label="Switch this system’s events" @select="bulk(group.system, $event)">
-            <template #trigger="{ toggle, attrs }"><UiButton size="sm" variant="ghost" icon="more" v-bind="attrs" :loading="busy === group.system" :data-testid="`events-bulk-${group.system}`" @click="toggle">Switch all</UiButton></template>
+            <template #opener="{ toggle, attrs }"><UiButton size="sm" variant="ghost" icon="more" v-bind="attrs" :loading="busy === group.system" :data-testid="`events-bulk-${group.system}`" @click="toggle">Switch all</UiButton></template>
           </UiMenu>
         </header>
         <ul class="rows">

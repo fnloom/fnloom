@@ -269,8 +269,8 @@ export interface StartAsOwner {
    */
   readonly timeZone?: string;
   /**
-   * The event the run reacts to (a trigger's firing): the hub stamps the run's turn with it, so every event the run or a
-   * run below it causes carries the chain's depth and this fn as its trigger.
+   * The event the run reacts to (a hook's firing): the hub stamps the run's turn with it, so every event the run or a
+   * run below it causes carries the chain's depth and this fn as its hook.
    */
   readonly cause?: EventId;
 }

@@ -101,7 +101,7 @@ export interface TasksDb extends StoreDb {
   outbox: { id: string; to_actor: string; task: string; title: string; body: string; at: number; sent: boolean };
   graph_state: { key: string; dirty: boolean; at: number; gen: number };
   moves: { key: string; at: number };
-  exec_runs: { id: string; task: string; executor: string; board: string; run: string | null; status: string; trigger: string; batch: string | null; started: number; ended: number | null; spent: number; note: string | null };
+  exec_runs: { id: string; task: string; executor: string; board: string; run: string | null; status: string; cause: string; batch: string | null; started: number; ended: number | null; spent: number; note: string | null };
   exec_requests: { task: string; executor: string | null; by: string; batch: string | null; at: number };
   series: {
     id: string; owner: string; board: string; name: string; anchor: string; gap: number | null; condition: string | null; check_fn: string | null; fn: string | null; schedule: string | null;
@@ -241,7 +241,7 @@ export const tasksMigrations: readonly Migration[] = [
       .addColumn('board', 'varchar(128)', (c) => c.notNull())
       .addColumn('run', 'varchar(128)')
       .addColumn('status', 'varchar(16)', (c) => c.notNull())
-      .addColumn('trigger', 'varchar(16)', (c) => c.notNull())
+      .addColumn('cause', 'varchar(16)', (c) => c.notNull())
       .addColumn('batch', 'varchar(64)')
       .addColumn('started', 'bigint', (c) => c.notNull())
       .addColumn('ended', 'bigint')

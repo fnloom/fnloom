@@ -4,7 +4,7 @@
  * or altered, a rescan finding the tables changed (and whether that waits for an admin because it breaks saved
  * queries), the waiting changes applied, and the database becoming unreachable or reachable again.
  *
- * Databases don't push: there are no events for rows changed outside the hub. A trigger that wants "new rows in table
+ * Databases don't push: there are no events for rows changed outside the hub. A hook that wants "new rows in table
  * X" runs on a schedule with a query, keyed by the row id so a row is reacted to once. Saving and editing a query are
  * the hub's own (it writes every query); its fns are hub fn events.
  */
