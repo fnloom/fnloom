@@ -14196,10 +14196,11 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `openChat({ title, run? })` | starts a new chat as the person, runs `run` (`{ fn, args }`) there first as the person's own run, and goes to it (the widgets page opens a saved widget this way) |
 | `chatHref(session)` / `goChat(session)` | a link to, and a move to, one of the person's chats (an item's own chat) |
 | `runHref(run)` / `goRun(run)` | a link to, and a move to, a run's own page (`/run/<run>`: its result, tree, approval card and Undo), for a run outside any chat |
+| `eventHref(event)` / `goEvent(event)` | a link to, and a move to, an event's own page (`/event/<id>`: what happened, its payload with outside text marked, and its cause chain), for anyone who may see it |
 | `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run, started outside any chat, so approval rules apply and its run page records it (result, tree, Undo); no chat is made for it. It resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). A run that asks first waits in the person's inbox and in `approvals` (with `argsOf(run)`), answered on the page with `approve` (`waiting` is called once when it stops). `attach(session)` runs them in a chat the page chose on purpose (an item's own chat) instead, and its approvals join `approvals`. `run` is for changes the person makes: read what the page shows through `hub` (`records`, `readFn`), never with `run`, so a visit leaves no runs behind. `close()` when the page goes (`title` once named a chat; no chat is made now) |
 | `inbox` | the approvals waiting outside any chat, for runs the page knows wait on the person: `load(runs)`, `byRun(run)`, `decide` |
 | `notify` / `format` / `live(refresh, every)` | the app's toasts (`ok`, `error`); money and times as the app writes them (`cost`, `relativeTime`, `fullTime`); and keeping the page live (every `every` ms while it is in view, once more when it comes back) |
-| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`, so it may be remembered), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor`, `RecordPicker` (the record picker, below), `Events` (the hub's event log as the person may see it: the live tail with a pause, the history with filters and a search by meaning, each row opening the event's page; `EventsProps`: `event` narrows it to a name or pattern, `subject` to one thing, `live: false` hides the tail) and `Sharing` (who may see and use one of the person's saved fns, `SharingProps`: `fn`; it shows nothing on a hub for one person); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`, so it may be remembered), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
 
 **Picking records.** A field that holds the ids of records of a stored type (a task's project, a declared ref) is
 picked by the records' titles, never typed as an id. On a page, `host.components.RecordPicker` (`RecordPickerProps`:
@@ -15557,6 +15558,10 @@ interface PageHost {
   runHref(run: RunId): string;
   /** Go to a run's own page. */
   goRun(run: RunId): void;
+  /** The URL of an event's own page (`/event/<id>`: what happened, its payload and cause chain), for an `<a href>`. */
+  eventHref(event: string): string;
+  /** Go to an event's own page. */
+  goEvent(event: string): void;
   /** Go to one of the system's pages (this one, with another path or query, when `page` is left out). */
   go(to: PageLocation, options?: { readonly replace?: boolean }): void;
   /**
@@ -15697,6 +15702,10 @@ interface SharedComponents {
   readonly ImageMarkup: Component<ImageMarkupProps>;
   /** The records of one stored type, picked by their titles (`RecordPickerProps`): a task picker, a project picker. */
   readonly RecordPicker: Component<RecordPickerProps>;
+  /** The hub's event log as the person may see it, live (`EventsProps`): "My events", a page's own events. */
+  readonly Events: Component<EventsProps>;
+  /** Who may see and use one of the person's saved fns (`SharingProps`). */
+  readonly Sharing: Component<SharingProps>;
 }
 ```
 
@@ -15842,6 +15851,30 @@ picks one. Any page may draw it (it shows only what the person may see); a confi
 interface RecordPickerProps {
   modelValue: readonly string[]; type: string; label: string; max?: number; placeholder?: string; hint?: string; error?: string; hideLabel?: boolean; disabled?: boolean; testid?: string;
 }
+```
+
+#### `EventsProps`
+
+interface · `import { EventsProps } from '@fnloom/sdk'`
+
+Props of the app's event log (`SharedComponents.Events`): what the person may see of the hub's events, the live
+tail on top (unless `live` is false) and the history below, with filters and a search by meaning; each row opens
+the event's own page. `event` starts it narrowed to an event name or pattern (`tasks/*`), `subject` to one thing.
+
+```ts
+interface EventsProps { event?: string; subject?: { kind: string; id: string } | undefined; live?: boolean }
+```
+
+#### `SharingProps`
+
+interface · `import { SharingProps } from '@fnloom/sdk'`
+
+Props of the app's sharing card (`SharedComponents.Sharing`): who may see and use one of the person's saved fns (a
+trigger, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
+person.
+
+```ts
+interface SharingProps { fn: string; title?: string; label?: string }
 ```
 
 #### `PageRuns`

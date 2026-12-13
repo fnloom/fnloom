@@ -147,7 +147,7 @@ export function fakeComponents(): SharedComponents {
     Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'),
     Button: standIn('Button'), Select: standIn('Select'), Textarea: standIn('Textarea'), Dialog: standIn('Dialog'), Popover: standIn('Popover'), Form: standIn('Form'), Banner: standIn('Banner'), Badge: standIn('Badge'),
     Skeleton: standIn('Skeleton'), FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation, Composer,
-    Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'), RecordPicker: standIn('RecordPicker'),
+    Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'), RecordPicker: standIn('RecordPicker'), Events: standIn('Events'), Sharing: standIn('Sharing'),
   };
 }
 
@@ -172,7 +172,7 @@ export function fakeHost(options: { hub: HubClient; runs?: ReturnType<typeof fak
     href: (to) => `/s/claude/${to.page ?? 'here'}/${(to.path ?? []).join('/')}`,
     chatHref: (session) => `/c/${session}`,
     goChat: (session) => { moves.push({ chat: session }); },
-    runHref: (run) => `/run/${run}`,
+    runHref: (run) => `/run/${run}`, eventHref: (event) => `/event/${event}`, goEvent: () => undefined,
     goRun: (run) => { moves.push({ run }); },
     go: (to) => { moves.push(to); },
     openChat: () => Promise.resolve(),

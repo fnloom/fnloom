@@ -161,7 +161,7 @@ export const OUTLINE: readonly Topic[] = [
       'ResultView', 'ResultViewOf', 'RESULT_VIEW', 'APP_COMPONENTS', 'ResultViewProps', 'ResultLook', 'ResultControls', 'ResultItemView', 'ResultItemEntry', 'CHAT_HOST', 'ChatHost', 'RunOutcome', 'ChatStart',
       'AttachOptions', 'ImageWhere', 'ImageActionView', 'ImageActionHost', 'ImageActionEntry', 'ImageProps', 'ImageMarkupProps', 'HUB_IMAGE_ACTIONS', 'imageAction', 'ImageActionInput', 'HUB_MCP_PRESETS', 'McpPresetDecl', 'McpPresetInput', 'mcpPreset', 'McpPresetOptions', 'EVENTS_MCP',
       'PageView', 'PageViewOf', 'PageHost', 'PAGE_HOST', 'PageLocation', 'PageQuery', 'QueryBinding', 'HubClient', 'SharedComponents', 'CODE_HIGHLIGHTER', 'CodeHighlighter', 'CodeToken', 'CodeTokenKind',
-      'FrameProps', 'InputProps', 'MarkdownProps', 'IconProps', 'EmptyProps', 'LoadStateProps', 'ReasoningProps', 'TypingProps', 'RecordPickerProps',
+      'FrameProps', 'InputProps', 'MarkdownProps', 'IconProps', 'EmptyProps', 'LoadStateProps', 'ReasoningProps', 'TypingProps', 'RecordPickerProps', 'EventsProps', 'SharingProps',
       'PageRuns', 'PageRunsOptions', 'PageInbox', 'PageNotify', 'PageFormat', 'PartTone', 'ButtonProps', 'SelectChoice', 'SelectProps', 'TextareaProps', 'DialogProps', 'PopoverProps', 'FormProps', 'BannerProps', 'BadgeProps', 'SkeletonProps',
       'FnPillProps', 'ApprovalProps', 'ConversationCall', 'ConversationPiece', 'ConversationEntry', 'ConversationProps', 'ComposerProps',
       'APP_PARTS', 'AppParts', 'AppPartComponents', 'AppPlace', 'TabChoice', 'TabsProps', 'SegmentChoice', 'SegmentedProps', 'SwitchProps', 'ChipInputProps', 'PeoplePickerProps', 'IconButtonProps', 'CardProps', 'FnListProps', 'FactItem', 'FactsProps', 'ConfirmProps', 'SignInAppProps',

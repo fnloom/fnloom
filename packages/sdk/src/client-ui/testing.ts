@@ -75,7 +75,7 @@ export function fakeComponents(): SharedComponents {
     props.loading ? 'loading' : props.problem !== '' ? props.problem : props.empty ? slots['empty']?.() ?? props.emptyTitle : props.ready ? slots['default']?.() : undefined);
   const names = [
     'Frame', 'Input', 'Markdown', 'Icon', 'Empty', 'Reasoning', 'Typing', 'ResourceViewer', 'ValueEditor', 'Button', 'Select', 'Textarea', 'Dialog', 'Banner', 'Badge', 'Skeleton',
-    'FnPill', 'Approval', 'Conversation', 'Composer', 'Popover', 'Form',
+    'FnPill', 'Approval', 'Conversation', 'Composer', 'Popover', 'Form', 'Events', 'Sharing',
   ] as const;
   const parts = Object.fromEntries(names.map((name) => [name, standIn(name)]));
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- every name of SharedComponents is a stand-in above; a stand-in takes any props
@@ -103,7 +103,7 @@ export interface FakeHere {
 /** A page host over these fakes, at a place the test can change (`here`), recording where the page went and what it said. */
 export function fakeHost(options: { readonly hub: HubClient; readonly system: string; readonly page: string; readonly path?: readonly string[]; readonly query?: Readonly<Record<string, string>>; readonly user?: UserView }) {
   const here: FakeHere = reactive({ system: options.system, page: options.page, path: [...(options.path ?? [])], query: { ...options.query } });
-  const moves: (PageLocation | AppPlace | { readonly chat: string } | { readonly run: string })[] = [];
+  const moves: (PageLocation | AppPlace | { readonly chat: string } | { readonly run: string } | { readonly event: string })[] = [];
   const notes: { tone: 'ok' | 'error'; title: string; detail?: string | undefined }[] = [];
   const set = (patch: Readonly<Record<string, string | undefined>>): void => {
     for (const [key, value] of Object.entries(patch)) { if (value === undefined || value === '') { Reflect.deleteProperty(here.query, key); } else { here.query[key] = value; } }
@@ -128,6 +128,8 @@ export function fakeHost(options: { readonly hub: HubClient; readonly system: st
     goChat: (session) => { moves.push({ chat: session }); },
     runHref: (run) => `/run/${run}`,
     goRun: (run) => { moves.push({ run }); },
+    eventHref: (event) => `/event/${event}`,
+    goEvent: (event) => { moves.push({ event }); },
     go: (to) => { go(to); },
     openChat: () => Promise.resolve(),
     components: fakeComponents(),

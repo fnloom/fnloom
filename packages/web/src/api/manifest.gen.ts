@@ -8832,6 +8832,24 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "triggerRules": {
+      "method": "POST",
+      "path": "/triggerRules",
+      "ws": "triggerRules",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "eventCatalog": {
       "method": "POST",
       "path": "/eventCatalog",

@@ -281,7 +281,7 @@ export const STAND_INS: SharedComponents = {
   Frame: standIn('Frame'), Input: standIn('Input', 'input'), Markdown: standIn('Markdown'), Icon: standIn('Icon', 'span'), Empty: standIn('Empty'), LoadState,
   Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'),
   Button, Select: standIn('Select'), Textarea, Dialog: standIn('Dialog'), Popover: standIn('Popover'), Form: standIn('Form'), Banner: standIn('Banner'), Badge: standIn('Badge', 'span'), Skeleton: standIn('Skeleton'),
-  FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image, ImageMarkup, RecordPicker: standIn('RecordPicker'),
+  FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image, ImageMarkup, RecordPicker: standIn('RecordPicker'), Events: standIn('Events'), Sharing: standIn('Sharing'),
 };
 
 /**
@@ -322,7 +322,7 @@ export function fakeHost(components: SharedComponents = STAND_INS, query: Record
       set: (patch) => { for (const [key, value] of Object.entries(patch)) { if (value === undefined || value === '') { Reflect.deleteProperty(values, key); } else { values[key] = value; } } },
       bind: (key, fallback = '') => ({ get value() { return values[key] ?? fallback; }, set value(next: string) { values[key] = next; } }),
     },
-    href: () => '#', chatHref: () => '#', goChat: () => undefined, runHref: () => '#', goRun: () => undefined, go: () => undefined,
+    href: () => '#', chatHref: () => '#', goChat: () => undefined, runHref: () => '#', goRun: () => undefined, eventHref: () => '#', goEvent: () => undefined, go: () => undefined,
     openChat: () => Promise.resolve(), components, runs: more.runs === undefined ? unused('runs') : (options) => (more.runs ?? unused('runs'))(options.title()),
     inbox: { byRun: () => undefined, load: () => Promise.resolve(), decide: () => Promise.resolve(false), problem: '' },
     notify: { ok: (title) => { toasts.push(title); }, error: (title, detail) => { toasts.push(`${title}${detail === undefined ? '' : `: ${detail}`}`); } },

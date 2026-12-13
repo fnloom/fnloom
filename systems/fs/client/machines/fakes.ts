@@ -58,7 +58,7 @@ export function fakeComponents(): SharedComponents {
     Frame: standIn('Frame'), Input: standIn('Input'), Markdown: standIn('Markdown'), Icon: standIn('Icon'), Empty: standIn('Empty'), LoadState,
     Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'),
     Button: standIn('Button'), Select: standIn('Select'), Textarea: standIn('Textarea'), Dialog: standIn('Dialog'), Popover: standIn('Popover'), Form: standIn('Form'), Banner: standIn('Banner'), Badge: standIn('Badge'),
-    Skeleton: standIn('Skeleton'), FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'), RecordPicker: standIn('RecordPicker'),
+    Skeleton: standIn('Skeleton'), FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image: standIn('Image'), ImageMarkup: standIn('ImageMarkup'), RecordPicker: standIn('RecordPicker'), Events: standIn('Events'), Sharing: standIn('Sharing'),
   };
 }
 
@@ -80,7 +80,7 @@ export function fakeHost(options: { hub: HubClient; query?: Record<string, strin
     href: (to) => `/s/fs/${to.page ?? 'machines'}`,
     chatHref: (session) => `/c/${session}`,
     goChat: () => undefined,
-    runHref: (run) => `/run/${run}`,
+    runHref: (run) => `/run/${run}`, eventHref: (event) => `/event/${event}`, goEvent: () => undefined,
     goRun: () => undefined,
     go: () => undefined,
     openChat: () => Promise.resolve(),

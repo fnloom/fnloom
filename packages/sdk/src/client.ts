@@ -232,6 +232,18 @@ export interface TypingProps { label?: string }
 export interface RecordPickerProps {
   modelValue: readonly string[]; type: string; label: string; max?: number; placeholder?: string; hint?: string; error?: string; hideLabel?: boolean; disabled?: boolean; testid?: string;
 }
+/**
+ * Props of the app's event log (`SharedComponents.Events`): what the person may see of the hub's events, the live
+ * tail on top (unless `live` is false) and the history below, with filters and a search by meaning; each row opens
+ * the event's own page. `event` starts it narrowed to an event name or pattern (`tasks/*`), `subject` to one thing.
+ */
+export interface EventsProps { event?: string; subject?: { kind: string; id: string } | undefined; live?: boolean }
+/**
+ * Props of the app's sharing card (`SharedComponents.Sharing`): who may see and use one of the person's saved fns (a
+ * trigger, a schedule), changed by its owner or an admin and saved as it changes. It shows nothing on a hub for one
+ * person.
+ */
+export interface SharingProps { fn: string; title?: string; label?: string }
 /** Props of the app's page frame: the title, a line about the page, and how wide it sits (`wide`, the default, and `full` take the whole width; `readable` centres a form or prose); slots `actions` and `crumb`. */
 export interface FrameProps { title: string; description?: string; width?: 'readable' | 'wide' | 'full'; keepTitle?: boolean }
 
@@ -277,6 +289,10 @@ export interface SharedComponents {
   readonly ImageMarkup: Component<ImageMarkupProps>;
   /** The records of one stored type, picked by their titles (`RecordPickerProps`): a task picker, a project picker. */
   readonly RecordPicker: Component<RecordPickerProps>;
+  /** The hub's event log as the person may see it, live (`EventsProps`): "My events", a page's own events. */
+  readonly Events: Component<EventsProps>;
+  /** Who may see and use one of the person's saved fns (`SharingProps`). */
+  readonly Sharing: Component<SharingProps>;
 }
 
 /**
@@ -300,6 +316,10 @@ export interface PageHost {
   runHref(run: RunId): string;
   /** Go to a run's own page. */
   goRun(run: RunId): void;
+  /** The URL of an event's own page (`/event/<id>`: what happened, its payload and cause chain), for an `<a href>`. */
+  eventHref(event: string): string;
+  /** Go to an event's own page. */
+  goEvent(event: string): void;
   /** Go to one of the system's pages (this one, with another path or query, when `page` is left out). */
   go(to: PageLocation, options?: { readonly replace?: boolean }): void;
   /**

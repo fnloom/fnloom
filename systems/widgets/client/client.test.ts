@@ -41,7 +41,7 @@ const Input: Component = defineComponent({
 const components: SharedComponents = {
   Frame: slot('main'), LoadState: slot('section'), Icon: slot('i'), Badge: slot('em'), Input,
   Markdown: slot('div'), Empty: slot('div'), Reasoning: slot('div'), Typing: slot('div'), ResourceViewer: slot('div'), ValueEditor: slot('div'),
-  Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'), Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), RecordPicker: slot('div'),
+  Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'), Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), RecordPicker: slot('div'), Events: slot('div'), Sharing: slot('div'),
   Button: defineComponent({ props: ['disabled', 'loading', 'icon', 'size', 'variant'], emits: ['click'], setup(props, { slots, emit }) { return () => h('button', { disabled: props['disabled'] === true, onClick: () => { emit('click'); } }, slots['default']?.()); } }),
   FnPill: defineComponent((props: FnPillProps) => () => h('span', { class: 'pill', 'data-off': String(props.off) }, props.name), { props: ['name', 'off'] }),
 };
@@ -223,7 +223,7 @@ describe('the saved widgets\' page', () => {
         bind: (key: string) => ({ get value() { return query[key] ?? ''; }, set value(next: string) { query[key] = next; } }),
       },
       href: () => '', go: () => undefined, components, chatHref: (session) => `/c/${session}`, goChat: () => undefined,
-      runHref: (run) => `/run/${run}`, goRun: () => undefined,
+      runHref: (run) => `/run/${run}`, eventHref: (event) => `/event/${event}`, goEvent: () => undefined, goRun: () => undefined,
       openChat: (start: ChatStart) => { chats.push(start); return Promise.resolve(); },
       runs: () => { throw new Error('the widgets page starts no runs of its own'); },
       inbox: { byRun: () => undefined, load: () => Promise.resolve(), decide: () => Promise.resolve(false), problem: '' },

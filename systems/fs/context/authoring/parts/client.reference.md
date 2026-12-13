@@ -19,13 +19,13 @@ choices:
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
   - to: "fs/authoring.client.reference.events-mcp"
     when: "Pick this for EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind,…"
-  - to: "fs/authoring.client.reference.bannerprops"
-    when: "Pick this for BannerProps, BadgeProps, SkeletonProps, FnPillProps, ApprovalProps, ConversationCall, ConversationPiece, ConversationEntry, ConversationProps, ComposerProps, APP_PARTS, AppParts,…"
+  - to: "fs/authoring.client.reference.selectprops"
+    when: "Pick this for SelectProps, TextareaProps, DialogProps, PopoverProps, FormProps, BannerProps, BadgeProps, SkeletonProps, FnPillProps, ApprovalProps, ConversationCall, ConversationPiece,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
 - [VisualSource … McpPresetOptions](context:fs/authoring.client.reference.visualsource)
-- [EVENTS_MCP … FormProps](context:fs/authoring.client.reference.events-mcp)
-- [BannerProps … APP_PATH](context:fs/authoring.client.reference.bannerprops)
+- [EVENTS_MCP … SelectChoice](context:fs/authoring.client.reference.events-mcp)
+- [SelectProps … APP_PATH](context:fs/authoring.client.reference.selectprops)

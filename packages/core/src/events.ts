@@ -244,6 +244,43 @@ export function payloadFields(def: GinTypeDef): string[] {
   return props.success ? Object.keys(props.data) : [];
 }
 
+/** How a payload field reads, for forms and tables: its kind, whether it may be missing, and an enum's values. */
+export interface PayloadField {
+  readonly name: string;
+  readonly docs: string;
+  /** May be missing (`optional<T>`). */
+  readonly optional: boolean;
+  /** `other`: a list, object or anything a field rule can't compare. */
+  readonly kind: 'text' | 'num' | 'bool' | 'enum' | 'timestamp' | 'other';
+  /** An enum's values. */
+  readonly values?: readonly (string | number)[];
+  /** The field's own type definition (inside `optional`). */
+  readonly type: GinTypeDef;
+}
+
+const OptionalDef = z.object({ name: z.literal('optional'), generic: z.object({ T: GinTypeDef }) }).loose();
+const EnumDef = z.object({ name: z.literal('enum'), options: z.object({ values: z.array(z.union([z.string(), z.number()])) }).loose() }).loose();
+
+/** The kind of a field's type, for a field rule or a table. */
+function fieldKind(def: GinTypeDef): PayloadField['kind'] {
+  if (def.name === 'text' || def.name === 'num' || def.name === 'bool' || def.name === 'timestamp') return def.name;
+  return EnumDef.safeParse(def).success ? 'enum' : 'other';
+}
+
+/** The top-level fields of a payload type with their docs and kinds (none for any other shape than an object). */
+export function payloadFieldsOf(def: GinTypeDef): PayloadField[] {
+  if (def.name !== 'obj') return [];
+  const props = ObjProps.safeParse(def.props ?? {});
+  if (!props.success) return [];
+  return Object.entries(props.data).map(([name, prop]): PayloadField => {
+    const optional = OptionalDef.safeParse(prop.type);
+    const type = optional.success ? optional.data.generic.T : prop.type;
+    const values = EnumDef.safeParse(type);
+    const docs = typeof prop['docs'] === 'string' ? prop['docs'] : '';
+    return { name, docs, optional: optional.success, kind: fieldKind(type), type, ...(values.success ? { values: values.data.options.values } : {}) };
+  });
+}
+
 /** The `{{path}}` placeholders of a title, as written. */
 export function titleFields(title: string): string[] {
   return [...title.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\}\}/g)].map((match) => match[1] ?? '');
@@ -721,6 +758,72 @@ export const EventsHubSettings = z.object({
   pauseTriggers: z.boolean(),
 });
 export type EventsHubSettings = z.infer<typeof EventsHubSettings>;
+
+/**
+ * The reaction presets of the trigger builder (`EventsHubSettings.triggers.kinds`), each a kind of target fn:
+ *
+ * - `notify`: `triggers/notify` (a notice to the trigger's owner);
+ * - `task`: `tasks/create`;
+ * - `chat`: `hub/chat_send` (into a chat);
+ * - `schedule`: `schedule/add` ("remind me a day before");
+ * - `program`: a code program (`code/program`, the "little code programs");
+ * - `api`: an api fn (`api/request`, webhooks out);
+ * - `agent`: an agent (a model answers: `hub/agent`, `claude/send`, `tasks/worker`, a fn named `agent…` or `ask…`);
+ * - `fn`: any other fn the person may run ("call any fn").
+ */
+export const TRIGGER_PRESETS = ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'] as const;
+export const TriggerPreset = z.enum(TRIGGER_PRESETS);
+export type TriggerPreset = z.infer<typeof TriggerPreset>;
+
+/** The presets people who aren't admins may use when the admin hasn't chosen: all but "call any fn". */
+export const TRIGGER_PRESETS_DEFAULT: readonly TriggerPreset[] = TRIGGER_PRESETS.filter((preset) => preset !== 'fn');
+
+/** The fixed target of each preset that has one. */
+export const TRIGGER_PRESET_FNS: Readonly<Partial<Record<TriggerPreset, string>>> = {
+  notify: 'triggers/notify', task: 'tasks/create', chat: 'hub/chat_send', schedule: 'schedule/add',
+};
+/** The kind of fn each preset that picks among fns of one kind runs. */
+export const TRIGGER_PRESET_KINDS: Readonly<Partial<Record<TriggerPreset, string>>> = { program: 'code/program', api: 'api/request' };
+
+/** Whether a fn answers with a model (an agent, a chat, Claude): such targets need a spend cap per firing. */
+export function isAgentFn(fn: string): boolean {
+  return /^(hub\/(chat_send|subagent|agent|chat)|claude\/send|tasks\/worker)$/.test(fn) || /(^|\/)(agent|ask)[a-z_]*$/.test(fn);
+}
+
+/** Which preset a trigger's target is: by its fixed fn, its kind, or an agent; anything else is "call any fn". */
+export function triggerPresetOf(target: string, kind?: string): TriggerPreset {
+  for (const preset of TRIGGER_PRESETS) if (TRIGGER_PRESET_FNS[preset] === target) return preset;
+  for (const preset of TRIGGER_PRESETS) if (kind !== undefined && TRIGGER_PRESET_KINDS[preset] === kind) return preset;
+  return isAgentFn(target) ? 'agent' : 'fn';
+}
+
+/** The presets a person may use: every one for admins, else the admin's choice (absent: all but `fn`). */
+export function allowedPresets(settings: Pick<EventsHubSettings, 'triggers'>, admin: boolean): TriggerPreset[] {
+  if (admin) return [...TRIGGER_PRESETS];
+  const chosen = settings.triggers.kinds;
+  if (chosen === undefined) return [...TRIGGER_PRESETS_DEFAULT];
+  return TRIGGER_PRESETS.filter((preset) => chosen.includes(preset));
+}
+
+/** Whether a person may make triggers at all: everyone, admins, or the members of the chosen groups (and admins). */
+export function mayMakeTriggers(settings: Pick<EventsHubSettings, 'triggers'>, admin: boolean, groups: readonly string[]): boolean {
+  const who = settings.triggers.who;
+  if (admin || who === 'everyone') return true;
+  return who !== 'admins' && who.some((group) => groups.includes(group));
+}
+
+/** What the trigger builder may offer the person asking (`triggerRules`): whether they may make triggers, and with which presets. */
+export const TriggerRules = z.object({
+  mayMake: z.boolean(),
+  presets: z.array(TriggerPreset),
+  /** Admins may use every preset whatever the setting says. */
+  admin: z.boolean(),
+  /** How deep a cause chain may go (the admin's `maxDepth`), shown beside the limits. */
+  maxDepth: z.number().int().min(1),
+  /** "Pause all triggers" is on: nothing fires (events still store). */
+  paused: z.boolean(),
+});
+export type TriggerRules = z.infer<typeof TriggerRules>;
 
 /** The events settings a hub starts with. */
 export const EVENTS_HUB_DEFAULT: EventsHubSettings = {

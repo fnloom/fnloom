@@ -37,7 +37,7 @@ const STAND_IN: Component = { render: () => null };
 const STAND_INS: SharedComponents = {
   Frame: STAND_IN, Input: STAND_IN, Markdown: STAND_IN, Icon: STAND_IN, Empty: STAND_IN, LoadState: STAND_IN, Reasoning: STAND_IN, Typing: STAND_IN,
   ResourceViewer: STAND_IN, ValueEditor: STAND_IN, Button: STAND_IN, Select: STAND_IN, Textarea: STAND_IN, Dialog: STAND_IN, Popover: STAND_IN, Form: STAND_IN, Banner: STAND_IN,
-  Badge: STAND_IN, Skeleton: STAND_IN, FnPill: STAND_IN, Approval: STAND_IN, Conversation: STAND_IN, Composer: STAND_IN, Image: STAND_IN, ImageMarkup: STAND_IN, RecordPicker: STAND_IN,
+  Badge: STAND_IN, Skeleton: STAND_IN, FnPill: STAND_IN, Approval: STAND_IN, Conversation: STAND_IN, Composer: STAND_IN, Image: STAND_IN, ImageMarkup: STAND_IN, RecordPicker: STAND_IN, Events: STAND_IN, Sharing: STAND_IN,
 };
 
 /** A host as the app would make one; only what the runtime passes through matters here. */
@@ -52,7 +52,7 @@ function host(): PageHost {
     openChat: () => Promise.resolve(),
     chatHref: () => '/c/ses_1',
     goChat: () => undefined,
-    runHref: (run) => `/run/${run}`,
+    runHref: (run) => `/run/${run}`, eventHref: (event) => `/event/${event}`, goEvent: () => undefined,
     goRun: () => undefined,
     components: STAND_INS,
     runs: () => { throw new Error('no runs here'); },

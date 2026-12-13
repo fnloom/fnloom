@@ -4,7 +4,7 @@
  * the gin value editor; the app's controls (button, select, text area, dialog, banner, badge, skeleton) and fn pills; and
  * the chat's own parts for an approval, a conversation and the composer (item 8); and the admin pages' parts (tabs, a
  * segmented control, a switch, a chip input, an icon button, a card, the fn list, facts and the confirm dialog), for a
- * system's admin page; and the picture (with its image actions) and the markup component. A system draws with these,
+ * system's admin page; the picture (with its image actions) and the markup component; the event log and the sharing card. A system draws with these,
  * so its page looks and behaves like the app's own.
  */
 import type { AppPartComponents, PageFormat, SharedComponents } from '@fnloom/sdk';
@@ -30,6 +30,8 @@ import PageConversation from './PageConversation.vue';
 import PageFnList from './PageFnList.vue';
 import PageIconButton from './PageIconButton.vue';
 import PagePeoplePicker from './PagePeoplePicker.vue';
+import PageEvents from './PageEvents.vue';
+import PageSharing from './PageSharing.vue';
 import PageRecordPicker from './PageRecordPicker.vue';
 
 /** Each shared component under its SDK name, never wrapped in a reactive proxy. Its props are checked against the SDK's. */
@@ -60,6 +62,8 @@ export const SHARED_COMPONENTS: SharedComponents = Object.freeze({
   Image: markRaw(UiImage),
   ImageMarkup: markRaw(UiImageMarkup),
   RecordPicker: markRaw(PageRecordPicker),
+  Events: markRaw(PageEvents),
+  Sharing: markRaw(PageSharing),
 });
 
 /** The admin pages' parts under their SDK names (`AppParts.components`), for a system's admin page. */
