@@ -9,7 +9,7 @@ import type { RateLimitResult, RateLimitRule } from '@ayepi/rate';
 import { type SqliteDeadLetter, type SqliteOptions, type SqliteQueue, type SqliteStore, sqliteQueue } from '@ayepi/sqlite';
 import type { SqliteRateStore } from '@ayepi/sqlite/rate';
 import type {
-  PulledWork, PushOptions, QueueClassifier, QueueFilter, QueueHold, QueueListOptions, QueueRemoveFilter, QueuedItem,
+  PulledWork, PushOptions, QueueClassifier, QueueFilter, QueueHold, QueueListOptions, QueueRemoveFilter, QueuedItem, RemovedItem,
 } from '@ayepi/work';
 import type BetterSqlite3 from 'better-sqlite3';
 import type { Scope } from './db.ts';
@@ -99,7 +99,7 @@ export class GatedQueue implements HubQueue {
     return this.#scope.exclusive(() => this.#queue.list(options));
   }
 
-  remove(filter: QueueRemoveFilter): Promise<string[]> {
+  remove(filter: QueueRemoveFilter): Promise<RemovedItem[]> {
     return this.#scope.exclusive(() => this.#queue.remove(filter));
   }
 

@@ -90,7 +90,7 @@ describe('queue', () => {
     await queue.ack(again);
     await queue.deadLetter('c', 'gave up');
     expect(await queue.size()).toBe(0);
-    expect(await queue.dead()).toEqual([{ body: 'c', error: 'gave up', at: clock }]);
+    expect(await queue.dead()).toMatchObject([{ body: 'c', error: 'gave up', at: clock }]);
   });
 
   it('redelivers an item whose lease lapsed, with the next attempt, and ignores the stale lease', async () => {

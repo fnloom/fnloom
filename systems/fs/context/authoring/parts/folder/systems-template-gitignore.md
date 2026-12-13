@@ -338,7 +338,7 @@ Say in one or two sentences what this system is for and who would use it.
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.8.0",
+    "@ayepi/env": "^0.10.3",
     "@fnloom/core": "^0.12.0 || 0.0.0",
     "@fnloom/sdk": "^0.12.0 || 0.0.0",
     "vue": "^3.5.22",

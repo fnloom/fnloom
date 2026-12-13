@@ -5,6 +5,11 @@ same version.
 
 ## Unreleased
 
+- Built on `@ayepi` 0.10.3: the hub's socket heartbeats (browser, system link and remote workers) and a system's link
+  to its hub wait a grace before dropping a socket whose check ran late, so a hub or system whose event loop was held
+  (a long garbage collection, a busy machine) no longer drops connections whose pong was only waiting to be read. The
+  link protocol is unchanged: systems built with an older `@fnloom/sdk` still connect.
+
 ### To do in 0.13.0
 
 - Raise the coverage floors back (`vitest.config.ts`): 0.12.0 set them to what the suite covered then (hub 87/77/84/91, core 97/88/98/99, hub resources functions 81, cli, sdk and the web system a point lower), since much new code landed ahead of its tests.

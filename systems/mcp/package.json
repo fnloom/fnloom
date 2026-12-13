@@ -14,8 +14,8 @@
   "dependencies": {
     "@aeye/gin": "^0.15.0",
     "@aeye/schema": "^0.15.0",
-    "@ayepi/env": "^0.8.0",
-    "@ayepi/mcp": "^0.8.0",
+    "@ayepi/env": "^0.10.3",
+    "@ayepi/mcp": "^0.10.3",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "zod": "^4.6.7",

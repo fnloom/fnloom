@@ -19,6 +19,7 @@ import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { Logger } from '@ayepi/log';
+import { HEARTBEAT_GRACE, HEARTBEAT_SLACK } from '@ayepi/node';
 import {
   ActorId, JoinedWorker, RemoteWorkerId, RevokedPoolToken, WORKER_REMOTES_OPTION, WorkerJoinToken, WorkerRemotes, WorkerTokenId, WorkerTokenInput,
   type JoinedWorkerView, type WorkerTokenMade, type WorkerTokenView,
@@ -374,9 +375,18 @@ export interface WorkersUpgradeOptions {
 export function workersUpgrade(options: WorkersUpgradeOptions) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: options.maxPayload, perMessageDeflate: false });
   const alive = new WeakMap<WebSocket, boolean>();
+  let due = Date.now() + options.heartbeat;
   const ping = setInterval(() => {
+    // a check that runs late means the loop was held (a GC pause, a busy machine): a pong may be queued unread behind
+    // this timer, so a silent socket gets a grace before it is let go (as `@ayepi/node`'s own heartbeat does)
+    const held = Date.now() - due > HEARTBEAT_SLACK;
+    due = Date.now() + options.heartbeat;
     for (const ws of sockets.clients) {
-      if (alive.get(ws) === false) { ws.terminate(); continue; }
+      if (alive.get(ws) === false) {
+        if (held) setTimeout(() => { if (alive.get(ws) === false) ws.terminate(); }, HEARTBEAT_GRACE).unref();
+        else ws.terminate();
+        continue;
+      }
       alive.set(ws, false);
       ws.ping();
     }
