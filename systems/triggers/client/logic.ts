@@ -8,7 +8,7 @@ import { triggers } from '../shared/index.ts';
 import { FiringShape, TestOutcome, TriggerView, type FiringStatus } from '../shared/types.ts';
 
 /** The system's pages, by segment. */
-export const TRIGGER_PAGES = { list: triggers.page.list.segment, item: triggers.page.item.segment } as const;
+export const TRIGGER_PAGES = { list: triggers.page.list.segment, item: triggers.page.item.segment, new: triggers.page.new.segment, events: triggers.page.events.segment } as const;
 
 /** The fns the pages run, as the person. */
 export const TRIGGER_FNS = {
@@ -19,6 +19,7 @@ export const TRIGGER_FNS = {
   history: triggers.fns.history.name,
   test: triggers.fns.test.name,
   allowRuns: triggers.fns.allow_runs.name,
+  save: triggers.fns.save_trigger.name,
 };
 
 /** A trigger's local name, for its page's path. */
@@ -84,6 +85,28 @@ export function firingsOf(output: Json): FiringShape[] {
     const parsed = FiringShape.safeParse(value);
     return parsed.success ? [parsed.data] : [];
   });
+}
+
+/** A firing's filter on the trigger page: everything, those that ran, failed, or were held back (limits, loops, refusals). */
+export type FiringFilter = 'all' | 'ran' | 'failed' | 'held' | 'skipped';
+
+/** Whether a firing passes the trigger page's filter. */
+export function firingShows(status: FiringStatus, filter: FiringFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'ran') return status === 'ran';
+  if (filter === 'failed') return status === 'failed' || status === 'cancelled';
+  if (filter === 'held') return status === 'throttled' || status === 'loop-stopped' || status === 'refused' || status === 'waiting';
+  return status === 'skipped' || status === 'checked-out' || status === 'batched';
+}
+
+/** Firings by day, newest first, for the timeline: each day's label and its firings. */
+export function firingDays(firings: readonly FiringShape[], dayOf: (at: number) => string): Array<{ readonly day: string; readonly firings: FiringShape[] }> {
+  const days = new Map<string, FiringShape[]>();
+  for (const firing of [...firings].sort((a, b) => b.at - a.at)) {
+    const day = dayOf(firing.at);
+    days.set(day, [...(days.get(day) ?? []), firing]);
+  }
+  return [...days].map(([day, list]) => ({ day, firings: list }));
 }
 
 /** `triggers/test`'s output, read. */

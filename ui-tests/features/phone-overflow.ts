@@ -118,7 +118,7 @@ async function pagesOf(ctx: FeatureContext): Promise<SweepPage[]> {
   for (const path of await linksOn(ctx, '/data', /^\/data\/[^/]+\/[^/]+$/u, 2)) { add(path); }
   for (const path of await linksOn(ctx, '/vault', /^\/vault\/.+/u, 1)) { add(path); }
   // the admin area
-  for (const path of ['/admin/systems', '/admin/browse-systems', '/admin/fns', '/admin/graph', '/admin/policies', '/admin/people', '/admin/actor-settings', '/admin/chat-settings', '/admin/runs', '/admin/llm', '/admin/model-calls', '/admin/workers', '/admin/vault', '/admin/mcps']) { add(path); }
+  for (const path of ['/admin/systems', '/admin/browse-systems', '/admin/fns', '/admin/graph', '/admin/policies', '/admin/people', '/admin/actor-settings', '/admin/chat-settings', '/admin/runs', '/admin/llm', '/admin/model-calls', '/admin/workers', '/admin/vault', '/admin/mcps', '/admin/events', '/admin/events/log', '/admin/events/listeners', '/admin/events/settings']) { add(path); }
   for (const tab of ModelsTab.options) { add(`/admin/models/${tab}`); }
   for (const tab of LimitsTab.options) { add(`/admin/limits/${tab}`); }
   for (const path of await linksOn(ctx, '/admin/mcps', /^\/admin\/mcps\/[^/]+$/u, 1)) { for (const tab of McpTab.options) { add(`${path}/${tab}`); } }
@@ -149,6 +149,10 @@ async function pagesOf(ctx: FeatureContext): Promise<SweepPage[]> {
   for (const view of ['list', 'tree', 'board', 'graph', 'gantt']) { add(`/s/tasks/${view}`, { ready: 'main' }); }
   add('/s/tasks/task/rec_t_design', { ready: 'main' });
   for (const tab of ['boards', 'types', 'executors']) { add(`/s/tasks/setup/${tab}`, { ready: 'main' }); }
+  // hub events: one event (for everyone and in the admin area), the trigger builder at each step, a trigger's page
+  for (const path of await linksOn(ctx, '/admin/events/log', /^\/admin\/events\/log\/evt_.+/u, 1)) { add(path, { ready: tid('event-detail') }); add(path.replace('/admin/events/log/', '/event/'), { ready: tid('event-detail') }); }
+  for (const step of ['1', '2', '3', '4']) { add(`/s/triggers/new?edit=notify_done_tasks&step=${step}`, { ready: tid('trigger-builder') }); }
+  add('/s/triggers/item/notify_done_tasks', { ready: tid('trigger-firings') });
   return out.filter((one) => wanted(one.name));
 }
 

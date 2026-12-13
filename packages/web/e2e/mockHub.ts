@@ -24,7 +24,7 @@ import { mockHandlers } from '@ayepi/mock';
 import { createRequestListener, handleUpgrade } from '@ayepi/node';
 import { telemetry } from '@ayepi/otel/server';
 import {
-  AccessClaims, DEFAULT_PORTS, IDS, OUTSIDE_IMAGES_DEFAULT, PERSONAL_CAPABILITIES, PERSONAL_SEATS, Port, ZDR_DEFAULT, Notification, ResourceQuery, ResourceReadArgs, UserView, adminOnly, hubAuth, mintId, ownEvents, sessionWatch, tel,
+  AccessClaims, DEFAULT_PORTS, IDS, OUTSIDE_IMAGES_DEFAULT, PERSONAL_CAPABILITIES, PERSONAL_SEATS, Port, ZDR_DEFAULT, Notification, ResourceQuery, ResourceReadArgs, UserView, adminOnly, hubAuth, mintId, ownEvents, sessionWatch, tailEvents, tel,
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -66,6 +66,7 @@ import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, s
 import { MockLimits } from './mockLimits.ts';
 import { freshFacts, guideSystem } from '../src/guide/test/facts.ts';
 import { modelListPage, moreModels } from './mockModels.ts';
+import { eventsRead, mockEvents } from './mockEvents.ts';
 
 /** The mock hub's settings. */
 export const mockHubEnv = env({
@@ -451,6 +452,8 @@ export function mockHub(options: MockHubOptions): MockHub {
   const compaction = fakeChatApi();
   // the models page's search settings (who filters search hits, the text and image embedders): the admin pages' test double
   const searching = fakeAdminApi();
+  // hub events: the catalog, a morning's log with a cause chain, consumers and settings; a new event on the tail now and then
+  const events = mockEvents(() => Date.now());
   const real = implement(hubWebSpec)
     .middleware(telemetry.server(tel, { level: 'debug', response: { status: true, duration: true, error: true }, logger: declaredStatusLogger(options.logger ?? logger) }))
     .middleware(bearerAuth.server(hubAuth, {
@@ -461,6 +464,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     // the mock has one person, who hears every event
     .middleware(ownEvents, async (io) => io.next())
     .middleware(sessionWatch, async (io) => io.next())
+    .middleware(tailEvents, async (io) => io.next())
     .handlers(answered({
       setup: () => ({ needsAdmin: state.account === undefined, name: identity().name, version: identity().version, signInOptions: [] }),
       identity: () => identity(),
@@ -777,7 +781,21 @@ export function mockHub(options: MockHubOptions): MockHub {
       describeInstance: ({ data }) => build2.describe(data),
       // build 9: MCP servers and API services added from the browser, and a server's status
       addInstance: ({ data }) => build9.add(data),
-      readFn: ({ data }) => options.pages?.read(data) ?? build9.read(data) ?? drillRead(data) ?? recordsQueryRead(data) ?? null,
+      readFn: ({ data }) => options.pages?.read(data) ?? eventsRead(data) ?? build9.read(data) ?? drillRead(data) ?? recordsQueryRead(data) ?? null,
+      // hub events (`mockEvents.ts`)
+      eventLog: ({ data }) => events.handlers.eventLog({ data }),
+      eventGet: ({ data }) => events.handlers.eventGet({ data }),
+      eventSearch: ({ data }) => events.handlers.eventSearch({ data }),
+      eventTypes: ({ data }) => events.handlers.eventTypes({ data }),
+      triggerRules: () => events.handlers.triggerRules(),
+      eventCatalog: () => events.handlers.eventCatalog(),
+      setEventSettings: ({ data }) => events.handlers.setEventSettings({ data }),
+      setSystemEvents: ({ data }) => events.handlers.setSystemEvents({ data }),
+      eventCounts: ({ data }) => events.handlers.eventCounts({ data }),
+      eventConsumers: () => events.handlers.eventConsumers(),
+      setConsumerPersonal: ({ data }) => events.handlers.setConsumerPersonal({ data }),
+      eventsSettings: () => events.handlers.eventsSettings(),
+      setEventsSettings: ({ data }) => events.handlers.setEventsSettings({ data }),
       // the pages a test or screenshot run gives the mock, with their fleets' instances
       systemPages: () => [...(options.pages?.pages ?? [])],
       systemInstances: ({ data }) => [...(options.pages?.instances[data.system] ?? [])],
@@ -979,6 +997,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'searchDecisions', 'setSearchDecision', 'imageEmbedding', 'setImageEmbedding', 'embedder', 'setEmbedder',
     'vaultList', 'vaultGet', 'vaultDeclare', 'vaultSet', 'vaultClear', 'vaultShare', 'vaultHostDecide', 'vaultRemove', 'vaultUses', 'vaultReveal', 'vaultFnNeeds',
     'dataSets', 'records', 'recordTable', 'record', 'saveRecord', 'updateRecord', 'removeRecord', 'recordVersions', 'rowActions', 'itemVersions',
+    'eventLog', 'eventGet', 'eventSearch', 'eventTypes', 'triggerRules', 'eventCatalog', 'setEventSettings', 'setSystemEvents', 'eventCounts', 'eventConsumers', 'setConsumerPersonal', 'eventsSettings', 'setEventsSettings',
   ] as const;
   // system names must match their pattern, which the generator can't read from a regex
   const systemName = (g: { rng: () => number }): string => SYSTEM_NAMES[Math.floor(g.rng() * SYSTEM_NAMES.length)] ?? 'fs';
@@ -988,6 +1007,8 @@ export function mockHub(options: MockHubOptions): MockHub {
   const rest = implement(hubWebSpec).handlers(ask(mockHandlers(hubWebSpec, { seed: 'harness-ui', now: () => NOW, overrides, except: realNames })));
   const app = server(hubWebSpec, [real, rest]);
   chat.attach((session, event) => { app.emit('session', { session }, event); });
+  // the live tail: a task moves every few seconds
+  setInterval(() => { app.emit('eventTail', { user: owner() }, events.next()); }, 6_000).unref();
   admin.attach({ user: (event) => { app.emit('user', { user: owner() }, event); }, log: (system, line) => { app.emit('systemLog', { system }, line); } });
 
   let live = 0;

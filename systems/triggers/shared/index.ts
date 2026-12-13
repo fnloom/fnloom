@@ -15,8 +15,9 @@
  *   pause, resume, test (a dry run calls nothing), history, remove, allow_runs (the person's own choice), and notify,
  *   the chat-less notice to the trigger's own person.
  * - **Its events** (`trigger.*`, `firing.*`), to its owner.
- * - **The pages**: the person's triggers (`/s/triggers/list`) and one trigger (`item`); the builder, the event log and
- *   the entry points on other pages are the web UI's later piece.
+ * - **The pages**: the person's triggers (`/s/triggers/list`), one trigger (`item`: its firings, Test, Edit, Copy,
+ *   Share), the step-by-step builder (`new`, also `?edit=` and `?copy=` a trigger, `?events=` and `?target=` from other
+ *   pages) and "My events" (`events`: the live tail and history of what the person may see).
  *
  * The shapes are zod in `types.ts`; everything here is gin made from them (`ginAs`), so each type has one source.
  */
@@ -145,8 +146,10 @@ export const triggers = system('triggers', {
     calls: [hub.fns.fns_get.name, hub.fns.fns_save.name, hub.fns.fns_remove.name, hub.fns.fns_allow_runs.name, hub.fns.events_catalog.name, hub.fns.event_type.name, hub.fns.event_get.name],
   },
   pages: [
-    { segment: 'list', title: 'Triggers', description: 'What runs by itself when something happens: your triggers, how they did, and their controls.', icon: 'zap', nav: 'main', component: 'TriggersPage' },
+    { segment: 'list', title: 'Triggers', description: 'What runs by itself when something happens: your triggers, how they did, and their controls.', icon: 'bell', nav: 'main', component: 'TriggersPage' },
     { segment: 'item', title: 'Trigger', description: 'One trigger: what it reacts to, what it does, its firings, and its controls.', nav: 'hidden', component: 'TriggerPage' },
+    { segment: 'new', title: 'New trigger', description: 'Build a trigger step by step: the events, only if, what it does with what happened, and its limits, tried live on a sample.', nav: 'hidden', component: 'BuilderPage' },
+    { segment: 'events', title: 'My events', description: 'What happens on the hub that you may see, live as it happens, with search: where triggers start from.', icon: 'timeline', nav: 'main', component: 'MyEventsPage' },
   ],
   // its config page (client/TriggersConfig.vue): the limits in words, each with its default
   configComponent: { component: 'TriggersConfig', mode: 'replace' },

@@ -23,6 +23,7 @@ import { mcp } from '@fnloom/system-mcp';
 import { OLLAMA_FNS, ollama } from '@fnloom/system-ollama';
 import { schedule } from '@fnloom/system-schedule';
 import { tasks } from '@fnloom/system-tasks';
+import { triggers } from '@fnloom/system-triggers';
 import { widgets } from '@fnloom/system-widgets';
 import { existsSync } from 'node:fs';
 import { instanceView } from '../src/admin/test/build2.ts';
@@ -39,7 +40,7 @@ export async function mockSystemPages(options: { readonly every?: boolean } = {}
   const more = options.every === true ? [
     { name: 'artifacts', contract: artifacts }, { name: 'images', contract: images }, { name: 'schedule', contract: schedule }, { name: 'fs', contract: fs },
   ] : [];
-  const systems: readonly { readonly name: string; readonly contract: { readonly pages: readonly SystemPageInput[] } }[] = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }, { name: 'ollama', contract: ollama }, { name: 'tasks', contract: tasks }, ...more];
+  const systems: readonly { readonly name: string; readonly contract: { readonly pages: readonly SystemPageInput[] } }[] = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }, { name: 'ollama', contract: ollama }, { name: 'tasks', contract: tasks }, { name: 'triggers', contract: triggers }, ...more];
   const built = await Promise.all(systems.map(async ({ name, contract }) => {
     const outDir = join(tmpdir(), `harness-mock-clients-${CHECKOUT}`, name);
     await buildClient({ entry: fileURLToPath(new URL(`../../../systems/${name}/client/index.ts`, import.meta.url)), outDir });

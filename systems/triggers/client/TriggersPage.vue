@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /**
  * The person's triggers (`/s/triggers/list`): each with what it reacts to and what it does in words, its status (on,
- * paused, needs a look, last one failed) and its last firing, with Pause and Resume. Making one is in the chat for now
- * ("Describe it"); the step-by-step builder is the web UI's later piece. Its runs are the person's own, in a chat made
- * for the page.
+ * paused, needs a look, last one failed) and its last firing, with Pause and Resume. Make one either way: "Build it"
+ * opens the step-by-step builder, or describe it to the chat. The list is a quiet read; pausing runs as the person.
  */
 import type { Json } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';
@@ -11,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { TriggersContract } from '../shared/index.ts';
 import type { TriggerView } from '../shared/types.ts';
 import { FIRING_WORDS, listOf, localOf, statusOf, titleOf, TRIGGER_FNS, TRIGGER_PAGES, triggerWords } from './logic.ts';
+import { read } from './reads.ts';
 
 const props = defineProps<PageViewOf<TriggersContract>>();
 const host = props.host;
@@ -26,7 +26,7 @@ const problem = ref('');
 
 async function load(): Promise<void> {
   loading.value = true;
-  const outcome = await runs.run(TRIGGER_FNS.list, {});
+  const outcome = await read(host, TRIGGER_FNS.list, {});
   loading.value = false;
   if (!outcome.ok) { problem.value = outcome.problem; return; }
   problem.value = '';
@@ -59,10 +59,14 @@ const empty = computed(() => items.value.length === 0);
 
 <template>
   <Frame title="Triggers" description="What runs by itself when something happens, as you." width="wide" keep-title>
-    <p class="lead">To make one, tell the chat what should happen and when: “when a task on the Website board is done, tell me”.</p>
+    <template #actions>
+      <Button size="sm" variant="ghost" icon="timeline" data-testid="triggers-events" @click="host.go({ page: TRIGGER_PAGES.events })">My events</Button>
+      <Button size="sm" variant="primary" icon="plus" data-testid="triggers-new" @click="host.go({ page: TRIGGER_PAGES.new })">New trigger</Button>
+    </template>
+    <p class="lead">Build one step by step, or tell the chat what should happen and when: “when a task on the Website board is done, tell me”.</p>
     <section v-if="runs.approvals.length > 0" class="waiting"><Approval :approval="runs.approvals[0]!" in-chat @decide="decide" /></section>
     <LoadState
-      :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="empty" empty-icon="zap"
+      :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="empty" empty-icon="bell"
       empty-title="No triggers yet" empty-body="Ask the chat to react to something: a task done, a run that failed, a mail that arrived." @retry="load()"
     >
       <ul class="list" data-testid="triggers-list">
@@ -83,7 +87,7 @@ const empty = computed(() => items.value.length === 0);
           </div>
         </li>
       </ul>
-      <template #empty><Empty icon="zap" title="No triggers yet" /></template>
+      <template #empty><Empty icon="bell" title="No triggers yet" /></template>
     </LoadState>
   </Frame>
 </template>
