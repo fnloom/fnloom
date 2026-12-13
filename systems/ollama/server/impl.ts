@@ -6,11 +6,11 @@
  * server answers, and after a pull or a removal.
  */
 import { join } from 'node:path';
-import type { ProviderModelDecl } from '@fnloom/core';
-import type { Log, SystemImpl, SystemPlace } from '@fnloom/sdk';
+import type { ProviderModelDecl, QualifiedName } from '@fnloom/core';
+import type { EventRef, Log, SystemCtx, SystemImpl, SystemPlace } from '@fnloom/sdk';
 import {
   InstallArgs, ModelArgs, OLLAMA_SYSTEM_PORT, OllamaConfig, taggedModel, type FoundOllama, type InstalledModel, type OllamaContract, type OllamaStatus,
-  type PullProgress, type ServerCheck,
+  type PullProgress, type ServerCheck, ollama,
 } from '../shared/index.ts';
 import { testModel } from './config-checks.ts';
 import type { OllamaApiFactory } from './api.ts';
@@ -53,6 +53,28 @@ export interface OllamaServer {
   close(): Promise<void>;
 }
 
+/** The most characters of Ollama's words an event carries. */
+const EVENT_TEXT_MAX = 500;
+/** The most characters of a server's output an event carries. */
+const OUTPUT_TAIL_MAX = 2_000;
+
+/** Words cut for an event. */
+function clip(text: string): string {
+  return text.length <= EVENT_TEXT_MAX ? text : `${text.slice(0, EVENT_TEXT_MAX - 1)}…`;
+}
+
+/** The last lines of a server's output, at most `OUTPUT_TAIL_MAX` characters. */
+function tailOf(lines: readonly string[]): string {
+  const text = lines.join('\n');
+  return text.length <= OUTPUT_TAIL_MAX ? text : `…${text.slice(text.length - OUTPUT_TAIL_MAX + 1)}`;
+}
+
+/** The model ids in a sent declaration list (its JSON). */
+function offeredIds(json: string): string[] {
+  const parsed: unknown = JSON.parse(json);
+  return Array.isArray(parsed) ? parsed.flatMap((item: unknown) => (typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string' ? [item.id] : [])) : [];
+}
+
 /** The config, parsed (defaults filled in). */
 function configOf(raw: unknown): OllamaConfig {
   return OllamaConfig.parse(raw);
@@ -61,6 +83,14 @@ function configOf(raw: unknown): OllamaConfig {
 /** Build the Ollama implementation. */
 export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
   let log: Log | undefined;
+  /** The running system, for its events outside any run. */
+  let system: SystemCtx | undefined;
+  /** Tell the hub an event (never waited on; a refused one is logged). */
+  const emit = <P>(event: EventRef<QualifiedName, P>, payload: NoInfer<P>): void => {
+    const ctx = system;
+    if (ctx === undefined) { return; }
+    ctx.emit(event, payload).catch((error: unknown) => { ctx.log.warn('ollama.emit-failed', { event: event.name, error: error instanceof Error ? error.message : String(error) }); });
+  };
   const say = (event: string, fields: LogFields): void => { log?.info(event, fields); };
   const server = new OllamaProcess({
     runner: deps.runner, env: deps.env, passEnv: deps.passEnv, limits: deps.limits, clock: deps.clock, sleep: deps.sleep, log: say,
@@ -124,15 +154,37 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
     const next = JSON.stringify(declared);
     if (next === sent) { return; }
     await publisher(declared);
+    const before = sent === undefined ? undefined : new Set(offeredIds(sent));
     sent = next;
+    const now = declared.map((m) => m.id);
+    if (before !== undefined && system !== undefined) {
+      const after = new Set(now);
+      emit(ollama.events['models.offered_changed'], { instance: system.instance, added: now.filter((id) => !before.has(id)), removed: [...before].filter((id) => !after.has(id)), models: now });
+    }
     say('ollama.offered', { models: declared.map((m) => m.id) });
   }
   const publishQuietly = (): void => { void publish().catch((error: unknown) => { log?.warn('ollama.offer-failed', { error: error instanceof Error ? error.message : String(error) }); }); };
-  server.onState((state) => { if (state === 'running') { publishQuietly(); } });
+  server.onState((state, from) => {
+    if (state === 'running') { publishQuietly(); }
+    const instance = system?.instance;
+    if (instance === undefined) { return; }
+    const run = server.status();
+    const url = config === undefined ? undefined : urlOf(config);
+    emit(ollama.events['server.state_changed'], { instance, from, to: state, ...(url === undefined ? {} : { url }), ...(run.problem === undefined || (state !== 'crashed' && state !== 'failed') ? {} : { problem: run.problem }) });
+    const outputTail = tailOf(run.output);
+    if (state === 'crashed') {
+      emit(ollama.events['server.crashed'], {
+        instance, restartsLastHour: run.restartsLastHour, restartIn: Math.round((run.restartIn ?? 0) / 1000), outputTail,
+        ...(run.lastExit?.code === undefined || run.lastExit.code === null ? {} : { code: run.lastExit.code }), ...(run.lastExit?.signal === undefined || run.lastExit.signal === null ? {} : { signal: run.lastExit.signal }),
+      });
+    }
+    if (state === 'failed') { emit(ollama.events['server.gave_up'], { instance, restartsLastHour: run.restartsLastHour, problem: run.problem ?? 'Ollama crashed too often.', outputTail }); }
+  });
 
   /** Follow a config: run the server it describes (when it starts on its own) and offer its models. */
-  async function follow(raw: unknown, at: SystemPlace, ctxLog: Log): Promise<void> {
+  async function follow(raw: unknown, at: SystemCtx, ctxLog: Log): Promise<void> {
     log = ctxLog;
+    system = at;
     const next = configOf(raw);
     config = next;
     const spec = await specOf(next, at);
@@ -257,10 +309,18 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
           const wrong = managedOnly(c);
           if (wrong !== undefined) { return ctx.invalid(wrong); }
           const running = server.status().state === 'running';
-          const outcome = await deps.installer.install({
-            version: versionFor(args, c), force: args.force, dataDir: ctx.dataDir, cacheDir: ctx.cacheDir, prune: !running,
-            progress: (fraction, message) => { ctx.progress.set(fraction, message); }, signal: ctx.signal,
-          });
+          const version = versionFor(args, c);
+          let outcome: Awaited<ReturnType<Installer['install']>>;
+          try {
+            outcome = await deps.installer.install({
+              version, force: args.force, dataDir: ctx.dataDir, cacheDir: ctx.cacheDir, prune: !running,
+              progress: (fraction, message) => { ctx.progress.set(fraction, message); }, signal: ctx.signal,
+            });
+          } catch (error) {
+            if (!ctx.signal.aborted) { await ctx.emit('install.failed', { instance: ctx.instance, version, error: clip(error instanceof Error ? error.message : String(error)) }).catch(() => undefined); }
+            throw error;
+          }
+          await ctx.emit('install.finished', { instance: ctx.instance, version: outcome.install.version, checked: outcome.checked === 'sha256', already: outcome.already });
           ctx.log.info('ollama.installed', { version: outcome.install.version, asset: outcome.install.asset, checked: outcome.checked, already: outcome.already });
           return ctx.done({ version: outcome.install.version, binary: outcome.install.binary, asset: outcome.install.asset, checked: outcome.checked, already: outcome.already });
         },
@@ -350,6 +410,7 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
           } catch (error) {
             if (ctx.signal.aborted) { return ctx.cancelled(); }
             const message = error instanceof Error ? error.message : String(error);
+            await ctx.emit('model.pull_failed', { instance: ctx.instance, model, error: clip(message) });
             return /file does not exist|not found|manifest unknown/i.test(message)
               ? ctx.invalid([{ path: 'model', message: `Ollama has no model ${model}: ${message}` }])
               : ctx.fail('retry', message, { code: 'PULL_FAILED' });
@@ -358,6 +419,7 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
           }
           await publish().catch((error: unknown) => { ctx.log.warn('ollama.offer-failed', { error: error instanceof Error ? error.message : String(error) }); });
           const size = known?.find((m) => m.name === model)?.size;
+          await ctx.emit('model.pulled', { instance: ctx.instance, model, ...(size === undefined ? {} : { bytes: size }), offered: offerOf(c.offered, model) !== undefined });
           return ctx.done({ model, ...(size === undefined ? {} : { size }), offered: offerOf(c.offered, model) !== undefined });
         },
         preview(raw, ctx) {
@@ -383,6 +445,7 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
             return ctx.fail('retry', error instanceof Error ? error.message : String(error), { code: 'REMOVE_FAILED' });
           }
           if (!removed) { return ctx.invalid([{ path: 'model', message: `The Ollama at ${urlOf(c)} has no model ${model}.` }]); }
+          await ctx.emit('model.removed', { instance: ctx.instance, model });
           await publish().catch((error: unknown) => { ctx.log.warn('ollama.offer-failed', { error: error instanceof Error ? error.message : String(error) }); });
           return ctx.done({ model, removed });
         },

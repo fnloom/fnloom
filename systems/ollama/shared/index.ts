@@ -14,6 +14,7 @@ import type { z } from 'zod';
 import {
   Detected, FoundOllama, InstallArgs, InstallResult, ModelArgs, ModelList, ModelTest, ModelTestArgs, NoArgs, OllamaConfig, OllamaStatus, PullResult, RemoveResult, ServerArgs, ServerCheck,
 } from './schemas.ts';
+import { ollamaEvents } from './events.ts';
 
 export * from './schemas.ts';
 // aeye's catalog of models to pull (sizes, memory, abilities), for the pages' Get a model
@@ -51,7 +52,8 @@ export const ollama = system(OLLAMA_SYSTEM, {
   about: 'Runs Ollama, a server for local models, on each machine it is installed on (one instance per machine or server). Admins use its fns to see the server, install and start it, and pull, list and remove models; the models an admin offers show up as a model provider named after the instance, picked in a chat\'s model picker. Its fns are for admins only, and every change waits for an admin\'s approval. Reach for it when an admin asks about local models.',
   // its own Ollama on this machine (127.0.0.1), GitHub's releases for Install, and in `url` mode the server an admin
   // names, which may be any host: every host, as the admin reviews it (the hub holds an installed instance to this)
-  grants: { hub: [], network: ['*'] },
+  // it tells admins how its server and models are (events)
+  grants: { hub: ['events'], network: ['*'] },
   groups: [
     { name: 'server', title: 'Server', description: 'The Ollama server on this instance: its status, finding an installed one, installing, starting and stopping it.' },
     { name: 'models', title: 'Models', description: 'The models on this instance\'s Ollama: listing, pulling and removing them.' },
@@ -64,6 +66,7 @@ export const ollama = system(OLLAMA_SYSTEM, {
 })
   .with({
     config: ginAs(OllamaConfig),
+    events: ollamaEvents,
     // the config page's checks (`configComponent.actions`): sent by an admin, before the instance has a config
     actions: {
       find_ollama: action({

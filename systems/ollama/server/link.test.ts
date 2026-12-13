@@ -15,6 +15,8 @@ import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { Detected, InstallResult, ModelList, OllamaConfig, OllamaStatus, ollama, PullResult, RemoveResult } from '../shared/index.ts';
+import { eventDecl } from '@fnloom/sdk';
+import { ollamaEvents } from '../shared/events.ts';
 import { HttpOllamaApi } from './api.ts';
 import { chatShow, embedShow, FakeDownloader, FakeExtractor, FakeOllama, fakeFetch, FakeReleases, FakeRunner, sha256 } from './fakes.ts';
 import { createOllamaImpl, type OllamaServer } from './impl.ts';
@@ -211,5 +213,55 @@ describe('the ollama system', () => {
     expect(found.binaries[0]).toMatchObject({ source: 'managed' });
     expect(found.servers).toEqual([]);
     expect(runner.children).toEqual([]);
+  });
+
+  describe('events', () => {
+    const payloads = (hub: FakeHub, name: string): unknown[] => hub.emitted(`ollama/${name}`).map((emit) => emit.payload);
+
+    it('declares every event with a valid sample', () => {
+      for (const [name, def] of Object.entries(ollamaEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+    });
+
+    it('tells an install, the server\'s states, a crash and giving up', async () => {
+      const { hub, run, runner } = await start({ server: { mode: 'managed', autoStart: false } });
+      await run('install');
+      expect(payloads(hub, 'install.finished')).toEqual([{ instance: 'desk', version: '0.12.3', checked: true, already: false }]);
+      await run('start');
+      expect(payloads(hub, 'server.state_changed')).toEqual([
+        { instance: 'desk', from: 'stopped', to: 'starting', url: MANAGED },
+        { instance: 'desk', from: 'starting', to: 'running', url: MANAGED },
+      ]);
+      runner.children.at(-1)?.print('listening');
+      runner.children.at(-1)?.exit(2);
+      await expect.poll(() => payloads(hub, 'server.crashed').length).toBe(1);
+      expect(payloads(hub, 'server.crashed')[0]).toMatchObject({ instance: 'desk', code: 2, restartsLastHour: 1, outputTail: expect.stringContaining('listening') });
+      // it crashes every time it starts: after five in an hour it gives up
+      runner.started = (child) => { setTimeout(() => { child.exit(1); }, 1); };
+      runner.children.at(-1)?.exit(1);
+      await expect.poll(() => payloads(hub, 'server.gave_up').length, { timeout: 5_000 }).toBe(1);
+      expect(payloads(hub, 'server.gave_up')[0]).toMatchObject({ instance: 'desk', restartsLastHour: 5 });
+      expect(payloads(hub, 'server.state_changed').at(-1)).toMatchObject({ to: 'failed', problem: expect.stringContaining('crashed 5 times') });
+    });
+
+    it('tells models pulled, failing to pull and removed, and the offered set changing', async () => {
+      const { hub, run, managed } = await start({ server: { mode: 'managed' }, offered: [{ model: 'qwen3:8b' }] });
+      await run('install');
+      await run('start');
+      managed.registry.set('qwen3:8b', { lines: [], model: { size: 5_000, show: chatShow(40_960) } });
+      await run('pull', { model: 'qwen3:8b' });
+      expect(payloads(hub, 'model.pulled')).toEqual([{ instance: 'desk', model: 'qwen3:8b', bytes: 5_000, offered: true }]);
+      expect(payloads(hub, 'models.offered_changed')).toEqual([{ instance: 'desk', added: ['qwen3:8b'], removed: [], models: ['qwen3:8b'] }]);
+      await run('pull', { model: 'nope:1b' });
+      expect(payloads(hub, 'model.pull_failed')).toEqual([expect.objectContaining({ instance: 'desk', model: 'nope:1b' })]);
+      await run('remove', { model: 'qwen3:8b' });
+      expect(payloads(hub, 'model.removed')).toEqual([{ instance: 'desk', model: 'qwen3:8b' }]);
+      expect(payloads(hub, 'models.offered_changed').at(-1)).toEqual({ instance: 'desk', added: [], removed: ['qwen3:8b'], models: [] });
+
+      // an admin turned it off: nothing is stored
+      await hub.setEventsOn({ 'model.removed': false });
+      managed.models.set('llama3.2:1b', { size: 1, show: chatShow(131_072) });
+      await run('remove', { model: 'llama3.2:1b' });
+      expect(payloads(hub, 'model.removed')).toHaveLength(1);
+    });
   });
 });

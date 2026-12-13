@@ -95,6 +95,8 @@ export interface ServeStatus {
   readonly restartsLastHour: number;
   readonly lastExit?: { readonly code: number | null; readonly signal: string | null; readonly at: number };
   readonly problem?: string;
+  /** After a crash, how long it waits before starting again (ms). */
+  readonly restartIn?: number;
   readonly output: readonly string[];
 }
 
@@ -115,14 +117,15 @@ export class OllamaProcess {
   #wanted = false;
   #restart: AbortController | undefined;
   readonly #output: string[] = [];
-  readonly #listeners = new Set<(state: ServerState) => void>();
+  readonly #listeners = new Set<(state: ServerState, from: ServerState) => void>();
+  #restartIn: number | undefined;
 
   constructor(parts: ServeParts) {
     this.#parts = parts;
   }
 
-  /** Hear every change of state (the system offers models once it is `running`). */
-  onState(listener: (state: ServerState) => void): () => void {
+  /** Hear every change of state, and the state before (the system offers models once it is `running`). */
+  onState(listener: (state: ServerState, from: ServerState) => void): () => void {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   }
@@ -136,6 +139,7 @@ export class OllamaProcess {
       restartsLastHour: this.#crashes.filter((at) => at > hour).length,
       ...(this.#lastExit === undefined ? {} : { lastExit: this.#lastExit }),
       ...(this.#problem === undefined ? {} : { problem: this.#problem }),
+      ...(this.#state === 'crashed' && this.#restartIn !== undefined ? { restartIn: this.#restartIn } : {}),
       output: [...this.#output],
     };
   }
@@ -252,6 +256,7 @@ export class OllamaProcess {
     const wait = Math.min(limits.restartMax, limits.restartDelay * 2 ** (this.#streak - 1));
     this.#problem = `Ollama exited (code ${String(exit.code)}${exit.signal === null ? '' : `, ${exit.signal}`}); starting it again in ${Math.round(wait / 1000)} s.`;
     log('ollama.server.crashed', { code: exit.code, signal: exit.signal, wait });
+    this.#restartIn = wait;
     this.#set('crashed');
     const restart = new AbortController();
     this.#restart = restart;
@@ -271,8 +276,9 @@ export class OllamaProcess {
 
   #set(state: ServerState): void {
     if (this.#state === state) { return; }
+    const from = this.#state;
     this.#state = state;
-    for (const listener of this.#listeners) { listener(state); }
+    for (const listener of this.#listeners) { listener(state, from); }
   }
 }
 
