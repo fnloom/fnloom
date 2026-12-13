@@ -71,7 +71,10 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
   a family has one payload type, and a listener names them all as `*/mail.received`. The SDK sync engine's set is
   `syncEvents` from `@fnloom/sdk/sync`: spread it into a sync system's `events` and the engine emits
   `sync.pass_completed` (only for passes with changes), `sync.failed`, `sync.restarted`, `sync.storage_full` and the
-  on/pause/resume/off/delete moments for it.
+  on/pause/resume/off/delete moments for it. For a kit's per-item events (`event.created`, `mail.received`), give the engine
+  `onItem`: it hands over each item a pass added, changed (with the record's value before) or removed, in the pass's
+  `phase`; tell nothing of `full` (a first copy of 5,000 items fires no 5,000 events). The calendar kit's
+  `calendarEvents` and `calendarEmitter` (`@fnloom/calendar-kit/events`) are an example.
 
 ### Emitting
 

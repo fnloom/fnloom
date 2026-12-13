@@ -147,6 +147,38 @@ export interface SyncEngineOptions<C> {
   readonly choreBudget?: number;
   /** The most room one person's copy may take, in bytes (an admin's limit); undefined: no limit. Default: the config's `syncMaxMegabytes`. */
   readonly maxBytes?: (config: unknown) => number | undefined;
+  /**
+   * Told of each item a pass wrote or took out, for the system's own per-item events (a kit's: `event.created`,
+   * `mail.received`): added, changed (with the record's value before) or removed (with its last value), in the phase
+   * of the pass that read it. A full copy's items come as `full`, and the kits tell nothing of them (a first copy of
+   * 50,000 items fires no 50,000 events). Never fails the pass: a throw is logged.
+   */
+  readonly onItem?: (change: SyncItemChange, ctx: SyncItemCtx) => Promise<void>;
+}
+
+/** What `onItem` is handed of the system's context: its events, its data and its log. */
+export type SyncItemCtx = Pick<SystemCtx, 'emit' | 'events' | 'data' | 'log'>;
+
+/** An item a pass wrote or took out (`SyncEngineOptions.onItem`). */
+export interface SyncItemChange {
+  readonly kind: 'added' | 'changed' | 'removed';
+  /** `full`: the item came with a copy of everything (the first, or one started again); `delta`: with the changes since. */
+  readonly phase: 'full' | 'delta';
+  /** The person whose copy it is (the scope's owner). */
+  readonly owner: string;
+  /** The account as the service names it (an email), and its id. */
+  readonly account: string;
+  readonly accountId: string;
+  /** The scope it came from. */
+  readonly scope: SyncScopeRef;
+  /** The item's id at the service. */
+  readonly item: string;
+  /** Its record. */
+  readonly record: string;
+  /** The record's value before (a change or a removal), as stored. */
+  readonly before?: Readonly<Record<string, unknown>> | undefined;
+  /** Its value now (an addition or a change), as stored. */
+  readonly after?: Readonly<Record<string, unknown>> | undefined;
 }
 
 /** Bytes in words. */
@@ -486,6 +518,29 @@ export class SyncEngine<C> {
     }
   }
 
+  /** A record's value as stored, or undefined (gone, or unreadable). */
+  async #valueOf(data: Data, record: string): Promise<Readonly<Record<string, unknown>> | undefined> {
+    try {
+      const existing = await data.get(this.#o.type, record);
+      const value: unknown = existing?.value;
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record's value is a JSON object (the system's record shape)
+      return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Tell the system of an item a pass wrote or took out (`onItem`); never fails the pass. */
+  async #told(change: SyncItemChange): Promise<void> {
+    const ctx = this.#ctx;
+    if (this.#o.onItem === undefined || ctx === undefined) { return; }
+    try {
+      await this.#o.onItem(change, ctx);
+    } catch (error) {
+      ctx.log.warn('sync.item.event_failed', { item: change.item, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   // ─── a pass ─────────────────────────────────────────────────────────────────
 
   /** One scope's pass: pages until its listing is done or the budget is spent. Gives what it did, in words. */
@@ -591,11 +646,14 @@ export class SyncEngine<C> {
     const data = this.#data();
     let record = had?.record;
     let wrote = false;
+    let before: Readonly<Record<string, unknown>> | undefined;
     if (had === undefined || had.hash !== hash || !had.syncing) {
+      if (this.#o.onItem !== undefined && had !== undefined) { before = await this.#valueOf(data, had.record); }
       record = await this.#write(data, had?.record, scope.owner, value);
       wrote = true;
     }
     if (record === undefined) { return false; }
+    if (wrote) { await this.#told({ kind: had === undefined ? 'added' : 'changed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item: item.id, record, before, after: value }); }
     await rows.putItem({ id, account: scope.account, item: item.id, owner: scope.owner, record, scopes, seen, hash, bytes, syncing: true });
     if (!inScope || hadBytes !== bytes) {
       const current = (await rows.scope(scope.id)) ?? scope;
@@ -630,7 +688,9 @@ export class SyncEngine<C> {
     const id = keyOf(scope.account, item);
     const had = await rows.item(id);
     if (had?.scopes.includes(scope.scope) !== true) { return false; }
+    const before = this.#o.onItem === undefined ? undefined : await this.#valueOf(this.#data(), had.record);
     await this.#leave(rows, had, scope.scope, 'remove');
+    await this.#told({ kind: 'removed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item, record: had.record, before });
     const current = (await rows.scope(scope.id)) ?? scope;
     await rows.putScope({ ...current, items: Math.max(0, current.items - 1), bytes: Math.max(0, current.bytes - had.bytes) });
     return true;
