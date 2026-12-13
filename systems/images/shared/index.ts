@@ -20,6 +20,7 @@ import {
   AsNewArg, Before, ExpectArg, How, IdArg, ImageShape, ImageView, LayerShape, LibraryArg, MARKUP_DOCS, MarkupInput, MaskUse, ModelArg, Origin, PictureArg, QualityArg,
   SharedBefore, SharedShape, ShapeShape, StepKind, Waiting,
 } from './types.ts';
+import { imagesEvents } from './events.ts';
 
 export * from './types.ts';
 export * from './embeds.ts';
@@ -40,7 +41,8 @@ export const Image = type({
   shape: ImageShape,
   display: { label: 'Image', plural: 'Images', icon: 'image', color: '#db2777', title: 'title', subtitle: 'origin' },
   // each image is its owner's; the hub searches the title, about line and prompts, by words and by meaning
-  records: { shape: 'table', owner: 'person', search: { text: ['title', 'about', 'prompt'], embed: true } },
+  // the image.* events say what a change means, so no record events
+  records: { shape: 'table', owner: 'person', search: { text: ['title', 'about', 'prompt'], embed: true }, events: false },
 });
 
 /** A copy of an image a person shared with everyone: the shared library. */
@@ -48,7 +50,7 @@ export const SharedImage = type({
   description: 'A copy of an image a person shared into the shared library, which everyone who uses images sees: the image as it was when shared (or shared again), who shared it and which of their images it came from.',
   shape: SharedShape,
   display: { label: 'Shared image', plural: 'Shared images', icon: 'users', color: '#0ea5e9', title: 'title', subtitle: 'origin' },
-  records: { shape: 'table', owner: 'shared', search: { text: ['title', 'about', 'prompt'], embed: true } },
+  records: { shape: 'table', owner: 'shared', search: { text: ['title', 'about', 'prompt'], embed: true }, events: false },
 });
 
 /** Words for a phase, the same for one run and for a group. */
@@ -126,7 +128,8 @@ export const images = system('images', {
   ],
   // images are hub records; pictures are kept and read as hub resources; versions come from the hub; models through the hub
   grants: {
-    hub: ['ai', 'data', 'fns', 'resources', 'approvals'],
+    // and it tells the hub what happens to pictures (events)
+    hub: ['ai', 'data', 'fns', 'resources', 'approvals', 'events'],
     models: { roles: ['image'] },
     calls: [hub.fns.record_versions.name, hub.fns.resource_import.name, hub.fns.resource_send.name, hub.fns.search_resources.name],
   },
@@ -143,7 +146,7 @@ export const images = system('images', {
     { segment: LIBRARY_PAGE, title: 'Images', description: 'Your pictures and the shared library: find them by words or by what they show, open one to see its history, mark it up and edit it.', icon: 'image', nav: 'main', component: 'LibraryPage' },
   ],
 })
-  .with({ types: { Image, SharedImage } })
+  .with({ types: { Image, SharedImage }, events: imagesEvents })
   .with({
     config: g.obj({
       askOver: g.field(g.optional(g.num({ min: 0, max: 1000 })), { docs: 'Ask the person before a picture call whose estimated cost is over this many dollars (default 0.25); 0 asks before every picture call, whatever it costs.' }),
