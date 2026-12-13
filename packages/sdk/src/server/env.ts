@@ -66,8 +66,13 @@ export function placeFolders(state: string, named: { readonly [SYSTEM_ENV.data]?
 export const sdkEnv = env({
   /** How often the link pings the hub; a missed pong reconnects. */
   FNLOOM_LINK_HEARTBEAT: z.number().int().min(1_000).default(15_000),
-  /** How long to wait for a pong before reconnecting. */
-  FNLOOM_LINK_HEARTBEAT_TIMEOUT: z.number().int().min(500).default(10_000),
+  /**
+   * How long to wait for a pong before reconnecting. Long enough to ride out a hub whose loop is held for a while (a
+   * loaded machine, a long garbage collection): dropping every link then made every system reconnect and import its
+   * contract again at once, holding the hub longer. A hub that is gone closes the socket, which reconnects at once;
+   * this only catches a link that went silent (the network dropped), within a heartbeat and this.
+   */
+  FNLOOM_LINK_HEARTBEAT_TIMEOUT: z.number().int().min(500).default(30_000),
   /** First reconnect delay; it doubles up to the max. */
   FNLOOM_LINK_BACKOFF: z.number().int().min(10).default(500),
   FNLOOM_LINK_BACKOFF_MAX: z.number().int().min(100).default(30_000),

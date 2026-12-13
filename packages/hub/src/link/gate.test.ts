@@ -9,7 +9,7 @@ import { systemLinkSpec, type SystemLinkSpec } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HttpFront } from '../api/http.ts';
 import { memoryLog } from '../testing.ts';
-import { HANDSHAKE_TIMEOUT_CODE, LinkGate, type LinkGateOptions } from './gate.ts';
+import { HANDSHAKE_TIMEOUT_CODE, HELD_SLACK, LinkGate, type LinkGateOptions } from './gate.ts';
 
 const fronts: HttpFront[] = [];
 afterEach(async () => { for (const front of fronts.splice(0)) { await front.close(); } });
@@ -158,6 +158,21 @@ describe('the gate', () => {
     expect(closes).toEqual([HANDSHAKE_TIMEOUT_CODE]);
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(gate.waiting()).toBe(0);
+  });
+
+  it('reads a hello that came while the loop was held before closing for want of one', async () => {
+    const { gate, closes, socket } = fakeGate();
+    const conn = await socket();
+    // the hello arrives during a hold longer than the hello timeout; it is read after the timers that ran late
+    setImmediate(() => { gate.helloed(conn); });
+    const heldUntil = Date.now() + HELD_SLACK + 300;
+    while (Date.now() < heldUntil) { /* the loop held */ }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // the late deadline gave it more time, and the hello moved it on to the link timeout
+    expect(closes).toEqual([]);
+    expect(gate.waiting()).toBe(1);
+    await until(() => closes.length === 1);
+    expect(closes).toEqual([HANDSHAKE_TIMEOUT_CODE]);
   });
 });
 

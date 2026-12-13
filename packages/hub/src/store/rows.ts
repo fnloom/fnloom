@@ -4,6 +4,7 @@
  * instead of its own cursor loop. Every read names its filter in `query.where`; reads of a whole table are for
  * small, bounded tables only (providers, systems, rules).
  */
+import { performance } from 'node:perf_hooks';
 import { reject } from '@ayepi/core';
 import type { Page } from '@fnloom/core';
 import type { Table, TableQuery, Where } from './index.ts';
@@ -20,12 +21,37 @@ export type RowsQuery<Row> = Omit<TableQuery<Row>, 'limit' | 'cursor'>;
  */
 export const yieldToLoop = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 
-/** Every row a query matches, page by page, in the query's order, with a turn of the event loop between pages. */
+/** The rows the first page of `rows` reads, before it knows how long a row of this read takes. */
+export const FIRST_PAGE = 100;
+/** The fewest rows a page of `rows` reads, however slow its rows are. */
+const LEAST_PAGE = 10;
+/**
+ * How long one page of `rows` should hold the event loop, in milliseconds. A page is read and decoded synchronously
+ * (better-sqlite3), so its size is what bounds the hold: the next page is sized by how long this one took.
+ */
+export const PAGE_BUDGET = 20;
+
+/** The size of the next page, from how long a page of `limit` rows took: toward `PAGE_BUDGET`, within bounds. */
+export function nextPageSize(limit: number, took: number): number {
+  if (took > PAGE_BUDGET) return Math.max(LEAST_PAGE, Math.floor((limit * PAGE_BUDGET) / took));
+  if (took < PAGE_BUDGET / 2) return Math.min(PAGE, limit * 2);
+  return limit;
+}
+
+/**
+ * Every row a query matches, page by page, in the query's order, with a turn of the event loop between pages. Pages
+ * are sized by time, not count: the first reads `FIRST_PAGE` rows, and each next one is sized from how long the last
+ * took (`nextPageSize`, up to `PAGE`), so wide rows (a context item's whole text) are read a few at a time and
+ * narrow ones many at once, and no page holds the loop much longer than `PAGE_BUDGET`.
+ */
 export async function* rows<Row, Key>(table: Table<Row, Key>, query: RowsQuery<Row> = {}): AsyncGenerator<Row> {
   let cursor: string | undefined;
+  let limit = FIRST_PAGE;
   do {
     if (cursor !== undefined) await yieldToLoop();
-    const page = await table.find({ ...query, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
+    const started = performance.now();
+    const page = await table.find({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) });
+    limit = nextPageSize(limit, performance.now() - started);
     yield* page.items;
     cursor = page.cursor;
   } while (cursor !== undefined);

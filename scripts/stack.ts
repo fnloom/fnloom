@@ -429,7 +429,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
    * Start a process: supervised when `restart` is set (`alive` says whether it answers), else once. A system runs in its
    * own folder, as the hub and fs start installed ones, so `serve` finds its `system.json` and its context folder.
    */
-  const launch = (name: ComponentName, args: readonly string[], env: Readonly<Record<string, string>>, alive: () => Promise<boolean>, cwd = ROOT): void => {
+  const launch = (name: ComponentName, args: readonly string[], env: Readonly<Record<string, string>>, alive: () => Promise<boolean | undefined>, cwd = ROOT): void => {
     const start = (): Child => runComponent(name, args, { cwd, env, output });
     if (options.restart === undefined) {
       const child = start();
@@ -583,7 +583,11 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         ...(system.role === undefined ? {} : { [SYSTEM_ENV.role]: system.role }),
         ...options.systemEnv,
       }, async () => {
-        const status = (await instanceOf(checked, name, instance))?.status;
+        // the hub not answering (restarting, or its loop held) says nothing about the system: its link is down because
+        // the hub's is, so it isn't counted against the system (restarting every system then only made it worse)
+        const seen = await instanceOf(checked, name, instance).then((found) => ({ found }), () => undefined);
+        if (seen === undefined) { return undefined; }
+        const status = seen.found?.status;
         return status === 'connected' || status === 'needs-config';
       }, dirname(dirname(system.entry)));
       const seen = await waitFor(`${label} to connect`, async () => {

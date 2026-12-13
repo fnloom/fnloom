@@ -132,6 +132,11 @@ export function fnText(name: string, decl: FnDecl): string {
   return [`${name}: ${decl.description}`, decl.instructions, decl.tags.length > 0 ? `Tags: ${decl.tags.join(', ')}` : undefined].filter((l) => l !== undefined).join('\n');
 }
 
+/** A fn's index item. */
+function fnItem(name: string, decl: FnDecl, system: SystemName): IndexItem {
+  return { kind: 'fn', key: name, text: fnText(name, decl), system };
+}
+
 /** Context's content as indexed and embedded (`contentEmbedding`): its description, `/command` and content. */
 export function contextContentText(name: string, decl: ContextDecl): string {
   return [`${name}: ${decl.description}`, decl.command === undefined ? undefined : `/${decl.command.name}`, decl.content].filter((l) => l !== undefined).join('\n');
@@ -174,6 +179,12 @@ export function typeText(record: TypeRecord): string {
  */
 const BACKFILL_PAGE = 500;
 const UNREAD_TEXT = { text: '', embedText: undefined } as const;
+
+/** Keys asked of the database at once when an upsert reads what is stored (one `in (…)` query, text unread). */
+const STORED_PAGE = 200;
+
+/** Rows removed together: one full-text and one vector statement per batch, the loop let run between batches. */
+const REMOVE_CHUNK = 200;
 
 /** The index key of a section. */
 export function sectionIndexKey(uri: ResourceUri, key: SectionKey): string {
@@ -256,10 +267,14 @@ export class StoreIndexer implements Indexer {
     const { bus, embedders, log } = this.#options;
     this.#following = true;
     const stops = [
-      bus.subscribe('catalog.changed', ({ added, removed, fns }) => {
-        const systems = new Set<string>([...added, ...removed].map((name) => splitName(name).system));
-        for (const fn of fns) { systems.add(fn.system); }
+      bus.subscribe('catalog.changed', ({ added, removed, updated, fns }) => {
+        // a system whose contract changed is indexed again whole (its fns, context and types); the other fns named are
+        // ones whose availability or description changed (a system connecting or leaving re-checks every fn that
+        // needs it): those fns alone are looked at, a hash check each, not every item of every system they belong to
+        const systems = new Set<string>([...added, ...removed, ...(updated ?? [])].map((name) => splitName(name).system));
         for (const system of systems) { this.#queue('index.reindex', () => this.reindexSystem(SystemName.parse(system))); }
+        const others = fns.filter((fn) => !systems.has(fn.system));
+        if (others.length > 0) { this.#queue('index.fns', () => this.upsert(others.map((fn) => fnItem(fn.name, fn.decl, fn.system)))); }
       }),
       bus.subscribe('resources.changed', ({ changes }) => {
         for (const change of changes) {
@@ -323,37 +338,54 @@ export class StoreIndexer implements Indexer {
     const pictures = embedders.images() !== undefined;
     const items = given.flatMap((item) => [item, ...contextSectionItems(item), ...(pictures ? contextImageItems(item) : [])]);
     await this.#dropOldParts(items);
-    const rows: IndexEntry[] = [];
+    // what is stored already, read without its text a bounded page at a time: an unchanged item costs a hash
+    const known = await this.#stored(document, items);
+    /** The rows written now (their words go into the full-text index), and the unchanged ones still to be embedded. */
+    const written: IndexEntry[] = [];
+    const unembedded: IndexEntry[] = [];
+    /** Every row in one of those lists (an item given twice is looked at once). */
+    const listed = new Set<IndexEntry>();
     for (const item of items) {
       await breathe();
       const text = item.text.slice(0, maxText);
       const embedText = item.embedText?.slice(0, maxText);
       const hash = itemHash(text, { ...item, ...(embedText === undefined ? {} : { embedText }) });
-      const existing = await store.table('index').get({ embedder: document, kind: item.kind, key: item.key });
-      if (existing?.hash === hash) { if (this.#waiting(existing)) { rows.push(existing); } continue; }
-      rows.push(await store.table('index').put({
+      const id = compositeKey(item.kind, item.key);
+      const existing = known.get(id);
+      if (existing?.hash === hash) { if (this.#waiting(existing) && !listed.has(existing)) { listed.add(existing); unembedded.push(existing); } continue; }
+      const row = await store.table('index').put({
         kind: item.kind, key: item.key, text, hash, embedder: document, updatedAt: clock(),
         ...(embedText === undefined || embedText === text ? {} : { embedText }),
         ...(item.system === undefined ? {} : { system: item.system }),
         ...(item.parent === undefined ? {} : { parent: item.parent }),
         ...(item.image === undefined ? {} : { image: item.image.source }),
         ...(existing?.vectorHash === undefined ? {} : { vectorHash: existing.vectorHash }),
-      }));
+      });
+      known.set(id, row);
+      listed.add(row);
+      written.push(row);
     }
+    const rows = [...written, ...unembedded];
+    const fresh = new Set(written);
     // a space being built gets every write too, so it is complete when it is served
     const building = this.#buildingSpace()?.document;
     const built: IndexEntry[] = [];
     if (building !== undefined) {
       for (const row of rows) {
+        await breathe();
         const there = await store.table('index').get({ embedder: building, kind: row.kind, key: row.key });
         if (there?.hash === row.hash) { if (row.kind !== 'image' && there.vectorHash !== there.hash) { built.push(there); } continue; }
-        const { vectorHash: _vector, ...bare } = row;
+        // an unchanged row was read without its text: read whole to copy it
+        const whole = fresh.has(row) ? row : await store.table('index').get(row);
+        if (whole === undefined) { continue; }
+        const { vectorHash: _vector, ...bare } = whole;
         const put = await store.table('index').put({ ...bare, embedder: building, ...(there?.vectorHash === undefined ? {} : { vectorHash: there.vectorHash }) });
         if (put.kind !== 'image') { built.push(put); }
       }
     }
-    if (rows.length === 0) { return; }
-    await store.text.upsert(rows.filter((r) => !VECTOR_ONLY.has(r.kind)).map((r) => ({ kind: r.kind, key: r.key, text: r.text })));
+    if (rows.length === 0 && built.length === 0) { return; }
+    // only what was written: an unchanged row's words are in the full-text index since it was written
+    await store.text.upsert(written.filter((r) => !VECTOR_ONLY.has(r.kind)).map((r) => ({ kind: r.kind, key: r.key, text: r.text })));
     const waiting = [...rows.filter((r) => this.#waiting(r)), ...built];
     // in the background the rows wait in the database: one catch-up soon embeds every row written meanwhile together
     // (many small writes become full chunks, as many at once as the embedder's pool takes)
@@ -367,22 +399,59 @@ export class StoreIndexer implements Indexer {
     const document = this.#document();
     if (kind === 'context') {
       for (const part of CONTEXT_PARTS) {
-        const parts = await allRows(store.table('index'), { where: { embedder: document, kind: part, parent: { in: keys } } });
-        await this.remove(part, parts.map((row) => row.key));
+        await this.remove(part, await this.#keys({ embedder: document, kind: part, parent: { in: keys } }));
       }
     }
     const building = this.#buildingSpace()?.document;
-    for (const key of keys) {
-      await breathe();
-      await store.table('index').remove({ embedder: document, kind, key });
-      if (building !== undefined) { await store.table('index').remove({ embedder: building, kind, key }); }
-    }
-    await store.text.remove(kind, keys);
-    await store.vectors.remove(document, kind, keys);
-    if (building !== undefined) { await store.vectors.remove(building, kind, keys); }
     // a picture's vector is in the image space's table when that is a second space (the last one in use while there is none)
     const table = embedders.images()?.embedder.name ?? this.#imageTable;
-    if (kind === 'image' && table !== undefined && table !== document) { await store.vectors.remove(table, kind, keys); }
+    // a bounded batch at a time: the full-text and vector removals are one statement (and transaction) per batch
+    for (let at = 0; at < keys.length; at += REMOVE_CHUNK) {
+      const chunk = keys.slice(at, at + REMOVE_CHUNK);
+      for (const key of chunk) {
+        await breathe();
+        await store.table('index').remove({ embedder: document, kind, key });
+        if (building !== undefined) { await store.table('index').remove({ embedder: building, kind, key }); }
+      }
+      await breathe();
+      await store.text.remove(kind, chunk);
+      await store.vectors.remove(document, kind, chunk);
+      if (building !== undefined) { await store.vectors.remove(building, kind, chunk); }
+      if (kind === 'image' && table !== undefined && table !== document) { await store.vectors.remove(table, kind, chunk); }
+    }
+  }
+
+  /**
+   * The stored rows of items, by `compositeKey`, read without their text (`UNREAD_TEXT`): a bounded page of keys per
+   * query, the loop let run between them. What `upsert` compares an item's hash with.
+   */
+  async #stored(document: QualifiedName, items: readonly IndexItem[]): Promise<Map<string, IndexEntry>> {
+    const index = this.#options.store.table('index');
+    const byKind = new Map<IndexedKind, Set<string>>();
+    for (const item of items) { byKind.set(item.kind, (byKind.get(item.kind) ?? new Set()).add(item.key)); }
+    const known = new Map<string, IndexEntry>();
+    for (const [kind, keys] of byKind) {
+      const all = [...keys];
+      for (let at = 0; at < all.length; at += STORED_PAGE) {
+        await breathe();
+        const chunk = all.slice(at, at + STORED_PAGE);
+        const page = await index.find({ where: { embedder: document, kind, key: { in: chunk } }, limit: chunk.length, unread: UNREAD_TEXT });
+        for (const row of page.items) { known.set(compositeKey(row.kind, row.key), row); }
+      }
+    }
+    return known;
+  }
+
+  /** Whether an index row is stored (counted, never read). */
+  async #has(document: QualifiedName, kind: IndexedKind, key: string): Promise<boolean> {
+    return (await this.#options.store.table('index').count({ embedder: document, kind, key })) > 0;
+  }
+
+  /** The keys of the index rows a where finds, read a page at a time without their text. */
+  async #keys(where: Where<IndexEntry>): Promise<string[]> {
+    const keys: string[] = [];
+    for await (const row of storedRows(this.#options.store.table('index'), { where, unread: UNREAD_TEXT })) { keys.push(row.key); }
+    return keys;
   }
 
   /**
@@ -398,9 +467,8 @@ export class StoreIndexer implements Indexer {
       await breathe();
       const items = contextIndexItems(record.name, record.decl, record.system);
       const first = items.flatMap((item) => contextSectionItems(item))[0];
-      const index = store.table('index');
-      const noSections = first !== undefined && (await index.get({ embedder: document, kind: 'contextSection', key: first.key })) === undefined;
-      const noContent = (await index.get({ embedder: document, kind: 'contextContent', key: record.name })) === undefined;
+      const noSections = first !== undefined && !(await this.#has(document, 'contextSection', first.key));
+      const noContent = !(await this.#has(document, 'contextContent', record.name));
       if (noSections || noContent) { missing.push(...items); }
       if (missing.length >= SECTION_CATCH_UP) { await this.upsert(missing.splice(0), { vectors: 'background' }); }
     }
@@ -418,7 +486,7 @@ export class StoreIndexer implements Indexer {
     if (embedders.images() === undefined) { return; }
     const missing: IndexItem[] = [];
     const add = async (item: IndexItem): Promise<void> => {
-      if ((await store.table('index').get({ embedder: document, kind: 'image', key: item.key })) === undefined) { missing.push(item); }
+      if (!(await this.#has(document, 'image', item.key))) { missing.push(item); }
       if (missing.length >= SECTION_CATCH_UP) { await this.upsert(missing.splice(0), { vectors: 'background' }); }
     };
     for await (const record of storedRows(store.table('context'))) {
@@ -435,14 +503,13 @@ export class StoreIndexer implements Indexer {
    * database).
    */
   async #dropOldParts(items: readonly IndexItem[]): Promise<void> {
-    const { store } = this.#options;
     const document = this.#document();
     const contexts = items.filter((item) => item.kind === 'context').map((item) => item.key);
     if (contexts.length === 0) { return; }
     for (const part of CONTEXT_PARTS) {
       const kept = new Set(items.filter((item) => item.kind === part).map((item) => item.key));
-      const parts = await allRows(store.table('index'), { where: { embedder: document, kind: part, parent: { in: contexts } } });
-      await this.remove(part, parts.filter((row) => !kept.has(row.key)).map((row) => row.key));
+      const parts = await this.#keys({ embedder: document, kind: part, parent: { in: contexts } });
+      await this.remove(part, parts.filter((key) => !kept.has(key)));
     }
   }
 
@@ -486,10 +553,11 @@ export class StoreIndexer implements Indexer {
   /** Remove every picture's vector from a table (an image space no longer in use), read from the database a page at a time. */
   async #dropImageVectors(table: QualifiedName): Promise<void> {
     const { store, log } = this.#options;
-    const document = this.#document();
-    const keys: string[] = [];
-    for await (const row of storedRows(store.table('index'), { where: { embedder: document, kind: 'image' } })) { keys.push(row.key); }
-    await store.vectors.remove(table, 'image', keys);
+    const keys = await this.#keys({ embedder: this.#document(), kind: 'image' });
+    for (let at = 0; at < keys.length; at += REMOVE_CHUNK) {
+      await breathe();
+      await store.vectors.remove(table, 'image', keys.slice(at, at + REMOVE_CHUNK));
+    }
     log.info('index.images.moved', { from: table, pictures: keys.length });
   }
 
@@ -506,15 +574,16 @@ export class StoreIndexer implements Indexer {
     const { store, catalog } = this.#options;
     const document = this.#document();
     const items: IndexItem[] = [
-      ...(await catalog.fns({ system })).map((fn): IndexItem => ({ kind: 'fn', key: fn.name, text: fnText(fn.name, fn.decl), system })),
+      ...(await catalog.fns({ system })).map((fn) => fnItem(fn.name, fn.decl, system)),
       ...(await allRows(store.table('context'), { where: { system } })).flatMap((c) => contextIndexItems(c.name, c.decl, system)),
       ...(await allRows(store.table('types'), { where: { system } })).map((t): IndexItem => ({ kind: 'type', key: t.name, text: typeText(t), system })),
     ];
     await this.upsert(items);
     const current = new Set(items.map((i) => compositeKey(i.kind, i.key)));
     for (const kind of CONTRACT_KINDS) {
-      const stale = (await allRows(store.table('index'), { where: { embedder: document, system, kind } })).filter((r) => !current.has(compositeKey(kind, r.key)));
-      await this.remove(kind, stale.map((r) => r.key));
+      // the system's rows of this kind, keys alone (the text is never read): those no longer in its contract go
+      const stale = (await this.#keys({ embedder: document, system, kind })).filter((key) => !current.has(compositeKey(kind, key)));
+      await this.remove(kind, stale);
     }
   }
 
@@ -612,10 +681,13 @@ export class StoreIndexer implements Indexer {
     if (this.#seeded.has(space)) { return; }
     const { store } = this.#options;
     let copied = 0;
-    for await (const row of storedRows(store.table('index'), { where: { embedder: this.#document() } })) {
+    for await (const thin of storedRows(store.table('index'), { where: { embedder: this.#document() }, unread: UNREAD_TEXT })) {
       await breathe();
-      const there = await store.table('index').get({ embedder: space, kind: row.kind, key: row.key });
-      if (there?.hash === row.hash) { continue; }
+      const there = await store.table('index').get({ embedder: space, kind: thin.kind, key: thin.key });
+      if (there?.hash === thin.hash) { continue; }
+      // read without its text to compare; read whole to copy
+      const row = await store.table('index').get(thin);
+      if (row === undefined) { continue; }
       const { vectorHash: _vector, ...bare } = row;
       await store.table('index').put({ ...bare, embedder: space });
       copied += 1;
@@ -644,11 +716,14 @@ export class StoreIndexer implements Indexer {
     const { store, log } = this.#options;
     if (space === this.#document() || space === this.#buildingSpace()?.document) { return; }
     const byKind = new Map<IndexedKind, string[]>();
-    for await (const row of storedRows(store.table('index'), { where: { embedder: space } })) { byKind.set(row.kind, [...(byKind.get(row.kind) ?? []), row.key]); }
+    for await (const row of storedRows(store.table('index'), { where: { embedder: space }, unread: UNREAD_TEXT })) {
+      const keys = byKind.get(row.kind);
+      if (keys === undefined) { byKind.set(row.kind, [row.key]); } else { keys.push(row.key); }
+    }
     let dropped = 0;
     for (const [kind, keys] of byKind) {
       for (const key of keys) { await breathe(); await store.table('index').remove({ embedder: space, kind, key }); }
-      await store.vectors.remove(space, kind, keys);
+      for (let at = 0; at < keys.length; at += REMOVE_CHUNK) { await breathe(); await store.vectors.remove(space, kind, keys.slice(at, at + REMOVE_CHUNK)); }
       dropped += keys.length;
     }
     this.#seeded.delete(space);
