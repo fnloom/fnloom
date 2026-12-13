@@ -10,7 +10,9 @@
  *   on exactly the SQL the record queries read the field with (`StoreSql.jsonIndexValue`, its null placement from
  *   `indexColumn`), so the planner matches a filter `type = ? and <value> = ?` with it. The type leads, so one index
  *   serves every type with a field of that name, each read by its own type; it is not partial to one type, since a
- *   query binds the type and a partial index on a bound value is not one a planner always takes.
+ *   query binds the type and a partial index on a bound value is not one a planner always takes. Where the hub data
+ *   query reads the field with other SQL (`StoreSql.queryIndexValue`: Postgres' text read), a second index is made the
+ *   same way on that, so the data query's filters and joins find their rows too.
  * - **A list of ids** (a `many` ref): only where the driver has an index for a list's values (`StoreSql.listIndex`:
  *   Postgres' GIN over `listHas`'s operand); SQLite has none, and reads the type's rows.
  *
@@ -69,26 +71,30 @@ export function recordIndexesOf(types: Iterable<IndexedType>): RecordIndex[] {
 }
 
 /** The statements of the indexes wanted, by name (the ones the driver can make). */
-function statementsOf(db: Db, dialect: Pick<StoreSql, 'jsonIndexValue' | 'indexColumn' | 'listIndex'>, wanted: readonly RecordIndex[]): Map<string, RawBuilder<unknown>> {
+function statementsOf(db: Db, dialect: Pick<StoreSql, 'jsonIndexValue' | 'indexColumn' | 'listIndex' | 'queryIndexValue'>, wanted: readonly RecordIndex[]): Map<string, RawBuilder<unknown>> {
   const statements = new Map<string, RawBuilder<unknown>>();
   const jsonValue = dialect.jsonIndexValue;
   if (jsonValue === undefined) return statements;
   const part = (value: RawBuilder<unknown>): RawBuilder<unknown> => dialect.indexColumn?.(value) ?? value;
+  const add = (kind: 'list' | 'type' | 'query', field: string, body: string): void => {
+    const hash = createHash('sha256').update(body).digest('hex').slice(0, 8);
+    const name = fitName(`ixr_records__${kind}__value.${field}_${hash}`);
+    statements.set(name, sql`create index if not exists ${sql.id(name)} ${sql.raw(body)}`);
+  };
+  const oneValue = (value: RawBuilder<unknown>): string => sql`on ${sql.table('records')} (${part(sql.ref('type'))}, ${part(value)}) where ${value} is not null`.compile(db).sql;
   for (const index of wanted) {
     const path = `$.${index.field}`;
-    let body: string;
     if (index.list) {
       const listIndex = dialect.listIndex?.('value', path);
       if (listIndex === undefined) continue;
       const value = sql`(${listIndex.value})`;
-      body = sql`on ${sql.table('records')} using ${sql.raw(listIndex.method)} (${value}) where ${value} is not null`.compile(db).sql;
-    } else {
-      const value = sql`(${jsonValue('value', path)})`;
-      body = sql`on ${sql.table('records')} (${part(sql.ref('type'))}, ${part(value)}) where ${value} is not null`.compile(db).sql;
+      add('list', index.field, sql`on ${sql.table('records')} using ${sql.raw(listIndex.method)} (${value}) where ${value} is not null`.compile(db).sql);
+      continue;
     }
-    const hash = createHash('sha256').update(body).digest('hex').slice(0, 8);
-    const name = fitName(`ixr_records__${index.list ? 'list' : 'type'}__value.${index.field}_${hash}`);
-    statements.set(name, sql`create index if not exists ${sql.id(name)} ${sql.raw(body)}`);
+    add('type', index.field, oneValue(sql`(${jsonValue('value', path)})`));
+    // the hub data query's own read of the field, where the driver writes it otherwise
+    const queryValue = dialect.queryIndexValue?.('value', [index.field]);
+    if (queryValue !== undefined) add('query', index.field, oneValue(sql`(${queryValue})`));
   }
   return statements;
 }
@@ -99,7 +105,7 @@ const MetaIndexes = z.object({ indexes: z.string() });
  * Make the record indexes wanted that this store doesn't have, and drop the ones it made that no type wants any more.
  * Run in a transaction (`HubStore.tx`) or on its own; the statements are idempotent.
  */
-export async function syncRecordIndexes(db: Db, dialect: Pick<StoreSql, 'jsonIndexValue' | 'indexColumn' | 'listIndex' | 'upsert'>, wanted: readonly RecordIndex[]): Promise<RecordIndexChange> {
+export async function syncRecordIndexes(db: Db, dialect: Pick<StoreSql, 'jsonIndexValue' | 'indexColumn' | 'listIndex' | 'queryIndexValue' | 'upsert'>, wanted: readonly RecordIndex[]): Promise<RecordIndexChange> {
   const statements = statementsOf(db, dialect, wanted);
   const row = await db.selectFrom(META_TABLE).select('indexes').where('name', '=', RECORD_INDEX_META).executeTakeFirst();
   const had = new Set(row === undefined ? [] : z.array(z.string()).parse(JSON.parse(MetaIndexes.parse(row).indexes)));

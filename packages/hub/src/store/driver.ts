@@ -100,6 +100,13 @@ export interface StoreSql {
    * nulls first).
    */
   indexColumn?(value: RawBuilder<unknown>): RawBuilder<unknown>;
+  /**
+   * The value inside a JSON column at a path as the hub data query reads a text field (`data/query/engine.ts`), when
+   * that isn't `jsonIndexValue`'s SQL: the record indexes (`record-indexes.ts`) then index it too, so the data query's
+   * filters and joins on declared refs and listed fields find their rows through it (Postgres: `(value::jsonb #>>
+   * '{field}')`, the engine's text read). Only constants. Absent (SQLite): the data query reads `jsonIndexValue`'s SQL.
+   */
+  queryIndexValue?(column: string, path: readonly string[]): RawBuilder<unknown>;
 }
 
 /** One SQL statement a hub data query emitted (`@aeye/query`'s SQL in the driver's dialect), its values in placeholder order. */
