@@ -733,7 +733,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-422 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
+423 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1465,6 +1465,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `eventGet` | POST | signed in | `EventGet` | `EventDetail` |  | One event in full, with its cause and what it caused (404 when the person may not see it). |
 | `eventTypes` | POST | signed in | `EventCatalogQuery` | `EventTypeRecord[]` |  | The event types the person may listen to (on, not gone, and open to them), for building reactions. |
 | `eventSearch` | POST | signed in | `EventSearchQuery` | `EventSearchPage` |  | Search the log by words and meaning (best first), or newest first without words, of what the person may see: the search page's Events facet and a record's "Events about this" (`subject`). |
+| `triggerRules` | POST | signed in | `{}` | `TriggerRules` |  | What the trigger builder may offer the person: whether they may make triggers, and with which reaction presets. |
 | `eventCatalog` | POST | signed in, admin | `EventCatalogQuery` | `EventTypeRow[]` |  | Every event type with its settings, its counts over the asked days and the consumers that hear it. |
 | `setEventSettings` | POST | signed in, admin | `SetEventSettings` | `EventTypeRecord` |  | Change one type's settings: on or off, who may listen, retention, keep, embed, rate cap. |
 | `setSystemEvents` | POST | signed in, admin | `SetSystemEvents` | `{ changed: number }` |  | Turn a system's types on or off (all, one origin, or those off by default); answers how many changed. |
