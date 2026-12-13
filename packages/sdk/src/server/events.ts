@@ -14,8 +14,8 @@
  */
 import { EVENTS_FEATURE, EVENT_BATCH_MAX, matchesEventPattern, qualify, type EmitEvent, type EventId, type EventView, type HubEventsBatch, type Manifest, type RunId } from '@fnloom/core';
 import type { EmitOptions, EmitOutcome, EventEmits, SystemCtx } from '../ctx.ts';
-import type { AnyEventDef, EventRef } from '../event.ts';
-import { encodeValue } from '../gin.ts';
+import { listenPattern, listenType, type AnyEventDef, type EventRef, type ListenEntry, type ListenEvent } from '../event.ts';
+import { encodeValue, parseValue, type GinType } from '../gin.ts';
 import type { HubAccess } from './link.ts';
 import type { ScopedLog } from './log.ts';
 
@@ -27,10 +27,10 @@ export interface SystemEventsOptions {
   readonly system: string;
   /** The contract's declared events, by local name. */
   readonly declared: Readonly<Record<string, AnyEventDef>>;
-  /** The patterns the contract listens to. */
-  readonly listens: readonly string[];
+  /** What the contract listens to: patterns, refs and kit events (`ListenEntry`). */
+  readonly listens: readonly ListenEntry[];
   /** The implementation's `on` handlers, by pattern. */
-  readonly handlers: Readonly<Record<string, ((event: EventView, ctx: SystemCtx) => Promise<void>) | undefined>>;
+  readonly handlers: Readonly<Record<string, ((event: ListenEvent, ctx: SystemCtx) => Promise<void>) | undefined>>;
   readonly hub: HubAccess;
   readonly log: ScopedLog;
 }
@@ -42,12 +42,16 @@ export class SystemEvents {
   #features: ReadonlySet<string> | undefined;
   readonly #on: Set<string>;
   readonly #handled = new Map<string, string[]>();
+  /** Each pattern listened to, with the type its handler's payload is read with (none: handed as it came). */
+  readonly #listens: ReadonlyArray<{ readonly pattern: string; readonly type: GinType | undefined }>;
   #warned = false;
 
   constructor(options: SystemEventsOptions) {
     this.#o = options;
     this.#on = new Set(Object.entries(options.declared).filter(([, def]) => def.default !== 'off').map(([name]) => name));
-    for (const pattern of options.listens) {
+    const patterns = [...new Set(options.listens.map(listenPattern))];
+    this.#listens = patterns.map((pattern) => ({ pattern, type: listenType(options.listens, options.system, options.declared, pattern) }));
+    for (const pattern of patterns) {
       if (options.handlers[pattern] === undefined) options.log.warn('events.listen.no-handler', { pattern, hint: `add on: { '${pattern}': async (event, ctx) => { … } } to the implementation` });
     }
   }
@@ -116,7 +120,7 @@ export class SystemEvents {
   /** `ctx.emit` and `ctx.events` for the system's context, or a run's. */
   emitter(run?: RunId, signal?: AbortSignal): EventEmits {
     const emit = (event: EventRef | string, payload: unknown, options?: EmitOptions): Promise<EmitOutcome> => this.emit(event, payload, options, run, signal);
-    return { emit, events: { on: (event) => this.isOn(event) } };
+    return { emit, events: { on: (event: EventRef | string) => this.isOn(event) } };
   }
 
   /** Hand a batch the hub pushed to the `on` handlers it matches; throws (so the hub sends it again) when one fails. */
@@ -124,12 +128,28 @@ export class SystemEvents {
     if (batch.events.length > EVENT_BATCH_MAX) throw new Error(`a batch holds at most ${String(EVENT_BATCH_MAX)} events`);
     for (const event of batch.events) {
       if (this.#seen(batch.consumer, event.id)) continue;
-      for (const pattern of this.#o.listens) {
+      for (const { pattern, type } of this.#listens) {
         if (!matchesEventPattern(pattern, event.name, event.family)) continue;
         const handler = this.#o.handlers[pattern];
-        if (handler !== undefined) await handler(event, ctx);
+        if (handler !== undefined) await handler(this.#typed(event, pattern, type), ctx);
       }
       this.#remember(batch.consumer, event.id);
+    }
+  }
+
+  /**
+   * The event as a handler typed by its pattern hears it: the payload read with that type (dates as `Date`), or
+   * `undefined` when it doesn't fit (an emitter whose type changed, logged), so one stale listener never blocks the
+   * batch. Without a type, the payload as it came.
+   */
+  #typed(event: EventView, pattern: string, type: GinType | undefined): ListenEvent {
+    if (type === undefined || event.payload === undefined) return event;
+    try {
+      return { ...event, payload: parseValue(type, event.payload) };
+    } catch (error) {
+      this.#o.log.warn('events.listen.payload-mismatch', { pattern, event: event.name, id: event.id, error: error instanceof Error ? error.message : String(error) });
+      const { payload: _payload, ...rest } = event;
+      return { ...rest, payload: undefined };
     }
   }
 

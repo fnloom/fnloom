@@ -193,8 +193,11 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly resources?: ResourceProvider;
   /** Hub events to receive. */
   readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
-  /** A handler for each pattern the contract `listens` to (`ListenHandler`). */
-  readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
+  /**
+   * A handler for each pattern the contract `listens` to (`ListenHandler`), keyed by the pattern; its event's
+   * payload is typed by what the pattern names (`ListenPayload`).
+   */
+  readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
   /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */

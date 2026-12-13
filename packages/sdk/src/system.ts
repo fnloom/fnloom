@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type EventView, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput, type QueryRows, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput, type QueryRows, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -12,7 +12,7 @@ import type {
 import { kindFn, type AnyFnDef, type FnDef, type FnTypes, type TypesOf } from './fn.ts';
 import type { FnImpl } from './impl.ts';
 import { g, type GinType, type Infer } from './gin.ts';
-import { checkedEvents, eventRef, type AnyEventDef, type EventDef, type EventRef } from './event.ts';
+import { checkedEvents, eventRef, listenPattern, type AnyEventDef, type EventDef, type EventPayloadOf, type EventRef, type ListenEntry, type ListenEvent, type ListenPattern } from './event.ts';
 import {
   withRefText, type ActionRef, type AttachmentRef, type ContextRef, type FnRefOf, type HookRef, type KindRef, type MentionRef, type Methods, type MethodRefs, type PageRef, type ProviderRef, type SectionerRef,
   type SettingRef, type TypeRef,
@@ -44,9 +44,11 @@ export interface ContractShape {
   events: Record<string, AnyEventDef>;
   /**
    * The hub events its implementation listens to: names (`tasks/task.done`), families (`*\/mail.received`) or a
-   * system's every event (`tasks/*`). Each needs an `on` handler; the hub delivers them at least once.
+   * system's every event (`tasks/*`); or, to type the handler's payload, another system's event ref
+   * (`tasks.events['task.done']`) or a kit's event (`syncEvents['sync.failed']`, its family across systems). Each
+   * needs an `on` handler, keyed by its pattern; the hub delivers them at least once.
    */
-  listens: readonly string[];
+  listens: readonly ListenEntry[];
   /** Model providers it brings (`provider()`), served by its implementation. */
   providers: Record<string, ProviderDef>;
   /**
@@ -102,7 +104,7 @@ export type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
         : K extends 'sources'
           ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
         : K extends 'listens'
-          ? (P extends { listens: infer X extends readonly string[] } ? readonly [...C['listens'], ...X] : C['listens'])
+          ? (P extends { listens: infer X extends readonly ListenEntry[] } ? readonly [...C['listens'], ...X] : C['listens'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
@@ -140,8 +142,39 @@ export interface SystemRefs<N extends string, C extends ContractShape> {
 export type OwnOf<C extends ContractShape, Db extends StoreDb = StoreDb> = Own<
   { [K in keyof C['kinds']]: C['kinds'][K] extends KindDef<infer P> ? KindRef<Q<C['system'], K>, P> : never }[keyof C['kinds']],
   { [K in keyof C['pages']]: PageRef<Q<C['system'], K>> }[keyof C['pages']],
-  C['store'] extends StoreDecl ? SystemStore<Db> : SystemStore<StoreDb> | undefined
+  C['store'] extends StoreDecl ? SystemStore<Db> : SystemStore<StoreDb> | undefined,
+  OwnEvents<C>
 >;
+
+/** The refs of a contract's own events, as a union: what its contexts' `emit` takes. */
+export type OwnEvents<C extends ContractShape> = { [K in keyof C['events']]: C['events'][K] extends EventDef<infer P> ? EventRef<Q<C['system'], K>, P> : never }[keyof C['events']];
+
+/** The patterns a contract listens to: its `on` handlers' keys. */
+export type ListenPatterns<C extends ContractShape> = ListenPattern<C['listens'][number]>;
+
+/**
+ * The payload an `on` handler for pattern `Pat` hears: the type of the event a `listens` ref or kit event names; for
+ * a string, the type of the contract's own event it names, or of its own kit family (`*\/sync.failed`); otherwise
+ * (another system's events by name, a wildcard over events of different types) `unknown`, read with `payloadOf`.
+ */
+export type ListenPayload<C extends ContractShape, Pat extends string> =
+  [TypedListens<Extract<C['listens'][number], { readonly payload: unknown }>, Pat>] extends [never]
+    ? OwnListenPayload<C, Pat>
+    : EventPayloadOf<TypedListens<Extract<C['listens'][number], { readonly payload: unknown }>, Pat>>;
+
+/** The `listens` refs and kit events (`L`) whose pattern is `Pat`. */
+type TypedListens<L, Pat extends string> = L extends unknown ? ([ListenPattern<L>] extends [Pat] ? ([Pat] extends [ListenPattern<L>] ? L : never) : never) : never;
+
+/** `ListenPayload` for a string pattern: the contract's own event it names, or its own kit family; else `unknown`. */
+type OwnListenPayload<C extends ContractShape, Pat extends string> =
+  Pat extends `${C['system']}/${infer L}`
+    ? (L extends keyof C['events'] ? EventPayloadOf<C['events'][L]> : unknown)
+    : Pat extends `*/${infer F}`
+      ? ([FamilyDefs<C, F>] extends [never] ? unknown : EventPayloadOf<FamilyDefs<C, F>>)
+      : unknown;
+
+/** The contract's own events of family `F` (each of the same payload type). */
+type FamilyDefs<C extends ContractShape, F extends string> = { [K in keyof C['events']]: C['events'][K] extends { readonly family: F } ? C['events'][K] : never }[keyof C['events']];
 
 /**
  * A system's contract, in `shared/`: its name and everything it offers, with no implementation. Safe to import from
@@ -427,12 +460,13 @@ export function isSystemContract(value: unknown): value is AnyContract {
 }
 
 /** Patterns a contract listens to, checked: each a name, a family (`*\/x.y`) or a system's every event (`x/*`). */
-function checkedListens(system: string, listens: readonly string[] | undefined): string[] {
-  const out: string[] = [];
-  for (const pattern of listens ?? []) {
+function checkedListens(system: string, listens: readonly ListenEntry[] | undefined): ListenEntry[] {
+  const out: ListenEntry[] = [];
+  for (const entry of listens ?? []) {
+    const pattern = listenPattern(entry);
     const parsed = EventPattern.safeParse(pattern);
     if (!parsed.success) { throw new Error(`system ${system}: listens ${pattern}: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`); }
-    out.push(parsed.data);
+    out.push(typeof entry === 'string' ? parsed.data : entry);
   }
   return out;
 }
@@ -483,7 +517,7 @@ type Needs<K extends string, T> = [keyof T] extends [never] ? { readonly [P in K
  * (the SDK skips an id it handled in this process already). Throwing has the hub send it again later. `event.for` is
  * the person a person's event is for; act as them (`ctx.runs.start`), never as a super-user.
  */
-export type ListenHandler<Cfg, O extends AnyOwn = Own> = (event: EventView, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+export type ListenHandler<Cfg, O extends AnyOwn = Own, P = unknown> = (event: ListenEvent<P>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 
 /** Hub events a system handles, by event type. Subscriptions follow the handlers given. */
 export type EventHandlers<Cfg, O extends AnyOwn = Own> = {
@@ -557,8 +591,11 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
     readonly resources?: ResourceProvider;
     /** Hub events to receive. */
     readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
-    /** A handler for each pattern the contract `listens` to (`ListenHandler`). */
-    readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
+    /**
+     * A handler for each pattern the contract `listens` to (`ListenHandler`), keyed by the pattern; its event's
+     * payload is typed by what the pattern names (`ListenPayload`).
+     */
+    readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
     /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
     readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
     /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */

@@ -11,7 +11,7 @@ import type {
 import type { z } from 'zod';
 import type { FnTypes, HandlerArgs, Handlers, HandlersInRun, HasRequiredHandlers, Outcome, ProgressReporter, Deps } from './fn.ts';
 import type { GinType } from './gin.ts';
-import type { EventRef } from './event.ts';
+import type { AnyEventRef, EmitPayload, EventKey } from './event.ts';
 import type { AnyFnRef, AnyKindRef, AnyPageRef, AttachmentRef, FnRef, KindRef, SettingRef } from './refs.ts';
 import type { HarnessAi } from './server/llm.ts';
 import type { StoreDb, SystemStore } from './store.ts';
@@ -214,9 +214,11 @@ export interface InstanceConnects {
  * types every ctx it hands out with its own (`OwnOf`), so another system's kind, fn or page doesn't fit where only its
  * own do, and `ctx.store` is typed by the system's table interface (`implement<Db>`), or absent without a store.
  */
-export interface Own<K extends AnyKindRef = AnyKindRef, P extends AnyPageRef = AnyPageRef, S = SystemStore<StoreDb> | undefined> {
+export interface Own<K extends AnyKindRef = AnyKindRef, P extends AnyPageRef = AnyPageRef, S = SystemStore<StoreDb> | undefined, E extends AnyEventRef = AnyEventRef> {
   readonly kinds: K;
   readonly pages: P;
+  /** The refs of its declared events: what `ctx.emit` and `ctx.events.on` take (by ref or local name). */
+  readonly events: E;
   /**
    * What `ctx.store` is (a type only): the store over the system's own tables (`SystemStore<Db>`) for a contract that
    * declares one; for one that doesn't, the plain context's (it is `undefined` at run time).
@@ -403,10 +405,13 @@ export interface EmitOutcome {
   readonly why?: EmitResult['why'] | 'no-events';
 }
 
-/** Which of the system's declared events are on now, so it can skip building a costly payload for one that is off. */
-export interface EventSwitches {
+/**
+ * Which of the system's declared events are on now, so it can skip building a costly payload for one that is off.
+ * Typed as `ctx.emit` is: only the contract's own events, by ref or local name.
+ */
+export interface EventSwitches<E extends AnyEventRef = AnyEventRef> {
   /** Whether the event is declared, the hub keeps events, and the admin has it on. */
-  on(event: EventRef | string): boolean;
+  on(event: E | EventKey<E>): boolean;
 }
 
 /**
@@ -415,16 +420,21 @@ export interface EventSwitches {
  * its log and hands it to whoever may listen. An event that is off, or a hub without events, is a quiet no-op
  * (`stored: false`); a payload that doesn't fit, or an undeclared event, throws.
  *
+ * Typed by the contract (`E`, its events' refs): `emit` takes only the system's own events, by ref
+ * (`contract.events['task.state_changed']`) or local name (`'task.state_changed'`), and the payload is exactly that
+ * event's type: every required field, no others, enums as their values. Another system's event, an undeclared name or
+ * a payload that doesn't fit is a compile error; the checks at run time stay for JavaScript callers. A context typed
+ * without a contract (`SystemCtx` as is) takes any event's ref, its payload typed by it, and no names.
+ *
  * ```ts
  * if (ctx.events.on(tasks.events['task.state_changed'])) {
  *   await ctx.emit(tasks.events['task.state_changed'], { task: task.id, name: task.name, from, to });
  * }
  * ```
  */
-export interface EventEmits {
-  emit<P>(event: EventRef<QualifiedName, P>, payload: P, options?: EmitOptions): Promise<EmitOutcome>;
-  emit(event: string, payload: Readonly<Record<string, unknown>>, options?: EmitOptions): Promise<EmitOutcome>;
-  readonly events: EventSwitches;
+export interface EventEmits<E extends AnyEventRef = AnyEventRef> {
+  emit<R extends E | EventKey<E>>(event: R, payload: NoInfer<EmitPayload<E, R>>, options?: EmitOptions): Promise<EmitOutcome>;
+  readonly events: EventSwitches<E>;
 }
 
 /** What every run, undo and action gets from the hub. */
@@ -614,7 +624,7 @@ export interface FnSearch {
   fnExamples(query: FnExamplesQuery): Promise<FnExamplesPage>;
 }
 
-export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
+export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits<O['events']> {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -764,7 +774,7 @@ export interface ValidateCtx<Cfg = unknown, O extends AnyOwn = Own> extends Syst
  * What a run gets besides its args. Typed by its fn: only its deps can be called, only its handlers exist, only its
  * progress steps can be reported, and the outcome helpers take its result, undo and resume types.
  */
-export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
+export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits<O['events']> {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */

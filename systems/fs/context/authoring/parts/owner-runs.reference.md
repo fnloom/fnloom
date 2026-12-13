@@ -7,7 +7,7 @@ summary: "Signatures and options for runs a system starts by itself, and notices
 question: "What are the exact signatures and options in the API of runs a system starts by itself, and notices?"
 when: "When writing code for runs a system starts by itself, and notices and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.owner-runs"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -29,7 +29,8 @@ where a plain `SystemCtx` is taken and the other way round.
 type OwnOf<C extends ContractShape, Db extends StoreDb = StoreDb> = Own<
   { [K in keyof C['kinds']]: C['kinds'][K] extends KindDef<infer P> ? KindRef<Q<C['system'], K>, P> : never }[keyof C['kinds']],
   { [K in keyof C['pages']]: PageRef<Q<C['system'], K>> }[keyof C['pages']],
-  C['store'] extends StoreDecl ? SystemStore<Db> : SystemStore<StoreDb> | undefined
+  C['store'] extends StoreDecl ? SystemStore<Db> : SystemStore<StoreDb> | undefined,
+  OwnEvents<C>
 >;
 ```
 
@@ -44,9 +45,11 @@ types every ctx it hands out with its own (`OwnOf`), so another system's kind, f
 own do, and `ctx.store` is typed by the system's table interface (`implement<Db>`), or absent without a store.
 
 ```ts
-interface Own<K extends AnyKindRef = AnyKindRef, P extends AnyPageRef = AnyPageRef, S = SystemStore<StoreDb> | undefined> {
+interface Own<K extends AnyKindRef = AnyKindRef, P extends AnyPageRef = AnyPageRef, S = SystemStore<StoreDb> | undefined, E extends AnyEventRef = AnyEventRef> {
   readonly kinds: K;
   readonly pages: P;
+  /** The refs of its declared events: what `ctx.emit` and `ctx.events.on` take (by ref or local name). */
+  readonly events: E;
   /**
    * What `ctx.store` is (a type only): the store over the system's own tables (`SystemStore<Db>`) for a contract that
    * declares one; for one that doesn't, the plain context's (it is `undefined` at run time).

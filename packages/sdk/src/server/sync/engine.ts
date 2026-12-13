@@ -30,6 +30,8 @@ import { KindDescription, QualifiedName, type ActorId, type Json, type JsonObjec
 import type { Data, KindFn, Own, StoredType, SystemCtx } from '../../ctx.ts';
 import type { AnyKindRef, AnyPageRef } from '../../refs.ts';
 import type { SystemStore } from '../../store.ts';
+import { eventRef, type EventPayloadOf } from '../../event.ts';
+import { syncEvents } from '../../sync/events.ts';
 import { SYNC_DEFAULT_EVERY, SYNC_MIN_EVERY, type SyncScopeStatusValue, type SyncStatusValue, type SyncWords } from '../../sync/shapes.ts';
 import { keyOf, SyncRows, type ItemRow, type ScopeRow, type SyncDb, type SyncSettings } from './store.ts';
 
@@ -403,7 +405,7 @@ export class SyncEngine<C> {
       const words = { person: row.owner, account: row.accountLabel, scope: row.name };
       await (to === 'start-over'
         ? this.#emit('sync.restarted', { ...words, why: 'its owner asked to copy it again' })
-        : this.#emit({ pause: 'sync.paused', resume: 'sync.resumed', off: 'sync.turned_off' }[to], { ...words, by: run.run.user.id }));
+        : this.#emit(({ pause: 'sync.paused', resume: 'sync.resumed', off: 'sync.turned_off' } as const)[to], { ...words, by: run.run.user.id }));
     }
     if (to === 'off') { await this.chores(this.#o.choreBudget ?? 500); }
     const done = { pause: 'Paused', resume: 'Resumed', off: 'Turned off (the copy is kept, frozen)', 'start-over': 'Starting over' }[to];
@@ -471,11 +473,14 @@ export class SyncEngine<C> {
    * Emit one of the sync events (`syncEvents`) for the system, when it declares it and it is on; never fails the work
    * that emits it (a refused emit is logged).
    */
-  async #emit(name: string, payload: Readonly<Record<string, unknown>>, dedupe?: string): Promise<void> {
+  async #emit<K extends keyof typeof syncEvents>(name: K, payload: EventPayloadOf<(typeof syncEvents)[K]>, dedupe?: string): Promise<void> {
     const ctx = this.#ctx;
-    if (ctx === undefined || !ctx.events.on(name)) { return; }
+    if (ctx === undefined) { return; }
+    // the system's own sync event (its contract spreads `syncEvents`): typed by the kit, checked at run time as declared
+    const ref = eventRef(ctx.system, name, syncEvents[name]);
+    if (!ctx.events.on(ref)) { return; }
     try {
-      await ctx.emit(name, payload, dedupe === undefined ? {} : { dedupe });
+      await ctx.emit(ref, payload, dedupe === undefined ? {} : { dedupe });
     } catch (error) {
       ctx.log.warn('sync.event.failed', { event: name, error: error instanceof Error ? error.message : String(error) });
     }
