@@ -24,7 +24,7 @@ import { ApiError, DISCONNECTED_STATUS } from '@ayepi/core';
 import { type Json, QualifiedName, splitName, type EventView, type HubEventsBatch, type RunStatus, type SystemEvent } from '@fnloom/core';
 import type { KindFn, SystemImpl } from '@fnloom/sdk';
 import { kindRunLookups, type ProgramLookups } from '@fnloom/sdk/program';
-import { fenceRecordValue } from '@fnloom/core';
+import { fenceRecordValue, formatCost } from '@fnloom/core';
 import { limitsOf, triggers, type Limits, type TriggersContract } from '../shared/index.ts';
 import { FiringShape, TriggerPayload, TriggerRunArgs, type FiringStatus } from '../shared/types.ts';
 import type { TriggersSettings } from './env.ts';
@@ -481,7 +481,7 @@ export class Engine {
     const spendCap = Math.min(payload.limits.spendPerDay ?? this.#limits.spendPerDay, this.#limits.spendPerDay);
     const { spent, going } = await store.spentSince(fn.fn, now - DAY);
     const each = this.#maxSpend(payload) ?? 0;
-    if (spent + going * each + each > spendCap || spent >= spendCap) return { status: 'refused', why: `Its firings spent $${spent.toFixed(2)} in the last day; one more could pass its $${spendCap.toFixed(2)} a day.` };
+    if (spent + going * each + each > spendCap || spent >= spendCap) return { status: 'refused', why: `Its firings spent ${formatCost(spent)} in the last day; one more could pass its ${formatCost(spendCap)} a day.` };
     return undefined;
   }
 
