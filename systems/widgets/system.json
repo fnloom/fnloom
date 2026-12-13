@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "widgets",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Saved views of a fn's table: the charts, controls, presets, drill and row actions a person keeps to look at again.",
   "title": "Widgets",
   "categories": [

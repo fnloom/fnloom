@@ -457,8 +457,8 @@ Say in one or two sentences what this system is for and who would use it.
   },
   "dependencies": {
     "@ayepi/env": "^0.10.3",
-    "@fnloom/core": "^0.12.0 || 0.0.0",
-    "@fnloom/sdk": "^0.12.0 || 0.0.0",
+    "@fnloom/core": "^0.13.0 || 0.0.0",
+    "@fnloom/sdk": "^0.13.0 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
   },
@@ -17272,7 +17272,7 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
       "format": "uri"
     },
     "screenshots": {
-      "maxItems": 6,
+      "maxItems": 10,
       "type": "array",
       "items": {
         "type": "object",
@@ -17651,7 +17651,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.12.0";
+const SDK_VERSION: "0.13.0";
 ```
 
 #### `hubRangeFor`

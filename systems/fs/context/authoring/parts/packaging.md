@@ -161,7 +161,7 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
       "format": "uri"
     },
     "screenshots": {
-      "maxItems": 6,
+      "maxItems": 10,
       "type": "array",
       "items": {
         "type": "object",
