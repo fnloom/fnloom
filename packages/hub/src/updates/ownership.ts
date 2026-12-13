@@ -24,6 +24,16 @@ import type { HubKeyValue } from '../store/index.ts';
 export const HubAlive = z.object({ boot: z.string(), version: z.string(), pid: z.number().int(), machine: z.string(), port: z.number().int().optional(), seenAt: z.number() });
 export type HubAlive = z.infer<typeof HubAlive>;
 
+/**
+ * This machine's name, asked of the system once: `os.hostname()` is a system call made on every beat (every few
+ * seconds) and every peer check, and on a loaded Windows machine it was seen to take seconds, holding the loop.
+ */
+let machineName: string | undefined;
+function machine(): string {
+  machineName ??= hostname();
+  return machineName;
+}
+
 /** Whether a process on this machine is still running. */
 function processRunning(pid: number): boolean {
   try {
@@ -128,7 +138,7 @@ export class HubHost {
     const parsed = HubAlive.safeParse(JSON.parse(text));
     if (!parsed.success) return false;
     // on this machine, a hub whose process has exited is gone now, not at the end of its lease
-    if (parsed.data.machine === hostname() && parsed.data.pid !== process.pid && !processRunning(parsed.data.pid)) return false;
+    if (parsed.data.machine === machine() && parsed.data.pid !== process.pid && !processRunning(parsed.data.pid)) return false;
     return true;
   }
 
@@ -213,7 +223,7 @@ export class HubHost {
 
   async #beat(): Promise<void> {
     const alive: HubAlive = {
-      boot: this.boot, version: this.#options.version, pid: process.pid, machine: hostname(), seenAt: this.#options.clock(),
+      boot: this.boot, version: this.#options.version, pid: process.pid, machine: machine(), seenAt: this.#options.clock(),
       ...(this.#port === undefined ? {} : { port: this.#port }),
     };
     await this.#options.kv.set(this.#key(this.boot), JSON.stringify(alive), this.#options.lease);

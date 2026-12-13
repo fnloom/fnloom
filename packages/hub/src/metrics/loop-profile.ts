@@ -20,8 +20,11 @@ const SETTLE = 1_000;
 const RESTART = 60_000;
 /** How many functions each list names. */
 const TOP = 4;
-/** How many fnloom frames up the stack a `code` entry names. */
-const CHAIN = 3;
+/**
+ * How many fnloom frames up the stack a `code` entry names: enough to get past the store's own frames (`has < decode <
+ * find`) to the code that asked for the read.
+ */
+const CHAIN = 6;
 
 /** A V8 CPU profile, as `Profiler.stop` returns it (the fields read here). */
 interface CpuProfile {
