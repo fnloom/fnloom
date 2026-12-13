@@ -3,6 +3,8 @@
  * its contract before the indexer follows the bus, so its fns were never indexed by words): on a fresh hub, and on a
  * hub upgraded from one whose index lacks them, both on a database file with no embedder (words only). A model's
  * `names` in any spelling (`make_llm`, `hub__make_llm`, `hub/make_llm`) find the fn; a name no fn has is said missing.
+ * Events and event types in the index never move a fn's rank (2026-12-13: on the upgraded hub the first hub's events,
+ * "hub/fns_search done", had made "fn" a common word for BM25, and `hub/make_llm` fell to 4th for "llm fn").
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -105,5 +107,19 @@ describe('hub/fns_search finds the hub\'s own fns', () => {
 
     const upgraded = await start();
     await findsMakeLlm(upgraded);
+  }, 60_000);
+
+  it('ranking them as before however many events are indexed', async () => {
+    const hub = await start();
+    await findsMakeLlm(hub);
+    const ranked = async (): Promise<string[][]> => Promise.all(ASKS.map(async (text) => (await search(hub, { text, limit: 20 })).items.map((hit) => hit.name)));
+    const before = await ranked();
+    // many events saying the asks' words (as the hub's own run events do), and event types naming fns
+    await hub.services.store.text.upsert([
+      ...Array.from({ length: 400 }, (_, n) => ({ kind: 'event' as const, key: `event#-#evt_many${String(n)}`, text: `hub/fns_search done\nhub run settled\nfn ${String(n)} saved` })),
+      ...Array.from({ length: 100 }, (_, n) => ({ kind: 'eventType' as const, key: `hub/fn.made_${String(n)}`, text: `hub/fn.made_${String(n)} (fn made): A fn was made.\nTitle: {{fn}} made\nFields: fn (The fn's qualified name.)` })),
+    ]);
+    expect(await ranked()).toEqual(before);
+    await findsMakeLlm(hub);
   }, 60_000);
 });

@@ -1,7 +1,8 @@
 /**
  * The store's own bookkeeping tables: what the migrations made (`_tables`), the data's generation, versions and data
  * steps (`_hub`), each embedder's vector table and size
- * (`_vectors`), and the text index (`_text_docs` mapping items to rowids, `_text_fts` holding their text). Each has
+ * (`_vectors`), and the text index (`_text_docs` mapping items to rowids, `_text_fts` and the tables of `TEXT_FTS_OWN`
+ * holding their text). Each has
  * one zod schema, the single source of truth: Kysely sees these tables through `AuxDb`, derived from the schemas, so
  * their column names and cell types are checked; their `create table` columns come from the same schemas. Renaming a
  * field breaks every query on it at compile time.
@@ -40,6 +41,25 @@ export const AUX_TABLES = {
 
 /** The FTS5 table: a virtual table the SQLite driver makes (`createTextFts`, `store/text.ts`). */
 export const TEXT_FTS = '_text_fts';
+/**
+ * The kinds whose text has an FTS5 table of its own (made like `TEXT_FTS`). BM25 reads its term statistics (how many
+ * texts hold a word) and the average text length from the whole table it ranks in, so the many events, and the event
+ * types' templated texts, would shift how fns and every other kind rank by words if they shared one: an event saying
+ * "hub/fns_search done" made "fn" a common word, and `hub/make_llm` fell behind `hub/llm_try` for "llm fn". Each kind
+ * here ranks among its own kind only; the rest share `TEXT_FTS`, as they always have.
+ */
+export const TEXT_FTS_OWN = { event: '_text_fts_events', eventType: '_text_fts_event_types' } as const satisfies Partial<Record<IndexedKind, string>>;
+/** An FTS5 table of the text index. */
+export type TextFtsTable = typeof TEXT_FTS | (typeof TEXT_FTS_OWN)[keyof typeof TEXT_FTS_OWN];
+/** Every FTS5 table of the text index. */
+export const TEXT_FTS_TABLES: readonly TextFtsTable[] = [TEXT_FTS, ...Object.values(TEXT_FTS_OWN)];
+
+const OWN_TABLE: ReadonlyMap<string, TextFtsTable> = new Map(Object.entries(TEXT_FTS_OWN));
+
+/** The FTS5 table a kind's text is in. */
+export function textFtsTable(kind: IndexedKind): TextFtsTable {
+  return OWN_TABLE.get(kind) ?? TEXT_FTS;
+}
 
 /** A field of a row schema. */
 type FieldOf<R extends z.ZodObject> = keyof z.output<R> & string;
@@ -72,7 +92,7 @@ type AuxRow<D> = D extends { readonly row: infer R extends z.ZodObject; readonly
   : never;
 
 /** The bookkeeping tables as Kysely sees them, derived from their schemas. */
-export type AuxDb = { [N in AuxTableName]: AuxRow<(typeof AUX_TABLES)[N]> } & { [TEXT_FTS]: z.output<typeof TextFts> };
+export type AuxDb = { [N in AuxTableName]: AuxRow<(typeof AUX_TABLES)[N]> } & { [T in TextFtsTable]: z.output<typeof TextFts> };
 
 /**
  * Make a bookkeeping table if it doesn't exist, its columns derived from its row schema (every one required), each

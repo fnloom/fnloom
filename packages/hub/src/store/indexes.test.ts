@@ -81,6 +81,55 @@ describe('text index', () => {
     expect(await store.text.search({ text: 'archive', kinds: ['fn'], limit: 5 })).toEqual([]);
     expect((await store.text.search({ text: 'folder', kinds: ['fn'], limit: 5 })).map((h) => h.key)).toEqual(['fs/read']);
   });
+
+  it('ranks the rest exactly as before however many events and event types are indexed', async () => {
+    const before = await store.text.search({ text: 'read file', kinds: ['fn', 'context'], limit: 10 });
+    // many events and event types, all saying the words the search asks for, some far more than the rest
+    await store.text.upsert([
+      ...Array.from({ length: 300 }, (_, n) => ({ kind: 'event' as const, key: `event#-#evt_${String(n)}`, text: `file ${String(n)} read\nfs file read` })),
+      ...Array.from({ length: 50 }, (_, n) => ({ kind: 'eventType' as const, key: `fs/file.read_${String(n)}`, text: 'fs/file.read (file read): A file was read. Fields: file, folder' })),
+    ]);
+    expect(await store.text.search({ text: 'read file', kinds: ['fn', 'context'], limit: 10 })).toEqual(before);
+    expect(await store.text.search({ text: 'read file', kinds: ['event'], limit: 500 })).toHaveLength(300);
+    expect(await store.text.search({ text: 'read file', kinds: ['eventType'], limit: 500 })).toHaveLength(50);
+    // kinds in different tables, searched together, kept to the limit; `within` and removal by kind reach their tables
+    expect(await store.text.search({ text: 'read file', kinds: ['fn', 'event', 'eventType'], limit: 7 })).toHaveLength(7);
+    const within = [{ kind: 'fn' as const, key: 'fs/read' }, { kind: 'event' as const, key: 'event#-#evt_3' }];
+    expect((await store.text.search({ text: 'read', kinds: ['fn', 'event'], limit: 10, within })).map((h) => h.key).sort()).toEqual(['event#-#evt_3', 'fs/read']);
+    await store.text.remove('event', ['event#-#evt_3']);
+    expect((await store.text.search({ text: 'read', kinds: ['fn', 'event'], limit: 10, within })).map((h) => h.key)).toEqual(['fs/read']);
+  });
+});
+
+describe('text index on SQLite', () => {
+  it('moves an older hub\'s event and event type text out of the table the rest rank in', async () => {
+    const tmp = tempDir();
+    try {
+      const file = tmp.file('text.sqlite');
+      const first = SqliteStore.open({ file, log: memoryLog().log });
+      await first.migrate();
+      await first.text.upsert([{ kind: 'fn', key: 'fs/read', text: 'Read a file' }]);
+      await first.close();
+      // what a hub before events had their own tables left: an event and an event type in the shared table
+      const raw = new Database(file);
+      for (const [kind, key, text] of [['event', 'event#-#evt_1', 'file read'], ['eventType', 'fs/file.read', 'A file was read']]) {
+        const { id } = raw.prepare('insert into _text_docs (kind, key) values (?, ?) returning id').get(kind, key) as { id: number }; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a raw row, read in a test
+        raw.prepare('insert into _text_fts (rowid, text) values (?, ?)').run(id, text);
+      }
+      raw.close();
+      const again = SqliteStore.open({ file, log: memoryLog().log });
+      await again.migrate();
+      expect((await again.text.search({ text: 'read file', kinds: ['event'], limit: 5 })).map((h) => h.key)).toEqual(['event#-#evt_1']);
+      expect((await again.text.search({ text: 'read file', kinds: ['eventType'], limit: 5 })).map((h) => h.key)).toEqual(['fs/file.read']);
+      expect((await again.text.search({ text: 'read file', kinds: ['fn'], limit: 5 })).map((h) => h.key)).toEqual(['fs/read']);
+      await again.close();
+      const after = new Database(file, { readonly: true });
+      expect(after.prepare('select count(*) as n from _text_fts').get()).toEqual({ n: 1 });
+      after.close();
+    } finally {
+      tmp.dispose();
+    }
+  });
 });
 
 describe('vector index', () => {
