@@ -36,6 +36,7 @@ export class TypstFailed extends Error {
   constructor(problems: TypstProblem[]) {
     super(problems.map((problem) => problem.message).join('; ') || 'Typst could not compile the document.');
     this.problems = problems;
+    this.name = 'TypstFailed';
   }
 }
 
@@ -80,8 +81,11 @@ function problemsOf(source: string, diagnostics: unknown): TypstProblem[] {
   });
 }
 
-/** Compile a Typst document with these files mapped by name. */
-export function compileTypst(source: string, files: ReadonlyMap<string, Uint8Array> = new Map()): TypstOutput {
+/**
+ * Compile a Typst document with these files mapped by name, on this thread (the compiler holds it): the render
+ * worker's job; everything else calls `compileTypst` (offload.ts).
+ */
+export function compileTypstHere(source: string, files: ReadonlyMap<string, Uint8Array> = new Map()): TypstOutput {
   const c = typst();
   try {
     for (const [name, bytes] of files) { c.mapShadow(shadowPath(name), Buffer.from(bytes)); }

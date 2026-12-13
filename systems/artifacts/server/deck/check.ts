@@ -88,7 +88,7 @@ export async function checkDeck(source: string, deps: CheckDeps): Promise<Proble
     }
   }
   for (const found of await Promise.all(mermaid)) { problems.push(...found); }
-  const measured = measureDeck(deck.front, deck.slides);
+  const measured = await measureDeck(deck.front, deck.slides);
   if ('problem' in measured) {
     problems.push({ severity: 'warning', message: `The slides could not be measured to see whether they fit: ${measured.problem}` });
   } else {

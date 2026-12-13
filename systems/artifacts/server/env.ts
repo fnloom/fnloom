@@ -21,6 +21,10 @@ export const artifactsEnv = env({
   ARTIFACTS_BROWSER_TIMEOUT: z.number().int().min(1_000).max(60_000).default(20_000),
   /** Draw Mermaid with the web system's browser when the web system answers (else only the pure renderer). */
   ARTIFACTS_USE_BROWSER: z.boolean().default(true),
+  /** How long one drawing, picture or Typst compile may take, in ms; one over it is stopped with a plain error. */
+  ARTIFACTS_RENDER_TIMEOUT: z.number().int().min(1_000).max(600_000).default(60_000),
+  /** Render in a worker thread, so the system keeps answering the hub while it renders (off: on the system's own thread). */
+  ARTIFACTS_RENDER_WORKER: z.boolean().default(true),
 }).add(systemState('artifacts'));
 
 /** The artifacts system's settings, resolved. */

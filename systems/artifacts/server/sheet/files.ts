@@ -10,8 +10,8 @@ import { a1, areaText, chartRange, colName, readWorkbook, usedArea, writeWorkboo
 import type { ExportFormat } from '../../shared/types.ts';
 import { str } from '../markdown/typst.ts';
 import { MIMES, normalizeSvg, type Made, type Outside } from '../pipeline.ts';
-import { svgToPng } from '../render/png.ts';
-import { compileTypst, shadowName } from '../render/typst.ts';
+import { compileTypst, svgToPng } from '../render/offload.ts';
+import { shadowName } from '../render/typst.ts';
 import { evaluate, fromCsv, looksLikeCsv, toCsv, toXlsx, type Evaluated } from './engine.ts';
 import { findRange, findSheet } from './ops.ts';
 
@@ -131,7 +131,7 @@ async function sheetPicture(input: { id: string; source: string; range?: string 
   }
   const title = sheet === undefined ? '' : `#text(size: 10pt, weight: "semibold")[${escape(sheet.name)}]\n#v(2pt)\n`;
   const typst = `#set page(width: auto, height: auto, margin: 10pt, fill: white)\n#set text(font: "Inter", size: 8.5pt)\n${title}${rangeTypst(evaluated, index, area)}\n${charts.map((chart) => `#v(10pt)\n${chart}`).join('\n')}\n`;
-  const out = compileTypst(typst, files);
+  const out = await compileTypst(typst, files);
   const svg = out.svgs[0];
   if (svg === undefined) { return { problem: 'The range drew no picture.' }; }
   const png = await svgToPng(svg, { width: input.width ?? 1200 });

@@ -7,7 +7,8 @@
 import type { Heading, Root, RootContent } from 'mdast';
 import { parseDoc, walkTree, type ParsedDoc } from '../markdown/parse.ts';
 import { str, typstBody, type Asset, type DocAssets } from '../markdown/typst.ts';
-import { compileTypst, shadowName, TypstFailed } from '../render/typst.ts';
+import { compileTypst } from '../render/offload.ts';
+import { shadowName, TypstFailed } from '../render/typst.ts';
 import type { DeckFront, DeckLayout, DeckSize, DeckTheme, Slide } from './parse.ts';
 
 /** A slide's size in points (13.333 × 7.5 in and 10 × 7.5 in, PowerPoint's own). */
@@ -171,7 +172,7 @@ export interface Fullness {
  * Measure each slide's content as it is laid out (pictures as boxes of the room they get), without drawing anything
  * from outside. Gives each slide's height in points, or a problem when Typst can't lay the deck out.
  */
-export function measureDeck(front: DeckFront, slides: readonly Slide[]): { fullness: Fullness[] } | { problem: string } {
+export async function measureDeck(front: DeckFront, slides: readonly Slide[]): Promise<{ fullness: Fullness[] } | { problem: string }> {
   const files = new Map<string, Uint8Array>();
   const room = contentArea(front.size).height;
   const pages: string[] = [];
@@ -189,7 +190,7 @@ export function measureDeck(front: DeckFront, slides: readonly Slide[]): { fulln
     pages.push(`#page[\n${slideMarkup(slide, doc, front, assets, problems)}\n]`);
   }
   try {
-    const out = compileTypst(`${deckPreamble(front, true)}\n${pages.join('\n')}\n`, files);
+    const out = await compileTypst(`${deckPreamble(front, true)}\n${pages.join('\n')}\n`, files);
     const fullness = slides.map((slide, index) => {
       const svg = out.svgs[index] ?? '';
       const height = Number(/<svg[^>]*\sheight="([\d.]+)pt"/.exec(svg)?.[1] ?? '0');
