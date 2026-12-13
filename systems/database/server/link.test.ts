@@ -79,7 +79,7 @@ describe('the database system over the link', () => {
     const here = server.current();
     if (here === undefined) { throw new Error('no instance'); }
     const run = hub.runInfo('database/at_instance');
-    const saved = await server.queries.save(here, { ...draft, query: draft.query, ...(draft.sorters === undefined ? {} : { sorters: [...draft.sorters] }) }, {
+    const saved = await server.queries.save(here, { name: draft.name, title: draft.title, description: draft.description, query: draft.query, ...(draft.sorters === undefined ? {} : { sorters: [...draft.sorters] }) }, {
       args: options.args ?? {}, askedFor: options.askedFor ?? draft.description, ...(options.replace === undefined ? {} : { replace: true }),
     }, {
       run, log: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
