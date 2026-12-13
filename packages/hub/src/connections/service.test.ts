@@ -30,11 +30,12 @@ async function world(decl: ConnectDecl = DECL, fns: ReadonlyMap<QualifiedName, F
   const system = new TestSystem('cal', hub);
   const now = { at: 1_000 };
   const secrets = new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => now.at });
+  const bus = new RecordingBus();
   const service = new StoreConnectionService({
-    store, catalog, secrets, bus: new RecordingBus(), log: memoryLog().log, clock: () => now.at, settings: connectionsEnv.parse(), hubUrl: 'http://hub.test',
+    store, catalog, secrets, bus, log: memoryLog().log, clock: () => now.at, settings: connectionsEnv.parse(), hubUrl: 'http://hub.test',
     link: { connection: (name, instance) => (name === CAL && (instance === undefined || instance === LINEAR) ? system.connection(hub) : undefined) },
   });
-  return { store, catalog, system, service, secrets, now };
+  return { store, catalog, system, service, secrets, now, bus };
 }
 
 /** The state the hub put in the provider URL. */
@@ -127,6 +128,21 @@ describe('per-person connections', () => {
     expect(await service.disconnect(ADA, row.id)).toBe(true);
     expect(revoked).toEqual([row.id]);
     expect(await store.table('connections').get(row.id)).toBeUndefined();
+  });
+
+  it('marks a connection a system says failed after a refresh, telling its person once until it is connected again', async () => {
+    const { service, store, bus } = await world();
+    const started = await service.connect(ADA, CAL);
+    if ('url' in started) await service.callback({ state: stateOf(started.url), code: 'c' }, browserOf(started));
+    const row = (await store.table('connections').find({ where: { owner: ADA }, limit: 1 })).items[0];
+    if (row === undefined) throw new Error('no connection');
+    await expect(service.problem(SystemName.parse('other'), { connection: row.id, problem: 'x' })).rejects.toThrow(/no connection/);
+    await service.problem(CAL, { connection: row.id, problem: 'Google said the sign-in was revoked.' });
+    await service.problem(CAL, { connection: row.id, problem: 'Still revoked.' });
+    await service.refreshed(CAL, { connection: row.id, update: { expired: 'Again.' } });
+    expect(await store.table('connections').get(row.id)).toMatchObject({ status: 'expired', problem: 'Again.' });
+    expect(bus.of('connection.problem')).toHaveLength(1);
+    expect(bus.of('connection.problem')[0]).toMatchObject({ connection: row.id, system: CAL, person: ADA, problem: 'Google said the sign-in was revoked.' });
   });
 
   it('records the provider\'s refusal as the connection\'s problem', async () => {

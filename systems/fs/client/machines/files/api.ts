@@ -1,7 +1,7 @@
 /**
  * How the Files tab reaches the machine whose files it shows. Reads go through the hub's quiet read (`readFn`), run as
  * the signed-in person on the fs instance picked (`on`), so the hub's access rules apply and nothing lands in a chat.
- * Comment writes are the person's own runs (`host.runs`, in a chat named for the machine, which records them). A
+ * Comment writes are the person's own runs (`host.runs`, outside any chat; each run records them). A
  * picture, a recording or a pdf is downloaded the way the app's own viewer does (`downloadResource`, a presigned URL).
  * Every answer is parsed with the schemas the fns are declared with.
  */

@@ -202,6 +202,10 @@ export class BusEventRelay implements EventRelay {
     this.#listeners.add(conn, who);
   }
 
+  onStored(listener: (event: HubEvents['event']) => void): () => void {
+    return this.#deps.bus.subscribe('event', listener);
+  }
+
   start(emit: WebEmit, sockets: WebSockets): () => void {
     this.#sockets = sockets;
     const audience = this.#audience(emit);

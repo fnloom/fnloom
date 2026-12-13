@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { tasksTable, type TaskRow } from '../shared/index.ts';
-import { boardOf, columnsFor, dropChange, dueBucket, groupsOf, moveArgs, moveFor, NONE, nextStates } from './logic/board.ts';
+import { boardOf, choiceFields, columnsFor, dropChange, dueBucket, fieldGrouping, groupingFrom, groupingLabel, groupsOf, moveArgs, moveFor, NONE, nextStates } from './logic/board.ts';
 import { argsOf, assigneeOf, dueRange, filtersOf, keepsOnPage, pillsOf, queryOf, searchArgsOf } from './logic/filters.ts';
 import { dueWords, durationWords } from './logic/format.ts';
 import { withGroups } from './logic/gantt.ts';
@@ -260,6 +260,59 @@ describe('the board', () => {
     // a type with only open, active, done (open, done and cancelled always stay)
     expect(nextStates('active', ['open', 'active', 'done'])).toEqual(['done', 'open', 'cancelled']);
     expect(moveFor('active', 'waiting', ['open', 'active', 'done'])).toHaveProperty('problem');
+  });
+
+  describe("by a task type's own choice field", () => {
+    const field = (key: string, kind: 'text' | 'choice', choices?: string[], required?: boolean) => ({ key, label: key === 'severity' ? 'Severity' : key, kind, ...(choices === undefined ? {} : { choices }), ...(required === undefined ? {} : { required }) });
+    const bug = { fields: [field('severity', 'choice', ['minor', 'major', 'critical']), field('repro', 'text'), field('area', 'choice', ['ui', 'api'])] };
+    const incident = { fields: [field('severity', 'choice', ['major', 'sev0'], true), field('area', 'text')] };
+
+    it('offers the choice fields every shown type has: none when a task has no type, or no tasks are shown', () => {
+      expect(choiceFields([bug]).map((one) => one.key)).toEqual(['severity', 'area']);
+      // both types: severity only (area is text on incidents), its values from both in order, required if either says so
+      expect(choiceFields([bug, incident])).toEqual([{ key: 'severity', label: 'Severity', choices: ['minor', 'major', 'critical', 'sev0'], required: true }]);
+      expect(choiceFields([bug, undefined])).toEqual([]);
+      expect(choiceFields([])).toEqual([]);
+      const offered = choiceFields([bug]);
+      expect(groupingFrom('field:severity', offered)).toBe('field:severity');
+      expect(groupingFrom('field:repro', offered)).toBeUndefined();
+      expect(groupingFrom('priority', offered)).toBe('priority');
+      expect(groupingLabel(fieldGrouping('area'), offered)).toBe('area');
+      expect(groupingLabel('executor', offered)).toBe('Executor');
+    });
+
+    it("puts tasks in a column per value, in the field's order, every value standing, the tasks without one last", () => {
+      const fields = choiceFields([bug]);
+      const rows = [
+        task('a', { type: 'bug', fields: [{ field: 'severity', value: 'major' }, { field: 'repro', value: 'Click twice' }] }),
+        task('b', { type: 'bug', fields: [{ field: 'severity', value: 'minor' }] }),
+        task('c', { type: 'bug', state: 'active' }),
+        task('d', { type: 'bug', fields: [{ field: 'severity', value: 'blocker' }] }),
+      ];
+      const board = boardOf(rows, columnsFor([]), fieldGrouping('severity'), 'state', { fields });
+      expect(board.columns.map((c) => [c.key, c.label])).toEqual([
+        ['minor', 'minor'], ['major', 'major'], ['critical', 'critical'], ['blocker', 'blocker (no longer offered)'], [NONE, 'No severity'],
+      ]);
+      expect(board.counts.get('critical')).toBe(0);
+      expect(board.lanes.map((lane) => [lane.key, lane.cells.get('major')?.map((t) => t.id)])).toEqual([['open', ['a']], ['active', []]]);
+      expect(groupsOf(rows[2] ?? task('none'), fieldGrouping('severity'), { fields })).toEqual([{ key: NONE, label: 'No severity', rank: Number.MAX_SAFE_INTEGER }]);
+    });
+
+    it("sets the field on a drop, keeping the task's other field values; takes it off unless its type needs one", () => {
+      const fields = choiceFields([bug, incident]);
+      const a = task('a', { type: 'bug', fields: [{ field: 'severity', value: 'major' }, { field: 'repro', value: 'Click twice' }] });
+      const major = groupsOf(a, fieldGrouping('severity'), { fields })[0] ?? { key: '', label: '', rank: 0 };
+      expect(dropChange(a, fieldGrouping('severity'), major, { key: 'critical', label: 'critical', rank: 2 }, undefined, { fields })).toEqual({
+        kind: 'update', fields: { fields: [{ field: 'repro', value: 'Click twice' }, { field: 'severity', value: 'critical' }] }, label: 'Severity: critical',
+      });
+      expect(dropChange(a, fieldGrouping('severity'), major, major, undefined, { fields })).toBeUndefined();
+      // incidents need a severity: it can't be taken off
+      expect(dropChange(a, fieldGrouping('severity'), major, { key: NONE, label: 'No severity', rank: 9 }, undefined, { fields })).toEqual({ kind: 'refused', problem: 'Severity is required by its type.' });
+      const area = choiceFields([bug]);
+      const ui = task('u', { type: 'bug', fields: [{ field: 'area', value: 'ui' }] });
+      expect(dropChange(ui, fieldGrouping('area'), { key: 'ui', label: 'ui', rank: 0 }, { key: NONE, label: 'No area', rank: 9 }, undefined, { fields: area })).toEqual({ kind: 'update', fields: { fields: [] }, label: 'Took its area off' });
+      expect(dropChange(ui, fieldGrouping('area'), { key: 'ui', label: 'ui', rank: 0 }, { key: 'web', label: 'web', rank: 9 }, undefined, { fields: area })).toEqual({ kind: 'refused', problem: "Its type doesn't offer “web” for area." });
+    });
   });
 
   it('puts the reason or note where each fn takes it', () => {

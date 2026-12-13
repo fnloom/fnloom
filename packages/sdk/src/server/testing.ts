@@ -20,7 +20,7 @@ import {
   type LlmForwardChunk, type LogLine, type Manifest, type ManifestPatch, type OutcomeWire, type PairingId, type QualifiedName,
   type StoreLease, type StoreLeaseId, type StoreMoveId, type StoreOpen, type StoreResult, type StoreSnapshotName, type StoreStatement, type StoreStatusReport,
   type PairingGrant, type PairingGrantRequest, type KindFnWire, type StartedRun, RunId, TurnId, type ResourceRead, type ResourceHit, type MentionResourceSearch, type FlagsAnswer, type ClaimsAnswer, type ArgsCheckAnswer, type MentionOption as WireMentionOption, type RunControl, type Section, type RunInfo, type RunRequest, type RunSettled, type StateOwner, type SystemLinkSpec, type TypeDefinitions, type UserInfo, ActorId, SystemName, type VaultReadRequest,
-  checkGinValue, EVENTS_FEATURE, EventView, type EmitEvent, type EmitResult, type EventId,
+  checkGinValue, EVENTS_FEATURE, REFS_FEATURE, EventView, type EmitEvent, type EmitResult, type EventId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { g, parseValue } from '../gin.ts';
@@ -239,6 +239,12 @@ export interface FakeHubOptions {
    * a hub from before events: emits are no-ops in the system, and its manifest comes without them.
    */
   events?: boolean;
+  /**
+   * Whether it knows declared refs and indexes and queryable types (default true): its welcome names the `refs`
+   * feature. False is a hub from 0.12 and before: its manifest comes without them, and an install card without a
+   * contract that has them.
+   */
+  refs?: boolean;
 }
 
 /** An event the system emitted, as the fake hub stored it (or dropped it: `stored: false` and why). */
@@ -301,6 +307,8 @@ export class FakeHub {
   readonly logs: LogLine[] = [];
   /** Refreshed (or expired) credentials systems handed back (`connectionUpdate`). */
   readonly connectionUpdates: Array<HubBody<'connectionUpdate'>> = [];
+  /** Connections systems said failed even after a refresh (`connectionProblem`). */
+  readonly connectionProblems: Array<HubBody<'connectionProblem'>> = [];
   /** Sources a watch said changed (`sourceChanged`). */
   readonly sourcesChanged: Array<HubBody<'sourceChanged'>> = [];
   /** The token `sourceToken` answers a watch with; unset: it answers `CONNECTION_NEEDED`. */
@@ -484,6 +492,11 @@ export class FakeHub {
     this.#config = options.config === undefined ? undefined : { value: jsonOf(options.config), version: 1 };
     this.app = server(hubLinkSpec, [this.#implementation()], { peers: this.systems });
     this.systems.onClose((peer) => { if (this.#connected?.peer === peer) { this.#connected = undefined; } });
+  }
+
+  /** The features its welcome names: `events` and `refs` unless turned off (an older hub). */
+  #features(): string[] {
+    return [...(this.#options.events === false ? [] : [EVENTS_FEATURE]), ...(this.#options.refs === false ? [] : [REFS_FEATURE])];
   }
 
   /** The transport a system under test connects with. */
@@ -944,7 +957,7 @@ export class FakeHub {
             limits: { maxFrame: 1_000_000, maxChunk: this.#options.maxChunk ?? 64_000, heartbeat: 1_000 },
             ...(this.#options.autoPair === undefined ? {} : { autoPair: this.#options.autoPair }),
             ...(this.#options.store === undefined ? {} : { store: this.#options.store }),
-            ...(this.#options.events === false ? {} : { features: [EVENTS_FEATURE] }),
+            ...(this.#features().length === 0 ? {} : { features: this.#features() }),
           };
         },
         manifest: ({ data }) => {
@@ -1024,6 +1037,7 @@ export class FakeHub {
         },
         log: ({ data }) => { this.logs.push(data); },
         connectionUpdate: ({ data }) => { this.connectionUpdates.push(data); },
+        connectionProblem: ({ data }) => { this.connectionProblems.push(data); },
         sourceChanged: ({ data }) => { this.sourcesChanged.push(data); },
         sourceToken: () => {
           if (this.sourceToken === undefined) { throw reject(401, CONNECTION_NEEDED, 'Sign in again.'); }

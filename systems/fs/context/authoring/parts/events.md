@@ -129,6 +129,57 @@ fns, and person events (personal ones only when an admin allows it), each with `
 as them (`ctx.runs.start`), never as a super-user. While it is disconnected its place is kept, and it catches up when
 it connects. `payloadOf(ref, event)` reads an `unknown` payload as one event's type, throwing when it doesn't fit.
 
+### Record events and the hub's own events
+
+Every stored type gets three events without declaring them: `<system>/<Type>.created`, `.updated` and `.removed`
+(`chores/Task.updated`). The hub writes each in the same transaction as the record, so the log never tells of a change
+that rolled back and never misses one that committed. The payload names the record (`type`, `id`, `title`, `version`,
+`owner`), who changed it (`by`, `bySystem`, `run`), and its value typed by the record's own type: `after` for a save,
+`before` for a removal, and for an update `changed` (the top-level fields that differ) with `before` holding only their
+old values. Their audience is the record's: whoever sees the type, and its owner for a person-owned one (still its
+owner's once removed). One call that changes more than 50 records of a type (a removal clearing the refs of many)
+writes one `hub/records.bulk_changed` with the counts instead.
+
+They start on, except for types synced from a service (their sync kit's events say it better) and types the system
+marks `events: false` in `records`, for when its own declared events say what a change means:
+
+```ts
+export const Task = type({ description: 'A chore.', shape: TaskShape, display: { label: 'Task', title: 'name' },
+  records: { shape: 'table', owner: 'shared', search: { text: ['name'] }, events: false } });
+```
+
+A record event says a row changed; a declared event says what it means (`task.moved` with `from` and `to`). Listeners
+mostly want the second; generic tools (copying to a sheet, backups) want the first.
+
+The hub's own events are under `hub/`: chats and messages, runs and approvals, fns, systems, connections, context,
+models and spend, people, the vault, workers, updates, backups and the hub itself (`hub/run.settled`,
+`hub/connection.needs_reconnect`, `hub/budget.warning`, `hub/provider.down`, …). A system listens to them as to any
+event, and always hears the ones about itself.
+
+### A connection that needs connecting again
+
+When a person's connection fails even after a refresh (the service answers 401, the grant was revoked), say so with
+`ctx.connectionProblem`, in words the person reads:
+
+```ts
+if (response.status === 401) await ctx.connectionProblem('Google said the sign-in was revoked.');
+```
+
+The hub marks the connection as needing to be connected again, tells its person, and fires
+`hub/connection.needs_reconnect` once, until they do. Every connect system reports it this way instead of declaring an
+event of its own. On a hub from before events it is told as an expired connection.
+
+### What admins control
+
+Admins see every event type on Admin › Events and choose, per type: on or off, who may listen (everyone who may see
+it, chosen groups, or admins), how long its events are kept, whether the payload is kept in full or only the title and
+subject, whether it is embedded, and a lower rate cap. Turning an event off stops storing it and pauses its listeners
+(each is told once); turning it back on never replays what wasn't stored. A declaration's `listenable: 'admins'` is a
+floor an admin can only tighten, and an event only admins could see is only for admins to listen to.
+
+A system that `listens` to other people's `personal` events (their mail, calendar, files) hears them only once an
+admin ticks each one for it on Admin › Events; a person's own connection's events need no tick.
+
 ### Reacting for people: triggers
 
 A person who wants something done when an event happens makes a trigger (`triggers/make_trigger`), not a system: the

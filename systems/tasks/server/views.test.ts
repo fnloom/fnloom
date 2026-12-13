@@ -73,6 +73,30 @@ describe('graph', () => {
     expect(ready.result.tasks).toHaveLength(2);
     expect(ready.result.more).toBe(true);
   });
+
+  it("carries each task's own type field values, which a board drop then sets", async () => {
+    const kit = await served();
+    await kit.call('type_save', {
+      key: 'bug', label: 'Bug',
+      fields: [{ key: 'severity', label: 'Severity', kind: 'choice', choices: ['minor', 'major', 'critical'] }, { key: 'repro', label: 'Steps', kind: 'text' }],
+    }, as(kit, 'type_save'));
+    const { result } = await kit.call('create', {
+      tasks: [
+        { key: 'a', name: 'Login fails', type: 'bug', fields: [{ field: 'severity', value: 'major' }, { field: 'repro', value: 'Sign in twice' }] },
+        { key: 'b', name: 'Typo on the footer', type: 'bug' },
+        { key: 'c', name: 'Plain task' },
+      ],
+    }, as(kit, 'create'));
+    const [a] = result.created.map((c) => c.id);
+    const fieldsOf = async () => new Map((await kit.call('graph', {}, as(kit, 'graph'))).result.tasks.map((t) => [t.name, t.fields]));
+    const before = await fieldsOf();
+    expect(before.get('Login fails')).toEqual([{ field: 'severity', value: 'major' }, { field: 'repro', value: 'Sign in twice' }]);
+    expect(before.get('Typo on the footer')).toBeUndefined();
+    expect(before.get('Plain task')).toBeUndefined();
+    // what the board's drop on the "critical" column sends: the other values kept, this one set
+    await kit.call('update', { tasks: [{ id: a ?? '', fields: [{ field: 'repro', value: 'Sign in twice' }, { field: 'severity', value: 'critical' }] }] }, as(kit, 'update'));
+    expect((await fieldsOf()).get('Login fails')).toEqual([{ field: 'repro', value: 'Sign in twice' }, { field: 'severity', value: 'critical' }]);
+  });
 });
 
 describe('table', () => {

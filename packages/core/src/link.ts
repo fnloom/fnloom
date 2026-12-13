@@ -43,7 +43,7 @@ import {
 import { InstanceMode, TypeDefinitions } from './records/systems.ts';
 import { GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs } from './records/mcps.ts';
 import { SystemEvent } from './system-events.ts';
-import { EmitEventsAnswer, EmitEventsRequest, EventsOnNotice, HubEventsBatch } from './events.ts';
+import { ConnectionProblem, EmitEventsAnswer, EmitEventsRequest, EventsOnNotice, HubEventsBatch } from './events.ts';
 import { ContentRef, Link, ReadWant, ResourceChange, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, Section, SectionKey } from './resources.ts';
 import {
   AllowedOperations, BudgetLeft, HandlerAnswer, OutcomeWire, ProgressReport, RunInfo, RunSettled, RunUpdate, TimeInfo, UndoOutcome, UserInfo,
@@ -364,7 +364,8 @@ export const Welcome = z.object({
   protocol: z.number().int().min(1).optional(),
   /**
    * What this hub has beyond the protocol (`HUB_FEATURES`): `events` when it keeps hub events, so a system's `ctx.emit`
-   * and `on` handlers work. Absent (an older hub): none, and emits are quiet no-ops. No protocol change needed.
+   * and `on` handlers work; `refs` when it knows stored types' refs and indexes and queryable types (`REFS_FEATURE`).
+   * Absent (an older hub): none, emits are quiet no-ops, and a manifest comes without them. No protocol change needed.
    */
   features: z.array(z.string()).optional(),
 });
@@ -658,6 +659,13 @@ const linked = use(linkTel, linkSession).group({
    * Only to a hub whose welcome names the `events` feature.
    */
   emitEvents: { body: EmitEventsRequest, response: EmitEventsAnswer, ws: 'eve' },
+  /**
+   * A person's connection failed even after a refresh (a 401, a revoked grant): the hub marks it as needing to be
+   * connected again and fires `hub/connection.needs_reconnect` once, until it is (`ctx.connectionProblem`). Refused unless
+   * the connection is this system's (and this instance's, for an instance-scoped one). Only to a hub whose welcome names
+   * the `events` feature; an older hub hears it as `connectionUpdate` with `expired`.
+   */
+  connectionProblem: { body: ConnectionProblem, ws: 'cpb' },
   /**
    * A host reports what its supervisor refused on the machine for an instance it hosts (`HostRefusal`: a host
    * outside `grants.network`, a path outside `grants.files`). Refused unless that instance's `host` is this one.

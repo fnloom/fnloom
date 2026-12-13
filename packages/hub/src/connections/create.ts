@@ -9,7 +9,7 @@ import { ProviderSignIns, providerSettings } from './providers.ts';
 import { OwnApps } from './own-apps.ts';
 
 /** The slice of `hubLinkSpec` this module answers. */
-export const CONNECTIONS_LINK_SPEC = spec({ endpoints: { connectionUpdate: hubLinkSpec.endpoints.connectionUpdate } });
+export const CONNECTIONS_LINK_SPEC = spec({ endpoints: { connectionUpdate: hubLinkSpec.endpoints.connectionUpdate, connectionProblem: hubLinkSpec.endpoints.connectionProblem } });
 
 /** The connections module's factory. */
 export const connectionsModule: ModuleFactory<'connections'> = ({ hub }) => {
@@ -41,6 +41,8 @@ export const connectionsModule: ModuleFactory<'connections'> = ({ hub }) => {
     },
     linkPlugins: [plugin({ name: 'connections', spec: CONNECTIONS_LINK_SPEC }).handlers(() => ({
       connectionUpdate: async ({ data, link }): Promise<void> => { await service.refreshed(link.system, data, link.instance); },
+      // a connection that failed even after a refresh: it needs connecting again (`hub/connection.needs_reconnect`)
+      connectionProblem: async ({ data, link }): Promise<void> => { await service.problem(link.system, data, link.instance); },
     }))],
   };
 };

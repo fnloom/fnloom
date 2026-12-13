@@ -156,7 +156,14 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
     ...input, ledger, recorder, costs: runs, calls: input.calls, modelLimit: modelLimiter(input.settings, input.ports.rate), hubActor: input.hubActor,
     hooks: input.modelHooks, bus: input.bus,
   });
-  const pools = new ModelPools({ log: input.log, clock: input.clock, backoff: { first: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF, most: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF_MOST } });
+  const pools = new ModelPools({
+    log: input.log, clock: input.clock, backoff: { first: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF, most: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF_MOST },
+    // a member backed off three times in a row is down (`hub/provider.down`), and recovered when it takes work again
+    health: (pool, health) => {
+      if (health.kind === 'down') input.bus.publish('provider.down', { provider: health.provider, pool, error: health.error, until: health.until });
+      else input.bus.publish('provider.recovered', { provider: health.provider, pool, downFor: health.downFor });
+    },
+  });
   // models GPU pools serve (the admin's `workers` option, read again every few seconds): calls wait for a GPU worker
   let gpu: GpuSetting | undefined;
   const readGpu = async (): Promise<void> => {

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/data.ts."
 question: "Which core types does packages/core/src/data.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/data.ts."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.decisions-ts"
 suggest: "none"
@@ -209,6 +209,7 @@ type RecordStorage = {
     onRemove?: "keep" | "clear" | "refuse" | undefined;
   }> | undefined;
   indexes?: string[] | undefined;
+  events?: false | undefined;
 };
 ```
 

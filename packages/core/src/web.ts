@@ -27,6 +27,7 @@ import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
 import { MarketplaceDetailsRequest, MarketplaceDetailsView } from './marketplace-details.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
+import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents } from './events.ts';
 import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -486,6 +487,12 @@ export const runsSlice = spec({
     continueTurn: { body: z.object({ turn: TurnId }), response: z.object({ turn: TurnId, run: RunId }), ws: 'continueTurn' },
     tree: { body: z.object({ turn: TurnId }), response: TreeNode, ws: 'tree' },
     run: { body: z.object({ run: RunId }), response: Run, ws: 'run' },
+    /**
+     * Run a fn as the signed-in person outside any chat (a system page's `host.runs`, the Data page's actions), in a
+     * turn of its own: its run and turn, followed with `run`. A run that stops for approval waits in the person's inbox
+     * (`approvals`, `approve`); its turn is undone with `undoTurn`. No chat is made.
+     */
+    startRun: { body: z.object({ fn: QualifiedName, args: Json, on: InstanceName.optional() }), response: z.object({ turn: TurnId, run: RunId }), ws: 'startRun' },
     llmCall: { body: z.object({ id: LlmInteractionId }), response: LlmInteraction, ws: 'llmCall' },
     /** What waits on the signed-in person in a session: pending approvals of its runs, and questions its runs asked them. */
     waiting: { body: z.object({ session: SessionId }), response: Waiting, ws: 'waiting' },
@@ -781,6 +788,52 @@ export const eventsSlice = spec({
     user: { params: UserEventParams, data: UserEvent, guard: [hubAuth, ownEvents], ws: 'on.user' },
   },
 });
+
+/** Refuses an `eventTail` subscription for anyone but the signed-in person (admins too hear only their own tail). Requires `hubAuth`. */
+export const tailEvents = middleware('tailEvents', { requires: [hubAuth] });
+
+/**
+ * Hub events (`events.ts`): the log, one event, the event types a person may listen to and the live tail, for everyone
+ * signed in, each keeping to what the person may see now (admins see every event, a personal one's payload only with
+ * "Show details", which is audited); the catalog with its counts and switches, the durable consumers, the personal
+ * events a listening system may hear and the hub's events settings, for admins. Every switch is reported as
+ * `hub/events.setting_changed`.
+ */
+export const hubEventsSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      /** A page of the log, newest first, of what the person may see. */
+      eventLog: { body: EventLogQuery, response: EventLogPage, ws: 'eventLog' },
+      /** One event in full, with its cause and what it caused (404 when the person may not see it). */
+      eventGet: { body: EventGet, response: EventDetail, ws: 'eventGet' },
+      /** The event types the person may listen to (on, not gone, and open to them), for building reactions. */
+      eventTypes: { body: EventCatalogQuery, response: z.array(EventTypeRecord), ws: 'eventTypes' },
+    }),
+    events: {
+      /** Each event stored from now on that the person may see, without its payload. */
+      eventTail: { params: EventTailParams, data: EventLogItem, guard: [hubAuth, tailEvents], ws: 'on.eventTail' },
+    },
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** Every event type with its settings, its counts over the asked days and the consumers that hear it. */
+      eventCatalog: { body: EventCatalogQuery, response: z.array(EventTypeRow), ws: 'eventCatalog' },
+      /** Change one type's settings: on or off, who may listen, retention, keep, embed, rate cap. */
+      setEventSettings: { body: SetEventSettings, response: EventTypeRecord, ws: 'setEventSettings' },
+      /** Turn a system's types on or off (all, one origin, or those off by default); answers how many changed. */
+      setSystemEvents: { body: SetSystemEvents, response: z.object({ changed: z.number().int().min(0) }), ws: 'setSystemEvents' },
+      /** Counts per event over a time range, or per hour of one. */
+      eventCounts: { body: EventCountsQuery, response: EventCounts, ws: 'eventCounts' },
+      /** Every durable consumer: its cursor, lag, status, errors, and what it hears. */
+      eventConsumers: { body: z.object({}), response: z.array(EventConsumerRecord), ws: 'eventConsumers' },
+      /** Set the personal events of other people a listening system may hear (each ticked by an admin). */
+      setConsumerPersonal: { body: SetConsumerPersonal, response: EventConsumerRecord, ws: 'setConsumerPersonal' },
+      /** The hub's events settings (who may make triggers, caps, depth, personal embedding, pause all triggers). */
+      eventsSettings: { body: z.object({}), response: EventsHubSettingsView, ws: 'eventsSettings' },
+      setEventsSettings: { body: z.object({ value: EventsHubSettings }), response: EventsHubSettingsView, ws: 'setEventsSettings' },
+    }),
+  }),
+);
 
 // ─── Build 2 slices ───────────────────────────────────────────────────────────
 
@@ -1938,6 +1991,7 @@ export type HubWebSlices = readonly [
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
   typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice, typeof modelVisibilitySlice, typeof guideSlice,
+  typeof hubEventsSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1951,5 +2005,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
   extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
+  hubEventsSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

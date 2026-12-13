@@ -83,6 +83,14 @@ const TYPES: Array<{ id: string; version: number; value: TaskTypeValue }> = [
     },
   },
   { id: 'rec_type_chore', version: 1, value: { key: 'chore', label: 'Chore', description: 'A small job with no special fields.', owner: ME, review: 'never', fields: [], measures: [], doneChecks: [] } },
+  // the office board's own type, with a choice field the board can put in columns (`columns=field:room`)
+  {
+    id: 'rec_type_move', version: 1, value: {
+      key: 'move-job', label: 'Move job', description: 'A job for the office move, in the room it is for.', color: '#1d8a62', owner: ME, review: 'never', board: 'rec_board_office',
+      fields: [{ key: 'room', label: 'Room', kind: 'choice', choices: ['Kitchen', 'Desks', 'Meeting room', 'Storeroom'], docs: 'The room in the new office it is for.' }],
+      measures: [], doneChecks: [],
+    },
+  },
 ];
 /** The web page type's id: its tasks go to review when completed. */
 const PAGE_TYPE = 'rec_type_page';
@@ -135,12 +143,12 @@ function project(now: number): { tasks: Sample[]; relations: Array<{ from: strin
     t('move', 'Move to the new office', 'office', 'open', { priority: 'high', due: now + 8 * DAY, assignee: me, categories: ['ops'] }),
     t('lease', 'Sign the new lease', 'office', 'done', { estimate: 3 * HOUR, actual: 2 * HOUR, assignee: me, categories: ['legal'], startedAt: now - 10 * DAY, doneAt: now - 9 * DAY }),
     t('movers', 'Book the movers', 'office', 'done', { estimate: HOUR, actual: HOUR, assignee: sam, categories: ['ops'], startedAt: now - 6 * DAY, doneAt: now - 6 * DAY }),
-    t('pack', 'Pack the shared kit', 'office', 'active', { subStatus: 'Boxing up', estimate: 8 * HOUR, actual: 3 * HOUR, assignee: me, categories: ['ops'], startedAt: now - DAY, claimedBy: ME }),
-    t('internet', 'Get the internet installed', 'office', 'waiting', { estimate: 2 * HOUR, assignee: fibre, categories: ['ops'], due: now + 2 * DAY }),
-    t('desks', 'Order desks and chairs', 'office', 'open', { estimate: 2 * HOUR, assignee: me, categories: ['ops'], due: now + 3 * DAY }),
-    t('day', 'Moving day', 'office', 'open', { estimate: 8 * HOUR, assignee: sam, categories: ['ops'], due: now + 6 * DAY, priority: 'high' }),
-    t('keys', 'Hand back the old keys', 'office', 'open', { estimate: HOUR, assignee: me, categories: ['ops'], due: now + 9 * DAY }),
-    t('plants', 'Set up a plant watering rota', 'office', 'open', { estimate: HOUR, assignee: helper, executor: 'rec_exec_claude', categories: ['ops'], priority: 'low' }),
+    t('pack', 'Pack the shared kit', 'office', 'active', { type: 'move-job', fields: [{ field: 'room', value: 'Kitchen' }], subStatus: 'Boxing up', estimate: 8 * HOUR, actual: 3 * HOUR, assignee: me, categories: ['ops'], startedAt: now - DAY, claimedBy: ME }),
+    t('internet', 'Get the internet installed', 'office', 'waiting', { type: 'move-job', fields: [{ field: 'room', value: 'Meeting room' }], estimate: 2 * HOUR, assignee: fibre, categories: ['ops'], due: now + 2 * DAY }),
+    t('desks', 'Order desks and chairs', 'office', 'open', { type: 'move-job', fields: [{ field: 'room', value: 'Desks' }], estimate: 2 * HOUR, assignee: me, categories: ['ops'], due: now + 3 * DAY }),
+    t('day', 'Moving day', 'office', 'open', { type: 'move-job', estimate: 8 * HOUR, assignee: sam, categories: ['ops'], due: now + 6 * DAY, priority: 'high' }),
+    t('keys', 'Hand back the old keys', 'office', 'open', { type: 'move-job', fields: [{ field: 'room', value: 'Storeroom' }], estimate: HOUR, assignee: me, categories: ['ops'], due: now + 9 * DAY }),
+    t('plants', 'Set up a plant watering rota', 'office', 'open', { type: 'move-job', fields: [{ field: 'room', value: 'Kitchen' }], estimate: HOUR, assignee: helper, executor: 'rec_exec_claude', categories: ['ops'], priority: 'low' }),
     t('address', 'Change our address everywhere', 'office', 'open', { estimate: 4 * HOUR, assignee: me, categories: ['ops', 'legal'], due: now - DAY }),
   ];
   const r = (from: string, kind: RelationKind, to: string) => normalRelation({ from: `rec_t_${from}`, kind, to: `rec_t_${to}` });
@@ -154,6 +162,12 @@ function project(now: number): { tasks: Sample[]; relations: Array<{ from: strin
     r('address', 'discovered', 'lease'),
   ];
   return { tasks: list, relations };
+}
+
+/** A task's type field values: its own, else a web page's sample address and size. */
+function fieldsOf(task: Pick<Sample, 'id' | 'type' | 'fields'>): Sample['fields'] {
+  if (task.fields !== undefined) { return task.fields; }
+  return task.type === PAGE_TYPE ? [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] : undefined;
 }
 
 /** A comment or a state change kept by the mock. */
@@ -199,6 +213,9 @@ class MockTasks {
         critical: !closed && timing?.critical === true, version: task.version,
       };
       if (task.type !== undefined) { row.type = task.type; }
+      // its type's field values, as the task page reads them (the board groups by the choice ones)
+      const fields = fieldsOf(task);
+      if (fields !== undefined) { row.fields = fields; }
       if (task.assignee !== undefined) { row.assignee = task.assignee; }
       if (task.executor !== undefined) { row.executor = task.executor; }
       if (task.subStatus !== undefined) { row.subStatus = task.subStatus; if (!isListedSubStatus(STYLES, task.state, task.subStatus)) { row.subStatusUnlisted = true; } }
@@ -430,7 +447,7 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
         ...(task.estimate === undefined && task.cost === undefined ? {} : { estimate: { ...(task.estimate === undefined ? {} : { time: task.estimate }), ...(task.cost === undefined ? {} : { cost: task.cost }) } }),
         ...(task.start === undefined ? {} : { start: new Date(task.start) }), ...(task.scheduled === undefined ? {} : { scheduled: new Date(task.scheduled) }),
         ...(task.due === undefined ? {} : { due: new Date(task.due), dueAllDay: true }), ...(task.startedAt === undefined ? {} : { startedAt: new Date(task.startedAt) }), ...(task.doneAt === undefined ? {} : { doneAt: new Date(task.doneAt) }),
-        ...(task.fields !== undefined ? { fields: task.fields } : task.type === PAGE_TYPE ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
+        ...(fieldsOf(task) === undefined ? {} : { fields: fieldsOf(task) }),
         ...(task.executor === undefined ? {} : { executor: task.executor }), ...(task.id === 'rec_t_redirects' ? { spent: 0.42 } : {}),
         ...refsOf(id, m.relations),
       };

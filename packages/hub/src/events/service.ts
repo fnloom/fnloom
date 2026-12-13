@@ -51,6 +51,11 @@ export interface HubEmit {
   readonly cause?: EventId | undefined;
   readonly subjectKey?: string | undefined;
   readonly dedupe?: string | undefined;
+  /**
+   * The hub's own emitters only (never a system's word): the audience stamped as given, where the declaration's rule
+   * can't say it (a removed record's last owner, a bulk change of one type: whoever sees that type).
+   */
+  readonly audience?: readonly StampedAudience[] | undefined;
 }
 
 /** What became of an emit. */
@@ -83,8 +88,11 @@ export interface EventServiceDeps {
   readonly keepsAudit?: () => boolean;
   /** Check a payload against a type the plain registry can't parse (it names stored types): the hub catalog's check. */
   readonly check?: (system: SystemName, type: GinTypeDef, value: unknown) => Promise<string[]>;
-  /** The cause a run carries, when it has one (the trigger engine's runs). */
-  readonly runCause?: (run: RunId) => Promise<RunCause | undefined>;
+  /**
+   * The cause a run carries, when it has one (the trigger engine's runs). `store` is the one to read with: inside a
+   * record save's transaction it is the transaction's, and nothing else may be read then.
+   */
+  readonly runCause?: (run: RunId, store: HubStore) => Promise<RunCause | undefined>;
   /** The hub-wide emits per minute (default `EVENT_HUB_RATE`). */
   readonly hubRate?: number;
 }
@@ -166,8 +174,10 @@ export class EventService {
     const full = QualifiedName.safeParse(input.name);
     const name = full.success ? full.data : qualify(source.system, input.name);
     if (splitName(name).system !== source.system) return this.#drop(name, source.system, 'undeclared', `${source.system} can't emit ${name}`);
-    let entry = await this.#deps.catalog.get(name);
-    if (entry === undefined && source.system !== HUB_EVENTS_SYSTEM) {
+    const store = options.store ?? this.#deps.store;
+    // inside a transaction only its store may be read: the catalog reads through it, and never syncs a contract there
+    let entry = await this.#deps.catalog.get(name, options.store);
+    if (entry === undefined && source.system !== HUB_EVENTS_SYSTEM && options.store === undefined) {
       // its contract may have changed since the catalog last synced it
       await this.#deps.catalog.syncSystem(source.system);
       entry = await this.#deps.catalog.get(name);
@@ -181,10 +191,10 @@ export class EventService {
     if (size > EVENT_PAYLOAD_MAX) return this.#drop(name, source.system, 'size', `the payload is ${String(size)} bytes; at most ${String(EVENT_PAYLOAD_MAX)}`);
     if (!this.#rate.take(name, EventRateGate.capOf(type.decl.rate?.perMinute, type.rateCap))) return this.#drop(name, source.system, 'rate');
 
-    const store = options.store ?? this.#deps.store;
     const now = this.#deps.clock();
     const { actor, chat, cause, depth, causeTrigger } = await this.#context(source, input, store);
-    const aud = await this.#owners(stampAudience(type.decl.audience, input.payload), store);
+    // an audience given is the hub's own word (the link's emits never carry one)
+    const aud = await this.#owners(input.audience === undefined ? stampAudience(type.decl.audience, input.payload) : [...input.audience], store);
     const subject = type.decl.subject;
     const subjectId = subject === undefined ? undefined : input.payload[subject.field];
     const subjectKind = subject === undefined ? undefined : 'record' in subject ? subject.record : subject.kind;
@@ -214,8 +224,9 @@ export class EventService {
       ...(type.decl.family === undefined ? {} : { family: type.decl.family }),
     };
     await store.table('events').insert(record);
-    this.#tally(name, now, undefined);
     const publish = (): void => {
+      // counted once it is in the log: a transaction that rolls back never calls this
+      this.#tally(name, now, undefined);
       this.#deps.bus.publish('event', { seq, id, name, system: source.system });
       if (type.decl.audit === true && actor !== undefined) this.#audit(record, actor);
       for (const listener of this.#stored) {
@@ -249,7 +260,7 @@ export class EventService {
         actor = (await store.table('turns').get(run.turn))?.user.id ?? run.actor;
         chat ??= run.session;
       }
-      const carried = await this.#deps.runCause?.(source.run);
+      const carried = await this.#deps.runCause?.(source.run, store);
       if (carried !== undefined && cause === undefined) { cause = carried.event; depth = carried.depth + 1; causeTrigger = carried.trigger; }
     }
     if (cause !== undefined && depth === 0) {

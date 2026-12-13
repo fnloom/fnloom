@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The board view: columns by any field of a task (`?columns=`: the state by default, or sub-status, assignee, category,
- * type, priority, board, executor or due) and optional swimlanes by another (`?lanes=`), each column and lane with its
+ * type, priority, board, executor or due, or a choice field of the task type's own, `field:<key>`, offered when the
+ * board is filtered to one type or every shown task's type has it) and optional swimlanes by another (`?lanes=`), each column and lane with its
  * count. The board scrolls in one box both ways: the column headers stay at its top as it scrolls down, and the lanes
  * move sideways together with their titles kept at the left. Drag a card to another column or lane to set that field
  * (a state along the allowed moves, asking for the reason a failure needs; a category swapped for another); a cell
@@ -11,7 +12,7 @@
 import { computed, ref } from 'vue';
 import { TASK_STATES, type TaskRow } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
-import { boardOf, columnsFor, dropChange, NONE, GROUP_KINDS, GROUP_LABELS, groupsOf, LANE_KINDS, type DropChange, type Group, type GroupKind, type GroupNames, type LaneKind } from '../logic/board.ts';
+import { boardOf, choiceFields, columnsFor, dropChange, fieldGrouping, fieldOf, NONE, GROUP_KINDS, groupingFrom, groupingLabel, groupsOf, type DropChange, type Grouping, type Group, type GroupNames, type LaneGrouping } from '../logic/board.ts';
 import { assigneeLabel, dueWords, isAgentAssignee } from '../logic/format.ts';
 import { useFilters, useTaskGraph } from '../loaders.ts';
 import FilterBar from './FilterBar.vue';
@@ -26,16 +27,28 @@ const filters = useFilters();
 const graph = useTaskGraph(filters);
 const columnsText = host.query.bind('columns', 'state');
 const lanesText = host.query.bind('lanes', 'none');
-const columnKind = computed((): GroupKind => GROUP_KINDS.find((k) => k === columnsText.value) ?? 'state');
-const laneKind = computed((): LaneKind => LANE_KINDS.find((k) => k === lanesText.value && k !== columnKind.value) ?? 'none');
-/** The pickers' choices: "Columns: priority" in the bar (no label shown), "Priority" under the sheet's label. */
-const columnChoices = (sheet: boolean) => GROUP_KINDS.map((k) => ({ value: k, label: sheet ? GROUP_LABELS[k] : `Columns: ${GROUP_LABELS[k].toLowerCase()}` }));
-const laneChoices = (sheet: boolean) => LANE_KINDS.filter((k) => k !== columnKind.value).map((k) => ({ value: k, label: k === 'none' ? (sheet ? 'None' : 'No lanes') : sheet ? GROUP_LABELS[k] : `Lanes: ${GROUP_LABELS[k].toLowerCase()}` }));
 const states = computed(() => columnsFor(filters.value.states));
+/**
+ * The task type choice fields the board can group by: the filter's type's when it picks one, else those every shown
+ * task's type has (a task without a type has none). The rows carry each task's field values.
+ */
+const fields = computed(() => {
+  const picked = filters.value.types;
+  if (picked.length === 1) { return choiceFields([setup.typeOf(picked[0])]); }
+  const shown = graph.tasks.value.filter((task) => states.value.includes(task.state));
+  return choiceFields([...new Set(shown.map((task) => task.type))].map((type) => setup.typeOf(type)));
+});
+const groupings = computed((): Grouping[] => [...GROUP_KINDS, ...fields.value.map((field) => fieldGrouping(field.key))]);
+const columnKind = computed((): Grouping => groupingFrom(columnsText.value, fields.value) ?? 'state');
+const laneKind = computed((): LaneGrouping => { const lane = groupingFrom(lanesText.value, fields.value); return lane === undefined || lane === columnKind.value ? 'none' : lane; });
+const label = (grouping: Grouping): string => groupingLabel(grouping, fields.value);
+/** The pickers' choices: "Columns: priority" in the bar (no label shown), "Priority" under the sheet's label. */
+const columnChoices = (sheet: boolean) => groupings.value.map((k) => ({ value: k, label: sheet ? label(k) : `Columns: ${label(k).toLowerCase()}` }));
+const laneChoices = (sheet: boolean) => [{ value: 'none', label: sheet ? 'None' : 'No lanes' }, ...groupings.value.filter((k) => k !== columnKind.value).map((k) => ({ value: k, label: sheet ? label(k) : `Lanes: ${label(k).toLowerCase()}` }))];
 const names = computed((): GroupNames => ({
   category: setup.categoryName, type: setup.typeName, board: setup.boardName, executor: (id) => setup.executors.value.find((e) => e.id === id)?.value.name,
   state: setup.stateLabel, priority: (p) => setup.look('priority', p).label, styles: setup.styles.value,
-  me, now: now.value,
+  me, now: now.value, fields: fields.value,
   known: {
     category: setup.categories.value.filter((c) => c.value.board === undefined || filters.value.board === undefined || c.value.board === filters.value.board).map((c) => c.id),
     type: setup.types.value.filter((t) => t.value.board === undefined || filters.value.board === undefined || t.value.board === filters.value.board).map((t) => t.id),
@@ -57,7 +70,7 @@ function dropsOn(column: Group, lane: Group): DropChange[] | string {
   const allowed = setup.statesOf(drag.task.type);
   // a sub-status is checked against the state the same drop moves it to
   const after = columnKind.value === 'state' ? TASK_STATES.find((s) => s === column.key) : laneKind.value === 'state' ? TASK_STATES.find((s) => s === lane.key) : undefined;
-  const context = { styles: setup.styles.value, after, stateLabel: setup.stateLabel };
+  const context = { styles: setup.styles.value, after, stateLabel: setup.stateLabel, fields: fields.value };
   const changes = [dropChange(drag.task, columnKind.value, drag.column, column, allowed, context), dropChange(drag.task, laneKind.value, drag.lane, lane, allowed, context)].filter((c): c is DropChange => c !== undefined)
     // a state move first: it resets the sub-status, which the other change may then set
     .sort((a, b) => (a.kind === 'move' ? 0 : 1) - (b.kind === 'move' ? 0 : 1));
@@ -92,7 +105,7 @@ async function drop(column: Group, lane: Group): Promise<void> {
 /** A column head's colour mark: a state's, a priority's or a sub-status's configured colour. */
 function headTint(column: Group): Record<string, string> {
   const kind = columnKind.value;
-  if (column.key === NONE || (kind !== 'state' && kind !== 'priority' && kind !== 'subStatus' && kind !== 'type' && kind !== 'category')) { return {}; }
+  if (column.key === NONE || fieldOf(kind) !== undefined || (kind !== 'state' && kind !== 'priority' && kind !== 'subStatus' && kind !== 'type' && kind !== 'category')) { return {}; }
   return { '--mark': setup.look(kind, kind === 'subStatus' ? column.label : column.key).color };
 }
 const cellKey = (column: Group, lane: Group) => `${lane.key}/${column.key}`;

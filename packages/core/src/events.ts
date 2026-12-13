@@ -22,14 +22,21 @@
 import { z } from 'zod';
 import { GinTypeDef } from './gin.ts';
 import { FN_LOCAL_NAME_PATTERN } from './model-names.ts';
-import { ActorId, IDS, InstanceName, JsonObject, LocalName, QualifiedName, RunId, SessionId, SystemName, Timestamp, splitName, type IdOf } from './primitives.ts';
+import { ActorId, ConnectionId, IDS, InstanceName, JsonObject, LocalName, QualifiedName, RunId, SessionId, SystemName, Timestamp, splitName, type IdOf } from './primitives.ts';
 
 // ─── Limits and constants ─────────────────────────────────────────────────────
 
 /** The feature a hub names in its welcome (`Welcome.features`) when it keeps events. */
 export const EVENTS_FEATURE = 'events';
+/**
+ * The feature a hub names in its welcome when it knows a stored type's declared refs and indexes (`RecordStorage.refs`,
+ * `RecordStorage.indexes`) and a queryable type (`TypeDecl.query`). A hub without it (0.12 and before) drops them from a
+ * manifest, and hashes a contract that has them differently (an install card's check), so a system sends them only to
+ * a hub that names it (the SDK's `manifestForHub`, `previewForHub`).
+ */
+export const REFS_FEATURE = 'refs';
 /** The features this code's hub has. */
-export const HUB_FEATURES = [EVENTS_FEATURE] as const;
+export const HUB_FEATURES = [EVENTS_FEATURE, REFS_FEATURE] as const;
 
 /** The largest payload, encoded as JSON (bytes). Carry ids and short summaries, never bodies or secrets. */
 export const EVENT_PAYLOAD_MAX = 65_536;
@@ -223,6 +230,9 @@ export const EventDecl = z.object({
   deprecated: z.string().optional(),
 });
 export type EventDecl = z.infer<typeof EventDecl>;
+
+/** A record event's declaration, as the hub makes it from a stored type: the type's own name and the change (`Task.created`). */
+export const RecordEventDecl = EventDecl.extend({ name: z.string().regex(RECORD_EVENT_PATTERN, 'a record event is <Type>.created, .updated or .removed') });
 
 /** An object type's props as the wire has them. */
 const ObjProps = z.record(z.string(), z.object({ type: GinTypeDef }).loose());
@@ -505,7 +515,8 @@ export const EventTypeRecord = EventSettings.extend({
   name: QualifiedName,
   system: SystemName,
   origin: EventOrigin,
-  decl: EventDecl,
+  /** The declaration (a record event's names its stored type: `Task.created`). */
+  decl: z.union([EventDecl, RecordEventDecl]),
   /** The hash of the payload type (`decl.payload`), compared when a system's update changes it. */
   typeHash: z.string(),
   /** `gone`: no longer declared (its events stay readable); `changed`: its payload changed in a way that breaks listeners. */
@@ -544,6 +555,8 @@ export const EventConsumerRecord = z.object({
   status: z.enum(['running', 'paused', 'behind']),
   /** Personal events of other people an admin let a system hear (by event name). */
   personal: z.array(QualifiedName).optional(),
+  /** Event types it hears that an admin turned off (it hears nothing of them until they are on again). */
+  off: z.array(QualifiedName).optional(),
   /** Whether it hears test events. */
   tests: z.boolean().optional(),
   /** How many events behind it was last time it looked, and how old the oldest unread one was (ms). */
@@ -634,6 +647,8 @@ export const HubEventsBatch = z.object({
   events: z.array(EventView).min(1).max(EVENT_BATCH_MAX),
   /** The trigger engine's consumer only: the triggers each event is for. */
   triggers: z.array(TriggerDelivery).optional(),
+  /** The trigger engine's consumer only: the admin's events settings it must keep to (Settings › Hub › Events). */
+  settings: z.object({ maxDepth: z.number().int().min(1), firingsPerDay: z.number().int().min(0) }).optional(),
 });
 export type HubEventsBatch = z.infer<typeof HubEventsBatch>;
 
@@ -672,3 +687,158 @@ export const TriggerListen = z.object({
   paused: z.unknown().optional(),
 }).loose();
 export type TriggerListen = z.infer<typeof TriggerListen>;
+
+// ─── The hub option and the admin API ─────────────────────────────────────────
+
+/** The hub option holding the events settings (`hubOptions`, Settings › Hub › Events). */
+export const EVENTS_OPTION = 'events';
+
+/** Who may make listeners (triggers): everyone, admins, or the members of some groups (and admins). */
+export const EventListenerMakers = z.union([z.enum(['everyone', 'admins']), z.array(ActorId).min(1)]);
+export type EventListenerMakers = z.infer<typeof EventListenerMakers>;
+
+/**
+ * The hub's events settings: who may make triggers and with which reaction presets (absent: all but "call any fn"),
+ * each person's daily caps, how deep a cause chain may go before triggers stop firing, whether personal events may be
+ * embedded by a cloud embedder, and the kill switch that pauses every trigger (events still store).
+ */
+export const EventsHubSettings = z.object({
+  triggers: z.object({
+    who: EventListenerMakers,
+    /** The reaction presets people who aren't admins may use (the trigger builder's); absent: all but `fn`. */
+    kinds: z.array(z.string().min(1).max(40)).max(40).optional(),
+  }),
+  perPerson: z.object({
+    firingsPerDay: z.number().int().min(0).max(100_000),
+    activeTriggers: z.number().int().min(0).max(10_000),
+    /** Spend through triggers a day (USD); absent: the person's own budgets decide. */
+    spendPerDay: z.number().min(0).max(100_000).optional(),
+  }),
+  maxDepth: z.number().int().min(1).max(EVENT_MAX_DEPTH_CAP),
+  /** Embed `personal` events with a cloud embedder too (default: only a local one embeds them). */
+  embedPersonalInCloud: z.boolean(),
+  /** "Pause all triggers": the trigger engine fires nothing while on; events still store. */
+  pauseTriggers: z.boolean(),
+});
+export type EventsHubSettings = z.infer<typeof EventsHubSettings>;
+
+/** The events settings a hub starts with. */
+export const EVENTS_HUB_DEFAULT: EventsHubSettings = {
+  triggers: { who: 'everyone' }, perPerson: { firingsPerDay: 500, activeTriggers: 50 }, maxDepth: EVENT_MAX_DEPTH, embedPersonalInCloud: false, pauseTriggers: false,
+};
+
+/** The events settings with who set them last. */
+export const EventsHubSettingsView = z.object({ value: EventsHubSettings, setBy: ActorId.optional(), updatedAt: Timestamp.optional() });
+export type EventsHubSettingsView = z.infer<typeof EventsHubSettingsView>;
+
+/** What the catalog page asks: one system's types, one origin, or words in names and descriptions. */
+export const EventCatalogQuery = z.object({
+  system: SystemName.optional(),
+  origin: EventOrigin.optional(),
+  text: z.string().max(200).optional(),
+  /** Counts over the last this many days (default 1). */
+  days: z.number().int().min(1).max(EVENT_COUNTS_DAYS).optional(),
+});
+export type EventCatalogQuery = z.infer<typeof EventCatalogQuery>;
+
+/** One catalog row: the type with its settings, its counts over the asked days, and the consumers that hear it. */
+export const EventTypeRow = EventTypeRecord.extend({
+  count: z.number().int().min(0),
+  dropped: z.number().int().min(0),
+  /** The durable consumers whose patterns match it (`system:tasks`, `triggers`). */
+  heardBy: z.array(z.string()),
+});
+export type EventTypeRow = z.infer<typeof EventTypeRow>;
+
+/** A change to one type's settings (only the fields given change). */
+export const SetEventSettings = z.object({ name: QualifiedName, settings: EventSettings.partial() });
+export type SetEventSettings = z.infer<typeof SetEventSettings>;
+
+/** Every type of a system on or off (of one origin: its record events, its declared ones), or only those off by default. */
+export const SetSystemEvents = z.object({ system: SystemName, enabled: z.boolean(), origin: EventOrigin.optional(), offByDefault: z.boolean().optional() });
+export type SetSystemEvents = z.infer<typeof SetSystemEvents>;
+
+/**
+ * A page of the log, newest first (`before`: the seq to read below, from the last page's `next`), filtered by names
+ * or patterns, systems, subject, who caused it, a time range and words in titles. Only what the asker may see.
+ */
+export const EventLogQuery = z.object({
+  before: z.number().int().min(1).optional(),
+  /** Names or patterns (`tasks/task.done`, `*\/mail.received`, `tasks/*`). */
+  events: z.array(z.string().min(1).max(200)).max(50).optional(),
+  systems: z.array(SystemName).max(50).optional(),
+  subject: EventSubjectRef.optional(),
+  actor: ActorId.optional(),
+  run: RunId.optional(),
+  from: Timestamp.optional(),
+  to: Timestamp.optional(),
+  /** Words the title holds (a plain match; search by meaning is the search page's). */
+  text: z.string().max(200).optional(),
+  tests: z.boolean().optional(),
+  limit: z.number().int().min(1).max(EVENT_PAGE).optional(),
+});
+export type EventLogQuery = z.infer<typeof EventLogQuery>;
+
+/** One event as a list or the tail shows it: no payload, and `withheld` when its payload opens only on purpose. */
+export const EventLogItem = EventView.omit({ payload: true, for: true }).extend({
+  /** An admin looking at someone's personal event: its payload opens only with "Show details" (audited). */
+  withheld: z.literal(true).optional(),
+});
+export type EventLogItem = z.infer<typeof EventLogItem>;
+
+export const EventLogPage = z.object({ items: z.array(EventLogItem), next: z.number().int().min(1).optional() });
+export type EventLogPage = z.infer<typeof EventLogPage>;
+
+/** One event by id; `details` opens a personal payload an admin would otherwise not see (and is audited). */
+export const EventGet = z.object({ id: EventId, details: z.boolean().optional() });
+export type EventGet = z.infer<typeof EventGet>;
+
+/** One event in full: its payload (unless withheld), the event that caused it and the ones it caused. */
+export const EventDetail = z.object({
+  event: EventView,
+  withheld: z.literal(true).optional(),
+  /** Its payload's untrusted fields (outsiders wrote them). */
+  untrusted: z.array(z.string()),
+  cause: EventLogItem.optional(),
+  caused: z.array(EventLogItem),
+});
+export type EventDetail = z.infer<typeof EventDetail>;
+
+/** Counts per event over a time range (hourly rows summed across hubs), or per hour of one event. */
+export const EventCountsQuery = z.object({
+  names: z.array(QualifiedName).max(500).optional(),
+  system: SystemName.optional(),
+  from: Timestamp,
+  to: Timestamp,
+  /** Per hour (one name), for a sparkline. */
+  hourly: z.boolean().optional(),
+});
+export type EventCountsQuery = z.infer<typeof EventCountsQuery>;
+
+export const EventCounts = z.object({
+  counts: z.array(z.object({ name: QualifiedName, count: z.number().int().min(0), dropped: z.number().int().min(0) })),
+  hours: z.array(z.object({ hour: z.string(), count: z.number().int().min(0), dropped: z.number().int().min(0) })).optional(),
+});
+export type EventCounts = z.infer<typeof EventCounts>;
+
+/** An admin's tick for the personal events of other people a listening system may hear (`EventConsumerRecord.personal`). */
+export const SetConsumerPersonal = z.object({ consumer: z.string().min(1), personal: z.array(QualifiedName).max(500) });
+export type SetConsumerPersonal = z.infer<typeof SetConsumerPersonal>;
+
+/** Who a live tail subscription is for: the signed-in person. */
+export const EventTailParams = z.object({ user: ActorId });
+export type EventTailParams = z.infer<typeof EventTailParams>;
+
+// ─── Connections ──────────────────────────────────────────────────────────────
+
+/**
+ * A system tells the hub a person's connection failed even after a refresh (`connectionProblem`, `ctx.connectionProblem`):
+ * a 401, a revoked grant. The hub marks it as needing to be connected again and fires `hub/connection.needs_reconnect`
+ * once, until the person connects it again. Every connect system reports this one way instead of declaring its own event.
+ */
+export const ConnectionProblem = z.object({
+  connection: ConnectionId,
+  /** What went wrong, in a few words the person reads ("Google said the sign-in was revoked"). */
+  problem: z.string().min(1).max(300),
+});
+export type ConnectionProblem = z.infer<typeof ConnectionProblem>;

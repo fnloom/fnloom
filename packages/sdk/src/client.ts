@@ -308,7 +308,7 @@ export interface PageHost {
    */
   openChat(start: ChatStart): Promise<void>;
   readonly components: SharedComponents;
-  /** Runs the page starts and waits on, as the person's own runs in a harness chat (made on first use, or `attach`ed). */
+  /** Runs the page starts and waits on, as the person's own runs outside any chat (or in an `attach`ed one). */
   runs(options: PageRunsOptions): PageRuns;
   /** The approvals waiting on the person outside any chat. */
   readonly inbox: PageInbox;

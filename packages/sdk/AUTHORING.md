@@ -2264,6 +2264,10 @@ Task: type({
   with a picker of the target's records (or people, or resources).
 - The relations refs make, both ways, are `relationsOf(type, types, sees)` from `@fnloom/core`, which the records
   query reads.
+- **Older hubs:** a hub from 0.12 and before (its welcome has no `refs` feature) is sent the type without its refs,
+  `indexes` and `query`: it doesn't check or apply them, and records work as before. An install card's contract that
+  declares them isn't sent to such a hub either (it would hash what it keeps of it and refuse the card), so its card
+  goes without the "what it changes" summary.
 
 The record carries the id (`rec_…`), version, times and who changed it; the value is only the type's fields. A type
 that cards and methods need with its id (the notes' `NoteEntry`) is a separate named type the fns return.
@@ -2400,6 +2404,11 @@ interface RecordsInput<T> {
   refs?: { [K in RefKeys<T>]?: RecordRefInput };
   /** Top-level fields the hub indexes besides the refs, for the lists that filter or sort on them most. */
   indexes?: Array<keyof T & string>;
+  /**
+   * `false`: the hub's record events for this type (`<system>/<Type>.created|updated|removed`) start off, because the
+   * system's own declared events say what its changes mean. Absent: on (off for a type synced from a service).
+   */
+  events?: false;
 }
 ```
 
@@ -10854,6 +10863,13 @@ interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extend
    */
   updateConnection(update: ConnectionUpdate['update']): Promise<void>;
   /**
+   * Say this run's connection failed even after a refresh (a 401, a revoked grant), with why in plain words: the hub
+   * marks it as needing to be connected again, tells its person, and fires `hub/connection.needs_reconnect` once until
+   * they do. Use this for every such failure instead of declaring an event of your own. Throws when the run has no
+   * connection. On a hub without events it is told as an expired connection.
+   */
+  connectionProblem(problem: string): Promise<void>;
+  /**
    * Give a fn of this system (one this run added, a saved form) to the run's person, with who else may use it. They
    * own it from then on and can change that on the fn's page. Resolves once the hub has it.
    */
@@ -12342,6 +12358,57 @@ see: its own events, `members` events, record events of its own types (any type 
 fns, and person events (personal ones only when an admin allows it), each with `event.for` the person it is about; act
 as them (`ctx.runs.start`), never as a super-user. While it is disconnected its place is kept, and it catches up when
 it connects. `payloadOf(ref, event)` reads an `unknown` payload as one event's type, throwing when it doesn't fit.
+
+### Record events and the hub's own events
+
+Every stored type gets three events without declaring them: `<system>/<Type>.created`, `.updated` and `.removed`
+(`chores/Task.updated`). The hub writes each in the same transaction as the record, so the log never tells of a change
+that rolled back and never misses one that committed. The payload names the record (`type`, `id`, `title`, `version`,
+`owner`), who changed it (`by`, `bySystem`, `run`), and its value typed by the record's own type: `after` for a save,
+`before` for a removal, and for an update `changed` (the top-level fields that differ) with `before` holding only their
+old values. Their audience is the record's: whoever sees the type, and its owner for a person-owned one (still its
+owner's once removed). One call that changes more than 50 records of a type (a removal clearing the refs of many)
+writes one `hub/records.bulk_changed` with the counts instead.
+
+They start on, except for types synced from a service (their sync kit's events say it better) and types the system
+marks `events: false` in `records`, for when its own declared events say what a change means:
+
+```ts
+export const Task = type({ description: 'A chore.', shape: TaskShape, display: { label: 'Task', title: 'name' },
+  records: { shape: 'table', owner: 'shared', search: { text: ['name'] }, events: false } });
+```
+
+A record event says a row changed; a declared event says what it means (`task.moved` with `from` and `to`). Listeners
+mostly want the second; generic tools (copying to a sheet, backups) want the first.
+
+The hub's own events are under `hub/`: chats and messages, runs and approvals, fns, systems, connections, context,
+models and spend, people, the vault, workers, updates, backups and the hub itself (`hub/run.settled`,
+`hub/connection.needs_reconnect`, `hub/budget.warning`, `hub/provider.down`, …). A system listens to them as to any
+event, and always hears the ones about itself.
+
+### A connection that needs connecting again
+
+When a person's connection fails even after a refresh (the service answers 401, the grant was revoked), say so with
+`ctx.connectionProblem`, in words the person reads:
+
+```ts
+if (response.status === 401) await ctx.connectionProblem('Google said the sign-in was revoked.');
+```
+
+The hub marks the connection as needing to be connected again, tells its person, and fires
+`hub/connection.needs_reconnect` once, until they do. Every connect system reports it this way instead of declaring an
+event of its own. On a hub from before events it is told as an expired connection.
+
+### What admins control
+
+Admins see every event type on Admin › Events and choose, per type: on or off, who may listen (everyone who may see
+it, chosen groups, or admins), how long its events are kept, whether the payload is kept in full or only the title and
+subject, whether it is embedded, and a lower rate cap. Turning an event off stops storing it and pauses its listeners
+(each is told once); turning it back on never replays what wasn't stored. A declaration's `listenable: 'admins'` is a
+floor an admin can only tighten, and an event only admins could see is only for admins to listen to.
+
+A system that `listens` to other people's `personal` events (their mail, calendar, files) hears them only once an
+admin ticks each one for it on Admin › Events; a person's own connection's events need no tick.
 
 ### Reacting for people: triggers
 
@@ -14026,10 +14093,10 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `openChat({ title, run? })` | starts a new chat as the person, runs `run` (`{ fn, args }`) there first as the person's own run, and goes to it (the widgets page opens a saved widget this way) |
 | `chatHref(session)` / `goChat(session)` | a link to, and a move to, one of the person's chats (an item's own chat) |
 | `runHref(run)` / `goRun(run)` | a link to, and a move to, a run's own page (`/run/<run>`: its result, tree, approval card and Undo), for a run outside any chat |
-| `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run in a harness chat (made the first time, named by `title`, or `attach(session)`ed), so approval rules apply and the chat records it; it resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). The chat's `approvals` (with `argsOf(run)`) are answered with `approve`; `close()` when the page goes |
+| `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run, started outside any chat, so approval rules apply and its run page records it (result, tree, Undo); no chat is made for it. It resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). A run that asks first waits in the person's inbox and in `approvals` (with `argsOf(run)`), answered on the page with `approve` (`waiting` is called once when it stops). `attach(session)` runs them in a chat the page chose on purpose (an item's own chat) instead, and its approvals join `approvals`. `run` is for changes the person makes: read what the page shows through `hub` (`records`, `readFn`), never with `run`, so a visit leaves no runs behind. `close()` when the page goes (`title` once named a chat; no chat is made now) |
 | `inbox` | the approvals waiting outside any chat, for runs the page knows wait on the person: `load(runs)`, `byRun(run)`, `decide` |
 | `notify` / `format` / `live(refresh, every)` | the app's toasts (`ok`, `error`); money and times as the app writes them (`cost`, `relativeTime`, `fullTime`); and keeping the page live (every `every` ms while it is in view, once more when it comes back) |
-| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor` and `RecordPicker` (the record picker, below); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`, so it may be remembered), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
 
 **Picking records.** A field that holds the ids of records of a stored type (a task's project, a declared ref) is
 picked by the records' titles, never typed as an id. On a page, `host.components.RecordPicker` (`RecordPickerProps`:
@@ -15371,7 +15438,7 @@ interface PageHost {
    */
   openChat(start: ChatStart): Promise<void>;
   readonly components: SharedComponents;
-  /** Runs the page starts and waits on, as the person's own runs in a harness chat (made on first use, or `attach`ed). */
+  /** Runs the page starts and waits on, as the person's own runs outside any chat (or in an `attach`ed one). */
   runs(options: PageRunsOptions): PageRuns;
   /** The approvals waiting on the person outside any chat. */
   readonly inbox: PageInbox;
@@ -15654,20 +15721,22 @@ interface RecordPickerProps {
 
 interface · `import { PageRuns } from '@fnloom/sdk'`
 
-Runs a page starts (`host.runs({ title })`): each is the person's own run in a harness chat, so the hub's approval
-rules see it and the chat records it. The chat is made the first time something runs, unless `attach` names one (an
-item's own chat). A run that stops for approval waits in `approvals`, answered on the page (`components.Approval`
-with `inChat`) or in the chat. Its fields are reactive.
+Runs a page starts (`host.runs({ title })`): each is the person's own run, started outside any chat, so the hub's approval
+rules see it and its run page records it (its result, tree and Undo), and no chat is made for it. A run that stops
+for approval waits in the person's inbox and in `approvals`, answered on the page (`components.Approval`) or from the
+inbox. `attach` ties the runs to a chat the page chose on purpose (an item's own chat) instead: they run there and
+its approvals are in `approvals` too. Use `run` for changes the person makes; read what a page shows with the hub
+client's reads (`host.hub`), never with `run`, so a visit leaves no runs behind. Its fields are reactive.
 
 ```ts
 interface PageRuns {
-  /** The approvals waiting in the chat, oldest first. */
+  /** The approvals waiting on the person for these runs (and in an attached chat), oldest first. */
   readonly approvals: readonly Approval[];
-  /** What the chat's last call or answer couldn't do, in words; '' when nothing failed. */
+  /** What the last run or answer couldn't do, in words; '' when nothing failed. */
   readonly problem: string;
-  /** A run's args in the chat, once known (to tell which approvals are about what the page shows). */
+  /** A run's args, once known (to tell which approvals are about what the page shows). */
   argsOf(run: RunId): Json | undefined;
-  /** Run in this chat instead of making one; nothing changes once a chat is open. */
+  /** Run in this chat (an item's own) instead of outside any chat; the first one attached stays. */
   attach(session: SessionId): void;
   /**
    * Run a fn, resolving when it settles with its output or why not (never early: a run the hub says is done ends with
@@ -15678,7 +15747,7 @@ interface PageRuns {
   approve(approval: Approval, approve: boolean, remember: Remember, reason: string, answer: Json | undefined): Promise<boolean>;
   /** Read the runs the approvals wait on again (one may have been answered elsewhere). */
   refresh(): void;
-  /** Stop listening to the chat (the page left). */
+  /** Stop following the runs (the page left). */
   close(): void;
 }
 ```
@@ -15689,7 +15758,8 @@ Refers to: [`Approval`](#core-approval), [`InstanceName`](#core-instancename), [
 
 interface · `import { PageRunsOptions } from '@fnloom/sdk'`
 
-What a page's runs are called in: the chat made for them is named by `title` (read when it is made).
+Options of `host.runs`. `title` (the page's name for its runs) once named a chat made for them; runs make no chat
+now, so the app doesn't read it.
 
 ```ts
 interface PageRunsOptions {
@@ -17114,7 +17184,9 @@ The rest comes from the `marketplace/` folder, which the build copies into the p
 - Screenshots, listed in `system.json` `screenshots` (`[{ "path": "marketplace/config-desktop-light.png", "title":
   "Config page" }]`, at most six, PNG, JPEG or WebP, 600 KB at most each). In the fnloom repository `npm run
   marketplace:shots` makes each system's config page screenshot (desktop, light) with the config-page ui-tests, writes
-  it to `marketplace/config-desktop-light.png` and lists it first.
+  it to `marketplace/config-desktop-light.png` and lists it first; a system with pages of its own can list shots of
+  them in the script's `PAGE_SHOTS` (tasks shows its list, tree, board, graph and gantt), made by the ui-test feature
+  that shoots those pages and listed after the config page.
 
 ### Publishing to the marketplace
 
@@ -17617,6 +17689,8 @@ class FakeHub {
   readonly logs: LogLine[];
   /** Refreshed (or expired) credentials systems handed back (`connectionUpdate`). */
   readonly connectionUpdates: Array<HubBody<'connectionUpdate'>>;
+  /** Connections systems said failed even after a refresh (`connectionProblem`). */
+  readonly connectionProblems: Array<HubBody<'connectionProblem'>>;
   /** Sources a watch said changed (`sourceChanged`). */
   readonly sourcesChanged: Array<HubBody<'sourceChanged'>>;
   /** The token `sourceToken` answers a watch with; unset: it answers `CONNECTION_NEEDED`. */
@@ -17901,6 +17975,12 @@ interface FakeHubOptions {
    * a hub from before events: emits are no-ops in the system, and its manifest comes without them.
    */
   events?: boolean;
+  /**
+   * Whether it knows declared refs and indexes and queryable types (default true): its welcome names the `refs`
+   * feature. False is a hub from 0.12 and before: its manifest comes without them, and an install card without a
+   * contract that has them.
+   */
+  refs?: boolean;
 }
 ```
 
@@ -23540,7 +23620,7 @@ type ApprovalPreview = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -23735,7 +23815,7 @@ type ApprovedRun = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -23887,7 +23967,7 @@ type PairingGrantRequest = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -24713,6 +24793,7 @@ type RecordStorage = {
     onRemove?: "keep" | "clear" | "refuse" | undefined;
   }> | undefined;
   indexes?: string[] | undefined;
+  events?: false | undefined;
 };
 ```
 
@@ -25217,7 +25298,7 @@ grants gets the base only. The hub refuses (and logs as a `RefusalRecord`) anyth
 
 ```ts
 type SystemGrants = {
-  hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+  hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
   models?: {
     roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     models?: string[] | undefined;
@@ -25369,7 +25450,7 @@ type PreviewAnswer = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -25491,6 +25572,7 @@ type PreviewAnswer = {
           onRemove?: "keep" | "clear" | "refuse" | undefined;
         }> | undefined;
         indexes?: string[] | undefined;
+        events?: false | undefined;
       } | undefined;
       query?: {
         def: Record<string, z.core.util.JSONType>;
@@ -26077,7 +26159,7 @@ type PreviewAnswer = {
     }[] | undefined;
     runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -26531,7 +26613,7 @@ type RunRequest = {
         };
         source?: string | undefined;
         grants?: {
-          hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+          hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
           models?: {
             roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
             models?: string[] | undefined;
@@ -27471,6 +27553,7 @@ type Manifest = {
         onRemove?: "keep" | "clear" | "refuse" | undefined;
       }> | undefined;
       indexes?: string[] | undefined;
+      events?: false | undefined;
     } | undefined;
     query?: {
       def: Record<string, z.core.util.JSONType>;
@@ -28057,7 +28140,7 @@ type Manifest = {
   }[] | undefined;
   runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
   grants?: {
-    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+    hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
       roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;
@@ -28146,6 +28229,7 @@ type ManifestPatch = {
           onRemove?: "keep" | "clear" | "refuse" | undefined;
         }> | undefined;
         indexes?: string[] | undefined;
+        events?: false | undefined;
       } | undefined;
       query?: {
         def: Record<string, z.core.util.JSONType>;
@@ -28714,6 +28798,7 @@ type TypeDecl = {
       onRemove?: "keep" | "clear" | "refuse" | undefined;
     }> | undefined;
     indexes?: string[] | undefined;
+    events?: false | undefined;
   } | undefined;
   query?: {
     def: Record<string, z.core.util.JSONType>;
@@ -29798,7 +29883,7 @@ type Approval = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -30557,6 +30642,7 @@ type TypeDefinitions = {
         onRemove?: "keep" | "clear" | "refuse" | undefined;
       }> | undefined;
       indexes?: string[] | undefined;
+      events?: false | undefined;
     } | undefined;
     query?: {
       def: Record<string, z.core.util.JSONType>;

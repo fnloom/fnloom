@@ -6,12 +6,13 @@
  */
 import { reject } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
-import { runsSlice, compact, RunSummary, type LlmInteraction, type Run, type RunId, type SessionId, type TreeLlmCall, type TreeNode, type Turn, type TurnId } from '@fnloom/core';
+import { runsSlice, compact, RunSummary, type InstanceName, type Json, type QualifiedName, type LlmInteraction, type Run, type RunId, type SessionId, type TreeLlmCall, type TreeNode, type Turn, type TurnId, type UserView } from '@fnloom/core';
 import { selectOf, type HubStore } from '../../store/index.ts';
 import { subagentTurns } from '../../chat/subagents.ts';
 import type { HubServices } from '../../boot/index.ts';
 import { personOperations } from '../person-ops.ts';
-import { refuseChatViewer, visibleRun, visibleSession, visibleTurn, type FullHandlers } from './access.ts';
+import { openPersonTurn, refuseChatViewer, visibleRun, visibleSession, visibleTurn, type FullHandlers } from './access.ts';
+import { causeOf, noAccount, RunRefused } from '../../execution/errors.ts';
 import { allRows, someRows } from '../../store/rows.ts';
 import type { authPlugin } from './auth.ts';
 import type { HubReads } from '../reads.ts';
@@ -105,6 +106,43 @@ const CHAT_PAGE = 500;
 /** What a turn's tree never shows of its LLM calls: their requests and responses. */
 const TREE_UNREAD: Partial<LlmInteraction> = { request: { messages: [] }, response: undefined };
 
+/**
+ * Start a fn as the person's own run outside any chat (`startRun`: a system page's `host.runs`, the Data page's
+ * actions), in a turn of its own that ends when the run does. The hub's approval rules see it as the person's run: one
+ * that asks waits in their inbox. Refused like a chat's `!` run when they may not see the fn, it needs an account they
+ * haven't connected, or it can't be used now.
+ */
+export async function startPersonRun(
+  hub: Pick<HubServices, 'store' | 'execution' | 'clock' | 'catalog' | 'access' | 'log'>,
+  user: UserView,
+  data: { readonly fn: QualifiedName; readonly args: Json; readonly on?: InstanceName | undefined },
+): Promise<{ turn: TurnId; run: RunId }> {
+  const fn = await hub.catalog.fn(data.fn);
+  const access = await hub.access.scope(user.id);
+  if (fn === undefined || !access.seesFn(fn)) { throw reject(404, 'FN_NOT_FOUND', `No fn ${data.fn}.`); }
+  const connection = access.connection(fn, data.args);
+  if (connection?.state === 'missing') { throw reject(409, 'CONNECTION_MISSING', `${data.fn} acts as you: connect your account on the ${connection.page} page first.`); }
+  if (connection?.state === 'no-account') { throw reject(400, 'NO_ACCOUNT', noAccount(data.fn, connection).message); }
+  if (fn.available !== true) { throw reject(409, 'FN_UNAVAILABLE', `${data.fn} can't be used now: ${fn.available.detail}.`); }
+  const turn = await openPersonTurn(hub, user);
+  let started: Awaited<ReturnType<HubServices['execution']['runs']['start']>>;
+  try {
+    started = await hub.execution.runs.start({
+      fn: fn.name, args: data.args, turn: turn.id, key: 'person-run', actor: user.id, caller: user.id, priority: turn.priority, background: false, handlers: [],
+      ...(data.on === undefined ? {} : { on: data.on }),
+    });
+  } catch (error) {
+    await turn.finish(false);
+    const refused = causeOf(error, RunRefused);
+    if (refused !== undefined) { throw reject(400, 'RUN_REFUSED', refused.error.message); }
+    throw error;
+  }
+  await hub.store.table('turns').update(turn.id, { root: started.run });
+  void started.settled.then((outcome) => turn.finish(outcome.status === 'done'), () => turn.finish(false));
+  hub.log.info('run.person.started', { fn: fn.name, run: started.run, turn: turn.id, user: user.id });
+  return { turn: turn.id, run: started.run };
+}
+
 /** The runs plugin. */
 export function runsPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>, reads: HubReads) {
   const person = personOperations(hub);
@@ -119,6 +157,7 @@ export function runsPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       },
       tree: ({ data, user }) => reads.run_tree(data, user),
       run: ({ data, user }) => reads.run_get(data, user),
+      startRun: ({ data, user }) => startPersonRun(hub, user, data),
       llmCall: ({ data, user }) => reads.llm_call(data, user),
       waiting: async ({ data, user }) => {
         await visibleSession(hub, data.session, user);

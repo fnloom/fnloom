@@ -4,7 +4,7 @@
  * the one shown: its server's state, address, version and last output (`ollama/status`, read quietly as the admin on
  * that instance), its installed models (`ollama/models`) with an Offer switch each (the instance's config `offered`,
  * written back with the hub's `configureSystem`), and the server's actions, Install, Start, Stop, Pull and Remove,
- * each the admin's own run in an "Ollama" chat whose approval is answered here. A pull's progress is read again every
+ * each the admin's own run (outside any chat) whose approval is answered here. A pull's progress is read again every
  * second while it runs. Get a model lists aeye's catalog (`ModelPicker`): one tap pulls a model, and once it is pulled
  * the page offers to offer it to the chat. `?pull=<model>` (the config page's Get) starts that pull on arrival, on the
  * instance `?on=` names, or the only one (with several, it asks which). On a phone the facts stack, the buttons wrap
@@ -55,7 +55,7 @@ const pulled = ref('');
 /** `?pull=<model>`: a pull asked for from elsewhere (the config page's Get), started on arrival. */
 const pullAsked = host.query.bind('pull');
 
-/** The admin's runs, in one "Ollama" chat; its approvals are answered on this page. */
+/** The admin's own runs (no chat is made for them); their approvals are answered on this page. */
 let runs: PageRuns | undefined;
 const runsOf = (): PageRuns => { runs ??= host.runs({ title: () => 'Ollama' }); return runs; };
 const approvals = computed(() => (busy.value === '' ? [] : runs?.approvals ?? []));

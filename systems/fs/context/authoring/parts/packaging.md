@@ -233,7 +233,9 @@ The rest comes from the `marketplace/` folder, which the build copies into the p
 - Screenshots, listed in `system.json` `screenshots` (`[{ "path": "marketplace/config-desktop-light.png", "title":
   "Config page" }]`, at most six, PNG, JPEG or WebP, 600 KB at most each). In the fnloom repository `npm run
   marketplace:shots` makes each system's config page screenshot (desktop, light) with the config-page ui-tests, writes
-  it to `marketplace/config-desktop-light.png` and lists it first.
+  it to `marketplace/config-desktop-light.png` and lists it first; a system with pages of its own can list shots of
+  them in the script's `PAGE_SHOTS` (tasks shows its list, tree, board, graph and gantt), made by the ui-test feature
+  that shoots those pages and listed after the config page.
 
 ### Publishing to the marketplace
 

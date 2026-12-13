@@ -61,6 +61,7 @@ export interface RuntimeRunBase extends Services, OutcomeHelpers, Proposals, Dec
   readonly connection: RunConnection | undefined;
   readonly approved: ApprovedRun | undefined;
   updateConnection(update: ConnectionUpdate['update']): Promise<void>;
+  connectionProblem(problem: string): Promise<void>;
   shareFn(fn: string, share: ShareRule): Promise<void>;
   usableFns(fns: readonly string[]): Promise<string[]>;
   onPause(hook: () => unknown): void;

@@ -26,6 +26,7 @@ import type { PeopleRules } from '../access/people.ts';
 import { columnOf, fieldOpsOf, filterable, queryable, recordFields, type RecordField } from './fields.ts';
 import type { DataAsker, DataService } from './index.ts';
 import type { DataQueryService } from './query/service.ts';
+import type { RecordChangeBy, RecordEvents } from '../events/records.ts';
 import { applyRemovalRules, idsIn, refProblems, type RefType, type RefUse, type RemovalOutcome } from './refs.ts';
 
 /** What the data service uses. */
@@ -51,6 +52,11 @@ export interface DataDeps {
    * auditable event, `record.refs`). Absent (a test), nobody is told.
    */
   readonly refsApplied?: (event: RefsApplied) => void;
+  /**
+   * Writes the hub events of a call's changes inside its transaction (`events/records.ts`), so the log holds them
+   * exactly when the changes commit; what it returns tells the bus once they have. Absent (a test), none are written.
+   */
+  readonly events?: () => Pick<RecordEvents, 'write'> | undefined;
 }
 
 /** A removal that applied declared refs: the refs it cleared, or why it was refused. */
@@ -136,6 +142,11 @@ export async function searchRecords(
   }
   const hits = await deps.store.text.search({ text, kinds: ['record'], limit: depth, prefix });
   return hits.flatMap((hit) => { const id = idOf(hit.key); return id === undefined ? [] : [{ id }]; });
+}
+
+/** Who made a call's changes, for its hub events: the asker, and its system and run when it has them. */
+function byOf(asker: DataAsker): RecordChangeBy {
+  return { actor: asker.actor, ...(asker.system === undefined ? {} : { system: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }) };
 }
 
 /** The data system over the hub store. */
@@ -302,7 +313,7 @@ export class StoreDataService implements DataService {
     if (input.owner !== undefined) await this.#deps.people?.onlyOwn([input.owner]);
     const owner = stored.type.records.owner === 'person' ? input.owner ?? asker.actor : undefined;
     const known = await this.#knownTypes(stored);
-    const { record, before } = await this.#deps.store.tx(async (tx) => {
+    const { record, before, published } = await this.#deps.store.tx(async (tx) => {
       const records = tx.table('records');
       const existing = input.id !== undefined ? await records.get(input.id)
         : stored.type.records.shape === 'value' ? (await tx.recordQueries.find({ type: stored.type.name, owner, filters: [], sort: [], offset: 0, limit: 1 })).items[0] : undefined;
@@ -321,8 +332,11 @@ export class StoreDataService implements DataService {
       });
       await records.put(next);
       await tx.table('recordVersions').put(this.#version(next, existing === undefined ? 'created' : 'updated', next.value));
-      return { record: next, before: existing };
+      // its hub event, in this same transaction: in the log exactly when the record is
+      const published = await this.#deps.events?.()?.write(tx, [{ type: stored.type, change: existing === undefined ? 'created' : 'updated', before: existing, after: next }], byOf(asker));
+      return { record: next, before: existing, published };
     });
+    published?.();
     await this.#index(stored, record);
     this.#changed(record, before === undefined ? 'created' : 'updated', before?.value, record.value);
     return record;
@@ -372,6 +386,7 @@ export class StoreDataService implements DataService {
     }
     let outcome: RemovalOutcome = { cleared: [], uses: [] };
     let removed: DataRecord | undefined;
+    let published: (() => void) | undefined;
     try {
       removed = await this.#deps.store.tx(async (tx) => {
         const record = await tx.table('records').get(input.id);
@@ -386,6 +401,12 @@ export class StoreDataService implements DataService {
           ...(asker.system === undefined ? {} : { updatedBySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }),
         };
         await tx.table('recordVersions').put(this.#version(gone, 'removed', record.value));
+        // the hub events of the records it cleared and of the removal, in this same transaction (folded when many)
+        const cleared = outcome.cleared.flatMap(({ before, after }) => {
+          const holder = holders.get(after.type);
+          return holder === undefined ? [] : [{ type: holder.type, change: 'updated' as const, before, after }];
+        });
+        published = await this.#deps.events?.()?.write(tx, [...cleared, { type: stored.type, change: 'removed', before: record, after: gone }], byOf(asker));
         return gone;
       });
     } catch (error) {
@@ -395,6 +416,7 @@ export class StoreDataService implements DataService {
       throw error;
     }
     if (removed === undefined) { return false; }
+    published?.();
     for (const { before, after } of outcome.cleared) {
       const holder = holders.get(after.type);
       if (holder !== undefined) { await this.#index(holder, after); }

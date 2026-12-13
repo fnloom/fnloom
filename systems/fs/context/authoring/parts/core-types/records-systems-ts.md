@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/systems.ts."
 question: "Which core types does packages/core/src/records/systems.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/systems.ts."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.registries-ts"
 suggest: "none"
@@ -233,6 +233,7 @@ type TypeDefinitions = {
         onRemove?: "keep" | "clear" | "refuse" | undefined;
       }> | undefined;
       indexes?: string[] | undefined;
+      events?: false | undefined;
     } | undefined;
     query?: {
       def: Record<string, z.core.util.JSONType>;

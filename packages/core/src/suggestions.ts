@@ -27,6 +27,7 @@ import { MODEL_VISIBILITY_OPTION, ModelVisibility } from './model-visibility.ts'
 import { REQUEST_WARNING_OPTION, RequestWarning } from './request-warning.ts';
 import { RECORDS_QUERY_OPTION, RecordsQuerySettings } from './records-query.ts';
 import { NOTIFY_ME_OPTION, NotifyMeSettings } from './notify-me.ts';
+import { EVENTS_OPTION, EventsHubSettings } from './events.ts';
 import { CHAT_SETTINGS_POLICY_OPTION, ChatSettingsPolicy } from './chat-policy.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
@@ -282,6 +283,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(LIMITS_OPTION), value: LimitSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** Whether chats' agents may notify their people, how often and how (`notify-me.ts`). */
   z.object({ key: z.literal(NOTIFY_ME_OPTION), value: NotifyMeSettings, setBy: ActorId, updatedAt: Timestamp }),
+  /** Who may make triggers, people's daily caps, the cause-chain depth, embedding personal events, pause all triggers (`events.ts`). */
+  z.object({ key: z.literal(EVENTS_OPTION), value: EventsHubSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** Admins' defaults, locks and hides for chat settings, for everyone and per person or group (`chat-settings.ts`). */
   z.object({ key: z.literal(CHAT_SETTINGS_POLICY_OPTION), value: ChatSettingsPolicy, setBy: ActorId, updatedAt: Timestamp }),
 ]);

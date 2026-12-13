@@ -162,7 +162,7 @@ export class ActorNames {
 /** Where an action is: idle, running, or waiting for the person's approval. */
 export type ActPhase = 'idle' | 'running' | 'approval';
 
-/** The person's changes, as runs in one "Tasks" chat. */
+/** The person's changes, as their own runs (outside any chat; one that asks first waits in their inbox). */
 export class TaskActions {
   readonly #host: Pick<PageHost, 'runs' | 'notify'>;
   #runs: PageRuns | undefined;

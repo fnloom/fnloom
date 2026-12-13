@@ -1,11 +1,12 @@
 /**
  * The Claude pages' state (item 8/9), over what the page host gives: the hub client (the person's `claude/Session`
- * records and the `claude/transcript` read), the page's runs in a harness chat (`host.runs`: start, send, control,
- * each the person's own run, resolving only once it settled with its outcome) and the inbox's approvals.
+ * records and the `claude/transcript` read), the page's runs (`host.runs`: start, send, control, outside any chat or in
+ * the session's own chat once it has one, each the person's own run, resolving only once it settled with its outcome)
+ * and the inbox's approvals.
  *
  * - `ClaudeFleet`: the sessions under the URL's filters a page at a time (searched, filtered and sorted by the hub),
  *   read again quietly while the page is open.
- * - `ClaudeStarter`: starting a session as a run in a chat made for it; its approval is answered in the dialog.
+ * - `ClaudeStarter`: starting a session as the person's own run; its approval is answered in the dialog.
  * - `ClaudeSessionStore`: one session's record, its transcript (or a subagent's) a page at a time with new entries
  *   added while it works, what waits on the person, and sending, interrupting, stopping and switching its mode.
  */
@@ -88,7 +89,7 @@ export class ClaudeFleet {
   }
 }
 
-/** Makes the chat a page's runs go to (`host.runs`). */
+/** Makes the runs a page starts (`host.runs`). */
 export type RunsOf = (options: PageRunsOptions) => PageRuns;
 
 /** Where starting a session is: being typed, sent, or waiting for its approval. */
@@ -100,7 +101,7 @@ export class ClaudeStarter {
   readonly phase = ref<StartPhase>('typing');
   readonly problems = shallowRef<Readonly<Record<string, string>>>({});
   readonly problem = ref('');
-  /** The chat the start runs in, once made: its approval is answered in the dialog. */
+  /** The runs the start goes through, once made: its approval is answered in the dialog. */
   readonly runs = shallowRef<PageRuns | undefined>(undefined);
   readonly busy = computed(() => this.phase.value !== 'typing');
   /** The start's own approval (it is a write), answered in the dialog. */

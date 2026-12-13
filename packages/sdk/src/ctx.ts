@@ -813,6 +813,13 @@ export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own>
    */
   updateConnection(update: ConnectionUpdate['update']): Promise<void>;
   /**
+   * Say this run's connection failed even after a refresh (a 401, a revoked grant), with why in plain words: the hub
+   * marks it as needing to be connected again, tells its person, and fires `hub/connection.needs_reconnect` once until
+   * they do. Use this for every such failure instead of declaring an event of your own. Throws when the run has no
+   * connection. On a hub without events it is told as an expired connection.
+   */
+  connectionProblem(problem: string): Promise<void>;
+  /**
    * Give a fn of this system (one this run added, a saved form) to the run's person, with who else may use it. They
    * own it from then on and can change that on the fn's page. Resolves once the hub has it.
    */

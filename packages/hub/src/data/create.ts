@@ -45,6 +45,8 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
     changed: (change) => { hub.bus.publish('record.changed', { change }); },
     // an auditable event: what a removal did to the records that named it
     refsApplied: (event) => { hub.bus.publish('record.refs', event); },
+    // each change's hub event, written in its own transaction (`events/records.ts`)
+    events: () => hub.events.records,
   });
   const indexes = new RecordIndexSync(hub);
   return {
