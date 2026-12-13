@@ -13,11 +13,12 @@ import { useRoute, useRouter } from 'vue-router';
 import { links, ROUTES } from '../../app/routes.ts';
 import { useRouteQuery } from '../../app/url.ts';
 import { RESULTS_HOST, type ResultsHost } from '../../components/results/builtin.ts';
-import { chosenVisual, type RowOpener, type VisualChoice } from '../../components/results/visuals.ts';
+import { chosenVisual, type RowOpener } from '../../components/results/visuals.ts';
+import { SAVE_WIDGET_ITEM, type WidgetLook } from '../../components/tables/save-widget.ts';
 import TableView from '../../components/tables/TableView.vue';
 import { TABLE_HOST } from '../../components/tables/tables.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiBanner, UiButton, UiIcon, UiIconButton, UiSpinner, UiTextarea } from '../../ui/index.ts';
+import { UiBanner, UiButton, UiIcon, UiIconButton, UiSpinner, UiTextarea, type MenuAction } from '../../ui/index.ts';
 import { answerRecordOf, argsOf, argsParam, HOW_WORDS } from '../logic/ask.ts';
 import { choiceOf, choiceParam } from '../logic/data.ts';
 import { DataAsk } from '../state/ask.ts';
@@ -117,16 +118,22 @@ const how = computed(() => {
 const about = computed(() => ask.answer.value?.fn.about ?? '');
 const waitingApproval = computed(() => ask.phase.value === 'waiting');
 
-/** The visual shown now: the one picked, else the best that fits. */
-function shownVisual(): VisualChoice {
+/** The visual shown now: the one picked, else the best that fits, with the bindings it is drawn with. */
+function shownVisual(): WidgetLook {
   const table = frame.value?.table;
   if (table === undefined) { return { visual: 'table' }; }
   const picked = chosenVisual(results.visuals(QualifiedName.parse(HUB_VISUALS), table, columnFacts(table)), choiceOf(view.value));
-  return picked === undefined ? { visual: 'table' } : { visual: picked.ranked.visual.name, style: picked.style };
+  return picked === undefined ? { visual: 'table' } : { visual: picked.ranked.visual.name, style: picked.style, bind: picked.ranked.rank.bind };
 }
 
-async function saveWidget(): Promise<void> {
-  const saved = await ask.saveWidget(shownVisual());
+/** The table's 3-dot menu offers it too, as every fn result's does. */
+const menuItems: readonly MenuAction<string>[] = [{ value: SAVE_WIDGET_ITEM, label: 'Save as widget', icon: 'grid' }];
+function onItem(value: string, look: WidgetLook | undefined): void {
+  if (value === SAVE_WIDGET_ITEM && !ask.saving.value) { void saveWidget(look); }
+}
+
+async function saveWidget(look?: WidgetLook): Promise<void> {
+  const saved = await ask.saveWidget(look ?? shownVisual());
   if ('problem' in saved) { toasts.error("Couldn't save the widget", saved.problem); return; }
   toasts.push({ tone: 'ok', title: 'Widget saved', body: `${saved.fn} is on your Widgets page.`, action: { label: 'Open', run: () => { void router.push(links.systemPage(WIDGETS, 'saved')); } } });
 }
@@ -162,11 +169,11 @@ async function saveWidget(): Promise<void> {
           <p v-if="about !== ''" class="about">{{ about }}</p>
         </div>
         <div class="tools">
-          <UiButton size="sm" variant="secondary" icon="grid" :loading="ask.saving.value" data-testid="data-ask-widget" @click="saveWidget">Save as widget</UiButton>
+          <UiButton size="sm" variant="secondary" icon="grid" :loading="ask.saving.value" data-testid="data-ask-widget" @click="saveWidget()">Save as widget</UiButton>
           <UiIconButton icon="x" label="Close the answer" size="sm" data-testid="data-ask-close" @click="close" />
         </div>
       </header>
-      <TableView :key="loads" :frame="frame" :fn="shown.fn" :args="shown.params" :opener="opener" view-key="data-ask" :show-title="false" data-testid="data-ask-table" />
+      <TableView :key="loads" :frame="frame" :fn="shown.fn" :args="shown.params" :opener="opener" view-key="data-ask" :show-title="false" :items="menuItems" data-testid="data-ask-table" @item="onItem" />
     </div>
   </section>
 </template>

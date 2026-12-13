@@ -9,7 +9,7 @@ import type { Json, QualifiedName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { frameOf, type TableFrame } from '../../components/tables/table-source.ts';
 import type { RunOutcome } from '../../components/tables/tables.ts';
-import type { VisualChoice } from '../../components/results/visuals.ts';
+import type { WidgetLook } from '../../components/tables/save-widget.ts';
 import {
   ASK_SOURCE, askAnswerOf, GET_QUERY_FN, QUERY_PAGING, queryTitle, SAVE_WIDGET_FN, saveWidgetArgs, savedWidgetOf, type AskAnswer,
 } from '../logic/ask.ts';
@@ -87,8 +87,8 @@ export class DataAsk {
     this.frame.value = undefined;
   }
 
-  /** Keep the table shown as a widget, opening on the visual shown; the widget's fn, or the problem. */
-  async saveWidget(visual: VisualChoice): Promise<{ readonly fn: QualifiedName } | { readonly problem: string }> {
+  /** Keep the table shown as a widget, opening on the visual shown (with its bindings); the widget's fn, or the problem. */
+  async saveWidget(visual: WidgetLook): Promise<{ readonly fn: QualifiedName } | { readonly problem: string }> {
     const shown = this.shown.value;
     const frame = this.frame.value;
     if (shown === undefined || frame === undefined) { return { problem: 'Ask something first.' }; }
