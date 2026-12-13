@@ -4,7 +4,7 @@
  * (`@fnloom/sdk/query`), so the hub's data query reads the same. The contract (`index.ts`) carries each as gin
  * (`ginAs`), and the server parses with these, so each shape has one source.
  */
-import { FnNameValue, GinObjTypeDef, ResultTable, ShareRule } from '@fnloom/core';
+import { GinObjTypeDef, ResultTable, ShareRule } from '@fnloom/core';
 import { ResultBlock } from '@fnloom/sdk';
 import { DrillArgs, ParamValues, QueryRun } from '@fnloom/sdk/query/shapes';
 import { z } from 'zod';
@@ -127,73 +127,13 @@ export type SchemaArgs = z.infer<typeof SchemaArgs>;
 export const ApplyArgs = z.object({ scan: z.string().min(1).describe('The rescan these changes came from.') });
 export type ApplyArgs = z.infer<typeof ApplyArgs>;
 
-// ─── Generated table fns ─────────────────────────────────────────────────────
+// ─── Instances ───────────────────────────────────────────────────────────────
 
 /** What a `table` arg tells the model: the table's plain name, with what else it takes. */
 export const TABLE_ARG_DOCS = 'The table\'s name as database/databases and database/types list it (`projects`), with `database` when there are several databases. Its type, as a result gave it, is taken too.';
 
-/** `table_fns_available` args. */
-export const TableFnsArgs = z.object({
-  table: z.string().min(1).describe(TABLE_ARG_DOCS),
-  database: z.string().min(1).optional().describe('The database instance (`main`), as database/databases lists it; the only one when empty.'),
-});
-export type TableFnsArgs = z.infer<typeof TableFnsArgs>;
-
-/** How a listed fn stands in the hub: not made yet, made for this schema, or made for an older one (regenerate it). */
-export const TableFnState = z.enum(['new', 'current', 'stale']);
-export type TableFnState = z.infer<typeof TableFnState>;
-
-/** One fn a table could have. */
-export const TableFnEntry = z.object({
-  name: z.string().describe('Its name within the table (`selectPage`, `projectCount`): what `table_fns_generate` takes.'),
-  /** The fn it is, or would be once generated (`database/main.projects_selectPage`); a fn name, so the model reads it as its tools spell it. */
-  fn: FnNameValue,
-  about: z.string(),
-  signature: z.string(),
-  mode: z.enum(['read', 'write', 'delete']).describe('Whether it reads, writes (after approval) or deletes rows. Fns that write rows are listed only where rows can be written.'),
-  state: TableFnState,
-  version: z.number().int().min(1).optional().describe('The saved version, when it exists.'),
-});
-export type TableFnEntry = z.infer<typeof TableFnEntry>;
-
-/** A table's fns from one place: `crud`, `columns`, `table`, or the relation they come from. */
-export const TableFnGroup = z.object({ group: z.string(), fns: z.array(TableFnEntry) });
-export type TableFnGroup = z.infer<typeof TableFnGroup>;
-
-/** What `table_fns_available` lists: the table's fns by group, the most useful first, and how many more there are. */
-export const TableFnsList = z.object({
-  database: DatabaseInfo,
-  table: z.string(),
-  type: z.string().describe('The table\'s type in the hub, for hub/fns_search\'s `types` filter; give `table` args the table\'s name instead.'),
-  hash: z.string().describe('The schema hash of the table now.'),
-  groups: z.array(TableFnGroup),
-  more: z.number().int().min(0).describe('Fns left out past the cap.'),
-});
-export type TableFnsList = z.infer<typeof TableFnsList>;
-
-/** `table_fns_generate` args. */
-export const TableFnsGenerateArgs = TableFnsArgs.extend({
-  names: z.array(z.string().min(1)).min(1).max(50).describe('The fns to make or bring up to date, by their names in `table_fns_available`.'),
-  derived: z.array(z.string().min(1)).optional().describe('Derived fields `selectPage` also shows, sorts and filters on (`projectCount`).'),
-});
-export type TableFnsGenerateArgs = z.infer<typeof TableFnsGenerateArgs>;
-
-/** One fn `table_fns_generate` made: its name, signature and version, and what happened to it. */
-export const GeneratedTableFn = z.object({
-  fn: FnNameValue,
-  signature: z.string(),
-  version: z.number().int().min(1),
-  status: z.enum(['created', 'updated', 'unchanged']),
-});
-export type GeneratedTableFn = z.infer<typeof GeneratedTableFn>;
-
-/** What `table_fns_generate` gives. */
-export const TableFnsGenerated = z.object({ database: DatabaseInfo, table: z.string(), fns: z.array(GeneratedTableFn) });
-export type TableFnsGenerated = z.infer<typeof TableFnsGenerated>;
-
 /** What one instance is asked to read for a tool another instance answered (`read_at_instance`, declared read). */
 export const ReadInstanceOp = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('table-fns'), table: z.string().min(1) }),
   z.object({ op: z.literal('drill'), drill: DrillArgs }),
 ]);
 export type ReadInstanceOp = z.infer<typeof ReadInstanceOp>;
@@ -202,15 +142,12 @@ export type ReadInstanceOp = z.infer<typeof ReadInstanceOp>;
 export const InstanceOp = z.discriminatedUnion('op', [
   ...ReadInstanceOp.options,
   z.object({ op: z.literal('run'), fn: z.string().min(1), args: ParamValues.optional() }),
-  z.object({ op: z.literal('table-fns-generate'), table: z.string().min(1), names: z.array(z.string().min(1)).min(1), derived: z.array(z.string().min(1)).optional() }),
 ]);
 export type InstanceOp = z.infer<typeof InstanceOp>;
 
 /** What an instance answers an `InstanceOp` with, by the same `op`. */
 export const InstanceAnswer = z.discriminatedUnion('op', [
   z.object({ op: z.literal('run'), run: QueryRun }),
-  z.object({ op: z.literal('table-fns'), list: TableFnsList }),
-  z.object({ op: z.literal('table-fns-generate'), generated: TableFnsGenerated }),
   z.object({ op: z.literal('drill'), table: ResultTable }),
 ]);
 export type InstanceAnswer = z.infer<typeof InstanceAnswer>;

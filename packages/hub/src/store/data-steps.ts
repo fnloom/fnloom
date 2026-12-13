@@ -34,6 +34,7 @@ import { backfillToolCosts, repriceToolCosts } from '../execution/tool-costs.ts'
 import { markDefaultAccounts } from '../connections/accounts.ts';
 import { catalogStoredEvents } from '../events/catalog.ts';
 import { raiseSeqFloor } from '../events/service.ts';
+import { legacyQueryName, moveDatabaseQueries, moveOne } from '../data/query/migrate.ts';
 
 /**
  * The headers of the hub's data steps, the one list (the release tooling snapshots it, `scripts/release/flags.ts`).
@@ -97,6 +98,11 @@ export const HUB_DATA_STEPS = {
    * store restored or moved without its work counters must never hand out a seq the log already has.
    */
   eventsSeqFloor: { id: 'events.seq-floor', rev: 1, kind: 'data', since: '0.13.0', everyStart: true },
+  /**
+   * The database system's saved queries (`database/query` fns) get hub copies (`hub/records_query`, source
+   * `database/<instance>`): the hub writes every query now (`data/query/migrate.ts`). The old fns stay and still run.
+   */
+  databaseQueries: { id: 'data.database-queries-to-hub', rev: 1, kind: 'data', since: '0.13.0' },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
@@ -117,6 +123,7 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.claudeHubMcp.id]: [migrateClaudeHubMcp, slugOfAddress],
   [HUB_DATA_STEPS.eventsCatalog.id]: [catalogStoredEvents],
   [HUB_DATA_STEPS.eventsSeqFloor.id]: [raiseSeqFloor],
+  [HUB_DATA_STEPS.databaseQueries.id]: [moveDatabaseQueries, moveOne, legacyQueryName],
 };
 
 /** A step's code fingerprint: its functions' text, whitespace collapsed (a reformat doesn't count, a change does). */
@@ -128,7 +135,7 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
     HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp,
-    HUB_DATA_STEPS.eventsCatalog, HUB_DATA_STEPS.eventsSeqFloor];
+    HUB_DATA_STEPS.eventsCatalog, HUB_DATA_STEPS.eventsSeqFloor, HUB_DATA_STEPS.databaseQueries];
 }
 
 /** Run data steps against a store: recorded in its `_hub` when it keeps one, else all of them. */

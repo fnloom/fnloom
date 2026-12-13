@@ -109,7 +109,6 @@ describe('the database system over the link', () => {
     expect(manifest?.kinds.map((item) => item.name)).toEqual(['query']);
     expect(manifest?.fns.map((item) => item.name).sort()).toEqual([
       'alter_table', 'apply_type_changes', 'at_instance', 'change_schema', 'create_table', 'databases', 'drill_down', 'read_at_instance', 'run_query',
-      'table_fns_available', 'table_fns_generate',
     ]);
     // the hub writes every query: no authoring fn is left here
     expect(manifest?.fns.find((item) => item.name === 'at_instance')?.deps).toEqual([hubContract.fns.fns_get.name, hubContract.fns.fns_save.name]);
@@ -302,11 +301,12 @@ describe('the database system over the link', () => {
     await start(shopConfig({ audience: { visibility: 'shared', with: [bo.id] } }));
     // the instance answers for the run's person (in the hub, the tools forward here as the same person)
     const as = (user: typeof TEST_USER) => ({ run: hub.runInfo('database/at_instance', { user }) });
-    const refused = await hub.run('database/at_instance', { op: 'table-fns', table: 'orders' }, as({ ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' }));
-    expect(refused.status === 'invalid-input' ? refused.invalid.problems.map((problem) => problem.message) : refused).toEqual(['You may not use the Shop database; an admin chooses who may on its config.']);
-    expect(done(await hub.run('database/at_instance', { op: 'table-fns', table: 'orders' }, as(bo)))).toHaveProperty('list.groups');
-    // a saved query fn called directly is held to the database's audience as it is now
     await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
+    const run = { op: 'run', fn: 'database/main.orders_by_status', args: { status: 'paid' } };
+    const refused = await hub.run('database/at_instance', run, as({ ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' }));
+    expect(refused.status === 'invalid-input' ? refused.invalid.problems.map((problem) => problem.message) : refused).toEqual(['You may not use the Shop database; an admin chooses who may on its config.']);
+    expect(done(await hub.run('database/at_instance', run, as(bo)))).toHaveProperty('run.result');
+    // a saved query fn called directly is held to the database's audience as it is now
     const payload = hub.fns.kept.get('database/main.orders_by_status')?.saved.payload ?? null;
     const cy = { ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' as const };
     const direct = await hub.run('database/main.orders_by_status', { status: 'paid' }, { kind: 'database/query', payload, run: hub.runInfo('database/main.orders_by_status', { user: cy }) });

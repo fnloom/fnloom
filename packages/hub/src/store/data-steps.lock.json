@@ -42,5 +42,9 @@
   "link.claude-hub-mcp": {
     "rev": 2,
     "fingerprint": "91d1b0a0d21cc3a4"
+  },
+  "data.database-queries-to-hub": {
+    "rev": 1,
+    "fingerprint": "8c00fa1f397d4eb3"
   }
 }

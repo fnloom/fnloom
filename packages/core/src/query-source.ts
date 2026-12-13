@@ -47,8 +47,12 @@ export type QueryTypeDecl = z.infer<typeof QueryTypeDecl>;
 export const QueryAs = z.object({ user: UserInfo, run: RunId.optional() });
 export type QueryAs = z.infer<typeof QueryAs>;
 
-/** `queryValidate`: a query the hub wrote and checked against the declared types (`@aeye/query` `QueryDef` JSON). */
-export const QueryValidateRequest = z.object({ query: Json, as: QueryAs });
+/**
+ * `queryValidate`: a query the hub wrote and checked against the declared types (`@aeye/query` `QueryDef` JSON).
+ * `writes`: it changes rows (a generated create, update or remove the person will approve); a source that only reads
+ * says so. An older hub never sends it (its queries only read).
+ */
+export const QueryValidateRequest = z.object({ query: Json, as: QueryAs, writes: z.boolean().optional() });
 export type QueryValidateRequest = z.infer<typeof QueryValidateRequest>;
 
 /** What a source finds wrong with a query, one line each (none: it can run it). */
@@ -67,9 +71,14 @@ export const QueryRunRequest = z.object({
   maxRows: z.number().int().min(1),
   timeout: z.number().int().min(1),
   as: QueryAs,
+  /** It changes rows: the person approved it, and the source runs it as a write (its rows are what it returns). */
+  writes: z.boolean().optional(),
 });
 export type QueryRunRequest = z.infer<typeof QueryRunRequest>;
 
-/** Rows a source read: the column names once, then each row in column order (`$total` among them when counted). */
-export const QueryRows = z.object({ columns: z.array(z.string()), rows: z.array(z.array(Json)) });
+/**
+ * Rows a source read: the column names once, then each row in column order (`$total` among them when counted). A
+ * write says how many rows it changed (`affected`), with the rows it returned, if any.
+ */
+export const QueryRows = z.object({ columns: z.array(z.string()), rows: z.array(z.array(Json)), affected: z.number().int().min(0).optional() });
 export type QueryRows = z.infer<typeof QueryRows>;

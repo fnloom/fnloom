@@ -21,9 +21,9 @@ export const databaseEnv = env({
   DATABASE_DISTINCT_MAX: z.number().int().min(1).default(12),
   /** How many tables a scan enriches at once (each a sample read and a model call, which waits its turn on the hub's LLM queue); 1 enriches them one after another. */
   DATABASE_ENRICH_PARALLEL: z.number().int().min(1).default(2),
-  /** How many relation hops a table's generated fns follow for derived fields. */
+  /** How many relation hops a table fn generated before the hub generated them follows for derived fields, when it is rebuilt. */
   DATABASE_TABLE_FNS_DEPTH: z.number().int().min(0).max(4).default(2),
-  /** The most fns table_fns_available lists for a table (the rest are counted as more). */
+  /** Kept for configs that set it: the hub caps generated fns per type now. */
   DATABASE_TABLE_FNS_CAP: z.number().int().min(5).max(200).default(40),
   /** With the decision model off or failed: the least share of a request's words a database's tables must match to be picked. */
   DATABASE_PICK_MIN: z.number().min(0).max(1).default(0.2),

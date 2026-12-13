@@ -13,6 +13,9 @@ import { RecordIndexSync } from './indexes.ts';
 import { StoreDataService } from './service.ts';
 import { DataQueryService } from './query/service.ts';
 import { recordsQueryLimits } from './query/settings.ts';
+import { moveDatabaseQueries } from './query/migrate.ts';
+import { dataStep, HUB_DATA_STEPS, runDataSteps } from '../store/data-steps.ts';
+import { HUB_INFO } from '../boot/info.ts';
 
 const endpoints = hubLinkSpec.endpoints;
 
@@ -50,7 +53,18 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
   return {
     services: service,
     // the indexes stored types ask for (declared refs, listed fields), made at start and whenever the types change
-    hooks: { work: { up: () => { indexes.start(); return Promise.resolve(); }, pre: () => indexes.stop() } },
+    hooks: {
+      work: {
+        up: async () => {
+          indexes.start();
+          // the database system's saved queries get hub copies, once (the catalog and access are up by now)
+          await runDataSteps(hub.store, hub.log, [
+            dataStep(HUB_DATA_STEPS.databaseQueries, () => moveDatabaseQueries({ catalog: hub.catalog, access: hub.access, log: hub.log })),
+          ], { version: HUB_INFO.version, clock: hub.clock });
+        },
+        pre: () => indexes.stop(),
+      },
+    },
     linkPlugins: [plugin({ name: 'data', spec: DATA_LINK_SPEC }).handlers(() => ({
       records: async ({ data, link }) => service.find(data, await systemAsker(hub, link, data.run)),
       record: async ({ data, link }) => {

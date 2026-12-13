@@ -4,7 +4,7 @@ title: Querying data
 description: "Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape."
 summary: "Call hub/records_types before querying."
 tags: [data]
-fns: [hub/records_types, hub/records_get_query, hub/records_run_query, hub/records_edit_query]
+fns: [hub/records_types, hub/records_get_query, hub/records_run_query, hub/records_edit_query, hub/records_fns_available, hub/records_fns_generate]
 inject: { into: ['hub/chat*'], order: 25 }
 ---
 
@@ -25,4 +25,6 @@ inject: { into: ['hub/chat*'], order: 25 }
   `database/main`) and a detailed description in those names. It saves the query as a fn (`hub/data.<name>`, or
   `hub/database_main.<name>` for a database) and runs it once; next time call that fn, or hub/records_run_query with it.
   To change a saved query, use hub/records_edit_query.
+- **Ready-made fns per type** (list, count, total, per day or month, a parent's children, add, change, remove):
+  hub/records_fns_available lists them, hub/records_fns_generate makes them (`hub/data.tasks.Task_countByState`).
 - Queries over the hub's data only read: to change a record use hub/record_save or hub/record_update.

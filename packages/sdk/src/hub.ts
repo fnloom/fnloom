@@ -28,7 +28,7 @@ import { withRefText, type ContextRef } from './refs.ts';
 import { BUILT_IN_CONTRIBUTIONS } from './widgets.ts';
 import { authoredFn } from './authored.ts';
 import { ginAs, ginOf, toolArgsOf, type ToolArgs } from './zod-gin.ts';
-import { DrillArgs, ParamValues, QueryAnswer, QueryPayloadStored, QueryRun, TypesAnswer, TypesArgs } from './query/shapes.ts';
+import { DrillArgs, GENERATED_FNS_CAP, GeneratedFnsArgs, GeneratedFnsGenerateArgs, GeneratedFnsList, GeneratedFnsMade, ParamValues, QueryAnswer, QueryPayloadStored, QueryRun, TypesAnswer, TypesArgs } from './query/shapes.ts';
 import { ASK_WHEN_AMBIGUOUS, GET_QUERY_DESCRIPTION, TYPES_FIRST, TYPES_GUIDE } from './query/words.ts';
 
 /** A web endpoint a hub fn stands for: its body is the fn's args and its response the fn's result. */
@@ -575,6 +575,43 @@ const dataQueryFns = {
     tags: [READ_TAG],
     visibility: 'user',
     effects: { mode: 'read', free: true },
+  }),
+  records_fns_available: fn({
+    description: `Every fn that can be generated for one type, grouped, the most useful first (at most ${String(GENERATED_FNS_CAP)}): read one record or a page, counts by a field, number stats, counts per day, week or month, a parent's children and counts per parent, derived values (aggregates of related records, parent fields, rank and share), and create, update and remove. Each says whether it is made already (current), not yet (new), or made for an older shape of the type (stale).`,
+    instructions: [
+      'Use it when the person wants ready-made fns over one type (list, count, total, add, change or remove its records) rather than a query written for one request: these are simpler and safer.',
+      '`type` is the type as hub/records_types or the Data page names it (`tasks/Task`, `tasks.Task`; a source system\'s type as `types` names it, with `source`).',
+      'It only lists them: pass the `name`s you want to hub/records_fns_generate. A `current` one is a fn you can call by its `fn` name now; a `stale` one is rebuilt for the type as it is when it runs, and generating it again saves that.',
+      '`stale` lists saved queries over this type written before it changed: change each with hub/records_edit_query before it runs again.',
+    ].join(' '),
+    args: ginAs(GeneratedFnsArgs),
+    returns: ginAs(GeneratedFnsList),
+    examples: [
+      { args: { type: 'tasks/Task' }, note: 'The fns tasks could have.' },
+      { args: { type: 'orders', source: 'database/main' }, note: 'A database table\'s fns.' },
+    ],
+    tags: [READ_TAG],
+    display: 'hidden',
+    effects: { mode: 'read', free: true },
+  }),
+  records_fns_generate: fn({
+    description: 'Make (or bring up to date) some or all of one type\'s generated fns, by the names hub/records_fns_available lists, as saved query fns anyone can call (each reads as the person who calls it). Unchanged ones are left as they are; changed ones get a new version.',
+    instructions: [
+      'Give `type` (and `source` for a source system\'s type) as for hub/records_fns_available, and `names` exactly as it listed them (such as ["selectPage", "countByState", "create"]); leave `names` out for every fn it lists.',
+      'The answer lists each fn made with its name and signature (`hub/data.tasks.Task_countByState(…)`): those are new fns, so load them before you call them, then call each by that name with the args its signature shows (or run it with hub/records_run_query).',
+      'A fn that writes changes the hub\'s records as hub/record_save and hub/record_remove do, with the same checks; a source system\'s rows: each write waits for the person\'s approval.',
+      '`derived` adds derived fields (`tasksTaskCount`) to selectPage, to show, sort and filter on.',
+    ].join(' '),
+    args: ginAs(GeneratedFnsGenerateArgs),
+    returns: ginAs(GeneratedFnsMade),
+    examples: [
+      { args: { type: 'tasks/Task', names: ['selectPage', 'countByState', 'create'] }, note: 'A page of tasks, counts by state, and adding one.' },
+      { args: { type: 'tasks/Board' }, note: 'Every fn boards can have.' },
+      { args: { type: 'tasks/Board', names: ['selectPage'], derived: ['tasksTaskCount'] }, note: 'Boards with their task count, sortable by it.' },
+    ],
+    status: dataQueryStatus('Generating fns for {args.type}…', 'Generated fns for {args.type}', 'Generating fns for {args.type} failed'),
+    tags: [OWN_TAG],
+    effects: { mode: 'write', free: true, registry: [{ thing: 'fns', action: 'create', kind: 'hub/records_query' }, { thing: 'fns', action: 'update', kind: 'hub/records_query' }] },
   }),
 };
 

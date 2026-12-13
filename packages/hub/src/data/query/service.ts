@@ -35,6 +35,7 @@ import type { DataEnv } from '../env.ts';
 import type { DataAsker } from '../index.ts';
 import { readsOwnOnly, searchRecords } from '../service.ts';
 import { recordsEngine, type EngineType, type RecordsEngine, type RelationsOf } from './engine.ts';
+import type { GeneratingType } from './generated.ts';
 
 /** The hub data query's fixed limits (the time and cost limits and the types budget are admin settings). */
 export const DATA_QUERY_LIMITS = {
@@ -75,6 +76,8 @@ export interface SourceType {
   readonly hash: string;
   /** Fields only people see (`QueryTypeDecl.visibility` `user`): left out of what models read. */
   readonly peopleOnly: readonly string[];
+  /** The type as its generated fns are made from it (`generated.ts`). */
+  readonly generating: GeneratingType;
 }
 
 /** What every query source has: its name, label, engine and types as the asker sees them. */
@@ -106,6 +109,8 @@ export type QuerySource = HubQuerySource | SystemSource;
 export function hubSource(records: RecordsEngine): HubQuerySource {
   const types = new Map([...records.types.values()].map((type): [string, SourceType] => [type.name, {
     name: type.name, qualified: type.stored.type.name, system: type.stored.type.system, description: type.stored.type.description, hash: type.hash, peopleOnly: [],
+    // the record's own columns (id, title, times, owner) are the hub's to fill; each ref joins by the relation beside it
+    generating: { name: type.name, def: type.def, filled: new Set(type.fields.flatMap((field) => (field.source.from === 'column' ? [field.name] : []))), joins: type.refs },
   }]));
   return { kind: 'hub', key: HUB_SOURCE, label: 'the hub\'s data', engine: records.engine, types, records };
 }
@@ -123,10 +128,16 @@ function systemSource(key: string, system: SystemName, instance: InstanceName, r
     const query = record.query;
     if (query === undefined) { continue; }
     try {
-      const parsed = registry.parseType(DeclaredTypeDef.parse(query.def));
+      const declared = DeclaredTypeDef.parse(query.def);
+      const parsed = registry.parseType(declared);
       registry.registerType(parsed);
       const peopleOnly = Object.entries(query.visibility ?? {}).filter(([, seen]) => seen === 'user').map(([field]) => field);
-      types.set(parsed.name, { name: parsed.name, qualified: record.name, system, description: record.description, hash: createHash('sha256').update(JSON.stringify(query.def)).digest('hex').slice(0, 24), peopleOnly });
+      // a relation that holds one id is its own key column (a database's foreign key)
+      const joins = new Map(declared.fields.flatMap((field) => (field.type.kind === 'relation' && field.type.count === 1 ? [[field.name, field.name] as const] : [])));
+      types.set(parsed.name, {
+        name: parsed.name, qualified: record.name, system, description: record.description, hash: createHash('sha256').update(JSON.stringify(query.def)).digest('hex').slice(0, 24), peopleOnly,
+        generating: { name: parsed.name, def: declared, filled: new Set(), joins },
+      });
     } catch {
       // a type its system declared wrong is left out (its system's page shows it); the rest stay queryable
     }
@@ -292,18 +303,37 @@ export class DataQueryService {
   }
 
   /** Check a query against a source's types as the asker sees them (the hub's check): only reads, joins at most two deep. */
-  compile(on: QuerySource | RecordsEngine, payload: Pick<QueryPayload, 'query'>): CompiledQuery | Refusal {
+  compile(on: QuerySource | RecordsEngine, payload: Pick<QueryPayload, 'query'>, options: { readonly writes?: boolean } = {}): CompiledQuery | Refusal {
     const source = asSource(on);
-    return compileQuery(source.engine, payload.query, { what: 'type', where: `in ${source.label} that you may see`, readOnly: true, joinDepth: DATA_QUERY_LIMITS.joinDepth, joins: DATA_QUERY_LIMITS.joins });
+    // only a generated write of a source system's rows writes (the hub's own records change through their checks)
+    const readOnly = options.writes !== true || source.kind === 'hub';
+    return compileQuery(source.engine, payload.query, { what: 'type', where: `in ${source.label} that you may see`, readOnly, joinDepth: DATA_QUERY_LIMITS.joinDepth, joins: DATA_QUERY_LIMITS.joins });
   }
 
   /** The source's own check of a query the hub checked (a system source's `queryValidate`; the hub's own data: none). */
-  async validate(on: QuerySource | RecordsEngine, compiled: CompiledQuery, asker: DataAsker): Promise<string[]> {
+  async validate(on: QuerySource | RecordsEngine, compiled: CompiledQuery, asker: DataAsker, writes = false): Promise<string[]> {
     const source = asSource(on);
     if (source.kind === 'hub') { return []; }
     const connection = this.#connection(source);
-    const answer = await connection.peer.call('queryValidate', { query: Json.parse(compiled.def), as: asOf(asker) }, { signal: AbortSignal.any([connection.signal, AbortSignal.timeout(VALIDATE_TIMEOUT)]) });
+    const answer = await connection.peer.call('queryValidate', { query: Json.parse(compiled.def), as: asOf(asker), ...(writes ? { writes: true } : {}) }, { signal: AbortSignal.any([connection.signal, AbortSignal.timeout(VALIDATE_TIMEOUT)]) });
     return answer.problems;
+  }
+
+  /**
+   * Run a generated write on a source system's rows (a create, update or remove the person approved): its own check,
+   * then its run as a write, as the asker, within the time limit. The hub's own records never change through a query.
+   */
+  async write(source: SystemSource, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, asker: DataAsker): Promise<{ affected: number; columns: string[]; rows: Json[][] }> {
+    const limits = await this.#deps.limits();
+    const problems = await this.validate(source, compiled, asker, true);
+    if (problems.length > 0) { throw reject(400, 'QUERY_SOURCE_REFUSED', `${source.label} can't run this change: ${problems.join(' ')}`); }
+    const planned = planQuery(compiled, args, [], this.pages);
+    const connection = this.#connection(source);
+    const timeout = limits.timeLimit * 1000;
+    const written = await connection.peer.call('queryRun', {
+      query: Json.parse(planned.def), params: Object.fromEntries(Object.entries(planned.bound).map(([name, value]) => [name, Json.parse(value)])), includeTotal: false, maxRows: DATA_QUERY_LIMITS.max, timeout, as: asOf(asker), writes: true,
+    }, { signal: AbortSignal.any([connection.signal, AbortSignal.timeout(timeout + SOURCE_GRACE)]) });
+    return { affected: written.affected ?? written.rows.length, columns: written.columns, rows: written.rows };
   }
 
   /** The schema hash of each type a compiled query reads, as a saved payload keeps them (`QueryPayload.types`). */
