@@ -24,6 +24,7 @@ import {
   AgentPayload, AnswerOutcome, ControlOutcome, DiskSessionsPage, DiskSessionsQuery, FoldersList, FoldersQuery, ImportOutcome, ImportablesList, ImportablesQuery, ImportedSkill, PermitOutcome,
 } from './shapes.ts';
 import { CONFIG_ACTIONS } from './config.ts';
+import { claudeEvents } from './events.ts';
 
 export * from './config.ts';
 export * from './session.ts';
@@ -50,7 +51,8 @@ export const Session = type({
   description: 'A Claude Code session the harness runs: its folder, status, owner, open approvals and questions, tasks and workflows, and the last thing Claude said.',
   shape: ginAs(ClaudeSession),
   display: { label: 'Claude session', plural: 'Claude sessions', icon: 'terminal', title: 'title', subtitle: 'folder' },
-  records: { shape: 'table', owner: 'person', search: { text: ['title', 'folder', 'lastText'], embed: false } },
+  // its own events (session.*) say what a change means, so no record events
+  records: { shape: 'table', owner: 'person', search: { text: ['title', 'folder', 'lastText'], embed: false }, events: false },
 });
 /** An imported skill, kept so it is declared as context again after a restart. */
 export const Skill = type({
@@ -75,7 +77,8 @@ export const claude = system(CLAUDE_SYSTEM, {
     { name: 'imports', title: 'Imports', description: 'Claude\'s agents, skills and MCP servers, made harness fns, context and MCP servers.' },
   ],
   // sessions are person-owned records; approvals and questions are proposed runs; agents are saved as fns
-  grants: { hub: ['data', 'approvals', 'fns'], calls: ['hub/fns_save', 'hub/add_instance', 'hub/system_get'] },
+  // and it tells the hub what its sessions do (events)
+  grants: { hub: ['data', 'approvals', 'fns', 'events'], calls: ['hub/fns_save', 'hub/add_instance', 'hub/system_get'] },
   // the fleet in the sidebar while the system is live, and one session's page reached from it (client/ draws both)
   pages: [
     { segment: CLAUDE_PAGES.fleet, title: 'Claude', description: 'Your Claude Code sessions on every machine: what each is doing, and what waits on you.', icon: 'code', nav: 'main', component: 'FleetPage' },
@@ -93,6 +96,7 @@ export const claude = system(CLAUDE_SYSTEM, {
       Session,
       Skill,
     },
+    events: claudeEvents,
     kinds: {
       agent: kind({
         description: 'An imported Claude agent (a Claude Code subagent such as a code reviewer), kept as a fn: running it starts a Claude Code session as that agent, with the task as its first message.',

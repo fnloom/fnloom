@@ -19,6 +19,18 @@ and follow their tasks. It can also bring Claude's agents, skills and MCP server
   own, renewed while it runs; nothing is pasted. Only the sessions of the person the MCP runs as get its tools, and
   each tool call is a hub run with its approvals.
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off):
+
+- A session started or resumed, changed status, finished a turn, closed or failed, and changed its permission mode.
+- A session waiting on you: a tool it asks to use, or a question it asks, and how each was settled.
+- Claude's own subagents, shells and workflows starting and finishing.
+- Claude's skills, agents or MCP servers imported, and (for admins) a session's hub MCP token not renewed.
+
+Each session event is seen by the session's person (and admins); what Claude wrote reaches a trigger only as fenced
+data.
+
 ## Limits
 
 - It runs on each machine it is installed on (one instance per machine), where Claude Code is installed and signed
