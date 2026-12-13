@@ -2,8 +2,8 @@
  * The reads the tasks pages draw from (`/s/tasks/...`), declared apart from the task fns so they stay additive:
  *
  * - **`graph`**: the tasks of a scope under the pages' filters, each with what the list, tree, board and graph show
- *   (state, categories, assignee, dates, estimate and actual time, level, ready, blocked, critical, slack), and every
- *   relation between them, so one read draws the tree, the board and the graph.
+ *   (state, categories, assignee, its type's field values, dates, estimate and actual time, level, ready, blocked,
+ *   critical, slack), and every relation between them, so one read draws the tree, the board and the graph.
  * - **`table`**: the same tasks as a `ResultTable` with the columns the widgets timeline's gantt channels bind (`id`,
  *   `depends_on`, `critical`, `progress`, `due`, `parent`), for the Gantt page and for widgets.
  * - **`history`**: a task's state changes (who, when, with what note), and the runs that worked on it.
@@ -17,7 +17,7 @@ import { fn, g, ginAs, type Infer } from '@fnloom/sdk';
 import { STATE_WORDS, TASK_STATES } from './states.ts';
 import { TaskStyles } from './styles.ts';
 import {
-  Assignee, AssigneeQuery, BoardShape, BOARD_ROLES, CategoryShape, ExecutorShape, Id, KeyOrId, PlayerShape, PriorityType, RelationView, State, TaskTypeShape, When,
+  Assignee, AssigneeQuery, BoardShape, BOARD_ROLES, CategoryShape, ExecutorShape, FieldValue, Id, KeyOrId, PlayerShape, PriorityType, RelationView, State, TaskTypeShape, When,
 } from './types.ts';
 
 /** The most tasks one `graph` or `table` read gives (its `limit` may ask for fewer). */
@@ -68,6 +68,7 @@ export const TaskRow = g.obj({
   categories: g.field(g.list(Id), { docs: 'Its categories (tasks/Category record ids).' }),
   assignee: g.optional(Assignee),
   executor: g.field(g.optional(Id), { docs: 'The executor that does its work (a tasks/Executor record id).' }),
+  fields: g.field(g.optional(g.list(FieldValue)), { docs: 'Its values of its task type\'s own fields (the board groups by its choice fields).' }),
   due: g.optional(g.timestamp()),
   dueAllDay: g.optional(g.bool()),
   start: g.optional(g.timestamp()),

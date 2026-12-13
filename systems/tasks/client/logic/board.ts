@@ -1,15 +1,16 @@
 /**
  * The board view's maths. Its columns are any groupable field of a task (`GROUP_KINDS`: the state by default, or who
- * it is assigned to, a category, its type, priority, board, executor, sub-status or when it is due), and its lanes optionally
+ * it is assigned to, a category, its type, priority, board, executor, sub-status or when it is due, or a choice field
+ * of its task type's own: `field:<key>`, offered by `choiceFields` when every shown task's type has it), and its lanes optionally
  * another: `boardOf` puts each task in its column and lane (a task in several categories in each), in the field's own
  * order (states and priorities in theirs, due buckets from overdue to none, the rest by name, the "none" group last),
  * with each column's and lane's count. `dropChange` says what dropping a card on another column or lane does: a state
  * follows the allowed moves (`moveFor`: the fn it runs and whether it asks for a reason first); assignee, priority,
- * type, executor and board set the value; a category swaps the card's old one for the new one; a sub-status (grouped
+ * type, executor, board and a type's choice field set the value; a category swaps the card's old one for the new one; a sub-status (grouped
  * by its text across states, `subStatusGroups`) is set only when the task's state lists it; the due bucket is read
  * only, and says why.
  */
-import { canMove, isListedSubStatus, matchSubStatus, PRIORITIES, subStatusGroupOf, subStatusGroups, TASK_STATES, TRANSITIONS, type Assignee, type Priority, type TaskState, type TaskStyles } from '../../shared/index.ts';
+import { canMove, isListedSubStatus, matchSubStatus, PRIORITIES, subStatusGroupOf, subStatusGroups, TASK_STATES, TRANSITIONS, type Assignee, type FieldDef, type FieldValue, type Priority, type TaskState, type TaskStyles } from '../../shared/index.ts';
 import { assigneeLabel, PRIORITY_LABELS, STATE_LABELS } from './format.ts';
 
 /** The columns a board shows unless the filters pick states: the work, then done. */
@@ -24,6 +25,62 @@ export const GROUP_LABELS: Readonly<Record<GroupKind, string>> = {
 /** Lanes: no lanes, or any of the groupings. */
 export const LANE_KINDS = ['none', ...GROUP_KINDS] as const;
 export type LaneKind = (typeof LANE_KINDS)[number];
+
+/** A grouping by a task type's own choice field, by its key (`field:severity`), as the URL and pickers name it. */
+export type FieldGrouping = `field:${string}`;
+/** What columns can group by: a task's own field, or a choice field of its type. */
+export type Grouping = GroupKind | FieldGrouping;
+/** What lanes can group by: no lanes, or any grouping. */
+export type LaneGrouping = 'none' | Grouping;
+const FIELD_PREFIX = 'field:';
+
+/** A choice field the shown tasks' types all have: its key, label, the values it takes (in order), and whether a task must have one. */
+export interface ChoiceField {
+  readonly key: string;
+  readonly label: string;
+  readonly choices: readonly string[];
+  readonly required: boolean;
+}
+
+/** Whether a grouping is one of a task's own fields (not a type's choice field). */
+export const isOwnGrouping = (grouping: string): grouping is GroupKind => GROUP_KINDS.some((kind) => kind === grouping);
+
+/** The field key a grouping stands for (`undefined` for a task's own field, or no grouping). */
+export function fieldOf(grouping: string): string | undefined {
+  return grouping.startsWith(FIELD_PREFIX) ? grouping.slice(FIELD_PREFIX.length) : undefined;
+}
+
+/** The grouping of a type's choice field. */
+export const fieldGrouping = (key: string): FieldGrouping => `${FIELD_PREFIX}${key}`;
+
+/**
+ * The choice fields (a closed set of values) the board can group by: the fields every one of `types` has as a choice
+ * field, matched by key (the first type's label; the choices of all, in order). `types` are the board's type when it
+ * is filtered to one, else the types of the shown tasks; a task without a type has none of them, so none are offered.
+ */
+export function choiceFields(types: ReadonlyArray<{ readonly fields: readonly FieldDef[] } | undefined>): ChoiceField[] {
+  const known = types.filter((type) => type !== undefined);
+  if (known.length === 0 || known.length < types.length) { return []; }
+  const [first, ...rest] = known;
+  const choice = (type: { readonly fields: readonly FieldDef[] }, key: string) => type.fields.find((def) => def.key === key && def.kind === 'choice');
+  return (first?.fields ?? []).filter((def) => def.kind === 'choice' && rest.every((type) => choice(type, def.key) !== undefined)).map((def) => {
+    const all = [def, ...rest.map((type) => choice(type, def.key))].filter((one): one is FieldDef => one !== undefined);
+    return { key: def.key, label: def.label, choices: [...new Set(all.flatMap((one) => one.choices ?? []))], required: all.some((one) => one.required === true) };
+  });
+}
+
+/** A grouping's name (`Priority`, a field's label), in the pickers and the "none" group. */
+export function groupingLabel(grouping: Grouping, fields: readonly ChoiceField[] = []): string {
+  const key = fieldOf(grouping);
+  return isOwnGrouping(grouping) ? GROUP_LABELS[grouping] : fields.find((field) => field.key === key)?.label ?? key ?? grouping;
+}
+
+/** A grouping read from the URL: a task's own field, or one of the offered choice fields; else `undefined`. */
+export function groupingFrom(text: string, fields: readonly ChoiceField[]): Grouping | undefined {
+  if (isOwnGrouping(text)) { return text; }
+  const key = fieldOf(text);
+  return key !== undefined && fields.some((field) => field.key === key) ? fieldGrouping(key) : undefined;
+}
 
 /** The due buckets, in order. */
 export const DUE_BUCKETS = ['overdue', 'week', 'later', 'none'] as const;
@@ -45,6 +102,8 @@ export interface GroupNames {
   now?: number;
   /** Values offered as empty columns too (every category, type, executor, board), so a card can be dragged there. */
   known?: Partial<Record<'category' | 'type' | 'executor' | 'board', readonly string[]>>;
+  /** The choice fields offered (`choiceFields`): their labels, values and order. */
+  fields?: readonly ChoiceField[];
 }
 
 /** What the board reads of a task. */
@@ -61,6 +120,8 @@ export interface BoardTask {
   readonly executor?: string | undefined;
   readonly due?: Date | undefined;
   readonly subStatus?: string | undefined;
+  /** Its values of its type's own fields. */
+  readonly fields?: readonly FieldValue[] | undefined;
 }
 
 /** The key of the group of tasks without a value (no assignee, no type…). */
@@ -80,6 +141,20 @@ const NONE_LABELS: Readonly<Record<GroupKind, string>> = {
   state: 'No state', subStatus: 'No sub-status', assignee: 'Unassigned', category: 'No category', type: 'No type', priority: PRIORITY_LABELS.none, board: 'No board', executor: 'No executor', due: DUE_BUCKET_LABELS.none,
 };
 const none = (kind: GroupKind): Group => ({ key: NONE, label: NONE_LABELS[kind], rank: Number.MAX_SAFE_INTEGER });
+/** The group of tasks without a value of a choice field. */
+const noneOf = (field: ChoiceField | undefined, key: string): Group => ({ key: NONE, label: `No ${(field?.label ?? key).toLowerCase()}`, rank: Number.MAX_SAFE_INTEGER });
+
+/** A task's value of a choice field (text only; absent or empty: none). */
+export function fieldValue(task: Pick<BoardTask, 'fields'>, key: string): string | undefined {
+  const value = task.fields?.find((one) => one.field === key)?.value;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** A choice field's group of a value: ranked in the field's order, a value it no longer offers after them. */
+function choiceGroup(field: ChoiceField | undefined, value: string): Group {
+  const at = field?.choices.indexOf(value) ?? -1;
+  return at < 0 ? { key: value, label: `${value} (no longer offered)`, rank: 10_000, unlisted: true } : { key: value, label: value, rank: at };
+}
 
 /** A task's due bucket: overdue (not finished), this week (within 7 days), later, or none. */
 export function dueBucket(task: Pick<BoardTask, 'state' | 'due'>, now: number): DueBucket {
@@ -90,7 +165,14 @@ export function dueBucket(task: Pick<BoardTask, 'state' | 'due'>, now: number): 
 }
 
 /** The groups a task is in for a kind: one, but one per category for categories. */
-export function groupsOf(task: BoardTask, kind: GroupKind, names: GroupNames = {}): Group[] {
+export function groupsOf(task: BoardTask, grouping: Grouping, names: GroupNames = {}): Group[] {
+  if (!isOwnGrouping(grouping)) {
+    const key = fieldOf(grouping) ?? '';
+    const field = names.fields?.find((one) => one.key === key);
+    const value = fieldValue(task, key);
+    return [value === undefined ? noneOf(field, key) : choiceGroup(field, value)];
+  }
+  const kind = grouping;
   switch (kind) {
     case 'state': return [{ key: task.state, label: names.state?.(task.state) ?? STATE_LABELS[task.state], rank: TASK_STATES.indexOf(task.state) }];
     case 'subStatus': {
@@ -119,7 +201,14 @@ export function groupsOf(task: BoardTask, kind: GroupKind, names: GroupNames = {
 }
 
 /** The groups shown even when empty: every state column, priority and due bucket, and the values known to exist. */
-function standingGroups(kind: GroupKind, states: readonly TaskState[], names: GroupNames): Group[] {
+function standingGroups(grouping: Grouping, states: readonly TaskState[], names: GroupNames): Group[] {
+  if (!isOwnGrouping(grouping)) {
+    const key = fieldOf(grouping) ?? '';
+    // every value the field offers, so a card can be dragged to one no task has yet
+    const field = names.fields?.find((one) => one.key === key);
+    return (field?.choices ?? []).map((value) => choiceGroup(field, value));
+  }
+  const kind = grouping;
   switch (kind) {
     case 'state': return states.map((state) => ({ key: state, label: names.state?.(state) ?? STATE_LABELS[state], rank: TASK_STATES.indexOf(state) }));
     case 'subStatus':
@@ -168,7 +257,7 @@ const ALL: Group = { key: 'all', label: 'All tasks', rank: 0 };
  * the column (and lane) of its value, a task in several categories in each of them. Columns that always stand (every
  * state, priority and due bucket, the known values) show even when empty; lanes show only when they hold tasks.
  */
-export function boardOf<T extends BoardTask>(tasks: readonly T[], states: readonly TaskState[], columnKind: GroupKind, laneKind: LaneKind, names: GroupNames = {}): BoardLayout<T> {
+export function boardOf<T extends BoardTask>(tasks: readonly T[], states: readonly TaskState[], columnKind: Grouping, laneKind: LaneGrouping, names: GroupNames = {}): BoardLayout<T> {
   const shown = tasks.filter((task) => states.includes(task.state));
   const columns = new Map<string, Group>(standingGroups(columnKind, states, names).map((g) => [g.key, g]));
   const lanes = new Map<string, { group: Group; cells: Map<string, T[]>; ids: Set<string> }>();
@@ -211,8 +300,21 @@ export type DropChange =
  * The change a drop makes on a grouping (`from` the card's group there, `to` the one it is dropped on). A sub-status
  * is checked against the state the task will be in (`after`, when the same drop moves it), with the config's `styles`.
  */
-export function dropChange(task: BoardTask, kind: GroupKind | 'none', from: Group, to: Group, allowed?: readonly TaskState[], context: { readonly styles?: TaskStyles | undefined; readonly after?: TaskState | undefined; readonly stateLabel?: (state: TaskState) => string } = {}): DropChange | undefined {
-  if (kind === 'none' || from.key === to.key) { return undefined; }
+export function dropChange(task: BoardTask, grouping: LaneGrouping, from: Group, to: Group, allowed?: readonly TaskState[], context: { readonly styles?: TaskStyles | undefined; readonly after?: TaskState | undefined; readonly stateLabel?: (state: TaskState) => string; readonly fields?: readonly ChoiceField[] | undefined } = {}): DropChange | undefined {
+  if (grouping === 'none' || from.key === to.key) { return undefined; }
+  if (!isOwnGrouping(grouping)) {
+    const key = fieldOf(grouping) ?? '';
+    // the task's field values go whole (`tasks/update` replaces them): the others kept, this one set or taken off
+    const field = context.fields?.find((one) => one.key === key);
+    const label = field?.label ?? key;
+    const others = (task.fields ?? []).filter((one) => one.field !== key);
+    if (to.key === NONE) {
+      return field?.required === true ? { kind: 'refused', problem: `${label} is required by its type.` } : { kind: 'update', fields: { fields: others }, label: `Took its ${label.toLowerCase()} off` };
+    }
+    if (field !== undefined && !field.choices.includes(to.key)) { return { kind: 'refused', problem: `Its type doesn't offer “${to.key}” for ${label.toLowerCase()}.` }; }
+    return { kind: 'update', fields: { fields: [...others, { field: key, value: to.key }] }, label: `${label}: ${to.label}` };
+  }
+  const kind = grouping;
   switch (kind) {
     case 'state': {
       const state = TASK_STATES.find((s) => s === to.key);
