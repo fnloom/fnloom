@@ -3,6 +3,10 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## 0.13.1 (2026-12-13)
+
+- The macOS app (Apple silicon and Intel) and the Linux app build again; 0.13.0 shipped without them.
+
 ## 0.13.0 (2026-12-13)
 
 Tasks for people and agents, events and hooks that react to them, references between records, one data query over

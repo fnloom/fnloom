@@ -339,8 +339,8 @@ Say in one or two sentences what this system is for and who would use it.
   },
   "dependencies": {
     "@ayepi/env": "^0.10.3",
-    "@fnloom/core": "^0.13.0 || 0.0.0",
-    "@fnloom/sdk": "^0.13.0 || 0.0.0",
+    "@fnloom/core": "^0.13.1 || 0.0.0",
+    "@fnloom/sdk": "^0.13.1 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
   },
