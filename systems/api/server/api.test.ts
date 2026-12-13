@@ -7,13 +7,14 @@
  * connection, which the trace masks; a connection given for another base URL refused; a url leaving the base URL
  * refused); `services` and `operations`; and connecting per service with a typed token, shared or per person.
  */
-import { ConnectKey, mintId, QualifiedName, type DataRecord, type Json, type LlmForward, type RunConnection } from '@fnloom/core';
+import { ConnectKey, Json, mintId, QualifiedName, type DataRecord, type LlmForward, type RunConnection } from '@fnloom/core';
 import { API_KIND, API_SERVICE_TYPE, ApiService, type ApiFnSpec } from '../shared/services.ts';
-import { encodeValue, sampleArgs } from '@fnloom/sdk';
+import { encodeValue, eventDecl, sampleArgs } from '@fnloom/sdk';
 import type { HostLookup } from '@fnloom/sdk/server';
 import { examplesChecked, mockModel, testHub, toolCall, type ScriptStep, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { api, ApiPayload, HttpRequest } from '../shared/index.ts';
+import { apiEvents } from '../shared/events.ts';
 import { API_EXAMPLES } from './authoring.ts';
 import { apiEnv } from './env.ts';
 import { authHeaders, NoCredential, prepare } from './http.ts';
@@ -275,5 +276,49 @@ describe('file bodies', () => {
     if (!(file instanceof Blob)) throw new Error('expected a file part');
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(BYTES);
     expect(form.get('note')).toBe('hi');
+  });
+});
+
+describe('api events', () => {
+  /** The tracker answering by repo: `gone` 404, `locked` 401, `busy` 429 (retry in 30 s), anything else its issues. */
+  const answering: typeof fetch = (input) => {
+    const url = input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+    const json = (status: number, value: Json, headers: Record<string, string> = {}) => Promise.resolve(new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', ...headers } }));
+    if (url.includes('/repos/acme/gone/')) return json(404, { message: 'Not Found' });
+    if (url.includes('/repos/acme/locked/')) return json(401, { message: 'Bad credentials' });
+    if (url.includes('/repos/acme/busy/')) return json(429, { message: 'Slow down' }, { 'retry-after': '30' });
+    return json(200, [{ number: 1, title: 'Bug' }]);
+  };
+  const call = (running: Kit, args: Json, extra: { connection?: RunConnection } = connected('secret-token')) => running.hub.run(QualifiedName.parse('api/tracker.fn'), args, { kind: API_KIND, payload: encodeValue(ApiPayload, ISSUES), ...extra });
+  const payloads = (running: Kit, name: string): unknown[] => running.hub.emitted(`api/${name}`).map((emit) => emit.payload);
+
+  it('declares every event with a valid sample', () => {
+    for (const [name, def] of Object.entries(apiEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+  });
+
+  it('tells error answers, a refused sign-in once in a while, a request to slow down, and nothing for one that worked', async () => {
+    kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: lookupOf() }), { serve: { fetch: answering }, records: [TRACKER, BOARD].map(serviceRecord) });
+    const running = kit;
+    await call(running, { owner: 'acme', repo: 'web' });
+    expect(running.hub.emitted()).toEqual([]);
+    await call(running, { owner: 'acme', repo: 'gone' });
+    expect(payloads(running, 'request.failed')).toEqual([expect.objectContaining({ fn: 'api/tracker.fn', service: 'tracker', method: 'GET', host: 'tracker.test', status: 404, message: expect.stringContaining('Not Found') })]);
+    await call(running, { owner: 'acme', repo: 'locked' });
+    await call(running, { owner: 'acme', repo: 'locked' });
+    expect(payloads(running, 'auth.failed')).toEqual([expect.objectContaining({ service: 'tracker', status: 401 })]);
+    await call(running, { owner: 'acme', repo: 'busy' });
+    expect(payloads(running, 'rate_limited')).toEqual([expect.objectContaining({ service: 'tracker', retryAfter: 30 })]);
+    expect(payloads(running, 'request.failed')).toHaveLength(4);
+  });
+
+  it('tells a missing credential, a request refused before it was sent, and an api fn saved', async () => {
+    const running = await start([], []);
+    await call(running, { owner: 'acme', repo: 'web' }, {});
+    expect(payloads(running, 'credential.missing')).toEqual([expect.objectContaining({ fn: 'api/tracker.fn', service: 'tracker' })]);
+    const escape = { ...ISSUES, request: { kind: 'new', type: { name: 'api/HttpRequest' }, value: { method: 'GET', url: '../../admin' } } };
+    await running.hub.run(QualifiedName.parse('api/tracker.fn'), { owner: 'acme', repo: 'web' }, { kind: API_KIND, payload: encodeValue(ApiPayload, escape), ...connected('secret-token') });
+    expect(payloads(running, 'request.refused')).toEqual([expect.objectContaining({ why: expect.stringContaining('leaves the service') })]);
+    await running.call('save_api', { name: 'open_issues', description: 'Open issues.', payload: Json.parse(ISSUES) });
+    expect(payloads(running, 'api_fn.saved')).toEqual([expect.objectContaining({ fn: 'api/open_issues', service: 'tracker', how: 'save_api' })]);
   });
 });

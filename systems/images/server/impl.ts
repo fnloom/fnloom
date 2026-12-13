@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   Markup, RecordId, RecordVersionsPage, ResourceRecord, ResourceUri, hasPaint, markupNotes, jsonOf, type ContentRef, type ImageEstimate, type Json, type RunInfo, type UndoOutcome,
 } from '@fnloom/core';
-import { CallFailed, hub, parseValue, type Data, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
 import {
   ASPECT_SIZES, DEFAULT_ASK_OVER, draftMessage, draftName, draftPath, images, type BeforeValue, type FileValue, type HowValue, type ImageOrigin, type ImageValue, type ImageViewValue, type ImagesContract,
@@ -47,7 +47,7 @@ export interface ImagesDeps {
 }
 
 /** The parts of a run's ctx the helpers use. */
-interface RunCtx {
+interface RunCtx extends Pick<FnCtx<FnTypes>, 'emit'> {
   readonly data: Data;
   readonly resources: Resources;
   readonly signal: AbortSignal;
@@ -309,17 +309,45 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
   async function createImage(ctx: KeepCtx, value: Omit<ImageValue, 'file' | 'folder'>, picture: Picture, content?: ContentRef, folderKey?: string): Promise<StoredRecord<ImageValue>> {
     const folder = folderKey ?? newFolder();
     const file = await keepFile(ctx, folder, 1, picture, content);
-    return ctx.data.save(Image, { ...value, folder, file });
+    const saved = await ctx.data.save(Image, { ...value, folder, file });
+    await ctx.emit(images.events['image.created'], {
+      image: saved.id, title: saved.value.title, how: value.step.kind, origin: value.origin, width: file.width, height: file.height, uri: file.uri, by: ctx.run.user.id,
+      ...(value.step.model === undefined ? {} : { model: value.step.model }), ...(value.step.cost === undefined ? {} : { cost: value.step.cost }),
+    });
+    return saved;
   }
 
   /** Save a new version of an image over the version read; a problem when someone changed it meanwhile. */
   async function saveVersion(ctx: RunCtx, record: StoredRecord<ImageValue>, value: ImageValue): Promise<StoredRecord<ImageValue> | string> {
+    let saved: StoredRecord<ImageValue>;
     try {
-      return await ctx.data.save(Image, value, { id: record.id, expect: record.version });
+      saved = await ctx.data.save(Image, value, { id: record.id, expect: record.version });
     } catch (error) {
       if (movedOn(error)) { return `"${record.value.title}" changed since version ${String(record.version)} (someone edited it meanwhile): read it again and redo your change.`; }
       throw error;
     }
+    const by = ctx.run.user.id;
+    const step = value.step;
+    const to = step.kind === 'revert' ? revertedTo.get(saved.id) : undefined;
+    if (to !== undefined) {
+      revertedTo.delete(saved.id);
+      await ctx.emit(images.events['image.reverted'], { image: saved.id, title: saved.value.title, version: saved.version, to, by });
+    } else {
+      await ctx.emit(images.events['image.changed'], {
+        image: saved.id, title: saved.value.title, how: step.kind, version: saved.version, uri: value.file.uri, by,
+        ...(step.model === undefined ? {} : { model: step.model }), ...(step.cost === undefined ? {} : { cost: step.cost }),
+      });
+    }
+    return saved;
+  }
+
+  /** The version a revert brings back, by image id, until its save tells `image.reverted`. */
+  const revertedTo = new Map<string, number>();
+
+  /** Tell a picture call that failed (`generation.failed`), never failing the run for it. */
+  async function callFailed(ctx: RunCtx, fn: string, error: string, missing: boolean): Promise<void> {
+    const how = fn === 'edit' || fn === 'variations' || fn === 'remove_background' ? fn : 'generate';
+    await ctx.emit(images.events['generation.failed'], { run: ctx.run.id, how, error: error.length <= 500 ? error : `${error.slice(0, 499)}…`, noModel: missing });
   }
 
   /** The person's own image for a picture that isn't in the library yet (kept as it came), or the one it is. */
@@ -367,7 +395,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
         estimate = await model.estimateImage(input);
       } catch (error) {
         const missing = noModel(error);
-        if (missing !== undefined) { return { problem: missing }; }
+        if (missing !== undefined) { await callFailed(ctx, fn, missing, true); return { problem: missing }; }
         throw error;
       }
       // a limit of 0 asks before every call, even one estimated at nothing
@@ -375,6 +403,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
         const proposed = await ctx.propose(fn, jsonOf(args), { preview: spendPreview(what, input.prompt, estimate, limit), approver: 'person', ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }) });
         deps.spend.proposed(proposed.run, estimate.cost);
         ctx.log.info('images.spend.asked', { run: proposed.run, cost: estimate.cost, limit });
+        await ctx.emit(images.events['spend.asked'], { run: ctx.run.id, proposed: proposed.run, what, model: estimate.model, estimate: estimate.cost, limit });
         return {
           waiting: {
             run: proposed.run, cost: estimate.cost,
@@ -399,7 +428,8 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
       made = await model.image(input, drafts === 0 ? {} : { onDraft });
     } catch (error) {
       const missing = noModel(error);
-      if (missing !== undefined) { return { problem: missing }; }
+      if (missing !== undefined) { await callFailed(ctx, fn, missing, true); return { problem: missing }; }
+      if (!ctx.signal.aborted) { await callFailed(ctx, fn, error instanceof Error ? error.message : String(error), false); }
       throw error;
     } finally {
       await kept;
@@ -842,7 +872,9 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
           const older = await versionOf(ctx.fns.versions, record.id, args.version);
           if (older === undefined) { return ctx.invalid([{ path: 'version', message: `${args.image} has no version ${String(args.version)}; images/versions lists them.` }]); }
           const value: ImageValue = { ...record.value, title: older.title, about: older.about, tags: older.tags, file: older.file, markups: older.markups, step: { kind: 'revert', note: `version ${String(args.version)} brought back` } };
+          revertedTo.set(record.id, args.version);
           const saved = await saveVersion(ctx, record, value);
+          revertedTo.delete(record.id);
           if (typeof saved === 'string') { return ctx.invalid([{ path: 'image', message: saved }]); }
           return ctx.done({ image: viewOf(saved), before: { uri: record.value.file.uri, version: record.version } }, { undo: { items: [{ id: saved.id, value: record.value, after: saved.version }] } });
         },
@@ -853,6 +885,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
           const record = await load(ctx.data, args.image);
           if (typeof record === 'string') { return ctx.invalid([{ path: 'image', message: record }]); }
           await ctx.data.remove(Image, record.id);
+          await ctx.emit('image.removed', { image: record.id, title: record.value.title, by: ctx.run.user.id });
           // its pictures stay as hub resources, so undo brings the image back whole
           return ctx.done({ removed: true, title: record.value.title }, { undo: { items: [{ id: record.id, value: record.value, after: record.version }] } });
         },
@@ -896,6 +929,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
           const earlier = (await ctx.data.find(SharedImage, { query: { filters: [{ field: 'sharedFrom', op: 'is', value: record.id }, { field: 'sharedBy', op: 'is', value: person }], limit: 1 } })).items[0];
           const saved = await ctx.data.save(SharedImage, { ...record.value, sharedFrom: record.id, sharedBy: person }, earlier === undefined ? {} : { id: earlier.id });
           ctx.log.info('images.shared', { id: record.id, shared: saved.id, again: earlier !== undefined });
+          await ctx.emit('image.shared', { image: record.id, shared: saved.id, title: record.value.title, again: earlier !== undefined, by: person });
           return ctx.done({ shared: viewOf(saved), updated: earlier !== undefined }, { undo: { id: saved.id, value: earlier?.value ?? null } });
         },
         undo: (payload, ctx) => restoreShared(ctx.data, payload),
@@ -909,6 +943,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
           if (shared === undefined) { return ctx.invalid([{ path: 'image', message: `${args.image} is not in the shared library (images/list with library: shared lists what is).` }]); }
           if (shared.value.sharedBy !== person) { return ctx.invalid([{ path: 'image', message: `"${shared.value.title}" was shared by someone else: only they can take it out of the shared library.` }]); }
           await ctx.data.remove(SharedImage, shared.id);
+          await ctx.emit('image.unshared', { image: shared.value.sharedFrom, shared: shared.id, title: shared.value.title, by: person });
           return ctx.done({ removed: true, title: shared.value.title }, { undo: { id: shared.id, value: shared.value } });
         },
         undo: (payload, ctx) => restoreShared(ctx.data, payload),

@@ -5418,7 +5418,7 @@ try {
   const { result } = await formAuthoring.run(await ctx.ai(), args.detailedDescription, state);
   const form = state.form;
   if (form === undefined) { return ctx.fail('caller', `The form authoring agent kept ${result.fn} without its form.`); }
-  return ctx.done({ ...asked(ctx, form, result.fn), call: result.call });
+  return ctx.done({ ...await shown(ctx, form, 'get_input', result.fn), call: result.call });
 } catch (error) {
   if (!(error instanceof AuthoringError)) { throw error; }
   const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
@@ -21108,6 +21108,7 @@ import { type Infer, type ValueOf, action, agent, agents, arg, attachment, conte
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
 import { MACHINES_PAGE, MachineNow, MachineNowArgs, MetricsConfig, MetricsList, MetricsRead, MetricsReadArgs, TopProcesses } from './metrics.ts';
+import { fsEvents } from './events.ts';
 
 export * from './hosting.ts';
 export * from './metrics.ts';
@@ -21225,7 +21226,8 @@ export const fs = system('fs', {
   ].join(' '),
   // its authoring agents use models; installs wait for an admin and pair what they start; it keeps each person's cwd,
   // reads the shell setting, serves and announces resources, and shares the fns it writes
-  grants: { hub: ['ai', 'approvals', 'fns', 'state', 'settings', 'resources', 'search'], calls: ['hub/search_resources'] },
+  // and tells the hub what happens to files, commands, comments, hosted systems and the machine (events)
+  grants: { hub: ['ai', 'approvals', 'fns', 'state', 'settings', 'resources', 'search', 'events'], calls: ['hub/search_resources'] },
   // its API groups: the hub indexes its fns by them (`fs/api`, `fs/api.<group>`)
   groups: [
     { name: 'files', title: 'Files', description: 'Read, write, edit, delete and search files under the roots, and ask questions about the code.' },
@@ -21258,13 +21260,13 @@ export const fs = system('fs', {
       // out: none, so fs's own keys never reach a command
       commandEnv: g.field(g.optional(g.list(g.text({ minLength: 1 }))), { docs: 'Env variables commands also get, by name. Others are never passed on.' }),
       // how many undo copies fs keeps (server/snapshots.ts); left out: SNAPSHOT_DEFAULTS
-      snapshots: g.field(g.optional(SnapshotLimits), { docs: 'How many undo copies to keep per file, and how much space they may use in all.' }),
-      // whether this machine records its metrics into the store (server/metrics/); left out: it doesn't
 ```
 
-#### `systems/fs/shared/index.ts`, lines 164-340
+#### `systems/fs/shared/index.ts`, lines 164-329
 
 ```ts
+      snapshots: g.field(g.optional(SnapshotLimits), { docs: 'How many undo copies to keep per file, and how much space they may use in all.' }),
+      // whether this machine records its metrics into the store (server/metrics/); left out: it doesn't
       metrics: g.field(g.optional(MetricsConfig), { docs: 'Record this machine\'s metrics (CPU, memory, drives, network, disk, GPU, busiest processes) for the Machines page and the metrics fns.' }),
       // how long commands may run (server/commands.ts); left out: the machine's FS_COMMAND_TIMEOUT and FS_COMMAND_TIMEOUT_MAX
       commands: g.field(g.optional(CommandLimits), { docs: 'How long commands may run: when they ask for nothing, and at most.' }),
@@ -21429,6 +21431,11 @@ export const fs = system('fs', {
         effects: { mode: 'read', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
+```
+
+#### `systems/fs/shared/index.ts`, lines 330-495
+
+```ts
         args: g.obj({ pattern: g.text(), root: g.optional(g.text()) }),
         returns: g.obj({
           paths: g.list(g.text()), hidden: hidden(),
@@ -21442,11 +21449,6 @@ export const fs = system('fs', {
         },
         tags: ['read'],
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 341-520
-
-```ts
       grep: fn({
         group: 'files',
         description: 'Search the text inside files for a regular expression, line by line. Gives each matching line with its path and line number.',
@@ -21600,6 +21602,11 @@ export const fs = system('fs', {
         instructions: 'Use it when a hosted system is stuck, crashed or was disabled after too many crashes. It runs the approved bundle again; it never picks up changed code (call install_system for that). Say why in `reason`.',
         examples: [{ args: { system: 'random', reason: 'It stopped answering after the hub restarted.' }, result: { state: 'connected' } }],
         args: RestartArgs,
+```
+
+#### `systems/fs/shared/index.ts`, lines 496-677
+
+```ts
         returns: g.obj({ state: HostedState }),
         effects: { mode: 'write', free: true },
         operations: { cancel: false, background: false },
@@ -21627,11 +21634,6 @@ export const fs = system('fs', {
         },
         tags: ['systems'],
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 521-690
-
-```ts
       metrics_list: fn({
         group: 'machine',
         description: 'The metrics this machine records (CPU, memory, drives, network, disk, GPU), each with its unit and the time span it holds, and the machine itself.',
@@ -21787,6 +21789,11 @@ export const fs = system('fs', {
         fns: [fns.list, fns.read],
         inject: { into: [agents.startingWith(hub.fns.chat)] },
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 678-764
+
+```ts
       tree: context({
         description: 'The folder tree of a root, as it is now.',
         question: 'What does the folder tree of the person\'s roots look like right now?',
@@ -21802,11 +21809,6 @@ export const fs = system('fs', {
         description: 'How to create a new system and connect it to the hub: make, write, build and install a system with fns of its own, starting from the template, with the index of the guide to writing one.',
         question: 'How do I create a new system with its own fns and connect it to the hub?',
         when: 'When the person runs /new-system or asks to create, make, build, add, write, install or connect a new system or plugin (a program that adds fns, types, context or pages to the hub), before reading the guide\'s parts.',
-```
-
-#### `systems/fs/shared/index.ts`, lines 691-760
-
-```ts
         lastModified: Date.parse('2026-11-28'),
         askedBy: 'system',
         command: { name: 'new-system' },
@@ -21846,7 +21848,9 @@ export const fs = system('fs', {
     },
   }))
   // the Machines page's Files tab: browsing, git and comments (`files-page.ts`)
-  .with({ fns: FILES_PAGE_FNS });
+  .with({ fns: FILES_PAGE_FNS })
+  // what it tells the hub (`events.ts`): files, commands, commits, comments, hosted systems and the machine
+  .with({ events: fsEvents });
 
 /** The fs contract's type. */
 export type FsContract = typeof fs;

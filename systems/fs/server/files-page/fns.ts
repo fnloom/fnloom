@@ -7,8 +7,8 @@
 import { detectMime } from '@fnloom/core';
 import type { FnCtx, FnTypes, Outcome, SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
-import { PHOTO_BYTES_MAX, type FILES_PAGE_FNS } from '../../shared/files-page.ts';
-import type { FsContract } from '../../shared/index.ts';
+import { PHOTO_BYTES_MAX, type Comment, type FILES_PAGE_FNS } from '../../shared/files-page.ts';
+import { fs, type FsContract } from '../../shared/index.ts';
 import type { FsConfig, PathGuard } from '../index.ts';
 import { FsProblem } from '../problem.ts';
 import type { Sensitivity } from '../sensitive.ts';
@@ -71,6 +71,16 @@ export function filesPageFns(deps: FilesPageDeps): FilesPageImpl {
     return deps.comments;
   };
   const { page } = deps;
+  /** Tell the hub a comment changed (`comment.*`): `text` is the comment's words, or the reply's. */
+  const told = async (
+    ctx: Pick<FnCtx<FnTypes, FsConfig>, 'emit' | 'run'>, name: 'comment.added' | 'comment.replied' | 'comment.resolved' | 'comment.deleted', comment: Comment, text: string,
+  ): Promise<void> => {
+    const words = text.length <= 500 ? text : `${text.slice(0, 499)}…`;
+    await ctx.emit(fs.events[name], {
+      comment: comment.id, root: comment.path.split('/')[0] ?? comment.path, path: comment.path, by: ctx.run.user.id, text: words, status: comment.status,
+      ...(comment.line === undefined ? {} : { line: comment.line }),
+    });
+  };
   /** A comment path as its root and the path under it; the root must be one of this machine's. */
   const place = (ctx: Pick<FnCtx<FnTypes, FsConfig>, 'config' | 'signal'>, path: string): { root: string; path: string } => {
     const at = page.locate(call(ctx), path);
@@ -132,6 +142,7 @@ export function filesPageFns(deps: FilesPageDeps): FilesPageImpl {
           root: at.root.name, path: at.relative, line: args.line, endLine: args.endLine, quote: args.quote, selected: args.selected,
           body: args.body, area: args.area, strokes: args.strokes, commit: head,
         }, writerOf(ctx));
+        await told(ctx, 'comment.added', made, made.body);
         if (markup === undefined) { return ctx.done(made); }
         await comments.addPhoto(made.id, markup.bytes, markup.mime, 'markup');
         const withMarkup = await comments.get(made.id);
@@ -151,8 +162,28 @@ export function filesPageFns(deps: FilesPageDeps): FilesPageImpl {
         return ctx.done({ mime: photo.mime, data: Buffer.from(photo.bytes).toString('base64'), size: photo.bytes.byteLength });
       }),
     },
-    comment_reply: { run: (args, ctx) => attempt(ctx, async () => ctx.done(await store().reply(args.id, args.body, writerOf(ctx)))) },
-    comment_resolve: { run: (args, ctx) => attempt(ctx, async () => ctx.done(await store().resolve(args.id, args.resolved ?? true))) },
-    comment_delete: { run: (args, ctx) => attempt(ctx, async () => ctx.done({ deleted: await store().remove(args.id, writerOf(ctx)) })) },
+    comment_reply: {
+      run: (args, ctx) => attempt(ctx, async () => {
+        const comment = await store().reply(args.id, args.body, writerOf(ctx));
+        await told(ctx, 'comment.replied', comment, args.body);
+        return ctx.done(comment);
+      }),
+    },
+    comment_resolve: {
+      run: (args, ctx) => attempt(ctx, async () => {
+        const before = await store().get(args.id);
+        const comment = await store().resolve(args.id, args.resolved ?? true);
+        if (before?.status !== comment.status) { await told(ctx, 'comment.resolved', comment, comment.body); }
+        return ctx.done(comment);
+      }),
+    },
+    comment_delete: {
+      run: (args, ctx) => attempt(ctx, async () => {
+        const comment = await store().get(args.id);
+        const deleted = await store().remove(args.id, writerOf(ctx));
+        if (deleted && comment !== undefined) { await told(ctx, 'comment.deleted', comment, comment.body); }
+        return ctx.done({ deleted });
+      }),
+    },
   };
 }

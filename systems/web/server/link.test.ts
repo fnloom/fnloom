@@ -12,7 +12,9 @@ import { serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { eventDecl } from '@fnloom/sdk';
 import { web } from '../shared/index.ts';
+import { webEvents } from '../shared/events.ts';
 import { webEnv } from './env.ts';
 import { createWebImpl, fetchSettings, READ_EMPTY_NOTE, searchCredits, type WebServer } from './impl.ts';
 import { PageLoader } from './loader.ts';
@@ -228,6 +230,47 @@ describe('web over the link', () => {
     expect(server.held.size).toBe(0);
     // the run says every URL that went out, robots.txt included
     expect([...z.object({ fetched: z.array(z.string()) }).parse(result).fetched].sort()).toEqual(['https://example.com/', 'https://example.com/robots.txt']);
+  });
+
+  describe('events', () => {
+    const payloads = (name: string): unknown[] => hub.emitted(`web/${name}`).map((emit) => emit.payload);
+    const imported = (uri: string, name: string): Json => Json.parse(ResourceRecord.parse({
+      uri, system: 'hub', links: [], primary: 'markdown', seenAt: 1, stat: { uri, name, type: 'file', mime: 'text/markdown', format: 'markdown', version: 'v1' },
+    }));
+
+    it('declares every event with a valid sample, searches and reads off until an admin turns them on', () => {
+      for (const [name, def] of Object.entries(webEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+      expect(Object.entries(webEvents).filter(([, def]) => def.default === 'off').map(([name]) => name)).toEqual(['search.done', 'page.read']);
+    });
+
+    it('tells searches and reads once on, and a crawl finished', async () => {
+      hub.onCall = (call): Promise<RunSettled> => {
+        if (call.fn === 'hub/resource_import' && JSON.stringify(call.args).includes('Web search')) { return Promise.resolve({ status: 'done', result: imported('hub://resources/searches/cats', 'Web search: cats') }); }
+        if (call.fn === 'hub/resource_import') { return Promise.resolve({ status: 'done', result: pageRecord('https://example.com/', 'https://example.com/', false) }); }
+        return Promise.resolve({ status: 'done', result: Json.parse(ResourceReadResult.parse({ uri: 'hub://resources/web/article', form: 'markdown', text: 'Readable text.', offset: 0, total: 14, truncated: false, forms: ['markdown'], offers: [] })) });
+      };
+      await hub.run('web/search', { query: 'cats' });
+      expect(payloads('search.done')).toEqual([]);
+      await hub.setEventsOn({ 'search.done': true, 'page.read': true });
+      const run = hub.runInfo('web/search');
+      await hub.run('web/search', { query: 'cats', topic: 'news' }, { run });
+      expect(payloads('search.done')).toEqual([{ run: run.id, query: 'cats', topic: 'news', results: 1, uri: 'hub://resources/searches/cats' }]);
+      await hub.run('web/read', { url: 'https://example.com/' });
+      expect(payloads('page.read')).toEqual([expect.objectContaining({ url: 'https://example.com/', domain: 'example.com', title: 'An article', uri: 'hub://resources/web/article', rendered: false, chars: 14 })]);
+      await hub.run('web/crawl', { url: 'https://example.com/', maxPages: 5 });
+      expect(payloads('crawl.finished')).toEqual([expect.objectContaining({ start: 'https://example.com/', pages: expect.any(Number), skipped: expect.any(Number) })]);
+    });
+
+    it('tells admins once in a while that search is refused, and that the browser did not start', async () => {
+      search.results = new WebProblem('search-refused', 'Tavily refused the key.');
+      await hub.run('web/search', { query: 'cats' });
+      await hub.run('web/search', { query: 'dogs' });
+      expect(payloads('search.refused')).toEqual([{ code: 'search-refused', why: 'Tavily refused the key.' }]);
+      launch.fail = true;
+      await hub.run('web/screenshot', { url: 'https://example.com/' });
+      await hub.run('web/screenshot', { url: 'https://example.com/' });
+      expect(payloads('browser.unavailable')).toEqual([{ why: expect.stringContaining('headless browser didn\'t start') }]);
+    });
   });
 
   it('says on a read every URL that went out, each redirect and its query included, so a model can’t send data out unseen', async () => {

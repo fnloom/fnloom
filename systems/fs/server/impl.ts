@@ -4,6 +4,7 @@
  * file manager, the restarter, the watcher, hosting and the clock), so tests run it against a temp folder with fakes.
  */
 import { stat } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { basename } from 'node:path';
 import { ResourceUri, flagsVerdict, limitHit, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
 import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
@@ -30,6 +31,7 @@ import { commandFlags, rulesOf, Sensitivity, shownOn, type Judged } from './sens
 import { commandEnv, NodeExec } from './shell.ts';
 import { renderTree } from './tree.ts';
 import { NotRecording, type MachineMetrics } from './metrics/index.ts';
+import { FsEvents } from './events.ts';
 
 /** Everything the implementation is built from. */
 export interface FsDeps {
@@ -73,6 +75,8 @@ export interface FsDeps {
   readonly comments?: CommentStore;
   /** Git for the Files tab (histories, diffs, commits). Default: fs's hardened git through its own exec. */
   readonly filesGit?: GitView;
+  /** How often changes made outside fs are gathered into `file.changed_outside` (ms; default 5 s). */
+  readonly eventsFold?: number;
 }
 
 /** The implementation and the parts tests and `main` reach into. */
@@ -81,6 +85,8 @@ export interface FsServer {
   readonly resources: FsResources;
   /** The config the system last started or was configured with. */
   config(): FsConfig;
+  /** Its events: the hosting runner tells hosted state changes and crashes through `hosted`. */
+  readonly events: FsEvents;
 }
 
 /** Run fn code, turning a problem the caller can fix into a `caller` failure with its code. */
@@ -130,6 +136,9 @@ function perConfig<T>(make: (config: FsConfig) => T): (config: FsConfig) => T {
   };
 }
 
+/** A command line that may make a git commit (`git commit`, `git -C x commit`, `git merge`, `git cherry-pick`, `git revert`). */
+const COMMITS = /\bgit\b[^\n;&|]*\b(?:commit|merge|cherry-pick|revert)\b/;
+
 /** What the metrics fns say on an fs built without metrics (a test's). */
 const NO_METRICS = 'This fs keeps no machine metrics.';
 
@@ -152,6 +161,24 @@ export function createFsImpl(deps: FsDeps): FsServer {
   const guard = perConfig<PathGuard>((config) => new RootGuard(config.roots));
   const sensitivity = perConfig((config) => new Sensitivity(rulesOf(config), deps.ignores));
   let current: FsConfig = { roots: [] };
+  const events = new FsEvents({ watch: deps.watch, now: deps.now, ignore: s.FS_IGNORE, ...(deps.eventsFold === undefined ? {} : { fold: deps.eventsFold }) });
+  const machine = hostname();
+  deps.metrics?.listen((values) => { events.sample(machine, values); });
+  /** Follow a config with the events: the roots watched for outside changes, and the metric thresholds. */
+  const followEvents = (config: FsConfig): void => {
+    const g = guard(config);
+    events.follow(g.roots.map((root) => ({ name: root.name, folder: root.folder })), async (paths) => {
+      const located = paths.flatMap((path) => { const at = g.locate(path); return at === undefined ? [] : [at]; });
+      return sensitivity(config).hidden(located, { content: true });
+    });
+    events.thresholds(config.metrics?.thresholds);
+  };
+  /** A file an fs fn wrote: not a change from outside, and `file.written` when it is on. */
+  const written = async (ctx: Pick<FnCtx<FnTypes, FsConfig>, 'emit' | 'events' | 'run'>, at: Located, size: number, created: boolean, how: 'write' | 'edit' | 'save_resource'): Promise<void> => {
+    events.wrote(at.path);
+    const ref = fs.events['file.written'];
+    if (ctx.events.on(ref)) { await ctx.emit(ref, { root: at.root.name, path: at.relative, size, created, how, by: ctx.run.user.id }); }
+  };
   const resources = new FsResources({
     guard: () => guard(current),
     secrets: () => sensitivity(current),
@@ -241,6 +268,43 @@ export function createFsImpl(deps: FsDeps): FsServer {
   /** Why a file is too big to send or save (`FS_TRANSFER_MAX`). */
   const tooBig = (size: number): string => `The file is ${String(Math.ceil(size / 1_000_000))} MB; files up to ${String(Math.floor(s.FS_TRANSFER_MAX / 1_000_000))} MB can be sent or saved (FS_TRANSFER_MAX).`;
 
+  /** The commit a root's repository is at (its short hash), for a command that may commit; `undefined` outside git. */
+  const headOf = async (ctx: Pick<FnCtx<FnTypes, FsConfig>, 'config' | 'signal'>, root: string): Promise<string | undefined> => {
+    try {
+      return await page.headOf({ guard: guard(ctx.config), rules: sensitivity(ctx.config), signal: ctx.signal }, root);
+    } catch (error) {
+      if (error instanceof FsProblem) { return undefined; }
+      throw error;
+    }
+  };
+  /** After a command: `git.committed` when HEAD moved to a new commit, and `command.finished` (when on). */
+  const commandEvents = async (
+    ctx: Pick<FnCtx<FnTypes, FsConfig>, 'config' | 'signal' | 'emit' | 'events' | 'run' | 'log'>,
+    after: { readonly command: string; readonly root: string | undefined; readonly run: CommandOutcome; readonly commit: { readonly before: string | undefined } | undefined },
+  ): Promise<void> => {
+    const { command, root, run } = after;
+    const by = ctx.run.user.id;
+    if (root !== undefined && after.commit !== undefined) {
+      const now = await headOf(ctx, root);
+      if (now !== undefined && now !== after.commit.before) {
+        try {
+          const view = await page.commit({ guard: guard(ctx.config), rules: sensitivity(ctx.config), signal: ctx.signal }, root, now);
+          await ctx.emit(fs.events['git.committed'], { root, sha: view.commit.hash, short: view.commit.short, message: view.commit.subject, files: view.files.length + view.hidden, by });
+        } catch (error) {
+          if (!(error instanceof FsProblem)) { throw error; }
+          ctx.log.warn('fs.git.commit-unread', { root, problem: error.message });
+        }
+      }
+    }
+    const ref = fs.events['command.finished'];
+    if (!ctx.events.on(ref)) { return; }
+    const changed = (run.changes?.files.length ?? 0) + (run.changes?.ignored ?? 0);
+    await ctx.emit(ref, {
+      ...(root === undefined ? {} : { root }), cwd: run.cwd, command: command.length <= 300 ? command : `${command.slice(0, 299)}…`, ended: run.ended,
+      ...(typeof run.exitCode === 'number' ? { exit: run.exitCode } : {}), changedFiles: changed, by,
+    });
+  };
+
   const impl: SystemImpl<FsContract['defs']> = {
     fns: {
       read: {
@@ -262,6 +326,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
           const change = await busy(at, () => files.write(at, args.text));
           index.clear();
           attachDiff(ctx, at.path, change.before, change.after, change.created ? `Created ${at.relative}` : `Wrote ${at.relative}`);
+          await written(ctx, at, Buffer.byteLength(args.text), change.created, 'write');
           return ctx.done({ created: change.created }, { undo: { path: at.path, previous: change.previous } });
         }),
         undo: (payload, ctx) => files.restore(payload, guard(ctx.config)),
@@ -285,6 +350,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
           const change = await busy(at, () => files.write(at, bytes));
           index.clear();
           attachDiff(ctx, at.path, change.before, change.after, change.created ? `Created ${at.relative}` : `Wrote ${at.relative}`);
+          await written(ctx, at, bytes.byteLength, change.created, 'save_resource');
           return ctx.done({ created: change.created, size: bytes.byteLength }, { undo: { path: at.path, previous: change.previous } });
         }),
         undo: (payload, ctx) => files.restore(payload, guard(ctx.config)),
@@ -313,6 +379,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
           if (refusal !== undefined) { return ctx.invalid(refusal); }
           const change = await busy(at, () => files.edit(at, args.find, args.replace, args.all ?? false));
           attachDiff(ctx, at.path, change.before, change.after, `Edited ${at.relative}`);
+          await written(ctx, at, Buffer.byteLength(change.after), false, 'edit');
           return ctx.done({ replacements: change.replacements }, { undo: { path: at.path, previous: change.previous } });
         }),
         undo: (payload, ctx) => files.restore(payload, guard(ctx.config)),
@@ -327,6 +394,8 @@ export function createFsImpl(deps: FsDeps): FsServer {
           const change = await busy(at, () => files.remove(at));
           index.clear();
           attachDiff(ctx, at.path, change.before, change.after, `Deleted ${at.relative}`);
+          events.wrote(at.path);
+          if (ctx.events.on(fs.events['file.removed'])) { await ctx.emit('file.removed', { root: at.root.name, path: at.relative, by: ctx.run.user.id }); }
           return ctx.done({ removed: true }, { undo: { path: at.path, previous: change.previous } });
         }),
         undo: (payload, ctx) => files.restore(payload, guard(ctx.config)),
@@ -388,6 +457,11 @@ export function createFsImpl(deps: FsDeps): FsServer {
           // a timeout over the most a command may have is lowered to it; one longer than the turn has left, to that
           const limits = commandLimitsOf(ctx.config, commands.timeouts);
           const plan = commandTimeout(args.timeout, limits, ctx.budget.remaining().time);
+          // what the command changes is its own, not a change from outside; a commit it makes is `git.committed`
+          const folder = await commands.workingFolder(guard(ctx.config), args.cwd, state.cwd);
+          const root = guard(ctx.config).locate(folder)?.root.name;
+          const commit = root !== undefined && COMMITS.test(args.command) && ctx.events.on(fs.events['git.committed']) ? { before: await headOf(ctx, root) } : undefined;
+          const done = events.commandIn(folder);
           const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: plan.timeout, maxTimeout: limits.maxTimeout }, {
             guard: guard(ctx.config),
             policy: await ctx.setting(fs.settings.shell),
@@ -397,8 +471,9 @@ export function createFsImpl(deps: FsDeps): FsServer {
             env: commandEnv(deps.baseEnv, ctx.config.commandEnv ?? []),
             onOutput: (fraction, line) => { ctx.progress.set(fraction, line); },
             capture: (cwd) => deps.changes.start({ cwd, guard: guard(ctx.config), sensitivity: sensitivity(ctx.config) }, ctx.signal),
-          });
+          }).finally(done);
           logRun(ctx, 'fs.bash.ran', run);
+          await commandEvents(ctx, { command: args.command, root, run, commit });
           if (run.captureProblem !== undefined) { ctx.log.warn('fs.bash.changes.failed', { cwd: run.cwd, problem: run.captureProblem }); }
           const changed = run.changes !== undefined && (run.changes.files.length > 0 || run.changes.ignored > 0);
           const result = { ...outputOf(run), ...(changed ? { changes: run.changes } : {}), ...(plan.note === undefined ? {} : { note: plan.note }) };
@@ -416,6 +491,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
         run: (args, ctx) => {
           ctx.log.info('fs.restart.scheduled', { reason: args.reason, delay: s.FS_RESTART_DELAY });
           deps.restarter.schedule(args.reason);
+          void events.emit(fs.events['fs.restarted'], { machine, reason: args.reason, by: ctx.run.user.id });
           return Promise.resolve(ctx.done({ restarting: true }));
         },
       },
@@ -438,8 +514,18 @@ export function createFsImpl(deps: FsDeps): FsServer {
           if (subject === undefined) { return ctx.fail('fatal', 'install_system runs only once an admin approves its card, and this run carries no approval.', { code: 'not-approved' }); }
           if (grant === undefined) { return ctx.fail('fatal', 'This fs can\x27t ask the hub for a pairing token.', { code: 'no-grant' }); }
           const at = guard(ctx.config).resolve(args.path, { write: false });
-          const result = await hosting.install(at.path, subject, (bound) => grant({ run: ctx.run.id, subject: bound }), ctx.signal);
+          let result: Awaited<ReturnType<Hosting['install']>>;
+          try {
+            result = await hosting.install(at.path, subject, (bound) => grant({ run: ctx.run.id, subject: bound }), ctx.signal);
+          } catch (error) {
+            if (!ctx.signal.aborted) {
+              const problem = error instanceof Error ? error.message : String(error);
+              await ctx.emit('hosted.install_failed', { system: subject.system, folder: at.path, error: problem.length <= 500 ? problem : `${problem.slice(0, 499)}…`, by: ctx.run.user.id });
+            }
+            throw error;
+          }
           ctx.log.info('fs.hosted.installed', { system: result.system, instance: result.instance, version: result.version, status: result.status });
+          await ctx.emit('hosted.installed', { system: result.system, instance: result.instance, version: result.version, status: result.status, folder: result.folder, by: ctx.run.user.id });
           return ctx.done(result);
         }),
       },
@@ -539,6 +625,8 @@ export function createFsImpl(deps: FsDeps): FsServer {
     lifecycle: {
       started: async (ctx) => {
         current = ctx.config;
+        events.attach(ctx);
+        followEvents(ctx.config);
         ctx.log.info('fs.started', { roots: ctx.config.roots.length });
         await deps.snapshotIndex?.attach(ctx.store, ctx.log);
         deps.comments?.attach(ctx.store);
@@ -553,6 +641,8 @@ export function createFsImpl(deps: FsDeps): FsServer {
       },
       configured: async (ctx) => {
         current = ctx.config;
+        events.attach(ctx);
+        followEvents(ctx.config);
         index.clear();
         ctx.log.info('fs.configured', { roots: ctx.config.roots.length, before: ctx.previous?.roots.length ?? 0 });
         await deps.snapshotIndex?.attach(ctx.store, ctx.log);
@@ -562,9 +652,10 @@ export function createFsImpl(deps: FsDeps): FsServer {
       },
       stopping: async (ctx) => {
         ctx.log.info('fs.stopping', { reason: ctx.reason });
+        events.stop();
         await Promise.all([deps.hosting?.stopAll(), deps.metrics?.stop()]);
       },
     },
   };
-  return { impl, resources, config: () => current };
+  return { impl, resources, config: () => current, events };
 }

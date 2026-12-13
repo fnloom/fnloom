@@ -11,6 +11,7 @@ import { ActorId, GinObjTypeDef, Visibility } from '@fnloom/core';
 import { type Infer, agents, context, fn, g, ginAs, hub, kind, system } from '@fnloom/sdk';
 import { z } from 'zod';
 import { FIELD_TYPES } from './forms.ts';
+import { inputEvents } from './events.ts';
 
 /**
  * A form: its title, what it is for, the gin type of its answers (an object, one field per question) and its button.
@@ -163,7 +164,8 @@ export const input = system('input', {
     { name: 'forms', title: 'Forms', description: 'Find or write a form for what is needed, check it and keep it in the hub for next time.' },
   ],
   // get_input's authoring agent is on a model; saved forms are hub fns it searches (the link's search), reads and saves
-  grants: { hub: ['ai', 'fns', 'search'], calls: ['hub/fns_get', 'hub/fns_save'] },
+  // events: it tells the hub of forms shown and saved
+  grants: { hub: ['ai', 'fns', 'search', 'events'], calls: ['hub/fns_get', 'hub/fns_save'] },
   // its config page (client/InputConfig.vue): how long a form may be, with what the system does in words
   configComponent: { component: 'InputConfig', mode: 'replace' },
 })
@@ -176,6 +178,7 @@ export const input = system('input', {
     }),
   })
   .with({
+    events: inputEvents,
     kinds: {
       form: kind({
         description: 'A saved form: a title and a set of typed questions. Running it (by its name, with no args) shows the form to the person in the chat; their answers arrive as their next message, in an <input-answer> block. It stores, sends or schedules nothing by itself.',

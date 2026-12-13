@@ -36,6 +36,7 @@ function recordingHub(): FleetHub & { saves: ClaudeSession[]; proposals: Proposa
       proposals.push(proposal);
       return Promise.resolve(RunId.parse(mintId('run')));
     },
+    emit: () => undefined,
   };
 }
 

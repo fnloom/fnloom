@@ -241,7 +241,7 @@ try {
   const { result } = await formAuthoring.run(await ctx.ai(), args.detailedDescription, state);
   const form = state.form;
   if (form === undefined) { return ctx.fail('caller', `The form authoring agent kept ${result.fn} without its form.`); }
-  return ctx.done({ ...asked(ctx, form, result.fn), call: result.call });
+  return ctx.done({ ...await shown(ctx, form, 'get_input', result.fn), call: result.call });
 } catch (error) {
   if (!(error instanceof AuthoringError)) { throw error; }
   const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;

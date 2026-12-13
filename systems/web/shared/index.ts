@@ -8,6 +8,7 @@
 import type { RenderMode as LibraryRenderMode } from '@aeye/resources';
 import { RawPage as CoreRawPage, type FnEffects } from '@fnloom/core';
 import { type Infer, type ValueOf, action, agents, context, fn, g, ginAs, hub, linear, mention, system, type } from '@fnloom/sdk';
+import { webEvents } from './events.ts';
 
 const renderModes = ['auto', 'always', 'never'] as const satisfies readonly LibraryRenderMode[];
 /**
@@ -187,13 +188,15 @@ export const web = system('web', {
   ],
   // pages it reads are uploaded and kept as hub resources
   // any host: it searches (Tavily) and reads whatever page it is given; the supervisor enforces this once it is installed
-  grants: { hub: ['resources', 'fns'], calls: ['hub/resource_import', 'hub/resource_read'], network: ['*'] },
+  // events: it tells the hub of searches, reads and crawls, and of search or the browser failing
+  grants: { hub: ['resources', 'fns', 'events'], calls: ['hub/resource_import', 'hub/resource_read'], network: ['*'] },
   // the Tavily key is sealed by the hub and never shown again
   configSecrets: ['tavilyKey'],
   // its config page (client/WebConfig.vue): the search key with a test search, the browser with a check, the limits
   configComponent: { component: 'WebConfig', mode: 'replace', actions: ['test_search', 'check_browser', 'machine'] },
 })
   .with({
+    events: webEvents,
     // every field is optional: an absent one takes the system's own setting (its environment)
     config: g.obj({
       tavilyKey: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'The Tavily API key. Leave empty to use the system\'s `TAVILY_API_KEY`.' }),

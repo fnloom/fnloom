@@ -14,6 +14,7 @@ import { ConnectDecl } from '@fnloom/core';
 import { MCP_CONFIG_SECRETS, MCP_SYSTEM, McpServerConfig, McpServerStatus, McpToolSpec } from './servers.ts';
 import { action, fn, g, ginAs, kind, system, wireType } from '@fnloom/sdk';
 import { ElicitationReply, ElicitationSent, ServerOp, ServerTarget, ServerTest, ServerTestArgs, ToolOutput } from './shapes.ts';
+import { mcpEvents } from './events.ts';
 
 export * from './shapes.ts';
 export * from './servers.ts';
@@ -62,8 +63,9 @@ const declared = system(MCP_SYSTEM, {
   ],
   // the hub seals each: the token and client secret as text, the environment and header values whole
   configSecrets: [...MCP_CONFIG_SECRETS],
-  // tool calls may ask a person (elicitations) and act as their connection; each server is wherever its URL says
-  grants: { hub: ['approvals', 'connections', 'resources'], network: ['*'] },
+  // tool calls may ask a person (elicitations) and act as their connection; each server is wherever its URL says; it
+  // tells the hub where its server is, what it mirrored and which calls failed (events)
+  grants: { hub: ['approvals', 'connections', 'resources', 'events'], network: ['*'] },
   // the servers' admin page (client/ draws it): in the admin area, for admins, in its nav while the system is live
   pages: [{
     segment: MCP_SERVERS_PAGE, title: 'MCP servers', description: 'The MCP servers the hub connects to: adding one, where each is and how it signs in, and what it mirrors.',
@@ -74,6 +76,7 @@ const declared = system(MCP_SYSTEM, {
 })
   .with({
     config: ginAs(McpServerConfig),
+    events: mcpEvents,
     // the config page's check (`configComponent.actions`): sent by an admin, before the instance has a config
     actions: {
       test_server: action({

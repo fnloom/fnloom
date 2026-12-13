@@ -9,12 +9,13 @@
 import { readFileSync } from 'node:fs';
 import { reject } from '@ayepi/core';
 import { HubModelInfo, Json, QualifiedName, ResourceRecord, SystemPackageManifest, mintId, type ContentRef, type ImageEstimate, type ModelForward, type RunSettled } from '@fnloom/core';
-import { hub, manifestOf, type ImageCallOptions, type ModelInput, type ModelOutput } from '@fnloom/sdk';
+import { eventDecl, hub, manifestOf, type ImageCallOptions, type ModelInput, type ModelOutput } from '@fnloom/sdk';
 import { TEST_USER, testHub, type TestSystem } from '@fnloom/sdk/testing';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { images, readDraft, type ImageViewValue } from '../shared/index.ts';
+import { imagesEvents } from '../shared/events.ts';
 import { imagesEnv } from './env.ts';
 import { createImagesImpl, folderOfUri, titleOf, type ImageModels } from './impl.ts';
 import { SpendApprovals } from './spend.ts';
@@ -403,3 +404,52 @@ describe('images', () => {
 
 // the forward shape a model call takes is core's: keep the fake honest
 true satisfies (ModelInput<'image'> extends Omit<Extract<ModelForward, { modality: 'image' }>, 'modality' | 'run'> ? true : false);
+
+describe('images events', () => {
+  const payloads = (running: Kit, name: string): unknown[] => running.hub.emitted(`images/${name}`).map((emit) => emit.payload);
+
+  it('declares every event with a valid sample, and no record events for its types', async () => {
+    for (const [name, def] of Object.entries(imagesEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+    const manifest = await manifestOf(images, { version: '0.1.0' });
+    expect(manifest.types.map((type) => type.records?.events)).toEqual([false, false]);
+  });
+
+  it('tells pictures made, changed, reverted, shared, unshared and deleted', async () => {
+    const { kit: running } = await start();
+    const made = await running.call('generate', { prompt: 'A lighthouse at dusk', count: 2 });
+    expect(payloads(running, 'image.created')).toEqual([
+      expect.objectContaining({ image: made.result.images[0]?.id, how: 'generate', origin: 'generated', model: 'openai/gpt-image-2', width: 64, height: 48, by: TEST_USER.id }),
+      expect.objectContaining({ image: made.result.images[1]?.id, how: 'generate' }),
+    ]);
+    const id = must(made.result.images[0]).id;
+    await running.call('transform', { image: id, ops: [{ op: 'crop', box: [0.5, 0, 1, 1] }] });
+    expect(payloads(running, 'image.changed')).toEqual([expect.objectContaining({ image: id, how: 'transform', version: 2 })]);
+    await running.call('revert', { image: id, version: 1 });
+    expect(payloads(running, 'image.reverted')).toEqual([expect.objectContaining({ image: id, version: 3, to: 1 })]);
+    expect(payloads(running, 'image.changed')).toHaveLength(1);
+    const shared = await running.call('share', { image: id });
+    expect(payloads(running, 'image.shared')).toEqual([expect.objectContaining({ image: id, shared: shared.result.shared.id, again: false })]);
+    await running.call('unshare', { image: id });
+    expect(payloads(running, 'image.unshared')).toEqual([expect.objectContaining({ image: id, shared: shared.result.shared.id })]);
+    await running.call('remove', { image: id });
+    expect(payloads(running, 'image.removed')).toEqual([expect.objectContaining({ image: id, title: 'A lighthouse at dusk (1)' })]);
+  });
+
+  it('tells a paid call waiting for agreement and a call that failed, and nothing for an event turned off', async () => {
+    const asking = await start({ config: { askOver: 0.05 } });
+    asking.models.cost = 0.08;
+    const run = asking.kit.hub.runInfo('images/generate');
+    await asking.kit.run('generate', { prompt: 'A poster' }, { run });
+    expect(payloads(asking.kit, 'spend.asked')).toEqual([expect.objectContaining({ run: run.id, proposed: asking.kit.hub.proposals[0]?.run, model: 'openai/gpt-image-2', limit: 0.05 })]);
+    await asking.kit.stop();
+
+    const { kit: running, models } = await start();
+    models.refuse = true;
+    await running.run('generate', { prompt: 'A kite' });
+    expect(payloads(running, 'generation.failed')).toEqual([expect.objectContaining({ how: 'generate', noModel: true })]);
+    models.refuse = false;
+    await running.hub.setEventsOn({ 'image.created': false });
+    await running.call('save', { uri: UPLOAD });
+    expect(payloads(running, 'image.created')).toEqual([]);
+  });
+});

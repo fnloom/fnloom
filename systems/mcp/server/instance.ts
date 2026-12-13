@@ -5,9 +5,10 @@
  */
 import type { McpClient, McpElicitRequest, McpElicitResult, McpTool, McpToolResult } from '@ayepi/mcp';
 import { McpError } from '@ayepi/mcp';
-import { Json, JsonObject, ResourceUri, messageOf, type ConnectionUpdate, type ImportReport, type InstanceConnect, type InstanceName, type Page, type ReadWant, type ResourceRead, type ResourceRoot, type ResourceStat, type RunConnection, type RunInfo } from '@fnloom/core';
+import { Json, JsonObject, ResourceUri, messageOf, type QualifiedName, type ConnectionUpdate, type ImportReport, type InstanceConnect, type InstanceName, type Page, type ReadWant, type ResourceRead, type ResourceRoot, type ResourceStat, type RunConnection, type RunInfo } from '@fnloom/core';
 import { McpServerConfig, mcpRootOf, type McpServerState, type McpServerStatus } from '../shared/servers.ts';
-import { credentialHeaders, instanceConnectOf, readCredentials, sharedHeaders, usesConnections, type Log, type RemoteCredentials, type ResourceProvider } from '@fnloom/sdk';
+import { credentialHeaders, instanceConnectOf, readCredentials, sharedHeaders, usesConnections, type EventRef, type Log, type RemoteCredentials, type ResourceProvider } from '@fnloom/sdk';
+import { mcp } from '../shared/index.ts';
 import type { SystemPatch } from '@fnloom/sdk/server';
 import type { z } from 'zod';
 import type { DialerFactory, Signer } from './dial.ts';
@@ -17,10 +18,15 @@ import { hubUri, mirrorTools, placeholders, promptDecl, promptText, Sent, server
 import { OAuthSignIn } from './oauth.ts';
 import { LinkDown, ServerLink, type McpList } from './server-link.ts';
 
+/** Tell the hub one of the MCP system's events (`mcp.events[…]`; never waited on: a failure is logged, not thrown). */
+export type McpEmit = <P>(event: EventRef<QualifiedName, P>, payload: NoInfer<P>) => void;
+
 /** What the instance asks of the hub, as the running system. */
 export interface HubSide {
   patch(change: SystemPatch): Promise<ImportReport>;
   instanceConnect(connect: z.input<typeof InstanceConnect>): Promise<void>;
+  /** Tell the hub an event (`mcp/server.*`, `mirror.updated`, `elicitation.*`). */
+  emit: McpEmit;
 }
 
 /** Everything an instance is built from. */
@@ -40,7 +46,7 @@ export interface InstanceDeps {
 /** A tool call's run, as the instance needs it: its connection, end, proposals and refreshing its credentials. */
 export interface CallingRun extends AskingRun {
   /** Whose run it is: a server's question during the call is asked of this person. */
-  readonly run: { readonly user: Pick<RunInfo['user'], 'id'> };
+  readonly run: { readonly id?: RunInfo['id']; readonly user: Pick<RunInfo['user'], 'id'> };
   readonly connection: RunConnection | undefined;
   updateConnection(update: ConnectionUpdate['update']): Promise<void>;
 }
@@ -53,6 +59,8 @@ interface PersonLink {
   readonly link: ServerLink;
   readonly key: string;
   readonly signer: PersonSigner;
+  /** The person whose connection it is, once a run of theirs used it. */
+  readonly who: { person?: string };
 }
 
 /**
@@ -125,13 +133,16 @@ export class McpInstance {
     this.instance = deps.instance;
     this.#config = deps.config;
     this.#checkedAt = deps.now();
-    this.elicitations = new Elicitations(deps.config.label);
+    this.elicitations = new Elicitations(deps.config.label, (told) => {
+      const about = { instance: this.instance, label: deps.config.label, request: told.request, person: told.person, ...(told.run === undefined ? {} : { run: told.run }) };
+      if (told.what === 'asked') { deps.hub.emit(mcp.events['elicitation.asked'], { ...about, message: clipped(told.message) }); } else { deps.hub.emit(mcp.events['elicitation.answered'], { ...about, outcome: told.outcome }); }
+    });
     const { auth, transport } = deps.config;
     this.#oauth = auth.kind === 'oauth' && transport.type !== 'stdio' ? new OAuthSignIn(transport.url, auth, { fetch: deps.fetch, now: deps.now }) : undefined;
     const headers = sharedHeaders(deps.config.auth);
     this.#own = usesConnections(deps.config.auth) ? undefined : this.#link({
       headers: () => Promise.resolve(headers), refresh: () => Promise.resolve(false), refused: () => { this.#own?.credentialsRefused(); },
-    }, true);
+    }, true, undefined);
     this.#sweep = setInterval(() => { void this.#closeIdle(); }, Math.max(1_000, deps.settings.MCP_IDLE_CLOSE / 2));
     this.#sweep.unref();
   }
@@ -310,8 +321,13 @@ export class McpInstance {
     return { stat, ...(want.includes('text') ? { text: { inline: shown } } : {}) };
   }
 
-  /** A link to the server signed by `signer`; the instance's own one reconnects in the background. */
-  #link(signer: Signer, own: boolean): ServerLink {
+  /**
+   * A link to the server signed by `signer`; the instance's own one reconnects in the background. The own link's
+   * state changes are `server.state_changed` (and `server.needs_auth`); a person's link tells only `server.needs_auth`,
+   * for that person.
+   */
+  #link(signer: Signer, own: boolean, person: (() => string | undefined) | undefined): ServerLink {
+    let was: McpServerState = 'connecting';
     const settings = this.#deps.settings;
     const link: ServerLink = new ServerLink(this.#deps.dialers.dialer(this.#config.transport, signer), {
       clientInfo: { name: 'harness', version: this.#deps.version },
@@ -321,8 +337,24 @@ export class McpInstance {
       elicit: (request) => this.elicit(link, request),
     }, {
       connected: () => { this.#checkedAt = this.#deps.now(); this.#mirrorSoon(link, true); },
-      changed: (list: McpList) => { this.#mirrorSoon(link, list !== 'resources'); if (list === 'resources') { void this.#rootsChanged(); } },
-      state: (state, problem) => { this.#checkedAt = this.#deps.now(); this.#deps.log.info('mcp.link', { instance: this.instance, state, ...(problem === undefined ? {} : { problem }) }); },
+      changed: (list: McpList) => {
+        this.#deps.hub.emit(mcp.events['server.list_changed'], { instance: this.instance, label: this.#config.label, list });
+        this.#mirrorSoon(link, list !== 'resources');
+        if (list === 'resources') { void this.#rootsChanged(); }
+      },
+      state: (state, problem) => {
+        this.#checkedAt = this.#deps.now();
+        this.#deps.log.info('mcp.link', { instance: this.instance, state, ...(problem === undefined ? {} : { problem }) });
+        const from = was;
+        was = state;
+        if (from === state || this.#closed) { return; }
+        const said = problem === undefined ? {} : { problem: clipped(problem) };
+        if (own) { this.#deps.hub.emit(mcp.events['server.state_changed'], { instance: this.instance, label: this.#config.label, from, to: state, ...said }); }
+        const who = person?.();
+        if (state === 'needs-auth' && (own || who !== undefined)) {
+          this.#deps.hub.emit(mcp.events['server.needs_auth'], { instance: this.instance, label: this.#config.label, ...(who === undefined ? {} : { person: who }), ...said });
+        }
+      },
     });
     return link;
   }
@@ -334,6 +366,7 @@ export class McpInstance {
     const person = this.#personLink(run.connection);
     if (person === undefined) { return { refused: `Your connection to ${this.#config.label} has no credentials this system can use: connect again.` }; }
     person.signer.update = (update) => run.updateConnection(update);
+    person.who.person = run.run.user.id;
     this.#last = person.link;
     return person.link;
   }
@@ -346,9 +379,10 @@ export class McpInstance {
     if (known?.key === key) { return known; }
     void known?.link.close();
     const signer = new PersonSigner(credentials, this.#oauth);
-    const link = this.#link(signer, false);
+    const who: PersonLink['who'] = {};
+    const link = this.#link(signer, false, () => who.person);
     signer.link = link;
-    const person = { link, key, signer };
+    const person: PersonLink = { link, key, signer, who };
     this.#people.set(connection.id, person);
     return person;
   }
@@ -409,6 +443,9 @@ export class McpInstance {
     this.#checkedAt = this.#deps.now();
     this.#mirrored = true;
     if (fns.length === 0 && context.length === 0 && !roots) { return; }
+    this.#deps.hub.emit(mcp.events['mirror.updated'], {
+      instance: this.instance, label: config.label, tools: mirrored.fns.length, toolsChanged: fns.length, prompts: prompts.length, promptsChanged: context.length, resources, leftOut: mirrored.leftOut,
+    });
     const report = await this.#deps.hub.patch({ upsert: { ...(fns.length === 0 ? {} : { fns }), ...(context.length === 0 ? {} : { context }) }, ...(roots ? { roots: true } : {}) });
     if (report.refused.length > 0) {
       this.#deps.log.warn('mcp.mirror-refused', { instance: this.instance, refused: report.refused.length });
@@ -426,6 +463,15 @@ export class McpInstance {
       return promptDecl(this.instance, this.#config.label, prompt, text.slice(0, this.#deps.settings.MCP_MAX_TEXT));
     }));
   }
+}
+
+/** The most characters of a server's words an event carries. */
+const EVENT_TEXT_MAX = 500;
+
+/** A server's words cut for an event. */
+export function clipped(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length <= EVENT_TEXT_MAX ? line : `${line.slice(0, EVENT_TEXT_MAX - 1)}…`;
 }
 
 /** The config value read with its defaults; `undefined` when it isn't a valid MCP server config. */

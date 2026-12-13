@@ -5,7 +5,7 @@
  */
 import { ResourceReadResult, ResourceRecord, type InputProblem, type ResourceImportArgs, type ResourceReadArgs } from '@fnloom/core';
 import { CallFailed, type FnCtx, type FnTypes, type Outcome, type SystemImpl } from '@fnloom/sdk';
-import { CRAWL_PAGES_DEFAULT, SHOT_DEFAULTS, type PageTargetValue, type RenderModeValue, type WebContract } from '../shared/index.ts';
+import { CRAWL_PAGES_DEFAULT, SHOT_DEFAULTS, web, type PageTargetValue, type RenderModeValue, type WebContract } from '../shared/index.ts';
 import { labelOf, parseWebUrl, redactUrl } from '../shared/urls.ts';
 import { searchPage } from './searches.ts';
 import { checkBrowser, testSearch, webMachine } from './config-checks.ts';
@@ -96,6 +96,9 @@ async function attempt<T extends FnTypes>(ctx: Pick<FnCtx<T, WebConfig>, 'fail' 
   }
 }
 
+/** How often an admin event (search refused, browser not starting) is told, at most (ms). */
+const ADMIN_EVENT_EVERY = 600_000;
+
 /** The saved Tavily key, when a config is saved (reading `ctx.config` throws before one is). */
 function savedKey(config: () => WebConfig): string | undefined {
   try { return config().tavilyKey; } catch { return undefined; }
@@ -106,11 +109,36 @@ export function createWebImpl(deps: WebDeps): WebServer {
   const s = deps.settings;
   const mentions = new PageMentions(s.WEB_MENTION_LIMIT);
   const held = new FetchedPages(s.WEB_CRAWL_CACHE_TTL, deps.now);
+  /** When each admin event was last told, by its key: each at most once every 10 minutes. */
+  const told = new Map<string, number>();
+  const due = (key: string): boolean => {
+    const now = deps.now();
+    const last = told.get(key);
+    if (last !== undefined && now - last < ADMIN_EVENT_EVERY) { return false; }
+    told.set(key, now);
+    return true;
+  };
+  /** Tell admins of a problem that stops every search or every drawing: Tavily refusing, the browser not starting. */
+  const problemEvents = async (ctx: Pick<FnCtx<FnTypes>, 'emit'>, problem: WebProblem): Promise<void> => {
+    const why = problem.message.length <= 500 ? problem.message : `${problem.message.slice(0, 499)}…`;
+    const code = problem.code;
+    if ((code === 'no-search-key' || code === 'search-refused' || code === 'search-busy') && due(code)) { await ctx.emit(web.events['search.refused'], { code, why }); }
+    if (code === 'render-failed' && problem.message.includes('headless browser didn\'t start') && due('browser')) { await ctx.emit(web.events['browser.unavailable'], { why }); }
+  };
+  /** `attempt`, telling admins of the problems that need them first. */
+  const tried = <T extends FnTypes>(ctx: Pick<FnCtx<T, WebConfig>, 'fail' | 'cancelled' | 'signal' | 'emit'>, work: () => Promise<Outcome<T>>, after?: string): Promise<Outcome<T>> => attempt(ctx, async () => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof WebProblem) { await problemEvents(ctx, error); }
+      throw error;
+    }
+  }, after);
 
   const impl: SystemImpl<WebContract['defs']> = {
     fns: {
       search: {
-        run: (args, ctx) => attempt(ctx, async () => {
+        run: (args, ctx) => tried(ctx, async () => {
           const results = await deps.search.search(args, { key: ctx.config.tavilyKey ?? s.TAVILY_API_KEY, signal: ctx.signal });
           const credits = searchCredits(args.depth);
           ctx.budget.spend(credits * s.WEB_TAVILY_CREDIT, `Tavily search (${credits} ${credits === 1 ? 'credit' : 'credits'})`);
@@ -120,11 +148,14 @@ export function createWebImpl(deps: WebDeps): WebServer {
           const importing: ResourceImportArgs = { content, name: page.name };
           const record = ResourceRecord.parse(await ctx.fns.importResource(importing));
           ctx.log.info('web.search.done', { results: results.results.length, depth: args.depth ?? 'basic', topic: args.topic ?? 'general', answer: results.answer !== undefined, uri: record.uri });
+          if (ctx.events.on(web.events['search.done'])) {
+            await ctx.emit('search.done', { run: ctx.run.id, query: args.query.length <= 200 ? args.query : `${args.query.slice(0, 199)}…`, topic: args.topic ?? 'general', results: results.results.length, uri: record.uri });
+          }
           return ctx.done({ ...results, uri: record.uri });
         }),
       },
       render: {
-        run: (args, ctx) => attempt(ctx, async () => {
+        run: (args, ctx) => tried(ctx, async () => {
           const html = await withScripts(args.html, args.scripts ?? []);
           const timeout = Math.min(args.timeout ?? s.WEB_DRAW_TIMEOUT, s.WEB_DRAW_TIMEOUT_MAX);
           const drawn = await deps.renderers.draw({
@@ -137,7 +168,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
         }),
       },
       screenshot: {
-        run: (args, ctx) => attempt(ctx, async () => {
+        run: (args, ctx) => tried(ctx, async () => {
           const url = parseWebUrl(args.url);
           if (url === undefined) { return ctx.invalid([urlProblem(args.url)]); }
           const shot = await deps.pages.screenshot(url.href, fetchSettings(ctx.config, s, 'always'), {
@@ -154,7 +185,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
         }),
       },
       fetch_raw: {
-        run: (args, ctx) => attempt(ctx, async () => {
+        run: (args, ctx) => tried(ctx, async () => {
           if (parseWebUrl(args.url) === undefined) { return ctx.invalid([urlProblem(args.url)]); }
           const started = deps.now();
           const page = held.take(parseWebUrl(args.url)?.href ?? args.url) ?? await deps.pages.fetch(args.url, fetchSettings(ctx.config, s, args.render), ctx.signal);
@@ -167,7 +198,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
         }),
       },
       crawl: {
-        run: (args, ctx) => attempt(ctx, async () => {
+        run: (args, ctx) => tried(ctx, async () => {
           const start = parseWebUrl(args.url);
           if (start === undefined) { return ctx.invalid([urlProblem(args.url)]); }
           start.hash = '';
@@ -198,11 +229,12 @@ export function createWebImpl(deps: WebDeps): WebServer {
           const root = crawlRoot(report.pages.map((page) => page.uri), folder);
           const shown = report.skipped.slice(0, s.WEB_CRAWL_SKIPPED_SHOWN);
           ctx.log.info('web.crawl.done', { url: redactUrl(start), root, pages: report.pages.length, skipped: report.skipped.length });
+          await ctx.emit('crawl.finished', { run: ctx.run.id, start: redactUrl(start), pages: report.pages.length, skipped: report.skipped.length, root });
           return ctx.done({ root, count: report.pages.length, pages: [...report.pages], skipped: shown, moreSkipped: report.skipped.length - shown.length, fetched: [...report.fetched] });
         }),
       },
       read: {
-        run: (args, ctx) => attempt(ctx, async () => {
+        run: (args, ctx) => tried(ctx, async () => {
           const url = parseWebUrl(args.url);
           if (url === undefined) { return ctx.invalid([urlProblem(args.url)]); }
           // fetched here, so the run says every URL that went out (redirects too), and held for the hub's import to take
@@ -219,6 +251,10 @@ export function createWebImpl(deps: WebDeps): WebServer {
           const finalUrl = source?.finalUrl ?? source?.url ?? url.href;
           const rendered = source?.rendered ?? false;
           ctx.log.info('web.read.done', { url: redactUrl(finalUrl), uri: record.uri, chars: read.text.length, truncated: read.truncated, rendered });
+          if (ctx.events.on(web.events['page.read'])) {
+            const shown = parseWebUrl(finalUrl);
+            await ctx.emit('page.read', { run: ctx.run.id, url: shown === undefined ? finalUrl : redactUrl(shown), domain: shown?.hostname ?? url.hostname, title: record.stat.name, uri: record.uri, rendered, chars: read.text.length });
+          }
           const note = read.total === 0 ? READ_EMPTY_NOTE : read.note;
           return ctx.done({
             uri: record.uri, title: record.stat.name, finalUrl, text: read.text, truncated: read.truncated, ...(read.partial === undefined ? {} : { partial: read.partial }),

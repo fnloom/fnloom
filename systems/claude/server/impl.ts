@@ -139,6 +139,11 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
       const options: ProposeOptions = { preview: proposal.preview, key: proposal.key, approver: 'person', for: proposal.for, ...(proposal.chat === undefined ? {} : { chat: proposal.chat }), ...(proposal.ask === undefined ? {} : { ask: proposal.ask }) };
       return (await system.propose(proposal.fn, proposal.args, options)).run;
     },
+    emit(event, payload) {
+      const ctx = system;
+      if (ctx === undefined) { return; }
+      ctx.emit(event, payload).catch((error: unknown) => { ctx.log.warn('claude.emit_failed', { event: event.name, problem: error instanceof Error ? error.message : String(error) }); });
+    },
   };
   const fleet = new SessionFleet(deps.driver, () => (system === undefined ? undefined : hub), {
     instance, debounce: settings.CLAUDE_RECORD_DEBOUNCE, lastTextMax: settings.CLAUDE_LAST_TEXT_MAX, previewMax: settings.CLAUDE_PREVIEW_MAX, now,
@@ -469,7 +474,7 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
           const args = ClaudePermit.parse(raw);
           // the run is the session's person's (the approver of the proposal): only they settle its requests
           if (args.instance !== instance || await recordOf(ctx.data, args.session) === undefined) { return ctx.fail('caller', NOT_WAITING); }
-          return fleet.permit(args.session, args.request, ctx.run.id, args.always)
+          return fleet.permit(args.session, args.request, ctx.run.id, args.always, ctx.run.user.id)
             ? ctx.done({ instance, session: args.session, request: args.request, allowed: true, always: args.always })
             : ctx.fail('caller', NOT_WAITING);
         },
@@ -478,7 +483,7 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
         async run(raw, ctx) {
           const args = ClaudeAnswer.parse(raw);
           if (args.instance !== instance || await recordOf(ctx.data, args.session) === undefined) { return ctx.fail('caller', NOT_WAITING); }
-          return fleet.answer(args.session, args.request, ctx.run.id, args.answer)
+          return fleet.answer(args.session, args.request, ctx.run.id, args.answer, ctx.run.user.id)
             ? ctx.done({ instance, session: args.session, request: args.request, answered: true })
             : ctx.fail('caller', NOT_WAITING);
         },
@@ -547,6 +552,12 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
             }
           }
           if (skills.length > 0 && deps.runtime !== undefined) { await (await deps.runtime()).patch({ upsert: { context: skills } }); }
+          if (outcome.imported.length > 0) {
+            await ctx.emit('imported', {
+              instance, kinds: outcome.imported.map((item) => item.kind), names: outcome.imported.map((item) => item.name), as: outcome.imported.map((item) => item.as),
+              refused: outcome.refused.length, by: ctx.run.user.id,
+            });
+          }
           return ctx.done(outcome);
         },
         async preview(raw, ctx) {

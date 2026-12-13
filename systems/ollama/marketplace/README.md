@@ -22,6 +22,15 @@ do, and whether it fits this machine and is already installed. One tap pulls one
 model can still be typed by name, with a hint when the name looks like a slip (`embeddinggemma-300m` is
 `embeddinggemma`).
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off), all for admins except the last:
+
+- The server starting, running, stopping, crashing, and staying stopped after crashing too often.
+- Ollama installed, or an install that failed.
+- A model pulled, a pull that failed, and a model removed.
+- The models offered in the chat's model picker changing (for everyone who sees the system).
+
 ## Limits
 
 - Its fns are for admins: installing, starting, stopping, pulling and removing each ask an admin first. A pulled model

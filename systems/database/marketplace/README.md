@@ -15,6 +15,13 @@ understands, and every query it writes is kept as a fn to run again.
 - A connection to one database per instance (a file path for SQLite, or a connection string), kept secret.
 - Whether it may only read, or also change data, and whether it may change tables, set on its config page.
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off): rows written through the hub (by a saved query or a
+record change), and for admins, tables created or altered, a scan finding the tables changed (and whether that waits
+for approval), those changes applied, and the database becoming unreachable or reachable again. Databases don't say
+when rows change outside the hub: for "new rows in a table", run a query on a schedule.
+
 ## Limits
 
 - Changing tables (create, alter) always asks first; read-only databases never write.

@@ -72,6 +72,8 @@ const hosting = new Hosting({
     wait: (ms) => new Promise((done) => { setTimeout(done, ms); }),
     now: () => Date.now(),
     log: (key, fields) => { log.info(key, fields); },
+    // the hosted systems' state changes and crashes are fs's events; they happen once fs started, so `server` is set
+    told: (told) => { server.events.hosted(told); },
     gate: (allow, refused) => new AllowlistProxy({ allow, onRefused: refused }),
     // the hub link goes direct, never through a hosted system's proxy
     direct: [endpointOf(settings.FNLOOM_HUB)],

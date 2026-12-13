@@ -7,10 +7,11 @@
  */
 import { Json, QualifiedName, ResultTable, WIDGET_KIND, jsonOf, mintId, type GinTypeDef, type LlmForward, type RunSettled } from '@fnloom/core';
 import { WidgetResult, type WidgetSpec } from '../shared/spec.ts';
-import { ginAs, hub, wireType } from '@fnloom/sdk';
+import { eventDecl, ginAs, hub, wireType } from '@fnloom/sdk';
 import { mockModel, replyChunks, testHub, toolCall, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { widgets } from '../shared/index.ts';
+import { widgetsEvents } from '../shared/events.ts';
 import { widgetsEnv } from './env.ts';
 import { createWidgetsImpl } from './impl.ts';
 
@@ -209,5 +210,23 @@ describe('save_widget', () => {
     const spec: WidgetSpec = { ...SPEC, args: { ...SPEC.args, region: { show: 'pinned', value: { literal: 'north' } } } };
     await expect(kit.call('save_widget', { name: 'tasks_by_stage', description: 'Tasks by stage.', spec })).rejects.toThrow(/does not return a table.*has no arg region/);
     expect(kit.hub.fns.kept.has('widgets/tasks_by_stage')).toBe(false);
+  });
+});
+
+describe('widgets events', () => {
+  const payloads = (name: string): unknown[] => (kit?.hub.emitted(`widgets/${name}`) ?? []).map((emit) => emit.payload);
+
+  it('declares every event with a valid sample', () => {
+    for (const [name, def] of Object.entries(widgetsEvents)) { expect(eventDecl(name, def).name).toBe(name); }
+  });
+
+  it('tells a widget saved, and a widget that no longer fits its source once', async () => {
+    kit = await testHub(widgets, createWidgetsImpl({ settings: widgetsEnv.parse() }), { config: {} });
+    scriptHub(kit, () => tasks());
+    await kit.call('save_widget', { name: 'tasks_by_stage', description: 'Tasks by stage.', spec: SPEC });
+    expect(payloads('widget.saved')).toEqual([expect.objectContaining({ fn: 'widgets/tasks_by_stage', source: SOURCE, version: 1, created: true })]);
+    await kit.hub.run('widgets/tasks_by_stage', { owner: 'ann' }, { kind: WIDGET_KIND, payload: jsonOf(SPEC) });
+    expect(payloads('widget.broken')).toEqual([expect.objectContaining({ fn: 'widgets/tasks_by_stage', source: SOURCE, count: 2, problems: [expect.stringContaining('Visual time'), expect.stringContaining('Visual time')] })]);
+    expect(kit.hub.emitted('widgets/widget.broken')[0]?.dedupe).toMatch(/^widgets\/tasks_by_stage:/);
   });
 });

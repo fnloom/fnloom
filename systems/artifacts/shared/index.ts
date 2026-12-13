@@ -31,6 +31,7 @@ import {
 } from './types.ts';
 
 import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
+import { artifactsEvents } from './events.ts';
 
 export * from './config.ts';
 export * from './types.ts';
@@ -74,7 +75,8 @@ export const Artifact = type({
   shape: ArtifactShape,
   display: { label: 'Artifact', plural: 'Artifacts', icon: 'file', color: '#6366f1', title: 'title', subtitle: 'kind' },
   // each artifact is its owner's; the hub searches the title, the one-line about and the text without markup
-  records: { shape: 'table', owner: 'person', search: { text: ['title', 'about', 'text'], embed: true } },
+  // the artifact.* events say what a change means, so no record events
+  records: { shape: 'table', owner: 'person', search: { text: ['title', 'about', 'text'], embed: true }, events: false },
 });
 
 /** A copy of an artifact a person shared with everyone: the shared library. */
@@ -83,7 +85,7 @@ export const SharedArtifact = type({
   shape: SharedShape,
   display: { label: 'Shared artifact', plural: 'Shared artifacts', icon: 'users', color: '#0ea5e9', title: 'title', subtitle: 'kind' },
   // everyone's; a copy, so the sharer's own artifact stays theirs (decision artifacts-sharing)
-  records: { shape: 'table', owner: 'shared', search: { text: ['title', 'about', 'text'], embed: true } },
+  records: { shape: 'table', owner: 'shared', search: { text: ['title', 'about', 'text'], embed: true }, events: false },
 });
 
 /** Words for a phase, the same for one run and for a group. */
@@ -125,7 +127,8 @@ export const artifacts = system('artifacts', {
   // artifacts are hub records; outputs are kept and read as hub resources; versions come from the hub; widgets and the
   // web system's browser draw what is embedded
   grants: {
-    hub: ['data', 'fns', 'resources'],
+    // and it tells the hub what happens to artifacts (events)
+    hub: ['data', 'fns', 'resources', 'events'],
     calls: [hub.fns.record_versions.name, hub.fns.resource_import.name, hub.fns.resource_read.name, widgets.fns.draw.name, web.fns.render.name, images.fns.read.name],
   },
   pages: [
@@ -135,7 +138,7 @@ export const artifacts = system('artifacts', {
   configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'check_renderers'] },
 })
   // nothing is needed to start: an empty config keeps the machine's settings
-  .with({ types: { Artifact, SharedArtifact }, config: ArtifactsConfig, actions: CONFIG_ACTIONS })
+  .with({ types: { Artifact, SharedArtifact }, config: ArtifactsConfig, actions: CONFIG_ACTIONS, events: artifactsEvents })
   .with({
     fns: {
       create: fn({

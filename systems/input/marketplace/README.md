@@ -13,6 +13,11 @@ number, a yes or no, or a form with several fields. Good forms are kept to use a
 
 - Nothing to set up.
 
+## Events
+
+What a trigger can react to (Admin › Events turns each on or off): a form shown to someone in a chat, and a form saved
+to use again. When the answers come is the hub's own event; what they say stays in the chat.
+
 ## Limits
 
 - A form shows in the chat; the answer comes back in your next message.

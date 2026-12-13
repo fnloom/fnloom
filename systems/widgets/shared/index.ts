@@ -20,6 +20,7 @@
 import { DrawnWidget, DrawWidgetArgs, MakeWidgetArgs, SaveWidgetArgs, WIDGET_KIND, WIDGETS_SYSTEM, WidgetProposal, WidgetSpec } from './spec.ts';
 import { agents, context, fn, g, ginAs, hub, kind, system, type Infer } from '@fnloom/sdk';
 import { CHART_CONTRIBUTIONS } from './charts.ts';
+import { widgetsEvents } from './events.ts';
 
 export { CHART_CONTRIBUTIONS, CHART_FAMILIES, CHART_VISUALS, isChartFamily, type ChartFamily, type ChartVisual } from './charts.ts';
 
@@ -77,13 +78,15 @@ export const widgets = system(WIDGETS_SYSTEM, {
   ].join(' '),
   groups: [{ name: 'widgets', title: 'Widgets', description: 'Propose a widget over a fn that returns a table, and keep it when the person presses Save.' }],
   // make_widget's agent is on a model; saved widgets are hub fns; runs read sources, the visual registry and row actions
-  grants: { hub: ['ai', 'fns'], calls: ['hub/fns_get', 'hub/fns_save', 'hub/read_table', 'hub/visuals', 'hub/row_actions'] },
+  // events: it tells the hub of widgets saved, and of ones that no longer fit their source
+  grants: { hub: ['ai', 'fns', 'events'], calls: ['hub/fns_get', 'hub/fns_save', 'hub/read_table', 'hub/visuals', 'hub/row_actions'] },
   // the saved widgets, searched by the hub, each opened in a new chat (was the Data page's Widgets tab, /data/widgets)
   pages: [{ segment: WIDGETS_PAGE, title: 'Widgets', description: 'Saved views of data. Open one in a chat to run it with its controls and actions.', icon: 'grid', component: 'WidgetsPage' }],
   // every chart a result can be drawn with (charts.ts), drawn by the client's ECharts; the hub keeps only the table and value cards
   contributes: [...CHART_CONTRIBUTIONS],
 })
   .with({
+    events: widgetsEvents,
     kinds: {
       widget: kind({
         description: 'A saved widget, kept as a fn (`widgets/<name>`): running it reads its source fn\'s table again with the widget\'s args and draws it for the person, with its chart types, chips, presets, click-through and row actions.',

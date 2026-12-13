@@ -10,7 +10,7 @@ import {
   ProgramError, calleesMode, programDefaults, checkProgram, hubProgramHost, kindCheckLookups, kindRunLookups, runProgram, storedProgramScope, type ProgramCheck, type ProgramLookups,
 } from '@fnloom/sdk/program';
 import { AuthoringError } from '@fnloom/sdk/server';
-import type { CodeContract } from '../shared/index.ts';
+import { code, type CodeContract } from '../shared/index.ts';
 import { tryProgram } from './config-checks.ts';
 import { CodeAuthoring, codeAuthoring, type EditedCode } from './authoring.ts';
 import type { CodeSettings } from './env.ts';
@@ -54,6 +54,11 @@ async function edited(name: string, fns: MakeFns): Promise<EditedCode | string> 
   return { fn: fn.data, spec: spec.data };
 }
 
+/** Text cut to `max` characters for an event. */
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
 /** Build the code implementation. */
 export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']> {
   return {
@@ -71,6 +76,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
             ...(args.share === undefined ? {} : { share: args.share }), ...(args.replace === true ? { replace: true } : {}),
           });
           ctx.log.info('code.saved', { fn: saved.fn, version: saved.version });
+          await ctx.emit('program.saved', { fn: saved.fn, version: saved.version, how: 'save_code', by: ctx.run.user.id });
           return ctx.done({ fn: saved.fn, version: saved.version });
         },
       },
@@ -88,6 +94,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
                   kind: CODE_KIND, name: save.name, description: save.description, instructions: `Asked for: ${args.request}`,
                   payload: save.payload, examples: save.examples, tags: ['code'], ...(save.replace ? { replace: true } : {}),
                 });
+                await ctx.emit('program.saved', { fn: saved.fn, version: saved.version, how: 'make_code', request: clip(args.request, 300), by: ctx.run.user.id });
                 return { fn: saved.fn, version: saved.version };
               },
             },
@@ -106,6 +113,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
           } catch (error) {
             if (!(error instanceof AuthoringError)) throw error;
             const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
+            await ctx.emit('authoring.failed', { run: ctx.run.id, request: clip(args.request, 300), why: clip(`${error.message}${last}`, 500) });
             return ctx.fail('caller', `No code fn was written: ${error.message}${last} Say more exactly what it should do.`);
           }
         },
@@ -155,8 +163,14 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
             }, args);
             return ctx.done(result);
           } catch (error) {
-            if (error instanceof CallFailed) return ctx.fail('caller', `A fn it calls failed: ${error.message}`);
-            if (error instanceof ProgramError) return ctx.fail('caller', error.message);
+            if (error instanceof CallFailed) {
+              await ctx.emit(code.events['program.failed'], { fn: ctx.run.fn, run: ctx.run.id, kind: 'call_failed', message: clip(error.message, 500) });
+              return ctx.fail('caller', `A fn it calls failed: ${error.message}`);
+            }
+            if (error instanceof ProgramError) {
+              await ctx.emit(code.events['program.failed'], { fn: ctx.run.fn, run: ctx.run.id, kind: error.reason, message: clip(error.message, 500) });
+              return ctx.fail('caller', error.message);
+            }
             throw error;
           }
         },

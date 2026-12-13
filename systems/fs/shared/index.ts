@@ -9,6 +9,7 @@ import { type Infer, type ValueOf, action, agent, agents, arg, attachment, conte
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
 import { MACHINES_PAGE, MachineNow, MachineNowArgs, MetricsConfig, MetricsList, MetricsRead, MetricsReadArgs, TopProcesses } from './metrics.ts';
+import { fsEvents } from './events.ts';
 
 export * from './hosting.ts';
 export * from './metrics.ts';
@@ -126,7 +127,8 @@ export const fs = system('fs', {
   ].join(' '),
   // its authoring agents use models; installs wait for an admin and pair what they start; it keeps each person's cwd,
   // reads the shell setting, serves and announces resources, and shares the fns it writes
-  grants: { hub: ['ai', 'approvals', 'fns', 'state', 'settings', 'resources', 'search'], calls: ['hub/search_resources'] },
+  // and tells the hub what happens to files, commands, comments, hosted systems and the machine (events)
+  grants: { hub: ['ai', 'approvals', 'fns', 'state', 'settings', 'resources', 'search', 'events'], calls: ['hub/search_resources'] },
   // its API groups: the hub indexes its fns by them (`fs/api`, `fs/api.<group>`)
   groups: [
     { name: 'files', title: 'Files', description: 'Read, write, edit, delete and search files under the roots, and ask questions about the code.' },
@@ -727,7 +729,9 @@ export const fs = system('fs', {
     },
   }))
   // the Machines page's Files tab: browsing, git and comments (`files-page.ts`)
-  .with({ fns: FILES_PAGE_FNS });
+  .with({ fns: FILES_PAGE_FNS })
+  // what it tells the hub (`events.ts`): files, commands, commits, comments, hosted systems and the machine
+  .with({ events: fsEvents });
 
 /** The fs contract's type. */
 export type FsContract = typeof fs;

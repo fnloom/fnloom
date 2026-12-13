@@ -259,6 +259,8 @@ export function createWidgetsImpl(deps: WidgetsDeps): SystemImpl<WidgetsContract
           const kept = await keepWidget(ctx.fns.saveFn, args, s.WIDGETS_NAME_TRIES);
           if (kept === undefined) { return ctx.fail('caller', `Every name tried for ${args.name} is taken; give the widget another name.`, { code: SAVE_FN_TAKEN }); }
           ctx.log.info('widgets.saved', { widget: kept.fn, created: kept.created });
+          const saved = WidgetSpec.parse(args.spec);
+          await ctx.emit('widget.saved', { fn: kept.fn, source: saved.source, title: saved.title, version: kept.version, created: kept.created, by: ctx.run.user.id });
           return ctx.done(kept);
         },
       },
@@ -295,6 +297,11 @@ export function createWidgetsImpl(deps: WidgetsDeps): SystemImpl<WidgetsContract
             rowActions: async (query) => ActionList.parse(await ctx.call(hub.fns.row_actions.name, jsonOf(query))),
           };
           const result = await runWidget({ spec, source, given: argsObject(args), options: runOptions(ctx.run, s), liveFloor: s.FNLOOM_WIDGET_LIVE_FLOOR }, widgetHub);
+          if (result.problems.length > 0) {
+            const problems = result.problems.slice(0, 5).map((problem) => (problem.length <= 200 ? problem : `${problem.slice(0, 199)}…`));
+            // the same problems are told once a day per widget
+            await ctx.emit(widgets.events['widget.broken'], { fn: ctx.run.fn, source: spec.source, problems, count: result.problems.length }, { dedupe: `${ctx.run.fn}:${problems.join('|')}`.slice(0, 200) });
+          }
           // a kind's result is plain JSON; runWidget checked it against WidgetResult already
           return ctx.done(jsonOf(result));
         },

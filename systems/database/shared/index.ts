@@ -17,6 +17,7 @@ import {
   ApplyArgs, CONFIG_SECRETS, Connection, DatabaseConfig, DrillArgs, DatabaseSummary, InstanceAnswer, InstanceOp, ReadInstanceOp, ParamValues, QueryRun,
   SchemaArgs, SchemaChanged, TableArgs,
 } from './shapes.ts';
+import { databaseEvents } from './events.ts';
 
 export * from './shapes.ts';
 
@@ -85,10 +86,12 @@ export const database = system('database', {
   configComponent: { component: 'DatabaseConfig', mode: 'replace', actions: ['test_connection'] },
   // enrichment uses models; writes and schema changes wait for approval; its saved queries and generated table fns are
   // hub fns it searches (the link's search), reads and saves
-  grants: { hub: ['ai', 'approvals', 'search', 'fns'], calls: ['hub/fns_get', 'hub/fns_save'] },
+  // hub fns it searches (the link's search), reads and saves; it tells the hub of writes and table changes (events)
+  grants: { hub: ['ai', 'approvals', 'search', 'fns', 'events'], calls: ['hub/fns_get', 'hub/fns_save'] },
 })
   .with({
     config: ginAs(DatabaseConfig),
+    events: databaseEvents,
     // the config page's check (`configComponent.actions`): sent by an admin before the database has a valid config
     actions: {
       test_connection: action({
