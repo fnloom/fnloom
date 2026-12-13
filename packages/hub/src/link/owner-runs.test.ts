@@ -7,7 +7,7 @@
  * never reach a person a hub for one person keeps, follow each person's own choice and the daily limit, and refuse another system's type.
  */
 import {
-  ActorId, ItemSection, LinkSession, NotificationId, SessionId, KindDecl, noFnStats, QualifiedName, RunId, SystemName, TurnId, type FnDecl, type FnRecord, type KindRecord, type ResolvedLimits,
+  ActorId, IDS, ItemSection, LinkSession, NotificationId, SessionId, KindDecl, noFnStats, QualifiedName, RunId, SystemName, TurnId, type FnDecl, type FnRecord, type KindRecord, type ResolvedLimits,
 } from '@fnloom/core';
 import { reject } from '@ayepi/core';
 import { describe, expect, it } from 'vitest';
@@ -143,6 +143,17 @@ describe('start', () => {
     expect(ny?.time).toMatchObject({ timeZone: 'America/New_York', local: '1969-12-31T19:00:01-05:00' });
     expect((await turnOf(await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'own' })))?.user.timeZone).toBe('Asia/Tokyo');
     expect((await turnOf(await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'bad', timeZone: 'Mars/Olympus' })))?.time.timeZone).toBe('Asia/Tokyo');
+  });
+
+  it('stamps the turn with the event a trigger reacts to: its depth from the event, the started fn as the trigger', async () => {
+    const w = await world();
+    await w.save(savedFn('timer/weekly', 'timer/plan', {}));
+    await w.store.table('events').insert({
+      id: IDS.event.parse('evt_cause'), seq: 1, name: q('tasks/task.done'), system: SystemName.parse('tasks'), at: 1, aud: [], typeHash: 'h', title: 'Done', depth: 2, sensitivity: 'normal', size: 2,
+    });
+    const started = await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'caused', cause: IDS.event.parse('evt_cause') });
+    expect((await w.store.table('turns').get(started.turn))?.cause).toEqual({ event: 'evt_cause', trigger: 'timer/weekly', depth: 2 });
+    await expect(w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'nothing', cause: IDS.event.parse('evt_none') })).rejects.toMatchObject({ status: 404 });
   });
 
   it('is idempotent per key: a doubled start at once, and one later, give the first run', async () => {

@@ -11,9 +11,10 @@
  *   `hub/events.setting_changed`, and the system told which of its events are on), `service.page`/`get`/`counts` with an
  *   `EventViewer` for a person's own view, and the `eventConsumers` rows for the listeners page. A personal payload
  *   behind "Show details" is the admin API's to audit.
- * - **Triggers**: one consumer (`consumers.register({ id: 'triggers', kind: 'triggers', filter, visible, handle })`),
- *   whose `visible` asks the judge as each trigger's owner (`{ kind: 'person', scope, groups }`), and the runs it starts
- *   carry their cause through `EventServiceDeps.runCause`, so events they cause are stamped with depth.
+ * - **Triggers** (`triggers.ts`): one consumer, `triggers`, whose `visible` asks the judge as each trigger's owner
+ *   (`{ kind: 'person', scope, groups }`) and which tells the triggers system which triggers each event is for (and
+ *   which are stale). The runs the system starts carry their cause (`startRun`'s `cause`, kept on the turn), which
+ *   `runCauseOf` reads for `EventServiceDeps.runCause`, so events they cause are stamped with depth and trigger.
  * - **Search and embedding**: `service.onStored` hears every stored event after its commit (index it), and the
  *   retention sweep's `removed` hook takes the ids it deletes (drop their text and vectors).
  * - **Agent fns**: `service.page`/`get` with the asker's viewer, `catalog.list` for the catalog fn.
@@ -29,6 +30,7 @@ import { EventConsumers } from './consumers.ts';
 import { eventsLinkPlugin, SystemListeners } from './link.ts';
 import { sweepEvents } from './retention.ts';
 import { EventService, raiseSeqFloor } from './service.ts';
+import { runCauseOf, TriggerListeners } from './triggers.ts';
 
 export { AudienceJudge, type EventViewer, type EventVisibility } from './audience.ts';
 export { EventCatalog, HUB_EVENTS_SYSTEM, catalogStoredEvents, defaultSettings, typeHashOf, type CatalogEntry, type EventSettingChange } from './catalog.ts';
@@ -37,6 +39,7 @@ export { EventRateGate } from './rate.ts';
 export { sweepEvents, type SweepReport } from './retention.ts';
 export { EventService, raiseSeqFloor, SEQ_KEY, type EmitDone, type EmitSource, type HubEmit, type RunCause } from './service.ts';
 export { SystemListeners, eventsLinkPlugin, EVENTS_LINK_SPEC } from './link.ts';
+export { runCauseOf, TriggerListeners, type ListeningTrigger, type TriggerListenersDeps } from './triggers.ts';
 
 /** The events module's services (`HubServices.events`). */
 export interface EventsServices {
@@ -44,6 +47,8 @@ export interface EventsServices {
   readonly catalog: EventCatalog;
   readonly consumers: EventConsumers;
   readonly systems: SystemListeners;
+  /** The trigger engine's one consumer and the triggers it delivers to. */
+  readonly triggers: TriggerListeners;
   /** Its scheduled jobs (retention, hourly), which the hub runs once across the hubs on the data. */
   jobs(): ScheduledJob[];
 }
@@ -76,6 +81,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     store: hub.store, bus: hub.bus, clock: hub.clock, log: hub.log, catalog, boot,
     keepsAudit: () => hub.capabilities.has('audit.systems'),
     check: (system, type, value) => hub.catalog.check(system, type, value),
+    runCause: (run) => runCauseOf(hub.store, run),
   });
   const consumers = new EventConsumers({
     store: hub.store, clock: hub.clock, log: hub.log, ...(leases === undefined ? {} : { leases }),
@@ -83,6 +89,11 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
   });
   const systems = new SystemListeners({
     links: () => hub.link.connections, catalog: () => hub.catalog, events: () => catalog, consumers: () => consumers, log: hub.log,
+  });
+  const triggers = new TriggerListeners({
+    store: () => hub.store, links: () => hub.link.connections, events: () => catalog, consumers: () => consumers, log: hub.log,
+    owner: async (fn) => { try { return (await hub.access.sharing({ kind: 'fn', fn })).owner; } catch { return undefined; } },
+    scope: (actor) => hub.access.scope(actor),
   });
   const stops: Array<() => void> = [];
   const jobs = (): ScheduledJob[] => [{
@@ -95,7 +106,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     },
   }];
   return {
-    services: { service, catalog, consumers, systems, jobs },
+    services: { service, catalog, consumers, systems, triggers, jobs },
     hooks: {
       work: {
         up: async () => {
@@ -109,11 +120,15 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
           stops.push(hub.bus.subscribe('event', () => { consumers.poke(); }));
           if (context.remoteBus !== undefined) stops.push(context.remoteBus.subscribe('event', () => { consumers.poke(); }));
           stops.push(hub.bus.subscribe('system.contract', ({ system }) => systems.contractChanged(system)));
+          // the triggers: read now, and again whenever one of the triggers system's fns comes, goes or changes
+          stops.push(hub.bus.subscribe('catalog.changed', ({ added, removed, updated }) => { triggers.catalogChanged([...added, ...removed, ...(updated ?? [])]); }));
+          await triggers.refresh();
           consumers.start();
         },
         pre: async () => {
           for (const stop of stops.splice(0)) stop();
           await systems.stop();
+          await triggers.stop();
           await consumers.stop();
           await service.stop();
           await leases?.releaseAll();
@@ -121,7 +136,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
       },
       links: {
         up: () => {
-          stops.push(hub.link.connections.onChange((change) => { void systems.connected(change.system, change.connected); }));
+          stops.push(hub.link.connections.onChange((change) => { void systems.connected(change.system, change.connected); triggers.connected(change.system, change.connected); }));
           return Promise.resolve();
         },
       },

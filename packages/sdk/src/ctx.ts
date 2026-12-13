@@ -268,6 +268,11 @@ export interface StartAsOwner {
    * The owner's zone when left out.
    */
   readonly timeZone?: string;
+  /**
+   * The event the run reacts to (a trigger's firing): the hub stamps the run's turn with it, so every event the run or a
+   * run below it causes carries the chain's depth and this fn as its trigger.
+   */
+  readonly cause?: EventId;
 }
 
 /** Where a notice leads: a run of the person's, or one of this system's own pages (a ref, with more path and a query). */

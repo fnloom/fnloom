@@ -303,6 +303,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     this.#events = new SystemEvents({
       system: this.name, declared: this.#contract.defs.events, listens: this.#contract.defs.listens, hub: hubAccess, log: this.#log,
       handlers: this.#table.impl.on ?? {},
+      consumers: this.#table.impl.consumers ?? {},
     });
     const runEnv: RunEnvironment = {
       system: this.name,

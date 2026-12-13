@@ -6,7 +6,7 @@
  */
 import type { SourceImpl } from '../sources.ts';
 import type {
-  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, RecordChange, UndoOutcome, Usd, QueryRows, QueryRunRequest, QueryValidateRequest,
+  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, RecordChange, UndoOutcome, Usd, QueryRows, QueryRunRequest, QueryValidateRequest, HubEventsBatch,
 } from '@fnloom/core';
 import { MANIFEST_SECTIONS, MANIFEST_SECTION_NAMES } from '@fnloom/core';
 import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, PeopleNotices, HubCapabilityNames, AuditTrail, EventEmits, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
@@ -22,7 +22,7 @@ import type { ListenEvent } from '../event.ts';
 import { checkedModels, runtimeProviderOf, type ProviderImpl } from '../providers.ts';
 import type { Provider } from '@aeye/ai';
 import type { ToolClaims } from '@aeye/core';
-import { refuseOldEmbedders, type AnyContract, type ConnectImpl, type ContractShape, type EventHandlers, type ListenHandler, type Lifecycle, type RecordChangedHandler, type SystemImpl, type QueryImpl } from '../system.ts';
+import { refuseOldEmbedders, type AnyContract, type ConnectImpl, type ContractShape, type EventHandlers, type ListenHandler, type ConsumerHandler, type Lifecycle, type RecordChangedHandler, type SystemImpl, type QueryImpl } from '../system.ts';
 import { expectType, type Equal } from '../util.ts';
 import type { StoreDb, SystemStore } from '../store.ts';
 
@@ -155,6 +155,7 @@ export interface ImplTable {
   readonly events?: { readonly [E in SystemEvent['type']]?: (event: Extract<SystemEvent, { type: E }>, ctx: SystemCtx) => Promise<void> };
   readonly onRecordChanged?: (change: RecordChange, ctx: SystemCtx) => Promise<void>;
   readonly on?: Readonly<Record<string, (event: ListenEvent, ctx: SystemCtx) => Promise<void>>>;
+  readonly consumers?: Readonly<Record<string, (batch: HubEventsBatch, ctx: SystemCtx) => Promise<void>>>;
   readonly query?: { validate(request: QueryValidateRequest, ctx: SystemCtx): Promise<string[]>; run(request: QueryRunRequest, ctx: SystemCtx): Promise<QueryRows> };
   readonly lifecycle?: RuntimeLifecycle;
 }
@@ -191,6 +192,7 @@ expectType<Equal<RuntimeSection<'connect'>, Erased<ConnectImpl<object>>>>(true);
 expectType<Equal<RuntimeSection<'events'>, Erased<EventHandlers<object>>>>(true);
 expectType<Equal<RuntimeSection<'onRecordChanged'>, Erased<RecordChangedHandler<object>>>>(true);
 expectType<Equal<RuntimeSection<'on'>, AuthorSection<ListenHandler<object>>>>(true);
+expectType<Equal<RuntimeSection<'consumers'>, AuthorSection<ConsumerHandler<object>>>>(true);
 expectType<Equal<RuntimeSection<'query'>, Erased<QueryImpl<object>>>>(true);
 expectType<Equal<RuntimeSection<'lifecycle'>, Erased<Lifecycle<object>>>>(true);
 expectType<Equal<keyof RuntimeFnCtx, keyof FnCtx<FnTypes, object>>>(true);

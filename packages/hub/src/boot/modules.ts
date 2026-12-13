@@ -67,6 +67,7 @@ import { registerVaultFns } from '../vault/fns.ts';
 import { registerContextFns } from '../context-owners/fns.ts';
 import { registerDataFns } from '../data/fns.ts';
 import { describeDataQuery, registerDataQueryFns } from '../data/query/fns.ts';
+import { registerEventFns } from './events-fns.ts';
 import type { DataQueryService } from '../data/query/service.ts';
 import { registerTableFns, tableServiceOf } from '../tables/fns.ts';
 import type { TableService } from '../tables/index.ts';
@@ -357,6 +358,8 @@ export function registerHubContract(
     access: (actor) => hub.access.scope(actor), catalog: () => hub.catalog, sharing: () => hub.access, store: () => hub.store, fns: () => hub.fns,
     gateway: () => hub.execution.llm, attach: async (run, part) => { await hub.chat.turns.attach(run, part); },
   });
+  // hub events for the agents and systems that react to them (`hub/events_catalog`, `hub/event_type`, `hub/event_get`)
+  registerEventFns(module.hubFns, { events: () => hub.events, store: () => hub.store, access: (actor) => hub.access.scope(actor) });
   registerVaultFns(module.hubFns, { vault: () => hub.vault });
   // context owners and groups, proposals, history, the sweep and Review, as the run's person and with the run
   registerContextFns(module.hubFns, () => hub.resources);

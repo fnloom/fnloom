@@ -19,6 +19,7 @@ const GROUPS: ReadonlyArray<ApiGroupDecl & { readonly fns: readonly string[] }> 
   { name: 'models', title: 'Models', description: 'Model providers, which model does which job, and model limits.', fns: ['model_roles', 'model_limits', 'set_model_role', 'clear_model_role', 'set_model_limits', 'configure_provider', 'test_provider', 'set_model_category', 'providers_list', 'suggest_decision_get', 'suggest_decision_set', 'search_decision_get', 'search_decision_set'] },
   { name: 'people', title: 'Sign-in and sharing', description: 'Your settings, how you sign in, who sees what, and per-person connections.', fns: ['set_sign_in_limits', 'set_proxy_trust', 'actors_list', 'actor_settings_list', 'set_actor_setting', 'access_set', 'connection_update', 'connection_disconnect'] },
   { name: 'rules', title: 'Budgets and rules', description: 'Budgets, priorities and approval policies.', fns: ['set_budget', 'set_priority', 'set_policy', 'remove_rule', 'budgets_list', 'policies_list', 'priority_rules_list'] },
+  { name: 'events', title: 'Events', description: 'The events the hub and its systems record as things happen: which you may listen to, one type in full with its sample and latest events, and one event.', fns: ['events_catalog', 'event_type', 'event_get'] },
   { name: 'mcp', title: 'Hub MCPs', description: 'The MCP servers the hub offers other tools, and their tokens.', fns: ['create_mcp', 'update_mcp', 'rotate_mcp_secret', 'delete_mcp', 'preview_mcp', 'mcps_list', 'mcp_sessions_list', 'mint_mcp_token'] },
 ];
 
