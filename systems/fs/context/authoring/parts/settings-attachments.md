@@ -7,7 +7,7 @@ summary: "Settings people set, and attachments a run adds."
 question: "How do a system's settings and a run's attachments work?"
 when: "When a system has a setting people set, or a run attaches data for renderers and later fns."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.context"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Context and commands."
 ---
 
-## 13. Settings and attachments
+## 14. Settings and attachments
 
 ### Settings
 

@@ -7,7 +7,7 @@ summary: "The run context: logging, models, files, resources, state and calls."
 question: "What can a fn do with its run context (ctx)?"
 when: "When a fn needs its run context: logging, models, files, resources, state, calls, or changing a finished run's result."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.calling"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -22,7 +22,7 @@ choices:
     when: "Pick this to go on in order: Calling other fns."
 ---
 
-## 22. The run context and services
+## 23. The run context and services
 
 Every implementation gets a context (`ctx`) typed by what it implements.
 

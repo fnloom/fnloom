@@ -7,7 +7,7 @@ summary: "Model providers a system can add to the hub."
 question: "How does a system serve a model to the hub?"
 when: "When a system adds a model provider (chat, embeddings, speech) the hub can use."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.resources"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Resources, embedders and sectioners."
 ---
 
-## 18. Model providers
+## 19. Model providers
 
 A system can bring **model providers**: models whose calls run in the system (a GPU box, a private API, a gateway the
 hub can't reach). Declare each in the contract with `provider({ description, models })`: every model's id, abilities

@@ -7,7 +7,7 @@ summary: "The mistakes the compiler refuses, each with its fix."
 question: "Which mistakes does the compiler refuse in a system, and how is each fixed?"
 when: "When a system's typecheck fails and the error is unclear."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.examples"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -18,7 +18,7 @@ choices:
     when: "Pick this to go on in order: Worked examples."
 ---
 
-## 32. Common mistakes
+## 33. Common mistakes
 
 ### Mistakes the compiler refuses
 

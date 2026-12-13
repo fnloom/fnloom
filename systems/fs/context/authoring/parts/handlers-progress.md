@@ -7,7 +7,7 @@ summary: "Handlers a caller supplies, and progress a fn reports."
 question: "How does a fn report progress or call back into its caller?"
 when: "When a fn reports how far it has got, or needs handlers its caller supplies."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.state-forms"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Session state, forms and display."
 ---
 
-## 9. Handlers and progress
+## 10. Handlers and progress
 
 ### Handlers
 

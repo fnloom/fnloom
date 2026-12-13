@@ -7,7 +7,7 @@ summary: "Actions: stored buttons that call the system later."
 question: "How does a message offer a button that calls the system later?"
 when: "When a message or a run's card offers a button that calls the system when it is pressed."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.providers"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Model providers."
 ---
 
-## 17. Actions
+## 18. Actions
 
 An **action** is a typed message the system's renderers send it ("pin", "approve", "load more"). Declare it with
 `action({ description, input, returns?, state?, expires? })`: without `returns` it returns nothing, `state` declares

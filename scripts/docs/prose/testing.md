@@ -68,6 +68,10 @@ definitions (`onTypes`), resource reads (`onResource`), and setting values (`set
   'done', result }`, `{ status: 'invalid-input', invalid }`, `{ status: 'failed', error }`, …).
 - What the system sent is recorded: `hub.manifests`, `hub.attachments`, `hub.progress`, `hub.calls`, `hub.logs`, and
   the rest; `hub.peer()` calls the system's link endpoints directly (`embed`, `hook`, `mention`, …).
+- A record change made outside the system: `kit.recordChanged('<Type>', change)` runs its `onRecordChanged`. A query source:
+  `hub.queryValidate({ query, as })` and `hub.queryRun({ query, params, includeTotal, maxRows, timeout, as })` ask it as the
+  hub data query does (**Query sources**). Notices to people, the hub's capabilities and audit entries:
+  `hub.peopleNotices`, `hub.capabilities`, `hub.audits` (**Runs a system starts by itself, and notices**).
 - `hub.configure(value)` changes the config; `hub.drop()` drops the link to test reconnects.
 
 <!-- include: scripts/docs/example/server/notes.test.ts#test -->

@@ -40,6 +40,7 @@ export const OUTLINE: readonly Topic[] = [
       'StoreWorkStore', 'StoreWorkPubSub', 'StoreDeadLetter',
     ],
   },
+  { id: 'query', title: 'Query sources', exports: ['QueryImpl'] },
   {
     id: 'fns',
     title: 'Fns',
@@ -123,7 +124,7 @@ export const OUTLINE: readonly Topic[] = [
     ],
   },
   { id: 'calling', title: 'Calling other fns', exports: ['Callers', 'Caller', 'CallOptions', 'FnCall', 'Settled', 'CallFailed', 'HandlerFailed'] },
-  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers', 'RecordChangedHandler', 'QueryImpl'] },
+  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers', 'RecordChangedHandler'] },
   {
     id: 'events',
     title: 'Hub events: emitting and listening',

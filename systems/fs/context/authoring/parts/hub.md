@@ -7,7 +7,7 @@ summary: "The hub contract: the hub fns a system can call and what each does."
 question: "Which hub fns can a system call?"
 when: "When a system's code or agents call hub fns (context, memory, runs, asking people, resources, configuration)."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.server"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -32,7 +32,7 @@ choices:
     when: "Pick this to go on in order: The server: serve and the implementation."
 ---
 
-## 20. The hub contract
+## 21. The hub contract
 
 The hub is a system too, named `hub`, declared with the same SDK as the contract `hub` (`import { hub } from
 '@fnloom/sdk'`). Systems use it like any other contract: depend on its fns (`deps: { ask: hub.fns.ask_user }`), give

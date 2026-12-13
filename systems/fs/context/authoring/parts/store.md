@@ -7,9 +7,9 @@ summary: "A store of the system’s own: store() in the contract, migrations, ct
 question: "How does a system keep working tables of its own in a store?"
 when: "When a system needs a private SQL database for what only its code reads: a queue, an index, vectors it manages itself."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.types"
-next: "fs/authoring.fns"
+next: "fs/authoring.query"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"
@@ -38,8 +38,8 @@ choices:
     when: "Pick this for: How do I run a work queue in a system's store?"
   - to: "fs/authoring.store.reference"
     when: "Pick this when you need the exact signatures and options."
-  - to: "fs/authoring.fns"
-    when: "Pick this to go on in order: Fns."
+  - to: "fs/authoring.query"
+    when: "Pick this to go on in order: Query sources."
 ---
 
 ## 7. A store of the system’s own

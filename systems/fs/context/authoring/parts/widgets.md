@@ -7,7 +7,7 @@ summary: "Visuals in the hub registry with their shapes, and widgets: saved view
 question: "How does a system add a visual, or work with widgets?"
 when: "When a system adds a visual to the hub registry, or its table fns are shown as widgets with controls, paging and row actions."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.client"
 next: "fs/authoring.packaging"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Packaging: system.json, build, pack, install."
 ---
 
-## 29. Visuals and widgets
+## 30. Visuals and widgets
 
 A fn that returns a `ResultTable` (a database query, `hub/records_table`, any fn of that shape) is drawn by the result
 view, which offers every **visual** that can draw it. The hub and the web app have only two of their own, the table and

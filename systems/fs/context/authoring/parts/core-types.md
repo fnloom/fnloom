@@ -139,7 +139,7 @@ choices:
     when: "Pick this for From packages/core/src/web.ts."
 ---
 
-## 35. Core types
+## 36. Core types
 
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.

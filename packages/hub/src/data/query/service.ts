@@ -145,6 +145,15 @@ function typeEntriesOfSource(source: QuerySource): TypeEntry[] {
   });
 }
 
+/**
+ * Whether the store reads a hub data query as the hub rather than as the asker: a system outside a run, which is no
+ * person (row-level security would see it own nothing). Its engine keeps it to what it may read, as `readsOwnOnly`
+ * lets the data service read a system's own types as the hub.
+ */
+export function readsAsHub(asker: Pick<DataAsker, 'system' | 'run'>): boolean {
+  return asker.system !== undefined && asker.run === undefined;
+}
+
 /** Who a system source runs a query for. */
 function asOf(asker: DataAsker): QueryAs {
   const user: UserInfo = asker.user ?? { id: asker.actor, name: '', email: '', role: asker.access.admin ? 'admin' : 'member', groups: [], timeZone: 'UTC', locale: 'en' };
@@ -358,7 +367,10 @@ export class DataQueryService {
     const deadline = now() + limits.timeLimit * 1000;
     let read: { columns: string[]; rows: Json[][] };
     try {
-      read = await actingAs({ actor: asker.actor, admin: asker.access.admin }, () => port.read({ sql: plan.sql, params: plan.params }, { deadline, now, maxRows: plan.cap + 1 }));
+      const run = () => port.read({ sql: plan.sql, params: plan.params }, { deadline, now, maxRows: plan.cap + 1 });
+      // as the person (Postgres row-level security applies); a system outside a run is no person: it reads as the
+      // hub, as its other reads do (the engine already keeps it to what it may read: all of its own types' records)
+      read = await (readsAsHub(asker) ? run() : actingAs({ actor: asker.actor, admin: asker.access.admin }, run));
     } catch (error) {
       if (error instanceof StoreError && error.code === 'timeout') {
         throw reject(400, 'DATA_QUERY_TIMEOUT', `the query ran past the ${String(limits.timeLimit)} s an admin allows and was stopped: narrow it with filters, or read fewer types at once`);

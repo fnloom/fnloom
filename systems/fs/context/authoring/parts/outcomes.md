@@ -7,7 +7,7 @@ summary: "How a run ends: done, invalid input, failed, paused, cancelled, and un
 question: "How does a fn end its run, and how is it undone?"
 when: "When deciding what a fn returns on success or failure (done, invalid input, failed, paused, cancelled) and how it is undone."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.kinds-agents"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Kinds and agents."
 ---
 
-## 11. Outcomes: done, invalid input, failed, paused, cancelled, undo
+## 12. Outcomes: done, invalid input, failed, paused, cancelled, undo
 
 Every run ends in an **outcome**, built with the ctx helpers, which are typed to the fn (its result, undo and resume
 types). Return exactly one; never throw to report something the caller should hear.

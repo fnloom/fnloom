@@ -175,6 +175,31 @@ really clashes (two writes to one file, two schema changes to one table): every 
 `flags`, `claims` must not change anything. `kit.claims('<fn>', args)` gives a call's claims as the hub works them
 out (**Testing**).
 
+**Calendar sources.** A read fn tagged `calendar` puts the system's dated things (tasks by due date, bookings,
+deliveries) on the Schedule page's calendar (`/s/schedule/calendar`) beside the schedules' runs, in their colours, with
+a toggle per source. Spread `calendarSource` (`@fnloom/sdk`) into the fn: it sets the args (`{ from, to }`, ms since
+the epoch), the result (`{ entries }`), the tag and read mode; the fn keeps its own description. The calendar runs it
+as the person viewing, for the range it shows, so read with `ctx.data` as usual and return only what they may see:
+
+```ts
+calendar: fn({ description: 'Tasks by their scheduled time, else their due date.', ...calendarSource }),
+// in the implementation:
+calendar: {
+  async run({ from, to }, ctx) {
+    const due = await dueBetween(ctx, from, to);
+    return ctx.done({ entries: due.map((task) => ({
+      id: task.id, title: task.title, start: task.due, due: true, allDay: true, category: 'Work', colour: '#d97706',
+      link: { page: { system: 'tasks', page: 'board', path: ['main'], query: { task: task.id } } },
+    })) });
+  },
+},
+```
+
+An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `title` and a `start`, and optionally an
+`end` (a span), `allDay`, `due` (a deadline), `colour` (`#rrggbb`, else the source's), `category`, `detail` and `link`
+(a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
+most 100 days. A source that fails is named on the calendar and the others still show.
+
 **API groups.** `system(name, { groups: [{ name, title, description }] })` names the groups a system's fns are listed
 in, and `fn({ group })` puts a fn in one. The hub keeps an index item per system (`<system>/api`, its groups as
 choices) and one per group listing its fns a line each, so a model walks a large API like a context folder.

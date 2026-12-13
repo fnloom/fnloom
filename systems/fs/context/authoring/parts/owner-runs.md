@@ -7,7 +7,7 @@ summary: "Starting the saved fns of your kinds later as their owners (ctx.runs),
 question: "How does a system run people's saved fns by itself?"
 when: "When a system starts the saved fns of its kinds later as their owners, tells people how runs went, or removes a saved fn."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.remote"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Remote services: fleets, sign-in and connections per instance."
 ---
 
-## 26. Runs a system starts by itself, and notices
+## 27. Runs a system starts by itself, and notices
 
 A system that owns a kind can run its people's fns of that kind later by itself, outside any chat, and tell those
 people how each run went. It declares the `runs` hub grant (`grants: { hub: ['runs', …] }`); the review page flags it
@@ -78,16 +78,18 @@ limit per person, counted together with chat notices. The answer says whom it to
 
 ### The hub's capabilities and its audit log
 
-`ctx.hubCapabilities()` (no grant) gives the hub's capabilities by name (`people.manage`, `audit.export`), so a system
+`ctx.hubCapabilities()` (no grant) gives the hub's capabilities by name (`people.manage`, `audit.systems`), so a system
 offers only what the hub has. `ctx.audit({ action, target: { type, id }, actor?, detail? })` (the `audit` grant) adds
 an entry to the hub's audit log: `action` is lower case words joined by dots (`task.state`), `actor` whom the system
-acted for, `detail` a little JSON (at most 4000 characters). On a hub with `audit.export` it answers
-`{ recorded: true }`; on any other it answers `{ recorded: false }` and never fails for that, so a system can call it
-wherever it runs.
+acted for, `detail` a little JSON (at most 4000 characters). On a hub with the `audit.systems` capability (its audit
+log keeps what systems record; Enterprise) it answers `{ recorded: true }`; on any other, `audit.export` alone included
+(an audit log that keeps only the hub's own entries), it answers `{ recorded: false }` and never fails for that, so a
+system can call it wherever it runs. Check `ctx.hubCapabilities()` for `audit.systems` before offering people an audit
+trail; an event declared with `audit: true` writes its entry the same way.
 
 In tests, `FakeHub` keeps each notice in `peopleNotices` (answered by `onNotifyPeople`, default: everyone named told),
 its capabilities in `capabilities` (default the public build's), and each audit entry in `audits` (recorded when
-`capabilities` has `audit.export`).
+`capabilities` has `audit.systems`).
 
 ### Removing a saved fn
 

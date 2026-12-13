@@ -7,7 +7,7 @@ summary: "Hooks that add information to a user message."
 question: "How does a hook add information to a person's message?"
 when: "When a system adds a block to each message before the model sees it (the current state of something)."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-13"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.mentions"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Mentions."
 ---
 
-## 15. Hooks
+## 16. Hooks
 
 A **hook** adds information to each user message before the LLM sees it (the git branch, the pinned notes, the open
 ticket). Declare it with `hook({ description, order?, timeout? })`: lower `order` runs first (default 100), and after
