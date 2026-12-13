@@ -3,25 +3,86 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.13.0 (2026-12-13)
+
+Tasks for people and agents, events and hooks that react to them, references between records, one data query over
+every source, and page runs that make no chats.
+
+### Tasks
+
+- **The tasks system** (`fnloom system install tasks`, optional): boards; tasks with a state, sub-status, priority,
+  due date, estimates and actuals and one assignee (a person, an agent, a chat, a Claude Code session or someone
+  outside the hub); parents and children, blocks, related, duplicate, repeat and "found while doing" links, with loops
+  refused. It works out what is blocked and ready, levels that can run at once, the critical path and slack. Agents
+  claim, renew and complete tasks; a task type can require done checks and review. Estimates learn from finished
+  tasks. Executors run tasks, and `run_level` works a plan level by level; repeats; calendar dates on the Schedule
+  calendar.
+- **Its pages**: home, list, tree, board (columns and lanes by any field; a drop sets it), graph, gantt, a task's page
+  with every field changed in place, its runs, and setup. A config page for states, sub-statuses, priorities, markers,
+  link colours and the agents' limits. Every page fits a phone.
+- Widgets: the gantt draws dependencies and the critical path; the network colours, sizes and rings its nodes.
+
+### Records and data
+
+- **References between records**: a stored type declares refs and indexes (`@fnloom/sdk`); the hub enforces them,
+  applies the removal rules, indexes them and audits changes (`record.refs`). The Data page links ref cells to the
+  record they name and edits them with a picker; forms and config pages pick records of a type.
+- **The hub data query**: the hub writes every query, over its own records and every source a system declares (query
+  sources, `@fnloom/sdk/query`), as `hub/records_*` fns in the Data group; filters and ref joins read the record
+  indexes; Admin › Limits › Data query. Ask the Data page in words and save the answer as a widget. The database
+  system's saved queries get hub copies (data step `data.database-queries-to-hub`), and its generated fns moved to
+  the hub; the old fns still run.
+- **Save as widget**: any fn's table result saves as a widget from its 3-dot menu.
+- Lists and records sort text without regard to case (`StoreSql.caseless`; SQLite `collate nocase`). List-of-text
+  fields filter by their values. A find's total is counted with a cap. A stored type's own system is told of record
+  changes made outside it.
+
+### Events and hooks
+
+- **Events**: systems declare events in their contract and emit them (`ctx.emit`, typed `ctx.events.on` and `on`
+  handlers, a test kit, the sync engine's events); every first-party system emits its own, and the hub its record and
+  native events. Admin › Events: the catalog by system, a live log with cause chains, listeners and settings; an
+  event's own page; personal events withheld until opened; "Events about this" on a record. Events are searchable and
+  rank in their own text index; agent fns, an MCP preset and a context item.
+- **The hooks system** (`fnloom system install hooks`, optional; built as "triggers"): run a fn of yours, as you,
+  whenever an event you pick happens, with its args worked out from the event. A step-by-step builder (when, only if,
+  do, limits) with dry runs, presets, My events, and each hook's firing timeline. The admin's rules and limits are
+  checked when a hook is saved; a hook never reacts to its own runs, chains stop a few deep, and one that fails five
+  times in a row pauses.
+- Systems notify people they name (`ctx.notifyPeople`), read hub capabilities (`ctx.hubCapabilities`) and write audit
+  entries (`ctx.audit`). Systems hear their events from every hub on the same data, each once.
+
+### Runs and pages
+
+- **Page runs make no chats**: a system page's run is a person's own run outside any chat (`startRun`), and a run
+  that failed because its system wasn't connected offers Try again.
+- MCP presets: systems offer ready-made hub MCP tool selections.
+
+### Artifacts
+
+- Artifacts render in a worker thread, so the system's link keeps answering while a document builds. The library's
+  rows stack, a document has View and Source tabs and its page's own title, and artifact cards and made pictures are
+  never grouped.
+
+### Marketplace
+
+- A system lists up to ten screenshots (was six); the details page shows them in a strip that scrolls sideways.
+  Tasks and hooks list their pages.
+
+### Speed and fixes
 
 - Built on `@ayepi` 0.10.3: the hub's socket heartbeats (browser, system link and remote workers) and a system's link
   to its hub wait a grace before dropping a socket whose check ran late, so a hub or system whose event loop was held
-  (a long garbage collection, a busy machine) no longer drops connections whose pong was only waiting to be read. The
-  link protocol is unchanged: systems built with an older `@fnloom/sdk` still connect.
-
-### Lists
-
-- **Lists sort text without regard to case**, in the database as in the hub: `Entry.reveal` sorts among `edit` and
-  `list`, and values that differ only in case keep one order (upper case first). Numbers still sort as numbers. A
-  store driver folds text with its own `StoreSql.caseless` (SQLite: `collate nocase`); without one, a text column
-  sorts by `lower()`.
-
-### Hub
-
+  no longer drops connections whose pong was only waiting to be read. The link protocol is unchanged.
+- A held hub loop no longer drops every system's link; the machine name is cached and loop profiles chain deeper.
+- `rows()` sizes its pages by time, not count, and stops shrinking them when smaller pages don't read faster.
+  Re-indexing goes by hashes alone, with narrower catalog changes and bounded removals.
+- The sidebar's pages scroll when they don't fit, with the person's footer kept at the bottom. The composer's fn mode
+  button always says the current mode; an empty results cell shows a dash.
 - The hub MCP secrets once pasted into the Claude system's settings are removed from the hub's secrets
-  (`link.claude-hub-mcp-secrets`), now that 0.12.0 moved those settings to a picked hub MCP. Only a secret no
-  config references any more goes; not destructive, since nothing from 0.12.0 on reads them.
+  (`link.claude-hub-mcp-secrets`), now that 0.12.0 moved those settings to a picked hub MCP. Not destructive.
+- Older hubs: a hub without the refs feature isn't sent refs, indexes or queries.
+- Coverage floors are back where they were before 0.12.0, with about 930 new tests.
 
 ## 0.12.0 (2026-12-12)
 
