@@ -5,9 +5,10 @@
  * a trigger started carries its cause, so an event the run (or a run below it, in the same turn) causes is stamped
  * with the chain's depth and the trigger.
  */
-import { ActorId, EventDecl, harnessRegistry, IDS, QualifiedName, RunId, SessionId, SystemName, type EventRecord, type HubEventsBatch, type Manifest, type Session } from '@fnloom/core';
+import { ActorId, EVENTS_HUB_DEFAULT, EventDecl, type EventsHubSettings, harnessRegistry, IDS, QualifiedName, RunId, SessionId, SystemName, type EventRecord, type HubEventsBatch, type Manifest, type Session } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openScope, type AccessScope } from '../access/index.ts';
+import type { NotificationInput } from '../chat/index.ts';
 import { openTestStore } from '../store/fixtures.ts';
 import type { HubStore } from '../store/index.ts';
 import { memoryLog, RecordingBus } from '../testing.ts';
@@ -47,6 +48,7 @@ const stops: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const stop of stops.splice(0)) await stop(); });
 
 async function world(triggers: ListeningTrigger[], manifest = manifestWith([chatDecl])) {
+  const knobs: { settings: EventsHubSettings; told: NotificationInput[] } = { settings: EVENTS_HUB_DEFAULT, told: [] };
   const store: HubStore = await openTestStore();
   const log = memoryLog().log;
   const state = { manifest };
@@ -61,12 +63,12 @@ async function world(triggers: ListeningTrigger[], manifest = manifestWith([chat
   const listeners = new TriggerListeners({
     store: () => store, events: () => catalog, consumers: () => consumers, log,
     links: () => ({ connections: () => (connected ? [connection] : []) }) as never,
-    owner: () => Promise.resolve(undefined), scope: (actor) => Promise.resolve(scope(actor)),
+    owner: () => Promise.resolve(undefined), scope: (actor) => Promise.resolve(scope(actor)), settings: () => Promise.resolve(knobs.settings), notify: (input) => { knobs.told.push(input); return Promise.resolve(); },
     read: () => Promise.resolve(triggers),
   });
   await listeners.refresh();
   stops.push(() => listeners.stop());
-  return { store, catalog, service, consumers, listeners, pushed, state, disconnect: () => { connected = false; } };
+  return { store, catalog, service, consumers, listeners, pushed, state, knobs, disconnect: () => { connected = false; } };
 }
 
 const noted = async (w: Awaited<ReturnType<typeof world>>, title: string): Promise<EventRecord> => {
@@ -119,7 +121,7 @@ describe('the triggers consumer', () => {
     expect((await w.catalog.get(QualifiedName.parse('notes/chat.noted')))?.record.status).toBe('changed');
     const listeners = new TriggerListeners({
       store: () => w.store, events: () => w.catalog, consumers: () => w.consumers, log: memoryLog().log, links: () => ({ connections: () => [] }) as never,
-      owner: () => Promise.resolve(undefined), scope: (actor) => Promise.resolve(scope(actor)),
+      owner: () => Promise.resolve(undefined), scope: (actor) => Promise.resolve(scope(actor)), settings: () => Promise.resolve(w.knobs.settings), notify: (input) => { w.knobs.told.push(input); return Promise.resolve(); },
       read: () => Promise.resolve([{ fn: TRIGGER, owner: BOB, patterns: ['notes/chat.noted'], tests: false, types: { 'notes/chat.noted': hash } }]),
     });
     await listeners.refresh();
@@ -128,6 +130,22 @@ describe('the triggers consumer', () => {
     const record = await w.store.table('events').get(done.id ?? ('evt_none' as never));
     if (record === undefined) throw new Error('not stored');
     expect(await listeners.deliveryOf(record, new AudienceJudge(w.store))).toEqual({ event: record.id, triggers: [TRIGGER], stale: [TRIGGER] });
+  });
+});
+
+describe('the admin\'s switches', () => {
+  it('deliver nothing while every trigger is paused, only admins\' triggers when only admins may make them, and tell owners when an event goes off', async () => {
+    const w = await world([{ fn: TRIGGER, owner: BOB, patterns: ['notes/chat.noted'], tests: false, types: {} }]);
+    await w.store.table('sessions').put(session([BOB]));
+    const event = await noted(w, 'one');
+    w.knobs.settings = { ...EVENTS_HUB_DEFAULT, pauseTriggers: true };
+    expect(await w.listeners.deliveryOf(event, new AudienceJudge(w.store))).toBeUndefined();
+    w.knobs.settings = { ...EVENTS_HUB_DEFAULT, triggers: { who: 'admins' } };
+    expect(await w.listeners.deliveryOf(event, new AudienceJudge(w.store))).toBeUndefined();
+    w.knobs.settings = EVENTS_HUB_DEFAULT;
+    expect(await w.listeners.deliveryOf(event, new AudienceJudge(w.store))).toMatchObject({ triggers: [TRIGGER] });
+    await w.listeners.switched(QualifiedName.parse('notes/chat.noted'), false);
+    expect(w.knobs.told).toEqual([expect.objectContaining({ user: BOB, title: `${TRIGGER} no longer hears notes/chat.noted` })]);
   });
 });
 

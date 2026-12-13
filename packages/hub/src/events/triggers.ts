@@ -14,7 +14,8 @@
  *   marked `changed` (with another hash) is named `stale` for that event: the system refuses its firings and tells
  *   its owner, instead of running programs that no longer fit.
  */
-import { TRIGGER_KIND, type RunId, TRIGGERS_CONSUMER, TRIGGERS_SYSTEM, TriggerListen, matchesEventPattern, QualifiedName, SystemName, type ActorId, type EventRecord, type TriggerDelivery } from '@fnloom/core';
+import { TRIGGER_KIND, type RunId, TRIGGERS_CONSUMER, TRIGGERS_SYSTEM, TriggerListen, matchesEventPattern, QualifiedName, SystemName, type ActorId, type EventRecord, type EventsHubSettings, type TriggerDelivery } from '@fnloom/core';
+import type { NotificationInput } from '../chat/index.ts';
 import type { AccessScope } from '../access/index.ts';
 import type { LinkService } from '../link/index.ts';
 import type { HubStore } from '../store/index.ts';
@@ -47,6 +48,10 @@ export interface TriggerListenersDeps {
   readonly log: { warn(key: string, fields?: Record<string, unknown>): void };
   /** Where the triggers are read from (tests); default the catalog's saved fns of the kind. */
   readonly read?: () => Promise<ListeningTrigger[]>;
+  /** The admin's events settings now (Settings › Hub › Events): the kill switch, who may make triggers, the caps. */
+  readonly settings: () => Promise<EventsHubSettings>;
+  /** Tell a trigger's owner something (an event it hears was turned off or on). */
+  readonly notify?: (input: NotificationInput) => Promise<unknown>;
 }
 
 const KIND = QualifiedName.parse(TRIGGER_KIND);
@@ -112,7 +117,10 @@ export class TriggerListeners {
       if (owner === undefined) continue;
       triggers.push({ fn: fn.name, owner, patterns: listen.data.on.events, tests: listen.data.on.tests === true, types: listen.data.on.types ?? {} });
     }
-    return triggers;
+    // each person's active triggers past the admin's cap hear nothing
+    const cap = (await this.#deps.settings()).perPerson.activeTriggers;
+    const seen = new Map<ActorId, number>();
+    return triggers.filter((trigger) => { const n = (seen.get(trigger.owner) ?? 0) + 1; seen.set(trigger.owner, n); return n <= cap; });
   }
 
   /** Register (or keep, or drop) the consumer so its filter is every trigger's patterns. */
@@ -132,7 +140,11 @@ export class TriggerListeners {
     this.#handle = this.#deps.consumers().register({
       id: TRIGGERS_CONSUMER, kind: 'triggers', filter: patterns, tests,
       visible: async (event, judge) => ((await this.deliveryOf(event, judge)) === undefined ? { visible: false } : { visible: true }),
+      switched: (name, enabled) => this.switched(name, enabled),
       handle: async (events) => {
+        const settings = await this.#deps.settings();
+        // "Pause all triggers": nothing fires, and nothing waits to fire later (events still store)
+        if (settings.pauseTriggers) return;
         const connection = this.#deps.links().connections(SYSTEM).find((one) => one.role !== 'worker');
         if (connection === undefined) throw new ConsumerPaused(`${TRIGGERS_SYSTEM} is not connected`);
         const triggers: TriggerDelivery[] = [];
@@ -145,7 +157,7 @@ export class TriggerListeners {
         const kept = new Set(triggers.map((one) => one.event));
         const sent = events.filter((view) => kept.has(view.id));
         if (sent.length === 0) return;
-        await connection.peer.call('hubEvents', { consumer: TRIGGERS_CONSUMER, events: [...sent], triggers });
+        await connection.peer.call('hubEvents', { consumer: TRIGGERS_CONSUMER, events: [...sent], triggers, settings: { maxDepth: settings.maxDepth, firingsPerDay: settings.perPerson.firingsPerDay } });
       },
     });
   }
@@ -160,6 +172,8 @@ export class TriggerListeners {
     let entry: Awaited<ReturnType<EventCatalog['get']>> | 'unread' = 'unread';
     const groups = new Map<ActorId, ActorId[]>();
     const scopes = new Map<ActorId, AccessScope>();
+    const settings = await this.#deps.settings();
+    if (settings.pauseTriggers) return undefined;
     for (const trigger of this.#triggers) {
       if (event.test === true && !trigger.tests) continue;
       if (!trigger.patterns.some((pattern) => matchesEventPattern(pattern, event.name, event.family))) continue;
@@ -170,6 +184,10 @@ export class TriggerListeners {
       }
       let scope = scopes.get(trigger.owner);
       if (scope === undefined) { scope = await this.#deps.scope(trigger.owner); scopes.set(trigger.owner, scope); }
+      // who may make triggers (the admin's choice): the triggers of anyone else hear nothing
+      const who = settings.triggers.who;
+      const groupsOf = memberOf;
+      if (!scope.admin && (who === 'admins' || (Array.isArray(who) && !who.some((group) => groupsOf.includes(group))))) continue;
       const visible = await judge.visible(event, { kind: 'person', scope, groups: memberOf });
       if (!visible.visible) continue;
       names.push(trigger.fn);
@@ -181,6 +199,20 @@ export class TriggerListeners {
     const [first, ...rest] = names;
     if (first === undefined) return undefined;
     return { event: event.id, triggers: [first, ...rest], ...(stale.length === 0 ? {} : { stale }) };
+  }
+
+  /** An admin turned an event off (or on again): each trigger that listens to it, its owner is told once. */
+  async switched(name: QualifiedName, enabled: boolean): Promise<void> {
+    const family = (await this.#deps.events().get(name))?.record.decl.family;
+    for (const trigger of this.#triggers) {
+      if (!trigger.patterns.some((pattern) => matchesEventPattern(pattern, name, family))) continue;
+      await this.#deps.notify?.({
+        user: trigger.owner, reason: 'system-message', tone: enabled ? 'info' : 'failed', link: { system: SYSTEM },
+        title: enabled ? `${trigger.fn} hears ${name} again` : `${trigger.fn} no longer hears ${name}`,
+        body: enabled ? 'An admin turned the event back on. What happened while it was off is not replayed.' : 'An admin turned the event off, so the trigger doesn\'t react to it until it is turned back on.',
+        key: `triggers:switched:${trigger.fn}`,
+      });
+    }
   }
 
   async stop(): Promise<void> {

@@ -132,6 +132,8 @@ export class Engine {
   #again = false;
   #syncedAt: number | undefined;
   #prunedAt = 0;
+  /** The admin's events settings, as the hub's last batch said them (Settings › Hub › Events). */
+  #hub: { maxDepth: number; firingsPerDay: number } | undefined;
 
   constructor(deps: EngineDeps) {
     this.#settings = deps.settings;
@@ -267,6 +269,7 @@ export class Engine {
   async heard(batch: HubEventsBatch, ctx: TriggersCtx): Promise<void> {
     this.configure(ctx);
     if (this.#store === undefined) throw new Error('The trigger engine is not started yet.');
+    if (batch.settings !== undefined) this.#hub = batch.settings;
     for (const view of batch.events) {
       const delivery = batch.triggers?.find((one) => one.event === view.id);
       if (delivery === undefined) continue;
@@ -309,8 +312,9 @@ export class Engine {
       await decided('refused', `Stale: ${why}`);
       return;
     }
-    if (view.depth > this.#limits.maxDepth) {
-      await decided('loop-stopped', `It is ${String(view.depth)} reactions deep, past the most (${String(this.#limits.maxDepth)}).`);
+    const maxDepth = Math.min(this.#limits.maxDepth, this.#hub?.maxDepth ?? this.#limits.maxDepth);
+    if (view.depth > maxDepth) {
+      await decided('loop-stopped', `It is ${String(view.depth)} reactions deep, past the most (${String(maxDepth)}).`);
       return;
     }
     let key: string;
@@ -473,7 +477,8 @@ export class Engine {
     const perDay = Math.min(payload.limits.perDay ?? this.#limits.perDay, this.#limits.perDay);
     if (await store.startedSince(fn.fn, now - HOUR) >= perHour) return { status: 'throttled', why: `It fired ${String(perHour)} times in the last hour, its most.` };
     if (await store.startedSince(fn.fn, now - DAY) >= perDay) return { status: 'throttled', why: `It fired ${String(perDay)} times in the last day, its most.` };
-    if (await store.ownerStartedSince(row.owner, now - DAY) >= this.#limits.perPersonDay) return { status: 'throttled', why: `Its owner's triggers fired ${String(this.#limits.perPersonDay)} times in the last day, the most one person's may.` };
+    const perPersonDay = Math.min(this.#limits.perPersonDay, this.#hub?.firingsPerDay ?? this.#limits.perPersonDay);
+    if (await store.ownerStartedSince(row.owner, now - DAY) >= perPersonDay) return { status: 'throttled', why: `Its owner's triggers fired ${String(perPersonDay)} times in the last day, the most one person's may.` };
     const spendCap = Math.min(payload.limits.spendPerDay ?? this.#limits.spendPerDay, this.#limits.spendPerDay);
     const { spent, going } = await store.spentSince(fn.fn, now - DAY);
     const each = this.#maxSpend(payload) ?? 0;

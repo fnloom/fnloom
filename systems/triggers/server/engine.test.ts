@@ -190,6 +190,14 @@ describe('the trigger engine', () => {
     expect(s.kit.hub.emitted('firing.refused').length).toBeGreaterThanOrEqual(3);
   });
 
+  it('keeps to the admin\'s chain depth when it is lower than its own', async () => {
+    const s = await served([trigger('shallow')]);
+    const deep = event('t1', 'done', { depth: 2 });
+    await s.kit.hub.peer().call('hubEvents', { consumer: 'triggers', events: [deep], triggers: [{ event: deep.id, triggers: [QualifiedName.parse('triggers/shallow')] }], settings: { maxDepth: 1, firingsPerDay: 500 } });
+    await s.engine.idle();
+    expect(s.firings()).toEqual([expect.objectContaining({ status: 'loop-stopped', summary: 'It is 2 reactions deep, past the most (1).' })]);
+  });
+
   it('throttles past its rate, and refuses past its daily spend', async () => {
     const s = await served([trigger('fast', { limits: { perHour: 2 } }), trigger('dear', { limits: { maxSpend: 2, spendPerDay: 3 } })]);
     await s.deliver([event('a1'), event('a2'), event('a3')], ['triggers/fast']);
