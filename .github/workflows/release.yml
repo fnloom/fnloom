@@ -351,9 +351,13 @@ jobs:
           npx tsx scripts/release/pack.ts --skip-build
       - run: npm --prefix packages/desktop ci
       - name: Build the dmg and zip (Apple silicon and Intel)
-        # the second app's signing opens more files than macOS's default limit of 256 (EMFILE)
+        # packaging and signing the bundled runtime opens more files than macOS's limits allow (EMFILE: 256 by default,
+        # and 0.13's runtime outgrew 10240): raise the system's ceiling first, since a shell can't go past it
         run: |
-          ulimit -n 10240 || true
+          sudo launchctl limit maxfiles 524288 524288 || true
+          sudo sysctl -w kern.maxfiles=524288 kern.maxfilesperproc=524288 || true
+          ulimit -n 524288 || ulimit -n 65536 || ulimit -n 10240
+          echo "open files allowed: $(ulimit -n)"
           npm run desktop:dist
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
