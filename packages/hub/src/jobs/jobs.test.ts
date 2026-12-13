@@ -206,3 +206,20 @@ describe('job firings on the queue', () => {
     for (const tags of seen) expect(tags).toEqual(['type:hub.job', 'job:test.tagged']);
   }, 15_000);
 });
+
+describe('a failing job', () => {
+  it('is reported once it threw three firings in a row, and again only after a clean run', async () => {
+    const reports: Array<{ job: string; error: string; count: number }> = [];
+    const scheduler = new JobScheduler(memoryLog().log, { ports: memoryBackend(), poll: 50, failing: (report) => { reports.push({ ...report }); } });
+    schedulers.push(scheduler);
+    let fail = true;
+    scheduler.add({ name: 'test.flaky', every: 60_000, run: () => (fail ? Promise.reject(new Error('boom')) : Promise.resolve()) });
+    for (let n = 0; n < 5; n += 1) await scheduler.runNow('test.flaky');
+    expect(reports).toEqual([{ job: 'test.flaky', error: 'boom', count: 3 }]);
+    fail = false;
+    await scheduler.runNow('test.flaky');
+    fail = true;
+    for (let n = 0; n < 3; n += 1) await scheduler.runNow('test.flaky');
+    expect(reports).toHaveLength(2);
+  });
+});

@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import type { Type } from '@aeye/gin';
 import type { Logger } from '@ayepi/log';
 import {
-  canonicalJsonText, EventDecl, eventDeclProblems, familyProblems, harnessRegistry, NATIVE_EVENTS, payloadFields, qualify,
+  canonicalJsonText, EventDecl, RecordEventDecl, eventDeclProblems, familyProblems, harnessRegistry, NATIVE_EVENTS, payloadFields, qualify,
   type ActorId, type EventOrigin, type EventSettings, type EventTypeRecord, type GinTypeDef, type Manifest, type QualifiedName, type SystemName,
 } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
@@ -97,11 +97,14 @@ export class EventCatalog {
     this.#deps = deps;
   }
 
-  /** One type by its full name (`tasks/task.state_changed`), cached. */
-  async get(name: QualifiedName): Promise<CatalogEntry | undefined> {
+  /**
+   * One type by its full name (`tasks/task.state_changed`), cached. `store` reads it through another store (a
+   * transaction's: inside one, nothing else may be read).
+   */
+  async get(name: QualifiedName, store: HubStore = this.#deps.store): Promise<CatalogEntry | undefined> {
     const known = this.#entries.get(name);
     if (known !== undefined) return known ?? undefined;
-    const record = await this.#deps.store.table('eventTypes').get(name);
+    const record = await store.table('eventTypes').get(name);
     const entry = record === undefined ? null : { record, type: this.#typeOf(record.decl.payload, record.typeHash) };
     this.#entries.set(name, entry);
     return entry ?? undefined;
@@ -154,7 +157,7 @@ export class EventCatalog {
     const existing = new Map((await this.list(system)).filter((type) => type.origin === origin).map((type) => [type.name, type]));
     const accepted: EventDecl[] = [];
     for (const raw of decls) {
-      const parsed = EventDecl.safeParse(raw);
+      const parsed = (origin === 'record' ? RecordEventDecl : EventDecl).safeParse(raw);
       const problems = parsed.success ? [...eventDeclProblems(parsed.data), ...(await this.#familyAcross(system, parsed.data))] : [parsed.error.message];
       if (!parsed.success || problems.length > 0) {
         this.#deps.log.warn('events.catalog.refused', { system, event: raw.name, problems: problems.join('; ') });

@@ -13,6 +13,7 @@ import type { EmitFn, WsConn } from '@ayepi/core';
 import type { Listener, WebSockets } from './events.ts';
 import type { AccessClaims, ActorId, ContentRef, HubWebSpec, Notification, SecretId, SetupState, Tokens, UserActor, UserView } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
+import type { HubEvents } from '../bus.ts';
 
 /** Hashes and checks passwords (scrypt). Its own interface so the algorithm can change without touching callers. */
 export interface PasswordHasher {
@@ -125,6 +126,11 @@ export type WebEmit = EmitFn<HubWebSpec>;
 export interface EventRelay {
   listen(conn: WsConn, who: Listener): void;
   start(emit: WebEmit, sockets: WebSockets): () => void;
+  /**
+   * Hear each event stored in the hub's log, here or on another hub on the same data (`event`: its seq and name), for
+   * the live tail. Absent: the tail hears only this hub's.
+   */
+  onStored?(listener: (event: HubEvents['event']) => void): () => void;
 }
 
 /** Secrets (provider keys) encrypted at rest. Only ids leave the hub; the plain value is read where it is used. */

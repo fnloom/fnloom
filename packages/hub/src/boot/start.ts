@@ -34,6 +34,7 @@ import { BusRelay } from '../bus/relay.ts';
 import { crossHubEvents } from '../api/events.ts';
 import { HubMeta } from '../store/hub-meta.ts';
 import { backupBeforeMigrate } from '../updates/backup.ts';
+import { licenseEnding } from '../events/native.ts';
 import { HubHost, NamedLeases } from '../updates/ownership.ts';
 import { hubUiInfo } from '../updates/version.ts';
 import { UpdateService } from '../updates/service.ts';
@@ -282,6 +283,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     await jobsQueue.adoptUntagged?.(classifyEnvelope).catch((error: unknown) => { log.warn('jobs.upgrade-failed', {}, error); });
     const jobs = new JobScheduler(log, {
       ports: { queue: jobsQueue, store: jobQueue.ports.work.store, pubsub: jobQueue.ports.work.pubsub }, leases, clock,
+      // a job that threw three firings in a row: `hub/job.failed`
+      failing: (report) => { bus.publish('job.failed', { ...report }); },
     });
     // the rolling handover: runs handed between hubs, systems this hub runs as processes, and the old hub's drain
     const handover = new Handover({
@@ -369,6 +372,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         activate: () => intake.activate(),
       },
       notify: (input) => hub.chat.notifications.notify(input),
+      bus,
       checkType: (type, value) => hub.catalog.check(HUB_SYSTEM, type, value),
       cancelRun: (run, by) => hub.execution.runs.cancel(run, by),
       // the queue view, when execution has one (the update panel's model calls)
@@ -477,9 +481,23 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       const token = one.extension.license?.token(one.settings);
       return token === undefined || token.trim() === '' ? [] : [token];
     });
+    /** 30, 7 and 1 days before the entered license or its updates end, the admins hear it once each (`hub/license.expiring`). */
+    const tellLicenseEnding = async (): Promise<void> => {
+      try {
+        const license = (await extensions.license?.view())?.license;
+        if (license === undefined || license.state !== 'good') return;
+        for (const ending of licenseEnding(license, clock())) {
+          const told = await jobQueue.ports.work.store.setIfNotExists(`events:license:${ending.what}:${String(ending.endsAt)}:${String(ending.days)}`, '1', 45 * 86_400_000);
+          if (told) bus.publish('license.expiring', ending);
+        }
+      } catch (error) {
+        log.warn('license.ending.failed', {}, error);
+      }
+    };
     /** Check the licenses again (with the issuer's list of licenses taken back, when due or `force`d), and follow what changed. */
     const recheck = async (force = false): Promise<void> => {
       await extensions.license?.checkRevocations(force, settingLicenses());
+      await tellLicenseEnding();
       const before = capabilities.list().join(',');
       await extensions.refresh?.(clock());
       if (capabilities.list().join(',') === before) return;

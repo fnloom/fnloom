@@ -57,6 +57,11 @@ export interface RecordsInput<T> {
   refs?: { [K in RefKeys<T>]?: RecordRefInput };
   /** Top-level fields the hub indexes besides the refs, for the lists that filter or sort on them most. */
   indexes?: Array<keyof T & string>;
+  /**
+   * `false`: the hub's record events for this type (`<system>/<Type>.created|updated|removed`) start off, because the
+   * system's own declared events say what its changes mean. Absent: on (off for a type synced from a service).
+   */
+  events?: false;
 }
 
 /** Top-level fields of T that can hold ids: text, or a list of texts. */
@@ -97,6 +102,7 @@ export function type<T, const M extends Methods = {}>(def: {
     search: { text: [...(def.records.search?.text ?? [])], embed: def.records.search?.embed ?? false },
     ...(refs.length === 0 ? {} : { refs: Object.fromEntries(refs) }),
     ...(def.records.indexes === undefined || def.records.indexes.length === 0 ? {} : { indexes: [...def.records.indexes] }),
+    ...(def.records.events === false ? { events: false } : {}),
   });
   // the refs and indexes against the type's own fields: a field it doesn't have, or one that can't hold an id, is a
   // mistake in the contract, caught where it is written (the hub checks the same on import)

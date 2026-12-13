@@ -96,6 +96,11 @@ export const RecordStorage = z.object({
   refs: z.record(RecordFieldName, RecordRef).optional(),
   /** Top-level fields the hub indexes besides the refs (the ones lists filter or sort on most: `state`, `due`). */
   indexes: z.array(RecordFieldName).optional(),
+  /**
+   * `false`: the hub's record events for this type (`<system>/<Type>.created|updated|removed`) start off, because the
+   * system's own events say what its changes mean (absent: on, unless the type is synced from a service).
+   */
+  events: z.literal(false).optional(),
 }).superRefine((storage, issues) => {
   for (const problem of refsProblems(storage)) issues.addIssue({ code: 'custom', message: problem.message, path: problem.path });
 });

@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, missingGrantedScopes, restrictedScopes, ProviderCredentials, ProviderScope, SecureBaseUrl, signInVia, type ConnectionSource, type SourceSignIn, type SignInAppCheck, type SignInAppCheckInput, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, type ConnectionProblem, PROVIDER_LABELS, connectScopes, missingGrantedScopes, restrictedScopes, ProviderCredentials, ProviderScope, SecureBaseUrl, signInVia, type ConnectionSource, type SourceSignIn, type SignInAppCheck, type SignInAppCheckInput, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type CodeSignIn, type CodeSignInStatus, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -623,6 +623,7 @@ export class StoreConnectionService implements ConnectionService {
       } catch (error) {
         if (error instanceof ConnectionNeeded) {
           await this.#table().update(row.id, { status: 'expired', problem: error.message, updatedAt: this.#deps.clock() });
+          this.#needsReconnect(row, error.message);
           this.#deps.log.info('connection.expired', { connection: row.id, provider: row.provider });
           this.#changed();
         }
@@ -1023,6 +1024,7 @@ export class StoreConnectionService implements ConnectionService {
     if (row?.system !== system || (row.instance !== undefined && row.instance !== instance)) { throw reject(404, 'NOT_FOUND', `${system} has no connection ${update.connection}`); }
     if ('expired' in update.update) {
       await this.#table().update(row.id, { status: 'expired', problem: update.update.expired, updatedAt: this.#deps.clock() });
+      this.#needsReconnect(row, update.update.expired);
     } else {
       const secret = await this.#store(row, update.update.credentials);
       await this.#table().update(row.id, {
@@ -1033,6 +1035,26 @@ export class StoreConnectionService implements ConnectionService {
     }
     this.#deps.log.info('connection.refreshed', { connection: row.id, system, expired: 'expired' in update.update });
     this.#changed();
+  }
+
+  /**
+   * A system says a person's connection failed even after a refresh (`connectionProblem`): it needs connecting again.
+   * Refused (404) unless the connection is the system's (and its instance's, for an instance-scoped one).
+   */
+  async problem(system: SystemName, problem: ConnectionProblem, instance?: InstanceName): Promise<void> {
+    const row = await this.#table().get(problem.connection);
+    if (row?.system !== system || (row.instance !== undefined && row.instance !== instance)) { throw reject(404, 'NOT_FOUND', `${system} has no connection ${problem.connection}`); }
+    if (row.status !== 'connected') return;
+    await this.#table().update(row.id, { status: 'expired', problem: problem.problem, updatedAt: this.#deps.clock() });
+    this.#needsReconnect(row, problem.problem);
+    this.#deps.log.info('connection.problem', { connection: row.id, system });
+    this.#changed();
+  }
+
+  /** A connection that was working needs connecting again: `hub/connection.needs_reconnect`, once until it is. */
+  #needsReconnect(row: UserConnection, problem: string): void {
+    if (row.status !== 'connected') return;
+    this.#deps.bus.publish('connection.problem', { connection: row.id, system: row.system, person: row.owner, account: row.name ?? row.account?.label ?? row.system, problem });
   }
 
   async gate(actor: ActorId, groups: ReadonlySet<ActorId>): Promise<ConnectionGate> {

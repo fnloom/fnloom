@@ -41,6 +41,7 @@ import { defaultPlace, knownZone } from '../execution/time.ts';
 import { backupBeforeMigrate } from './backup.ts';
 import type { HubDrain } from './drain.ts';
 import { platformAnswer } from './platform.ts';
+import type { EventBus } from '../bus.ts';
 import { askPolicy, effectiveSettings, type UpdateApprovalDecision, type UpdateEvent, type UpdatePolicy } from './policy.ts';
 import { lostSince, readRestoredNote, removeRestoredNote } from './restore.ts';
 import { sqlProblem } from '../store/update-sql.ts';
@@ -77,6 +78,8 @@ export interface UpdateServiceOptions {
   /** This hub's intake (holding stops it taking work). */
   readonly intake: { hold(): void; resume(): void; held(): boolean };
   readonly notify: (input: NotificationInput) => Promise<unknown>;
+  /** Where the hub's events about updates and their backups are told (`hub/update.*`, `hub/backup.*`); absent: nowhere. */
+  readonly bus?: Pick<EventBus, 'publish'>;
   /** Checks a value against a gin type (problems, none when it fits). */
   readonly checkType: (type: GinTypeDef, value: unknown) => Promise<string[]>;
   readonly cancelRun: (run: RunId, by: ActorId) => Promise<unknown>;
@@ -592,7 +595,10 @@ export class UpdateService {
         this.#saveManifests(manifests);
         this.#found = { combined, target, view: this.#available(combined, now) };
         if (this.#report?.to !== combined.to) this.#report = undefined;
-        if (before !== combined.to) await this.#tellAdmins(combined);
+        if (before !== combined.to) {
+          await this.#tellAdmins(combined);
+          this.#o.bus?.publish('update.available', { version: combined.to, notes: combined.notes[0]?.notes.title ?? '', channel: this.settings.channel });
+        }
         await this.#beforeActions(combined);
       }
     } catch (error) {
@@ -914,6 +920,11 @@ export class UpdateService {
   /** Tell the organization's policy (its audit log) what happened. */
   #record(event: UpdateEvent): void {
     try { this.#policy()?.record?.(event); } catch (error) { this.#o.log.warn('updates.policy.record.failed', { event: event.name }, error); }
+    // the hub's events of an install: started, applied, failed (a rollback is a failure to update)
+    const to = event.to ?? '';
+    if (event.name === 'update.started') this.#o.bus?.publish('update.started', { from: event.from, to });
+    else if (event.name === 'update.done') this.#o.bus?.publish('update.applied', { from: event.from, to });
+    else if (event.name === 'update.failed' || event.name === 'update.rolled-back') this.#o.bus?.publish('update.failed', { from: event.from, to, error: event.detail ?? event.name });
   }
 
   // ─── Automatic installs ─────────────────────────────────────────────────────
@@ -1359,10 +1370,20 @@ export class UpdateService {
       }
       case 'backup.make': {
         if (this.#o.backup === undefined) return this.#backupByPolicy(row);
-        const file = await backupBeforeMigrate({
-          backup: this.#o.backup, dir: join(this.#o.data, 'backups'), from: row.from, to: row.to, keep: 3, days: 14, clock: this.#o.clock, log: this.#o.log,
-        });
-        if (file !== undefined) await this.#o.store.table('updates').update(row.id, { backup: file });
+        const dir = join(this.#o.data, 'backups');
+        let file: string | undefined;
+        try {
+          file = await backupBeforeMigrate({ backup: this.#o.backup, dir, from: row.from, to: row.to, keep: 3, days: 14, clock: this.#o.clock, log: this.#o.log });
+        } catch (error) {
+          this.#o.bus?.publish('backup.failed', { where: dir, error: error instanceof Error ? error.message : String(error) });
+          throw error;
+        }
+        if (file !== undefined) {
+          await this.#o.store.table('updates').update(row.id, { backup: file });
+          let bytes: number | undefined;
+          try { bytes = statSync(file).size; } catch { bytes = undefined; }
+          this.#o.bus?.publish('backup.done', { where: file, ...(bytes === undefined ? {} : { bytes }) });
+        }
         return { made: file !== undefined, file: file ?? null };
       }
       case 'backup.list': {

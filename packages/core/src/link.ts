@@ -43,7 +43,7 @@ import {
 import { InstanceMode, TypeDefinitions } from './records/systems.ts';
 import { GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs } from './records/mcps.ts';
 import { SystemEvent } from './system-events.ts';
-import { EmitEventsAnswer, EmitEventsRequest, EventsOnNotice, HubEventsBatch } from './events.ts';
+import { ConnectionProblem, EmitEventsAnswer, EmitEventsRequest, EventsOnNotice, HubEventsBatch } from './events.ts';
 import { ContentRef, Link, ReadWant, ResourceChange, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, Section, SectionKey } from './resources.ts';
 import {
   AllowedOperations, BudgetLeft, HandlerAnswer, OutcomeWire, ProgressReport, RunInfo, RunSettled, RunUpdate, TimeInfo, UndoOutcome, UserInfo,
@@ -658,6 +658,13 @@ const linked = use(linkTel, linkSession).group({
    * Only to a hub whose welcome names the `events` feature.
    */
   emitEvents: { body: EmitEventsRequest, response: EmitEventsAnswer, ws: 'eve' },
+  /**
+   * A person's connection failed even after a refresh (a 401, a revoked grant): the hub marks it as needing to be
+   * connected again and fires `hub/connection.needs_reconnect` once, until it is (`ctx.connectionProblem`). Refused unless
+   * the connection is this system's (and this instance's, for an instance-scoped one). Only to a hub whose welcome names
+   * the `events` feature; an older hub hears it as `connectionUpdate` with `expired`.
+   */
+  connectionProblem: { body: ConnectionProblem, ws: 'cpb' },
   /**
    * A host reports what its supervisor refused on the machine for an instance it hosts (`HostRefusal`: a host
    * outside `grants.network`, a path outside `grants.files`). Refused unless that instance's `host` is this one.

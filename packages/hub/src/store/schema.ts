@@ -161,8 +161,9 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   contextTests: [['group']],
   // a chat's and a period's spend by fn, a run's own share, the largest results
   toolCostShares: [['at'], ['session', 'fn'], ['run', 'toolCall'], ['fn', 'at'], ['modelCall'], ['part', 'estimate']],
-  // hub events: the log in seq order (all, one event's, a subject's, a person's own), a run's, and by time for retention
-  events: [['seq'], ['name', 'seq'], ['subjectKind', 'subjectId', 'seq'], ['audOwner', 'seq'], ['run'], ['at'], ['name', 'at']],
+  // hub events: the log in seq order (all, one event's, a subject's, a person's own), a run's, by time for retention, and
+  // what an event caused (its chain down)
+  events: [['seq'], ['name', 'seq'], ['subjectKind', 'subjectId', 'seq'], ['audOwner', 'seq'], ['run'], ['at'], ['name', 'at'], ['cause']],
   eventTypes: [['system'], ['origin']],
   eventConsumers: [['kind']],
   eventCounts: [['at'], ['name', 'at']],

@@ -28,7 +28,7 @@ import { getResponseFromChunks, type Chunk, type Executor, type Response, type S
 import type { Logger } from '@ayepi/log';
 import { qualify, type ModelPoolMemberView, type ModelPoolView } from '@fnloom/core';
 import { messageOf } from '../catalog/scope.ts';
-import { PoolMembers, type Backoff, type Member } from './pool-members.ts';
+import { PoolMembers, type Backoff, type Member, type PoolHealth } from './pool-members.ts';
 import { RemoteProvider, RemoteProviderError } from './remote.ts';
 
 /** One instance of a model pool: a provider of the hub AI, and where it is. */
@@ -56,6 +56,8 @@ export interface ModelPoolOptions {
   readonly log: Logger;
   readonly clock?: () => number;
   readonly backoff: Backoff;
+  /** Hears a member go down (backed off three times in a row) and recover, with the pool's name. */
+  readonly health?: (pool: string, health: PoolHealth) => void;
 }
 
 /** One call on one member, from its start to its end. */
@@ -80,7 +82,7 @@ export class ModelPool {
     this.identity = identity;
     this.#o = options;
     this.#clock = options.clock ?? Date.now;
-    this.#members = new PoolMembers(options.backoff, this.#clock);
+    this.#members = new PoolMembers(options.backoff, this.#clock, options.health === undefined ? undefined : (health) => { options.health?.(identity.pool, health); });
   }
 
   /** The members now; ones already known keep what was measured of them. */
