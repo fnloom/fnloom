@@ -118,15 +118,19 @@ export class FakeBrowser implements HeadlessBrowser {
   }
 }
 
-/** A launcher of fake browsers, counting launches; each launch makes a new one with the same script. */
-export function fakeLauncher(script: TabScript): LaunchBrowser & { readonly browsers: FakeBrowser[] } {
+/**
+ * A launcher of fake browsers, counting launches; each launch makes a new one with the same script. With `fail` set,
+ * a launch fails as a browser that can't start does.
+ */
+export function fakeLauncher(script: TabScript): LaunchBrowser & { readonly browsers: FakeBrowser[]; fail: boolean } {
   const browsers: FakeBrowser[] = [];
-  const launch: LaunchBrowser = () => {
+  const launcher: LaunchBrowser & { readonly browsers: FakeBrowser[]; fail: boolean } = Object.assign(() => {
+    if (launcher.fail) { return Promise.reject(new Error('Failed to launch the browser process.')); }
     const browser = new FakeBrowser(script);
     browsers.push(browser);
     return Promise.resolve(browser);
-  };
-  return Object.assign(launch, { browsers });
+  }, { browsers, fail: false });
+  return launcher;
 }
 
 /** A search provider that answers with `results` and records what it was asked. */
