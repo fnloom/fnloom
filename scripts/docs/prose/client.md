@@ -13,6 +13,8 @@ Everything is optional; without a renderer the chat draws a sensible default.
 | `mentions` | mention provider | `MentionView<Target> & WithSystem<…>`: `label`, `target`, `type?`, `hover` |
 | `resources` | resource format (`markdown`, a system's own) | `ResourceView & WithSystem<…>`: `stat`, `section?`, `forms`, `text(form?)`, `bytes()`; given as a component, or `{ component, mode: 'replace' | 'tab', label? }` |
 
+A result card made for the person to see or use (an artifact's preview, a picture made, a widget) declares it on its fn in the contract: `fn({ ungrouped: true })` (or `kind({ ungrouped: true })` for every fn of a kind). Its runs then always show in the message flow as their own card, never folded into a group of fn calls or summed into the Dense line, at every detail level; the calls around it still group (**Session state, forms and display**). The artifacts system declares it on every write that shows its card, the images system on the pictures it makes or marks, the widgets system on its widgets and proposals.
+
 <!-- include: scripts/docs/example/client/index.ts#client -->
 
 In a single-file component, type the props with `defineProps<FnViewOf<typeof notes, 'find'>>()` and import the contract

@@ -166,6 +166,8 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Writing {args.title}…', 'Wrote {output.artifact.title}', 'Writing {args.title} failed', 'Writing {n} artifacts'),
         effects: WRITE,
+        // the artifact's card (its preview, Open, downloads) is for the person: never folded into a group or the Dense line
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       read: fn({
@@ -244,6 +246,7 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Editing {args.id}…', 'Edited {output.artifact.title}', 'Editing {args.id} failed', 'Editing {n} artifacts'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       rewrite: fn({
@@ -263,6 +266,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDIA0000000000000000000', source: DIAGRAM_EXAMPLE, expect: 2 } }],
         status: phases('Rewriting {args.id}…', 'Rewrote {output.artifact.title}', 'Rewriting {args.id} failed', 'Rewriting {n} artifacts'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       check: fn({
@@ -341,6 +345,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { uri: 'hub://resources/uploads/2026-11-30/proposal.docx' } }],
         status: phases('Importing {args.uri}…', 'Imported {output.artifact.title}', 'Importing {args.uri} failed', 'Importing artifacts'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       versions: fn({
@@ -382,6 +387,7 @@ export const artifacts = system('artifacts', {
         deps: { versions: hub.fns.record_versions },
         status: phases('Reverting {args.id} to version {args.version}…', 'Reverted {output.artifact.title}', 'Reverting {args.id} failed', 'Reverting artifacts'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       remove: fn({
@@ -430,6 +436,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHA0000000000000000000', title: 'Our budget' } }],
         status: phases('Copying {args.id}…', 'Copied to {output.artifact.title}', 'Copying {args.id} failed', 'Copying artifacts'),
         effects: { mode: 'write', writes: ['artifacts/Artifact'], reads: ['artifacts/Artifact', 'artifacts/SharedArtifact'] },
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       // ─── Documents ───
@@ -484,6 +491,7 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Rewriting {args.section}…', 'Rewrote {args.section}', 'Rewriting {args.section} failed', 'Rewriting sections'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       doc_insert: fn({
@@ -501,6 +509,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000', after: 'Goals', markdown: '## Risks\n\n- The supplier may be late.' } }],
         status: phases('Adding to {args.id}…', 'Added to {output.artifact.title}', 'Adding to {args.id} failed', 'Adding to documents'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       doc_move_section: fn({
@@ -518,6 +527,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000', section: 'Timeline', after: 'start' } }],
         status: phases('Moving {args.section}…', 'Moved {args.section}', 'Moving {args.section} failed', 'Moving sections'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       // ─── Diagrams ───
@@ -595,6 +605,7 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Writing cells in {args.id}…', 'Wrote cells in {output.artifact.title}', 'Writing cells failed', 'Writing cells'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_clear: fn({
@@ -607,6 +618,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:D20' } }],
         status: phases('Clearing cells in {args.id}…', 'Cleared {args.range}', 'Clearing cells failed', 'Clearing cells'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_fill: fn({
@@ -619,6 +631,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', from: 'D2', to: 'D2:D13' } }],
         status: phases('Filling {args.to}…', 'Filled {args.to}', 'Filling {args.to} failed', 'Filling cells'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_rows: fn({
@@ -631,6 +644,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', action: 'insert', at: 5, count: 2 } }],
         status: phases('Changing rows of {args.id}…', 'Changed rows of {output.artifact.title}', 'Changing rows failed', 'Changing rows'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_cols: fn({
@@ -643,6 +657,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', action: 'insert', at: 'C' } }],
         status: phases('Changing columns of {args.id}…', 'Changed columns of {output.artifact.title}', 'Changing columns failed', 'Changing columns'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_format: fn({
@@ -672,6 +687,7 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Formatting {args.range}…', 'Formatted {args.range}', 'Formatting {args.range} failed', 'Formatting cells'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_sheets: fn({
@@ -696,6 +712,7 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Changing sheets of {args.id}…', 'Changed sheets of {output.artifact.title}', 'Changing sheets failed', 'Changing sheets'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_name: fn({
@@ -708,6 +725,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', name: 'TaxRate', ref: 'Settings!B2' } }],
         status: phases('Naming {args.name}…', 'Named {args.name}', 'Naming {args.name} failed', 'Naming ranges'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_sort: fn({
@@ -727,6 +745,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', range: 'A1:D20', by: [{ column: 'C', descending: true }] } }],
         status: phases('Sorting {args.range}…', 'Sorted {args.range}', 'Sorting {args.range} failed', 'Sorting ranges'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_chart: fn({
@@ -750,6 +769,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', title: 'Spending by month', range: 'Budget!A1:C13', type: 'bar' } }],
         status: phases('Charting {args.title}…', 'Charted {args.title}', 'Charting {args.title} failed', 'Charting ranges'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       sheet_check: fn({
@@ -815,6 +835,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', slide: 'goals', markdown: '# Goals\n\n- Ship the beta to 80 people\n- Weekly feedback calls' } }],
         status: phases('Rewriting slide {args.slide}…', 'Rewrote slide {args.slide}', 'Rewriting slide {args.slide} failed', 'Rewriting slides'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       deck_insert_slide: fn({
@@ -827,6 +848,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', after: 'goals', markdown: '# Risks\n\n- The supplier may be late', layout: 'content' } }],
         status: phases('Adding a slide to {args.id}…', 'Added slide {output.slide}', 'Adding a slide failed', 'Adding slides'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       deck_move_slide: fn({
@@ -839,6 +861,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', slide: 'risks', after: 'end' } }],
         status: phases('Moving slide {args.slide}…', 'Moved slide {args.slide}', 'Moving slide {args.slide} failed', 'Moving slides'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       deck_remove_slide: fn({
@@ -851,6 +874,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', slide: 'old-plan' } }],
         status: phases('Removing slide {args.slide}…', 'Removed slide {args.slide}', 'Removing slide {args.slide} failed', 'Removing slides'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       deck_notes: fn({
@@ -863,6 +887,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', slide: 'goals', notes: 'Stress the March date.' } }],
         status: phases('Writing notes for {args.slide}…', 'Wrote notes for {args.slide}', 'Writing notes failed', 'Writing notes'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       deck_style: fn({
@@ -875,6 +900,7 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', theme: 'dark' } }],
         status: phases('Restyling {args.id}…', 'Restyled {output.artifact.title}', 'Restyling {args.id} failed', 'Restyling decks'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
       // ─── Pages ───
@@ -925,6 +951,7 @@ export const artifacts = system('artifacts', {
         ],
         status: phases('Editing {args.selector}…', 'Edited {args.selector}', 'Editing {args.selector} failed', 'Editing pages'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
     },
