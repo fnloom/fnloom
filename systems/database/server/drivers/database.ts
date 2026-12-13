@@ -4,14 +4,12 @@
  * hands every value back as JSON (dates as ISO text, binary as base64, big integers as numbers when they fit).
  */
 import type { Json } from '@fnloom/core';
+import type { Rows } from '@fnloom/sdk/query';
 import type { DialectName } from '../../shared/shapes.ts';
 import type { ScannedTable } from '../schema.ts';
 
-/** Rows as read: the column names once, then each row in column order. */
-export interface Rows {
-  readonly columns: string[];
-  readonly rows: Json[][];
-}
+/** Rows as read: the column names once, then each row in column order (the shared query pipeline's). */
+export type { Rows };
 
 /** One statement and its params, in placeholder order. */
 export interface Statement {

@@ -3,12 +3,13 @@
  * checked against and emitted from), the hub's type of each table, and the schema text the query agent writes
  * against. Each hub type carries its `TableMeta`, so the enrichment is kept with the type in the hub.
  */
-import { QueryEngine, createRegistry, describeEngine, tableToQueryType, type Dialect, type TableSpec, type TypeBacking } from '@aeye/query';
+import { QueryEngine, createRegistry, tableToQueryType, type Dialect, type TableSpec, type TypeBacking } from '@aeye/query';
 import { JsonObject, type GinTypeDef, type InstanceName, type TypeDecl } from '@fnloom/core';
+import { typeEntriesOf, type TypeEntry } from '@fnloom/sdk/query';
 import type { DatabaseConfig, DialectName } from '../shared/shapes.ts';
 import { dialectFor } from './dialects.ts';
 import { schemaHash, type ScannedTable } from './schema.ts';
-import { engineTypeOf, hubTypeOf, identifierOf, titleOf, typeNameOf, type TableEnrichment, type TableMeta } from './types.ts';
+import { engineTypeOf, hubTypeOf, identifierOf, qualifiedTypeOf, titleOf, typeNameOf, type TableEnrichment, type TableMeta } from './types.ts';
 
 /** The meta a table type carries to the hub: its schema hash and enrichment. */
 function metaOf(table: CatalogTable): JsonObject {
@@ -87,6 +88,8 @@ export class TableCatalog {
   typeDecls({ label, audience }: Pick<DatabaseConfig, 'label' | 'audience'>): TypeDecl[] {
     return this.tables.map((table) => {
       const title = titleOf(table.scanned.spec);
+      // queryable through this system: its engine type, as the hub authors queries against it (the backing stays here)
+      const queryDef = this.engine.registry.type(identifierOf(table.scanned.spec.name))?.toJSON();
       return {
         name: table.typeName,
         description: `${table.enrichment?.description ?? `A row of ${table.scanned.spec.name} in ${label}.`} Columns: ${table.scanned.spec.columns.map((column) => column.name).join(', ')}.`,
@@ -96,13 +99,26 @@ export class TableCatalog {
         instance: this.instance,
         audience,
         meta: metaOf(table),
+        ...(queryDef === undefined ? {} : { query: { def: JsonObject.parse(JSON.parse(JSON.stringify(queryDef))), ...(title === undefined ? {} : { option: { label: title } }) } }),
       };
     });
   }
 
-  /** The schema as the query agent reads it: every table type, the expressions and functions it may use. */
-  describe(): string {
-    return describeEngine(this.engine, { maxExamples: 1 });
+  /**
+   * Its tables as the `types` fn shows them (`@fnloom/sdk/query`'s `renderTypes`): each engine type's `describeType`,
+   * under the database's heading, answering to its table name and its hub type's names too.
+   */
+  typeEntries(label: string): TypeEntry[] {
+    const tables = new Map(this.tables.map((table) => [identifierOf(table.scanned.spec.name), table]));
+    return typeEntriesOf(this.engine, this.engine.registry.typeList(), {
+      source: this.instance,
+      group: `Database ${this.instance} (${label})`,
+      about: (type) => tables.get(type.name)?.enrichment?.description ?? `A row of ${tables.get(type.name)?.scanned.spec.name ?? type.name} in ${label}.`,
+      aliases: (type) => {
+        const table = tables.get(type.name);
+        return table === undefined ? [] : [table.scanned.spec.name, table.typeName, qualifiedTypeOf(this.instance, table.scanned.spec.name)];
+      },
+    });
   }
 
   /** Its tables, each with what it holds when known (`orders (one per checkout)`). */

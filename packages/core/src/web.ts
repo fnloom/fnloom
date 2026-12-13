@@ -92,6 +92,7 @@ import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionSource, Conne
 import { PickOption, PickQuery } from './pickers.ts';
 import { CalendarEntries, CalendarEntriesQuery } from './calendar.ts';
 import { RequestEstimate, RequestEstimateQuery, RequestWarning, RequestWarningView } from './request-warning.ts';
+import { RecordsQuerySettings, RecordsQuerySettingsView } from './records-query.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
 import { ToolUsageQuery, ToolUsageReport } from './tool-costs.ts';
 import { AutoClassifier, AutoClassifierView, ClientLogBatch, ClientLogReceipt, ContextListPage, ContextListSearch, FnExamplesPage, FnExamplesQuery, FnFacts, FnSearchPage, FnSearchQuery } from './fn-facts.ts';
@@ -706,6 +707,10 @@ export const settingsSlice = spec({
     setModelsSync: { body: ModelsSyncSetting, response: ModelsSyncView, ws: 'setModelsSync' },
     /** Pull the model list from fnloom.com now; the view says how it went. */
     updateModels: { body: z.object({}), response: ModelsSyncView, ws: 'updateModels' },
+    /** The hub data query's limits and types budget (stored, in force, defaults). */
+    recordsQuerySettings: { body: z.object({}), response: RecordsQuerySettingsView, ws: 'recordsQuerySettings' },
+    /** Set the hub data query's limits and types budget; a field left out goes back to its default. */
+    setRecordsQuerySettings: { body: z.object({ value: RecordsQuerySettings }), response: RecordsQuerySettingsView, ws: 'setRecordsQuerySettings' },
   }),
 });
 

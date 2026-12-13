@@ -10,7 +10,7 @@ import { type Logger, logger as defaultLogger } from '@ayepi/log';
 import { RowCodec } from './codec.ts';
 import { derivedOf } from './derived.ts';
 import type { Scope } from './db.ts';
-import type { StoreConnection, StoreDriver, StoreSql } from './driver.ts';
+import type { DataQueryPort, StoreConnection, StoreDriver, StoreSql } from './driver.ts';
 import { type StoreTuning, storeEnv } from './env.ts';
 import { StoreError } from './errors.ts';
 import { HybridSearch } from './hybrid.ts';
@@ -238,6 +238,10 @@ export class DriverStore implements HubStore {
   }
 
   /** Copy the whole database to a file while it runs, when the driver can (SQLite's `VACUUM INTO`); false when it can't. */
+  get dataQuery(): DataQueryPort | undefined {
+    return this.#shared.connection.dataQuery;
+  }
+
   get updateSql(): UpdateSql | undefined {
     return this.#shared.connection.updateSql;
   }

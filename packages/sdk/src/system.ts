@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type EventView, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type EventView, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput, type QueryRows, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -499,6 +499,18 @@ export type EventHandlers<Cfg, O extends AnyOwn = Own> = {
  */
 export type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 
+/**
+ * A query source (`@fnloom/core`'s `query-source.ts`): the system's queryable types (`TypeDecl.query`) are checked
+ * and run here, over queries the hub wrote and checked against the declared types; the system never writes a query
+ * itself. `validate` says what it can't run (none: it can); `run` runs one read only, within `request.timeout` ms,
+ * as `request.as` (apply the source's own audience), answering at most `request.maxRows` rows. Having it makes the
+ * hello say the `query` feature, so an older hub (or system) never sends either call.
+ */
+export interface QueryImpl<Cfg, O extends AnyOwn = Own> {
+  validate(request: QueryValidateRequest, ctx: SystemCtx<Cfg, O>): Promise<string[]>;
+  run(request: QueryRunRequest, ctx: SystemCtx<Cfg, O>): Promise<QueryRows>;
+}
+
 /** Moments in a system's life. All optional; each gets the system's context with its current config. */
 export interface Lifecycle<Cfg, O extends AnyOwn = Own> {
   /** The first time it connects after being paired or installed (with a valid config). */
@@ -549,6 +561,8 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
     readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
     /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
     readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
+    /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */
+    readonly query?: QueryImpl<ConfigOf<C>, OwnOf<C, Db>>;
     readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
   };
 

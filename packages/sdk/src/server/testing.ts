@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
   CONNECTION_NEEDED, ContentRef, Json, LINK_PROTOCOL, PERSONAL_CAPABILITIES, type PeopleNoticed, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
-  type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice, type GrantedHubMcp, type McpConnectAnswer,
+  type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type QueryRows, type QueryValidateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice, type GrantedHubMcp, type McpConnectAnswer,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
   type LlmForwardChunk, type LogLine, type Manifest, type ManifestPatch, type OutcomeWire, type PairingId, type QualifiedName,
@@ -752,6 +752,21 @@ export class FakeHub {
   /** Ask the connected system what a fn of one of its kinds costs (`estimate`), as the hub does for `FnFacts.cost`. */
   estimate(body: SystemBody<'estimate'>): Promise<KindEstimateAnswer> {
     return this.peer().call('estimate', body);
+  }
+
+  /** Ask the connected query source to check a query (`queryValidate`), as the hub's data query does. */
+  queryValidate(body: SystemBody<'queryValidate'>): Promise<QueryValidateAnswer> {
+    return this.peer().call('queryValidate', body);
+  }
+
+  /** Ask the connected query source to run a checked query (`queryRun`), as the hub's data query does. */
+  queryRun(body: SystemBody<'queryRun'>): Promise<QueryRows> {
+    return this.peer().call('queryRun', body);
+  }
+
+  /** The features the connected system's hello said (`query`: it is a query source). */
+  get features(): readonly string[] {
+    return this.hellos.at(-1)?.features ?? [];
   }
 
   /** Run a fn on the connected system and wait for its outcome. */

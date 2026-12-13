@@ -117,7 +117,7 @@ export class PeerLinkService implements LinkService {
   }
 
   /** The handshake proved who is on `conn`: it is now that instance's connection, speaking link `protocol`. */
-  establish(conn: WsConn, session: LinkSession, role?: 'worker', protocol: number = LINK_TOLERANT_PROTOCOL): SystemConnection {
+  establish(conn: WsConn, session: LinkSession, role?: 'worker', protocol: number = LINK_TOLERANT_PROTOCOL, features: readonly string[] = []): SystemConnection {
     const peer = heldPeer(protocolPeer(this.peers.of(conn), protocol), { system: session.system, instance: session.instance }, () => this.#hold);
     const key = instanceLabel(session);
     const previous = this.#connections.get(key);
@@ -127,7 +127,7 @@ export class PeerLinkService implements LinkService {
       this.#sessions.delete(previous.peer.conn);
       this.#log.info('link.replaced', { ...fields, previous: previous.boot });
     }
-    const connection: SystemConnection = { ...fields, connectedAt: this.#clock(), peer, signal: peer.signal, protocol, ...(role === undefined ? {} : { role }) };
+    const connection: SystemConnection = { ...fields, connectedAt: this.#clock(), peer, signal: peer.signal, protocol, ...(role === undefined ? {} : { role }), ...(features.length === 0 ? {} : { features }) };
     this.#sessions.set(conn, session);
     this.#connections.set(key, connection);
     this.#log.info('link.connected', fields);

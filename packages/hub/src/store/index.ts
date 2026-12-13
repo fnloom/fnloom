@@ -19,6 +19,7 @@ import type { RecordIndex, RecordIndexChange } from './record-indexes.ts';
 import type { ListQueries } from './lists.ts';
 import type { HubMetaPort } from './hub-meta.ts';
 import type { UpdateSql } from './update-sql.ts';
+import type { DataQueryPort } from './driver.ts';
 import type { ExtensionTable, ExtensionTableInfo } from './extension-tables.ts';
 
 export type { RecordCount, RecordFind, RecordFound, RecordQueries } from './records.ts';
@@ -314,6 +315,8 @@ export interface HubStore {
   backup?(file: string): Promise<boolean>;
   /** SQL an update's installer may send with `db.read`/`db.write` (`update-sql.ts`); absent when the driver doesn't serve it. */
   readonly updateSql?: UpdateSql | undefined;
+  /** The hub data query's reads (`DataQueryPort`); absent when the driver doesn't serve them. */
+  readonly dataQuery?: DataQueryPort | undefined;
   /** Create or upgrade tables. Safe to run on every start. */
   migrate(): Promise<void>;
   /**

@@ -14,7 +14,7 @@
  * SQLite (`store/sqlite.ts`) is the public driver. Another (Postgres, SQL Server) is added by an extension
  * (`HubExtension.storeDrivers`) and chosen with `FNLOOM_STORE`; it needs its capability (`store.<name>`) on.
  */
-import type { CapabilityName, FilterValue } from '@fnloom/core';
+import type { CapabilityName, FilterValue, Json } from '@fnloom/core';
 import type { UpdateSql } from './update-sql.ts';
 import type { ColumnDefinitionBuilder, CreateTableBuilder, RawBuilder, SqlBool } from 'kysely';
 import type { Db, Scope, StoredRow } from './db.ts';
@@ -102,6 +102,36 @@ export interface StoreSql {
   indexColumn?(value: RawBuilder<unknown>): RawBuilder<unknown>;
 }
 
+/** One SQL statement a hub data query emitted (`@aeye/query`'s SQL in the driver's dialect), its values in placeholder order. */
+export interface DataQueryStatement {
+  readonly sql: string;
+  readonly params: readonly Json[];
+}
+
+/** How long a hub data query may read, and how many rows it may keep. */
+export interface DataQueryLimits {
+  /** When it must stop, as `now` tells time (ms). */
+  readonly deadline: number;
+  readonly now: () => number;
+  /** The most rows to read; the rest are never fetched. */
+  readonly maxRows: number;
+}
+
+/**
+ * The hub data query's way into the records (`data/query`): runs one statement `@aeye/query` emitted, read only, within
+ * a time limit. The driver refuses a statement that would change anything (`not-a-read`) and stops one that runs past
+ * its deadline (`timeout`). A read made inside `actingAs` runs as that person, so a database that keeps rows apart by
+ * person (Postgres row-level security) applies its own rules too.
+ *
+ * SQLite: a statement the database marks read-only, its rows read one at a time against the deadline. Postgres (the
+ * Enterprise store driver, which adds it): a `READ ONLY` transaction with `statement_timeout`, as the acting person.
+ */
+export interface DataQueryPort {
+  /** The `@aeye/query` dialect its SQL is written in. */
+  readonly dialect: 'sqlite' | 'postgres';
+  read(statement: DataQueryStatement, limits: DataQueryLimits): Promise<{ readonly columns: string[]; readonly rows: Json[][] }>;
+}
+
 /** An open connection to a driver's database: what the store is built on. */
 export interface StoreConnection {
   /** The whole store's scope: atomic work opens a transaction, exclusive work waits for the connection. */
@@ -138,6 +168,12 @@ export interface StoreConnection {
   backup?(file: string): Promise<void>;
   /** SQL an update's installer may send (`update-sql.ts`), when the driver serves it. */
   readonly updateSql?: UpdateSql;
+  /**
+   * Hub data query reads over the `records` table (`DataQueryPort`). Absent on a driver that doesn't serve them yet:
+   * the hub data query then says this store can't run queries (the Enterprise Postgres driver adds it, running as the
+   * person so row-level security applies).
+   */
+  readonly dataQuery?: DataQueryPort;
   close(): Promise<void>;
 }
 

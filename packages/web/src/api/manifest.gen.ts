@@ -2093,6 +2093,44 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "recordsQuerySettings": {
+      "method": "POST",
+      "path": "/recordsQuerySettings",
+      "ws": "recordsQuerySettings",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setRecordsQuerySettings": {
+      "method": "POST",
+      "path": "/setRecordsQuerySettings",
+      "ws": "setRecordsQuerySettings",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "systemFns": {
       "method": "POST",
       "path": "/systemFns",

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/resources.ts."
 question: "Which core types does packages/core/src/resources.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/resources.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.run-ts"
 suggest: "none"
@@ -120,7 +120,7 @@ A link between resources: a folder's child, a code import, a page link.
 ```ts
 type ResourceLink = {
   raw: string;
-  kind: "external" | "embed" | "link" | "import" | "child";
+  kind: "external" | "embed" | "link" | "child" | "import";
   uri?: `${string}://${string}` | undefined;
   title?: string | undefined;
 };
@@ -146,7 +146,7 @@ type ResourceRead = {
   };
   links?: {
     raw: string;
-    kind: "external" | "embed" | "link" | "import" | "child";
+    kind: "external" | "embed" | "link" | "child" | "import";
     uri?: `${string}://${string}` | undefined;
     title?: string | undefined;
   }[] | undefined;

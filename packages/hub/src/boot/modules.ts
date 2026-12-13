@@ -66,6 +66,8 @@ import { vaultModule } from '../vault/create.ts';
 import { registerVaultFns } from '../vault/fns.ts';
 import { registerContextFns } from '../context-owners/fns.ts';
 import { registerDataFns } from '../data/fns.ts';
+import { describeDataQuery, registerDataQueryFns } from '../data/query/fns.ts';
+import type { DataQueryService } from '../data/query/service.ts';
 import { registerTableFns, tableServiceOf } from '../tables/fns.ts';
 import type { TableService } from '../tables/index.ts';
 import { migrateWidgets } from '../tables/migrate.ts';
@@ -104,6 +106,11 @@ async function importHubContract(catalog: Catalog, log: Logger, added: readonly 
   log.info('catalog.hub.imported', { version: HUB_INFO.version });
 }
 
+/** The hub data query, once the data module built it. */
+function dataQueryOf(hub: HubServices): DataQueryService | undefined {
+  return hub.data.query;
+}
+
 /** The catalog, link and index factories over one shared `buildSystems`, built the first time any of them is asked for. */
 function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link' | 'index'> {
   const builds = new WeakMap<ModuleContext, HubSystems>();
@@ -112,6 +119,12 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
     if (known !== undefined) { return known; }
     const { hub } = context;
     const built = buildSystems({
+      // a saved hub data query is described by the data module, once it is up
+      recordsKind: () => {
+        let query: ReturnType<typeof dataQueryOf>;
+        try { query = dataQueryOf(hub); } catch { return undefined; }
+        return query === undefined ? undefined : (payload) => describeDataQuery(query, payload);
+      },
       store: hub.store, bus: hub.bus, remoteBus: context.remoteBus, log: hub.log, clock: hub.clock, peers: context.peers, tokens: context.systemTokens,
       settings: {
         hub: hub.settings.hubEnv, link: hub.settings.linkEnv, packaging: hub.settings.packagingEnv, model: hub.settings.modelEnv, index: hub.settings.indexEnv,
@@ -338,6 +351,12 @@ export function registerHubContract(
   });
   registerPlanFns(module.hubFns, () => hub.resources.questions.plans);
   registerDataFns(module.hubFns, { data: () => hub.data, access: (actor) => hub.access.scope(actor) });
+  // the hub data query (`hub/records_*`): types, queries written in words and saved as `hub/data.<name>`, their runs
+  registerDataQueryFns(module.hubFns, {
+    query: () => { const query = hub.data.query; if (query === undefined) throw new Error('the hub data query is not built'); return query; },
+    access: (actor) => hub.access.scope(actor), catalog: () => hub.catalog, sharing: () => hub.access, store: () => hub.store, fns: () => hub.fns,
+    gateway: () => hub.execution.llm, attach: async (run, part) => { await hub.chat.turns.attach(run, part); },
+  });
   registerVaultFns(module.hubFns, { vault: () => hub.vault });
   // context owners and groups, proposals, history, the sweep and Review, as the run's person and with the run
   registerContextFns(module.hubFns, () => hub.resources);

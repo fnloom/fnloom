@@ -24,6 +24,7 @@ import { HubModelInfo } from './admin.ts';
 import { HostRefusal, PreviewAnswer } from './lifecycle.ts';
 import { StoreBackupId, StoreLease, StoreLeaseId, StoreMoveId, StoreMoveProgress, StoreOpen, StoreResult, StoreSnapshotName, StoreStatement, StoreStatusReport } from './stores.ts';
 import { DecideAnswer, DecideRequest } from './decisions.ts';
+import { QueryRows, QueryRunRequest, QueryValidateAnswer, QueryValidateRequest } from './query-source.ts';
 import { DataRecord, RecordChange, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery } from './data.ts';
 import { MentionRequestId, MentionResourceHits, MentionResourceSearch } from './mention-search.ts';
 import { FlagsAnswer } from './sensitivity.ts';
@@ -296,6 +297,11 @@ export const Hello = z.object({
    * machines. The hub sends it nothing else. Absent: an ordinary instance.
    */
   role: z.enum(['worker']).optional(),
+  /**
+   * What the system serves beyond what its protocol says: `query` (`QUERY_FEATURE`): it checks and runs queries over
+   * its queryable types (`queryValidate`, `queryRun`). Absent from older systems, which are sent none of it.
+   */
+  features: z.array(z.string().min(1).max(40)).max(20).optional(),
 });
 export type Hello = z.infer<typeof Hello>;
 
@@ -808,6 +814,13 @@ export const systemLinkSpec = spec({
     hubEvents: endpoint({ body: HubEventsBatch, ws: 'hev' }),
     /** Which of the system's declared events are on now (`ctx.events.on`): after its manifest is taken, and on every change. */
     eventsOn: endpoint({ body: EventsOnNotice, ws: 'eon' }),
+     /**
+     * A query source (`query-source.ts`): check a query the hub wrote over this system's queryable types, as the person
+     * may run it. Sent only to a system whose hello lists the `query` feature; not in protocol 1.
+     */
+    queryValidate: endpoint({ body: QueryValidateRequest, response: QueryValidateAnswer, ws: 'qv' }),
+    /** A query source: run a checked query, read only, within its timeout, as the person; the rows it read. */
+    queryRun: endpoint({ body: QueryRunRequest, response: QueryRows, ws: 'qr' }),
     /** Deliver a stored action. Replies with the result; the hub keeps it with the delivery. */
     action: endpoint({ body: Asker.extend({ delivery: DeliveryId, action: z.string(), input: Json, run: RunId.optional() }), response: z.object({ result: Json }), ws: 'ac' }),
     /**

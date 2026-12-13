@@ -1,12 +1,20 @@
 /**
- * The database system's shapes, zod first: its config, the query kind's payload, and everything its fns hand the
- * model. The contract (`index.ts`) carries each as gin (`ginAs`), and the server parses with these, so each shape has
- * one source.
+ * The database system's shapes, zod first: its config and everything its fns hand the model. The query shapes (the
+ * saved query's payload, a run, the authoring answer, the `types` answer) are the ones every query source shares
+ * (`@fnloom/sdk/query`), so the hub's data query reads the same. The contract (`index.ts`) carries each as gin
+ * (`ginAs`), and the server parses with these, so each shape has one source.
  */
-import { FnNameValue, GinObjTypeDef, Json, ResultTable, ShareRule } from '@fnloom/core';
-import { ResultBlock, ResultFn } from '@fnloom/sdk';
-import { a } from '@aeye/schema';
+import { FnNameValue, GinObjTypeDef, ResultTable, ShareRule } from '@fnloom/core';
+import { ResultBlock } from '@fnloom/sdk';
+import { DrillArgs, ParamValues, QueryRun } from '@fnloom/sdk/query/shapes';
 import { z } from 'zod';
+
+// the query shapes every source shares (the hub's data query answers the same ones): `@fnloom/sdk/query`
+export {
+  ApprovalState, DrillArgs, GeneratedFrom, HUB_SOURCE, ParamValues, QueryAnswer, QueryAnswerFn, QueryCheck, QueryDraft, QueryHow, QueryPayload, QueryRun,
+  SavedQueryRef, SortArg, SourceInfo, TableFnOpSchema,
+  type TableFnOpValue,
+} from '@fnloom/sdk/query/shapes';
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
@@ -70,52 +78,6 @@ export type DatabaseConfig = z.infer<typeof DatabaseConfig>;
 /** The config's secret fields. */
 export const CONFIG_SECRETS = ['connection.url', 'connection.password'] as const;
 
-// ─── The query kind ──────────────────────────────────────────────────────────
-
-/** How a generated fn's query is built (`@aeye/query`'s `TableFnOp`, which `toTableFnOp` turns it back into): JSON, so it is stored and rebuilt. */
-export const TableFnOpSchema = z.object({
-  kind: z.enum([
-    'create', 'update', 'updateWhere', 'remove', 'removeWhere', 'selectOne', 'selectPage',
-    'countBy', 'stats', 'buckets', 'exists', 'findOrCreate', 'childrenOf', 'countPerParent', 'derived',
-  ]),
-  table: z.string().min(1),
-  column: z.string().min(1).optional(),
-  child: z.string().min(1).optional(),
-  bucket: z.enum(['day', 'week', 'month']).optional(),
-  derived: z.array(z.string().min(1)).optional(),
-});
-export type TableFnOpValue = z.infer<typeof TableFnOpSchema>;
-
-/** What a generated query fn was made from: its op, and the hash of its table's schema then. */
-export const GeneratedFrom = z.object({
-  op: TableFnOpSchema,
-  hash: z.string().min(1).describe('The table schema hash (`tableSchemaHash`) it was generated for.'),
-});
-export type GeneratedFrom = z.infer<typeof GeneratedFrom>;
-
-/** A saved query: an `@aeye/query` query over this database's table types, and how callers may page and sort it. */
-export const QueryPayload = z.object({
-  /** The database instance it runs on. */
-  instance: z.string().min(1),
-  /** What it answers, in words: what the model matches later requests against. */
-  description: z.string().min(1),
-  /** The query, as `@aeye/query` JSON (`{ kind: 'select', … }`). */
-  query: Json,
-  /** Output columns a caller may sort by (`sort` arg); empty for none. */
-  sorters: z.array(z.string().min(1)),
-  /** Whether it returns a list of rows that pages with `limit` / `offset`. */
-  list: z.boolean(),
-  /** Params a caller may leave out, bound as NULL (no filter, no change); every other param is required. */
-  optional: z.array(z.string().min(1)).optional(),
-  /** Set when `table_fns_generate` made it: what it was generated from, so it is rebuilt when the table changes. */
-  generated: GeneratedFrom.optional(),
-});
-export type QueryPayload = z.infer<typeof QueryPayload>;
-
-/** A sort a caller asks for. */
-export const SortArg = z.array(z.object({ column: z.string().min(1), dir: z.enum(['asc', 'desc']) }));
-export type SortArg = z.infer<typeof SortArg>;
-
 // ─── What the model reads ────────────────────────────────────────────────────
 
 /** What a write did once approved. */
@@ -130,81 +92,6 @@ export type WriteResult = z.infer<typeof WriteResult>;
 export const DatabaseInfo = z.object({ instance: z.string(), label: z.string(), dialect: DialectName });
 export type DatabaseInfo = z.infer<typeof DatabaseInfo>;
 
-/** How a query was come by. */
-export const QueryHow = z.enum(['reused', 'created', 'edited']);
-export type QueryHow = z.infer<typeof QueryHow>;
-
-/** Where a write or schema change stands with its approval. */
-export const ApprovalState = z.object({
-  run: z.string().describe('The run waiting for approval.'),
-  state: z.enum(['waiting', 'approved', 'declined']),
-  says: z.string().describe('What happens now, in words.'),
-});
-export type ApprovalState = z.infer<typeof ApprovalState>;
-
-/** A query's param values, by param name (`{ "status": "paid" }`). */
-export const ParamValues = z.record(z.string(), Json);
-export type ParamValues = z.infer<typeof ParamValues>;
-
-/** What `run_query` gives: the database, the fn, the query as it ran, and its result or where its approval is. */
-export const QueryRun = z.object({
-  database: DatabaseInfo,
-  fn: ResultFn,
-  query: z.object({
-    sql: z.string().describe('The SQL it runs, readable.'),
-    structured: Json.describe('The `@aeye/query` JSON, to change it with edit_query.'),
-    params: ParamValues.describe('The values it ran with.'),
-    writes: z.boolean(),
-  }),
-  result: ResultBlock.optional(),
-  approval: ApprovalState.optional(),
-});
-export type QueryRun = z.infer<typeof QueryRun>;
-
-// ─── The query agent's tools ─────────────────────────────────────────────────
-
-/**
- * A query the agent wrote, before it is checked and saved, as the model writes it (the authoring agent's draft extends
- * it with `query` typed by the loaded tables and this request's `args`).
- */
-export const QueryDraft = a.object({
-  name: a.string().pattern(/^[a-z][a-z0-9_]{0,47}$/).describe('A snake_case name (`overdue_invoices`); it is saved as a fn of the database (`database/main.overdue_invoices`).'),
-  title: a.string().min(1).describe('A short title (`Overdue invoices`).'),
-  description: a.string().min(1).describe('One sentence: what it returns (or changes) and what its params are for. Later requests are matched against it.'),
-  query: a.json().describe('The query as `@aeye/query` JSON (`{ "kind": "select", … }`).'),
-  sorters: a.array(a.string().min(1)).optional().describe('Output columns a caller may sort by.'),
-});
-export type QueryDraft = a.infer<typeof QueryDraft>;
-
-/** What the draft check says about a draft: whether it runs here, its SQL and signature, or what to fix. */
-export const QueryCheck = z.object({
-  ok: z.boolean(),
-  problems: z.array(z.string()).describe('Each problem, with what to change; empty when `ok`.'),
-  sql: z.string().optional().describe('The SQL it would run.'),
-  signature: z.string().optional().describe('The fn it would be, as one line: its args and what it returns.'),
-  writes: z.boolean().optional(),
-});
-export type QueryCheck = z.infer<typeof QueryCheck>;
-
-/** What `tables` gives: one database's tables, columns and relations, and the query language, as the agent writes against. */
-export const TablesInfo = z.object({
-  database: DatabaseInfo,
-  writes: z.boolean().describe('Whether rows can be written: added, changed and removed, each after approval. False means rows can only be read, whatever `schemaChanges` says.'),
-  schemaChanges: z.boolean().describe('Whether tables can be made and changed (create_table, alter_table), each after approval. A table can be made where rows can\'t be written.'),
-  schema: z.string().describe('The table types, their columns (with choices, formats and ranges where known), relations, and how to write queries.'),
-});
-export type TablesInfo = z.infer<typeof TablesInfo>;
-
-/** A query the authoring agent kept in the hub. */
-export const SavedQueryRef = z.object({
-  /** The saved fn (`database/main.overdue_invoices`); a fn name, so the model reads it as its tools spell it. */
-  fn: FnNameValue,
-  signature: z.string(),
-  version: z.number().int().min(1).describe('1 for a new query; more when an edit replaced an earlier version (kept in its history).'),
-  created: z.boolean(),
-});
-export type SavedQueryRef = z.infer<typeof SavedQueryRef>;
-
 /** One database as `databases` lists it. */
 export const DatabaseSummary = z.object({
   instance: z.string(),
@@ -214,43 +101,6 @@ export const DatabaseSummary = z.object({
   schemaChanges: z.boolean().optional().describe('Whether tables can be made and changed, each after approval; one can be allowed without the other.'),
 });
 export type DatabaseSummary = z.infer<typeof DatabaseSummary>;
-
-/**
- * The query fn an authoring fn answered with (`get_query`, `edit_query`): the SDK's authored-fn answer (its version,
- * what it does, how to call it again) with its name and signature as a result names them, and how it was come by.
- */
-export const QueryAnswerFn = ResultFn.extend({
-  version: z.number().int().min(1).describe('1 for a new query; more after edits (the old versions are kept).'),
-  about: z.string().describe('What it returns or changes, in one sentence.'),
-  call: z.string().describe('How to call it again directly, with the args of this request.'),
-  how: QueryHow,
-  why: z.string().min(1).describe('Why this query: the saved one that fit, or what was written or changed.'),
-});
-export type QueryAnswerFn = z.infer<typeof QueryAnswerFn>;
-
-/**
- * What `get_query` and `edit_query` answer with: the saved query's run (the database, the query as it ran, and its
- * result or where its approval is) and its fn with how and why. Never the authoring agent's working context.
- */
-export const QueryAnswer = QueryRun.extend({ fn: QueryAnswerFn });
-export type QueryAnswer = z.infer<typeof QueryAnswer>;
-
-/** `get_query`'s answer when the request could be for more than one database and doesn't say which. */
-export const AskWhichDatabase = z.object({
-  ask: z.string().min(1).describe('The question for the person: which database they mean, by label.'),
-  databases: z.array(z.string().min(1)).min(2).describe('The database instances it could be.'),
-});
-export type AskWhichDatabase = z.infer<typeof AskWhichDatabase>;
-
-/** `get_query`'s question back when the database is unclear: which one, and what the caller does now. */
-export const AskDatabase = AskWhichDatabase.extend({
-  next: z.string().describe('What to do now: ask the person with input/ask_choice and call get_query again with their pick (or, with nobody watching, say which databases could answer).'),
-});
-export type AskDatabase = z.infer<typeof AskDatabase>;
-
-/** What `get_query` answers: the query it ran, or which database to use. */
-export const QueryAgentAnswer = z.union([QueryAnswer, AskDatabase]);
-export type QueryAgentAnswer = z.infer<typeof QueryAgentAnswer>;
 
 /** A table made or changed from a type (`create_table`, `alter_table`, `apply_type_changes`). */
 export const SchemaChanged = z.object({
@@ -277,34 +127,10 @@ export type SchemaArgs = z.infer<typeof SchemaArgs>;
 export const ApplyArgs = z.object({ scan: z.string().min(1).describe('The rescan these changes came from.') });
 export type ApplyArgs = z.infer<typeof ApplyArgs>;
 
-/** `pick_database` args: the request, and the database it names, if any. */
-export const PickArgs = z.object({
-  detailedDescription: z.string().min(1).describe('The request, as get_query was given it.'),
-  database: z.string().min(1).optional().describe('The database instance the request names, if any.'),
-});
-export type PickArgs = z.infer<typeof PickArgs>;
-
-/** How a database was picked: named in the request, the only one, by the decision model, or by its tables' match. */
-export const PickedBy = z.enum(['asked', 'only', 'decision', 'score']);
-export type PickedBy = z.infer<typeof PickedBy>;
-
-/** The database a request is for, and why. */
-export const PickedDatabase = z.object({
-  database: z.string().min(1).describe('The database instance to use.'),
-  label: z.string(),
-  by: PickedBy,
-  why: z.string().describe('Why this database, in one sentence.'),
-});
-export type PickedDatabase = z.infer<typeof PickedDatabase>;
-
-/** What `pick_database` answers: the database, or the question for the person when it stays unclear. */
-export const DatabasePick = z.union([PickedDatabase, AskWhichDatabase]);
-export type DatabasePick = z.infer<typeof DatabasePick>;
-
 // ─── Generated table fns ─────────────────────────────────────────────────────
 
 /** What a `table` arg tells the model: the table's plain name, with what else it takes. */
-export const TABLE_ARG_DOCS = 'The table\'s name as database/databases and database/tables list it (`projects`), with `database` when there are several databases. Its type, as a result gave it, is taken too.';
+export const TABLE_ARG_DOCS = 'The table\'s name as database/databases and database/types list it (`projects`), with `database` when there are several databases. Its type, as a result gave it, is taken too.';
 
 /** `table_fns_available` args. */
 export const TableFnsArgs = z.object({
@@ -365,23 +191,8 @@ export type GeneratedTableFn = z.infer<typeof GeneratedTableFn>;
 export const TableFnsGenerated = z.object({ database: DatabaseInfo, table: z.string(), fns: z.array(GeneratedTableFn) });
 export type TableFnsGenerated = z.infer<typeof TableFnsGenerated>;
 
-/**
- * `drill_down`'s args: a saved grouped read, the args it ran with, and the group clicked (each group key column's
- * value), with the page of the rows behind it. A result table of a query that can be drilled into says so
- * (`ResultTable.drill`), with these args but the group and the page.
- */
-export const DrillArgs = z.object({
-  fn: z.string().min(1).describe('The saved query fn whose result was clicked (`database/main.orders_by_status`).'),
-  args: z.record(z.string(), Json).optional().describe('The args it ran with: its params (no paging or sort).'),
-  group: z.record(z.string(), Json).describe('The clicked group: the value of each group key column, by column name.'),
-  limit: z.number().int().min(1).optional().describe('How many rows (the page size when empty).'),
-  offset: z.number().int().min(0).optional().describe('How many rows to skip, for the next page.'),
-});
-export type DrillArgs = z.infer<typeof DrillArgs>;
-
 /** What one instance is asked to read for a tool another instance answered (`read_at_instance`, declared read). */
 export const ReadInstanceOp = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('tables') }),
   z.object({ op: z.literal('table-fns'), table: z.string().min(1) }),
   z.object({ op: z.literal('drill'), drill: DrillArgs }),
 ]);
@@ -397,17 +208,9 @@ export type InstanceOp = z.infer<typeof InstanceOp>;
 
 /** What an instance answers an `InstanceOp` with, by the same `op`. */
 export const InstanceAnswer = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('tables'), tables: TablesInfo }),
   z.object({ op: z.literal('run'), run: QueryRun }),
   z.object({ op: z.literal('table-fns'), list: TableFnsList }),
   z.object({ op: z.literal('table-fns-generate'), generated: TableFnsGenerated }),
   z.object({ op: z.literal('drill'), table: ResultTable }),
 ]);
 export type InstanceAnswer = z.infer<typeof InstanceAnswer>;
-
-/** `author_query`'s args: the request, and the saved query to change (`edit_query`). */
-export const AuthorArgs = z.object({
-  request: z.string().min(1).describe('What the query should do, as the caller described it.'),
-  edit: z.string().min(1).optional().describe('The saved query fn to change (`database/main.orders_by_status`); absent to find or write one.'),
-});
-export type AuthorArgs = z.infer<typeof AuthorArgs>;

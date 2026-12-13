@@ -168,6 +168,8 @@ export class FakeSystem {
         this.hubEvents.push(data);
       },
       eventsOn: ({ data }) => { this.eventsOn.push(data.on); },
+      queryValidate: notHere,
+      queryRun: notHere,
       configure: ({ data }) => { this.configured.push(data); b.configure(data); },
       stop: ({ data }) => { this.stops.push(data.reason); },
       export: () => {

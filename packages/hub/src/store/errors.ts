@@ -21,7 +21,11 @@ export type StoreErrorCode =
   /** A vector whose length isn't the embedder's dimensions, or holds a value that isn't finite. */
   | 'bad-vector'
   /** Something only the whole store can do (`close`), asked of a transaction's store. */
-  | 'in-transaction';
+  | 'in-transaction'
+  /** A hub data query that would change data (only reads run there). */
+  | 'not-a-read'
+  /** A hub data query that ran past its time limit and was stopped. */
+  | 'timeout';
 
 /** A refusal from the store. */
 export class StoreError extends Error {

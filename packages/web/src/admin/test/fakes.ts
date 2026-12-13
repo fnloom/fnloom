@@ -3,7 +3,7 @@
  * and a schema change breaks the fixtures), fake admin callers answering from in-memory lists, live channels a test
  * pushes into, and the admin store built on them. The mock hub's admin data is made from the same builders.
  */
-import { ActorId, CHAT_SUGGESTIONS_DEFAULT, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type ChatSuggestionsView, type ModelsSyncView, type SignInAppView } from '@fnloom/core';
+import { ActorId, CHAT_SUGGESTIONS_DEFAULT, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, RECORDS_QUERY_DEFAULTS, recordsQueryEffective, SignInLimits, type ChatSuggestionsView, type ModelsSyncView, type SignInAppView } from '@fnloom/core';
 import {
   Actor, ActorSetting, AutoClassifier, FnRecord, ImportReport, ModelCategory, PairingRequest, Policy, PriorityRule, ResourceRecord, SystemView,
   InjectionView, InstanceName, QualifiedName, SystemName, type LlmInteraction, type SystemCounts, type UserEvent,
@@ -316,6 +316,9 @@ export function fakeAdminApi() {
     signInLimits: fakeCaller<'signInLimits'>(() => Promise.resolve({ limits: DEFAULT_SIGN_IN_LIMITS, proxy: DEFAULT_PROXY_TRUST })),
     setSignInLimits: fakeCaller<'setSignInLimits'>((limits) => Promise.resolve(SignInLimits.parse(limits))),
     setProxyTrust: fakeCaller<'setProxyTrust'>((trust) => Promise.resolve(ProxyTrust.parse(trust))),
+    // the hub data query's limits
+    recordsQuerySettings: fakeCaller<'recordsQuerySettings'>(() => Promise.resolve({ value: {}, effective: { ...RECORDS_QUERY_DEFAULTS }, defaults: { ...RECORDS_QUERY_DEFAULTS } })),
+    setRecordsQuerySettings: fakeCaller<'setRecordsQuerySettings'>(({ value }) => Promise.resolve({ value, effective: recordsQueryEffective(value), defaults: { ...RECORDS_QUERY_DEFAULTS } })),
     // how sign-ins to providers are made
     ...fakeSignInAppsApi(),
     ...fakeChatSuggestionsApi(),

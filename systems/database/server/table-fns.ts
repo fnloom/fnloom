@@ -13,7 +13,7 @@ import { Json, qualify, type FnExample } from '@fnloom/core';
 import { canonicalJson, sampleArgs } from '@fnloom/sdk';
 import { QUERY_KIND, database } from '../shared/index.ts';
 import { QueryPayload, type GeneratedTableFn, type TableFnEntry, type TableFnGroup, type TableFnOpValue, type TableFnState, type TableFnsList } from '../shared/shapes.ts';
-import { argsTypeOf, signatureOf } from './compile.ts';
+import { argsTypeOf, signatureOf } from '@fnloom/sdk/query';
 import type { DatabaseInstance } from './instance.ts';
 import type { QueryProblem, QueryRunCtx } from './queries.ts';
 import { identifierOf, qualifiedTypeOf, tableRefOf } from './types.ts';
@@ -74,7 +74,7 @@ function instructionsOf(fn: TableFn, label: string): string {
 /** The payload a generated fn is kept with. */
 function payloadOf(instance: string, fn: TableFn, hash: string): QueryPayload {
   return QueryPayload.parse({
-    instance,
+    source: instance,
     description: fn.about,
     query: Json.parse(fn.query),
     sorters: [...fn.sorters],

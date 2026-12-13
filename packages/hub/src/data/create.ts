@@ -11,6 +11,8 @@ import { askingOf } from '../link/reads.ts';
 import type { DataAsker } from './index.ts';
 import { RecordIndexSync } from './indexes.ts';
 import { StoreDataService } from './service.ts';
+import { DataQueryService } from './query/service.ts';
+import { recordsQueryLimits } from './query/settings.ts';
 
 const endpoints = hubLinkSpec.endpoints;
 
@@ -27,7 +29,15 @@ async function systemAsker(hub: HubServices, link: LinkSession, run: RunId | und
 
 /** The data module's factory. Other modules are read inside its methods, never while it is built. */
 export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
+  // the hub data query (`hub/records_*`): queries of any shape over the records, read as the asker
+  const query = new DataQueryService({
+    store: hub.store, catalog: { type: (name) => hub.catalog.type(name), entries: (section, filter) => hub.catalog.entries(section, filter) },
+    search: () => hub.index.search, settings: hub.settings.dataEnv, limits: () => recordsQueryLimits(hub.store), clock: () => hub.clock(),
+    // the systems that serve queries over their own types (`queryValidate`, `queryRun`)
+    link: () => hub.link.connections,
+  });
   const service = new StoreDataService({
+    query,
     store: hub.store, catalog: { type: (name) => hub.catalog.type(name), entries: (section, filter) => hub.catalog.entries(section, filter), check: (system, type, value) => hub.catalog.check(system, type, value) },
     indexer: () => hub.index.indexer, search: () => hub.index.search, settings: hub.settings.dataEnv, clock: () => hub.clock(),
     people: new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),

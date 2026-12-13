@@ -8119,6 +8119,37 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{type: text, /* record id */ id: text, run?: text}) => obj{removed: bool}
   ```
+- `hub/records_types`: Where data lives and what it looks like: with no args, the hub's data (stored types, grouped by system) and every database you may use, grouped by where it lives; narrowed to a source, types or fields, every field with its kind, choices, format, range and description, as much as fits a character budget. Tags: `read`.
+
+  ```text
+  (obj{ source?, types?, fields?, budget? … }) => obj{ places, level, text, shown, omitted?, more?, budget, unknown? … }
+  ```
+- `hub/records_get_query`: Read the hub's data by describing what you want in words: a saved query that already does it is reused, or a new one is written, saved as a fn (hub/data.<name>), and run once with the values you gave. Before calling this, call `types` (no args first, then drill into the types you need) and work out which types and fields the request is about and where they live: hub data or which database. Write `detailedDescription` in terms of those exact types and fields (`tasks/Task.due`, not "the date"). If the request could mean more than one type or field against what `types` shows (a type with several dates: due, scheduled, created, updated; several people fields; an amount with and without tax; "open" as a state or a filter), ask the person which one they mean before calling. Never guess a field; never call without having seen the types it uses. Tags: `own`.
+
+  ```text
+  (obj{ detailedDescription, source? … }) => obj{ source, fn, query, result?, approval?, notes? … }
+  ```
+- `hub/records_edit_query`: Change a saved hub data query by instructions (another field, another filter, a different order). The old version is kept in its history; the new one is saved under the same name and run. Tags: `own`.
+
+  ```text
+  (obj{
+    /* The saved query fn, by its name as a search hit or hub/records_get_query gave it (`hub/data.open_tasks_by_board`). */ name: text{pattern="^[a-z]\\S*$"},
+    /* What to change, and the values to run it with. */ instructions: text{minLength=1}
+  }) => obj{ source, fn, query, result?, approval?, notes? … }
+  ```
+- `hub/records_run_query`: Run a saved hub data query fn by its name with its args, without loading it into your tools first; it gives its rows. Tags: `read`.
+
+  ```text
+  (obj{
+    /* The saved query fn, by its name as a search hit or hub/records_get_query gave it (`hub/data.open_tasks_by_board`). */ fn: text{pattern="^[a-z]\\S*$"},
+    /* An object of the values by param name, such as { "state": "open" }: a JSON object, never a string holding JSON. */ args?: record<any>
+  }) => obj{ source, fn, query, result?, approval?, notes? … }
+  ```
+- `hub/records_drill_down`: The records behind one group of a saved grouped hub data query (a bar, a slice, a grouped row clicked), a page at a time. Tags: `read`.
+
+  ```text
+  (obj{ fn, args?, group, limit?, offset? … }) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, titles?, drill? … }
+  ```
 - `hub/vault_list`: The vault entries you may use or change: each one's name, what it holds, its type, whether it is secret, whether a value is set for you (and where), and which fns need it. Never a secret's value. Tags: `read`.
 
   ```text
@@ -8963,6 +8994,47 @@ This is the hub contract as the SDK declares it now:
 
 #### Kinds of `hub`
 
+- `hub/records_query`: A saved query over the hub's data (records of the stored types systems keep), kept as a fn `hub/data.<name>`: running it reads records, never changes them. Its args are the query's params by name, plus `limit` / `offset` for a list and `sort` ([{ "column": "due", "dir": "asc" }]). A question about the hub's data that will come up again (open tasks per board, notes by month). Made by hub/records_get_query or hub/records_edit_query, never written by hand.
+
+  ```text
+  obj{
+    source?: text{minLength=1},
+    description: text{minLength=1},
+    query: any,
+    sorters: list<text{minLength=1}>,
+    list: bool,
+    optional?: list<text{minLength=1}>,
+    generated?: obj{
+      op: obj{
+        kind: enum<text>{
+          create,
+          update,
+          updateWhere,
+          remove,
+          removeWhere,
+          selectOne,
+          selectPage,
+          countBy,
+          stats,
+          buckets,
+          exists,
+          findOrCreate,
+          childrenOf,
+          countPerParent,
+          derived
+        },
+        table: text{minLength=1},
+        column?: text{minLength=1},
+        child?: text{minLength=1},
+        bucket?: enum<text>{day, week, month},
+        derived?: list<text{minLength=1}>
+      },
+      /* The table schema hash (`tableSchemaHash`) it was generated for. */ hash: text{minLength=1}
+    },
+    types?: record<text>,
+    instance?: text{minLength=1}
+  }
+  ```
 - `hub/llm`: An agent: an LLM with instructions, tools and context, callable like any fn. Use for work that needs judgement, reading or writing in natural language, or several tool calls.
 
   ```text
@@ -9105,7 +9177,7 @@ The keys of the hub's own context items: the markdown files in the hub's `contex
 at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
 
 ```ts
-const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "earlier_chats", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
+const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
 ```
 
 #### `HubContextKey`
@@ -9949,6 +10021,8 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
+  /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */
+  readonly query?: QueryImpl<ConfigOf<C>, OwnOf<C, Db>>;
   readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
 };
 ```
@@ -11939,6 +12013,25 @@ type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, 
 
 Refers to: [`RecordChange`](#core-recordchange).
 
+#### `QueryImpl`
+
+interface · `import { QueryImpl } from '@fnloom/sdk'`
+
+A query source (`@fnloom/core`'s `query-source.ts`): the system's queryable types (`TypeDecl.query`) are checked
+and run here, over queries the hub wrote and checked against the declared types; the system never writes a query
+itself. `validate` says what it can't run (none: it can); `run` runs one read only, within `request.timeout` ms,
+as `request.as` (apply the source's own audience), answering at most `request.maxRows` rows. Having it makes the
+hello say the `query` feature, so an older hub (or system) never sends either call.
+
+```ts
+interface QueryImpl<Cfg, O extends AnyOwn = Own> {
+  validate(request: QueryValidateRequest, ctx: SystemCtx<Cfg, O>): Promise<string[]>;
+  run(request: QueryRunRequest, ctx: SystemCtx<Cfg, O>): Promise<QueryRows>;
+}
+```
+
+Refers to: [`QueryRows`](#core-queryrows), [`QueryRunRequest`](#core-queryrunrequest), [`QueryValidateRequest`](#core-queryvalidaterequest).
+
 ## 25. Hub events: emitting and listening
 
 ### Declaring the events a system emits
@@ -12301,7 +12394,7 @@ type EventDecl = {
     record: `${string}/${string}`;
     field: string;
   } | {
-    kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+    kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
     field: string;
   } | undefined;
   sensitivity?: "normal" | "personal" | undefined;
@@ -12471,7 +12564,7 @@ type EventSubject = {
   record: `${string}/${string}`;
   field: string;
 } | {
-  kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+  kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
   field: string;
 };
 ```
@@ -17318,6 +17411,12 @@ class FakeHub {
   mentions(provider: string, query: string): Promise<WireMentionOption[]>;
   /** Ask the connected system what a fn of one of its kinds costs (`estimate`), as the hub does for `FnFacts.cost`. */
   estimate(body: SystemBody<"estimate">): Promise<KindEstimateAnswer>;
+  /** Ask the connected query source to check a query (`queryValidate`), as the hub's data query does. */
+  queryValidate(body: SystemBody<"queryValidate">): Promise<QueryValidateAnswer>;
+  /** Ask the connected query source to run a checked query (`queryRun`), as the hub's data query does. */
+  queryRun(body: SystemBody<"queryRun">): Promise<QueryRows>;
+  /** The features the connected system's hello said (`query`: it is a query source). */
+  get features(): readonly string[];
   /** Run a fn on the connected system and wait for its outcome. */
   run(fn: QualifiedName, args: Json, extra?: Partial<Omit<RunRequest, "fn" | "args">>): Promise<OutcomeWire>;
   /** How the instance last said people connect to it (`instanceConnect`); `undefined` when it never said. */
@@ -17340,7 +17439,7 @@ class FakeHub {
 }
 ```
 
-Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`EmitEvent`](#core-emitevent), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`GrantedHubMcp`](#core-grantedhubmcp), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
+Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`EmitEvent`](#core-emitevent), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`GrantedHubMcp`](#core-grantedhubmcp), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`QueryRows`](#core-queryrows), [`QueryValidateAnswer`](#core-queryvalidateanswer), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
 
 #### `FakeHubOptions`
 
@@ -22859,7 +22958,7 @@ type HubModelInfo = {
   name: string;
   capabilities: string[];
   tier: "flagship" | "efficient" | "legacy" | "experimental";
-  roles: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[];
+  roles: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[];
   contextWindow?: number | undefined;
   pricing?: {
     input: number;
@@ -23016,7 +23115,7 @@ type ApprovalPreview = {
     grants?: {
       hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -23211,7 +23310,7 @@ type ApprovedRun = {
       grants?: {
         hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -23363,7 +23462,7 @@ type PairingGrantRequest = {
     grants?: {
       hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -24693,7 +24792,7 @@ grants gets the base only. The hub refuses (and logs as a `RefusalRecord`) anyth
 type SystemGrants = {
   hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
   models?: {
-    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     models?: string[] | undefined;
     perRun?: number | undefined;
     perDay?: number | undefined;
@@ -24845,7 +24944,7 @@ type PreviewAnswer = {
       grants?: {
         hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -24965,6 +25064,15 @@ type PreviewAnswer = {
           onRemove?: "keep" | "clear" | "refuse" | undefined;
         }> | undefined;
         indexes?: string[] | undefined;
+      } | undefined;
+      query?: {
+        def: Record<string, z.core.util.JSONType>;
+        visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+        option?: {
+          label: string;
+          description?: string | undefined;
+        } | undefined;
+        describe?: z.core.util.JSONType | undefined;
       } | undefined;
     }[];
     settings: {
@@ -25133,7 +25241,7 @@ type PreviewAnswer = {
       promptExamples?: number | undefined;
       group?: string | undefined;
       flags?: boolean | undefined;
-      roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       live?: {
         every: number;
       } | undefined;
@@ -25279,7 +25387,7 @@ type PreviewAnswer = {
         record: `${string}/${string}`;
         field: string;
       } | {
-        kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+        kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
         field: string;
       } | undefined;
       sensitivity?: "normal" | "personal" | undefined;
@@ -25544,7 +25652,7 @@ type PreviewAnswer = {
     grants?: {
       hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -25685,6 +25793,7 @@ type Hello = {
     secret: string;
   } | undefined;
   role?: "worker" | undefined;
+  features?: string[] | undefined;
 };
 ```
 
@@ -25997,7 +26106,7 @@ type RunRequest = {
         grants?: {
           hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
           models?: {
-            roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+            roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
             models?: string[] | undefined;
             perRun?: number | undefined;
             perDay?: number | undefined;
@@ -26583,7 +26692,7 @@ type FnDecl = {
   promptExamples?: number | undefined;
   group?: string | undefined;
   flags?: boolean | undefined;
-  roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+  roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
   live?: {
     every: number;
   } | undefined;
@@ -26936,6 +27045,15 @@ type Manifest = {
       }> | undefined;
       indexes?: string[] | undefined;
     } | undefined;
+    query?: {
+      def: Record<string, z.core.util.JSONType>;
+      visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+      option?: {
+        label: string;
+        description?: string | undefined;
+      } | undefined;
+      describe?: z.core.util.JSONType | undefined;
+    } | undefined;
   }[];
   settings: {
     name: string;
@@ -27103,7 +27221,7 @@ type Manifest = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     live?: {
       every: number;
     } | undefined;
@@ -27249,7 +27367,7 @@ type Manifest = {
       record: `${string}/${string}`;
       field: string;
     } | {
-      kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+      kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
       field: string;
     } | undefined;
     sensitivity?: "normal" | "personal" | undefined;
@@ -27514,7 +27632,7 @@ type Manifest = {
   grants?: {
     hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
-      roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;
       perRun?: number | undefined;
       perDay?: number | undefined;
@@ -27601,6 +27719,15 @@ type ManifestPatch = {
           onRemove?: "keep" | "clear" | "refuse" | undefined;
         }> | undefined;
         indexes?: string[] | undefined;
+      } | undefined;
+      query?: {
+        def: Record<string, z.core.util.JSONType>;
+        visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+        option?: {
+          label: string;
+          description?: string | undefined;
+        } | undefined;
+        describe?: z.core.util.JSONType | undefined;
       } | undefined;
     }[] | undefined;
     settings?: {
@@ -27769,7 +27896,7 @@ type ManifestPatch = {
       promptExamples?: number | undefined;
       group?: string | undefined;
       flags?: boolean | undefined;
-      roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       live?: {
         every: number;
       } | undefined;
@@ -28160,6 +28287,15 @@ type TypeDecl = {
       onRemove?: "keep" | "clear" | "refuse" | undefined;
     }> | undefined;
     indexes?: string[] | undefined;
+  } | undefined;
+  query?: {
+    def: Record<string, z.core.util.JSONType>;
+    visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+    option?: {
+      label: string;
+      description?: string | undefined;
+    } | undefined;
+    describe?: z.core.util.JSONType | undefined;
   } | undefined;
 };
 ```
@@ -28588,7 +28724,7 @@ type ModelForwardResult = ({
 const, type · declared in `packages/core/src/model-calls.ts`
 
 ```ts
-type ModelRole = "metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages";
+type ModelRole = "metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages";
 ```
 
 ### From `packages/core/src/model-names.ts`
@@ -28964,6 +29100,97 @@ US dollars.
 type Usd = number;
 ```
 
+### From `packages/core/src/query-source.ts`
+
+#### <a id="core-queryrows"></a>`QueryRows`
+
+const, type · declared in `packages/core/src/query-source.ts`
+
+Rows a source read: the column names once, then each row in column order (`$total` among them when counted).
+
+```ts
+type QueryRows = {
+  columns: string[];
+  rows: z.core.util.JSONType[][];
+};
+```
+
+#### <a id="core-queryrunrequest"></a>`QueryRunRequest`
+
+const, type · declared in `packages/core/src/query-source.ts`
+
+`queryRun`: a checked query (paged already: its `limit` / `offset` are params), the values of its params, whether to
+count the whole result (`$total`, `@aeye/query`'s `includeTotal`), the most rows to answer, how long it may take
+(ms) and who it is for.
+
+```ts
+type QueryRunRequest = {
+  query: z.core.util.JSONType;
+  params: Record<string, z.core.util.JSONType>;
+  includeTotal: boolean;
+  maxRows: number;
+  timeout: number;
+  as: {
+    user: {
+      id: string;
+      name: string;
+      email: string;
+      role: "admin" | "member";
+      groups: {
+        id: string;
+        name: string;
+      }[];
+      timeZone: string;
+      locale: string;
+      hourCycle?: "h12" | "h23" | undefined;
+      weekStart?: number | undefined;
+    };
+    run?: string | undefined;
+  };
+};
+```
+
+#### <a id="core-queryvalidateanswer"></a>`QueryValidateAnswer`
+
+const, type · declared in `packages/core/src/query-source.ts`
+
+What a source finds wrong with a query, one line each (none: it can run it).
+
+```ts
+type QueryValidateAnswer = {
+  problems: string[];
+};
+```
+
+#### <a id="core-queryvalidaterequest"></a>`QueryValidateRequest`
+
+const, type · declared in `packages/core/src/query-source.ts`
+
+`queryValidate`: a query the hub wrote and checked against the declared types (`@aeye/query` `QueryDef` JSON).
+
+```ts
+type QueryValidateRequest = {
+  query: z.core.util.JSONType;
+  as: {
+    user: {
+      id: string;
+      name: string;
+      email: string;
+      role: "admin" | "member";
+      groups: {
+        id: string;
+        name: string;
+      }[];
+      timeZone: string;
+      locale: string;
+      hourCycle?: "h12" | "h23" | undefined;
+      weekStart?: number | undefined;
+    };
+    run?: string | undefined;
+  };
+};
+```
+
 ### From `packages/core/src/query.ts`
 
 #### <a id="core-listquery"></a>`ListQuery`
@@ -29146,7 +29373,7 @@ type Approval = {
       grants?: {
         hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -29816,7 +30043,7 @@ type FnRecord = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     live?: {
       every: number;
     } | undefined;
@@ -29903,6 +30130,15 @@ type TypeDefinitions = {
         onRemove?: "keep" | "clear" | "refuse" | undefined;
       }> | undefined;
       indexes?: string[] | undefined;
+    } | undefined;
+    query?: {
+      def: Record<string, z.core.util.JSONType>;
+      visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+      option?: {
+        label: string;
+        description?: string | undefined;
+      } | undefined;
+      describe?: z.core.util.JSONType | undefined;
     } | undefined;
     declaredBy?: "contract" | "runtime" | undefined;
     version?: string | undefined;
@@ -30581,7 +30817,7 @@ A link between resources: a folder's child, a code import, a page link.
 ```ts
 type ResourceLink = {
   raw: string;
-  kind: "external" | "embed" | "link" | "import" | "child";
+  kind: "external" | "embed" | "link" | "child" | "import";
   uri?: `${string}://${string}` | undefined;
   title?: string | undefined;
 };
@@ -30607,7 +30843,7 @@ type ResourceRead = {
   };
   links?: {
     raw: string;
-    kind: "external" | "embed" | "link" | "import" | "child";
+    kind: "external" | "embed" | "link" | "child" | "import";
     uri?: `${string}://${string}` | undefined;
     title?: string | undefined;
   }[] | undefined;

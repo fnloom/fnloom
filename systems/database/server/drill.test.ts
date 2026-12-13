@@ -7,7 +7,7 @@
  */
 import { Json, type ResultTable } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { drillOf, type CompiledQuery } from './compile.ts';
+import { drillOf, type CompiledQuery } from '@fnloom/sdk/query';
 import { databaseEnv } from './env.ts';
 import { shopInstance } from './fixture.ts';
 import type { DatabaseInstance } from './instance.ts';
@@ -38,7 +38,7 @@ async function opened(): Promise<DatabaseInstance> {
 }
 
 function compiled(instance: DatabaseInstance, query: unknown): CompiledQuery {
-  const result = instance.compile({ instance: 'main', description: 'test', query: Json.parse(query), sorters: [], list: true });
+  const result = instance.compile({ source: 'main', description: 'test', query: Json.parse(query), sorters: [], list: true });
   if (!('query' in result)) { throw new Error(result.report); }
   return result;
 }

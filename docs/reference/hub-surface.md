@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-74 endpoints a system calls on the hub, 53 the hub calls on a system.
+74 endpoints a system calls on the hub, 55 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -161,6 +161,8 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `recordChanged` (`rch`) | the hub | `RecordChange` |  | A record of one of the system's own stored types was created, changed or removed by someone or something else (the Data page, `hub/records_save`, another system), so it can keep what it derives from them right (`RecordChange`). Sent only to a system whose manifest says it handles them (`Manifest.recordChanges`), over link protocol 2 or newer; fire and forget, never retried. Not in protocol 1 (`LINK_V1_BODY_KEYS`), so an older SDK never gets it. |
 | `hubEvents` (`hev`) | the hub | `HubEventsBatch` |  | Hub events the system listens to (manifest `listens`), a batch at a time from its durable consumer: answering OK takes them, a failure has them sent again (at least once; `event.id` is the idempotency key). Sent only to a system whose manifest has `listens` (an SDK that knows events), never over protocol 1. |
 | `eventsOn` (`eon`) | the hub | `EventsOnNotice` |  | Which of the system's declared events are on now (`ctx.events.on`): after its manifest is taken, and on every change. |
+| `queryValidate` (`qv`) | the hub | `QueryValidateRequest` | `QueryValidateAnswer` | A query source (`query-source.ts`): check a query the hub wrote over this system's queryable types, as the person may run it. Sent only to a system whose hello lists the `query` feature; not in protocol 1. |
+| `queryRun` (`qr`) | the hub | `QueryRunRequest` | `QueryRows` | A query source: run a checked query, read only, within its timeout, as the person; the rows it read. |
 | `action` (`ac`) | the hub | `{ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, delivery: DeliveryId, action: string, input: Json, run?: RunId }` | `{ result: Json }` | Deliver a stored action. Replies with the result; the hub keeps it with the delivery. |
 | `configAction` (`cfa`) | the hub | `{ action: string, input: Json, actor: ActorId }` | `{ result: Json }` | One of the actions the system's config component may send (`ConfigComponentDecl.actions`), sent by an admin from a config page: answered at once, before the system has a valid config, with no session or delivery. |
 | `form` (`fm`) | the hub | `{ delivery: DeliveryId, run: RunId, value: Json }` |  | Deliver a form submission to the run waiting in `ctx.form()`. |
@@ -198,7 +200,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-183 fns: 62 for admins only, 87 tagged `read`, 4 never shown to the model.
+188 fns: 62 for admins only, 90 tagged `read`, 5 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -240,6 +242,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 | `hub/saved_fns` | `hub/chat*` | `hub/make_llm` | Fns made while you chat and saved for later: what they are, looking for one before making one, and calling what a maker gives back. |
 | `hub/examples` | `hub/chat*` | `hub/fns_examples` | More example calls of one fn, ranked closest to what you are about to do, for args that are long or easy to get wrong. |
 | `hub/background_runs` | `hub/chat*` | `hub/run_status`, `hub/run_wait` | Checking on a call that went to the background: hub/run_status without waiting, hub/run_wait to wait for it. |
+| `hub/data_query` | `hub/chat*` | `hub/records_types`, `hub/records_get_query`, `hub/records_run_query`, `hub/records_edit_query` | Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape. |
 | `hub/undo` | `hub/chat*` |  | What the person's Undo and Retry buttons put back, and what they can't; why you can't undo an earlier message yourself. |
 | `hub/later` | `hub/chat*` |  | Unless a system in this chat runs things at times, nothing runs later by itself, and there are no messages to anyone later: what to do now instead, and a quick way to ask again. |
 | `hub/limits` | `hub/chat*` |  | What the app can't do: no connecting accounts or setting up services, and no made-up setup steps. |
@@ -496,9 +499,9 @@ Named values fns need (API keys, account ids, regions) that admins protect: list
   limit?: num{whole=true, min=1, max=200}
 }` |
 
-### Data (`data`, 11)
+### Data (`data`, 16)
 
-Records of stored types: find, read, save, change and remove them, list the stored types, and read any fn's table with its visuals and row actions.
+Records of stored types: find, read, save, change and remove them, list the stored types, and read any fn's table with its visuals and row actions; query any data source in words (its types first).
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -533,6 +536,11 @@ Records of stored types: find, read, save, change and remove them, list the stor
   run?: text
 }` |
 | `hub/record_remove` | Remove a record of a stored type; its history stays. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{type: text, /* record id */ id: text, run?: text}` |
+| `hub/records_types` | Where data lives and what it looks like: with no args, the hub's data (stored types, grouped by system) and every database you may use, grouped by where it lives; narrowed to a source, types or fields, every field with its kind, choices, format, range and description, as much as fits a character budget. | anyone who sees it | no (`read`) | the model and people | `obj{ source?, types?, fields?, budget? … }` |
+| `hub/records_get_query` | Read the hub's data by describing what you want in words: a saved query that already does it is reused, or a new one is written, saved as a fn (hub/data.<name>), and run once with the values you gave. Before calling this, call `types` (no args first, then drill into the types you need) and work out which types and fields the request is about and where they live: hub data or which database. Write `detailedDescription` in terms of those exact types and fields (`tasks/Task.due`, not "the date"). If the request could mean more than one type or field against what `types` shows (a type with several dates: due, scheduled, created, updated; several people fields; an amount with and without tax; "open" as a state or a filter), ask the person which one they mean before calling. Never guess a field; never call without having seen the types it uses. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{ detailedDescription, source? … }` |
+| `hub/records_edit_query` | Change a saved hub data query by instructions (another field, another filter, a different order). The old version is kept in its history; the new one is saved under the same name and run. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{ name, instructions … }` |
+| `hub/records_run_query` | Run a saved hub data query fn by its name with its args, without loading it into your tools first; it gives its rows. | anyone who sees it | no (`read`) | the model and people | `obj{ fn, args? … }` |
+| `hub/records_drill_down` | The records behind one group of a saved grouped hub data query (a bar, a slice, a grouped row clicked), a page at a time. | anyone who sees it | no (`read`) | people only | `obj{ fn, args?, group, limit?, offset? … }` |
 | `hub/read_table` | Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. | anyone who sees it | no (`read`) | code only | `obj{fn: text, args: record<any>}` |
 | `hub/visuals` | Every visual of the hub's visual registry (hub/visuals), with its declared shape and the system that draws it, in registry order. | anyone who sees it | no (`read`) | code only | `obj` |
 | `hub/row_actions` | The actions rows of some types offer, as the run's person may use them: each type's methods, narrowed and relabelled by a widget's list, with any fn it binds to the row's columns. | anyone who sees it | no (`read`) | code only | `obj{ types, narrow? … }` |
@@ -702,7 +710,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-407 endpoints and 3 event channels; 171 endpoints are for admins only, and 132 are also hub fns.
+409 endpoints and 3 event channels; 173 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -850,6 +858,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `setZdr` | POST | signed in, admin | `ZdrSetting` | `ZdrView` |  | Require zero data retention on every model call, or stop requiring it; the hub AI is rebuilt with it. |
 | `setModelsSync` | POST | signed in, admin | `ModelsSyncSetting` | `ModelsSyncView` |  | Turn the daily pull of the model list on or off (`models-sync.ts`). |
 | `updateModels` | POST | signed in, admin | `{}` | `ModelsSyncView` |  | Pull the model list from fnloom.com now; the view says how it went. |
+| `recordsQuerySettings` | POST | signed in, admin | `{}` | `RecordsQuerySettingsView` |  | The hub data query's limits and types budget (stored, in force, defaults). |
+| `setRecordsQuerySettings` | POST | signed in, admin | `{ value: RecordsQuerySettings }` | `RecordsQuerySettingsView` |  | Set the hub data query's limits and types budget; a field left out goes back to its default. |
 
 ### `admin`
 

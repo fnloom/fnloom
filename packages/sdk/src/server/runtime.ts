@@ -271,6 +271,18 @@ export class SystemRuntime<C extends ContractShape> {
       // hub events it listens to: a failure (a handler that throws) has the hub send the batch again
       hubEvents: async ({ data }) => { await held(); await this.#parts.env.events?.deliver(data, this.systemCtx()); },
       eventsOn: ({ data }) => { this.#parts.env.events?.setOn(data.on); },
+      // a query source: the hub's queries over its queryable types, checked and run here (`QueryImpl`)
+      queryValidate: async ({ data, signal }) => {
+        await held(signal);
+        const query = this.#parts.table.impl.query;
+        return { problems: query === undefined ? ['This system runs no queries.'] : await query.validate(data, this.systemCtx()) };
+      },
+      queryRun: async ({ data, signal }) => {
+        await held(signal);
+        const query = this.#parts.table.impl.query;
+        if (query === undefined) { throw new Error('This system runs no queries.'); }
+        return query.run(data, this.systemCtx());
+      },
       action: async ({ data, signal }) => { await held(signal); return this.#action(data, signal); },
       // a config page's check: never held for the start (it is how an admin gets to a config that starts it)
       configAction: async ({ data, signal }) => { await this.#parts.storeReady?.(signal); return this.#configAction(data, signal); },

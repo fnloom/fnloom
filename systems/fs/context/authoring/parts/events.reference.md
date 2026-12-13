@@ -7,7 +7,7 @@ summary: "Signatures and options for hub events: emitting and listening."
 question: "What are the exact signatures and options in the API of hub events: emitting and listening?"
 when: "When writing code for hub events: emitting and listening and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.events"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -285,7 +285,7 @@ type EventDecl = {
     record: `${string}/${string}`;
     field: string;
   } | {
-    kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+    kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
     field: string;
   } | undefined;
   sensitivity?: "normal" | "personal" | undefined;
@@ -455,7 +455,7 @@ type EventSubject = {
   record: `${string}/${string}`;
   field: string;
 } | {
-  kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+  kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
   field: string;
 };
 ```

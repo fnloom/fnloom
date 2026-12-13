@@ -98,6 +98,8 @@ export * from './money.ts';
 export * from './spending.ts';
 export * from './model-visibility.ts';
 export * from './request-warning.ts';
+export * from './records-query.ts';
+export * from './query-source.ts';
 export * from './tool-costs.ts';
 export * from './markup.ts';
 export * from './metrics.ts';

@@ -16,7 +16,7 @@ import { dialectFor } from './dialects.ts';
 import { openDatabase, type Database } from './drivers/index.ts';
 import { NO_ENRICHER, RecordingHub, resetSqlServerDatabase, shopConfig, testFolder } from './fixture.ts';
 import { DatabaseInstance } from './instance.ts';
-import { resultTable } from './results.ts';
+import { resultTable } from '@fnloom/sdk/query';
 
 const live = env({
   DATABASE_TEST_POSTGRES_URL: z.string().min(1).optional(),
@@ -124,13 +124,13 @@ describe.skipIf(targets.length === 0)('live databases', () => {
       expect([...(instance.catalog.spec('customers')?.columns.find((column) => column.name === 'tier')?.values ?? [])].sort()).toEqual(['basic', 'gold']);
       expect(instance.catalog.table('customers')?.hubType.props?.['tier']?.type).toMatchObject({ name: 'enum' });
 
-      const query = instance.compile({ instance: 'main', description: 'x', query: ORDERS_BY_STATUS, sorters: [], list: true });
+      const query = instance.compile({ source: 'main', description: 'x', query: ORDERS_BY_STATUS, sorters: [], list: true });
       if (!('query' in query)) { throw new Error(query.report); }
       const plan = instance.plan(query, { status: 'paid', limit: 1 }, []);
       const table = resultTable(await instance.read(plan), query.columns, plan);
       expect(table).toMatchObject({ rows: [[1, 120.5, 'Ada']], total: 2, truncated: true });
 
-      const update = instance.compile({ instance: 'main', description: 'x', sorters: [], list: false, query: Json.parse({ kind: 'update', type: 'orders', set: { status: 'paid' }, where: [{ kind: 'comparison', op: '=', left: { kind: 'field-ref', source: 'orders', field: 'status' }, right: { kind: 'literal', value: 'open' } }] }) });
+      const update = instance.compile({ source: 'main', description: 'x', sorters: [], list: false, query: Json.parse({ kind: 'update', type: 'orders', set: { status: 'paid' }, where: [{ kind: 'comparison', op: '=', left: { kind: 'field-ref', source: 'orders', field: 'status' }, right: { kind: 'literal', value: 'open' } }] }) });
       if (!('query' in update)) { throw new Error(update.report); }
       const write = instance.plan(update, {}, []);
       expect((await instance.dryRun(write)).affected).toBe(1);

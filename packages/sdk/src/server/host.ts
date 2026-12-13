@@ -19,7 +19,7 @@ import { ApiError } from '@ayepi/core';
 import { updown, type UpDown } from '@ayepi/updown';
 import type { Logger } from '@ayepi/log';
 import {
-  LINK_PROTOCOL, LINK_PROTOCOLS, LinkLimits, MACHINE_NAME_MAX, SYSTEM_EVENT_TYPES, qualify, splitName,
+  LINK_PROTOCOL, LINK_PROTOCOLS, LinkLimits, MACHINE_NAME_MAX, QUERY_FEATURE, SYSTEM_EVENT_TYPES, qualify, splitName,
   type ImportReport, type InstanceName, type LogLine, type PairingId, type ProviderModelDecl, type QualifiedName, type StopReason, type TypeDecl, type Welcome,
   type FleetInstance, type FnExamplesPage, type FnExamplesQuery, type FnSearchPage, type FnSearchQuery, FnExamplesPatch, HostRefusal, InstanceConnect, PairingGrantRequest, type PairingGrant,
 } from '@fnloom/core';
@@ -544,6 +544,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
         manifestHash: await this.#manifestState().hash(),
         contractHash: await contractHash(await this.#manifestState().current()),
         ...(this.#pairingToken === undefined ? {} : { pairingToken: this.#pairingToken }),
+        // what it serves beyond its protocol: `query` when it checks and runs the hub's queries (`QueryImpl`)
+        ...(this.#table.impl.query === undefined ? {} : { features: [QUERY_FEATURE] }),
         // a worker replica: the hub sends it only the fns routed to replicas
         ...(this.#env[SYSTEM_ENV.role] === undefined ? {} : { role: this.#env[SYSTEM_ENV.role] }),
         // the hub uses it only when it doesn't know this key (lost, or forgotten there)

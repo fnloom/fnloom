@@ -1,7 +1,7 @@
 /**
- * Queries on one instance, as the query tools and the query authoring agent use them: the tables to write against, checking a draft, keeping
- * a checked one in the hub as a `database/query` fn of this instance (`hub/fns_save`), and running a saved one into
- * what the model reads. Saved queries are the hub's: their payload is read back with `hub/fns_get`, as the run's
+ * This instance's own saved queries (`database/query` fns: generated table fns, and queries saved before the hub wrote
+ * every query): keeping one in the hub as a fn of this instance (`hub/fns_save`), and running a saved one into what
+ * the model reads. New queries are the hub's (`impl.query` runs them). Saved queries are the hub's: their payload is read back with `hub/fns_get`, as the run's
  * person, so who may use one is always the hub's to say. Reads run straight away, their rows attached for the person;
  * a write is proposed as a run of its fn that waits for the person's approval, with a preview of what it would do.
  */
@@ -9,20 +9,16 @@ import { CallFailed, SAVE_FN_TAKEN, type Log, type ResultBlock } from '@fnloom/s
 import { Json, QualifiedName, qualify, slashedName, type InstanceName, type ApprovalPreview, type FnExample, type ProposedRun, type ResultDrill, type ResultTable, type RunInfo, type ShareRule, type UserInfo } from '@fnloom/core';
 import { resultBlock } from '@fnloom/sdk/server';
 import { QUERY_KIND, database } from '../shared/index.ts';
-import { QueryPayload, SortArg, type DrillArgs, type QueryCheck, type QueryDraft, type QueryRun, type SavedQueryRef, type TablesInfo, type WriteResult } from '../shared/shapes.ts';
-import { argProblems, argsTypeOf, drillOf, signatureOf, type CallPlan, type CompiledQuery, type Refusal } from './compile.ts';
-
-/** Where an authoring draft stands: the draft check with the request's args checked too, and the first rows a clean read gives. */
-export interface DraftTrial {
-  readonly check: QueryCheck;
-  readonly sample?: ReadonlyArray<Record<string, Json>>;
-}
+import {
+  argProblems, argsTypeOf, drillOf, resultTable, signatureOf,
+  type CallPlan, type CompiledQuery, type Refusal, type SourceInfo,
+} from '@fnloom/sdk/query';
+import { QueryPayload, SortArg, type DrillArgs, type QueryDraft, type QueryRun, type SavedQueryRef, type WriteResult } from '../shared/shapes.ts';
 
 /** How rows read reach the person and the model: attached for the person, worded for whether anyone is watching. */
 export type ReadCtx = Pick<QueryRunCtx, 'attach'> & { readonly watched: boolean | undefined };
 import type { DatabaseSettings } from './env.ts';
 import type { DatabaseInstance } from './instance.ts';
-import { resultTable } from './results.ts';
 
 /** A saved fn as `hub/fns_get` gives it (the parts a query needs). */
 export interface StoredQuery {
@@ -165,19 +161,9 @@ export class QueryService {
     return mayUse(instance.config.audience, user) ? instance : notYours(instance.config.label);
   }
 
-  /** `tables`: what a query is written against. */
-  tables(instance: DatabaseInstance): TablesInfo {
-    return { database: instance.info, writes: instance.writes, schemaChanges: instance.schemaChanges, schema: instance.catalog.describe() };
-  }
-
-  /** Whether a draft runs here, its SQL and signature, or what to fix. */
-  check(instance: DatabaseInstance, draft: QueryDraft): QueryCheck {
-    const compiled = instance.compile(this.#payload(instance, draft));
-    if (!('query' in compiled)) { return { ok: false, problems: compiled.problems }; }
-    const problems = compiled.writes && !instance.writes ? [`${instance.config.label} is read-only: only select queries.`] : [];
-    const plan = instance.plan(compiled, {}, []);
-    const fn = qualify(database.name, `${instance.instance}.${draft.name}`);
-    return { ok: problems.length === 0, problems, sql: plan.sql, signature: signatureOf(fn, argsTypeOf(compiled, draft.sorters ?? [], this.#limits())), writes: compiled.writes };
+  /** The source a query ran on, as its run reads it. */
+  sourceOf(instance: DatabaseInstance): SourceInfo {
+    return { source: instance.instance, label: instance.config.label, dialect: instance.catalog.dialectName };
   }
 
   /** Keep a checked draft in the hub as this instance's query fn; a taken name gets the next free one. */
@@ -218,7 +204,7 @@ export class QueryService {
     const stored = await ctx.getFn(fn);
     const parsed = QueryPayload.safeParse(stored.payload);
     if (stored.kind !== QUERY_KIND || !parsed.success) { return { invalid: `${fn} is not a saved database query.` }; }
-    if (parsed.data.instance !== instance.instance) { return { invalid: `${fn} runs on the ${parsed.data.instance} database, not this one.` }; }
+    if (parsed.data.source !== instance.instance) { return { invalid: `${fn} runs on the ${parsed.data.source} database, not this one.` }; }
     const payload = this.#refresh(instance, parsed.data);
     const compiled = instance.compile(payload);
     if (!('query' in compiled)) { return this.#stale(fn, compiled); }
@@ -229,7 +215,10 @@ export class QueryService {
     if (problems.length > 0) { return { invalid: `The args don't fit ${called.signature}: ${problems.join('; ')}` }; }
     const { values, sort } = callArgs(Json.parse({ ...args }));
     const plan = instance.plan(compiled, values, sort);
-    const base = { database: instance.info, fn: called, query: { sql: plan.sql, structured: Json.parse(compiled.def), params: plan.bound, writes: compiled.writes } };
+    const base = {
+      source: this.sourceOf(instance), fn: called, query: { sql: plan.sql, structured: Json.parse(compiled.def), params: plan.bound, writes: compiled.writes },
+      ...(compiled.notes.length === 0 ? {} : { notes: [...compiled.notes] }),
+    };
     if (compiled.writes) {
       if (!instance.writes) { return { invalid: `${instance.config.label} is read-only now.` }; }
       const preview = await this.preview(instance, compiled, plan, payload.description);
@@ -262,7 +251,7 @@ export class QueryService {
     const stored = await ctx.getFn(args.fn);
     const parsed = QueryPayload.safeParse(stored.payload);
     if (stored.kind !== QUERY_KIND || !parsed.success) { return { invalid: `${args.fn} is not a saved database query.` }; }
-    if (parsed.data.instance !== instance.instance) { return { invalid: `${args.fn} runs on the ${parsed.data.instance} database, not this one.` }; }
+    if (parsed.data.source !== instance.instance) { return { invalid: `${args.fn} runs on the ${parsed.data.source} database, not this one.` }; }
     const payload = this.#refresh(instance, parsed.data);
     const compiled = instance.compile(payload);
     if (!('query' in compiled)) { return this.#stale(args.fn, compiled); }
@@ -283,7 +272,7 @@ export class QueryService {
       bound[key.param] = value;
     }
     const drilled = instance.compile({
-      instance: payload.instance, description: payload.description, query: Json.parse(drill.def), sorters: [], list: true,
+      source: payload.source, description: payload.description, query: Json.parse(drill.def), sorters: [], list: true,
       ...(payload.generated === undefined ? {} : { generated: payload.generated }),
     });
     if (!('query' in drilled)) { return { failed: `The rows behind that group can't be read: ${drilled.problems.join(' ')}` }; }
@@ -299,24 +288,6 @@ export class QueryService {
     const table = drill === undefined ? read : { ...read, drill };
     ctx.attach(table, fn.name);
     return resultBlock(table, { fn, args, watched: ctx.watched === true });
-  }
-
-  /**
-   * Try an authoring draft: the draft check, then the args for this request against the fn it would be (a
-   * missing required param is a problem, never NULL), then, for a clean read, its first `rows` rows with those args.
-   */
-  async tryDraft(instance: DatabaseInstance, draft: QueryDraft, args: Readonly<Record<string, Json>>, rows: number): Promise<DraftTrial> {
-    const check = this.check(instance, draft);
-    const compiled = instance.compile(this.#payload(instance, draft));
-    if (!check.ok || !('query' in compiled)) { return { check }; }
-    const problems = argProblems(argsTypeOf(compiled, draft.sorters ?? [], this.#limits()), Json.parse({ ...args }));
-    if (problems.length > 0) { return { check: { ...check, ok: false, problems: problems.map((problem) => `The args for this request: ${problem}`) } }; }
-    if (compiled.writes) { return { check }; }
-    const { values, sort } = callArgs(Json.parse({ ...args }));
-    const plan = instance.plan(compiled, compiled.list ? { ...values, limit: rows, offset: 0 } : values, sort);
-    const table = resultTable(await instance.read(plan), compiled.columns, plan);
-    const sample = table.rows.slice(0, rows).map((row) => Object.fromEntries(table.columns.map((column, at) => [column.name, row[at] ?? null])));
-    return { check, sample };
   }
 
   /** Run an approved write, and what the model reads about it. */
@@ -361,7 +332,7 @@ export class QueryService {
     const spec = instance.catalog.spec(target);
     if (spec === undefined) { return undefined; }
     const match = instance.compile({
-      instance: instance.instance, description: 'matched rows', sorters: [], list: true,
+      source: instance.instance, description: 'matched rows', sorters: [], list: true,
       query: Json.parse({
         kind: 'select',
         fields: spec.columns.map((column) => ({ expr: { kind: 'field-ref', source: target, field: column.name }, as: column.name })),
@@ -380,7 +351,7 @@ export class QueryService {
   #payload(instance: DatabaseInstance, draft: QueryDraft, compiled?: CompiledQuery): QueryPayload {
     const sorters = draft.sorters ?? [];
     return QueryPayload.parse({
-      instance: instance.instance,
+      source: instance.instance,
       description: draft.description,
       query: compiled === undefined ? draft.query : Json.parse(compiled.def),
       sorters: compiled === undefined ? sorters : sorters.filter((name) => compiled.columns.some((column) => column.name === name)),

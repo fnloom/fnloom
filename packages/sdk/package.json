@@ -19,7 +19,10 @@
     "./client-ui/state": "./src/client-ui/state.ts",
     "./client-ui/testing": "./src/client-ui/testing.ts",
     "./AUTHORING.md": "./AUTHORING.md",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./query": "./src/query/index.ts",
+    "./query/shapes": "./src/query/shapes.ts",
+    "./query/words": "./src/query/words.ts"
   },
   "dependencies": {
     "@aeye/ai": "^0.15.0",
@@ -27,6 +30,7 @@
     "@aeye/gin": "^0.15.0",
     "@aeye/models": "^0.15.0",
     "@aeye/openrouter": "^0.15.0",
+    "@aeye/query": "^0.15.0",
     "@aeye/resources": "^0.15.0",
     "@aeye/schema": "^0.15.0",
     "@ayepi/core": "^0.8.0",

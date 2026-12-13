@@ -25,6 +25,7 @@ import { ActorId, ModelCallId, QualifiedName, Timestamp } from './primitives.ts'
 import { SPENDING_VISIBILITY_OPTION, SpendingVisibility } from './spending.ts';
 import { MODEL_VISIBILITY_OPTION, ModelVisibility } from './model-visibility.ts';
 import { REQUEST_WARNING_OPTION, RequestWarning } from './request-warning.ts';
+import { RECORDS_QUERY_OPTION, RecordsQuerySettings } from './records-query.ts';
 import { NOTIFY_ME_OPTION, NotifyMeSettings } from './notify-me.ts';
 import { CHAT_SETTINGS_POLICY_OPTION, ChatSettingsPolicy } from './chat-policy.ts';
 
@@ -269,6 +270,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(MODEL_VISIBILITY_OPTION), value: ModelVisibility, setBy: ActorId, updatedAt: Timestamp }),
   /** The dollar threshold a chat's draft is warned over (`request-warning.ts`). */
   z.object({ key: z.literal(REQUEST_WARNING_OPTION), value: RequestWarning, setBy: ActorId, updatedAt: Timestamp }),
+  /** The hub data query's time and cost limits and its types budget (`records-query.ts`). */
+  z.object({ key: z.literal(RECORDS_QUERY_OPTION), value: RecordsQuerySettings, setBy: ActorId, updatedAt: Timestamp }),
   /** Whether the hub pulls the model list from fnloom.com each day (`models-sync.ts`). */
   z.object({ key: z.literal(MODELS_SYNC_OPTION), value: ModelsSyncSetting, setBy: ActorId, updatedAt: Timestamp }),
   /** The hub's last pull of the model list and the copy it keeps (`models-sync.ts`). */

@@ -170,6 +170,8 @@ function hubCallers(hub: Hub) {
     // how many password sign-ins the hub takes, and the proxies in front of it
     signInLimits: hub.caller('signInLimits', { dedupe: true }),
     setSignInLimits: hub.caller('setSignInLimits'),
+    recordsQuerySettings: hub.caller('recordsQuerySettings', { dedupe: true }),
+    setRecordsQuerySettings: hub.caller('setRecordsQuerySettings'),
     setProxyTrust: hub.caller('setProxyTrust'),
     // how sign-ins to Google, Microsoft, GitHub and the rest are made: through fnloom.com, or the hub's own app
     signInApps: hub.caller('signInApps', { dedupe: true }),

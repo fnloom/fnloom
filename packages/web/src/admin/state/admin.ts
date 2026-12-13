@@ -33,6 +33,7 @@ import { LimitsStore } from './limits.ts';
 import { ModelsStore } from './models.ts';
 import { PoliciesStore } from './policies.ts';
 import { SignInLimitsStore } from './sign-in-limits.ts';
+import { DataQueryStore } from './data-query.ts';
 import { SignInAppsStore } from './sign-in-apps.ts';
 import { ChatSuggestionsStore } from './chat-suggestions.ts';
 import { ModelRolesStore } from './roles.ts';
@@ -113,6 +114,8 @@ export class AdminStore {
   readonly autoPairs: AutoPairStore;
   /** How many password sign-ins the hub takes, and the proxies in front of it. */
   readonly signInLimits: SignInLimitsStore;
+  /** Admin › Limits › Data query. */
+  readonly dataQuery: DataQueryStore;
   /** How sign-ins to well-known providers are made (Settings › Hub). */
   readonly signInApps: SignInAppsStore;
   /** Chat suggestions after an agent's turn (Settings › Hub). */
@@ -156,6 +159,7 @@ export class AdminStore {
     this.localSearch = new LocalSearchStore(api);
     this.autoPairs = new AutoPairStore(api);
     this.signInLimits = new SignInLimitsStore(api);
+    this.dataQuery = new DataQueryStore(api);
     this.signInApps = new SignInAppsStore(api);
     this.chatSuggestions = new ChatSuggestionsStore(api);
     this.fns = new Paged({

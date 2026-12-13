@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -64,6 +64,15 @@ type Manifest = {
         onRemove?: "keep" | "clear" | "refuse" | undefined;
       }> | undefined;
       indexes?: string[] | undefined;
+    } | undefined;
+    query?: {
+      def: Record<string, z.core.util.JSONType>;
+      visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+      option?: {
+        label: string;
+        description?: string | undefined;
+      } | undefined;
+      describe?: z.core.util.JSONType | undefined;
     } | undefined;
   }[];
   settings: {
@@ -232,7 +241,7 @@ type Manifest = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     live?: {
       every: number;
     } | undefined;
@@ -378,7 +387,7 @@ type Manifest = {
       record: `${string}/${string}`;
       field: string;
     } | {
-      kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+      kind: "fn" | "run" | "connection" | "event" | "person" | "resource" | "system" | "chat";
       field: string;
     } | undefined;
     sensitivity?: "normal" | "personal" | undefined;
@@ -643,7 +652,7 @@ type Manifest = {
   grants?: {
     hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
-      roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;
       perRun?: number | undefined;
       perDay?: number | undefined;
