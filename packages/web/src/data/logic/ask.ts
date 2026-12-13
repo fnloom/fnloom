@@ -4,16 +4,17 @@
  * in words, which record a row of an answer is, and the widget a person keeps of an answer (`widgets/save_widget`'s
  * args: the saved query as its source, the values it ran with as its chips' defaults, the visual shown first).
  */
-import { humanize, Json, QualifiedName, splitName, type PagingArgs, type ResultTable } from '@fnloom/core';
+import { humanize, Json, QualifiedName, type PagingArgs, type ResultTable } from '@fnloom/core';
 import { z } from 'zod';
-import type { VisualChoice } from '../../components/results/visuals.ts';
+import { sourceName, type WidgetSource } from '../../components/tables/save-widget.ts';
+
+// keeping an answer as a widget is shared with every fn result that can be one
+export { SAVE_WIDGET_FN, saveWidgetArgs, savedWidgetOf, widgetName } from '../../components/tables/save-widget.ts';
 
 /** Ask the hub's data in words: the authoring agent reuses or writes a saved query and runs it once. */
 export const GET_QUERY_FN = QualifiedName.parse('hub/records_get_query');
 /** Make (or bring up to date) a type's generated fns. */
 export const GENERATE_FNS_FN = QualifiedName.parse('hub/records_fns_generate');
-/** Keep a widget (the widgets system's Save). */
-export const SAVE_WIDGET_FN = QualifiedName.parse('widgets/save_widget');
 /** Where the Data page's questions look: the hub's own records. */
 export const ASK_SOURCE = 'hub';
 /** The args a saved query that lists rows pages by. */
@@ -57,10 +58,7 @@ export function fnsMadeOf(output: Json | undefined): FnsMade | undefined {
 }
 
 /** A saved query's own name, without its system and `data.` (`hub/data.open_tasks_by_board` is `open_tasks_by_board`). */
-export function queryName(fn: QualifiedName): string {
-  const { local } = splitName(fn);
-  return local.startsWith('data.') ? local.slice('data.'.length) : local;
-}
+export const queryName = sourceName;
 
 /** A saved query's title in words ("Open tasks by board"). */
 export function queryTitle(fn: QualifiedName): string {
@@ -79,42 +77,8 @@ export function answerRecordOf(table: Pick<ResultTable, 'columns' | 'records'>, 
   return typeof id === 'string' && id !== '' ? { type: records.type, id } : undefined;
 }
 
-/** A widget's name from a saved query's (letters, digits and `_` only). */
-export function widgetName(fn: QualifiedName): string {
-  const name = queryName(fn).replace(/[^A-Za-z0-9_]/g, '_');
-  return /^[A-Za-z_]/.test(name) ? name : `q_${name}`;
-}
-
-/** What the widget keeps: the saved query, the values it ran with, the visual shown and whether the query pages. */
-export interface AnswerWidget {
-  readonly fn: QualifiedName;
-  readonly title: string;
-  readonly about: string;
-  readonly params: Readonly<Record<string, Json>>;
-  readonly visual: VisualChoice;
-  readonly pages: boolean;
-}
-
-/**
- * `widgets/save_widget`'s args for an answer: the saved query as its source, each value it ran with a chip opening on
- * it, the visual shown first (then the table, always there), paged when the query pages.
- */
-export function saveWidgetArgs(widget: AnswerWidget): Json {
-  const shown = { visual: widget.visual.visual, style: widget.visual.style ?? widget.visual.visual, bind: {} };
-  const visuals = widget.visual.visual === 'table' ? [shown] : [shown, { visual: 'table', style: 'table', bind: {} }];
-  const args = Object.fromEntries(Object.entries(widget.params).map(([name, value]) => [name, { show: 'control', default: { literal: value } }]));
-  return {
-    name: widgetName(widget.fn),
-    description: widget.about === '' ? `${widget.title}, from ${widget.fn}.` : widget.about,
-    spec: { title: widget.title, source: widget.fn, visuals, args, presets: [], ...(widget.pages ? { paging: { ...QUERY_PAGING } } : {}) },
-  };
-}
-
-/** The saved widget's fn, from `widgets/save_widget`'s answer. */
-export function savedWidgetOf(output: Json | undefined): QualifiedName | undefined {
-  const parsed = z.object({ fn: QualifiedName }).safeParse(output);
-  return parsed.success ? parsed.data.fn : undefined;
-}
+/** What the widget keeps of an answer (the shared `WidgetSource`): the saved query, the values it ran with, the visual shown and whether the query pages. */
+export type AnswerWidget = WidgetSource;
 
 /** The values a saved query ran with, from the URL (`args`, JSON); anything that isn't an object reads as none. */
 export function argsOf(param: string | undefined): Record<string, Json> {

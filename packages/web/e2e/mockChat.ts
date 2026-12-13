@@ -230,6 +230,8 @@ export class MockChat {
       systems: [
         { name: 'fs', status: 'connected', enabled: true, instances: this.fsInstances() },
         { name: 'ollama', status: 'connected', enabled: true }, { name: 'notes', status: 'disconnected', enabled: true },
+        // the widgets system is live where its client is built (a result's Save as widget shows then)
+        ...(existsSync(WIDGETS_CLIENT) ? [{ name: 'widgets', status: 'connected' as const, enabled: true }] : []),
       ],
       models: [{ id: 'meta-llama/llama-3.3-8b-instruct:free', provider: 'openrouter', name: 'Llama 3.3 8B (free)', contextWindow: 131_072, pricing: { input: 0, output: 0 }, capabilities: ['chat', 'tools'] }],
     } satisfies z.input<typeof ChatCapabilities>;
@@ -1099,6 +1101,24 @@ export class MockChat {
   }
 
   /**
+   * A saved query's run drawn as bars (`hub/data.tasks_per_state`, a window of a paged query): its card's 3-dot menu
+   * offers Save as widget while the widgets system is live (`ui-tests/features/save-widget.ts`).
+   */
+  #seedTasksPerState(now: number): void {
+    const chat = this.create('Tasks per state');
+    this.sessions.set(chat.id, { ...chat, updatedAt: now - 12_000 });
+    const turn = mintId('turn');
+    this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 60_000, parts: [{ type: 'text', text: 'How many tasks are in each state?' }] });
+    const run = this.#run(chat.id, turn, QualifiedName.parse('hub/data.tasks_per_state'), { board: 'Home' }, AGENT);
+    const table = {
+      columns: [{ name: 'state', kind: 'text', nullable: false }, { name: 'count', kind: 'integer', nullable: false }],
+      rows: [['Backlog', 9], ['To do', 6], ['Doing', 3], ['Review', 2], ['Done', 14]], offset: 0, limit: 50, total: 5, truncated: false, sort: [],
+    };
+    this.runs.set(run.id, { ...run, status: 'done', startedAt: now - 58_000, endedAt: now - 57_600, outcome: { status: 'done', result: Json.parse(table) } });
+    this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 57_000, runs: [run.id], parts: [{ type: 'text', text: 'Most of your tasks are done; nine wait in the backlog.' }] });
+  }
+
+  /**
    * Build 8: a `bash` run that changed files (the change tabs under its output, the files without a diff listed with
    * why), then a `bash` call that touches sensitive files waiting for approval with them listed.
    */
@@ -1255,6 +1275,7 @@ export class MockChat {
     this.#seedInstall(now);
     this.#seedWidgets(now);
     this.#seedCharts(now);
+    this.#seedTasksPerState(now);
     this.#seedChanges(now);
     this.#seedRelease(now);
     this.#seedActions(now);

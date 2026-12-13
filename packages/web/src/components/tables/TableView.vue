@@ -18,8 +18,9 @@
  *
  * A page can give it its own source (the Data page's records over `hub/records_table`), its own row menu (`opener`), a
  * sort its source does (`sort`), context beside its title (`lead`: the Data page's search and filters) and menu items
- * (`items`, chosen with `item`). Where the rows are stored records and the host can change them, editable cells are
- * inputs: changes are staged, then "Save N changes" asks once, naming them, and saves each record.
+ * (`items`, chosen with `item`, which also says the visual shown with its bindings: what a widget saved from it opens
+ * on). Where the rows are stored records and the host can change them, editable cells are inputs: changes are staged,
+ * then "Save N changes" asks once, naming them, and saves each record.
  */
 import { HUB_VISUALS, QualifiedName, type Json, type ResultSort } from '@fnloom/core';
 import { computed, inject, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
@@ -32,6 +33,7 @@ import ResultView from '../results/ResultView.vue';
 import type { PageRequest, ResultPager } from '../results/table.ts';
 import { DRILLABLE, chosenVisual, styleLabel, type RowOpener, type VisualChoice } from '../results/visuals.ts';
 import { CELL_EDITOR, editInput, RecordEdits } from './record-edits.ts';
+import type { WidgetLook } from './save-widget.ts';
 import RecordEditsDialog from './RecordEditsDialog.vue';
 import RowActionDialog from './RowActionDialog.vue';
 import { FnTableSource, type TableFrame, type TableSource } from './table-source.ts';
@@ -63,7 +65,7 @@ const props = withDefaults(defineProps<{
   /** The visual shown until the person picks another (a drill's rows: the table). */
   firstVisual?: string | undefined;
 }>(), { fn: undefined, args: undefined, viewKey: '', showTitle: true, source: undefined, opener: undefined, sort: undefined, keepLook: undefined, items: () => [], inDrill: false, firstVisual: undefined });
-const emit = defineEmits<{ saved: [count: number]; item: [value: string] }>();
+const emit = defineEmits<{ saved: [count: number]; item: [value: string, look: WidgetLook | undefined] }>();
 
 const results = inject(RESULTS_HOST, OWN_HOST);
 const host = inject(TABLE_HOST, undefined);
@@ -216,7 +218,13 @@ const menuItems = computed((): MenuAction<string>[] => [
 function onItem(value: string): void {
   if (value === 'run-again') { askingAgain.value = true; return; }
   if (value === 'refresh') { void state.refresh(); return; }
-  emit('item', value);
+  emit('item', value, shownLook());
+}
+
+/** The visual shown now, its style and the bindings it is drawn with (what a widget saved from it opens on). */
+function shownLook(): WidgetLook | undefined {
+  const shown = chosenVisual([...visuals.value, ...others.value], choice.value);
+  return shown === undefined ? undefined : { visual: shown.ranked.visual.name, style: shown.style, bind: shown.ranked.rank.bind };
 }
 
 /** Keep the look picked in Settings as the result's own, where it can keep one (`keepLook`). */
