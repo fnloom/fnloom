@@ -26,7 +26,7 @@
  */
 import type { ExprDef } from '@aeye/gin';
 import { fnOfModelNameByRule, Json, QualifiedName, splitName, type InputProblem, type KindFnShape, type PreviewAnswer, type PreviewPart } from '@fnloom/core';
-import { CallFailed, g, SAVE_FN_TAKEN, wireType, type Infer, type KindCheckCtx, type StoredFn, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, g, SAVE_FN_TAKEN, wireType, type EventEmits, type EventPayloadOf, type Infer, type KindCheckCtx, type OwnEvents, type StoredFn, type SystemImpl } from '@fnloom/sdk';
 import { hubProgramHost, type ProgramLookups } from '@fnloom/sdk/program';
 import { AuthoringError } from '@fnloom/sdk/server';
 import { ALLOW_RUNS_LABEL, schedule, type AddArgs, type ChangeArgs, type ScheduleContract } from '../shared/index.ts';
@@ -534,6 +534,15 @@ function changedPayload(merged: SchedulePayload & Changes, program: { args: Expr
   return SchedulePayload.parse({ ...rest, ...(merged.maxSpend === undefined ? {} : { maxSpend: merged.maxSpend }), ...program });
 }
 
+/** The refs of the schedule system's own events, and what emits them. */
+type ScheduleEvents = OwnEvents<ScheduleContract['defs']>;
+type Emitter = EventEmits<ScheduleEvents>;
+
+/** A schedule's owner: the person it runs as (the one who saved it). */
+function ownerOf(own: { stored: StoredFnValue }, person: string): string {
+  return own.stored.owner ?? person;
+}
+
 /** Build the chat fns over the timer and the clock. */
 export function scheduleFns(deps: ScheduleFnsDeps): Fns {
   const { timer, clock } = deps;
@@ -543,7 +552,7 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
    * what it runs or of its args (`argsChanged`) is refused when the first run's args don't work out; a pause, resume or
    * skip goes through whatever its args do (they are checked again when it runs).
    */
-  const saveChange = async (ctx: SavesFns, own: { name: QualifiedName; stored: StoredFnValue; payload: SchedulePayload }, next: SchedulePayload, options: { signature?: TargetSignature | undefined; argsChanged?: boolean } = {}): Promise<{ view: View; version?: number }> => {
+  const saveChange = async (ctx: SavesFns, own: { name: QualifiedName; stored: StoredFnValue; payload: SchedulePayload }, next: SchedulePayload, options: { signature?: TargetSignature | undefined; argsChanged?: boolean } = {}): Promise<{ view: View; version?: number; saved?: number }> => {
     const now = clock.now();
     const viewer = ctx.run.user.timeZone;
     const row = await timer.row(own.name);
@@ -560,8 +569,19 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
     }
     const problems = await payloadProblems(ctx, next, timer.limits.minGap, now);
     if (problems.length > 0) { throw new Invalid(problems); }
-    await save(ctx, next, { local: splitName(own.name).local, replace: true, named: true, now });
-    return { view: viewOf(own.name, next, { now, viewerZone: viewer, firstArgs, last }), version: own.stored.version };
+    const saved = await save(ctx, next, { local: splitName(own.name).local, replace: true, named: true, now });
+    return { view: viewOf(own.name, next, { now, viewerZone: viewer, firstArgs, last }), version: own.stored.version, saved: saved.version };
+  };
+
+  /** Tell of a schedule's change, once one was saved (`version` set): the event the fn names, as the run's caller. */
+  const told = async <R extends ScheduleEvents>(ctx: Emitter, saved: number | undefined, event: R, payload: EventPayloadOf<R>): Promise<void> => {
+    if (saved === undefined) { return; }
+    try {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the payload is R's own (EventPayloadOf<R>), as emit takes it for R
+      await ctx.emit(event, payload as never);
+    } catch {
+      // the hub's log is for telling: the change itself is saved
+    }
   };
 
   return {
@@ -585,6 +605,8 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
         const saved = await save(ctx, payload, { local: localNameOf({ name: args.name, fn: target.name, fixed }), replace: false, named: args.name !== undefined, now });
         if (allow) { await allowRunsOf(ctx, saved.fn, true); }
         ctx.log.info('schedule.added', { fn: saved.fn, target: target.name, runsAllowed: allow });
+        const view = viewOf(saved.fn, payload, { now, viewerZone: payload.zone });
+        await told(ctx, saved.version, schedule.events['schedule.created'], { schedule: saved.fn, owner: user.id, target: target.name, when: view.says, zone: payload.zone, version: saved.version, by: ctx.run.caller });
         return ctx.done(viewOf(saved.fn, payload, { now, viewerZone: user.timeZone, firstArgs }), { undo: { schedule: saved.fn } });
       }),
       undo: (payload) => Promise.resolve({ status: 'undone', summary: `${payload.schedule} is taken back with the save that made it, so it won't run` }),
@@ -616,9 +638,10 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
         if (args.allow && timer.limits.approvals === 'refuse') { throw new Refused(REFUSE_SET); }
         const { runsAllowed: _was, ...rest } = own.payload;
         const next = SchedulePayload.parse(args.allow ? { ...rest, runsAllowed: own.payload.runsAllowed ?? { at: clock.now(), by: ctx.run.user.id } } : rest);
-        const { view, version } = await saveChange(ctx, own, next);
+        const { view, version, saved } = await saveChange(ctx, own, next);
         // the hub's policy follows the choice on record (also when only one of them was left behind)
         await allowRunsOf(ctx, own.name, args.allow);
+        await told(ctx, saved, schedule.events['schedule.changed'], { schedule: own.name, owner: ownerOf(own, ctx.run.user.id), target: next.fn, when: view.says, zone: next.zone, version: saved ?? own.stored.version, by: ctx.run.caller });
         return version === undefined ? ctx.done(view) : ctx.done(view, { undo: { schedule: own.name, version } });
       }),
       undo: (payload) => Promise.resolve({ status: 'undone', summary: `${payload.schedule} goes back to version ${String(payload.version)}, asking as it did before` }),
@@ -639,7 +662,8 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
           });
         }
         const next = changedPayload(plan.merged, program);
-        const { view, version } = await saveChange(ctx, own, next, { signature, argsChanged: args.fn !== undefined || args.args !== undefined || args.compute !== undefined });
+        const { view, version, saved } = await saveChange(ctx, own, next, { signature, argsChanged: args.fn !== undefined || args.args !== undefined || args.compute !== undefined });
+        await told(ctx, saved, schedule.events['schedule.changed'], { schedule: own.name, owner: ownerOf(own, ctx.run.user.id), target: next.fn, when: view.says, zone: next.zone, version: saved ?? own.stored.version, by: ctx.run.caller });
         return version === undefined ? ctx.done(view) : ctx.done(view, { undo: { schedule: own.name, version } });
       }),
       // before anyone is asked: the schedule is the person's, and what changes reads (the target, `when`, fixed args
@@ -708,7 +732,8 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
         }
         const same = own.payload.paused !== undefined && own.payload.paused.until === until;
         const next = same ? own.payload : SchedulePayload.parse({ ...own.payload, paused: { at: now, by: ctx.run.user.id, ...(until === undefined ? {} : { until }) } });
-        const { view, version } = await saveChange(ctx, own, next);
+        const { view, version, saved } = await saveChange(ctx, own, next);
+        await told(ctx, saved, schedule.events['schedule.paused'], { schedule: own.name, owner: ownerOf(own, ctx.run.user.id), by: ctx.run.caller, ...(until === undefined ? {} : { until }) });
         return version === undefined ? ctx.done(view) : ctx.done(view, { undo: { schedule: own.name, version } });
       }),
       undo: (payload) => Promise.resolve({ status: 'undone', summary: `${payload.schedule} goes back to version ${String(payload.version)}, as it was before the pause` }),
@@ -718,7 +743,8 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
       run: (args, ctx) => guarded(ctx, async () => {
         const own = await ownSchedule(ctx, args.schedule, ctx.run.user, { admin: true });
         const { paused: _paused, ...rest } = own.payload;
-        const { view, version } = await saveChange(ctx, own, SchedulePayload.parse(rest));
+        const { view, version, saved } = await saveChange(ctx, own, SchedulePayload.parse(rest));
+        await told(ctx, saved, schedule.events['schedule.resumed'], { schedule: own.name, owner: ownerOf(own, ctx.run.user.id), by: ctx.run.caller });
         return version === undefined ? ctx.done(view) : ctx.done(view, { undo: { schedule: own.name, version } });
       }),
       undo: (payload) => Promise.resolve({ status: 'undone', summary: `${payload.schedule} goes back to version ${String(payload.version)}, paused again` }),
@@ -743,7 +769,8 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
         const include = (when.include ?? []).filter((extra) => extra !== key);
         const exclude = include.length === (when.include ?? []).length ? [...new Set([...(when.exclude ?? []), key])] : when.exclude;
         const next = SchedulePayload.parse({ ...own.payload, when: When.parse(jsonOf({ ...when, ...(exclude === undefined || exclude.length === 0 ? {} : { exclude }), ...(include.length === 0 ? { include: undefined } : { include }) })) });
-        const { view, version } = await saveChange(ctx, own, next);
+        const { view, version, saved } = await saveChange(ctx, own, next);
+        await told(ctx, saved, schedule.events['schedule.skipped_next'], { schedule: own.name, owner: ownerOf(own, ctx.run.user.id), by: ctx.run.caller, day: args.day, ...(args.time === undefined ? {} : { time: args.time }) });
         return version === undefined ? ctx.done(view) : ctx.done(view, { undo: { schedule: own.name, version } });
       }),
       undo: (payload) => Promise.resolve({ status: 'undone', summary: `${payload.schedule} goes back to version ${String(payload.version)}: the skipped run is back` }),
@@ -757,6 +784,7 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
         try {
           const removed = await ctx.fns.removeFn({ fn: own.name });
           ctx.log.info('schedule.removed', { fn: own.name, version: removed.version });
+          await told(ctx, removed.version, schedule.events['schedule.removed'], { schedule: own.name, owner: ownerOf(own, ctx.run.user.id), target: own.payload.fn, by: ctx.run.caller });
           return ctx.done({ removed: own.name }, { undo: { schedule: own.name, version: removed.version } });
         } catch (error) {
           if (!(error instanceof CallFailed)) { throw error; }
@@ -785,6 +813,7 @@ export function scheduleFns(deps: ScheduleFnsDeps): Fns {
     remind: {
       run: async (args, ctx) => {
         await ctx.notify({ title: 'Reminder', body: args.text, tone: 'info' });
+        await told(ctx, 1, schedule.events['reminder.sent'], { person: ctx.run.user.id, text: args.text.slice(0, 500), at: new Date(clock.now()) });
         return ctx.done({ sent: true });
       },
     },

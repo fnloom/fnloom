@@ -26,7 +26,7 @@
 import { ApiError, DISCONNECTED_STATUS } from '@ayepi/core';
 import { createWork, defineWork, WorkDelayError } from '@ayepi/work';
 import { splitName, type Json, type QualifiedName, type RunId, type RunStatus, type SystemEvent } from '@fnloom/core';
-import type { KindFn, SystemImpl } from '@fnloom/sdk';
+import type { EmitOptions, EventEmits, EventPayloadOf, KindFn, OwnEvents, SystemImpl } from '@fnloom/sdk';
 import { kindRunLookups } from '@fnloom/sdk/program';
 import { storeWorkBackend } from '@fnloom/sdk/server';
 import { resolve } from 'node:path';
@@ -47,6 +47,24 @@ export type ScheduleCtx = Parameters<NonNullable<NonNullable<Impl['lifecycle']>[
 export type ScheduleRunCtx = Parameters<Impl['kinds']['schedule']['run']>[2];
 /** A schedule fn as `kindFns` lists it. */
 export type ScheduleFn = KindFn<typeof schedule.kinds.schedule>;
+/** The refs of the schedule system's own events, and what emits them (its system and run contexts). */
+type ScheduleEvents = OwnEvents<ScheduleContract['defs']>;
+type Emitter = EventEmits<ScheduleEvents>;
+/** Firing statuses that settled a run (`firing.finished`), and those that never ran or gave up (`firing.not_run`). */
+const RAN_STATUSES = ['ran', 'failed', 'cancelled'] as const;
+const NOT_RUN_STATUSES = ['skipped', 'missed', 'refused', 'expired'] as const;
+
+/** Emit one of the schedule system's events; a refusal never stops the firing it tells of. */
+async function emitEvent<R extends ScheduleEvents>(ctx: Emitter | undefined, event: R, payload: EventPayloadOf<R>, options?: EmitOptions): Promise<void> {
+  if (ctx === undefined) { return; }
+  try {
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the payload is R's own (EventPayloadOf<R>), as emit takes it for R
+    await ctx.emit(event, payload as never, options);
+  } catch {
+    // the hub's log is for telling: the firing itself already happened
+  }
+}
+
 /** What the kind's run returns. */
 type RunOutcome = Awaited<ReturnType<Impl['kinds']['schedule']['run']>>;
 
@@ -452,7 +470,8 @@ export class Timer {
     const now = this.#clock.now();
     const limit = await this.#limitProblem(fn, now);
     if (limit !== undefined) {
-      await this.#recordNoRun(fn, occurrence, 'refused', limit, ctx);
+      await emitEvent(ctx, schedule.events['limit.reached'], { owner: fn.owner, limit: limit.limit, value: limit.value, schedule: fn.fn }, { dedupe: `${fn.owner}:${limit.limit}:${String(Math.floor(now / DAY))}` });
+      await this.#recordNoRun(fn, occurrence, 'refused', limit.why, ctx);
       return 'held';
     }
     const active = await store.active(fn.fn);
@@ -528,16 +547,36 @@ export class Timer {
   }
 
   /** Why a firing can't start under the limits: its owner has too many schedules, or too many firings today. */
-  async #limitProblem(fn: ScheduleFn, now: number): Promise<string | undefined> {
+  async #limitProblem(fn: ScheduleFn, now: number): Promise<{ why: string; limit: 'schedules' | 'runs-per-day'; value: number } | undefined> {
     const limits = this.#limits;
     const theirs = [...this.#fns.values()].filter((other) => other.owner === fn.owner && !other.removed).sort((a, b) => a.updatedAt - b.updatedAt || a.fn.localeCompare(b.fn));
     if (theirs.length > limits.perPerson && theirs.findIndex((other) => other.fn === fn.fn) >= limits.perPerson) {
-      return `Its owner has ${String(theirs.length)} schedules, more than the ${String(limits.perPerson)} one person may have, so the newest don't run.`;
+      return { why: `Its owner has ${String(theirs.length)} schedules, more than the ${String(limits.perPerson)} one person may have, so the newest don't run.`, limit: 'schedules', value: limits.perPerson };
     }
     if (await this.store.startedSince(fn.owner, now - PER_DAY) >= limits.firingsPerDay) {
-      return `Its owner's schedules ran ${String(limits.firingsPerDay)} times in the last day, the most one person's may.`;
+      return { why: `Its owner's schedules ran ${String(limits.firingsPerDay)} times in the last day, the most one person's may.`, limit: 'runs-per-day', value: limits.firingsPerDay };
     }
     return undefined;
+  }
+
+  /** A firing's facts as its events carry them. */
+  #firingFacts(row: FiringRow): { firing: string; schedule: string; owner: string; target: string; at: Date } {
+    return { firing: row.id, schedule: row.fn, owner: row.owner, target: payloadOf(this.#fns.get(row.fn))?.fn ?? row.value.schedule, at: new Date(row.at) };
+  }
+
+  /** A firing settled or gave up: `firing.finished` for a run that settled, `firing.not_run` for one that never ran. */
+  async #told(ctx: Emitter | undefined, row: FiringRow): Promise<void> {
+    const facts = this.#firingFacts(row);
+    const ran = RAN_STATUSES.find((status) => status === row.status);
+    if (ran !== undefined) {
+      await emitEvent(ctx, schedule.events['firing.finished'], {
+        ...facts, status: ran, manual: row.value.manual,
+        ...(row.value.run === undefined ? {} : { run: row.value.run }), ...(row.value.summary === undefined ? {} : { summary: row.value.summary }), ...(row.value.cost === undefined ? {} : { cost: row.value.cost }),
+      });
+      return;
+    }
+    const notRun = NOT_RUN_STATUSES.find((status) => status === row.status);
+    if (notRun !== undefined) { await emitEvent(ctx, schedule.events['firing.not_run'], { ...facts, status: notRun, why: row.value.summary ?? notRun }); }
   }
 
   /** A firing waiting for approval past its time gives up now (and stops blocking the next one). */
@@ -558,6 +597,7 @@ export class Timer {
       value: { schedule: fn.fn, version: fn.version, at: occurrence.at, key: occurrence.key, manual: false, status, summary, notified: false, ...(waitedOn === undefined ? {} : { run: waitedOn }) },
     });
     await this.#saveRecord(row, ctx);
+    await emitEvent(ctx, schedule.events['firing.not_run'], { ...this.#firingFacts(row), status, why: reason });
     if (status === 'refused') {
       await this.#tell(id, false);
       if (code === 'OWNER_GONE') { await this.#tellAdminsOnce(fn, reason, ctx); }
@@ -626,6 +666,7 @@ export class Timer {
       value: { schedule: fn, version: kindFn?.version ?? schedRow?.version ?? 1, at: plannedAt, key, manual, status: 'running', run: ctx.run.id, startedAt: now, notified: false },
     });
     await store.updateSchedule(fn, (r) => ({ ...r, count: r.count + 1 }));
+    await emitEvent(ctx, schedule.events['firing.started'], { ...this.#firingFacts(row), target: payload.fn, late, manual, run: ctx.run.id });
     const { day, time } = fromOccurrenceKey(key);
     const fire: Fire = { at: plannedAt, local: localString(plannedAt, payload.zone), day, ...(time === undefined ? {} : { time }), zone: payload.zone, count: schedRow?.count ?? 0, late, manual };
     // one save at a time, in order, for the run's person. Saved by the system outside the run, naming its owner: the
@@ -643,6 +684,7 @@ export class Timer {
     };
     const finish = async (status: FiringStatus, summary: string, extra: Partial<FiringShape> = {}): Promise<void> => {
       await save((r) => ({ ...r, status, value: { ...r.value, ...extra, status, summary, endedAt: this.#clock.now() } }));
+      await this.#told(ctx, { ...row, status, value: { ...row.value, ...extra, status, summary } });
     };
 
     // the args, from the program over `fire` and `previous`, checked again against the target as it is now
@@ -728,6 +770,10 @@ export class Timer {
     const next = nextFirings(payload.when, payload.zone, plannedAt + 1, 1)[0]?.at;
     const until = Math.min(next ?? Number.POSITIVE_INFINITY, now + this.#settings.SCHEDULE_APPROVAL_WAIT);
     await save((r) => ({ ...r, status: 'waiting', until, value: { ...r.value, status: 'waiting' } }));
+    const waiting = await this.store.firing(id);
+    if (waiting !== undefined) {
+      await emitEvent(ctx, schedule.events['firing.waiting'], { ...this.#firingFacts(waiting), target: payload.fn, run: ctx.run.id, ...(Number.isFinite(until) ? { until: new Date(until) } : {}) });
+    }
     const work = this.#work;
     if (work !== undefined) { await this.#landed(work.work.enqueue(work.expire({ id }), { runAt: until }).id); }
     ctx.log.info('schedule.waiting', { id, until });
@@ -789,6 +835,7 @@ export class Timer {
     if (row === undefined) { return; }
     const ctx = this.#ctx;
     if (ctx !== undefined) { await this.#saveRecord(row, ctx); }
+    await this.#told(ctx, row);
     await this.#tell(id, false);
   }
 

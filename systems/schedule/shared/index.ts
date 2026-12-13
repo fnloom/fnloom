@@ -14,9 +14,11 @@
  * The shapes are zod in `types.ts`; everything here is gin made from them (`ginAs`), so each type has one source.
  */
 import { agents, context, fn, g, ginAs, hub, json, kind, partialOf, store, system, type, type Infer } from '@fnloom/sdk';
+import { scheduleEvents } from './events.ts';
 import { ClockTime, FiringShape, FiringStatus, LocalDay, Missed, Notify, Overlap, SchedulePayload, ScheduleView, When, Zone } from './types.ts';
 
 export * from './types.ts';
+export * from './events.ts';
 export { isIanaZone, localNow, localString, offsetAt, zonedTime } from './zoned.ts';
 
 const MINUTE = 60_000;
@@ -97,7 +99,8 @@ export const Firing = type({
   description: 'One firing of a schedule that was due: when, its status, its summary and its run.',
   shape: ginAs(FiringShape),
   display: { label: 'Firing', plural: 'Firings', icon: 'clock', title: 'schedule', subtitle: 'summary' },
-  records: { shape: 'table', owner: 'person', search: { text: ['schedule', 'summary'], embed: false } },
+  // its record events start off: schedule/firing.* say what a firing did
+  records: { shape: 'table', owner: 'person', search: { text: ['schedule', 'summary'], embed: false }, events: false },
 });
 
 /** Words for a phase, the same for one run and for a group. */
@@ -123,8 +126,8 @@ export const schedule = system('schedule', {
   groups: [{ name: 'schedules', title: 'Schedules', description: 'Add, change, pause and remove scheduled runs of fns.' }],
   // it starts its own kind's fns as their owners and notifies them, keeps firings as records, saves and removes
   // schedules as hub fns, records its owner's choice to let its runs go ahead, finds the fns they run, and writes
-  // computed args on a model
-  grants: { hub: ['runs', 'data', 'fns', 'search', 'ai'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name, hub.fns.fns_remove.name, hub.fns.fns_allow_runs.name] },
+  // computed args on a model, and tells of its schedules and firings (events)
+  grants: { hub: ['runs', 'data', 'fns', 'search', 'ai', 'events'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name, hub.fns.fns_remove.name, hub.fns.fns_allow_runs.name] },
   pages: [
     { segment: 'calendar', title: 'Schedule', description: 'Your scheduled runs on a calendar.', icon: 'calendar', nav: 'main', component: 'CalendarPage' },
     { segment: 'item', title: 'Schedule', description: 'One schedule: when it runs, its history, and its controls.', nav: 'hidden', component: 'SchedulePage' },
@@ -137,6 +140,7 @@ export const schedule = system('schedule', {
     config: Limits,
     store: store({ description: 'The timer: what it knows of each schedule, its recent firings, and its queue of the firings coming next.' }),
     types: { Firing },
+    events: scheduleEvents,
     kinds: {
       schedule: kind({
         description: 'A schedule: runs one fn later by itself, at the times its dayspan schedule gives, as its owner, who is notified how it went. Calling it by name runs it now.',

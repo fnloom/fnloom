@@ -454,4 +454,41 @@ describe('schedule/remind', () => {
     expect(s.kit.hub.runNotices).toMatchObject([{ notice: { title: 'Reminder', body: 'Send the status note.', tone: 'info' } }]);
   });
 });
+
+describe('events', () => {
+  const NAME = 'schedule/orders_report';
+  /** The payloads of one of the schedule system's events the fake hub stored, in order. */
+  const told = (s: Served, name: keyof typeof schedule.events): unknown[] => s.kit.hub.emitted(`schedule/${name}`).map((emit) => emit.payload);
+
+  it('tells of a schedule made, changed, paused, resumed, a run skipped and removed, each once it is saved, as who did it', async () => {
+    const s = await served();
+    await s.kit.call('add', { fn: TARGET, when: MONDAYS, args: { day: 'x', limit: 1 } }, asPerson(s.kit, 'add'));
+    expect(told(s, 'schedule.created')).toEqual([{ schedule: NAME, owner: TEST_USER.id, target: TARGET, when: 'Every week on Monday at 9:00 am', zone: 'America/New_York', version: 1, by: TEST_USER.id }]);
+    await s.kit.call('change', { schedule: NAME, when: { dayOfWeek: [1, 4], times: ['09:00'] } }, asPerson(s.kit, 'change'));
+    expect(told(s, 'schedule.changed')).toEqual([expect.objectContaining({ schedule: NAME, when: 'On Monday and Thursday at 9:00 am', version: 2 })]);
+    // an unchanged one saves nothing and tells nothing
+    await s.kit.call('change', { schedule: NAME, when: { dayOfWeek: [1, 4], times: ['09:00'] } }, asPerson(s.kit, 'change'));
+    expect(told(s, 'schedule.changed')).toHaveLength(1);
+    await s.kit.call('pause', { schedule: NAME, until: '2026-12-05' }, asPerson(s.kit, 'pause'));
+    expect(told(s, 'schedule.paused')).toEqual([{ schedule: NAME, owner: TEST_USER.id, by: TEST_USER.id, until: '2026-12-05' }]);
+    await s.kit.call('resume', { schedule: NAME }, asPerson(s.kit, 'resume'));
+    expect(told(s, 'schedule.resumed')).toEqual([{ schedule: NAME, owner: TEST_USER.id, by: TEST_USER.id }]);
+    await s.kit.call('skip', { schedule: NAME, day: '2026-11-30' }, asPerson(s.kit, 'skip'));
+    expect(told(s, 'schedule.skipped_next')).toEqual([{ schedule: NAME, owner: TEST_USER.id, by: TEST_USER.id, day: '2026-11-30' }]);
+    await s.kit.call('remove', { schedule: NAME }, asPerson(s.kit, 'remove'));
+    expect(told(s, 'schedule.removed')).toEqual([{ schedule: NAME, owner: TEST_USER.id, target: TARGET, by: TEST_USER.id }]);
+    expect(s.kit.hub.emits.filter((emit) => !emit.stored)).toEqual([]);
+  });
+
+  it('tells of a reminder sent; nothing when an admin turned it off; every sample fits', async () => {
+    const s = await served();
+    await s.kit.call('remind', { text: 'Send the status note.' });
+    expect(told(s, 'reminder.sent')).toEqual([expect.objectContaining({ person: TEST_USER.id, text: 'Send the status note.' })]);
+    await s.kit.hub.setEventsOn({ 'reminder.sent': false });
+    await s.kit.call('remind', { text: 'Again.' });
+    expect(told(s, 'reminder.sent')).toHaveLength(1);
+    expect(s.kit.hub.manifests.at(-1)?.emits?.map((decl) => decl.name).sort()).toEqual(Object.keys(schedule.events).sort());
+    expect(schedule.defs.types.Firing.records?.events).toBe(false);
+  });
+});
 }

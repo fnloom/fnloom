@@ -8,6 +8,16 @@ Runs fns later by themselves, once or repeating, as the person who scheduled the
 - "Remind me on Friday at 3 to send the report."
 - "Pause the weekly export until next month."
 - "What ran overnight and did anything fail?"
+- "Whenever a scheduled run fails, open a task for it." (with triggers)
+
+## What it does
+
+- Keeps each schedule as a fn of yours that runs at its times, in its time zone, as you; its args can be fixed or
+  worked out for each run.
+- Records each run (ran, failed, skipped, missed, refused, waited for approval) and tells you by the schedule's rule.
+- Tells what happens as events, for triggers and other systems: a schedule made, changed, paused, resumed, a run
+  skipped by hand, removed; each run started, waiting for approval, finished, or not run (and why); a person's limit
+  reached; and a reminder sent.
 
 ## What it needs
 
