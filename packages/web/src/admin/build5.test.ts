@@ -29,7 +29,7 @@ const ITEMS = tableType('Items');
 
 describe('instance parts', () => {
   it('keeps the fns routed to the instance and asks the hub for every type of the instance', () => {
-    const fns = [query('a', 'shop', ['database/shop.Orders', 'fs/read']), query('b', 'main', ['database/main.Users']), fnRecord({ name: 'database/get_query', system: 'database' })];
+    const fns = [query('a', 'shop', ['database/shop.Orders', 'fs/read']), query('b', 'main', ['database/main.Users']), fnRecord({ name: 'database/run_query', system: 'database' })];
     const mine = instanceFns(fns, SHOP);
     expect(mine.map((fn) => fn.name)).toEqual(['database/shop.a']);
     expect(typesQuery({ system: DATABASE, instance: SHOP }, 'next', 50)).toEqual({

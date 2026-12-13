@@ -1,7 +1,7 @@
 /**
  * Build 7 on the real stack, API-level, with the projects/owners sample (the `work` database): a table's generated
- * fns (the hub's, over the database as a query source) are listed by group and made idempotently, then run; `get_query` with the free model writes and saves a query
- * fn over the sample; `get_input` draws a form; and the graph endpoint answers a system's nodes and edges, its
+ * fns (the hub's, over the database as a query source) are listed by group and made idempotently, then run; the hub's `hub/records_get_query` with the free model writes and saves
+ * a query fn over the sample; `get_input` draws a form; and the graph endpoint answers a system's nodes and edges, its
  * references into other systems greyed, and narrows them by filters; and `harness test` runs a system's own tests on
  * the SDK test kit. (Installed-then-live and refusals are in `install.e2e.test.ts`.)
  */
@@ -59,12 +59,13 @@ describe('generated table fns', () => {
 });
 
 describe('authoring with the free model', () => {
-  it('get_query writes and saves a query fn over the projects sample', async () => {
-    const answer = await result(QualifiedName.parse('database/get_query'), {
+  it('hub/records_get_query writes and saves a query fn over the projects sample', async () => {
+    const answer = await result(QualifiedName.parse('hub/records_get_query'), {
       detailedDescription: 'In the Projects database: every owner with how many projects they have and the total value of those projects, most valuable first. No filters.',
+      source: 'database/work',
     }, AUTHORING);
-    expect(answer).toMatchObject({ database: { instance: 'work' }, fn: { how: 'created' } });
-    expect(JSON.stringify(answer)).toMatch(/database\/work\./);
+    expect(answer).toMatchObject({ source: { source: 'database/work' }, fn: { how: 'created' } });
+    expect(JSON.stringify(answer)).toMatch(/hub\/database_work\./);
   }, AUTHORING + 10_000);
 
   it('get_input draws a form for what is described', async () => {
@@ -91,7 +92,7 @@ describe('the graph', () => {
   it('answers a system’s nodes and edges, greys what it references elsewhere, and filters', async () => {
     const database = SystemName.parse('database');
     const page = await me.hub.call('graph', { systems: [database] });
-    expect(page.nodes.some((node) => node.id === 'fn:database/get_query' && !node.external)).toBe(true);
+    expect(page.nodes.some((node) => node.id === 'fn:database/run_query' && !node.external)).toBe(true);
     expect(page.nodes.filter((node) => node.external).every((node) => node.system !== database)).toBe(true);
     expect(page.edges.length).toBeGreaterThan(0);
     const ids = new Set(page.nodes.map((node) => node.id));
@@ -100,7 +101,7 @@ describe('the graph', () => {
     const fnsOnly = await me.hub.call('graph', { systems: [database], filters: [{ field: 'nodeKind', op: 'is', value: 'fn' }], external: false });
     expect(fnsOnly.nodes.length).toBeGreaterThan(0);
     expect(fnsOnly.nodes.every((node) => node.kind === 'fn' && !node.external)).toBe(true);
-    const focused = await me.hub.call('graph', { focus: { node: 'fn:database/get_query', hops: 1 } });
-    expect(focused.nodes.some((node) => node.id === 'fn:database/get_query')).toBe(true);
+    const focused = await me.hub.call('graph', { focus: { node: 'fn:database/run_query', hops: 1 } });
+    expect(focused.nodes.some((node) => node.id === 'fn:database/run_query')).toBe(true);
   });
 });

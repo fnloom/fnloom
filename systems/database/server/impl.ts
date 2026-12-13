@@ -1,10 +1,9 @@
 /**
  * The database system's implementation: one instance per database. The lifecycle opens the configured database and
  * rescans it (on start and on every config change), proposing an admin approval for type changes that would break
- * saved queries or drop a type. `get_query` picks the database (the one named, the only one, the decision model's pick,
- * or a question back) and `edit_query` reads it off the saved query; both hand the request to `author_query` on that
- * instance, which runs the query authoring agent (`authoring.ts`) on the run's `ctx.ai()` and then the query it kept.
- * The direct tools (`databases`, `types`, `run_query`) are each done by the instance
+ * saved queries or drop a type. It writes no queries: the hub writes every query (`hub/records_get_query`,
+ * `hub/records_edit_query`) and this system, a query source, validates and runs what the hub sends.
+ * The direct tools (`databases`, `run_query`) are each done by the instance
  * that has the database (`at_instance`, forwarded with `on` when that is another one). Saved queries live in the hub;
  * the `query` kind runs them, and previews the writes among them for their approval.
  */

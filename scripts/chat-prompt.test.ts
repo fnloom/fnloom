@@ -1,7 +1,8 @@
 /**
  * The chat prompt split: the core names no installable system,
  * and what it leaves out is said by injected items. Each system's chat item (`basics`) declares `inject` targeting the
- * chat agents, with a title, a short summary for the small agent and the fns it brings, all its own; the fs hook says
+ * chat agents, with a title, a short summary for the small agent and the fns it brings, its own or the hub's (the
+ * database's item brings the hub's `hub/records_*` query fns: the hub writes every query); the fs hook says
  * what `<fs_git>` means; and between the core, the hub's items and the systems' items every tag a message can carry
  * is explained. Searching by kind is left to the person's asking: no text tells the model to filter by `kinds`. The
  * small chat agent's cap is kept by the planner's fallback, not by capping the sum of every item's summary: the hub's
@@ -50,6 +51,7 @@ function injected(manifest: Body): ContextDecl[] {
 describe('the chat prompt split', () => {
   it('gives each system the prompt spoke for its own chat item, targeting the chat agents and bringing its own fns', async () => {
     const all = await manifests();
+    const hubFns = new Set<string>((await manifestOf(hub, { version: '0' })).fns.map((decl) => qualify('hub', decl.name)));
     for (const name of SPEAKING) {
       const manifest = all.get(name);
       expect(manifest, name).toBeDefined();
@@ -65,11 +67,17 @@ describe('the chat prompt split', () => {
         expect(item.summary?.length ?? 0, label).toBeLessThanOrEqual(220);
         expect(item.fns.length, label).toBeGreaterThan(0);
         for (const fn of item.fns) {
-          expect(own.has(fn), `${label} brings ${fn}`).toBe(true);
+          expect(own.has(fn) || hubFns.has(fn), `${label} brings ${fn}`).toBe(true);
           expect(item.content ?? '', `${label} names ${fn}`).toContain(fn);
         }
       }
     }
+    // the hub writes every query: the database's chat item brings the hub's query fns and says to see the types first
+    const db = all.get('database');
+    const basics = db === undefined ? undefined : injected(db).find((item) => item.name === 'basics');
+    for (const fn of ['hub/records_types', 'hub/records_get_query']) expect(basics?.fns, fn).toContain(fn);
+    expect(basics?.content ?? '').toMatch(/Before any query, call hub\/records_types/);
+    expect(basics?.content ?? '').toContain('ask the person which one before querying');
   });
 
   it('puts every injected item a system declares into the chat agents only by pattern, and nothing of another system', async () => {

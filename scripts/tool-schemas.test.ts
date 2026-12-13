@@ -6,7 +6,7 @@
  * the catalog and fails on any such position, except the ones listed below, each with the reason it is any JSON.
  */
 import { plainDeferred } from '@aeye/schema';
-import { manifestOf } from '@fnloom/sdk';
+import { hub, manifestOf } from '@fnloom/sdk';
 import { QualifiedName } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { fnModeTool } from '../packages/hub/src/contextor/modes.ts';
@@ -43,6 +43,7 @@ const ANY_JSON: Readonly<Record<string, string>> = {
   'hub/add_instance config': "the system's config type, checked against it",
   'api/test_request params.[].value': "a parameter value serialised by the operation's style: text, a number, a list or an object",
   'database/run_query args.*': "values of the saved query's own args (an object of them by name), checked against them",
+  'hub/records_run_query args.*': "values of the saved query's own args (its params, sort and page, an object of them by name), different for every saved query; the hub checks them against that query's args type (argProblems) before it runs",
   'widgets/make_widget args.*': "values of the widget's own args (an object of them by name), checked against them",
   'schedule/add args': "fixed args of the fn it schedules (an object of them by name, which strict schemas send as key/value pairs), checked against that fn's args",
   'schedule/change args': "fixed args of the fn it schedules, as for schedule/add, checked against that fn's args",
@@ -118,14 +119,23 @@ describe('tool schemas', () => {
   });
 
   it('let the chat model create and edit saved queries only by describing them, never with query JSON', async () => {
-    const manifest = await manifestOf(database, { version: '1.0.0', resources: false });
+    // the hub writes every query (hub/records_*): the chat model describes it in words
+    const manifest = await manifestOf(hub, { version: '1.0.0', resources: false });
     const visible = new Set(manifest.fns.filter((fn) => fn.visibility === 'llm' || fn.visibility === 'both').map((fn) => fn.name));
-    expect([...visible]).toEqual(expect.arrayContaining(['get_query', 'edit_query']));
-    // query JSON is only ever the authoring agent's: no fn takes a draft from outside it
-    expect(manifest.fns.map((fn) => fn.name)).not.toEqual(expect.arrayContaining(['check_query']));
-    expect(manifest.fns.map((fn) => fn.name)).not.toEqual(expect.arrayContaining(['save_query']));
-    expect(visible.has('author_query')).toBe(false);
-    for (const fn of manifest.fns.filter((item) => visible.has(item.name))) {
+    expect([...visible]).toEqual(expect.arrayContaining(['records_get_query', 'records_edit_query']));
+    // query JSON is only ever the hub's authoring agent's: no fn takes a draft from outside it
+    const names = manifest.fns.map((fn) => fn.name);
+    for (const name of ['records_check_query', 'records_save_query', 'records_author_query']) { expect(names, name).not.toContain(name); }
+    const queryFns = ['records_types', 'records_get_query', 'records_edit_query', 'records_run_query'];
+    for (const fn of manifest.fns.filter((item) => queryFns.includes(item.name))) {
+      expect(JSON.stringify(fn.args), fn.name).not.toContain('"draft"');
+      expect(JSON.stringify(fn.args), fn.name).not.toContain('"query"');
+    }
+    // the database system no longer writes queries at all: it only runs and validates what the hub sends
+    const db = await manifestOf(database, { version: '1.0.0', resources: false });
+    const dbNames = db.fns.map((fn) => fn.name);
+    for (const name of ['get_query', 'edit_query', 'check_query', 'save_query', 'author_query']) { expect(dbNames, name).not.toContain(name); }
+    for (const fn of db.fns.filter((item) => item.visibility === 'llm' || item.visibility === 'both')) {
       expect(JSON.stringify(fn.args), fn.name).not.toContain('"draft"');
     }
   });
@@ -146,11 +156,12 @@ describe('tool schemas', () => {
     const { catalog } = await catalogOfEverything();
     const check = async (fn: string, args: unknown) => (await catalog.signature(QualifiedName.parse(fn))).check(args).ok;
     const query = { kind: 'select', fields: [{ expr: { kind: 'field-ref', source: 'orders', field: 'id' } }], from: { kind: 'type', type: 'orders' } };
-    expect(await check('database/get_query', { detailedDescription: 'paid orders' })).toBe(true);
-    expect(await check('database/get_query', { detailedDescription: 'paid orders', query })).toBe(false);
-    expect(await check('database/get_query', { query })).toBe(false);
-    expect(await check('database/edit_query', { name: 'database/main.orders', instructions: 'Add the date.' })).toBe(true);
-    expect(await check('database/edit_query', { name: 'database/main.orders', instructions: 'Add the date.', query })).toBe(false);
+    expect(await check('hub/records_get_query', { detailedDescription: 'paid orders' })).toBe(true);
+    expect(await check('hub/records_get_query', { detailedDescription: 'paid orders', source: 'database/main' })).toBe(true);
+    expect(await check('hub/records_get_query', { detailedDescription: 'paid orders', query })).toBe(false);
+    expect(await check('hub/records_get_query', { query })).toBe(false);
+    expect(await check('hub/records_edit_query', { name: 'hub/database_main.orders', instructions: 'Add the date.' })).toBe(true);
+    expect(await check('hub/records_edit_query', { name: 'hub/database_main.orders', instructions: 'Add the date.', query })).toBe(false);
     const row = { name: 'obj', props: { id: { type: { name: 'num', options: { whole: true } } }, done: { type: { name: 'bool' } } } };
     expect(await check('database/alter_table', { table: 'Todo', type: row })).toBe(true);
     // a row type sent as a string holding its JSON is read as that JSON (the check repairs it, and the run records it)
