@@ -168,7 +168,7 @@ const ariaSort = (column: string): 'ascending' | 'descending' | 'none' => (sort.
                 data-testid="result-cell-edit" :data-column="column.name" @click.stop @change="typed(row, index, $event)"
               >
               <RefCellView v-else-if="refsIn(row, index, column)?.length" :cells="refsIn(row, index, column) ?? []" />
-              <span v-else-if="cellText(row[index], column) === undefined" class="empty">null</span>
+              <span v-else-if="cellText(row[index], column) === undefined" class="empty" title="No value (null)" aria-label="No value">—</span>
               <template v-else>{{ cellText(row[index], column) }}</template>
             </dd>
           </div>
@@ -212,7 +212,7 @@ const ariaSort = (column: string): 'ascending' | 'descending' | 'none' => (sort.
                   data-testid="result-cell-edit" :data-column="column.name" @click.stop @change="typed(row, index, $event)"
                 >
                 <RefCellView v-else-if="refsIn(row, index, column)?.length" :cells="refsIn(row, index, column) ?? []" />
-                <span v-else-if="cellText(row[index], column) === undefined" class="empty">null</span>
+                <span v-else-if="cellText(row[index], column) === undefined" class="empty" title="No value (null)" aria-label="No value">—</span>
                 <span v-else class="cell" :title="cellText(row[index], column)">{{ cellText(row[index], column) }}</span>
               </td>
               <td v-if="opener" class="row-tools" @click.stop>
