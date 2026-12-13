@@ -17,7 +17,7 @@ import { fn, g, ginAs, type Infer } from '@fnloom/sdk';
 import { STATE_WORDS, TASK_STATES } from './states.ts';
 import { TaskStyles } from './styles.ts';
 import {
-  Assignee, AssigneeQuery, BoardShape, BOARD_ROLES, CategoryShape, ExecutorShape, Id, Key, PlayerShape, PriorityType, RelationView, State, TaskTypeShape, When,
+  Assignee, AssigneeQuery, BoardShape, BOARD_ROLES, CategoryShape, ExecutorShape, Id, KeyOrId, PlayerShape, PriorityType, RelationView, State, TaskTypeShape, When,
 } from './types.ts';
 
 /** The most tasks one `graph` or `table` read gives (its `limit` may ask for fewer). */
@@ -39,8 +39,8 @@ export const ViewFilters = {
   parent: g.field(g.optional(Id), { docs: 'Only this task\'s descendants (a plan\'s steps).' }),
   text: g.field(g.optional(g.text()), { docs: 'Words or a meaning to look for in names, details and results.' }),
   states: g.field(g.optional(g.list(State)), { docs: `Only these states (default every state but draft). ${TASK_STATES.map((s) => `${s}: ${STATE_WORDS[s]}`).join('; ')}.` }),
-  types: g.field(g.optional(g.list(Key)), { docs: 'Only these task types.' }),
-  categories: g.field(g.optional(g.list(Key)), { docs: 'Only tasks with any of these categories.' }),
+  types: g.field(g.optional(g.list(KeyOrId)), { docs: 'Only these task types, by id (the pages\' filter bar gives ids) or key (every type with that key).' }),
+  categories: g.field(g.optional(g.list(KeyOrId)), { docs: 'Only tasks with any of these categories, by id or key.' }),
   assignee: g.field(g.optional(AssigneeQuery), { docs: 'Only tasks assigned to this one; `me` for the person.' }),
   unassigned: g.field(g.optional(g.bool()), { docs: 'Only tasks with no assignee.' }),
   priorities: g.field(g.optional(g.list(PriorityType)), { docs: 'Only these priorities.' }),
@@ -64,8 +64,8 @@ export const TaskRow = g.obj({
   subStatusUnlisted: g.optional(g.bool()),
   board: Id,
   priority: PriorityType,
-  type: g.optional(Key),
-  categories: g.list(Key),
+  type: g.field(g.optional(Id), { docs: 'Its task type (a tasks/TaskType record id).' }),
+  categories: g.field(g.list(Id), { docs: 'Its categories (tasks/Category record ids).' }),
   assignee: g.optional(Assignee),
   executor: g.field(g.optional(Id), { docs: 'The executor that does its work (a tasks/Executor record id).' }),
   due: g.optional(g.timestamp()),

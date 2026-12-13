@@ -80,18 +80,26 @@ export class TaskSetup {
   }
 
   boardName = (id: string): string | undefined => this.boards.value.find((b) => b.id === id)?.value.name;
-  typeOf = (key: string | undefined): TaskTypeValue | undefined => (key === undefined ? undefined : this.types.value.find((t) => t.value.key === key)?.value);
-  typeName = (key: string): string | undefined => this.typeOf(key)?.label;
-  category = (key: string): CategoryValue | undefined => this.categories.value.find((c) => c.value.key === key)?.value;
-  categoryName = (key: string): string | undefined => this.category(key)?.label;
+  /** A type by id (what a task names), else by key. */
+  typeOf = (ref: string | undefined): TaskTypeValue | undefined => (ref === undefined ? undefined : (this.types.value.find((t) => t.id === ref) ?? this.types.value.find((t) => t.value.key === ref))?.value);
+  typeName = (ref: string): string | undefined => this.typeOf(ref)?.label;
+  /** A category by id (what a task names), else by key (a category's parent). */
+  category = (ref: string): CategoryValue | undefined => (this.categories.value.find((c) => c.id === ref) ?? this.categories.value.find((c) => c.value.key === ref))?.value;
+  categoryName = (ref: string): string | undefined => this.category(ref)?.label;
+  /** The id of the type a key names for a board: the board's own, else the shared one (a board's default type is a key). */
+  typeIdFor = (key: string | undefined, board: string | undefined): string | undefined => {
+    if (key === undefined) { return undefined; }
+    const same = this.types.value.filter((t) => t.value.key === key && (t.value.board === undefined || t.value.board === board));
+    return (same.find((t) => t.value.board !== undefined) ?? same[0])?.id;
+  };
   roleOn = (board: string): BoardRole | undefined => this.boards.value.find((b) => b.id === board)?.role;
   /** Whether the person may change tasks on a board (editor or admin). */
   canEdit = (board: string): boolean => { const role = this.roleOn(board); return role === 'editor' || role === 'admin'; };
   /** Where looks come from: the config's styles, and the types' and categories' own colours and icons. */
   readonly source = computed((): StyleSource => ({
     styles: this.styles.value,
-    types: this.types.value.map((t) => ({ key: t.value.key, label: t.value.label, color: t.value.color, icon: t.value.icon })),
-    categories: this.categories.value.map((c) => ({ key: c.value.key, label: c.value.label, color: c.value.color, icon: c.value.icon })),
+    types: this.types.value.map((t) => ({ id: t.id, key: t.value.key, label: t.value.label, color: t.value.color, icon: t.value.icon })),
+    categories: this.categories.value.map((c) => ({ id: c.id, key: c.value.key, label: c.value.label, color: c.value.color, icon: c.value.icon })),
   }));
   /** How something looks, in the page's theme (`styleOf`). */
   look = (kind: StyleKind, key: string, state?: TaskState): Style => styleOf(this.source.value, kind, key, { dark: this.dark.value, ...(state === undefined ? {} : { state }) });

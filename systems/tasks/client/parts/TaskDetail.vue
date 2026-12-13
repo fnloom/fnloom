@@ -133,7 +133,9 @@ const toggleCategory = (key: string) => { pickedCategories.value = pickedCategor
 const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)';
 
 // type, executor, board
-const typeChoices = computed(() => [{ value: '', label: 'No type' }, ...setup.types.value.filter((t) => t.value.board === undefined || t.value.board === task.value?.board).map((t) => ({ value: t.value.key, label: t.value.label }))]);
+/** The categories the task's board may use. */
+const pickable = computed(() => setup.categories.value.filter((c) => c.value.board === undefined || c.value.board === task.value?.board));
+const typeChoices = computed(() => [{ value: '', label: 'No type' }, ...setup.types.value.filter((t) => t.value.board === undefined || t.value.board === task.value?.board).map((t) => ({ value: t.id, label: t.value.label }))]);
 const executorName = (id: string) => setup.executors.value.find((e) => e.id === id)?.value.name ?? id;
 const executorChoices = computed(() => [{ value: '', label: 'None' }, ...setup.executors.value.filter((e) => e.id === task.value?.executor || (e.value.enabled && (e.value.board === undefined || e.value.board === task.value?.board))).map((e) => ({ value: e.id, label: e.value.name }))]);
 const boardChoices = computed(() => setup.boards.value.filter((b) => b.role !== 'viewer').map((b) => ({ value: b.id, label: b.value.name })));
@@ -466,7 +468,7 @@ const subWords = (from: string | undefined, to: string | undefined): string => (
                 <template v-if="task.categories.length === 0">{{ editable ? 'Add categories' : 'None' }}</template>
                 <template #edit>
                   <div class="choices" role="group" aria-label="Categories">
-                    <button v-for="c in setup.categories.value" :key="c.id" v-focus type="button" class="choice" :aria-pressed="pickedCategories.includes(c.value.key)" @click="toggleCategory(c.value.key)"><span class="dot" :style="{ background: color(c.value.key) }" />{{ c.value.label }}</button>
+                    <button v-for="c in pickable" :key="c.id" v-focus type="button" class="choice" :aria-pressed="pickedCategories.includes(c.id)" @click="toggleCategory(c.id)"><span class="dot" :style="{ background: color(c.id) }" />{{ c.value.label }}</button>
                   </div>
                   <div class="row-btns"><button type="button" class="save" data-testid="detail-categories-save" @click="change({ categories: pickedCategories }, 'Changed the categories')">Save</button><button type="button" class="cancel" @click="close">Cancel</button></div>
                 </template>

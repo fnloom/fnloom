@@ -84,6 +84,8 @@ const TYPES: Array<{ id: string; version: number; value: TaskTypeValue }> = [
   },
   { id: 'rec_type_chore', version: 1, value: { key: 'chore', label: 'Chore', description: 'A small job with no special fields.', owner: ME, review: 'never', fields: [], measures: [], doneChecks: [] } },
 ];
+/** The web page type's id: its tasks go to review when completed. */
+const PAGE_TYPE = 'rec_type_page';
 const CATEGORIES: Array<{ id: string; version: number; value: CategoryValue }> = [
   { id: 'rec_cat_design', version: 1, value: { key: 'design', label: 'Design', color: '#9a46b5', owner: ME } },
   { id: 'rec_cat_content', version: 1, value: { key: 'content', label: 'Content', color: '#1d8a62', owner: ME } },
@@ -103,10 +105,16 @@ const EXECUTORS: Array<{ id: string; version: number; value: ExecutorValue }> = 
 
 /** The project, made around `now` so its dates are always near today. */
 function project(now: number): { tasks: Sample[]; relations: Array<{ from: string; kind: RelationKind; to: string }> } {
-  const t = (id: string, name: string, board: 'web' | 'office', state: TaskState, extra: Partial<Sample> = {}): Sample => ({
-    id: `rec_t_${id}`, name, board: board === 'web' ? 'rec_board_web' : 'rec_board_office', state, priority: 'normal', categories: [],
-    created: now - 14 * DAY, updated: now - DAY, version: 2, ...extra,
-  });
+  // a task names its type and categories by record id (written here by key, for reading)
+  const typeId = (key: string | undefined): string | undefined => (key === undefined ? undefined : TYPES.find((one) => one.value.key === key)?.id ?? key);
+  const categoryId = (key: string): string => CATEGORIES.find((one) => one.value.key === key)?.id ?? key;
+  const t = (id: string, name: string, board: 'web' | 'office', state: TaskState, extra: Partial<Sample> = {}): Sample => {
+    const type = typeId(extra.type);
+    return {
+      id: `rec_t_${id}`, name, board: board === 'web' ? 'rec_board_web' : 'rec_board_office', state, priority: 'normal',
+      created: now - 14 * DAY, updated: now - DAY, version: 2, ...extra, categories: (extra.categories ?? []).map(categoryId), ...(type === undefined ? {} : { type }),
+    };
+  };
   const list: Sample[] = [
     t('launch', 'Relaunch the website', 'web', 'open', { priority: 'high', due: now + 12 * DAY, categories: ['design', 'engineering'], assignee: me, details: 'The new site goes live in January: new pages, new words, and the order form.' }),
     t('brief', 'Write the brief', 'web', 'done', { estimate: 4 * HOUR, actual: 5 * HOUR, assignee: me, categories: ['content'], startedAt: now - 12 * DAY, doneAt: now - 11 * DAY }),
@@ -268,7 +276,7 @@ class MockTasks {
       case 'tasks/set_state': move(args['state'] as TaskState, typeof args['note'] === 'string' ? args['note'] : undefined); break; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
       case 'tasks/start': move('active'); break;
       case 'tasks/claim': move('active'); if (task !== undefined) { task.claimedBy = ME; } break;
-      case 'tasks/complete': move(task?.type === 'page' ? 'review' : 'done'); break;
+      case 'tasks/complete': move(task?.type === PAGE_TYPE ? 'review' : 'done'); break;
       case 'tasks/cancel': move('cancelled', typeof args['reason'] === 'string' ? args['reason'] : undefined); break;
       case 'tasks/fail': move('failed', typeof args['reason'] === 'string' ? args['reason'] : undefined); if (task !== undefined && typeof args['reason'] === 'string') { task.reason = args['reason']; } break;
       case 'tasks/set_sub_status': if (task !== undefined) { const text = typeof args['subStatus'] === 'string' ? matchSubStatus(STYLES, task.state, args['subStatus']) : undefined; if (text === undefined) { delete task.subStatus; } else { task.subStatus = text; } task.version += 1; } break;
@@ -422,7 +430,7 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
         ...(task.estimate === undefined && task.cost === undefined ? {} : { estimate: { ...(task.estimate === undefined ? {} : { time: task.estimate }), ...(task.cost === undefined ? {} : { cost: task.cost }) } }),
         ...(task.start === undefined ? {} : { start: new Date(task.start) }), ...(task.scheduled === undefined ? {} : { scheduled: new Date(task.scheduled) }),
         ...(task.due === undefined ? {} : { due: new Date(task.due), dueAllDay: true }), ...(task.startedAt === undefined ? {} : { startedAt: new Date(task.startedAt) }), ...(task.doneAt === undefined ? {} : { doneAt: new Date(task.doneAt) }),
-        ...(task.fields !== undefined ? { fields: task.fields } : task.type === 'page' ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
+        ...(task.fields !== undefined ? { fields: task.fields } : task.type === PAGE_TYPE ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
         ...(task.executor === undefined ? {} : { executor: task.executor }), ...(task.id === 'rec_t_redirects' ? { spent: 0.42 } : {}),
         ...refsOf(id, m.relations),
       };
@@ -434,7 +442,8 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
           ...(row.claimedBy === undefined ? {} : { claimedBy: row.claimedBy, claimedUntil: new Date(m.now + 20 * 60_000) }),
           ...(row.subStatusUnlisted === true ? { subStatusUnlisted: true } : {}),
         },
-        ...(task.type === undefined ? {} : { type: TYPES.find((t) => t.value.key === task.type)?.value }),
+        ...(task.type === undefined ? {} : { type: TYPES.find((t) => t.id === task.type)?.value }),
+        ...(task.categories.length === 0 ? {} : { categories: task.categories.flatMap((id) => { const c = CATEGORIES.find((one) => one.id === id); return c === undefined ? [] : [{ id, key: c.value.key, label: c.value.label }]; }) }),
         comments: m.notes.filter((n) => n.task === id).length,
         attachments: id === 'rec_t_design' ? [{ name: 'Pricing page sketch', uri: 'https://example.com/sketch.png' }] : [],
       });

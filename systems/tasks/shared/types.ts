@@ -16,6 +16,17 @@ export const Key = g.text({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z
 export const Id = g.text({ minLength: 1, maxLength: 128 });
 
 /**
+ * A task type or a category as people and agents name one: its key (`bug`: the task's board's own, else the one every
+ * board shares) or its record id (`rec_…`, from tasks/setup).
+ */
+export const KeyOrId = g.text({ minLength: 1, maxLength: 128 });
+
+/** Whether a text is a key (lowercase words with dashes) rather than a record id (an id holds `_` or capitals). */
+export function isKey(text: string): boolean {
+  return /^[a-z0-9][a-z0-9-]*$/.test(text);
+}
+
+/**
  * A date or time as text: `2026-12-20` (a whole day, read as the end of that day in the person's time zone) or
  * `2026-12-20T17:00` (that time in the person's zone), or with an offset or `Z` (`2026-12-20T17:00:00Z`).
  */
@@ -94,8 +105,10 @@ export const TaskShape = g.obj({
   subStatus: g.optional(SubStatusText),
   /** The board it is on (a `tasks/Board` record id): exactly one. */
   board: Id,
-  type: g.optional(Key),
-  categories: g.list(Key),
+  /** Its task type (a `tasks/TaskType` record id). */
+  type: g.optional(Id),
+  /** Its categories (`tasks/Category` record ids). */
+  categories: g.list(Id),
   priority: PriorityType,
   estimate: g.optional(Amounts),
   /** The first estimate, kept as it was. */
@@ -111,6 +124,11 @@ export const TaskShape = g.obj({
   startedAt: g.optional(g.timestamp()),
   doneAt: g.optional(g.timestamp()),
   assignee: g.optional(Assignee),
+  // The assignee as a ref, one field per kind that names a person or a record, kept by the tasks system from `assignee`
+  // on every save (`server/typerefs.ts withAssigneeRefs`), so the Data page links it and queries join across it.
+  assigneePerson: g.field(g.optional(Id), { docs: 'Kept by the tasks system from the assignee: the person it is assigned to, when the assignee is a person. Change the assignee, not this.' }),
+  assigneeGroup: g.field(g.optional(Id), { docs: 'Kept by the tasks system from the assignee: the group it is assigned to, when the assignee is a group. Change the assignee, not this.' }),
+  assigneePlayer: g.field(g.optional(Id), { docs: 'Kept by the tasks system from the assignee: the player (tasks/Player) it is assigned to, when the assignee is a player. Change the assignee, not this.' }),
   /** The executor that does the work (a `tasks/Executor` record id); the assignee stays responsible. */
   executor: g.optional(Id),
   createdBy: CreatedBy,
@@ -306,8 +324,8 @@ export type AttachmentValue = Infer<typeof AttachmentShape>;
 /** What a task is made and changed with: the fields people and agents write (the rest are the system's). */
 const editable = {
   details: g.field(g.optional(hub.types.LongText), { docs: 'What it involves, how to know it is done, anything the doer needs.' }),
-  type: g.field(g.optional(Key), { docs: 'A task type\'s key (tasks/setup lists them); its fields, measures, instructions and done checks apply.' }),
-  categories: g.field(g.optional(g.list(Key)), { docs: 'Category keys, for filters and colours.' }),
+  type: g.field(g.optional(KeyOrId), { docs: 'A task type by its key or its id (tasks/setup lists them; a key names the board\'s own type, else the shared one); its fields, measures, instructions and done checks apply.' }),
+  categories: g.field(g.optional(g.list(KeyOrId)), { docs: 'Categories by key or id (tasks/setup lists them), for filters and colours.' }),
   priority: g.field(g.optional(PriorityType), { docs: 'urgent, high, normal (default), low or none.' }),
   assignee: g.field(g.optional(Assignee), { docs: 'Who is responsible for it.' }),
   executor: g.field(g.optional(Id), { docs: 'An executor id (tasks/setup lists them) that does the work.' }),
@@ -372,7 +390,9 @@ export const TaskBrief = g.obj({
   subStatus: g.optional(g.text()),
   board: Id,
   priority: PriorityType,
-  type: g.optional(Key),
+  /** Its task type's id, and that type's key. */
+  type: g.optional(Id),
+  typeKey: g.optional(Key),
   assignee: g.optional(Assignee),
   due: g.optional(g.timestamp()),
   /** Open tasks it waits for (its own blockers and its ancestors'). */

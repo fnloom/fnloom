@@ -155,7 +155,7 @@ export async function runExecutor(deps: ServiceDeps, payload: ExecutorPayload, t
     return end('skipped', record.value, { note: `"${record.value.name}" is ${record.value.state}: nothing to do.` });
   }
 
-  const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+  const type = (await s.taskType(record.value))?.value;
   const claims = payload.target.kind !== 'chat';
   const holder = holderOf(payload.executor);
   const lease = s.limits.lease;

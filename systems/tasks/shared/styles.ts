@@ -132,8 +132,9 @@ export const CATEGORY_ICON_DEFAULT = 'hash';
 export const STYLE_KINDS = ['state', 'priority', 'marker', 'relation', 'type', 'category', 'subStatus'] as const;
 export type StyleKind = (typeof STYLE_KINDS)[number];
 
-/** A type or a category record, as far as its look goes. */
+/** A type or a category record, as far as its look goes: its id (what a task names) and key. */
 export interface Styled {
+  readonly id?: string | undefined;
   readonly key: string;
   readonly label?: string | undefined;
   readonly color?: string | undefined;
@@ -173,7 +174,7 @@ export function stateStyleOf(styles: TaskStyles | undefined, state: TaskState): 
 
 /**
  * How one thing looks: a state, a priority, a marker (`overdue`, `critical`, `blocked`), a relation kind, a task type
- * or category (by key, from `source.types` and `source.categories`), or a sub-status (by text, matched across states;
+ * or category (by id, as a task names it, or by key, from `source.types` and `source.categories`), or a sub-status (by text, matched across states;
  * `options.state` prefers that state's entry). The admin's colour, icon and label win; the built-in ones fill the rest.
  * Something unknown reads as neutral, labelled with its key.
  */
@@ -207,7 +208,8 @@ export function styleOf(source: StyleSource | undefined, kind: StyleKind, key: s
     }
     case 'type':
     case 'category': {
-      const record = (kind === 'type' ? source?.types : source?.categories)?.find((item) => item.key === key);
+      const list = kind === 'type' ? source?.types : source?.categories;
+      const record = list?.find((item) => item.id === key) ?? list?.find((item) => item.key === key);
       return make({ color: record?.color, icon: record?.icon, label: record?.label }, { color: NEUTRAL_COLOR, icon: kind === 'type' ? TYPE_ICON_DEFAULT : CATEGORY_ICON_DEFAULT, label: key });
     }
     case 'subStatus': {

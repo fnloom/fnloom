@@ -22,6 +22,11 @@
  * - `outbox`: notices for people other than the run's person (a dependent's assignee when its blocker is cancelled),
  *   kept until the hub can deliver to them (phase two).
  * - `graph_state`: whether the cached levels and critical path are stale.
+ * - `moves`: the one-time moves done at start (`typerefs.ts moveTypesToRecords`), so each runs once.
+ *
+ * A task's type and categories are record ids (`tasks/TaskType`, `tasks/Category`) in `tasks.type`,
+ * `task_categories.category` and `history.type`; rows kept from before they were refs held keys, which the move at start
+ * rewrites (`typerefs.ts`).
  *
  * Every method that reads and then writes runs in one transaction, and changes to the graph go one at a time in this
  * process (`serial`), so two agents' calls never interleave a loop check and a write.
@@ -95,6 +100,7 @@ export interface TasksDb extends StoreDb {
   caps: { key: string; n: number; until: number };
   outbox: { id: string; to_actor: string; task: string; title: string; body: string; at: number; sent: boolean };
   graph_state: { key: string; dirty: boolean; at: number; gen: number };
+  moves: { key: string; at: number };
   exec_runs: { id: string; task: string; executor: string; board: string; run: string | null; status: string; trigger: string; batch: string | null; started: number; ended: number | null; spent: number; note: string | null };
   exec_requests: { task: string; executor: string | null; by: string; batch: string | null; at: number };
   series: {
@@ -298,6 +304,15 @@ export const tasksMigrations: readonly Migration[] = [
     await db.insertInto('links').columns(['holder', 'from_id', 'to_id', 'kind', 'at'])
       .expression(db.selectFrom('relations').select([sql<string>`case when kind in ('parent', 'blocks') then to_id else from_id end`.as('holder'), 'from_id', 'to_id', 'kind', 'at']))
       .execute();
+  }),
+  // types and categories as record refs: the index holds their ids (written by the move at start, which `moves` notes
+  // as done), and the board's columns and lanes by type look tasks up by it
+  migration('005-type-refs', async (db) => {
+    await db.schema.createTable('moves')
+      .addColumn('key', 'varchar(64)', (c) => c.primaryKey())
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .execute();
+    await db.schema.createIndex('tasks_type').on('tasks').columns(['type', 'state']).execute();
   }),
 ];
 
@@ -640,6 +655,47 @@ export class TaskStore {
     const found = new Map<string, number>();
     for (const row of rows.map((r) => TypeTimeRow.parse(r))) { found.set(row.type, row.avg); }
     return found;
+  }
+
+  /**
+   * The history's type keys (rows kept from before types were refs) as ids, each resolved for its row's board by `idOf`;
+   * a key that names nothing is cleared. How many rows changed.
+   */
+  async historyTypesToIds(idOf: (key: string, board: string) => string | undefined, db: Db = this.db): Promise<number> {
+    const pairs = await db.selectFrom('history').select(['type', 'board']).distinct().where('type', 'is not', null).execute();
+    let changed = 0;
+    for (const pair of pairs) {
+      if (pair.type === null || !/^[a-z0-9][a-z0-9-]*$/.test(pair.type)) { continue; }
+      const result = await db.updateTable('history').set({ type: idOf(pair.type, pair.board) ?? null }).where('type', '=', pair.type).where('board', '=', pair.board).executeTakeFirst();
+      changed += Number(result.numUpdatedRows);
+    }
+    return changed;
+  }
+
+  // ── One-time moves ────────────────────────────────────────────────────────
+
+  /** Whether a one-time move was done. */
+  async moveDone(key: string, db: Db = this.db): Promise<boolean> {
+    return (await db.selectFrom('moves').select('key').where('key', '=', key).executeTakeFirst()) !== undefined;
+  }
+
+  /** Note a one-time move as done. */
+  async markMove(key: string, at: number, db: Db = this.db): Promise<void> {
+    if (await this.moveDone(key, db)) { return; }
+    await db.insertInto('moves').values({ key, at }).execute();
+  }
+
+  /** The tasks whose index names a type or a category (their ids), for a removal that clears them from the records. */
+  async tasksNaming(kind: 'type' | 'category', id: string, db: Db = this.db): Promise<string[]> {
+    const rows = kind === 'type'
+      ? await db.selectFrom('tasks').select('id').where('type', '=', id).execute()
+      : await db.selectFrom('task_categories').select('task as id').where('category', '=', id).execute();
+    return rows.map((row) => row.id);
+  }
+
+  /** The tasks assigned to one assignee key (`player:rec_1`), for a removal of the player. */
+  async tasksAssigned(assignee: string, db: Db = this.db): Promise<string[]> {
+    return (await db.selectFrom('tasks').select('id').where('assignee', '=', assignee).execute()).map((row) => row.id);
   }
 
   // ── Boards ────────────────────────────────────────────────────────────────
