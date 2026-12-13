@@ -6,6 +6,10 @@
  * pairing approved and proved) within `linkTimeout`, or it is closed. A socket stops counting once it is linked.
  *
  * `admit` is `@ayepi/node`'s upgrade check; `bind` gets the handler's way to close a socket, as the front makes it.
+ *
+ * A deadline that comes while the hub's loop is held (it fires late, by more than `HELD_SLACK`) isn't trusted: the
+ * hello or proof may have arrived during the hold and wait unread (timers run before sockets are read), so the socket
+ * gets `HELD_GRACE` more. Without this a hold of the loop closed every system's socket that was mid-handshake.
  */
 import type { Peers, WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
@@ -31,6 +35,11 @@ export interface LinkGateOptions {
   /** How long a socket that said hello has to be linked (a pairing waits for an admin this long). */
   readonly linkTimeout: number;
 }
+
+/** How late a deadline may fire before the gate takes it that the loop was held (ms). */
+export const HELD_SLACK = 1_000;
+/** How long a socket waits more when its deadline came late (ms): its hello or proof is read meanwhile. */
+export const HELD_GRACE = 2_000;
 
 /** A socket admitted and not yet linked. */
 interface Waiting {
@@ -97,8 +106,14 @@ export class LinkGate {
   }
 
   #timer(req: Request, ms: number, reason: string): NodeJS.Timeout {
+    const deadline = Date.now() + ms;
     const timer = setTimeout(() => {
       const waiting = this.#waiting.get(req);
+      // fired late: the loop was held, and what the socket sent meanwhile hasn't been read yet
+      if (waiting !== undefined && Date.now() - deadline > HELD_SLACK) {
+        waiting.timer = this.#timer(req, HELD_GRACE, reason);
+        return;
+      }
       this.#release(req);
       if (waiting?.conn === undefined) { return; }
       this.#options.log.info('link.socket.timed-out', { address: waiting.address, reason });

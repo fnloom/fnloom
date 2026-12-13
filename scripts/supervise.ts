@@ -22,8 +22,12 @@ export interface SuperviseOptions {
 export interface SupervisedProcess<C> {
   readonly name: string;
   start(): C;
-  /** Whether it answers (the hub's `/readyz`, a system connected to the hub). */
-  alive(): Promise<boolean>;
+  /**
+   * Whether it answers (the hub's `/readyz`, a system connected to the hub); undefined when that can't be told now (a
+   * system while the hub itself doesn't answer: its link is down because the hub is, and restarting the system won't
+   * help), which neither counts as a miss nor clears the misses counted.
+   */
+  alive(): Promise<boolean | undefined>;
   exited(child: C): Promise<number | null>;
   halt(child: C): Promise<void>;
   /** Its last lines of output, for the crash log. */
@@ -80,6 +84,7 @@ export class Supervisor<C> {
   async #check(): Promise<void> {
     if (this.#stopped || this.#restarting) { return; }
     const alive = await this.#target.alive().catch(() => false);
+    if (alive === undefined) { return; }
     this.#missed = alive ? 0 : this.#missed + 1;
     if (this.#missed >= this.#options.misses) { await this.#restart(`it did not answer for ${String(this.#missed)} checks in a row`); }
   }
