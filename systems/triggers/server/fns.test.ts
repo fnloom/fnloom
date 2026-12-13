@@ -132,6 +132,16 @@ describe('triggers/test', () => {
     expect(run.outcome).toMatchObject({ status: 'done', result: { outcomes: [{ when: true, args: { title: 'A sample of tasks/task.state_changed' }, problems: [] }] } });
     expect(new Set(s.calls)).toEqual(new Set([hub.fns.fns_get.name, hub.fns.event_type.name]));
   });
+
+  it('tries a definition not saved yet (the builder\'s preview), saving nothing, and gives its problems when it doesn\'t read', async () => {
+    const s = await served();
+    const run = await s.kit.run('test', { definition }, as(s.kit, 'test'));
+    expect(run.outcome).toMatchObject({ status: 'done', result: { outcomes: [{ when: true, args: { title: 'A sample of tasks/task.state_changed' }, problems: [] }] } });
+    expect(s.kit.hub.fns.kept.size).toBe(0);
+    const wrong = await s.kit.run('test', { definition: definitionOn({ events: [] }) }, as(s.kit, 'test'));
+    expect(wrong.outcome).toMatchObject({ status: 'done', result: { outcomes: [{ event: 'definition' }] } });
+    expect(JSON.stringify(wrong.outcome)).toContain('on.events');
+  });
 });
 
 describe('triggers/pause and resume', () => {

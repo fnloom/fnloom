@@ -722,6 +722,72 @@ export const EventsHubSettings = z.object({
 });
 export type EventsHubSettings = z.infer<typeof EventsHubSettings>;
 
+/**
+ * The reaction presets of the trigger builder (`EventsHubSettings.triggers.kinds`), each a kind of target fn:
+ *
+ * - `notify`: `triggers/notify` (a notice to the trigger's owner);
+ * - `task`: `tasks/create`;
+ * - `chat`: `hub/chat_send` (into a chat);
+ * - `schedule`: `schedule/add` ("remind me a day before");
+ * - `program`: a code program (`code/program`, the "little code programs");
+ * - `api`: an api fn (`api/request`, webhooks out);
+ * - `agent`: an agent (a model answers: `hub/agent`, `claude/send`, `tasks/worker`, a fn named `agent…` or `ask…`);
+ * - `fn`: any other fn the person may run ("call any fn").
+ */
+export const TRIGGER_PRESETS = ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'] as const;
+export const TriggerPreset = z.enum(TRIGGER_PRESETS);
+export type TriggerPreset = z.infer<typeof TriggerPreset>;
+
+/** The presets people who aren't admins may use when the admin hasn't chosen: all but "call any fn". */
+export const TRIGGER_PRESETS_DEFAULT: readonly TriggerPreset[] = TRIGGER_PRESETS.filter((preset) => preset !== 'fn');
+
+/** The fixed target of each preset that has one. */
+export const TRIGGER_PRESET_FNS: Readonly<Partial<Record<TriggerPreset, string>>> = {
+  notify: 'triggers/notify', task: 'tasks/create', chat: 'hub/chat_send', schedule: 'schedule/add',
+};
+/** The kind of fn each preset that picks among fns of one kind runs. */
+export const TRIGGER_PRESET_KINDS: Readonly<Partial<Record<TriggerPreset, string>>> = { program: 'code/program', api: 'api/request' };
+
+/** Whether a fn answers with a model (an agent, a chat, Claude): such targets need a spend cap per firing. */
+export function isAgentFn(fn: string): boolean {
+  return /^(hub\/(chat_send|subagent|agent|chat)|claude\/send|tasks\/worker)$/.test(fn) || /(^|\/)(agent|ask)[a-z_]*$/.test(fn);
+}
+
+/** Which preset a trigger's target is: by its fixed fn, its kind, or an agent; anything else is "call any fn". */
+export function triggerPresetOf(target: string, kind?: string): TriggerPreset {
+  for (const preset of TRIGGER_PRESETS) if (TRIGGER_PRESET_FNS[preset] === target) return preset;
+  for (const preset of TRIGGER_PRESETS) if (kind !== undefined && TRIGGER_PRESET_KINDS[preset] === kind) return preset;
+  return isAgentFn(target) ? 'agent' : 'fn';
+}
+
+/** The presets a person may use: every one for admins, else the admin's choice (absent: all but `fn`). */
+export function allowedPresets(settings: Pick<EventsHubSettings, 'triggers'>, admin: boolean): TriggerPreset[] {
+  if (admin) return [...TRIGGER_PRESETS];
+  const chosen = settings.triggers.kinds;
+  if (chosen === undefined) return [...TRIGGER_PRESETS_DEFAULT];
+  return TRIGGER_PRESETS.filter((preset) => chosen.includes(preset));
+}
+
+/** Whether a person may make triggers at all: everyone, admins, or the members of the chosen groups (and admins). */
+export function mayMakeTriggers(settings: Pick<EventsHubSettings, 'triggers'>, admin: boolean, groups: readonly string[]): boolean {
+  const who = settings.triggers.who;
+  if (admin || who === 'everyone') return true;
+  return who !== 'admins' && who.some((group) => groups.includes(group));
+}
+
+/** What the trigger builder may offer the person asking (`triggerRules`): whether they may make triggers, and with which presets. */
+export const TriggerRules = z.object({
+  mayMake: z.boolean(),
+  presets: z.array(TriggerPreset),
+  /** Admins may use every preset whatever the setting says. */
+  admin: z.boolean(),
+  /** How deep a cause chain may go (the admin's `maxDepth`), shown beside the limits. */
+  maxDepth: z.number().int().min(1),
+  /** "Pause all triggers" is on: nothing fires (events still store). */
+  paused: z.boolean(),
+});
+export type TriggerRules = z.infer<typeof TriggerRules>;
+
 /** The events settings a hub starts with. */
 export const EVENTS_HUB_DEFAULT: EventsHubSettings = {
   triggers: { who: 'everyone' }, perPerson: { firingsPerDay: 500, activeTriggers: 50 }, maxDepth: EVENT_MAX_DEPTH, embedPersonalInCloud: false, pauseTriggers: false,

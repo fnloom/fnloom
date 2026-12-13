@@ -27,7 +27,7 @@ import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
 import { MarketplaceDetailsRequest, MarketplaceDetailsView } from './marketplace-details.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
-import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventSearchPage, EventSearchQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents } from './events.ts';
+import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventSearchPage, EventSearchQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents, TriggerRules } from './events.ts';
 import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -813,6 +813,8 @@ export const hubEventsSlice = mergeSpecs(
        * the search page's Events facet and a record's "Events about this" (`subject`).
        */
       eventSearch: { body: EventSearchQuery, response: EventSearchPage, ws: 'eventSearch' },
+      /** What the trigger builder may offer the person: whether they may make triggers, and with which reaction presets. */
+      triggerRules: { body: z.object({}), response: TriggerRules, ws: 'triggerRules' },
     }),
     events: {
       /** Each event stored from now on that the person may see, without its payload. */

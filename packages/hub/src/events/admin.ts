@@ -12,9 +12,9 @@
  */
 import { reject } from '@ayepi/core';
 import {
-  EVENT_PAGE, EVENTS_HUB_DEFAULT, EVENTS_OPTION, EventsHubSettings, eventView, matchesEventPattern, QualifiedName,
+  allowedPresets, EVENT_PAGE, EVENTS_HUB_DEFAULT, mayMakeTriggers, EVENTS_OPTION, EventsHubSettings, eventView, matchesEventPattern, QualifiedName,
   type ActorId, type EventCatalogQuery, type EventConsumerRecord, type EventCounts, type EventCountsQuery, type EventDetail, type EventId, type EventLogItem, type EventLogPage,
-  type EventLogQuery, type EventRecord, type EventSettings, type EventsHubSettingsView, type EventTypeRecord, type EventTypeRow, type SetSystemEvents,
+  type EventLogQuery, type EventRecord, type EventSettings, type EventsHubSettingsView, type EventTypeRecord, type EventTypeRow, type SetSystemEvents, type TriggerRules,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
 import type { EventBus } from '../bus.ts';
@@ -266,6 +266,14 @@ export class EventsAdmin {
     const after = JSON.stringify(next.personal ?? []);
     if (before !== after) this.#deps.bus.publish('admin.action', { by, endpoint: 'setConsumerPersonal', read: false });
     return next;
+  }
+
+  /** What the trigger builder may offer a person: whether they may make triggers, and with which presets. */
+  async rules(asker: EventsAsker): Promise<TriggerRules> {
+    const settings = (await this.settings()).value;
+    const viewer = await this.viewer(asker.id);
+    const admin = viewer.scope.admin;
+    return { mayMake: mayMakeTriggers(settings, admin, viewer.groups), presets: allowedPresets(settings, admin), admin, maxDepth: settings.maxDepth, paused: settings.pauseTriggers };
   }
 
   /** The hub's events settings (the defaults until an admin sets them). */

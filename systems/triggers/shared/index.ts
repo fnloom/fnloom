@@ -300,17 +300,18 @@ export const triggers = system('triggers', {
       }),
       test: fn({
         group: 'triggers',
-        description: 'Try a trigger on an event: its condition, its check (a read, so it runs) and the args it would call its fn with, with any problems. A dry run (the default) calls nothing else; dryRun false runs it once for real.',
+        description: 'Try a trigger on an event: its condition, its check (a read, so it runs) and the args it would call its fn with, with any problems. A dry run (the default) calls nothing else; dryRun false runs it once for real. A definition not saved yet (the builder\'s draft) is tried the same way, dry only.',
         args: g.obj({
-          trigger: g.field(g.fnName(), { docs: 'The trigger, by its name.' }),
+          trigger: g.field(g.optional(g.fnName()), { docs: 'The trigger, by its name; or give `definition`.' }),
+          definition: g.field(g.optional(json()), { docs: 'A trigger not saved yet, as save_trigger takes it: tried dry, with its problems.' }),
           event: g.field(g.optional(g.text()), { docs: '`sample` (default): the event type\'s sample; `recent`: the last events you may see (up to 5); or an event id.' }),
           payload: g.field(g.optional(json()), { docs: 'A payload to try instead of the sample.' }),
           dryRun: g.field(g.optional(g.bool()), { docs: 'False runs it once on the event, for real.' }),
         }),
         returns: g.obj({ outcomes: g.list(ginAs(TestOutcome)) }),
-        deps: { getFn: hub.fns.fns_get, eventType: hub.fns.event_type, eventGet: hub.fns.event_get },
+        deps: { getFn: hub.fns.fns_get, eventType: hub.fns.event_type, eventGet: hub.fns.event_get, catalog: hub.fns.events_catalog },
         effects: { mode: 'read', free: true },
-        status: phases('Testing {args.trigger}…', 'Tested {args.trigger}', 'Testing {args.trigger} failed'),
+        status: phases('Testing a trigger…', 'Tested a trigger', 'Testing a trigger failed'),
         examples: [{ args: { trigger: 'triggers/notify_done_tasks' }, note: 'On the sample, calling nothing.' }, { args: { trigger: 'triggers/notify_done_tasks', event: 'recent' }, note: 'On the last real events.' }],
       }),
       history: fn({

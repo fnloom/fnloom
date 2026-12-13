@@ -347,6 +347,43 @@ export async function dryRun(payload: TriggerPayload, events: ReadonlyArray<{ vi
   return out;
 }
 
+/**
+ * A dry run of a definition not saved yet (the builder's live preview): read and checked as save_trigger would, its
+ * problems as one outcome when it doesn't read; else tried on the samples of its events (or `payload`), or on an event
+ * by id. Calls nothing.
+ */
+async function draftTest(ctx: CtxOf<'test'>, raw: Json, args: { event?: string | undefined; payload?: unknown }, now: number): Promise<TestOutcome[]> {
+  const doFn = isObject(raw) && isObject(raw['do']) && typeof raw['do']['fn'] === 'string' ? nameOf(raw['do']['fn']) : undefined;
+  let ready: Awaited<ReturnType<typeof prepared>>;
+  let target: { args: GinTypeDef; returns: GinTypeDef } | undefined;
+  try {
+    target = doFn === undefined ? undefined : await shapeOf(ctx, doFn);
+    ready = await prepared(ctx, definitionOf(raw, target));
+  } catch (error) {
+    if (error instanceof Invalid) return [{ event: 'definition', problems: error.problems.map((problem) => `${problem.path}: ${problem.message}`) }];
+    if (error instanceof Refused || error instanceof CallFailed) return [{ event: 'definition', problems: [error.message] }];
+    throw error;
+  }
+  const views: Array<{ view: ReturnType<typeof sampleView> }> = [];
+  const which = args.event ?? 'sample';
+  if (which === 'sample' || args.payload !== undefined) {
+    for (const sample of ready.events.samples.slice(0, 5)) views.push({ view: sampleView(sample.name, args.payload === undefined ? sample.payload : jsonOf(args.payload), now) });
+  } else if (which === 'recent') {
+    for (const name of ready.events.names.slice(0, 5)) {
+      const type = await ctx.fns.eventType({ event: name, recent: 5 });
+      for (const recent of type.recent ?? []) {
+        const got = await ctx.fns.eventGet({ id: recent.id, fence: false });
+        views.push({ view: { ...sampleView(QualifiedName.parse(got.name), jsonOf(got.payload ?? {}), got.at instanceof Date ? got.at.getTime() : Number(got.at)), id: got.id, title: got.title, depth: got.depth } });
+      }
+    }
+  } else {
+    const got = await ctx.fns.eventGet({ id: which, fence: false });
+    views.push({ view: { ...sampleView(QualifiedName.parse(got.name), jsonOf(got.payload ?? {}), got.at instanceof Date ? got.at.getTime() : Number(got.at)), id: got.id, title: got.title, depth: got.depth } });
+  }
+  const checkShape = ready.payload.on.check === undefined ? undefined : await shapeOf(ctx, ready.payload.on.check.fn);
+  return dryRun(ready.payload, views, lookupsOf(ctx), target, checkShape, { fn: QualifiedName.parse(`${triggers.name}/draft`), owner: ctx.run.user.id });
+}
+
 /** An event view made from a sample payload, as a dry run reads it. */
 export function sampleView(name: QualifiedName, payload: Json, at: number): Parameters<ReturnType<typeof whenProgram>['run']>[0]['event'] {
   return { id: 'evt_sample', seq: 1, name, system: splitName(name).system as never, at, title: `A sample of ${name}`, depth: 0, sensitivity: 'normal', payload: isObject(payload) ? payload : {} }; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a sample's made-up ids
@@ -523,6 +560,8 @@ export function triggersFns(deps: TriggersFnsDeps): Fns {
 
     test: {
       run: (args, ctx) => guarded(ctx, async () => {
+        if (args.definition !== undefined) return ctx.done({ outcomes: await draftTest(ctx, jsonOf(args.definition), args, clock.now()) });
+        if (args.trigger === undefined) throw new Invalid([{ path: 'trigger', message: 'Name the trigger to test, or give its `definition`.' }]);
         const own = await ownTrigger(ctx, args.trigger, ctx.run.user);
         const payload = own.payload;
         const now = clock.now();
