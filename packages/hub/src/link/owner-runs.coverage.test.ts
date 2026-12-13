@@ -11,6 +11,8 @@ import type { NotificationInput } from '../chat/index.ts';
 import { FakeRuns } from '../chat/testing.ts';
 import { manifestFor, systemRow } from '../catalog/fixtures.ts';
 import { system } from '@fnloom/sdk';
+import { openScope } from '../access/index.ts';
+import { NotifyMeService } from '../chat/notify-me.ts';
 import { RecordingBus, memoryLog, testStore } from '../testing.ts';
 import { OwnerRuns } from './owner-runs.ts';
 
@@ -58,11 +60,16 @@ async function world() {
   await store.table('manifests').put({ system: SCHEDULE, manifest: await manifestFor(contract), importedAt: 1 });
   const owner = new OwnerRuns({
     store: () => store,
-    catalog: () => ({ fn: (name) => Promise.resolve(fns.get(name)), kind: (name) => Promise.resolve(kinds.get(name)) }),
+    catalog: () => ({ fn: (name) => Promise.resolve(fns.get(name)), kind: (name) => Promise.resolve(kinds.get(name)), type: () => Promise.resolve(undefined) }),
     runs: () => runs,
     limits: () => ({ resolve: (input) => { asked.push({ requested: input.requested }); return Promise.resolve(LIMITS); } }),
-    notifications: () => ({ notify: (input) => { notices.push(input); return Promise.resolve({ id: NotificationId.parse(`ntf_${String(notices.length)}`), ...input, read: false, pushed: false, createdAt: 1 }); } }),
-    sharing: () => ({ sharing: (target) => Promise.resolve({ owner: owners.get('fn' in target ? target.fn : '') ?? ADA, visibility: 'private' as const, with: [] }) }),
+    notifications: () => ({ deliver: () => Promise.reject(new Error('not here')), notify: (input) => { notices.push(input); return Promise.resolve({ id: NotificationId.parse(`ntf_${String(notices.length)}`), ...input, read: false, pushed: false, createdAt: 1 }); } }),
+    sharing: () => ({ scope: (actor) => Promise.resolve(openScope(actor)), sharing: (target) => Promise.resolve({ owner: owners.get('fn' in target ? target.fn : '') ?? ADA, visibility: 'private' as const, with: [] }) }),
+    notifyMe: () => new NotifyMeService({
+      store: () => store, clock: () => 1_000, notifications: () => ({ deliver: () => Promise.reject(new Error('not here')) }), turns: () => ({ send: () => Promise.reject(new Error('not here')) }),
+      seesUri: () => Promise.resolve(true), presign: () => Promise.resolve(''), bus: () => bus, log: memoryLog().log,
+    }),
+    people: () => ({ maySignIn: () => Promise.resolve(true) }),
     bus: () => bus,
     clock: () => 1_000,
     log: memoryLog().log,
