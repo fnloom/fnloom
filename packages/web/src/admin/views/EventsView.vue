@@ -8,7 +8,7 @@
  * sample with its title, its last day by the hour, its settings (who may listen, retention, keep, embedding, rate
  * cap), what hears it, and for a personal event the tick each listening system needs to hear other people's.
  */
-import { EVENT_RETENTION_DAYS, payloadFieldsOf, type EventConsumerRecord, type EventListeners, type EventSettings, type EventTypeRow, type SystemName } from '@fnloom/core';
+import { EVENT_RETENTION_DAYS, payloadFieldsOf, type EventConsumerRecord, type EventListeners, type EventSettings, type EventTypeRow } from '@fnloom/core';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import AppPage from '../../app/AppPage.vue';
 import { ROUTES } from '../../app/routes.ts';
@@ -74,7 +74,7 @@ async function bulk(system: string, change: Bulk): Promise<void> {
   busy.value = system;
   try {
     const { changed } = await api.setSystemEvents.call({
-      system: system as SystemName, enabled: change === 'on' || change === 'defaults-on', // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a system the catalog listed
+      system: system, enabled: change === 'on' || change === 'defaults-on',  
       ...(change === 'records-off' ? { origin: 'record' as const } : {}), ...(change === 'defaults-on' ? { offByDefault: true } : {}),
     });
     toasts.ok(`${changed} ${changed === 1 ? 'event' : 'events'} changed`);
@@ -122,7 +122,7 @@ async function saveSettings(): Promise<void> {
   const row = type.value;
   if (row === undefined) { return; }
   const groups = draft.value.groups.split(',').map((one) => one.trim()).filter((one) => one !== '');
-  const listeners: EventListeners = draft.value.listeners === 'groups' ? (groups.length > 0 ? groups as never : 'admins') : draft.value.listeners; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- group ids as typed; the hub checks them
+  const listeners: EventListeners = draft.value.listeners === 'groups' ? (groups.length > 0 ? groups : 'admins') : draft.value.listeners;  
   const retention = Number(draft.value.retention);
   const rate = Number(draft.value.rateCap);
   const settings: Partial<EventSettings> = {

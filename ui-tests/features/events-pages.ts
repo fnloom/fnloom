@@ -22,7 +22,7 @@ async function fits(ctx: FeatureContext, where: string): Promise<void> {
 
 /** The text of the first element matching a test id. */
 function text(page: Page, id: string): Promise<string> {
-  return page.$eval(tid(id), (node) => node.textContent ?? '');
+  return page.$eval(tid(id), (node) => node.textContent);
 }
 
 export default feature({

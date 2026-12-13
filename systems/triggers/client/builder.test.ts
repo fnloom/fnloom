@@ -3,7 +3,7 @@
  * an optional field, an enum, a number), typed args with `{{event.payload.x}}` chips compile to an args program the
  * runtime checks against the target's args and runs on a sample, and both read back into the draft (Edit, Copy).
  */
-import { payloadFieldsOf, type EventView, type GinTypeDef } from '@fnloom/core';
+import { ActorId, EventId, JsonObject, payloadFieldsOf, QualifiedName, SystemName, type EventView, type GinTypeDef, type PayloadField } from '@fnloom/core';
 import { wireType } from '@fnloom/sdk';
 import { describe, expect, it } from 'vitest';
 import { TriggerPayload, triggers } from '../shared/index.ts';
@@ -20,12 +20,18 @@ const PAYLOAD: GinTypeDef = {
   },
 };
 const FIELDS = payloadFieldsOf(PAYLOAD);
+/** One of the payload's fields, by name. */
+function fieldNamed(name: string): PayloadField {
+  const found = FIELDS.find((field) => field.name === name);
+  if (found === undefined) throw new Error(`no field ${name}`);
+  return found;
+}
 const NOTIFY = { args: wireType(triggers.fns.notify.args), returns: wireType(triggers.fns.notify.returns) };
 const lookups = { types: () => Promise.resolve({ types: [], missing: [] }), fn: () => Promise.resolve(undefined) };
 
 const event = (payload: Record<string, unknown>): EventView => ({
-  id: 'evt_1' as EventView['id'], seq: 1, name: 'tasks/task.state_changed' as EventView['name'], system: 'tasks' as EventView['system'], at: 1, title: 'Task t1 went to done',
-  depth: 0, sensitivity: 'normal', payload: payload as EventView['payload'], actor: 'act_ann' as EventView['actor'],
+  id: EventId.parse('evt_1'), seq: 1, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: 1, title: 'Task t1 went to done',
+  depth: 0, sensitivity: 'normal', payload: JsonObject.parse(payload), actor: ActorId.parse('act_ann'),
 });
 const DONE = { task: 'Write notes', to: 'done', board: 'Website relaunch', points: 5 };
 
@@ -33,16 +39,16 @@ const DONE = { task: 'Write notes', to: 'done', board: 'Website relaunch', point
 async function holds(rules: FieldRule[], match: 'all' | 'any', payload: Record<string, unknown>): Promise<unknown> {
   const when = combine(rules.map((rule) => ruleExpr(rule, FIELDS)).filter((expr) => expr !== undefined), match);
   if (when === undefined) throw new Error('no when');
-  const checked = await checkTriggerProgram(when as never, { returns: { name: 'bool' }, payload: PAYLOAD, label: 'when' }, lookups);
+  const checked = await checkTriggerProgram(when, { returns: { name: 'bool' }, payload: PAYLOAD, label: 'when' }, lookups);
   expect(checked.problems).toEqual([]);
-  return whenProgram(when as never, PAYLOAD).run({ event: event(payload) }, lookups);
+  return whenProgram(when, PAYLOAD).run({ event: event(payload) }, lookups);
 }
 
 describe('field rules', () => {
   it('offer the ops of each field\'s kind, and "has a value" for an optional one', () => {
-    expect(opsFor(FIELDS.find((field) => field.name === 'to')!)).toEqual(['is', 'is-not']);
-    expect(opsFor(FIELDS.find((field) => field.name === 'points')!)).toEqual(['is', 'is-not', 'above', 'below']);
-    expect(opsFor(FIELDS.find((field) => field.name === 'note')!)).toEqual(['is', 'is-not', 'contains', 'starts', 'set', 'missing']);
+    expect(opsFor(fieldNamed('to'))).toEqual(['is', 'is-not']);
+    expect(opsFor(fieldNamed('points'))).toEqual(['is', 'is-not', 'above', 'below']);
+    expect(opsFor(fieldNamed('note'))).toEqual(['is', 'is-not', 'contains', 'starts', 'set', 'missing']);
   });
 
   it('compile to a when the runtime checks and runs: all, any, an enum, a number, words', async () => {
@@ -67,7 +73,7 @@ describe('field rules', () => {
   it('read back from the when they compiled to', () => {
     const rules: FieldRule[] = [{ field: 'to', op: 'is', value: 'done' }, { field: 'note', op: 'starts', value: 'ship' }, { field: 'points', op: 'below', value: '8' }];
     for (const match of ['all', 'any'] as const) {
-      const when = combine(rules.map((rule) => ruleExpr(rule, FIELDS)!), match);
+      const when = combine(rules.map((rule) => ruleExpr(rule, FIELDS)).filter((expr) => expr !== undefined), match);
       expect(rulesOf(when, FIELDS)).toEqual({ rules, match });
     }
     expect(rulesOf({ kind: 'new', type: { name: 'bool' }, value: true }, FIELDS)).toBeUndefined();
@@ -83,16 +89,16 @@ describe('args with chips', () => {
   it('compile to an args program the runtime checks against the target and runs on the event', async () => {
     const built = argsExpr(NOTIFY.args, { title: 'Done: {{event.payload.task}}', body: '{{event.title}} on {{event.payload.board}}' });
     expect(built.problems).toEqual({});
-    const checked = await checkTriggerProgram(built.expr as never, { returns: NOTIFY.args, payload: PAYLOAD, targetReturns: NOTIFY.returns, label: 'args' }, lookups);
+    const checked = await checkTriggerProgram(built.expr, { returns: NOTIFY.args, payload: PAYLOAD, targetReturns: NOTIFY.returns, label: 'args' }, lookups);
     expect(checked.problems).toEqual([]);
-    const result = await argsProgram(built.expr as never, PAYLOAD, NOTIFY).run({ event: event(DONE) }, lookups);
+    const result = await argsProgram(built.expr, PAYLOAD, NOTIFY).run({ event: event(DONE) }, lookups);
     expect(result).toEqual({ title: 'Done: Write notes', body: 'Task t1 went to done on Website relaunch' });
     expect(typedOf(built.expr)).toEqual({ title: 'Done: {{event.payload.task}}', body: '{{event.title}} on {{event.payload.board}}' });
   });
 
   it('read who caused it as text, empty when no one did', async () => {
     const built = argsExpr(NOTIFY.args, { title: 'By {{event.actor}}' });
-    const result = await argsProgram(built.expr as never, PAYLOAD, NOTIFY).run({ event: event(DONE) }, lookups);
+    const result = await argsProgram(built.expr, PAYLOAD, NOTIFY).run({ event: event(DONE) }, lookups);
     expect(result).toEqual({ title: 'By act_ann' });
   });
 

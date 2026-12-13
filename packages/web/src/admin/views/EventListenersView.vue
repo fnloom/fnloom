@@ -5,7 +5,7 @@
  * and for a system the personal events of other people it was let hear; then every trigger by its owner, paused or
  * not; and "Pause all triggers", the switch that stops every trigger firing while events still store.
  */
-import { TRIGGER_KIND, type EventConsumerRecord, type EventsHubSettingsView, type FnRecord, type SystemName } from '@fnloom/core';
+import { TRIGGER_KIND, type EventConsumerRecord, type EventsHubSettingsView, type FnRecord } from '@fnloom/core';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
@@ -37,7 +37,7 @@ async function load(): Promise<void> {
     consumers.value = listening;
     settings.value = hub;
     // the triggers system may not be installed: its triggers are then none
-    triggers.value = await api.systemFns.call({ system: 'triggers' as SystemName }).then((fns) => fns.filter((fn) => fn.decl.kind === TRIGGER_KIND), () => []); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the triggers system's name
+    triggers.value = await api.systemFns.call({ system: 'triggers' }).then((fns) => fns.filter((fn) => fn.decl.kind === TRIGGER_KIND), () => []);  
   } catch (error) {
     problem.value = error instanceof Error ? error.message : 'Couldn’t load the listeners.';
   } finally {
@@ -79,7 +79,7 @@ const owners = computed(() => {
   return [...by].map(([owner, fns]) => ({ owner, fns }));
 });
 const { nameOf } = useActorNames(usePickerSources().source('person'), () => owners.value.map((one) => one.owner));
-const pausedOf = (fn: FnRecord): boolean => typeof fn.decl.payload === 'object' && fn.decl.payload !== null && 'paused' in fn.decl.payload && fn.decl.payload['paused'] !== undefined;
+const pausedOf = (fn: FnRecord): boolean => { const payload: unknown = fn.decl.payload; return typeof payload === 'object' && payload !== null && 'paused' in payload && payload.paused !== undefined; };
 </script>
 
 <template>

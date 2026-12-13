@@ -68,7 +68,7 @@ async function search(): Promise<void> {
     const system = filters.value.system.trim();
     const page = await api.eventSearch.call({
       ...(query.value.trim() === '' ? {} : { query: query.value.trim() }), ...(event === '' ? {} : { events: [event] }),
-      ...(system === '' ? {} : { systems: [system as never] }), ...(filters.value.subject === undefined ? {} : { subject: filters.value.subject }), limit: 50, // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a system's name as typed; the hub checks it
+      ...(system === '' ? {} : { systems: [system] }), ...(filters.value.subject === undefined ? {} : { subject: filters.value.subject }), limit: 50,  
     });
     hits.value = page.items;
     searched.value = true;

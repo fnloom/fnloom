@@ -4,7 +4,7 @@
  * and the live tail, paused and resumed, narrowed by a filter), one event (its cause chain, someone's personal event
  * withheld until "Show details"), the admin nav's Events group, and a run started by a trigger.
  */
-import { EventId, QualifiedName, SystemName, TRIGGER_KIND, type EventDetail, type EventLogItem, type EventView } from '@fnloom/core';
+import { type ActorId, EventId, QualifiedName, SystemName, TRIGGER_KIND, type EventDetail, type EventLogItem, type EventView } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -60,7 +60,7 @@ describe('the event pages\' logic', () => {
   });
 
   it('filters the catalog by its chips and words', () => {
-    const row = { name: 'gmail/mail.received', enabled: true, dropped: 2, heardBy: [], decl: { description: 'A mail arrived.', sensitivity: 'personal' } } as never;
+    const row = { name: QualifiedName.parse('gmail/mail.received'), enabled: true, dropped: 2, heardBy: [], decl: { description: 'A mail arrived.', sensitivity: 'personal' as const } };
     expect(catalogShows(row, 'personal', '')).toBe(true);
     expect(catalogShows(row, 'dropped', 'mail')).toBe(true);
     expect(catalogShows(row, 'heard', '')).toBe(false);
@@ -78,7 +78,7 @@ describe('the event pages\' logic', () => {
 
   it('reads a run started by a trigger: which trigger, on which event', () => {
     expect(triggerStartOf({ fn: QualifiedName.parse('triggers/notify_done'), kind: QualifiedName.parse(TRIGGER_KIND), args: { event: 'evt_1' } })).toEqual({ trigger: 'triggers/notify_done', event: 'evt_1' });
-    expect(triggerStartOf({ fn: QualifiedName.parse('tasks/create'), kind: 'native' as never, args: { event: 'evt_1' } })).toBeUndefined();
+    expect(triggerStartOf({ fn: QualifiedName.parse('tasks/create'), kind: 'native', args: { event: 'evt_1' } })).toBeUndefined();
   });
 });
 
@@ -92,12 +92,13 @@ function fakeEvents(detail?: (details: boolean) => EventDetail) {
     eventSearch: fakeCaller<'eventSearch'>(() => Promise.resolve({ items: [] })),
     eventTypes: fakeCaller<'eventTypes'>(() => Promise.resolve([])),
     triggerRules: fakeCaller<'triggerRules'>(unused),
-    tail: (_user: string, listener: (item: EventLogItem) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    tail: (_user: ActorId, listener: (item: EventLogItem) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     eventCatalog: fakeCaller<'eventCatalog'>(unused), setEventSettings: fakeCaller<'setEventSettings'>(unused), setSystemEvents: fakeCaller<'setSystemEvents'>(unused),
     eventCounts: fakeCaller<'eventCounts'>(unused), eventConsumers: fakeCaller<'eventConsumers'>(unused), setConsumerPersonal: fakeCaller<'setConsumerPersonal'>(unused),
     eventsSettings: fakeCaller<'eventsSettings'>(unused), setEventsSettings: fakeCaller<'setEventsSettings'>(unused), systemFns: fakeCaller<'systemFns'>(unused),
   };
-  return { api, push: (one: EventLogItem) => { for (const listener of listeners) { listener(one); } }, listening: () => listeners.size };
+  const typed: EventsApi = api;
+  return { api, typed, push: (one: EventLogItem) => { for (const listener of listeners) { listener(one); } }, listening: () => listeners.size };
 }
 
 function mountWith<P extends object>(component: Parameters<typeof mount>[0], props: P, api: EventsApi) {
@@ -109,7 +110,7 @@ function mountWith<P extends object>(component: Parameters<typeof mount>[0], pro
 describe('the log', () => {
   it('shows the history, then puts what the tail hears on top; paused, it holds them until resumed', async () => {
     const events = fakeEvents();
-    const feed = mountWith(EventFeed, { eventTo: (id: string) => `/event/${id}` }, events.api as unknown as EventsApi);
+    const feed = mountWith(EventFeed, { eventTo: (id: string) => `/event/${id}` }, events.typed);
     await flushPromises();
     expect(feed.findAll('[data-testid=event-row]').map((row) => row.attributes('href'))).toEqual(['/event/evt_t0002', '/event/evt_t0001']);
     expect(events.listening()).toBe(1);
@@ -137,13 +138,13 @@ describe('the log', () => {
 describe('one event', () => {
   const event: EventView = { ...item(7, { name: QualifiedName.parse('gmail/mail.received'), title: 'Mail from boss', sensitivity: 'personal', depth: 1, cause: EventId.parse('evt_t0006'), causeTrigger: QualifiedName.parse('triggers/boss') }), payload: { from: 'boss@example.com', subject: 'Numbers' } };
   const detail = (details: boolean): EventDetail => ({
-    event: details ? event : { ...event, payload: undefined } as never, ...(details ? {} : { withheld: true as const }), untrusted: ['subject'],
+    event: details ? event : { ...event, payload: undefined }, ...(details ? {} : { withheld: true as const }), untrusted: ['subject'],
     cause: item(6), caused: [item(8, { title: 'boss notice sent', depth: 2 })],
   });
 
   it('withholds someone\'s personal payload until "Show details", and shows its cause chain both ways', async () => {
     const events = fakeEvents(detail);
-    const view = mountWith(EventDetailView, { id: 'evt_t0007', eventTo: (id: string) => `/event/${id}`, admin: true }, events.api as unknown as EventsApi);
+    const view = mountWith(EventDetailView, { id: 'evt_t0007', eventTo: (id: string) => `/event/${id}`, admin: true }, events.typed);
     await flushPromises();
     expect(view.find('[data-testid=event-withheld]').exists()).toBe(true);
     expect(view.find('[data-testid=event-payload]').exists()).toBe(false);

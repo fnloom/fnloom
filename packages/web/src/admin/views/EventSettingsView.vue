@@ -86,7 +86,7 @@ const value = computed((): EventsHubSettings => {
   const spend = Number(draft.value.spendPerDay);
   return {
     triggers: {
-      who: draft.value.who === 'groups' ? (groups.length > 0 ? groups as never : 'admins') : draft.value.who, // eslint-disable-line @typescript-eslint/consistent-type-assertions -- group ids as typed; the hub checks them
+      who: draft.value.who === 'groups' ? (groups.length > 0 ? groups : 'admins') : draft.value.who,  
       kinds: [...draft.value.presets],
     },
     perPerson: {

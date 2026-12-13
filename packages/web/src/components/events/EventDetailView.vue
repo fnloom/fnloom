@@ -58,8 +58,8 @@ const subject = computed(() => subjectTarget(event.value?.subject));
 const subjectTo = computed((): RouteLocationRaw | undefined => {
   const target = subject.value;
   if (target.kind === 'record') { return links.dataType(target.type, {}, target.id); }
-  if (target.kind === 'run') { return links.run(target.id as never); } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- checked by subjectTarget
-  if (target.kind === 'chat') { return links.session(target.id as never); } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- checked by subjectTarget
+  if (target.kind === 'run') { return links.run(target.id); }  
+  if (target.kind === 'chat') { return links.session(target.id); }  
   if (target.kind === 'fn' && props.admin) { return links.fn(target.id as never); } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- checked by subjectTarget
   return undefined;
 });

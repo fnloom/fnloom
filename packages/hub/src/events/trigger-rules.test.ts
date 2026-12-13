@@ -3,7 +3,7 @@
  * trigger its person may not make, or whose target is a preset people who aren't admins may not use; admins may use
  * every preset. The trigger builder reads the same rules (`triggerRules`).
  */
-import { ActorId, EVENTS_HUB_DEFAULT, EVENTS_OPTION, QualifiedName, triggerPresetOf, type EventsHubSettings } from '@fnloom/core';
+import { ActorId, EVENTS_HUB_DEFAULT, EVENTS_OPTION, type QualifiedName, triggerPresetOf, type EventsHubSettings } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { openScope } from '../access/index.ts';
 import { checkTriggerRules, TRIGGER_NOT_ALLOWED } from '../boot/hub-fns.ts';

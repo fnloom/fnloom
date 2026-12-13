@@ -219,7 +219,7 @@ function fitsTarget(fn: string, kind: string | undefined): TriggerPreset {
 }
 const title = computed(() => (editing.value ? `Change ${editing.value.replace(/_/g, ' ')}` : 'New trigger'));
 const at = computed(() => STEPS.findIndex((one) => one.value === step.value));
-const sampleTitle = (type: EventTypeRecord): string => type.decl.title.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_whole, key: string) => { const value = type.decl.sample[key]; return value === undefined || value === null ? '' : String(value); });
+const sampleTitle = (type: EventTypeRecord): string => type.decl.title.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_whole, key: string) => { const value = type.decl.sample[key]; return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''; });
 </script>
 
 <template>

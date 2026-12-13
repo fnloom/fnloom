@@ -73,7 +73,7 @@ export function logQuery(filters: EventFilters, before?: number): EventLogQuery 
   return {
     ...(event === '' ? {} : { events: [event] }),
     ...(system === '' ? {} : { systems: [system as never] }), // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a system's name as typed; the hub checks it
-    ...(actor === '' ? {} : { actor: actor as never }), // eslint-disable-line @typescript-eslint/consistent-type-assertions -- an actor id as typed; the hub checks it
+    ...(actor === '' ? {} : { actor: actor }),  
     ...(text === '' ? {} : { text }),
     ...(filters.subject === undefined ? {} : { subject: filters.subject }),
     ...(before === undefined ? {} : { before }),
@@ -144,7 +144,7 @@ export const CatalogFilterChoice = z.enum(['all', 'on', 'off', 'dropped', 'perso
 export type CatalogFilter = z.infer<typeof CatalogFilterChoice>;
 
 /** Whether a catalog row passes a filter chip and the words typed. */
-export function catalogShows(row: Pick<EventTypeRecord, 'name' | 'enabled' | 'decl'> & { readonly dropped: number; readonly heardBy: readonly string[] }, filter: CatalogFilter, words: string): boolean {
+export function catalogShows(row: Pick<EventTypeRecord, 'name' | 'enabled'> & { readonly decl: Pick<EventDecl, 'description' | 'sensitivity'> } & { readonly dropped: number; readonly heardBy: readonly string[] }, filter: CatalogFilter, words: string): boolean {
   const text = words.trim().toLowerCase();
   if (text !== '' && !`${row.name} ${row.decl.description}`.toLowerCase().includes(text)) { return false; }
   switch (filter) {
@@ -153,7 +153,7 @@ export function catalogShows(row: Pick<EventTypeRecord, 'name' | 'enabled' | 'de
     case 'dropped': return row.dropped > 0;
     case 'personal': return row.decl.sensitivity === 'personal';
     case 'heard': return row.heardBy.length > 0;
-    default: return true;
+    case 'all': return true;
   }
 }
 

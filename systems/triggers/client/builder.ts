@@ -15,7 +15,7 @@
  *
  * A saved trigger reads back into a draft (Edit, Copy) when its programs are the builder's own shapes.
  */
-import { isAgentFn, payloadFieldsOf, TRIGGER_PRESET_FNS, TRIGGER_PRESET_KINDS, TRIGGER_PRESETS, triggerPresetOf, type GinExprDef, type GinTypeDef, type Json, type PayloadField, type TriggerPreset } from '@fnloom/core';
+import { isAgentFn, Json, payloadFieldsOf, TRIGGER_PRESET_FNS, TRIGGER_PRESET_KINDS, TRIGGER_PRESETS, triggerPresetOf, type GinExprDef, type GinTypeDef, type PayloadField, type TriggerPreset } from '@fnloom/core';
 import type { TriggerPayload } from '../shared/types.ts';
 
 /** What a rule asks of a field. */
@@ -200,6 +200,7 @@ function ruleOf(expr: unknown, fields: readonly PayloadField[]): FieldRule | und
       // the value is the literal of the last call: find it, then check the whole compiles back the same
       const given = literalIn(expr);
       if (given === undefined) { continue; }
+      if (typeof given !== 'string' && typeof given !== 'number') { continue; }
       const rule = { field: field.name, op, value: String(given) };
       if (same(ruleExpr(rule, fields), expr)) { return rule; }
     }
@@ -326,7 +327,7 @@ export function argExpr(field: Pick<PayloadField, 'kind' | 'type' | 'values' | '
   if (field.kind === 'bool') { return text === 'true' || text === 'false' ? { expr: { kind: 'new', type: BOOL, value: text === 'true' } } : { problem: `${field.name} takes true or false.` }; }
   if (field.kind === 'enum') { const known = field.values?.find((one) => String(one) === text); return known === undefined ? { problem: `${field.name} takes one of ${field.values?.join(', ') ?? 'its values'}.` } : { expr: { kind: 'new', type: field.type, value: known } }; }
   try {
-    return { expr: { kind: 'new', type: field.type, value: JSON.parse(text) as Json } };
+    return { expr: { kind: 'new', type: field.type, value: Json.parse(JSON.parse(text)) } };
   } catch {
     return { problem: `${field.name} takes JSON.` };
   }
@@ -366,9 +367,9 @@ export function typedOf(args: unknown): Record<string, string> | undefined {
     }
     if (isObj(slot) && slot['kind'] === 'template' && typeof slot['template'] === 'string' && isObj(slot['params']) && isObj(slot['params']['value'])) {
       const params = slot['params']['value'];
-      let failed = false;
-      typed[name] = slot['template'].replace(/\{(p\d+)\}/g, (whole, key: string) => { const text = chipText(params[key]); if (text === undefined) { failed = true; return whole; } return text; });
-      if (failed) { return undefined; }
+      const keys = [...slot['template'].matchAll(/\{(p\d+)\}/g)].map((found) => found[1] ?? '');
+      if (keys.some((key) => chipText(params[key]) === undefined)) { return undefined; }
+      typed[name] = slot['template'].replace(/\{(p\d+)\}/g, (whole, key: string) => chipText(params[key]) ?? whole);
       continue;
     }
     return undefined;
@@ -426,7 +427,7 @@ export function definitionOf(draft: BuilderDraft, input: { readonly fields: read
     limits,
     notify: draft.notify,
   };
-  return { definition: JSON.parse(JSON.stringify(definition)) as Json, problems };
+  return { definition: Json.parse(JSON.parse(JSON.stringify(definition))), problems };
 }
 
 /** A saved trigger read back into a draft (Edit, Copy): its programs as rules and typed args when they are the builder's own. */

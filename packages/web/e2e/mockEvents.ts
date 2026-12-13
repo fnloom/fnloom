@@ -7,7 +7,7 @@
  * reads), so the Admin › Events pages, "My events", the event page and the trigger builder draw against it.
  */
 import {
-  EVENTS_HUB_DEFAULT, EventDecl, EventId, Json, QualifiedName, SystemName, type EventConsumerRecord, type EventDetail, type EventLogItem, type EventsHubSettings, type EventTypeRecord, type EventTypeRow,
+  ActorId, EVENTS_HUB_DEFAULT, EventTypeRow, type EventDecl, EventId, Json, QualifiedName, SystemName, type EventConsumerRecord, type EventDetail, type EventLogItem, type EventsHubSettings, type EventTypeRecord,
   type EventView, type GinTypeDef, type ReadFnArgs, type TriggerRules, type EventLogQuery, type EventGet, type EventSearchQuery, type EventCatalogQuery, type SetEventSettings, type SetSystemEvents, type EventCountsQuery, type SetConsumerPersonal,
 } from '@fnloom/core';
 import { wireType } from '@fnloom/sdk';
@@ -16,6 +16,7 @@ import { triggers } from '@fnloom/system-triggers';
 const HOUR = 3_600_000;
 const ME = 'act_admin';
 const ANN = 'act_ann';
+const ADMIN = ActorId.parse(ME);
 
 const TASK_PAYLOAD: GinTypeDef = {
   name: 'obj', props: {
@@ -39,7 +40,7 @@ function type(name: string, origin: EventTypeRecord['origin'], decl: Partial<Eve
   return {
     name: QualifiedName.parse(name), system: SystemName.parse(name.slice(0, name.indexOf('/'))), origin, typeHash: `hash-${name}`, status: 'declared', updatedAt: 1_765_500_000_000,
     enabled: true, listeners: 'everyone', keep: 'full', embed: decl.search?.embed === true,
-    decl: { name: local, audience: 'members', ...decl } as EventDecl, // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a record event's name is its type's (`Task.created`)
+    decl: { name: local, audience: 'members', ...decl },  
     count: 0, dropped: 0, heardBy: [], ...row,
   };
 }
@@ -71,14 +72,14 @@ function logOf(now: number): Array<EventView & { readonly withheld?: true }> {
   const base = Math.max(T0, now - 6 * HOUR);
   const at = (minutes: number): number => base + minutes * 60_000;
   return [
-    { id: id(12), seq: 12, name: QualifiedName.parse('triggers/firing.finished'), system: SystemName.parse('triggers'), at: at(301), actor: ME as never, title: 'notify done tasks ran', depth: 1, cause: id(11), causeTrigger: QualifiedName.parse('triggers/notify_done_tasks'), sensitivity: 'normal', payload: { firing: 'rec_f9', trigger: 'triggers/notify_done_tasks', event: id(11), status: 'ran', owner: ME } },
-    { id: id(11), seq: 11, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: at(300), actor: ME as never, subject: { kind: 'tasks/Task', id: 'rec_task_001' }, title: 'Write the release notes went to done', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_001', name: 'Write the release notes', board: 'Website relaunch', from: 'review', to: 'done', points: 3, note: 'Shipped with 2.4' } },
-    { id: id(10), seq: 10, name: QualifiedName.parse('gmail/mail.received'), system: SystemName.parse('gmail'), at: at(280), actor: ANN as never, title: 'Mail from boss@example.com: Quarterly numbers', depth: 0, sensitivity: 'personal', family: 'mail.received', payload: { from: 'boss@example.com', subject: 'Quarterly numbers', owner: ANN }, withheld: true },
-    { id: id(9), seq: 9, name: QualifiedName.parse('hub/run.settled'), system: SystemName.parse('hub'), at: at(250), actor: ME as never, run: 'run_mock_9' as never, subject: { kind: 'run', id: 'run_mock_9' }, title: 'tasks/create failed', depth: 0, sensitivity: 'normal', payload: { run: 'run_mock_9', fn: 'tasks/create', status: 'failed', person: ME } },
-    { id: id(8), seq: 8, name: QualifiedName.parse('tasks/task.assigned'), system: SystemName.parse('tasks'), at: at(200), actor: ME as never, subject: { kind: 'tasks/Task', id: 'rec_task_002' }, title: 'Pick the movers was given to Ann', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_002', name: 'Pick the movers', board: 'Office move', from: 'open', to: 'open', points: 2 } },
-    { id: id(7), seq: 7, name: QualifiedName.parse('tasks/Task.created'), system: SystemName.parse('tasks'), at: at(150), actor: ME as never, subject: { kind: 'tasks/Task', id: 'rec_task_009' }, title: 'Task Order desks created', depth: 0, sensitivity: 'normal', payload: { id: 'rec_task_009', title: 'Order desks' } },
-    { id: id(6), seq: 6, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: at(90), actor: ME as never, subject: { kind: 'tasks/Task', id: 'rec_task_003' }, title: 'Book the venue went to active', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_003', name: 'Book the venue', board: 'Office move', from: 'open', to: 'active', points: 5 } },
-    { id: id(5), seq: 5, name: QualifiedName.parse('hub/run.settled'), system: SystemName.parse('hub'), at: at(30), actor: ME as never, run: 'run_mock_5' as never, title: 'widgets/sales_by_month done', depth: 0, sensitivity: 'normal', test: true, payload: { run: 'run_mock_5', fn: 'widgets/sales_by_month', status: 'done', person: ME } },
+    { id: id(12), seq: 12, name: QualifiedName.parse('triggers/firing.finished'), system: SystemName.parse('triggers'), at: at(301), actor: ME, title: 'notify done tasks ran', depth: 1, cause: id(11), causeTrigger: QualifiedName.parse('triggers/notify_done_tasks'), sensitivity: 'normal', payload: { firing: 'rec_f9', trigger: 'triggers/notify_done_tasks', event: id(11), status: 'ran', owner: ME } },
+    { id: id(11), seq: 11, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: at(300), actor: ME, subject: { kind: 'tasks/Task', id: 'rec_task_001' }, title: 'Write the release notes went to done', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_001', name: 'Write the release notes', board: 'Website relaunch', from: 'review', to: 'done', points: 3, note: 'Shipped with 2.4' } },
+    { id: id(10), seq: 10, name: QualifiedName.parse('gmail/mail.received'), system: SystemName.parse('gmail'), at: at(280), actor: ANN, title: 'Mail from boss@example.com: Quarterly numbers', depth: 0, sensitivity: 'personal', family: 'mail.received', payload: { from: 'boss@example.com', subject: 'Quarterly numbers', owner: ANN }, withheld: true },
+    { id: id(9), seq: 9, name: QualifiedName.parse('hub/run.settled'), system: SystemName.parse('hub'), at: at(250), actor: ME, run: 'run_mock_9', subject: { kind: 'run', id: 'run_mock_9' }, title: 'tasks/create failed', depth: 0, sensitivity: 'normal', payload: { run: 'run_mock_9', fn: 'tasks/create', status: 'failed', person: ME } },
+    { id: id(8), seq: 8, name: QualifiedName.parse('tasks/task.assigned'), system: SystemName.parse('tasks'), at: at(200), actor: ME, subject: { kind: 'tasks/Task', id: 'rec_task_002' }, title: 'Pick the movers was given to Ann', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_002', name: 'Pick the movers', board: 'Office move', from: 'open', to: 'open', points: 2 } },
+    { id: id(7), seq: 7, name: QualifiedName.parse('tasks/Task.created'), system: SystemName.parse('tasks'), at: at(150), actor: ME, subject: { kind: 'tasks/Task', id: 'rec_task_009' }, title: 'Task Order desks created', depth: 0, sensitivity: 'normal', payload: { id: 'rec_task_009', title: 'Order desks' } },
+    { id: id(6), seq: 6, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: at(90), actor: ME, subject: { kind: 'tasks/Task', id: 'rec_task_003' }, title: 'Book the venue went to active', depth: 0, sensitivity: 'normal', payload: { task: 'rec_task_003', name: 'Book the venue', board: 'Office move', from: 'open', to: 'active', points: 5 } },
+    { id: id(5), seq: 5, name: QualifiedName.parse('hub/run.settled'), system: SystemName.parse('hub'), at: at(30), actor: ME, run: 'run_mock_5', title: 'widgets/sales_by_month done', depth: 0, sensitivity: 'normal', test: true, payload: { run: 'run_mock_5', fn: 'widgets/sales_by_month', status: 'done', person: ME } },
   ];
 }
 
@@ -108,7 +109,7 @@ export function mockEvents(now: () => number) {
       added += 1;
       const board = added % 2 === 0 ? 'Website relaunch' : 'Office move';
       const view: EventView = {
-        id: id(100 + added), seq: 100 + added, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: now(), actor: ME as never,
+        id: id(100 + added), seq: 100 + added, name: QualifiedName.parse('tasks/task.state_changed'), system: SystemName.parse('tasks'), at: now(), actor: ME,
         subject: { kind: 'tasks/Task', id: `rec_task_${String(10 + added)}` }, title: `Task ${String(10 + added)} on ${board} went to active`, depth: 0, sensitivity: 'normal',
         payload: { task: `rec_task_${String(10 + added)}`, name: `Task ${String(10 + added)}`, board, from: 'open', to: 'active', points: 1 },
       };
@@ -131,7 +132,7 @@ export function mockEvents(now: () => number) {
         const cause = view.cause === undefined ? undefined : find(view.cause);
         const caused = log().filter((one) => one.cause === view.id);
         return {
-          event: withheld ? { ...event, payload: undefined } as never : event, ...(withheld ? { withheld: true as const } : {}), untrusted: view.name === 'gmail/mail.received' ? ['subject'] : [],
+          event: withheld ? { ...event, payload: undefined } : event, ...(withheld ? { withheld: true as const } : {}), untrusted: view.name === 'gmail/mail.received' ? ['subject'] : [],
           ...(cause === undefined ? {} : { cause: item(cause) }), caused: caused.map(item),
         };
       },
@@ -148,8 +149,11 @@ export function mockEvents(now: () => number) {
       triggerRules: () => rules(),
       eventCatalog: () => catalog,
       setEventSettings: ({ data }: { data: SetEventSettings }) => {
-        catalog = catalog.map((row) => (row.name === data.name ? ({ ...row, ...data.settings, updatedBy: ME, updatedAt: now() }) as EventTypeRow : row));
-        const { count: _c, dropped: _d, heardBy: _h, ...record } = catalog.find((row) => row.name === data.name) ?? catalog[0]!;
+        const changed = (row: EventTypeRow): EventTypeRow => EventTypeRow.parse({ ...row, ...data.settings, updatedBy: ME, updatedAt: now() });
+        catalog = catalog.map((row) => (row.name === data.name ? changed(row) : row));
+        const found = catalog.find((row) => row.name === data.name);
+        if (found === undefined) throw new Error('404 no such event type');
+        const { count: _c, dropped: _d, heardBy: _h, ...record } = found;
         return record;
       },
       setSystemEvents: ({ data }: { data: SetSystemEvents }) => {
@@ -174,10 +178,12 @@ export function mockEvents(now: () => number) {
       eventConsumers: () => consumers,
       setConsumerPersonal: ({ data }: { data: SetConsumerPersonal }) => {
         consumers = consumers.map((one) => (one.id === data.consumer ? { ...one, personal: data.personal } : one));
-        return consumers.find((one) => one.id === data.consumer) ?? consumers[0]!;
+        const found = consumers.find((one) => one.id === data.consumer);
+        if (found === undefined) throw new Error('404 no such consumer');
+        return found;
       },
-      eventsSettings: () => ({ value: settings, setBy: ME as never, updatedAt: now() - 86_400_000 }),
-      setEventsSettings: ({ data }: { data: { value: EventsHubSettings } }) => { settings = data.value; return { value: settings, setBy: ME as never, updatedAt: now() }; },
+      eventsSettings: () => ({ value: settings, setBy: ADMIN, updatedAt: now() - 86_400_000 }),
+      setEventsSettings: ({ data }: { data: { value: EventsHubSettings } }) => { settings = data.value; return { value: settings, setBy: ADMIN, updatedAt: now() }; },
     },
   };
 }
