@@ -7,7 +7,7 @@ summary: "Signatures and options for stored types and the data system."
 question: "What are the exact signatures and options in the API of stored types and the data system?"
 when: "When writing code for stored types and the data system and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.data"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -53,6 +53,11 @@ interface RecordsInput<T> {
   refs?: { [K in RefKeys<T>]?: RecordRefInput };
   /** Top-level fields the hub indexes besides the refs, for the lists that filter or sort on them most. */
   indexes?: Array<keyof T & string>;
+  /**
+   * `false`: the hub's record events for this type (`<system>/<Type>.created|updated|removed`) start off, because the
+   * system's own declared events say what its changes mean. Absent: on (off for a type synced from a service).
+   */
+  events?: false;
 }
 ```
 

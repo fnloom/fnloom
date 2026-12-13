@@ -301,6 +301,8 @@ export class FakeHub {
   readonly logs: LogLine[] = [];
   /** Refreshed (or expired) credentials systems handed back (`connectionUpdate`). */
   readonly connectionUpdates: Array<HubBody<'connectionUpdate'>> = [];
+  /** Connections systems said failed even after a refresh (`connectionProblem`). */
+  readonly connectionProblems: Array<HubBody<'connectionProblem'>> = [];
   /** Sources a watch said changed (`sourceChanged`). */
   readonly sourcesChanged: Array<HubBody<'sourceChanged'>> = [];
   /** The token `sourceToken` answers a watch with; unset: it answers `CONNECTION_NEEDED`. */
@@ -1024,6 +1026,7 @@ export class FakeHub {
         },
         log: ({ data }) => { this.logs.push(data); },
         connectionUpdate: ({ data }) => { this.connectionUpdates.push(data); },
+        connectionProblem: ({ data }) => { this.connectionProblems.push(data); },
         sourceChanged: ({ data }) => { this.sourcesChanged.push(data); },
         sourceToken: () => {
           if (this.sourceToken === undefined) { throw reject(401, CONNECTION_NEEDED, 'Sign in again.'); }

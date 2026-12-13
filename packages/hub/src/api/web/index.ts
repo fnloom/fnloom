@@ -60,6 +60,7 @@ import { vaultPlugin } from './vault.ts';
 import { versionsPlugin } from './versions.ts';
 import { dataPlugin } from './data.ts';
 import { tablesPlugin } from './tables.ts';
+import { hubEventsPlugin } from './hub-events.ts';
 import { extensionsPlugin } from './extensions.ts';
 import { hubLicensePlugin, type HubLicenseParts } from '../../extensions/license-api.ts';
 import { marketplacePlugin } from '../../marketplace/api.ts';
@@ -80,7 +81,7 @@ export interface WebPluginOptions extends AuthPluginOptions {
 }
 
 /** The subscription a guard looks at, refused when it isn't a socket's. */
-function subscription(io: { readonly ws?: { readonly data: unknown; readonly conn: WsConn } | undefined }): { readonly data: unknown; readonly conn: WsConn } {
+export function subscription(io: { readonly ws?: { readonly data: unknown; readonly conn: WsConn } | undefined }): { readonly data: unknown; readonly conn: WsConn } {
   if (io.ws === undefined) { throw reject(400, 'SOCKET_ONLY', 'live events come over the socket'); }
   return io.ws;
 }
@@ -89,7 +90,7 @@ function subscription(io: { readonly ws?: { readonly data: unknown; readonly con
  * Tell the relay who a socket listens as, then check the sign-in is still on. A sign-out that lands while the guard
  * runs is then caught either way: before the check it is refused here, after it the relay ends the socket.
  */
-async function listenAs(hub: HubServices, conn: WsConn, ctx: { readonly user: { readonly id: ActorId }; readonly jwt: AccessClaims }, watches?: SessionId): Promise<void> {
+export async function listenAs(hub: HubServices, conn: WsConn, ctx: { readonly user: { readonly id: ActorId }; readonly jwt: AccessClaims }, watches?: SessionId): Promise<void> {
   hub.api.relay.listen(conn, { user: ctx.user.id, session: ctx.jwt.session, watches });
   if ((await hub.api.auth.user(ctx.jwt)) === undefined) { throw reject(401, 'SIGNED_OUT', 'sign in again'); }
 }
@@ -185,6 +186,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     dataPlugin(hub, auth),
     ...tablesPlugin(hub, auth),
     eventsPlugin(hub, auth, options.sockets),
+    hubEventsPlugin(hub, systems),
   ];
 }
 

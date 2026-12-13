@@ -705,9 +705,11 @@ export class StoreIndexer implements Indexer {
     const old = this.#document();
     await embedders.promote?.();
     if (this.#document() !== space) { return; }
+    const started = this.#buildStarted;
     this.#lastBuilding = undefined;
     this.#buildStarted = undefined;
     log.info('index.build.done', { space, items, from: old });
+    this.#options.bus.publish('index.rebuilt', { space, items, ms: started === undefined ? 0 : Math.max(0, this.#options.clock() - started) });
     await this.#dropSpace(old);
   }
 

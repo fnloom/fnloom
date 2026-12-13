@@ -7,7 +7,7 @@ summary: "Signatures and options for the run context and services."
 question: "What are the exact signatures and options in the API of the run context and services?"
 when: "When writing code for the run context and services and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-13"
 parent: "fs/authoring.ctx"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -15,11 +15,11 @@ niche: "developer"
 choices:
   - to: "fs/authoring.ctx.reference.fnctx"
     when: "Pick this for FnCtx, Services, SystemCtx, SystemPlace, UndoCtx, AskerCtx, BudgetInfo, RunStatusView, Llm, ForwardModality, ModelInput, ModelOutput, ImageCallOptions, Files, Resources, Types, Log,…"
-  - to: "fs/authoring.ctx.reference.fleets"
-    when: "Pick this for Fleets, FnSearch, VaultReader, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, hubAi, hubAiOf, hubModelId, roleModelId, aeyeModelOf, ModelLink, HubModelLink, harnessAi,…"
+  - to: "fs/authoring.ctx.reference.decisions"
+    when: "Pick this for Decisions, DecideOptions, Fleets, FnSearch, VaultReader, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, hubAi, hubAiOf, hubModelId, roleModelId, aeyeModelOf, ModelLink,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [FnCtx … DecideOptions](context:fs/authoring.ctx.reference.fnctx)
-- [Fleets … wireRequest](context:fs/authoring.ctx.reference.fleets)
+- [FnCtx … ProposeOptions](context:fs/authoring.ctx.reference.fnctx)
+- [Decisions … wireRequest](context:fs/authoring.ctx.reference.decisions)

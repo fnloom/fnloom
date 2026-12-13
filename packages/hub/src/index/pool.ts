@@ -35,7 +35,7 @@
 import type { Logger } from '@ayepi/log';
 import { isEmbedImage, type AttributionShare, type EmbedInput, type EmbedTask, type PoolMemberStatus, type PoolStatus, type QualifiedName } from '@fnloom/core';
 import { messageOf } from '../catalog/scope.ts';
-import { PoolMembers, type Backoff, type Member as PoolEntry } from '../models/pool-members.ts';
+import { PoolMembers, type Backoff, type Member as PoolEntry, type PoolHealth } from '../models/pool-members.ts';
 import { waitedOn, type EmbedLane } from './batch.ts';
 
 /** The lanes, highest first: an instance with a free slot takes from the first that has work for it. */
@@ -87,6 +87,8 @@ export interface EmbedPoolOptions {
   readonly probe?: number;
   /** Background work per instance: the most inputs in one call, and the most such calls at once (absent: no limit beyond the instance's). */
   readonly background?: EmbedBackground;
+  /** Hears an instance go down (backed off three times in a row) and recover. */
+  readonly health?: (health: PoolHealth) => void;
 }
 
 /** How background work is cut up for an instance, so a chat query waits behind little of it there. */
@@ -142,7 +144,7 @@ export class EmbedPool {
   constructor(options: EmbedPoolOptions) {
     this.#o = options;
     this.#clock = options.clock ?? Date.now;
-    this.#members = new PoolMembers(options.backoff, this.#clock);
+    this.#members = new PoolMembers(options.backoff, this.#clock, options.health);
   }
 
   get name(): QualifiedName {

@@ -69,7 +69,15 @@ export interface JobSchedulerOptions {
   /** How often the queue is polled for a firing (ms). */
   readonly poll?: number;
   readonly clock?: () => number;
+  /**
+   * Hears a job that threw `JOB_FAILING_AFTER` firings in a row on this hub (`hub/job.failed`), once until it runs
+   * cleanly again.
+   */
+  readonly failing?: (report: { readonly job: string; readonly error: string; readonly count: number }) => void;
 }
+
+/** Firings in a row a job throws before it is reported failing. */
+export const JOB_FAILING_AFTER = 3;
 
 /** A firing on the queue. */
 interface Firing {
@@ -100,9 +108,13 @@ export class JobScheduler {
   /** Each job's next occurrence, as its schedule computed it. */
   readonly #due = new Map<string, number>();
   readonly #finishWithin: number;
+  readonly #failing: JobSchedulerOptions['failing'];
+  /** Each job's firings that threw in a row. */
+  readonly #failures = new Map<string, number>();
 
   constructor(log: Logger, options: JobSchedulerOptions = {}) {
     this.#log = log;
+    this.#failing = options.failing;
     this.#clock = options.clock ?? Date.now;
     this.#ports = options.ports ?? memoryBackend();
     this.#leases = options.leases;
@@ -257,8 +269,14 @@ export class JobScheduler {
     this.#running.set(job.name, running);
     try {
       await during(`job ${job.name}`, () => job.run(controller.signal, info));
+      this.#failures.delete(job.name);
     } catch (error) {
-      if (!running.handoff) this.#log.warn('job.failed', { job: job.name, key: info.key }, error);
+      if (!running.handoff) {
+        this.#log.warn('job.failed', { job: job.name, key: info.key }, error);
+        const count = (this.#failures.get(job.name) ?? 0) + 1;
+        this.#failures.set(job.name, count);
+        if (count === JOB_FAILING_AFTER) this.#failing?.({ job: job.name, error: error instanceof Error ? error.message : String(error), count });
+      }
     } finally {
       this.#running.delete(job.name);
       stopped?.removeEventListener('abort', onStop);

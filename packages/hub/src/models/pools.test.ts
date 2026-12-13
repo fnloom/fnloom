@@ -9,6 +9,7 @@ import { InstanceName, SystemName, type ProviderModelDecl, type SystemProviderDe
 import { describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
 import { ModelPool, ModelPools, routedProvider, type RouteInput } from './pools.ts';
+import { PoolMembers } from './pool-members.ts';
 import { RemoteProvider, RemoteProviderError } from './remote.ts';
 
 const OLLAMA = SystemName.parse('ollama');
@@ -250,5 +251,28 @@ describe('routedProvider', () => {
     const count = (name: string): number => calls.filter((c) => c === name).length;
     expect(count('a')).toBeGreaterThan(0);
     expect(count('slow')).toBeLessThan(Math.max(count('a'), count('b')));
+  });
+});
+
+describe('pool member health', () => {
+  it('reports a member down after three failures in a row, once, and recovered when it takes work again', () => {
+    let now = 1_000;
+    const heard: unknown[] = [];
+    const members = new PoolMembers<{ provider: string }>({ first: 100, most: 1_000 }, () => now, (health) => { heard.push(health); });
+    members.set([{ provider: 'a' }]);
+    const a = members.get('a');
+    if (a === undefined) throw new Error('no member');
+    members.failed(a, 'refused');
+    members.failed(a, 'refused');
+    expect(heard).toEqual([]);
+    members.failed(a, 'refused');
+    members.failed(a, 'refused');
+    expect(heard).toEqual([{ kind: 'down', provider: 'a', error: 'refused', until: 1_400 }]);
+    now = 61_000;
+    members.succeeded(a, 1, 10);
+    expect(heard[1]).toEqual({ kind: 'recovered', provider: 'a', downFor: 60_000 });
+    // one failure after recovering isn't down
+    members.failed(a, 'refused');
+    expect(heard).toHaveLength(2);
   });
 });

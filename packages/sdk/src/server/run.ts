@@ -438,6 +438,15 @@ export class ActiveRun {
         const hub = await env.hub.ready(signal);
         await hub.call('connectionUpdate', { connection: connection.id, update });
       },
+      connectionProblem: async (problem) => {
+        const connection = request.connection;
+        if (connection === undefined) { throw new Error(`Run ${this.id} acts as no connection.`); }
+        const hub = await env.hub.ready(signal);
+        const text = problem.slice(0, 300);
+        // a hub without events hears it as an expired connection, which it already knows
+        if (env.events?.hubHasEvents() === true) await hub.call('connectionProblem', { connection: connection.id, problem: text });
+        else await hub.call('connectionUpdate', { connection: connection.id, update: { expired: text } });
+      },
       shareFn: async (fn, share) => {
         const hub = await env.hub.ready(signal);
         await hub.call('shareFn', { run: this.id, fn, share });

@@ -22,9 +22,10 @@
 import type { Logger } from '@ayepi/log';
 import {
   EVENT_BATCH_MAX, EVENT_BEHIND_AGE, EVENT_BEHIND_EVENTS, EVENT_DELIVERY_BYTES_MAX, EVENT_GAP_GIVE_UP, EVENT_PAGE, EVENT_POISON_AFTER, eventView, matchesEventPattern,
-  type ActorId, type EventConsumerKind, type EventConsumerRecord, type EventGap, type EventRecord, type EventView,
+  type ActorId, type QualifiedName, type EventConsumerKind, type EventConsumerRecord, type EventGap, type EventRecord, type EventView,
 } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
+import { allRows } from '../store/rows.ts';
 import type { HeldLease, NamedLeases } from '../updates/ownership.ts';
 import { AudienceJudge, type EventVisibility } from './audience.ts';
 
@@ -48,6 +49,11 @@ export interface ConsumerSpec {
   readonly owner?: ActorId;
   /** Take a batch; resolve once it is durably taken. Throw `ConsumerPaused` when it can't take any now. */
   handle(events: readonly EventView[]): Promise<void>;
+  /**
+   * An event type it hears was turned off by an admin (it hears nothing of it until it is on again), or on again:
+   * told once per switch, so the trigger engine can pause its triggers and tell their owners once.
+   */
+  switched?(name: QualifiedName, enabled: boolean): void | Promise<void>;
 }
 
 /** A registered consumer. */
@@ -85,6 +91,7 @@ const MAX_GAPS = 1_000;
 /** One running consumer. */
 class Consumer implements ConsumerHandle {
   readonly #spec: ConsumerSpec;
+  get spec(): ConsumerSpec { return this.#spec; }
   readonly #deps: EventConsumersDeps;
   #stopped = false;
   #wake: (() => void) | undefined;
@@ -332,6 +339,30 @@ export class EventConsumers {
   get(id: string): ConsumerHandle | undefined {
     const consumer = this.#consumers.get(id);
     return consumer === undefined ? undefined : { poke: () => { consumer.poke(); }, step: () => consumer.step(), stop: () => consumer.stop() };
+  }
+
+  /**
+   * An admin turned an event type off or on: every stored consumer whose patterns match it notes it (`off`), and each
+   * one this hub drives that has a `switched` hook hears it once. Answers the ids of the consumers that hear it.
+   */
+  async switched(name: QualifiedName, family: string | undefined, enabled: boolean): Promise<string[]> {
+    const table = this.#deps.store.table('eventConsumers');
+    const heard: string[] = [];
+    for (const row of await allRows(table)) {
+      if (!row.filter.some((pattern) => matchesEventPattern(pattern, name, family))) continue;
+      heard.push(row.id);
+      const off = new Set(row.off ?? []);
+      if (enabled) off.delete(name); else off.add(name);
+      const { off: _off, ...rest } = row;
+      await table.put({ ...rest, ...(off.size === 0 ? {} : { off: [...off].sort() }), updatedAt: this.#deps.clock() });
+      const spec = this.#consumers.get(row.id)?.spec;
+      try {
+        await spec?.switched?.(name, enabled);
+      } catch (error) {
+        this.#deps.log.warn('events.consumer.switched-failed', { consumer: row.id, event: name, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return heard;
   }
 
   /** Wake every consumer (an event was stored here or on another hub). */

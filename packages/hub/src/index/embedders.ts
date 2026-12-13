@@ -476,7 +476,13 @@ export class SystemEmbedders implements Embedders {
       let embedder = this.#embedders.get(name);
       if (embedder?.fingerprint !== undefined && embedder.fingerprint !== poolFingerprint(first.model)) { embedder.pool.setMembers([]); embedder = undefined; }
       if (embedder === undefined) {
-        embedder = new PooledEmbedder(name, first.model, new EmbedPool({ name, log, backoff: this.#settings.backoff, attempts: this.#settings.attempts, background: this.#settings.background }));
+        embedder = new PooledEmbedder(name, first.model, new EmbedPool({
+          name, log, backoff: this.#settings.backoff, attempts: this.#settings.attempts, background: this.#settings.background,
+          health: (health) => {
+            if (health.kind === 'down') this.#options.bus.publish('provider.down', { provider: health.provider, pool: name, error: health.error, until: health.until });
+            else this.#options.bus.publish('provider.recovered', { provider: health.provider, pool: name, downFor: health.downFor });
+          },
+        }));
         this.#embedders.set(name, embedder);
         changed = true;
       }

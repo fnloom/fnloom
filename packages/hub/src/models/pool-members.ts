@@ -15,6 +15,14 @@
 /** How much a new measurement moves a moving average. */
 export const ALPHA = 0.3;
 
+/** Failures in a row after which an instance is reported down (`hub/provider.down`). */
+export const DOWN_AFTER = 3;
+
+/** An instance reported down (`DOWN_AFTER` failures in a row), or taking work again after (`PoolMembers` `health`). */
+export type PoolHealth =
+  | { readonly kind: 'down'; readonly provider: string; readonly error: string; readonly until: number }
+  | { readonly kind: 'recovered'; readonly provider: string; readonly downFor: number };
+
 /** Where an instance is: taking work, backed off, or trying one piece of work after its wait. */
 export type MemberState = 'up' | 'down' | 'probing';
 
@@ -42,6 +50,10 @@ export interface Member<S extends { readonly provider: string }> {
   /** Its next backoff wait. */
   wait: number;
   lastError?: string;
+  /** Failures in a row (a success resets it). */
+  streak?: number;
+  /** When it was reported down, until it takes work again. */
+  downSince?: number;
 }
 
 /** The members of one pool, by provider key, in the order they were set. */
@@ -50,9 +62,13 @@ export class PoolMembers<S extends { readonly provider: string }> {
   readonly #backoff: Backoff;
   readonly #clock: () => number;
 
-  constructor(backoff: Backoff, clock: () => number) {
+  readonly #health: ((health: PoolHealth) => void) | undefined;
+
+  /** `health` hears an instance go down after `DOWN_AFTER` failures in a row, and recover when it takes work again. */
+  constructor(backoff: Backoff, clock: () => number, health?: (health: PoolHealth) => void) {
     this.#backoff = backoff;
     this.#clock = clock;
+    this.#health = health;
   }
 
   /** The instances now; ones already known keep what was measured of them. */
@@ -119,6 +135,12 @@ export class PoolMembers<S extends { readonly provider: string }> {
     member.state = 'up';
     member.wait = this.#backoff.first;
     delete member.lastError;
+    member.streak = 0;
+    if (member.downSince !== undefined) {
+      const downFor = this.#clock() - member.downSince;
+      delete member.downSince;
+      this.#health?.({ kind: 'recovered', provider: member.spec.provider, downFor });
+    }
     return back;
   }
 
@@ -130,6 +152,11 @@ export class PoolMembers<S extends { readonly provider: string }> {
     member.state = 'down';
     member.until = this.#clock() + wait;
     member.wait = Math.min(this.#backoff.most, wait * 2);
+    member.streak = (member.streak ?? 0) + 1;
+    if (member.streak === DOWN_AFTER && member.downSince === undefined) {
+      member.downSince = this.#clock();
+      this.#health?.({ kind: 'down', provider: member.spec.provider, error: message, until: member.until });
+    }
     return wait;
   }
 

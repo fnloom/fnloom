@@ -110,6 +110,8 @@ export class HubLedger implements Ledger {
   #checking: Promise<unknown> = Promise.resolve();
   /** Every budget as last read, kept while the budgets' generation stays the same (`BUDGETS_GENERATION`). */
   #budgets: { readonly generation: string; readonly rules: readonly BudgetRule[] } | undefined;
+  /** Budgets (and whose allowance) told past 80%, until their period turns over: told once per period. */
+  readonly #warned = new Map<string, number>();
 
   constructor(deps: LedgerDeps, spend: SpendReader) {
     this.#deps = deps;
@@ -190,8 +192,9 @@ export class HubLedger implements Ledger {
     const { settings } = this.#deps;
     const overrun = 1 + settings.execution.FNLOOM_BUDGET_OVERRUN;
     for (const rule of rules) {
-      const over = overLimit(rule, await this.#counted(rule, actor, now), want, overrun);
-      if (over === undefined) continue;
+      const used = await this.#counted(rule, actor, now);
+      const over = overLimit(rule, used, want, overrun);
+      if (over === undefined) { this.#warn(rule, actor, used.cost + want.estimate, now); continue; }
       const reason = `the ${budgetLabel(rule.target, rule.share)} of ${limitText(rule, over)} is used up`;
       const refuse = { ok: false, budget: rule.id, limit: over, reason } as const;
       const wait = { ...refuse, wait: settings.execution.FNLOOM_BUDGET_RECHECK };
@@ -205,6 +208,19 @@ export class HubLedger implements Ledger {
       }
     }
     return undefined;
+  }
+
+  /**
+   * A budget past 80% of its cost (`hub/budget.warning`): told once per budget (and person, for a budget each member
+   * of a group gets) per period, a per-turn budget never (it is the turn's own cap).
+   */
+  #warn(rule: BudgetRule, actor: ActorId, used: Usd, now: number): void {
+    if (rule.period === 'per-turn' || rule.maxCost <= 0 || used < rule.maxCost * 0.8) return;
+    const key = `${rule.id}|${rule.share === 'each' || rule.target.scope === 'user' ? actor : ''}`;
+    const until = this.#warned.get(key);
+    if (until !== undefined && until > now) return;
+    this.#warned.set(key, rule.period === 'all-time' ? Number.MAX_SAFE_INTEGER : now + rule.period.window);
+    this.#deps.bus.publish('budget.warning', { budget: rule, ...(rule.target.scope === 'hub' ? {} : { person: actor }), used });
   }
 
   /** Hold a call's estimate against its budgets. */

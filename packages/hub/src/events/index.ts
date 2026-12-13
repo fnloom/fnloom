@@ -18,7 +18,7 @@
  *   retention sweep's `removed` hook takes the ids it deletes (drop their text and vectors).
  * - **Agent fns**: `service.page`/`get` with the asker's viewer, `catalog.list` for the catalog fn.
  */
-import { splitName, SystemName, type JsonObject } from '@fnloom/core';
+import { splitName, SystemName, type JsonObject, type QualifiedName } from '@fnloom/core';
 import { NamedLeases } from '../updates/ownership.ts';
 import type { ScheduledJob } from '../jobs/index.ts';
 import type { ModuleFactory } from '../boot/index.ts';
@@ -29,6 +29,10 @@ import { EventConsumers } from './consumers.ts';
 import { eventsLinkPlugin, SystemListeners } from './link.ts';
 import { sweepEvents } from './retention.ts';
 import { EventService, raiseSeqFloor } from './service.ts';
+import { EventsAdmin } from './admin.ts';
+import { NativeEventBridge } from './native.ts';
+import { RecordEvents, recordEventDecls } from './records.ts';
+import { allRows } from '../store/rows.ts';
 
 export { AudienceJudge, type EventViewer, type EventVisibility } from './audience.ts';
 export { EventCatalog, HUB_EVENTS_SYSTEM, catalogStoredEvents, defaultSettings, typeHashOf, type CatalogEntry, type EventSettingChange } from './catalog.ts';
@@ -37,6 +41,9 @@ export { EventRateGate } from './rate.ts';
 export { sweepEvents, type SweepReport } from './retention.ts';
 export { EventService, raiseSeqFloor, SEQ_KEY, type EmitDone, type EmitSource, type HubEmit, type RunCause } from './service.ts';
 export { SystemListeners, eventsLinkPlugin, EVENTS_LINK_SPEC } from './link.ts';
+export { EventsAdmin, logItem, readEventsSettings, type EventsAsker } from './admin.ts';
+export { NativeEventBridge, licenseEnding, LICENSE_WARN_DAYS } from './native.ts';
+export { RecordEvents, recordEventDecls, recordPayload, changedFields, isSyncedType, type RecordChangeIn, type RecordChangeBy, type StoredType } from './records.ts';
 
 /** The events module's services (`HubServices.events`). */
 export interface EventsServices {
@@ -44,6 +51,12 @@ export interface EventsServices {
   readonly catalog: EventCatalog;
   readonly consumers: EventConsumers;
   readonly systems: SystemListeners;
+  /** Writes record events inside a record save's transaction, folding big calls (the data service's). */
+  readonly records: RecordEvents;
+  /** The admin API: the log, one event, the catalog and its switches, counts, consumers, settings, the tail. */
+  readonly admin: EventsAdmin;
+  /** Catalog a system's record events from its stored types now (its contract changed). */
+  syncRecordEvents(system: SystemName): Promise<void>;
   /** Its scheduled jobs (retention, hourly), which the hub runs once across the hubs on the data. */
   jobs(): ScheduledJob[];
 }
@@ -69,6 +82,8 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
       if (change.setting === 'enabled') {
         const system = SystemName.safeParse(splitName(change.event).system);
         if (system.success) void systems.tellOn(system.data);
+        // its listeners pause (or go on again), each told once
+        void switched(change.event, change.to === 'true');
       }
     },
   });
@@ -84,6 +99,33 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
   const systems = new SystemListeners({
     links: () => hub.link.connections, catalog: () => hub.catalog, events: () => catalog, consumers: () => consumers, log: hub.log,
   });
+  const records = new RecordEvents({ service: () => service });
+  const admin = new EventsAdmin({ store: hub.store, clock: hub.clock, catalog, scope: (actor) => hub.access.scope(actor), bus: hub.bus });
+  const native = new NativeEventBridge({
+    bus: hub.bus, service: () => service, store: hub.store, log: hub.log,
+    capabilities: () => hub.capabilities.list(),
+    systemInfo: async (system) => {
+      const parsed = SystemName.safeParse(system);
+      if (!parsed.success) return undefined;
+      const connection = hub.link.connections.connections(parsed.data)[0];
+      return { version: (await hub.catalog.manifest(parsed.data))?.version ?? '', protocol: connection?.protocol ?? 0 };
+    },
+    fnVisibility: async (fn) => (await hub.access.sharing({ kind: 'fn', fn: fn as QualifiedName })).visibility, // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a fn name the catalog just reported
+  });
+  /** An event type turned off or on: its consumers note it and hear it once. */
+  const switched = async (name: QualifiedName, enabled: boolean): Promise<void> => {
+    try {
+      const family = (await catalog.get(name))?.record.decl.family;
+      await consumers.switched(name, family, enabled);
+    } catch (error) {
+      hub.log.warn('events.switched.failed', { event: name, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  /** A system's record events, from its stored types now. */
+  const syncRecordEvents = async (system: SystemName): Promise<void> => {
+    const types = (await hub.catalog.typesOf(system)).flatMap((type) => (type.records === undefined ? [] : [{ ...type, records: type.records }]));
+    await catalog.declare(system, types.flatMap(recordEventDecls), 'record');
+  };
   const stops: Array<() => void> = [];
   const jobs = (): ScheduledJob[] => [{
     name: 'events.retention', every: RETENTION_EVERY, onHold: 'handoff',
@@ -95,7 +137,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     },
   }];
   return {
-    services: { service, catalog, consumers, systems, jobs },
+    services: { service, catalog, consumers, systems, records, admin, syncRecordEvents, jobs },
     hooks: {
       work: {
         up: async () => {
@@ -104,14 +146,26 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
             dataStep(HUB_DATA_STEPS.eventsCatalog, () => catalogStoredEvents(hub.store, catalog)),
             dataStep(HUB_DATA_STEPS.eventsSeqFloor, () => raiseSeqFloor(hub.store)),
           ], { version: HUB_INFO.version, clock: hub.clock });
+          // every stored type's record events (a type added or changed while this version wasn't running)
+          for (const system of [HUB_EVENTS_SYSTEM, ...(await allRows(hub.store.table('systems'))).map((row) => row.name)]) {
+            await syncRecordEvents(system).catch((error: unknown) => { hub.log.warn('events.records.sync-failed', { system, error: error instanceof Error ? error.message : String(error) }); });
+          }
           service.start();
+          native.start();
           // a stored event (here, or on another hub on the data) wakes the consumers at once
           stops.push(hub.bus.subscribe('event', () => { consumers.poke(); }));
           if (context.remoteBus !== undefined) stops.push(context.remoteBus.subscribe('event', () => { consumers.poke(); }));
-          stops.push(hub.bus.subscribe('system.contract', ({ system }) => systems.contractChanged(system)));
+          stops.push(hub.bus.subscribe('system.contract', ({ system }) => {
+            void syncRecordEvents(system).catch((error: unknown) => { hub.log.warn('events.records.sync-failed', { system, error: error instanceof Error ? error.message : String(error) }); });
+            return systems.contractChanged(system);
+          }));
           consumers.start();
+          await emitHub('hub.started', { version: HUB_INFO.version, boot, replicas: 1 });
         },
         pre: async () => {
+          await emitHub('hub.stopping', { version: HUB_INFO.version, boot, why: 'stopping or handing over' }).catch(() => undefined);
+          native.stop();
+          await native.idle();
           for (const stop of stops.splice(0)) stop();
           await systems.stop();
           await consumers.stop();

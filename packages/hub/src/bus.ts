@@ -10,7 +10,7 @@ import type {
   FormKind, OutputLine, ResourceRoot, ResourceUri, RunId, RunUpdate, SessionControls, SessionId, SessionSummary, StateFieldValue, SystemName, SystemStatus, Notification,
   HubIdentity, ModelRole, StreamedCite, TurnId, Compaction,
   ZdrUse, AccessTarget, ShareRule, VaultUse, ModelCallId, Modality, Usd, ContextStatusAction, ChatAccess, ContextTraceId, TraceStep, ContextGroupId, ContextSourceId, SourceAuditRecord, SourceChange,
-  Json, EventId,
+  Json, EventId, ConnectionId,
 } from '@fnloom/core';
 
 /** Every internal event, by name. */
@@ -160,6 +160,33 @@ export interface HubEvents {
    * durable consumers here and, crossing hubs, on every hub that shares the data.
    */
   'event': { seq: number; id: EventId; name: QualifiedName; system: SystemName };
+  // ─── Facts the events module stores as hub events (`events/native.ts`) ───
+  /**
+   * A person's connection failed even after a refresh, so it needs connecting again (`connections/service.ts`: a
+   * refresh refused, a system's `connectionUpdate` with `expired`, or its `connectionProblem`). Published once, when it
+   * goes from connected to needing it.
+   */
+  'connection.problem': { connection: ConnectionId; system: SystemName; person: ActorId; account: string; problem: string };
+  /** A budget passed 80% of its limit (`execution/ledger.ts`), once per budget (and person) per period. */
+  'budget.warning': { budget: BudgetRule; person?: ActorId | undefined; used: Usd };
+  /** A model pool member was backed off three times in a row (`models/pool-members.ts`), or took work again after. */
+  'provider.down': { provider: string; pool: string; error: string; until: number };
+  'provider.recovered': { provider: string; pool: string; downFor: number };
+  /** The update feed has a newer version than the last one found (`updates/service.ts`). */
+  'update.available': { version: string; notes: string; channel: string };
+  /** An install started, finished or failed (`updates/service.ts`). */
+  'update.started': { from: string; to: string; stage?: string | undefined };
+  'update.applied': { from: string; to: string };
+  'update.failed': { from: string; to: string; stage?: string | undefined; error: string };
+  /** A copy of the hub's data was made, or failed (an update's backup step). */
+  'backup.done': { where: string; bytes?: number | undefined };
+  'backup.failed': { where: string; error: string };
+  /** A scheduled job threw three firings in a row (`jobs/index.ts`). */
+  'job.failed': { job: string; error: string; count: number };
+  /** 30, 7 and 1 days before a license's updates or the license itself end. */
+  'license.expiring': { edition: string; endsAt: number; what: 'updates' | 'license'; days: number };
+  /** The index finished building a new space after an embedder change (`index/indexer.ts`). */
+  'index.rebuilt': { space: string; items: number; ms: number };
   'worker.task': {
     task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined;
     wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined;
