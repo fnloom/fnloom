@@ -31,6 +31,12 @@ const LEAST_PAGE = 10;
  */
 export const PAGE_BUDGET = 20;
 
+/**
+ * How much more than its share of a bigger page's time a smaller page may take before shrinking counts as not paying
+ * (the read's time is a cost per call, not per row) and pages stop shrinking.
+ */
+const SHRINK_PAYS = 1.5;
+
 /** The size of the next page, from how long a page of `limit` rows took: toward `PAGE_BUDGET`, within bounds. */
 export function nextPageSize(limit: number, took: number): number {
   if (took > PAGE_BUDGET) return Math.max(LEAST_PAGE, Math.floor((limit * PAGE_BUDGET) / took));
@@ -47,11 +53,19 @@ export function nextPageSize(limit: number, took: number): number {
 export async function* rows<Row, Key>(table: Table<Row, Key>, query: RowsQuery<Row> = {}): AsyncGenerator<Row> {
   let cursor: string | undefined;
   let limit = FIRST_PAGE;
+  // the smallest page that still read faster than a bigger one: a read whose time is mostly a fixed cost per call (a
+  // seek, a busy machine) gets no shorter from smaller pages, only more of them, so pages stop shrinking there
+  let floor = LEAST_PAGE;
+  let last: { limit: number; took: number } | undefined;
   do {
     if (cursor !== undefined) await yieldToLoop();
     const started = performance.now();
     const page = await table.find({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) });
-    limit = nextPageSize(limit, performance.now() - started);
+    const took = performance.now() - started;
+    // a smaller page that took more than its share of the bigger one's time: shrinking isn't paying, hold this size
+    if (last !== undefined && limit < last.limit && took > (last.took * limit) / last.limit * SHRINK_PAYS) floor = Math.max(floor, last.limit);
+    last = { limit, took };
+    limit = Math.max(floor, nextPageSize(limit, took));
     yield* page.items;
     cursor = page.cursor;
   } while (cursor !== undefined);
