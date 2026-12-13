@@ -21,6 +21,7 @@ import { targetProblems } from './exec/kind.ts';
 import type { TaskFns } from './fns.ts';
 import { guard } from './fns.ts';
 import { boardRows, indexTask } from './records.ts';
+import { boardChanged } from './events.ts';
 import { invalid, refused, Session, type ServiceDeps, type TaskCtx } from './service.ts';
 
 /** The stored types, as `ctx.data` takes them. */
@@ -112,11 +113,12 @@ export function setupFns(deps: ServiceDeps): Pick<TaskFns, 'setup' | 'board_save
           await s.spend(1);
           const value: BoardValue = {
             name, owner: had?.value.owner ?? s.who.id, members: args.members ?? had?.value.members ?? [],
-            ...pick(args, had?.value, ['description', 'defaultType', 'color', 'spendCap', 'paused'] as const),
+            ...pick(args, had?.value, ['description', 'defaultType', 'color', 'spendCap', 'paused', 'dueSoon'] as const),
           };
           const saved = await ctx.data.save(Board, value, args.id === undefined ? {} : { id: args.id });
           const rows = boardRows(saved.id, value);
           await s.store.putBoard(rows.row, rows.members);
+          await boardChanged(ctx, saved.id, had?.value, value, s.who.caller);
           return ctx.done({ id: saved.id, name });
         });
       },

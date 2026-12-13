@@ -238,6 +238,8 @@ export const BoardShape = g.obj({
   spendCap: g.optional(g.num({ min: 0 })),
   /** Pause-all: no executor starts on it while true. */
   paused: g.optional(g.bool()),
+  /** How long before a task is due it counts as due soon (`tasks/task.due_soon`), in ms; default 24 hours. */
+  dueSoon: g.optional(g.duration()),
 });
 export type BoardValue = Infer<typeof BoardShape>;
 

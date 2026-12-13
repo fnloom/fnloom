@@ -9,6 +9,15 @@ free time, and, as they allow, add, change and cancel events for them.
 - "Find an hour next week when the whole review group is free."
 - "Add a weekly sync on Mondays at 9 with ada@example.com."
 - "Cancel today's standup and tell everyone I'm out sick."
+- "Ten minutes before each meeting, send me its notes." (with triggers, on a synced calendar)
+
+## What it tells
+
+It tells what happens to the person's calendar as events, for triggers and other systems, the same from Google
+Calendar and Outlook (so one trigger can listen to both): an event added, changed, cancelled or removed, guests added
+or taken off, an invitation received or answered, an event starting soon (on synced calendars), and its sync's own
+moments (turned on, paused, a pass with changes, failed). Events a person's calendar sync first copies are not told
+one by one. Looking for free time is told too, once an admin turns it on.
 
 ## What it needs
 

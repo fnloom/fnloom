@@ -10,7 +10,8 @@ import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, 
 import { calendarSyncWords, eventRecordType } from '@fnloom/calendar-kit/sync';
 import { ConnectDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, action, g, hub, store, system, type, wireType } from '@fnloom/sdk';
-import { SYNC_DEFAULTS, SYNC_GROUP, syncFns, syncKind } from '@fnloom/sdk/sync';
+import { SYNC_DEFAULTS, SYNC_GROUP, syncEvents, syncFns, syncKind } from '@fnloom/sdk/sync';
+import { calendarEvents } from '@fnloom/calendar-kit/events';
 
 /**
  * The scopes every sign-in asks Google for: the calendar list, and the events (read, add, change, delete, answer
@@ -77,8 +78,9 @@ const declared = system('google-calendar', {
   // its API groups: the hub indexes its fns by them (`google-calendar/api`, `google-calendar/api.<group>`)
   groups: [...CALENDAR_GROUPS, SYNC_GROUP],
   // the hosts it calls: the Calendar API, and Google's token and account endpoints (refresh, revoke, who signed in);
-  // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn)
-  grants: { hub: ['connections', 'data', 'runs', 'fns'], calls: [hub.fns.fns_save.name], network: ['www.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com'] },
+  // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn); events:
+  // what happens to the person's calendar and its sync
+  grants: { hub: ['connections', 'data', 'runs', 'fns', 'events'], calls: [hub.fns.fns_save.name], network: ['www.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com'] },
   // the client secret is sealed by the hub and never shown again
   configSecrets: ['clientSecret'],
   // its config page (client/GoogleCalendarConfig.vue): how people sign in, the older connections' Google app with a
@@ -106,6 +108,8 @@ const declared = system('google-calendar', {
       }),
     },
     types: { Event, CalendarEvent },
+    // what happens to the person's calendar (the calendar kit's events, `*/event.created` across both calendars) and to its sync
+    events: { ...calendarEvents, ...syncEvents },
     kinds: { sync: syncKind(CALENDAR_SYNC_WORDS) },
     fns: { ...calendarFns(Event.shape, GOOGLE_WORDS), ...syncFns(CALENDAR_SYNC_WORDS) },
     store: store({ description: 'Calendar sync\'s state: each synced calendar\'s settings, sync token and progress, and which record each synced event is.' }),

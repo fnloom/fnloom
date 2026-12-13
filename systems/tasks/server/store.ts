@@ -95,7 +95,7 @@ export interface TasksDb extends StoreDb {
   transitions: { id: string; task: string; from_state: string | null; to_state: string; from_sub: string | null; to_sub: string | null; by: string; run: string | null; note: string | null; at: number };
   task_runs: { task: string; run: string; cost_at_start: number };
   history: { task: string; type: string | null; assignee: string | null; board: string; text: string; embedding: unknown; estimate: unknown; actual: unknown; est_time: number | null; act_time: number | null; done_at: number };
-  boards: { id: string; owner: string; name: string; paused: boolean };
+  boards: { id: string; owner: string; name: string; paused: boolean; due_soon: number | null };
   board_members: { board: string; actor: string; role: string };
   caps: { key: string; n: number; until: number };
   outbox: { id: string; to_actor: string; task: string; title: string; body: string; at: number; sent: boolean };
@@ -314,6 +314,11 @@ export const tasksMigrations: readonly Migration[] = [
       .execute();
     await db.schema.createIndex('tasks_type').on('tasks').columns(['type', 'state']).execute();
   }),
+  // events: the date scan reads scheduled times by index, and each board's "due soon" window
+  migration('006-events', async (db) => {
+    await db.schema.createIndex('tasks_scheduled').on('tasks').column('scheduled').execute();
+    await db.schema.alterTable('boards').addColumn('due_soon', 'bigint').execute();
+  }),
 ];
 
 const RelationRow = z.object({ from_id: z.string(), to_id: z.string(), kind: z.enum(RELATION_KINDS) });
@@ -326,7 +331,7 @@ const HistoryDbRow = z.object({
 });
 const MemberRow = z.object({ board: z.string(), actor: z.string(), role: z.enum(BOARD_ROLES) });
 const TypeTimeRow = z.object({ type: z.string(), avg: z.coerce.number() });
-const BoardRow = z.object({ id: z.string(), owner: z.string(), name: z.string(), paused: z.boolean() });
+const BoardRow = z.object({ id: z.string(), owner: z.string(), name: z.string(), paused: z.boolean(), due_soon: z.coerce.number().nullable().optional().transform((v) => v ?? null) });
 export type BoardRow = z.infer<typeof BoardRow>;
 const OutboxRow = z.object({ id: z.string(), to_actor: z.string(), task: z.string(), title: z.string(), body: z.string(), at: z.coerce.number() });
 export type OutboxRow = z.infer<typeof OutboxRow>;
@@ -360,10 +365,27 @@ export interface IndexFilter {
 /** How `find` sorts. */
 export type IndexSort = 'urgency' | 'due' | 'priority' | 'updated' | 'created' | 'name' | 'level' | 'subStatus';
 
+/**
+ * What a working-out of the graph flipped, for the events (`server/events.ts graphFlips`): a task that became ready
+ * (and whether it was blocked before), one that is no longer blocked but not ready, or a board whose critical path
+ * changed (its critical tasks now, and when they finish).
+ */
+export type GraphFlip =
+  | { readonly kind: 'ready'; readonly task: string; readonly wasBlocked: boolean }
+  | { readonly kind: 'unblocked'; readonly task: string }
+  | { readonly kind: 'critical'; readonly board: string; readonly tasks: string[]; readonly finish: number | undefined };
+
+/** How many flips are kept for the dispatcher at most. */
+const MAX_FLIPS = 2000;
+
 /** The tasks system's store tables, one step at a time. */
 export class TaskStore {
   readonly db: Db;
   readonly #source: StoreSource;
+  /** What the graph's workings-out flipped since the dispatcher last told them (`takeFlips`); the oldest go past 2000. */
+  #flips: GraphFlip[] = [];
+  /** Keys `markOnce` has seen in this process, so a scan asks the store only for new ones. */
+  readonly #marked = new Set<string>();
   #turn: Promise<unknown> = Promise.resolve();
   #graph: Promise<unknown> = Promise.resolve();
 
@@ -811,7 +833,7 @@ export class TaskStore {
     return { rows: [...undone, ...await this.rows([...more])], relations };
   }
 
-  /** Write the graph's columns back (only rows that changed) and mark the graph fresh. */
+  /** Write the graph's columns back (only rows that changed) and mark the graph fresh; what flipped is kept (`takeFlips`). */
   async writeGraph(columns: ReadonlyMap<string, GraphColumns>, before: ReadonlyMap<string, IndexRow>, at: number, gen: number): Promise<void> {
     await this.tx(async (tx) => {
       for (const [id, next] of columns) {
@@ -822,7 +844,79 @@ export class TaskStore {
       // fresh only if nothing changed since it was read; else the next read works it out again
       await tx.updateTable('graph_state').set({ dirty: false, at }).where('key', '=', 'graph').where('gen', '=', gen).execute();
     });
+    this.#keepFlips(graphFlips(columns, before));
   }
+
+  #keepFlips(flips: readonly GraphFlip[]): void {
+    if (flips.length === 0) { return; }
+    this.#flips.push(...flips);
+    if (this.#flips.length > MAX_FLIPS) { this.#flips = this.#flips.slice(-MAX_FLIPS); }
+  }
+
+  /** What the graph flipped since the last call, oldest first (the dispatcher tells them as events). */
+  takeFlips(): GraphFlip[] {
+    const flips = this.#flips;
+    this.#flips = [];
+    return flips;
+  }
+
+  // ── The date scan ─────────────────────────────────────────────────────────
+
+  /** Tasks not done or cancelled whose due date or scheduled time is within [from, to], soonest first (at most 2000). */
+  async datesBetween(column: 'due' | 'scheduled', from: number, to: number): Promise<IndexRow[]> {
+    const rows = await this.db.selectFrom('tasks').selectAll()
+      .where(column, 'is not', null).where(column, '>=', from).where(column, '<=', to).where('state', 'not in', [...CLOSED_STATES])
+      .orderBy(column, 'asc').limit(2000).execute();
+    return rows.map((row) => IndexRow.parse(row));
+  }
+
+  /** The "due soon" windows boards set (ms). */
+  async dueSoonWindows(): Promise<number[]> {
+    const rows = await this.db.selectFrom('boards').select('due_soon').where('due_soon', 'is not', null).execute();
+    return rows.flatMap((row) => (row.due_soon === null ? [] : [Num.parse(row.due_soon)]));
+  }
+
+  /** A board's "due soon" window (ms), when it sets one. */
+  async dueSoonOf(board: string): Promise<number | undefined> {
+    const row = await this.db.selectFrom('boards').select('due_soon').where('id', '=', board).executeTakeFirst();
+    return row?.due_soon === null || row?.due_soon === undefined ? undefined : Num.parse(row.due_soon);
+  }
+
+  /**
+   * Note a key once (kept until `until`): true the first time, false while it is kept. The scan's way to tell each
+   * date once; a key seen in this process isn't asked of the store again.
+   */
+  async markOnce(key: string, until: number, now: number): Promise<boolean> {
+    if (this.#marked.has(key)) { return false; }
+    const first = await this.bump(key, 1, until, now) === 1;
+    if (this.#marked.size >= 50_000) { this.#marked.clear(); }
+    this.#marked.add(key);
+    return first;
+  }
+
+  /** Clear counters and marks whose time is over. */
+  async pruneCaps(now: number): Promise<void> {
+    await this.db.deleteFrom('caps').where('until', '<', now).execute();
+  }
+}
+
+/** What a working-out flipped: ready, unblocked, and each board's critical tasks when they changed. */
+function graphFlips(columns: ReadonlyMap<string, GraphColumns>, before: ReadonlyMap<string, IndexRow>): GraphFlip[] {
+  const flips: GraphFlip[] = [];
+  const boards = new Set<string>();
+  for (const [id, next] of columns) {
+    const had = before.get(id);
+    if (had === undefined) { continue; }
+    if (next.ready && !had.ready) { flips.push({ kind: 'ready', task: id, wasBlocked: had.blocked }); }
+    else if (!next.blocked && had.blocked && !next.ready && !CLOSED_STATES.includes(had.state)) { flips.push({ kind: 'unblocked', task: id }); }
+    if (next.critical !== had.critical) { boards.add(had.board); }
+  }
+  for (const board of boards) {
+    const critical = [...columns].filter(([id, next]) => next.critical && before.get(id)?.board === board);
+    const finish = critical.reduce<number | undefined>((latest, [, next]) => (next.ef === null ? latest : Math.max(latest ?? next.ef, next.ef)), undefined);
+    flips.push({ kind: 'critical', board, tasks: critical.map(([id]) => id), finish });
+  }
+  return flips;
 }
 
 function sameGraph(a: GraphColumns, b: GraphColumns): boolean {

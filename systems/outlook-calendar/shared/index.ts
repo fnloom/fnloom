@@ -11,7 +11,8 @@ import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, 
 import { calendarSyncWords, eventRecordType } from '@fnloom/calendar-kit/sync';
 import { ConnectDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, action, g, hub, store, system, type, wireType } from '@fnloom/sdk';
-import { SYNC_DEFAULTS, SYNC_GROUP, syncFns, syncKind } from '@fnloom/sdk/sync';
+import { SYNC_DEFAULTS, SYNC_GROUP, syncEvents, syncFns, syncKind } from '@fnloom/sdk/sync';
+import { calendarEvents } from '@fnloom/calendar-kit/events';
 
 /**
  * The delegated permission every sign-in asks Microsoft for: read and write the person's calendars (events, answers,
@@ -76,8 +77,9 @@ const declared = system('outlook-calendar', {
   // its API groups: the hub indexes its fns by them (`outlook-calendar/api`, `outlook-calendar/api.<group>`)
   groups: [...CALENDAR_GROUPS, SYNC_GROUP],
   // the hosts it calls: Microsoft Graph, and the identity platform's token endpoint (refresh)
-  // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn)
-  grants: { hub: ['connections', 'data', 'runs', 'fns'], calls: [hub.fns.fns_save.name], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
+  // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn); events:
+  // what happens to the person's calendar and its sync
+  grants: { hub: ['connections', 'data', 'runs', 'fns', 'events'], calls: [hub.fns.fns_save.name], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
   // the client secret is sealed by the hub and never shown again
   configSecrets: ['clientSecret'],
   // its config page (client/OutlookCalendarConfig.vue): how people sign in, the older connections' Entra app with a
@@ -106,6 +108,8 @@ const declared = system('outlook-calendar', {
       }),
     },
     types: { Event, CalendarEvent },
+    // what happens to the person's calendar (the calendar kit's events, `*/event.created` across both calendars) and to its sync
+    events: { ...calendarEvents, ...syncEvents },
     kinds: { sync: syncKind(CALENDAR_SYNC_WORDS) },
     fns: { ...calendarFns(Event.shape, OUTLOOK_WORDS), ...syncFns(CALENDAR_SYNC_WORDS) },
     store: store({ description: 'Calendar sync\'s state: each synced calendar\'s settings, delta link and progress, and which record each synced event is.' }),

@@ -10,6 +10,15 @@ allow, add, change and cancel events for them.
 - "Move the design review to 4pm and tell the guests."
 - "Decline Friday's planning meeting with a note that I'm away."
 - "Keep a copy of my work calendar here so I can search it."
+- "Ten minutes before each meeting, send me its notes." (with triggers, on a synced calendar)
+
+## What it tells
+
+It tells what happens to the person's calendar as events, for triggers and other systems, the same from Google
+Calendar and Outlook (so one trigger can listen to both): an event added, changed, cancelled or removed, guests added
+or taken off, an invitation received or answered, an event starting soon (on synced calendars), and its sync's own
+moments (turned on, paused, a pass with changes, failed). Events a person's calendar sync first copies are not told
+one by one. Looking for free time is told too, once an admin turns it on.
 
 ## What it needs
 

@@ -16,8 +16,9 @@ import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calenda
 import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { accountWords, accountsOf, type Data, type EventEmits, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
 import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
+import { calendarEmitter, startingScanner, type CalendarWho, type StartingScanner } from '@fnloom/calendar-kit/events';
 import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, outlookCalendar, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
@@ -38,6 +39,10 @@ export interface OutlookDeps {
   readonly syncTick?: number;
   /** The clock calendar sync reads (a test's fake one); `now` by default. */
   readonly syncClock?: SyncClock;
+  /** How often the "starting soon" scan runs over synced events (ms; 0: never by itself, a test ticks it). Default a minute. */
+  readonly startingTick?: number;
+  /** Handed the "starting soon" scan once it is made (a test ticks it). */
+  readonly onStartingScan?: (scan: Pick<StartingScanner<never>, 'tick'>) => void;
   /** Handed the sync engine once it is made (a test ticks its timer). */
   readonly onSyncEngine?: (engine: SyncEngine<OutlookSyncClient>) => void;
 }
@@ -108,12 +113,28 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
   const sessionFor = (config: OutlookConfigValue, connection: RunConnection, caller: ActorId, update: (update: ConnectionUpdate) => Promise<void>): CalendarSession =>
     new CalendarSession({ api, client: clientOf(config), connection, caller, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update });
 
+  /** The calendar kit's events, told by the fns (`via: hub`) and by sync (`via: sync`, after a calendar's first copy). */
+  const told = calendarEmitter(outlookCalendar.events, deps.now);
+
   /** Calendar sync: the person's calendars copied as their own Calendar event records (`sync.ts`, the SDK's engine). */
   const sync = new SyncEngine<OutlookSyncClient>({
     words: CALENDAR_SYNC_WORDS, type: outlookCalendar.types.CalendarEvent, kind: outlookCalendar.kinds.sync, source: new OutlookCalendarSync(),
     clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
+    // each event new, changed or gone since the last pass is told as the kit's events
+    onItem: (change, ctx) => told.synced(ctx, change),
   });
   deps.onSyncEngine?.(sync);
+  const syncLife = syncLifecycle(sync);
+
+  /** "Starting soon": a scan each minute over the synced events (`event.starting`). */
+  const starting = startingScanner<EventEmits & { readonly data: Data }>(outlookCalendar.events, async (ctx, from, to) => {
+    const page = await ctx.data.find(outlookCalendar.types.CalendarEvent, { query: { filters: [{ field: 'at', op: 'gte', value: from }, { field: 'at', op: 'lte', value: to }], limit: 200 } });
+    return page.items.map((item) => ({ id: item.id, owner: item.owner, value: item.value }));
+  }, deps.now);
+  deps.onStartingScan?.(starting);
+
+  /** Whose calendar a fn acts on: the run's person and the account it uses. */
+  const who = (ctx: { readonly run: { readonly user: { readonly id: string } }; readonly connection: RunConnection | undefined }): CalendarWho => ({ person: ctx.run.user.id, account: ctx.connection?.account?.label ?? '' });
   const syncFns = syncFnImpls<OutlookSyncClient, OutlookConfigValue>(sync, {
     notConnected: 'Your Outlook calendar isn\'t connected: connect it on the Outlook Calendar page first.',
     open: ({ connection, config, caller, timeZone }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()), timeZone: zoneOr(timeZone) }),
@@ -134,6 +155,8 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
       if (error instanceof RuleProblem) { return ctx.invalid([{ path: 'recurrence', message: error.message }]); }
       if (!(error instanceof GraphProblem)) { throw error; }
       ctx.log.warn('outlook.graph.failed', { code: error.code });
+      // the sign-in failed even after a refresh: the hub marks the connection and tells its person, once
+      if (error.code === 'expired' || error.code === 'unauthorized') { await ctx.connectionProblem(error.message).catch(() => undefined); }
       const code = error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code === 'scope' ? 'needs-permission' : error.code;
       return ctx.fail(PROBLEM_CLASS[error.code], error.message, { code });
     }
@@ -381,6 +404,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           const found = await Promise.all(calendar.calendarsFor(args.calendar).map(async (id) => (await calendar.call((token) => api.events(token, id, { start: r.from, end: r.to, timeZone: zone, limit: 1_000, pageSize: 250 }))).items));
           const free = freeSpans(workWindows(range(r), zone, workdayOf(args)), busyOf(found.flat(), zone), args.minutes ?? 30);
           const limit = args.limit ?? 10;
+          await told.looked(ctx, who(ctx), 'find_free_time', r, Math.min(limit, free.length));
           return ctx.done({ slots: free.slice(0, limit).map((span) => ({ start: isoIn(span.start, zone), end: isoIn(span.end, zone), minutes: Math.round((span.end - span.start) / 60_000) })), more: free.length > limit });
         }),
       },
@@ -389,6 +413,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           const r = rangeOf(args, 0, s.OUTLOOK_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const found = await calendar.call((token) => api.schedule(token, { people: args.people, start: wallAt(Date.parse(r.from), zone), end: wallAt(Date.parse(r.to), zone), timeZone: zone }));
+          await told.looked(ctx, who(ctx), 'availability', r, args.people.length);
           return ctx.done({
             ...accountOf(ctx.connection),
             people: args.people.map((email) => {
@@ -429,6 +454,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
             ...unknown.map((email) => ({ email, problem: unseen(undefined) })),
             ...(found.meetingTimeSuggestions.length === 0 && found.emptySuggestionsReason !== null && found.emptySuggestionsReason !== undefined ? [{ email: 'everyone', problem: `Outlook found no time (${found.emptySuggestionsReason}).` }] : []),
           ];
+          await told.looked(ctx, who(ctx), 'suggest_meeting_times', r, suggestions.length);
           return ctx.done({ suggestions, problems, ...accountOf(ctx.connection) });
         }),
       },
@@ -446,7 +472,9 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           const id = calendar.calendarFor(args.calendar);
           const made = await calendar.call((token) => api.create(token, id, { ...writeOf(args), ...timesOf(start, end, zone), ...(recurrence === undefined ? {} : { recurrence }) }, zone));
           ctx.log.info('outlook.created', { calendar: id, repeating: recurrence !== undefined });
-          return ctx.done(eventOf(made, id, zone));
+          const value = eventOf(made, id, zone);
+          await told.created(ctx, who(ctx), value.id, value, 'hub');
+          return ctx.done(value);
         }),
         preview: (args, ctx) => preview('create_event', args, ctx),
       },
@@ -460,14 +488,17 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           if (rule !== undefined && event.type !== 'seriesMaster' && event.type !== 'singleInstance' && (args.scope ?? 'this') === 'this') {
             return ctx.invalid([{ path: 'scope', message: 'A repeat rule belongs to the series: give scope series or following.' }]);
           }
-          check('update_event', args, eventOf(event, id, zone));
+          const was = eventOf(event, id, zone);
+          check('update_event', args, was);
           const changed = await change(calendar, id, event, args.scope, (base) => {
             const firstDate = moved.start === undefined ? (base.recurrence?.range.startDate ?? base.start?.dateTime.slice(0, 10) ?? '') : 'date' in moved.start ? moved.start.date : moved.start.dateTime.slice(0, 10);
             const startTime = moved.start === undefined ? (base.isAllDay === true ? undefined : base.start?.dateTime.slice(11, 19)) : 'date' in moved.start ? undefined : moved.start.dateTime.slice(11, 19);
             return { ...writeOf(args, base.attendees ?? []), ...(rule === undefined ? {} : { recurrence: graphRecurrence(rule, firstDate, zone, startTime) }) };
           }, moved, zone);
           ctx.log.info('outlook.updated', { calendar: id, scope: args.scope ?? 'this' });
-          return ctx.done(eventOf(changed, id, zone));
+          const after = eventOf(changed, id, zone);
+          await told.changed(ctx, who(ctx), after.id, was, after, 'hub', undefined, true);
+          return ctx.done(after);
         }),
         preview: (args, ctx) => preview('update_event', args, ctx),
       },
@@ -479,6 +510,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           check('delete_event', args, value);
           await remove(calendar, id, event, args.scope, zone);
           ctx.log.info('outlook.deleted', { calendar: id, scope: args.scope ?? 'this' });
+          await told.deleted(ctx, who(ctx), value.id, value, 'hub');
           return ctx.done({ deleted: true, title: value.title, told: toldBy('delete_event', args, value) });
         }),
         preview: (args, ctx) => preview('delete_event', args, ctx),
@@ -492,6 +524,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           const target = args.scope === 'series' ? seriesOf(event) ?? event.id : event.id;
           await calendar.call((token) => api.cancel(token, id, target, args.message));
           ctx.log.info('outlook.cancelled', { calendar: id, scope: args.scope ?? 'this' });
+          await told.cancelled(ctx, who(ctx), value.id, value, 'hub');
           return ctx.done({ cancelled: true, title: value.title, told: toldBy('cancel_event', args, value) });
         }),
         preview: (args, ctx) => preview('cancel_event', args, ctx),
@@ -500,14 +533,17 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const id = calendar.calendarFor(args.calendar);
           const event = await calendar.call((token) => api.event(token, id, args.id, zone));
-          check('add_attendees', args, eventOf(event, id, zone));
+          const was = eventOf(event, id, zone);
+          check('add_attendees', args, was);
           const changed = await change(calendar, id, event, args.scope, (base) => {
             const had = base.attendees ?? [];
             const emails = [...had.flatMap((a) => (a.emailAddress?.address === null || a.emailAddress?.address === undefined ? [] : [a.emailAddress.address])), ...args.attendees];
             return { attendees: guestList([...new Map(emails.map((email) => [email.toLowerCase(), email])).values()], had, args.optional === true) };
           }, {}, zone);
           ctx.log.info('outlook.invited', { calendar: id, count: args.attendees.length });
-          return ctx.done(eventOf(changed, id, zone));
+          const after = eventOf(changed, id, zone);
+          await told.guests(ctx, who(ctx), after.id, was, after, true);
+          return ctx.done(after);
         }),
         preview: (args, ctx) => preview('add_attendees', args, ctx),
       },
@@ -515,7 +551,8 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const id = calendar.calendarFor(args.calendar);
           const event = await calendar.call((token) => api.event(token, id, args.id, zone));
-          check('remove_attendees', args, eventOf(event, id, zone));
+          const was = eventOf(event, id, zone);
+          check('remove_attendees', args, was);
           const gone = new Set(args.attendees.map((email) => email.toLowerCase()));
           const missing = args.attendees.filter((email) => !(event.attendees ?? []).some((a) => a.emailAddress?.address?.toLowerCase() === email.toLowerCase()));
           if (missing.length > 0) { return ctx.invalid([{ path: 'attendees', message: `Not guests of this event: ${missing.join(', ')}.` }]); }
@@ -524,7 +561,9 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
             return { attendees: guestList(kept.flatMap((a) => (a.emailAddress?.address === null || a.emailAddress?.address === undefined ? [] : [a.emailAddress.address])), kept) };
           }, {}, zone);
           ctx.log.info('outlook.uninvited', { calendar: id, count: args.attendees.length });
-          return ctx.done(eventOf(changed, id, zone));
+          const after = eventOf(changed, id, zone);
+          await told.guests(ctx, who(ctx), after.id, was, after, true);
+          return ctx.done(after);
         }),
         preview: (args, ctx) => preview('remove_attendees', args, ctx),
       },
@@ -538,7 +577,9 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           const answer = args.response === 'accept' ? 'accept' : args.response === 'decline' ? 'decline' : 'tentativelyAccept';
           await calendar.call((token) => api.respond(token, id, target, answer, args.comment, args.notify !== false));
           ctx.log.info('outlook.responded', { calendar: id, response: args.response });
-          return ctx.done({ response: args.response === 'accept' ? 'accepted' : args.response === 'decline' ? 'declined' : 'maybe', title: value.title, told: toldBy('respond_event', args, value) });
+          const response = args.response === 'accept' ? 'accepted' : args.response === 'decline' ? 'declined' : 'maybe';
+          await told.answered(ctx, who(ctx), value.id, value, response, 'hub');
+          return ctx.done({ response, title: value.title, told: toldBy('respond_event', args, value) });
         }),
         preview: (args, ctx) => preview('respond_event', args, ctx),
       },
@@ -549,11 +590,22 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     // the config page's checks (`configComponent.actions`): sent before there is a config, so they read the value sent
     // (a kept secret is the saved one, when there is one)
     actions: {
-      check_client: (input, ctx) => checkOutlookClient(input, () => savedSecret(() => ctx.config), { fetch: deps.checkFetch ?? fetch, timeout: s.OUTLOOK_TIMEOUT }),
+      check_client: async (input, ctx) => {
+        const verdict = await checkOutlookClient(input, () => savedSecret(() => ctx.config), { fetch: deps.checkFetch ?? fetch, timeout: s.OUTLOOK_TIMEOUT });
+        await told.checked(ctx, verdict.verdict, verdict.detail);
+        return verdict;
+      },
       machine: () => Promise.resolve(machineSettings(s)),
     },
     lifecycle: {
-      ...syncLifecycle(sync),
+      started: async (ctx) => {
+        await syncLife.started(ctx);
+        starting.start(ctx, deps.startingTick ?? 60_000);
+      },
+      stopping: async () => {
+        starting.stop();
+        await syncLife.stopping();
+      },
       configured: (ctx) => {
         ctx.log.info('outlook.configured', { ownApp: clientOf(ctx.config) !== undefined, tenant: ctx.config.tenant ?? 'common' });
         return Promise.resolve();

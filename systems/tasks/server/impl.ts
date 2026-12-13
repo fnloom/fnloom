@@ -42,7 +42,7 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
   // the Enterprise seams follow the hub's capabilities, read when the system starts (a test's edition stays as given)
   const edition: { -readonly [K in keyof TaskEdition]: TaskEdition[K] } = { ...(deps.edition ?? PERSONAL_EDITION) };
   const dispatcher = deps.dispatcher ?? new Dispatcher({ clock, edition });
-  const service = { clock, edition };
+  const service = { clock, edition, nudge: () => { dispatcher.nudge(); } };
   return {
     fns: {
       ...taskFns(service),
@@ -60,7 +60,7 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
       series: seriesKind(service),
     },
     onRecordChanged: async (change, ctx) => {
-      await onTaskRecordChanged(change, { store: taskStoreOf(ctx.store), data: ctx.data, now: clock, embed: (texts) => ctx.llm.embed(texts), styles: ctx.config });
+      await onTaskRecordChanged(change, { store: taskStoreOf(ctx.store), data: ctx.data, now: clock, embed: (texts) => ctx.llm.embed(texts), styles: ctx.config, emitter: ctx });
       dispatcher.nudge();
     },
     events: {

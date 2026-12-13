@@ -22,6 +22,8 @@ const DAY = 86_400_000;
 export interface Blocker {
   readonly why: string;
   readonly wait: boolean;
+  /** The board's spend cap, when that is what stops it (and what was spent). */
+  readonly cap?: { readonly cap: number; readonly spent: number };
 }
 
 /** What `blocker` reads of the board. */
@@ -49,8 +51,9 @@ export async function blocker(input: {
   if (executor.fn === undefined) { return { why: `The executor "${executor.name}" has no saved fn yet: save it again from its page.`, wait: false }; }
   if (executor.board !== undefined && executor.board !== input.boardId) { return { why: `The executor "${executor.name}" works only on another board.`, wait: false }; }
   if (board.paused) { return { why: `The board "${board.name}" is paused: nothing starts on it.`, wait: false }; }
-  if (board.spendCap !== undefined && await exec.boardSpent(input.boardId) >= board.spendCap) {
-    return { why: `Executors on "${board.name}" have spent its cap of ${formatCost(board.spendCap)}: raise the board's spend cap to go on.`, wait: false };
+  const spent = board.spendCap === undefined ? 0 : await exec.boardSpent(input.boardId);
+  if (board.spendCap !== undefined && spent >= board.spendCap) {
+    return { why: `Executors on "${board.name}" have spent its cap of ${formatCost(board.spendCap)}: raise the board's spend cap to go on.`, wait: false, cap: { cap: board.spendCap, spent } };
   }
   const perDay = executor.limits.runsPerDay;
   if (perDay !== undefined && await exec.startedSince(id, Math.floor(now / DAY) * DAY) >= perDay) {

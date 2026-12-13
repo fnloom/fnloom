@@ -1,9 +1,9 @@
 /**
  * The SDK sync engine's events (`syncEvents`, `@fnloom/sdk/sync`), driven through a real sync system (Google Calendar
- * over its fake API and the fake hub) whose contract, for this test only, spreads the shared set into its events: a
+ * over its fake API and the fake hub), whose contract spreads the shared set into its events: a
  * pass emits `sync.pass_completed` only when it changed something, an expired cursor `sync.restarted`, a failing
  * service `sync.failed`, a full person's copy `sync.storage_full`, and turning syncs on and pausing them their own.
- * The system itself declares none of them yet; its own events are added with the calendar systems' emitters.
+ * The system declares them beside the calendar kit's own (`events.test.ts`).
  */
 import { readFileSync } from 'node:fs';
 import { QualifiedName, SystemPackageManifest, mintId, type ConnectionId, type Json, type OutcomeWire, type RunConnection } from '@fnloom/core';
@@ -23,8 +23,8 @@ const START = Date.parse('2026-12-11T12:00:00Z');
 const DAY = 86_400_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-/** The calendar contract with the sync engine's events, as a sync system declares them. */
-const withSyncEvents = googleCalendar.with({ events: { ...syncEvents } });
+/** The calendar contract, which spreads the sync engine's events into its own. */
+const withSyncEvents = googleCalendar;
 
 function done(outcome: OutcomeWire): Json {
   if (outcome.status !== 'done') { throw new Error(`expected done, got ${JSON.stringify(outcome)}`); }
@@ -122,11 +122,12 @@ describe('the sync engine\'s events', () => {
     expect(full.every((emit) => keys.get(emit.payload['scope']) === emit.dedupe)).toBe(true);
   });
 
-  it('emits nothing for a system whose contract declares none of them', async () => {
+  it('emits nothing of the sync events an admin turned off', async () => {
     const impl = createCalendarImpl({ settings: calendarEnv.parse(), api: google, now: () => now, syncTick: 0 });
     const plainKit = await testHub(googleCalendar, impl, { config: {}, serve: { store: { migrations: syncMigrations }, version: packageManifest.version } });
     try {
       plainKit.hub.onCall = (fnCall) => Promise.resolve(plainKit.hub.fns.settle(fnCall) ?? { status: 'done', result: null });
+      await plainKit.hub.setEventsOn(Object.fromEntries(Object.keys(syncEvents).map((name) => [name, false])));
       done(await plainKit.hub.run(QualifiedName.parse('google-calendar/sync_on'), { scopes: ['primary'] }, { connection }));
       done(await plainKit.hub.run(QualifiedName.parse('google-calendar/sync_now'), {}, { connection }));
       expect(plainKit.hub.emits).toEqual([]);

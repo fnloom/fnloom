@@ -318,6 +318,56 @@ describe('the schedule timer', () => {
     expect(s.kit.hub.ownerNotices.map((sent) => [sent.fn, sent.notice.title])).toEqual([['schedule/b_report', 'Orders report was refused']]);
   });
 
+  it('tells of each firing: started and finished, missed past the grace, waiting and expired, refused at a limit', async () => {
+    const told = (s: Served, name: keyof typeof schedule.events): unknown[] => s.kit.hub.emitted(`schedule/${name}`).map((emit) => emit.payload);
+    const s = await served(MON_9 - HOUR, { orders_report: payload(MONDAYS) });
+    s.clock.set(MON_9 + 5_000);
+    await vi.waitFor(() => { expect(s.kit.hub.starts).toHaveLength(1); });
+    await s.runStarted(0);
+    const run = s.kit.hub.startedRuns.get(s.kit.hub.starts[0]?.key ?? '')?.run;
+    const firing = `schedule/orders_report@${String(MON_9)}`;
+    expect(told(s, 'firing.started')).toEqual([{ firing, schedule: 'schedule/orders_report', owner: TEST_USER.id, target: TARGET, at: iso(MON_9), late: 5_000, manual: false, run }]);
+    await vi.waitFor(() => { expect(told(s, 'firing.finished')).toHaveLength(1); });
+    expect(told(s, 'firing.finished')[0]).toEqual({ firing, schedule: 'schedule/orders_report', owner: TEST_USER.id, target: TARGET, at: iso(MON_9), status: 'ran', run, manual: false, summary: '12 orders on 2026-11-30' });
+
+    const missed = await served(MON_9 - HOUR, { orders_report: payload(DAILY) });
+    await missed.timer.stop();
+    missed.clock.set(MON_9 + 24 * HOUR + 7 * HOUR);
+    await missed.restart();
+    await vi.waitFor(() => { expect(told(missed, 'firing.not_run')).toHaveLength(2); });
+    expect(told(missed, 'firing.not_run')[0]).toMatchObject({ status: 'missed', at: iso(MON_9) });
+
+    const limited = await served(MON_9 - HOUR, { a_report: payload(MONDAYS), b_report: payload(MONDAYS) }, { config: { perPerson: 1 } });
+    limited.clock.set(MON_9 + 1_000);
+    await vi.waitFor(() => { expect(told(limited, 'firing.not_run')).toHaveLength(1); });
+    expect(told(limited, 'firing.not_run')[0]).toMatchObject({ schedule: 'schedule/b_report', status: 'refused' });
+    expect(told(limited, 'limit.reached')).toEqual([{ owner: TEST_USER.id, limit: 'schedules', value: 1, schedule: 'schedule/b_report' }]);
+    expect(limited.kit.hub.emitted('schedule/limit.reached')[0]?.dedupe).toBe(`${TEST_USER.id}:schedules:${String(Math.floor((MON_9 + 1_000) / (24 * HOUR)))}`);
+    for (const one of [s, missed, limited]) { expect(one.kit.hub.emits.filter((emit) => !emit.stored)).toEqual([]); }
+  });
+
+  it('tells of a firing that waits for approval and then gives up', async () => {
+    const s = await served(MON_9 - HOUR, { orders_report: payload(DAILY) }, { hold: true });
+    s.kit.hub.onControl = (control) => {
+      s.held.shift()?.settle({ status: 'cancelled' });
+      return Promise.resolve({ accepted: control.action === 'cancel' });
+    };
+    s.clock.set(MON_9 + 1_000);
+    await vi.waitFor(() => { expect(s.kit.hub.starts).toHaveLength(1); });
+    const running = s.runStarted(0);
+    await vi.waitFor(() => { expect(s.held).toHaveLength(1); });
+    const pending = s.held[0];
+    if (pending === undefined) throw new Error('no call');
+    await s.kit.hub.peer().call('child', { parent: pending.call.parent, key: pending.call.key, run: 'run_child1', update: { type: 'status', status: 'awaiting-approval' } });
+    await vi.waitFor(() => { expect(s.kit.hub.emitted('schedule/firing.waiting')).toHaveLength(1); });
+    expect(s.kit.hub.emitted('schedule/firing.waiting')[0]?.payload).toMatchObject({ until: iso(MON_9 + 24 * HOUR) });
+    s.clock.set(MON_9 + 24 * HOUR + 1_000);
+    await running;
+    await vi.waitFor(() => { expect(s.kit.hub.emitted('schedule/firing.not_run')).toHaveLength(1); });
+    expect(s.kit.hub.emitted('schedule/firing.not_run')[0]?.payload).toMatchObject({ status: 'expired', why: `It waited for approval to run ${TARGET} until its next run was due.` });
+    expect(s.kit.hub.emitted('schedule/firing.finished')).toEqual([]);
+  });
+
   it('refuses firings past a person\'s firings per day', async () => {
     const s = await served(MON_9 - HOUR, { orders_report: payload({ dayOfWeek: [1], times: ['09:00', '10:00'] }) }, { config: { firingsPerDay: 1 } });
     s.clock.set(MON_9 + 1_000);

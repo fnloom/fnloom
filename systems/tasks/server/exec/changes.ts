@@ -23,7 +23,7 @@
 import type { RecordChange as HubRecordChange } from '@fnloom/core';
 import type { Data } from '@fnloom/sdk';
 import { parseValue } from '@fnloom/sdk';
-import { stored } from '../../shared/index.ts';
+import { stored, tasks } from '../../shared/index.ts';
 import { isClosed } from '../../shared/states.ts';
 import { subStatusAfterMove, type TaskStyles } from '../../shared/styles.ts';
 import type { TaskValue } from '../../shared/types.ts';
@@ -31,12 +31,13 @@ import { refreshGraph } from '../graph.ts';
 import type { Relation } from '../../shared/graph.ts';
 import { holderOf, withLink } from '../links.ts';
 import { assigneeKey, indexTask, onRecordChanged, type RecordChange } from '../records.ts';
-import { withSubStatus } from '../service.ts';
+import { assigneeOf, withSubStatus } from '../service.ts';
 import type { TaskStore } from '../store.ts';
 import { assigneeRef, assigneeRefsInStep, saveTaskRecord, withAssigneeRefs } from '../typerefs.ts';
 import { afterDone } from './series.ts';
+import { assigned, boardChanged, clip, emit, stateChanged, type TaskEmitter } from '../events.ts';
 
-const { Board, Player, Task } = stored;
+const { Attachment, Board, Comment, Player, Task } = stored;
 
 /** The hub's change as the index handler takes it. */
 export function recordChangeOf(change: HubRecordChange): RecordChange {
@@ -75,9 +76,10 @@ async function followersOf(store: TaskStore, id: string): Promise<string[]> {
 }
 
 /** A change from outside the fns: the index, a transition, and what closing or handing it over sets off. */
-export async function onTaskRecordChanged(change: HubRecordChange, deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly embed?: (texts: string[]) => Promise<number[][]>; readonly styles?: TaskStyles | undefined }): Promise<void> {
+export async function onTaskRecordChanged(change: HubRecordChange, deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly embed?: (texts: string[]) => Promise<number[][]>; readonly styles?: TaskStyles | undefined; readonly emitter?: TaskEmitter | undefined }): Promise<void> {
   const { store } = deps;
   if (change.bySystem === 'tasks') { await catchUp(change, deps); return; }
+  if (deps.emitter !== undefined) { await tellOutside(change, deps.data, deps.emitter); }
   const before = change.type === Task.name ? await store.row(change.id) : undefined;
   const readyBefore = new Set<string>();
   const changedAfter = taskOf(change.after);
@@ -99,6 +101,11 @@ export async function onTaskRecordChanged(change: HubRecordChange, deps: { reado
   if (from !== after.state) {
     await store.addTransition({ task: change.id, from, to: after.state, fromSub: was?.subStatus ?? before?.sub_status ?? undefined, toSub: after.subStatus, by, run: change.run, note: 'Changed outside the tasks fns.', at: now });
     if (after.state !== 'active') { await store.dropLease(change.id); }
+    if (deps.emitter !== undefined) { await stateChanged(deps.emitter, { task: change.id, value: after, from, to: after.state, by, note: 'Changed outside the tasks fns.' }); }
+  }
+  if (deps.emitter !== undefined && (change.change === 'created' || was !== undefined || before !== undefined)) {
+    const fromAssignee = was?.assignee ?? (before === undefined ? undefined : assigneeOf(before.assignee));
+    await assigned(deps.emitter, { task: change.id, value: after, from: fromAssignee, executorFrom: was?.executor ?? before?.executor ?? undefined, by });
   }
   if (assigneeKey(after.assignee) !== assigneeKey(was?.assignee) && after.assignee !== undefined && from !== undefined) {
     await notice(store, after, change.id, `Assigned to you: ${after.name}`, 'You were given this task.', now, change.by);
@@ -128,6 +135,30 @@ export async function onTaskRecordChanged(change: HubRecordChange, deps: { reado
     if (dependent === undefined) { continue; }
     const why = after.state === 'cancelled' ? `"${after.name}" was cancelled, so "${row.name}" no longer waits for it.` : 'Nothing it waits for is open any more: it can be started.';
     await notice(store, dependent, row.id, after.state === 'cancelled' ? `Unblocked: ${row.name}` : `Ready: ${row.name}`, why, now, change.by);
+  }
+}
+
+/** Board, comment and attachment changes made outside the fns: a pause, people, a comment or an attachment added. */
+async function tellOutside(change: HubRecordChange, data: Data, emitter: TaskEmitter): Promise<void> {
+  const by = change.by ?? change.bySystem;
+  try {
+    if (change.type === Board.name && change.change !== 'removed' && change.after !== undefined) {
+      const after = parseValue(Board, change.after);
+      const before = change.before === undefined ? undefined : parseValue(Board, change.before);
+      await boardChanged(emitter, change.id, before, after, by);
+    }
+    if (change.type === Comment.name && change.change === 'created' && change.after !== undefined) {
+      const comment = parseValue(Comment, change.after);
+      const task = (await data.get(Task, comment.task))?.value;
+      if (task !== undefined) { await emit(emitter, tasks.events['task.commented'], { task: comment.task, name: task.name, comment: change.id, by: comment.by, text: clip(comment.body) ?? '' }); }
+    }
+    if (change.type === Attachment.name && change.change === 'created' && change.after !== undefined) {
+      const attachment = parseValue(Attachment, change.after);
+      const task = (await data.get(Task, attachment.task))?.value;
+      if (task !== undefined) { await emit(emitter, tasks.events['task.attached'], { task: attachment.task, name: task.name, attachment: change.id, uri: attachment.uri, label: attachment.name, by: attachment.by }); }
+    }
+  } catch {
+    // a value that doesn't read is the index's to deal with, not the events'
   }
 }
 

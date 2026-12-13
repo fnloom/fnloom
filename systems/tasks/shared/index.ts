@@ -31,6 +31,7 @@ import {
   NewTask, PlayerShape, PriorityType, RelationKindType, RelationView, SORTS, State, TaskBrief, TaskChange, TaskShape, TaskTypeFields, TaskTypeShape, TaskView, When,
 } from './types.ts';
 import { styleFields } from './styles.ts';
+import { tasksEvents } from './events.ts';
 import { taskPages, viewFns } from './views.ts';
 
 export * from './types.ts';
@@ -42,6 +43,7 @@ export * from './views.ts';
 export * from './rollup.ts';
 export * from './table.ts';
 export * from './styles.ts';
+export * from './events.ts';
 
 const MINUTE = 60_000;
 
@@ -175,13 +177,15 @@ export const Comment = type({
   description: 'A comment on a task, by a person or an agent.',
   shape: CommentShape,
   display: { label: 'Task comment', plural: 'Task comments', icon: 'chat', title: 'body', subtitle: 'byName' },
-  records: { shape: 'table', owner: 'shared', untrusted: ['body'], search: { text: ['body'], embed: false }, refs: { task: { to: 'tasks/Task', inverse: 'comments' } } },
+  // its record events start off: tasks/task.commented says it better
+  records: { shape: 'table', owner: 'shared', untrusted: ['body'], search: { text: ['body'], embed: false }, refs: { task: { to: 'tasks/Task', inverse: 'comments' } }, events: false },
 });
 export const Attachment = type({
   description: 'A resource, file or run attached to a task.',
   shape: AttachmentShape,
   display: { label: 'Task attachment', plural: 'Task attachments', icon: 'paperclip', title: 'name', subtitle: 'uri' },
-  records: { shape: 'table', owner: 'shared', untrusted: ['name', 'note'], search: { text: ['name', 'note'], embed: false }, refs: { task: { to: 'tasks/Task', inverse: 'attachments' } } },
+  // its record events start off: tasks/task.attached says it better
+  records: { shape: 'table', owner: 'shared', untrusted: ['name', 'note'], search: { text: ['name', 'note'], embed: false }, refs: { task: { to: 'tasks/Task', inverse: 'attachments' } }, events: false },
 });
 
 // ── Shapes the fns share ────────────────────────────────────────────────────
@@ -331,8 +335,9 @@ export const tasks = system('tasks', {
   // keeps tasks as records, reads its runs' spend (hub/run_get), embeds wording for estimates, asks before an agent's
   // type or category change, saves and starts its executors' and repeat series' fns as their owners (runs, fns), and
   // asks a model whether a repeat's condition holds (ai), tells assignees and board members about their tasks
-  // (notify), and puts task changes in the hub's audit log where it keeps one (audit)
-  grants: { hub: ['data', 'embed', 'approvals', 'runs', 'fns', 'ai', 'notify', 'audit'], calls: [hub.fns.run_get.name, hub.fns.fns_save.name, hub.fns.fns_allow_runs.name, hub.fns.fns_remove.name] },
+  // (notify), puts task changes in the hub's audit log where it keeps one (audit), and tells of what happens to tasks
+  // (events: tasks/task.state_changed, task.ready, task.overdue, …)
+  grants: { hub: ['data', 'embed', 'approvals', 'runs', 'fns', 'ai', 'notify', 'audit', 'events'], calls: [hub.fns.run_get.name, hub.fns.fns_save.name, hub.fns.fns_allow_runs.name, hub.fns.fns_remove.name] },
   // Admin › Hub MCP lists it and makes a tasks MCP for outside clients (Claude Code) in one click
   contributes: [mcpPreset({
     ...TASKS_MCP,
@@ -349,6 +354,7 @@ export const tasks = system('tasks', {
     config: TasksConfig,
     store: store({ description: 'The task index, the relations between tasks, state changes, claims, the levels and critical path worked out from them, and the history estimates learn from.' }),
     types: { Task, TaskType, Category, Board, Player, Executor, Comment, Attachment },
+    events: tasksEvents,
     kinds: {
       executor: kind({
         description: 'A task executor\'s runs: each run takes one task, claims it with a lease it renews, hands the task to the executor\'s target (a fn, a chat, a Claude Code session or another hub) with everything the doer needs, and finishes it through the type\'s done checks and review, reporting to its assignee.',
@@ -802,6 +808,7 @@ export const tasks = system('tasks', {
           color: g.optional(g.text()),
           spendCap: g.optional(g.num({ min: 0 })),
           paused: g.optional(g.bool()),
+          dueSoon: g.field(g.optional(g.duration()), { docs: 'How long before a task is due it counts as due soon (tasks/task.due_soon); default 24 hours.' }),
         }),
         returns: g.obj({ id: Id, name: g.text() }),
         effects: { mode: 'write', free: true, writes: ['tasks/Board'] },

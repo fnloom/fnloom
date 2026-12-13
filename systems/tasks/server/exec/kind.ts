@@ -21,10 +21,11 @@
 import { Json, KindDescription } from '@fnloom/core';
 import { g, wireType, type FnCall, type KindCheckCtx, type KindImpl, type KindRunCtx, type OwnOf } from '@fnloom/sdk';
 import { z } from 'zod';
-import { ExecRunResult, limitsOf, stored, type EXEC_OUTCOMES, type ExecutorPayload, type LimitsInput, type TasksContract } from '../../shared/index.ts';
+import { ExecRunResult, limitsOf, stored, tasks, type EXEC_OUTCOMES, type ExecutorPayload, type LimitsInput, type TasksContract } from '../../shared/index.ts';
 import { isClosed } from '../../shared/states.ts';
 import type { ExecutorValue, TaskValue } from '../../shared/types.ts';
 import { finish, mustBeUnblocked, spentBy } from '../fns.ts';
+import { clip, emit } from '../events.ts';
 import { Refused, Session, type ServiceDeps, type TaskCtx } from '../service.ts';
 import type { TasksDb } from '../store.ts';
 import { briefText, resultOf, unprovenChecks } from './brief.ts';
@@ -123,14 +124,19 @@ export async function runExecutor(deps: ServiceDeps, payload: ExecutorPayload, t
     const id = `run:${ctx.run.id}`;
     const board = (await s.store.row(taskId))?.board ?? '';
     await exec.addRun({ id, task: taskId, executor: payload.executor, board, run: ctx.run.id, status: 'running', trigger: 'request', batch: null, started: s.now });
-    return { id };
+    return { id, trigger: 'request' as const };
   })();
   await exec.update(row.id, { status: 'running', run: ctx.run.id });
+  const indexed = await s.store.row(taskId);
+  const told = { exec: row.id, task: taskId, name: indexed?.name ?? taskId, board: indexed?.board ?? '', executor: payload.executor, executorName: payload.name, run: ctx.run.id };
+  await emit(ctx, tasks.events['executor.run_started'], { ...told, trigger: row.trigger });
 
   const end = async (outcome: ExecOutcomeName, task: { state: TaskValue['state'] }, extra: { result?: string; note?: string; status?: ExecStatus } = {}): Promise<Outcome> => {
     const spent = await spentBy(runGet, ctx.run.id);
     const status: ExecStatus = extra.status ?? (outcome === 'failed' || outcome === 'timeout' ? 'failed' : outcome === 'refused' ? 'refused' : outcome === 'cancelled' ? 'cancelled' : outcome === 'sent' ? 'sent' : 'done');
-    await exec.update(row.id, { status, ended: deps.clock(), spent, ...(extra.note === undefined ? {} : { note: extra.note }) });
+    const ended = deps.clock();
+    await exec.update(row.id, { status, ended, spent, ...(extra.note === undefined ? {} : { note: extra.note }) });
+    await emit(ctx, tasks.events['executor.run_finished'], { ...told, outcome, spent, ms: Math.max(0, ended - s.now), ...(extra.note === undefined ? {} : { note: clip(extra.note) ?? '' }) });
     return ctx.done({ task: taskId, state: task.state, outcome, ...(extra.result === undefined ? {} : { result: extra.result.slice(0, 4000) }), ...(spent > 0 ? { spent } : {}), ...(extra.note === undefined ? {} : { note: extra.note }) });
   };
 
@@ -170,6 +176,7 @@ export async function runExecutor(deps: ServiceDeps, payload: ExecutorPayload, t
       const held = await s.store.row(record.id);
       return end('skipped', record.value, { note: `${held?.lease_holder ?? 'Someone'} holds "${record.value.name}".` });
     }
+    await emit(ctx, tasks.events['task.claimed'], { task: record.id, name: record.value.name, board: record.value.board, holder, until: new Date(s.now + lease) });
     if (record.value.state !== 'active') {
       record = await s.saveTask({ ...record.value, state: 'active', ...(record.value.startedAt === undefined ? { startedAt: new Date(s.now) } : {}) }, { id: record.id, created: record.createdAt });
       await s.moved(record.id, 'open', 'active', `${executor.name} started on it.`);
@@ -208,12 +215,13 @@ export async function runExecutor(deps: ServiceDeps, payload: ExecutorPayload, t
     if (answer.cancelled) {
       await s2.saveTask({ ...after.value, state: 'open' }, { id: taskId, created: after.createdAt });
       await s2.moved(taskId, 'active', 'open', `${executor.name}'s run was cancelled.`);
+      await emit(ctx, tasks.events['task.released'], { task: taskId, name: after.value.name, board: after.value.board, holder, note: `${executor.name}'s run was cancelled.` });
       return end('cancelled', { state: 'open' }, { note: answer.reason });
     }
     const spent = await spentBy(runGet, ctx.run.id);
     await s2.saveTask({ ...after.value, state: 'failed', reason: answer.reason, ...(spent > 0 ? { spent } : {}) }, { id: taskId, created: after.createdAt });
     if (spent > 0) { await s2.store.setSpent(taskId, spent); }
-    await s2.moved(taskId, 'active', 'failed', answer.reason);
+    await s2.moved(taskId, 'active', 'failed', answer.reason, { execRun: ctx.run.id });
     await report(s2, taskId, after.value, `Task failed: ${after.value.name}`, `${executor.name}: ${answer.reason}`);
     return end('failed', { state: 'failed' }, { note: answer.reason });
   }
