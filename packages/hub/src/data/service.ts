@@ -197,7 +197,8 @@ export class StoreDataService implements DataService {
       ? [...found.items].sort((a, b) => ranked.indexOf(a.id) - ranked.indexOf(b.id)).slice(offset, offset + limit)
       : found.items;
     const next = offset + items.length;
-    return next < found.total ? { items, cursor: String(next) } : { items };
+    // the total is counted to the end of this page: capped, more follow
+    return found.capped === true || next < found.total ? { items, cursor: String(next) } : { items };
   }
 
   async get(query: RecordGet, asker: DataAsker): Promise<DataRecord | undefined> {
