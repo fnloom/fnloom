@@ -89,7 +89,10 @@ const fnloomDir = join(out, 'fnloom');
 mkdirSync(fnloomDir, { recursive: true });
 execFileSync(TAR, ['-xzf', tarball, '-C', fnloomDir, '--strip-components=1'], { stdio: 'inherit' });
 
-const runsHere = platform === process.platform && (arch === process.arch || (platform === 'darwin' && arch === 'x64'));
+// only the very node this machine runs natively: an Intel node under Rosetta (darwin-x64 on Apple silicon) crashed
+// partway through the install ("async hook stack has become corrupted", 0.13.0), so a cross-arch install runs this
+// script's own node with `--cpu`/`--os` and `npm_config_arch`, which fetch the target's native builds all the same
+const runsHere = platform === process.platform && arch === process.arch;
 // prebuild-install (better-sqlite3) reads the target architecture from npm_config_arch when it isn't this machine's
 // and when the bundled node runs here, it comes first on PATH: install scripts (prebuild-install) run `node` from PATH and
 // fetch the native build for that node's version, which must be the bundled one, not whichever node runs this script
