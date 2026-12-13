@@ -22,6 +22,7 @@ const FEATURES: Record<string, { title: string; fns: string[]; requires?: string
   resources: { title: 'Resources', fns: ['hub/search_resources', 'hub/resource_read'], requires: ['hub/resource_outline', 'hub/resource_send'] },
   saved_fns: { title: 'Saved fns', fns: ['hub/make_llm'], requires: ['hub/fns_search', 'hub/fns_get'] },
   data_query: { title: 'Querying data', fns: ['hub/records_types', 'hub/records_get_query', 'hub/records_run_query', 'hub/records_edit_query', 'hub/records_fns_available', 'hub/records_fns_generate'] },
+  events: { title: 'Events', fns: ['hub/events_catalog', 'hub/event_type', 'hub/events_search', 'hub/event_get', 'hub/event_wait'], requires: ['hub/events_catalog', 'hub/events_search'] },
   examples: { title: 'Examples', fns: ['hub/fns_examples'] },
   background_runs: { title: 'Background runs', fns: ['hub/run_status', 'hub/run_wait'] },
   undo: { title: 'Undo', fns: [], requires: ['hub/turn_undo'] },

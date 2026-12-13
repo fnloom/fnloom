@@ -359,7 +359,7 @@ export function registerHubContract(
     gateway: () => hub.execution.llm, attach: async (run, part) => { await hub.chat.turns.attach(run, part); }, data: () => hub.data,
   });
   // hub events for the agents and systems that react to them (`hub/events_catalog`, `hub/event_type`, `hub/event_get`)
-  registerEventFns(module.hubFns, { events: () => hub.events, store: () => hub.store, access: (actor) => hub.access.scope(actor) });
+  registerEventFns(module.hubFns, { events: () => hub.events, store: () => hub.store, access: (actor) => hub.access.scope(actor), manyPeople: () => hub.capabilities.has('people.manage') });
   registerVaultFns(module.hubFns, { vault: () => hub.vault });
   // context owners and groups, proposals, history, the sweep and Review, as the run's person and with the run
   registerContextFns(module.hubFns, () => hub.resources);

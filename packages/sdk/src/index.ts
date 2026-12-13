@@ -68,7 +68,7 @@ export {
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
   StoredFn, SaveFnArgs, SAVE_FN_TAKEN, RemovedFn, SavedFn, AllowedRuns, HUB_CONTEXT_KEYS,
-  adminEndpointFn, mcpPreset, type McpPresetOptions, type EndpointLike, type EndpointExample, type EndpointResult,
+  adminEndpointFn, mcpPreset, EVENTS_MCP, type McpPresetOptions, type EndpointLike, type EndpointExample, type EndpointResult,
   type HubContextKey, type HubContextRefs, type AdminFnName, type AdminReadFnName, type HubReadFnName, type HubWriteFnName, type HubPersonFnName, type HubExploreFnName, type HubContextFnName, type HubContract,
 } from './hub.ts';
 export { APP_PATH, safeHref, RESOURCE_LINK } from './links.ts';

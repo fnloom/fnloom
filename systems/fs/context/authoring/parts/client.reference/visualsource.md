@@ -7,9 +7,9 @@ summary: "The client: renderers, inputs, resource views and pages: reference: Vi
 question: "What are the exact signatures and options of VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS and 24 more?"
 when: "When code uses VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS and 24 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.client.reference"
-next: "fs/authoring.client.reference.pageview"
+next: "fs/authoring.client.reference.events-mcp"
 suggest: "none"
 tags: ["authoring", "reference"]
 niche: "developer"
