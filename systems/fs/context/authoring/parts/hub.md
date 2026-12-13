@@ -20,10 +20,12 @@ choices:
     when: "Pick this for hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get, hub/fns_save, hub/fns_remove, hub/fns_allow_runs, hub/llm_save, hub/llm_try, hub/llm_remove,…"
   - to: "fs/authoring.hub.hub-update-status"
     when: "Pick this for hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource, hub/remember, hub/forget,…"
-  - to: "fs/authoring.hub.hub-memory-update"
-    when: "Pick this for hub/memory_update, hub/ctx_edit, hub/ctx_groups, hub/ctx_group_add, hub/ctx_group_update, hub/ctx_group_remove, hub/ctx_move, hub/ctx_owner_set, hub/ctx_history, hub/ctx_revert,…"
-  - to: "fs/authoring.hub.hub-remove-rule"
-    when: "Pick this for hub/remove_rule, hub/approve_pairing, hub/create_pairing_token, hub/configure_system, hub/enable_system, hub/switch_item, hub/remove_system, hub/install_system, hub/start_system,…"
+  - to: "fs/authoring.hub.hub-vault-clear"
+    when: "Pick this for hub/vault_clear, hub/vault_share, hub/vault_remove, hub/vault_uses, hub/memory_update, hub/ctx_edit, hub/ctx_groups, hub/ctx_group_add, hub/ctx_group_update, hub/ctx_group_remove,…"
+  - to: "fs/authoring.hub.hub-set-priority"
+    when: "Pick this for hub/set_priority, hub/set_policy, hub/set_actor_setting, hub/set_sign_in_limits, hub/set_proxy_trust, hub/remove_rule, hub/approve_pairing, hub/create_pairing_token,…"
+  - to: "fs/authoring.hub.hub-system-store-backups"
+    when: "Pick this for hub/system_store_backups."
   - to: "fs/authoring.hub.kinds-of-hub"
     when: "Pick this for Kinds of hub, Types of hub, Mentions of hub, Sectioners of hub."
   - to: "fs/authoring.hub.reference"
@@ -43,12 +45,13 @@ and configuration (admin fns are tagged `admin` and run only for admins).
 
 This is the hub contract as the SDK declares it now:
 
-This part is in 5 pieces; load the one you need:
+This part is in 6 pieces; load the one you need:
 
 - [hub/fns_load … hub/item_versions](context:fs/authoring.hub.hub-fns-load)
-- [hub/update_status … hub/vault_uses](context:fs/authoring.hub.hub-update-status)
-- [hub/memory_update … hub/set_proxy_trust](context:fs/authoring.hub.hub-memory-update)
-- [hub/remove_rule … hub/system_store_backups](context:fs/authoring.hub.hub-remove-rule)
+- [hub/update_status … hub/vault_set](context:fs/authoring.hub.hub-update-status)
+- [hub/vault_clear … hub/set_budget](context:fs/authoring.hub.hub-vault-clear)
+- [hub/set_priority … hub/system_store_move_state](context:fs/authoring.hub.hub-set-priority)
+- [hub/system_store_backups](context:fs/authoring.hub.hub-system-store-backups)
 - [Kinds of hub … Sectioners of hub](context:fs/authoring.hub.kinds-of-hub)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

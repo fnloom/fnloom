@@ -71,6 +71,8 @@ export interface EmitDone {
 export interface RunCause {
   readonly event: EventId;
   readonly depth: number;
+  /** The trigger whose run it is (or a run below it): events it causes are stamped with it. */
+  readonly trigger?: QualifiedName | undefined;
 }
 
 /** What the service reads and does. */
@@ -190,7 +192,7 @@ export class EventService {
     if (!this.#rate.take(name, EventRateGate.capOf(type.decl.rate?.perMinute, type.rateCap))) return this.#drop(name, source.system, 'rate');
 
     const now = this.#deps.clock();
-    const { actor, chat, cause, depth } = await this.#context(source, input, store);
+    const { actor, chat, cause, depth, causeTrigger } = await this.#context(source, input, store);
     // an audience given is the hub's own word (the link's emits never carry one)
     const aud = await this.#owners(input.audience === undefined ? stampAudience(type.decl.audience, input.payload) : [...input.audience], store);
     const subject = type.decl.subject;
@@ -216,6 +218,7 @@ export class EventService {
       ...(ownerOf(aud) === undefined ? {} : { audOwner: ownerOf(aud) }),
       ...(type.keep === 'summary' ? {} : { payload: input.payload }),
       ...(cause === undefined ? {} : { cause }),
+      ...(causeTrigger === undefined ? {} : { causeTrigger }),
       ...(input.dedupe === undefined ? {} : { dedupe: input.dedupe }),
       ...(source.test === true ? { test: true as const } : {}),
       ...(type.decl.family === undefined ? {} : { family: type.decl.family }),
@@ -245,11 +248,12 @@ export class EventService {
   }
 
   /** Who caused it and where: the run's person and chat when it has a run, the cause and how deep its chain is. */
-  async #context(source: EmitSource, input: HubEmit, store: HubStore): Promise<{ actor?: ActorId | undefined; chat?: SessionId | undefined; cause?: EventId | undefined; depth: number }> {
+  async #context(source: EmitSource, input: HubEmit, store: HubStore): Promise<{ actor?: ActorId | undefined; chat?: SessionId | undefined; cause?: EventId | undefined; depth: number; causeTrigger?: QualifiedName | undefined }> {
     let actor = source.actor;
     let chat = source.chat;
     let cause = input.cause;
     let depth = 0;
+    let causeTrigger: QualifiedName | undefined;
     if (source.run !== undefined) {
       const run = await store.table('runs').get(source.run);
       if (run !== undefined) {
@@ -257,13 +261,13 @@ export class EventService {
         chat ??= run.session;
       }
       const carried = await this.#deps.runCause?.(source.run, store);
-      if (carried !== undefined && cause === undefined) { cause = carried.event; depth = carried.depth + 1; }
+      if (carried !== undefined && cause === undefined) { cause = carried.event; depth = carried.depth + 1; causeTrigger = carried.trigger; }
     }
     if (cause !== undefined && depth === 0) {
       const before = await store.table('events').get(cause);
       depth = (before?.depth ?? 0) + 1;
     }
-    return { actor, chat, cause, depth };
+    return { actor, chat, cause, depth, causeTrigger };
   }
 
   /** Each record rule with its record's owner now, so a removed record's last owner still applies. */

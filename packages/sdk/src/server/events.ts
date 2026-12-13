@@ -8,6 +8,8 @@
  *   `emits` and `listens`, which an older hub would refuse or drop.
  * - **Which are on.** Each declared event starts as its declaration's default; the hub says which are on after it takes
  *   the manifest and on every change (`eventsOn`).
+ * - **Other consumers.** A batch from a consumer the implementation handles itself (`consumers`, the trigger engine's
+ *   `triggers`) goes to that handler whole.
  * - **Hearing.** Each batch the hub pushes goes to the `on` handlers whose patterns match, in order. An event id
  *   already handled in this process (the last 1,000 per consumer) is skipped, so a re-delivery after a lost answer
  *   doesn't run twice here; a handler that throws makes the whole batch fail, and the hub sends it again (at least once).
@@ -31,6 +33,8 @@ export interface SystemEventsOptions {
   readonly listens: readonly ListenEntry[];
   /** The implementation's `on` handlers, by pattern. */
   readonly handlers: Readonly<Record<string, ((event: ListenEvent, ctx: SystemCtx) => Promise<void>) | undefined>>;
+  /** The implementation's handlers of other consumers the hub keeps for it (`triggers`), by consumer id. */
+  readonly consumers?: Readonly<Record<string, ((batch: HubEventsBatch, ctx: SystemCtx) => Promise<void>) | undefined>>;
   readonly hub: HubAccess;
   readonly log: ScopedLog;
 }
@@ -126,6 +130,9 @@ export class SystemEvents {
   /** Hand a batch the hub pushed to the `on` handlers it matches; throws (so the hub sends it again) when one fails. */
   async deliver(batch: HubEventsBatch, ctx: SystemCtx): Promise<void> {
     if (batch.events.length > EVENT_BATCH_MAX) throw new Error(`a batch holds at most ${String(EVENT_BATCH_MAX)} events`);
+    // a consumer the hub keeps for the system beside its own (the trigger engine's): its handler takes the batch whole
+    const consumer = this.#o.consumers?.[batch.consumer];
+    if (consumer !== undefined) { await consumer(batch, ctx); return; }
     for (const event of batch.events) {
       if (this.#seen(batch.consumer, event.id)) continue;
       for (const { pattern, type } of this.#listens) {

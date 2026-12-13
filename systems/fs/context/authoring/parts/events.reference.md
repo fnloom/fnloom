@@ -504,6 +504,7 @@ type EventView = {
   subjectKey?: string | undefined;
   payload?: Record<string, z.core.util.JSONType> | undefined;
   cause?: string | undefined;
+  causeTrigger?: `${string}/${string}` | undefined;
   test?: true | undefined;
   family?: string | undefined;
   for?: string | undefined;

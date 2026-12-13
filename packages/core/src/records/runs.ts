@@ -15,6 +15,7 @@ import { KeptVariant, TurnCompare } from './compare.ts';
 import { SessionCompacted } from './compaction.ts';
 import { ModelCallFailure } from '../model-failure.ts';
 import { RunToolCost } from '../tool-costs.ts';
+import { EventCause } from '../events.ts';
 
 /** A session state change a run made, with the value before, so undoing the turn can put it back. */
 export const StateChange = z.object({ field: z.string(), type: z.string(), before: Json.optional(), after: Json.optional() });
@@ -234,6 +235,8 @@ export const Turn = z.object({
   compare: TurnCompare.optional(),
   /** A subagent's turn (`hub/subagent`): the turn of the run that started it, which its spend adds to as well. */
   parentTurn: TurnId.optional(),
+  /** The event a trigger's run reacts to (`startRun` with a cause): every event its runs cause is stamped from it. */
+  cause: EventCause.optional(),
   createdAt: Timestamp,
   /** When a person last continued the turn after it stopped: its time budget counts from here. */
   continuedAt: Timestamp.optional(),

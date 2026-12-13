@@ -92,6 +92,7 @@ export function ownerRuns(source: NoticeSource, log: ScopedLog): KindRuns {
         ...(options.priority === undefined ? {} : { priority: options.priority }),
         ...(options.maxSpend === undefined ? {} : { maxSpend: options.maxSpend }),
         ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+        ...(options.cause === undefined ? {} : { cause: options.cause }),
       }, { signal });
     },
     notify: async (fn, notice) => {

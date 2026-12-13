@@ -5,7 +5,7 @@
  * event delivered twice handled once, a failing handler failing the batch so the hub sends it again.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { IDS } from '@fnloom/core';
+import { IDS, QualifiedName, SystemName, type HubEventsBatch } from '@fnloom/core';
 import { event, kitEvents, type ListenEvent } from '../event.ts';
 import { fn } from '../fn.ts';
 import { g } from '../gin.ts';
@@ -41,6 +41,7 @@ afterEach(async () => { await kit?.stop(); kit = undefined; });
 /** A served chores system, its lifecycle context kept, and what its handlers heard. */
 async function serve(options: { events?: boolean; failing?: () => boolean } = {}) {
   const heard: ListenEvent[] = [];
+  const batches: HubEventsBatch[] = [];
   const done: Array<{ task: string; name: string; at: Date } | undefined> = [];
   const kept: { ctx?: Parameters<NonNullable<NonNullable<Parameters<typeof chores.implement>[0]['lifecycle']>['started']>>[0] } = {};
   kit = await testHub(chores, chores.implement({
@@ -61,9 +62,11 @@ async function serve(options: { events?: boolean; failing?: () => boolean } = {}
       '*/mail.received': (event) => { heard.push(event); return Promise.resolve(); },
       'tasks/task.done': (event) => { done.push(event.payload); return Promise.resolve(); },
     },
+    // the trigger engine's consumer: the whole batch, with what the hub says of each event
+    consumers: { triggers: (batch) => { batches.push(batch); return Promise.resolve(); } },
     lifecycle: { started: (ctx) => { kept.ctx = ctx; return Promise.resolve(); } },
   }), { hub: { ...(options.events === undefined ? {} : { events: options.events }) } });
-  return { kit, heard, done, ctx: () => { if (kept.ctx === undefined) throw new Error('not started'); return kept.ctx; } };
+  return { kit, heard, done, batches, ctx: () => { if (kept.ctx === undefined) throw new Error('not started'); return kept.ctx; } };
 }
 
 describe('emitting', () => {
@@ -149,5 +152,12 @@ describe('listening', () => {
     failing = false;
     await served.hub.deliver([{ name: 'hub/run.settled', id: IDS.event.parse('evt_again') }]);
     expect(heard.map((one) => one.id)).toEqual(['evt_again']);
+  });
+  it('hands a batch from another consumer the hub keeps for it (the trigger engine\'s) to that consumer\'s handler, whole', async () => {
+    const { kit: served, heard, batches } = await serve();
+    const event = { id: IDS.event.parse('evt_t1'), seq: 1, name: QualifiedName.parse('tasks/task.done'), system: SystemName.parse('tasks'), at: 1, title: 'Done', depth: 0, sensitivity: 'normal' as const, payload: { task: 't1', name: 'Dishes', at: '1970-01-01T00:00:00.000Z' } };
+    await served.hub.peer().call('hubEvents', { consumer: 'triggers', events: [event, event], triggers: [{ event: IDS.event.parse('evt_t1'), triggers: [QualifiedName.parse('triggers/a'), QualifiedName.parse('triggers/b')] }] });
+    expect(batches).toEqual([expect.objectContaining({ consumer: 'triggers', events: [expect.objectContaining({ id: 'evt_t1' }), expect.objectContaining({ id: 'evt_t1' })], triggers: [{ event: 'evt_t1', triggers: ['triggers/a', 'triggers/b'] }] })]);
+    expect(heard).toEqual([]);
   });
 });

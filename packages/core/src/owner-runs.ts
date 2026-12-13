@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { ActorId, Json, Priority, QualifiedName, RunId, Timestamp, TurnId, Usd } from './primitives.ts';
 import { NOTIFICATION_KEY, NotificationAlso, NotificationLink, NotificationTone } from './records/content.ts';
 import { RunStatus } from './run.ts';
+import { EventId } from './events.ts';
 
 /** The most fns `kindFns` gives in one page. */
 export const KIND_FNS_PAGE = 100;
@@ -70,6 +71,11 @@ export const StartAsOwner = z.object({
    * owner's zone when left out, or when the hub doesn't know the one given.
    */
   timeZone: z.string().min(1).max(64).optional(),
+  /**
+   * The event the run reacts to (the trigger engine's runs). The hub checks the event exists, then stamps the chain's
+   * depth from it and the started fn as its trigger, so every event the run (or a run below it) causes carries both.
+   */
+  cause: EventId.optional(),
 });
 export type StartAsOwner = z.infer<typeof StartAsOwner>;
 

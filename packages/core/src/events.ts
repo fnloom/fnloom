@@ -428,6 +428,8 @@ export const EventRecord = z.object({
   /** The event whose reaction caused this one, and how deep that chain is (0: nothing caused it). */
   cause: EventId.optional(),
   depth: z.number().int().min(0),
+  /** The trigger whose run caused it (its run, or a run below it, carried the trigger's cause). */
+  causeTrigger: QualifiedName.optional(),
   dedupe: z.string().optional(),
   sensitivity: EventSensitivity,
   /** The payload's size, encoded (bytes). */
@@ -455,6 +457,7 @@ export const EventView = z.object({
   payload: JsonObject.optional(),
   cause: EventId.optional(),
   depth: z.number().int().min(0),
+  causeTrigger: QualifiedName.optional(),
   sensitivity: EventSensitivity,
   test: z.literal(true).optional(),
   family: z.string().optional(),
@@ -474,6 +477,7 @@ export function eventView(record: EventRecord, extra: { readonly for?: ActorId |
     ...(record.subjectKey === undefined ? {} : { subjectKey: record.subjectKey }),
     ...(record.payload === undefined || extra.payload === false ? {} : { payload: record.payload }),
     ...(record.cause === undefined ? {} : { cause: record.cause }),
+    ...(record.causeTrigger === undefined ? {} : { causeTrigger: record.causeTrigger }),
     ...(record.test === true ? { test: true as const } : {}),
     ...(record.family === undefined ? {} : { family: record.family }),
     ...(extra.for === undefined ? {} : { for: extra.for }),
@@ -629,8 +633,23 @@ export type EmitResult = z.infer<typeof EmitResult>;
 export const EmitEventsAnswer = z.object({ results: z.array(EmitResult) });
 export type EmitEventsAnswer = z.infer<typeof EmitEventsAnswer>;
 
+/**
+ * For the trigger engine's consumer (`triggers`): which triggers one event is for, each judged as its owner (only
+ * triggers whose owner may see the event now are named), and which of those the event's type changed under (the
+ * catalog marked it `changed` and its hash is not the one the trigger's programs were checked against: stale).
+ */
+export const TriggerDelivery = z.object({ event: EventId, triggers: z.array(QualifiedName).min(1), stale: z.array(QualifiedName).optional() });
+export type TriggerDelivery = z.infer<typeof TriggerDelivery>;
+
 /** Events the hub pushes to a system that listens (`hubEvents`); answering OK takes them. */
-export const HubEventsBatch = z.object({ consumer: z.string(), events: z.array(EventView).min(1).max(EVENT_BATCH_MAX) });
+export const HubEventsBatch = z.object({
+  consumer: z.string(),
+  events: z.array(EventView).min(1).max(EVENT_BATCH_MAX),
+  /** The trigger engine's consumer only: the triggers each event is for. */
+  triggers: z.array(TriggerDelivery).optional(),
+  /** The trigger engine's consumer only: the admin's events settings it must keep to (Settings › Hub › Events). */
+  settings: z.object({ maxDepth: z.number().int().min(1), firingsPerDay: z.number().int().min(0) }).optional(),
+});
 export type HubEventsBatch = z.infer<typeof HubEventsBatch>;
 
 /** Which of a system's declared events are on now (`eventsOn`), sent after its manifest is taken and on every change. */
@@ -641,6 +660,33 @@ export type EventsOnNotice = z.infer<typeof EventsOnNotice>;
 export const EVENT_WINDOW_MODES = ['each', 'debounce', 'batch', 'once'] as const;
 export const EventWindowMode = z.enum(EVENT_WINDOW_MODES);
 export type EventWindowMode = z.infer<typeof EventWindowMode>;
+
+// ─── Triggers ─────────────────────────────────────────────────────────────────
+
+/** The first-party system that reacts to events (`systems/triggers`). */
+export const TRIGGERS_SYSTEM = 'triggers';
+/** The kind its triggers are saved fns of. */
+export const TRIGGER_KIND = 'triggers/trigger';
+/** The id of the one durable consumer the hub keeps for every trigger (kind `triggers`). */
+export const TRIGGERS_CONSUMER = 'triggers';
+/** The most event patterns one trigger listens to. */
+export const TRIGGER_EVENTS_MAX = 20;
+
+/**
+ * The parts of a trigger's payload the hub reads to deliver events to it; the rest is the triggers system's own.
+ * `on.types` holds, per event name, the payload type hash (the catalog's `typeHash`) its programs were checked
+ * against, so the hub can say when a type changed under it.
+ */
+export const TriggerListen = z.object({
+  on: z.object({
+    events: z.array(EventPattern).min(1).max(TRIGGER_EVENTS_MAX),
+    /** Whether it hears test events (`hub/event_emit_test`). */
+    tests: z.boolean().optional(),
+    types: z.record(z.string(), z.string()).optional(),
+  }).loose(),
+  paused: z.unknown().optional(),
+}).loose();
+export type TriggerListen = z.infer<typeof TriggerListen>;
 
 // ─── The hub option and the admin API ─────────────────────────────────────────
 

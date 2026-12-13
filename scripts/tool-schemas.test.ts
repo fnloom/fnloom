@@ -46,6 +46,8 @@ const ANY_JSON: Readonly<Record<string, string>> = {
   'widgets/make_widget args.*': "values of the widget's own args (an object of them by name), checked against them",
   'schedule/add args': "fixed args of the fn it schedules (an object of them by name, which strict schemas send as key/value pairs), checked against that fn's args",
   'schedule/change args': "fixed args of the fn it schedules, as for schedule/add, checked against that fn's args",
+  'triggers/save_trigger definition': "a whole trigger (its gin programs are JSON of gin's own grammar, which make_trigger's agent writes), checked by the trigger's zod shape and the kind's check",
+  'triggers/test payload': "a payload of the trigger's event type, checked against that type when the programs read it",
 };
 
 /**

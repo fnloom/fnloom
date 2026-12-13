@@ -71,6 +71,9 @@
       "path": "systems/tasks"
     },
     {
+      "path": "systems/triggers"
+    },
+    {
       "path": "scripts"
     },
     {

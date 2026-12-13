@@ -237,7 +237,7 @@ export class OwnerRuns {
     const owner = await this.#activeOwner(fn);
     const systemActor = (await store().table('systems').get(link.system))?.actor;
     if (systemActor === undefined) throw refuse(403, 'NO_SYSTEM_ACTOR', `${link.system} has no actor to start runs as`);
-    const turn = await this.#turn(owner, input);
+    const turn = await this.#turn(owner, input, fn.name);
     let started: { run: RunId; settled: Promise<unknown> };
     try {
       started = await this.#deps.runs().start({
@@ -260,8 +260,11 @@ export class OwnerRuns {
   }
 
   /** A sessionless turn for the owner, with their limits for the priority asked, lowered by the cap. */
-  async #turn(owner: ActorId, input: StartAsOwner): Promise<Turn> {
+  async #turn(owner: ActorId, input: StartAsOwner, fn: QualifiedName): Promise<Turn> {
     const store = this.#deps.store();
+    // a trigger's run reacts to an event: its depth is the event's own, never the system's word, and its trigger the fn
+    const caused = input.cause === undefined ? undefined : await store.table('events').get(input.cause);
+    if (input.cause !== undefined && caused === undefined) throw refuse(404, 'NO_EVENT', `there is no event ${input.cause} to react to`);
     const actor = await store.table('actors').get(owner);
     if (actor?.kind !== 'user' || actor.disabled) throw refuse(409, 'OWNER_GONE', 'the fn\'s owner can no longer use the hub');
     const owned = await userInfo({ store }, UserView.parse(actor));
@@ -272,6 +275,7 @@ export class OwnerRuns {
     const now = this.#deps.clock();
     return store.table('turns').insert({
       id: mintId('turn'), actor: owner, user, time: timeInfo(now, user.timeZone), status: 'running', limits: turnLimits, cost: 0, errors: { max: 1 }, createdAt: now,
+      ...(caused === undefined ? {} : { cause: { event: caused.id, trigger: fn, depth: caused.depth } }),
     });
   }
 

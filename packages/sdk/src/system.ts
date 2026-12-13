@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput, type QueryRows, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput, type QueryRows, type QueryRunRequest, type QueryValidateRequest, type HubEventsBatch } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -519,6 +519,12 @@ type Needs<K extends string, T> = [keyof T] extends [never] ? { readonly [P in K
  */
 export type ListenHandler<Cfg, O extends AnyOwn = Own, P = unknown> = (event: ListenEvent<P>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 
+/**
+ * A batch from a hub consumer the hub keeps for the system beside its own `listens` (the trigger engine's
+ * `triggers`): the whole batch with what the hub says of each event. Throw to have it sent again (at least once).
+ */
+export type ConsumerHandler<Cfg, O extends AnyOwn = Own> = (batch: HubEventsBatch, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+
 /** Hub events a system handles, by event type. Subscriptions follow the handlers given. */
 export type EventHandlers<Cfg, O extends AnyOwn = Own> = {
   readonly [E in SystemEvent['type']]?: (event: Extract<SystemEvent, { type: E }>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
@@ -596,6 +602,8 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
      * payload is typed by what the pattern names (`ListenPayload`).
      */
     readonly on?: { readonly [K in ListenPatterns<C>]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>, ListenPayload<C, K>> };
+    /** Batches from a hub consumer kept for the system besides its own (`ConsumerHandler`), by the consumer's id (`triggers`). */
+    readonly consumers?: { readonly [id: string]: ConsumerHandler<ConfigOf<C>, OwnOf<C, Db>> };
     /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
     readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
     /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */
