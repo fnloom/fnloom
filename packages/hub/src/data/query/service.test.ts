@@ -18,7 +18,8 @@ import type { DataAsker } from '../index.ts';
 import { StoreDataService } from '../service.ts';
 import type { LinkService, SystemConnection } from '../../link/index.ts';
 import { QUERY_FEATURE, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
-import { DataQueryService } from './service.ts';
+import { acting, type ActingPerson } from '../../store/acting.ts';
+import { DataQueryService, readsAsHub } from './service.ts';
 
 const NOTE = QualifiedName.parse('shop/Note');
 const BOARD = QualifiedName.parse('shop/Board');
@@ -141,8 +142,19 @@ describe('the hub data query', () => {
   });
 
   it('a system outside a run reads every record of its own types, as on the Data page', async () => {
-    const { query, shopItself } = await world();
+    const { store, query, shopItself, ann, boss } = await world();
+    // who the store reads for: a person as themselves (row-level security applies on Postgres); the system, no person,
+    // as the hub, so a store that keeps person-owned rows apart still gives it its own types' records
+    const port = store.dataQuery;
+    if (port === undefined) { throw new Error('the test store serves no data query'); }
+    const readers: Array<ActingPerson | undefined> = [];
+    Object.defineProperty(store, 'dataQuery', { value: { dialect: port.dialect, read: (...args: Parameters<typeof port.read>) => { readers.push(acting()); return port.read(...args); } } });
     expect(await rows(query, shopItself, selectThemes)).toEqual([['Alpha'], ['Bravo']]);
+    await rows(query, ann, selectThemes);
+    await rows(query, boss, selectThemes);
+    expect(readers).toEqual([undefined, { actor: ANN }, { actor: BOSS, admin: true }]);
+    expect(readsAsHub(shopItself)).toBe(true);
+    expect(readsAsHub(ann)).toBe(false);
   });
 
   it('ANDs the owner filter into every occurrence of a person-owned type, joins included', async () => {
