@@ -1,7 +1,8 @@
 /**
  * The tasks system's pages on the mock hub's sample project (two boards, 26 tasks with parents, dependencies, a
  * critical path, overdue tasks, agents and players): the home (Tasks in the sidebar), each view (list, tree, board,
- * graph, gantt), the board with columns and lanes by other fields (its headers staying at the top and its lane titles
+ * graph, gantt), the board with columns and lanes by other fields (a task type's own choice field among them, once
+ * the board is filtered to the type; its headers staying at the top and its lane titles
  * at the left as it scrolls), a task's panel and page (its fields as cells, one open to change in place, people by
  * name, its executor runs; the page at 360px wide too), the new-task form and the setup (with repeats), at desktop and
  * phone, light and dark; on a phone, the Filters sheet with the board's columns and lanes. It checks that nothing
@@ -22,6 +23,12 @@ async function fits(ctx: FeatureContext, where: string): Promise<void> {
 }
 
 const WEB = 'rec_board_web';
+const OFFICE = 'rec_board_office';
+
+/** The values the board's columns picker offers (in the bar: on a phone it is in the Filters sheet). */
+function groupingOptions(page: Page): Promise<string[]> {
+  return page.$$eval('[data-testid="board-columns"] option', (options) => options.map((option) => option.getAttribute('value') ?? ''));
+}
 
 export default feature({
   id: 'tasks-pages', ref: 'tasks views (2026-12-12)', title: 'Tasks pages: home, list, tree, board, graph, gantt, a task, setup',
@@ -106,6 +113,21 @@ export default feature({
       check(heads.filter((h) => h.startsWith('Waiting on vendor')).length === 1, `one "Waiting on vendor" column for open and active tasks (${heads.join(', ')})`);
       await fits(ctx, 'the board by sub-status');
       await shot('board-by-sub-status');
+      // a task type's own choice field as columns: offered once the board is filtered to the type (the office board
+      // has tasks of no type, so not before), a column per room in the field's order, the jobs with no room last
+      await open(ctx, `/s/tasks/board?board=${OFFICE}`, tid('tasks-board'));
+      await find(page, 'board-card');
+      // (on a phone the pickers are in the Filters sheet: checked on the desktop)
+      if (!isPhone(ctx)) { check(!(await groupingOptions(page)).includes('field:room'), 'the board offers no Room columns while some tasks have no type'); }
+      await open(ctx, `/s/tasks/board?board=${OFFICE}&type=rec_type_move&columns=field:room`, tid('tasks-board'));
+      await find(page, 'board-card');
+      await settle(page, 500);
+      if (!isPhone(ctx)) { check((await groupingOptions(page)).includes('field:room'), 'the board offers Room columns for the Move job type'); }
+      const rooms = await page.$$eval('[data-testid^="column-"]', (els) => els.map((el) => el.querySelector('.head-label')?.textContent.trim() ?? ''));
+      check(rooms.join(', ') === 'Kitchen, Desks, Meeting room, Storeroom, No room', `a column per room, in the field's order, then no room (${rooms.join(', ')})`);
+      check(await page.$$eval(`${tid('cell-Kitchen')} ${tid('board-card')}`, (cards) => cards.length) === 2, 'both kitchen jobs are in the Kitchen column');
+      await fits(ctx, 'the board by a type\'s field');
+      await shot('board-by-type-field');
 
       await open(ctx, `/s/tasks/graph?board=${WEB}`, tid('tasks-graph'));
       await find(page, 'graph-canvas');

@@ -48,7 +48,8 @@ import { McpFace } from './mcp.ts';
 import { pairingDisplayFor, type PairingDisplay, type PairingShown } from './pairing.ts';
 import { NodeProcess, type ProcessControl } from './process.ts';
 import type { RunEnvironment } from './run.ts';
-import { manifestForHub, SystemEvents } from './events.ts';
+import { SystemEvents } from './events.ts';
+import { manifestForHub, patchForHub, previewForHub } from './hub-compat.ts';
 import { RunRegistry } from './runs.ts';
 import { ConfigStore, SystemRuntime } from './runtime.ts';
 import { implTable, runtimeFnImpl, SystemTable, type ImplTable, type RuntimeLifecycle, type SystemPatch } from './table.ts';
@@ -203,6 +204,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
   #welcomed = new Deferred<HubLink>();
   /** The system's hub events (`ctx.emit`, `on` handlers), made at start. */
   #events: SystemEvents | undefined;
+  /** The features the hub named in its last welcome (none before one): what is sent to it fits them (`hub-compat.ts`). */
+  #hubFeatures: readonly string[] = [];
   #ready = new Deferred<void>();
   #connection = 0;
   #pendingStart: Welcome['start'] | undefined;
@@ -328,6 +331,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
       content: this.#content,
       signal: this.#stop.signal,
       inlineText: this.#env.FNLOOM_INLINE_TEXT,
+      forHub: (answer) => previewForHub(answer, this.#hubFeatures),
       ...(store === undefined ? {} : { storeReady: (signal?: AbortSignal) => store.whenReady(signal), storeCheckpoint: () => store.checkpoint() }),
       ...(mover === undefined ? {} : { storeMover: mover }),
       ...(this.#startGate === undefined ? {} : { startGate: this.#startGate }),
@@ -400,7 +404,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     const hub = this.#now();
     // while offline the change rides in the next manifest (its hash includes it); roots are asked for at welcome
     if (hub === undefined) { return { added: [], updated: [], removed: [], refused: [] }; }
-    return hub.call('patch', await this.#manifestState().patch(change));
+    return hub.call('patch', patchForHub(await this.#manifestState().patch(change), this.#hubFeatures));
   }
 
   async models(provider: ProviderRef<QualifiedName<N>>, models: readonly ProviderModelDecl[]): Promise<ImportReport> {
@@ -437,7 +441,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     this.#table.setTypes(upsert, remove);
     const hub = this.#now();
     if (hub === undefined || (upsert.length === 0 && remove.length === 0)) { return; }
-    const report = await hub.call('patch', await this.#manifestState().types(upsert, remove));
+    const report = await hub.call('patch', patchForHub(await this.#manifestState().types(upsert, remove), this.#hubFeatures));
     const refused = report.refused.filter((r) => upsert.some((decl) => r.name === decl.name || r.name === qualify(this.name, decl.name)));
     if (refused.length > 0) { throw new Error(`The hub refused ${refused.map((r) => `${r.name}: ${r.problems.join('; ')}`).join(' | ')}`); }
   }
@@ -589,6 +593,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     this.#limits = welcome.limits;
     // whether this hub keeps events: emits are no-ops, and the manifest leaves them out, on one that doesn't
     this.#events?.welcomed(welcome.features);
+    // what the hub knows beyond its protocol: what is sent to it leaves out what it doesn't (`hub-compat.ts`)
+    this.#hubFeatures = welcome.features ?? [];
     if (welcome.autoPair !== undefined) {
       await this.#keys.saveAutoPair(welcome.autoPair);
       this.#log.info('system.auto-pair.saved', { expiresAt: welcome.autoPair.expiresAt ?? null });

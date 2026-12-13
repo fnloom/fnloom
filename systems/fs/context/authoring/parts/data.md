@@ -130,6 +130,10 @@ Task: type({
   with a picker of the target's records (or people, or resources).
 - The relations refs make, both ways, are `relationsOf(type, types, sees)` from `@fnloom/core`, which the records
   query reads.
+- **Older hubs:** a hub from 0.12 and before (its welcome has no `refs` feature) is sent the type without its refs,
+  `indexes` and `query`: it doesn't check or apply them, and records work as before. An install card's contract that
+  declares them isn't sent to such a hub either (it would hash what it keeps of it and refuse the card), so its card
+  goes without the "what it changes" summary.
 
 The record carries the id (`rec_…`), version, times and who changed it; the value is only the type's fields. A type
 that cards and methods need with its id (the notes' `NoteEntry`) is a separate named type the fns return.

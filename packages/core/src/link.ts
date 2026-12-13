@@ -364,7 +364,8 @@ export const Welcome = z.object({
   protocol: z.number().int().min(1).optional(),
   /**
    * What this hub has beyond the protocol (`HUB_FEATURES`): `events` when it keeps hub events, so a system's `ctx.emit`
-   * and `on` handlers work. Absent (an older hub): none, and emits are quiet no-ops. No protocol change needed.
+   * and `on` handlers work; `refs` when it knows stored types' refs and indexes and queryable types (`REFS_FEATURE`).
+   * Absent (an older hub): none, emits are quiet no-ops, and a manifest comes without them. No protocol change needed.
    */
   features: z.array(z.string()).optional(),
 });

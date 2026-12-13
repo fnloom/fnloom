@@ -7,7 +7,7 @@ summary: "Testing: reference: FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE
 question: "What are the exact signatures and options of FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody and 24 more?"
 when: "When code uses FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody and 24 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-13"
 parent: "fs/authoring.testing.reference"
 next: "fs/authoring.testing.reference.testsystem"
 suggest: "none"
@@ -50,6 +50,12 @@ interface FakeHubOptions {
    * a hub from before events: emits are no-ops in the system, and its manifest comes without them.
    */
   events?: boolean;
+  /**
+   * Whether it knows declared refs and indexes and queryable types (default true): its welcome names the `refs`
+   * feature. False is a hub from 0.12 and before: its manifest comes without them, and an install card without a
+   * contract that has them.
+   */
+  refs?: boolean;
 }
 ```
 

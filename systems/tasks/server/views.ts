@@ -79,6 +79,8 @@ async function taskRows(s: Session, rows: readonly IndexRow[]): Promise<TaskRow[
     }
     if (assignee !== undefined) { out.assignee = assignee; }
     if (row.executor !== null) { out.executor = row.executor; }
+    // its type's own field values, as stored: the board groups by its choice fields and a drop sets one
+    if (value?.fields !== undefined && value.fields.length > 0) { out.fields = value.fields; }
     if (row.due !== null) { out.due = new Date(row.due); }
     if (value?.dueAllDay !== undefined) { out.dueAllDay = value.dueAllDay; }
     if (row.start_at !== null) { out.start = new Date(row.start_at); }

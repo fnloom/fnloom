@@ -4,15 +4,15 @@
  *
  * - **Old hubs.** A hub keeps events when its welcome names the `events` feature. Until a welcome says so, and on a
  *   hub that never does, every emit is a quiet no-op (`stored: false`, `why: 'no-events'`), logged once, and the hub
- *   is sent a manifest without anything about events (`manifestForHub`): the `events` grant, `emits` and `listens`,
- *   which an older hub would refuse or drop.
+ *   is sent a manifest without anything about events (`manifestForHub` in `hub-compat.ts`): the `events` grant,
+ *   `emits` and `listens`, which an older hub would refuse or drop.
  * - **Which are on.** Each declared event starts as its declaration's default; the hub says which are on after it takes
  *   the manifest and on every change (`eventsOn`).
  * - **Hearing.** Each batch the hub pushes goes to the `on` handlers whose patterns match, in order. An event id
  *   already handled in this process (the last 1,000 per consumer) is skipped, so a re-delivery after a lost answer
  *   doesn't run twice here; a handler that throws makes the whole batch fail, and the hub sends it again (at least once).
  */
-import { EVENTS_FEATURE, EVENT_BATCH_MAX, matchesEventPattern, qualify, type EmitEvent, type EventId, type EventView, type HubEventsBatch, type Manifest, type RunId } from '@fnloom/core';
+import { EVENTS_FEATURE, EVENT_BATCH_MAX, matchesEventPattern, qualify, type EmitEvent, type EventId, type EventView, type HubEventsBatch, type RunId } from '@fnloom/core';
 import type { EmitOptions, EmitOutcome, EventEmits, SystemCtx } from '../ctx.ts';
 import { listenPattern, listenType, type AnyEventDef, type EventRef, type ListenEntry, type ListenEvent } from '../event.ts';
 import { encodeValue, parseValue, type GinType } from '../gin.ts';
@@ -170,16 +170,4 @@ export const NO_EVENTS: EventEmits = {
   emit: () => Promise.resolve<EmitOutcome>({ stored: false, why: 'no-events' }),
   events: { on: () => false },
 };
-
-/**
- * The manifest as a hub of these features takes it: one without events gets nothing about them (the `events` grant
- * an older hub's grants schema refuses, and `emits` and `listens`, which it would drop anyway).
- */
-export function manifestForHub(manifest: Manifest, features: readonly string[] | undefined): Manifest {
-  if (features?.includes(EVENTS_FEATURE) === true) return manifest;
-  const { emits: _emits, listens: _listens, ...rest } = manifest;
-  const hub = rest.grants?.hub;
-  if (hub === undefined || !hub.includes('events')) return rest;
-  return { ...rest, grants: { ...rest.grants, hub: hub.filter((capability) => capability !== 'events') } };
-}
 

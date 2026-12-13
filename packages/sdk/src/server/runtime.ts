@@ -107,6 +107,11 @@ export interface RuntimeParts<C extends ContractShape> {
   /** Longest resource text sent inline. */
   readonly inlineText: number;
   /**
+   * A preview answer as the hub takes it (`previewForHub`: an install card's contract left out for a hub that would hash
+   * it differently). Not given: as it is.
+   */
+  readonly forHub?: (answer: PreviewAnswer) => PreviewAnswer;
+  /**
    * For a system with a store: resolves once the store is open and migrated, and refuses (`STORE_NOT_READY`) when it
    * failed or the wait runs out. Every call that runs the system's code waits on it first.
    */
@@ -423,6 +428,12 @@ export class SystemRuntime<C extends ContractShape> {
   }
 
   async #preview(data: PreviewRequest, signal: AbortSignal): Promise<PreviewAnswer> {
+    const answer = await this.#previewOf(data, signal);
+    return this.#parts.forHub?.(answer) ?? answer;
+  }
+
+  /** A preview answer as the fn or kind gives it. */
+  async #previewOf(data: PreviewRequest, signal: AbortSignal): Promise<PreviewAnswer> {
     const target = this.#parts.table.target(data.fn, data.kind ?? 'native');
     if (typeof target === 'string') { throw reject(404, 'NOT_FOUND', target); }
     const ctx = { ...this.systemCtx(signal), run: data.run, user: data.user, inChat: data.inChat === true, ...(data.connection === undefined ? {} : { connection: data.connection }) };

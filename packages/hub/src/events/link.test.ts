@@ -69,7 +69,7 @@ describe('hub events on the link', () => {
     const fake = new FakeSystem(app, 'notes', await manifestFor(notes));
     await pairDirectly(rig, fake);
     const welcome = await fake.connect();
-    expect(welcome).toMatchObject({ features: ['events'] });
+    expect(welcome).toMatchObject({ features: ['events', 'refs'] });
     await fake.sdk.call('manifest', fake.manifest);
     await settle(20);
     expect(fake.eventsOn.at(-1)).toEqual(['note.saved']);
