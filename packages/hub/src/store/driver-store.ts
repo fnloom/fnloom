@@ -242,6 +242,10 @@ export class DriverStore implements HubStore {
     return this.#shared.connection.dataQuery;
   }
 
+  get sql(): StoreSql {
+    return this.#shared.sql;
+  }
+
   get updateSql(): UpdateSql | undefined {
     return this.#shared.connection.updateSql;
   }

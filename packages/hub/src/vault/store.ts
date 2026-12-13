@@ -113,6 +113,8 @@ export function guardedStore(store: HubStore, guard: VaultGuard): HubStore {
     // here: one left out is silently absent on the real hub, whose store is always this one
     get updateSql() { return store.updateSql; },
     get dataQuery() { return store.dataQuery; },
+    // the driver's SQL, which the hub data query reads fields with
+    get sql() { return store.sql; },
     migrate: () => store.migrate(),
     // the indexes stored types ask for hold no values
     ...(store.recordIndexes === undefined ? {} : { recordIndexes: (wanted: Parameters<NonNullable<HubStore['recordIndexes']>>[0]) => store.recordIndexes?.(wanted) ?? Promise.resolve({ created: [], dropped: [] }) }),

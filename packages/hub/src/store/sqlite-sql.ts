@@ -58,4 +58,15 @@ export const SQLITE_SQL: StoreSql = {
     if (!JSON_PATH.test(path)) throw new Error(`not a plain JSON path: ${path}`);
     return sql`json_extract(${sql.ref(column)}, ${sql.lit(path)})`;
   },
+  // the hub data query's read of a record's field: `jsonIndexValue`'s SQL on the query's alias (the planner matches an
+  // expression index whatever the table's alias), which reads numbers, bools and text natively, so both reads are it
+  queryValueText: (column, path) => queryValue(column, path),
+  queryValueJson: (column, path) => queryValue(column, path),
 };
+
+/** `json_extract(<column>, '$.a.b')`, `column` SQL text: the record index's expression on a query's alias. */
+function queryValue(column: string, path: readonly string[]): string {
+  const at = `$.${path.join('.')}`;
+  if (!JSON_PATH.test(at)) throw new Error(`not a plain JSON path: ${at}`);
+  return `json_extract(${column}, '${at}')`;
+}
