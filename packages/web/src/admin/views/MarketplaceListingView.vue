@@ -83,7 +83,7 @@ function groupLine(fns: readonly { mode: 'read' | 'write' | 'delete' }[]): strin
 
       <template v-if="details !== undefined">
         <section v-if="details.screenshots.length > 0" class="section" data-testid="details-screenshots">
-          <h2>Screenshots</h2>
+          <h2>Screenshots <span v-if="details.screenshots.length > 1" class="dim">{{ details.screenshots.length }}</span></h2>
           <div class="shots">
             <button v-for="shot in details.screenshots" :key="shot.path" type="button" class="shot" :aria-label="`Open ${shot.title} large`" data-testid="details-screenshot" @click="shown = shot">
               <img :src="shot.src" :alt="shot.title" loading="lazy" />
@@ -192,8 +192,9 @@ function groupLine(fns: readonly { mode: 'read' | 'write' | 'delete' }[]): strin
 .section h3 { margin: var(--space-2) 0 0; font-size: var(--text-md); font-weight: var(--weight-strong); }
 .dim { color: var(--text-muted); font-weight: var(--weight-normal, 400); }
 .section p { margin: 0; }
-.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--space-3); }
-.shot { display: grid; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: zoom-in; }
+/* a strip that scrolls sideways, so up to ten shots stay one row on a desktop and a phone alike */
+.shots { display: grid; grid-auto-flow: column; grid-auto-columns: min(85%, 340px); gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; padding-bottom: var(--space-2); }
+.shot { display: grid; align-content: start; scroll-snap-align: start; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: zoom-in; }
 .shot:hover { border-color: var(--accent); }
 .shot:focus-visible { outline: none; box-shadow: var(--ring); }
 .shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; border-radius: var(--radius-md); background: var(--surface-2); }

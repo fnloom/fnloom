@@ -40,14 +40,14 @@ const advancedOpen = ref(config.value.keep !== undefined || config.value.backlog
 <template>
   <ConfigPage :problems="own" testid="hooks-config">
     <ConfigStart
-      v-if="first" icon="zap" title="Start here: the defaults suit most hubs"
+      v-if="first" icon="sparkles" title="Start here: the defaults suit most hubs"
       body="People make hooks themselves, in a chat: something happens, and a fn of theirs runs as them. These limits keep that in check for everyone; each says its default."
       :steps="['Look over the limits below, and change any that don’t fit this hub.', 'Save. Blank limits keep their defaults, which may improve in later versions.']"
     >
       <component :is="Button" variant="primary" icon="check" data-testid="hooks-use-defaults" @click="props.change({})">Use the defaults</component>
     </ConfigStart>
 
-    <ConfigSection title="Loops" about="Hooks that react to what other hooks did can chain; a chain stops this deep. A hook never reacts to its own runs, nor twice to one thing in a chain." icon="repeat" testid="hooks-loops">
+    <ConfigSection title="Loops" about="Hooks that react to what other hooks did can chain; a chain stops this deep. A hook never reacts to its own runs, nor twice to one thing in a chain." icon="refresh" testid="hooks-loops">
       <ConfigNumber
         :model-value="config.maxDepth" label="Deepest chain of reactions" help="From 1 (only events nothing caused) to 10." suffix="reactions"
         :fallback="LIMIT_DEFAULTS.maxDepth" :min="1" :max="10" :problem="at('maxDepth')" testid="hooks-max-depth" @update:model-value="limit('maxDepth', $event)"

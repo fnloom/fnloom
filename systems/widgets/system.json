@@ -3,8 +3,40 @@
   "name": "widgets",
   "version": "0.1.1",
   "description": "Saved views of a fn's table: the charts, controls, presets, drill and row actions a person keeps to look at again.",
+  "title": "Widgets",
+  "categories": [
+    "data",
+    "business"
+  ],
+  "keywords": [
+    "charts",
+    "tables",
+    "dashboards",
+    "gantt",
+    "network"
+  ],
+  "homepage": "https://github.com/fnloom/fnloom/tree/main/systems/widgets",
   "protocol": 1,
-  "server": { "entry": "server/main.ts", "external": {} },
-  "client": { "entry": "client/index.ts" },
-  "instances": "one"
+  "server": {
+    "entry": "server/main.ts",
+    "external": {}
+  },
+  "client": {
+    "entry": "client/index.ts"
+  },
+  "instances": "one",
+  "screenshots": [
+    {
+      "path": "marketplace/gantt-desktop-light.png",
+      "title": "Gantt: a plan with dependencies and its critical path"
+    },
+    {
+      "path": "marketplace/network-desktop-light.png",
+      "title": "Network: tasks coloured by state, sized by estimate"
+    },
+    {
+      "path": "marketplace/time-desktop-light.png",
+      "title": "A line chart over time, with averages and labels"
+    }
+  ]
 }

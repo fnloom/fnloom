@@ -3,6 +3,20 @@
   "name": "hooks",
   "version": "0.1.0",
   "description": "Reacts to events: runs a fn of the person's, as them, whenever something happens that they choose, with args worked out from what happened.",
+  "title": "Hooks",
+  "categories": [
+    "ops",
+    "time"
+  ],
+  "keywords": [
+    "events",
+    "automation",
+    "hooks",
+    "reactions",
+    "triggers",
+    "notify"
+  ],
+  "homepage": "https://github.com/fnloom/fnloom/tree/main/systems/hooks",
   "protocol": 1,
   "server": {
     "entry": "server/main.ts",
@@ -17,5 +31,31 @@
   "client": {
     "entry": "client/index.ts"
   },
-  "instances": "one"
+  "instances": "one",
+  "screenshots": [
+    {
+      "path": "marketplace/config-desktop-light.png",
+      "title": "Config page"
+    },
+    {
+      "path": "marketplace/hooks-desktop-light.png",
+      "title": "Your hooks: what each reacts to and does"
+    },
+    {
+      "path": "marketplace/builder-when-desktop-light.png",
+      "title": "Builder: pick the event to react to"
+    },
+    {
+      "path": "marketplace/builder-do-desktop-light.png",
+      "title": "Builder: the fn to run, args from the event"
+    },
+    {
+      "path": "marketplace/hook-desktop-light.png",
+      "title": "A hook: each firing and the event behind it"
+    },
+    {
+      "path": "marketplace/my-events-desktop-light.png",
+      "title": "My events: what happened, to react to"
+    }
+  ]
 }

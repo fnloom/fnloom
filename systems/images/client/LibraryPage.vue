@@ -260,7 +260,7 @@ async function remove(): Promise<void> {
       <div class="choices" role="group" aria-label="How they came">
         <Button v-for="choice in ORIGIN_CHOICES" :key="choice.value" size="sm" :variant="(originQuery.value ?? '') === choice.value ? 'secondary' : 'ghost'" :data-testid="`images-origin-${choice.value || 'all'}`" @click="originQuery.value = choice.value">{{ choice.label }}</Button>
       </div>
-      <Input v-model="tagQuery.value" icon="tag" label="Tag" placeholder="Tag" hide-label clearable size="sm" data-testid="images-tag" />
+      <Input v-model="tagQuery.value" icon="hash" label="Tag" placeholder="Tag" hide-label clearable size="sm" data-testid="images-tag" />
     </div>
     <LoadState
       :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="image"

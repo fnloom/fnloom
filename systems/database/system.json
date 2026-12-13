@@ -3,6 +3,20 @@
   "name": "database",
   "version": "0.2.0",
   "description": "Query and change SQL databases (SQLite, Postgres, SQL Server): every table is a type, and every query asked for is kept as a fn for next time.",
+  "title": "Database",
+  "categories": [
+    "data",
+    "business"
+  ],
+  "keywords": [
+    "sql",
+    "postgres",
+    "sqlite",
+    "sql server",
+    "queries",
+    "tables"
+  ],
+  "homepage": "https://github.com/fnloom/fnloom/tree/main/systems/database",
   "protocol": 1,
   "server": {
     "entry": "server/main.ts",

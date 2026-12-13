@@ -3,6 +3,23 @@
   "name": "tasks",
   "version": "0.1.0",
   "description": "Tasks for people and agents: boards, plans with parents and dependencies, ready work in parallel levels, claims, done checks, estimates that learn, and the critical path.",
+  "title": "Tasks",
+  "categories": [
+    "business",
+    "time",
+    "ops"
+  ],
+  "keywords": [
+    "tasks",
+    "boards",
+    "kanban",
+    "gantt",
+    "planning",
+    "agents",
+    "critical path",
+    "estimates"
+  ],
+  "homepage": "https://github.com/fnloom/fnloom/tree/main/systems/tasks",
   "protocol": 1,
   "server": {
     "entry": "server/main.ts",
@@ -22,6 +39,14 @@
     {
       "path": "marketplace/config-desktop-light.png",
       "title": "Config page"
+    },
+    {
+      "path": "marketplace/home-desktop-light.png",
+      "title": "Tasks home: your boards and what needs you"
+    },
+    {
+      "path": "marketplace/task-desktop-light.png",
+      "title": "A task: its details, subtasks and runs"
     },
     {
       "path": "marketplace/list-desktop-light.png",

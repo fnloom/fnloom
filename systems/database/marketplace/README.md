@@ -1,7 +1,9 @@
 # Database
 
 Ask questions of a SQL database in plain words: SQLite, Postgres or SQL Server. Every table becomes a type the chat
-understands, and every query it writes is kept as a fn to run again.
+understands. The hub writes each query (its data query, the same one it uses for its own records and every other
+source), the database runs it, and a query you keep is saved on the hub to run again, from a chat, a schedule or a
+widget. The fns each table gets are made by the hub too.
 
 ## What you can ask
 
@@ -25,5 +27,5 @@ when rows change outside the hub: for "new rows in a table", run a query on a sc
 ## Limits
 
 - Changing tables (create, alter) always asks first; read-only databases never write.
-- Large results are cut to a page at a time.
+- Large results are cut to a page at a time; an admin sets the data query’s limits (Admin › Limits › Data query).
 - Who may use each database is set per instance.

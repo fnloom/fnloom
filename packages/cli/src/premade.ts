@@ -44,6 +44,8 @@ export const PREMADE: Readonly<Record<string, Premade>> = {
   ollama: {},
   // tasks for people and agents: optional (some hubs never want it), installed by name or from the systems page
   tasks: {},
+  // hooks that react to events by running a person's fn: optional too, installed by name or from the systems page
+  hooks: {},
   mcp: {},
   widgets: { note: 'widgets draws charts and tables from database queries: install database too (harness system install database --config <file.json>)' },
   // @aeye/query and the Postgres and SQL Server drivers (bundled into its zip), and better-sqlite3 built for the machine

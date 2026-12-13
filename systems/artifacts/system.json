@@ -3,6 +3,20 @@
   "name": "artifacts",
   "version": "0.3.0",
   "description": "Documents, diagrams, spreadsheets, slide decks and small HTML pages a model and a person write together (Markdown, Mermaid, JSON cells on IronCalc, Markdown slides, HTML), checked on every change, rendered to images and exported as PDF, Word, Excel, CSV, PowerPoint, HTML, SVG and PNG.",
+  "title": "Artifacts",
+  "categories": [
+    "files",
+    "business"
+  ],
+  "keywords": [
+    "documents",
+    "pdf",
+    "typst",
+    "mermaid",
+    "diagrams",
+    "reports"
+  ],
+  "homepage": "https://github.com/fnloom/fnloom/tree/main/systems/artifacts",
   "protocol": 1,
   "server": {
     "entry": "server/main.ts",

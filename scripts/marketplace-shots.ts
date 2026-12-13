@@ -14,7 +14,7 @@
  * A system with pages of its own can list shots of them too (`PAGE_SHOTS`): the script runs the ui-test feature that
  * shoots those pages on the mock's samples (desktop; the feature shoots light and dark, the light ones are kept),
  * re-encodes each the same way into `marketplace/<name>-desktop-light.png`, and lists them after the config page, in
- * the table's order. A `system.json` lists at most six screenshots (`SystemPackageManifest`, and fnloom.com's too).
+ * the table's order. A `system.json` lists at most ten screenshots (`SystemPackageManifest`, and fnloom.com's too).
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -35,17 +35,37 @@ const names = Object.entries(CONFIG_SYSTEMS).filter(([name, contract]) => hasCon
 const CONFIG_TITLE = 'Config page';
 
 /** One shot of a system's own pages: the feature's shot (light, desktop), its file name and title in the listing. */
-interface PageShot { readonly shot: string; readonly name: string; readonly title: string }
+interface PageShot { readonly shot: string; readonly name: string; readonly title: string; /** Another feature that makes this shot. */ readonly feature?: string }
 /** The shots of systems' own pages, by system: the ui-test feature that makes them, and which to keep. */
 const PAGE_SHOTS: Readonly<Record<string, { readonly feature: string; readonly shots: readonly PageShot[] }>> = {
   tasks: {
     feature: 'tasks-pages',
     shots: [
+      { shot: 'home', name: 'home', title: 'Tasks home: your boards and what needs you' },
+      { shot: 'task-page', name: 'task', title: 'A task: its details, subtasks and runs' },
       { shot: 'list', name: 'list', title: 'List: the board\'s tasks, filtered and sorted' },
       { shot: 'tree', name: 'tree', title: 'Tree: parents and their children' },
       { shot: 'board-lanes', name: 'board', title: 'Board: columns by state, lanes by assignee' },
       { shot: 'graph', name: 'graph', title: 'Graph: dependencies and the critical path' },
       { shot: 'gantt', name: 'gantt', title: 'Gantt: when each task runs, the critical path in red' },
+    ],
+  },
+  widgets: {
+    feature: 'widgets-charts',
+    shots: [
+      { shot: 'gantt', name: 'gantt', title: 'Gantt: a plan with dependencies and its critical path', feature: 'widgets-gantt' },
+      { shot: 'network', name: 'network', title: 'Network: tasks coloured by state, sized by estimate', feature: 'widgets-gantt' },
+      { shot: 'time', name: 'time', title: 'A line chart over time, with averages and labels' },
+    ],
+  },
+  hooks: {
+    feature: 'events-pages',
+    shots: [
+      { shot: 'hooks', name: 'hooks', title: 'Your hooks: what each reacts to and does' },
+      { shot: 'builder-when', name: 'builder-when', title: 'Builder: pick the event to react to' },
+      { shot: 'builder-do', name: 'builder-do', title: 'Builder: the fn to run, args from the event' },
+      { shot: 'hook', name: 'hook', title: 'A hook: each firing and the event behind it' },
+      { shot: 'my-events', name: 'my-events', title: 'My events: what happened, to react to' },
     ],
   },
 };
@@ -68,7 +88,7 @@ function runMock(args: readonly string[], extra: Readonly<Record<string, string>
 
 const code = names.length === 0 ? 0 : await runMock(['--configs'], { FNLOOM_UI_CONFIG_MARKETPLACE: 'true', FNLOOM_UI_CONFIGS: names.join(',') });
 if (code !== 0) console.warn(`the config shots run ended with ${String(code)}; writing the shots it made`);
-const features = [...new Set(pageSystems.map((name) => PAGE_SHOTS[name]?.feature ?? ''))].filter((feature) => feature !== '');
+const features = [...new Set(pageSystems.flatMap((name) => [PAGE_SHOTS[name]?.feature ?? '', ...(PAGE_SHOTS[name]?.shots ?? []).map((one) => one.feature ?? '')]))].filter((feature) => feature !== '');
 const pagesCode = features.length === 0 ? 0 : await runMock([], { FNLOOM_UI_ONLY: features.join(',') });
 if (pagesCode !== 0) console.warn(`the page shots run ended with ${String(pagesCode)}; writing the shots it made`);
 
@@ -112,7 +132,7 @@ for (const name of [...new Set([...names, ...pageSystems])]) {
   const pages = pageSystems.includes(name) ? PAGE_SHOTS[name] : undefined;
   for (const page of pages?.shots ?? []) {
     const path = `marketplace/${page.name}-desktop-light.png`;
-    const bytes = await squeezed(`${name} ${page.name}`, join(ROOT, 'ui-tests', 'shots', pages?.feature ?? '', `desktop-${page.shot}-light.png`));
+    const bytes = await squeezed(`${name} ${page.name}`, join(ROOT, 'ui-tests', 'shots', page.feature ?? pages?.feature ?? '', `desktop-${page.shot}-light.png`));
     if (bytes === undefined) { missed++; continue; }
     writeFileSync(join(folder, path), bytes);
     shots.push({ path, title: page.title });

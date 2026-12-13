@@ -294,8 +294,8 @@ async function setWindow(model: string, text: string): Promise<void> {
           <Badge v-else-if="state" :tone="state.tone" dot>{{ state.label }}</Badge>
         </header>
 
-        <Banner v-if="current.connected && current.config === undefined" tone="warn" icon="alert">This instance needs its config first: where Ollama runs (managed, an existing program, or a URL).</Banner>
-        <Banner v-if="status?.problem" tone="warn" icon="alert" data-testid="ollama-problem">{{ status.problem }}</Banner>
+        <Banner v-if="current.connected && current.config === undefined" tone="warn" icon="warning">This instance needs its config first: where Ollama runs (managed, an existing program, or a URL).</Banner>
+        <Banner v-if="status?.problem" tone="warn" icon="warning" data-testid="ollama-problem">{{ status.problem }}</Banner>
 
         <dl v-if="status" class="facts">
           <div><dt>Mode</dt><dd>{{ status.mode === 'managed' ? 'Installed here' : status.mode === 'binary' ? 'Existing program' : 'Runs on its own' }}</dd></div>
@@ -321,7 +321,7 @@ async function setWindow(model: string, text: string): Promise<void> {
               <Badge :tone="step.done ? 'ok' : 'neutral'" dot>{{ step.done ? 'Done' : 'To do' }}</Badge> {{ step.label }}
             </li>
           </ol>
-          <Banner v-if="setupProblem" tone="warn" icon="alert" data-testid="ollama-setup-problem">{{ setupProblem }}</Banner>
+          <Banner v-if="setupProblem" tone="warn" icon="warning" data-testid="ollama-setup-problem">{{ setupProblem }}</Banner>
           <p v-if="embedder?.building" class="dim" data-testid="ollama-setup-building">
             Embedding everything with it: {{ embedder.building.items - embedder.building.pending }} of {{ embedder.building.items }}
             <progress :value="embedder.building.items - embedder.building.pending" :max="Math.max(1, embedder.building.items)" />
