@@ -2,7 +2,7 @@
 key: earlier_chats
 title: Other chats
 description: "How to find what was said in the person's other chats, see which are working or waiting, and send one a message: only this chat is in front of you."
-summary: "Only this chat is in front of you: hub/sessions_list and hub/session_messages read others; hub/chats_list shows status; hub/chat_send messages (costly)."
+summary: "Only this chat is shown: hub/sessions_list and hub/session_messages read others; hub/chats_list shows status; hub/chat_send messages (costly)."
 fns: [hub/sessions_list, hub/session_messages, hub/chats_list, hub/chat_send]
 tags: [sessions]
 inject: { into: ['hub/chat*'], order: 12 }

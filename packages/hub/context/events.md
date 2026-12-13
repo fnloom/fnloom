@@ -2,7 +2,7 @@
 key: events
 title: Events
 description: "What hub events are (facts systems and the hub record as things happen), finding their types, searching what happened, waiting for the next one, and reacting with a trigger."
-summary: "hub/events_catalog."
+summary: "Find event types: hub/events_catalog."
 tags: [events]
 fns: [hub/events_catalog, hub/event_type, hub/events_search, hub/event_get, hub/event_wait]
 inject: { into: ['hub/chat*'], order: 27, requires: [hub/events_catalog, hub/events_search] }
