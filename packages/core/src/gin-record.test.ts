@@ -48,6 +48,26 @@ describe('record<V>', () => {
     expect(copy.toJSON()).toEqual(scores.toJSON());
   });
 
+  it('compares its values with compatible, so a record of a union accepts the same record parsed again', () => {
+    // a widget's presets (`record<or<{literal}, {relative}>>`): an identical definition, parsed again, is the same type;
+    // comparing the values with `compatibleType` refused it, since only `compatible` takes the other side's union apart
+    const choice = (variants: object[]) => ({ name: 'record', generic: { V: { name: 'or', options: { types: variants } } } });
+    const literal = { name: 'obj', props: { literal: { type: { name: 'any' } } } };
+    const relative = { name: 'obj', props: { relative: { type: { name: 'enum', generic: { V: { name: 'text' } }, options: { values: { today: 'today' } } } } } };
+    const other = { name: 'obj', props: { other: { type: { name: 'num' } } } };
+    const sets = record(choice([literal, relative]));
+    expect(sets.compatible(record(choice([literal, relative])))).toBe(true);
+    expect(sets.or(record(choice([literal, relative])))).toBe(sets);
+    // widening the values still accepts the old; a record whose values may be something the old didn't take is refused
+    expect(sets.compatible(record({ name: 'record', generic: { V: literal } }))).toBe(true);
+    expect(record({ name: 'record', generic: { V: literal } }).compatible(sets)).toBe(false);
+    expect(sets.compatible(record(choice([literal, other])))).toBe(false);
+    // optional values: an optional value takes a required one, not the other way round
+    const optionalNum = record({ name: 'record', generic: { V: { name: 'optional', generic: { T: { name: 'num' } } } } });
+    expect(optionalNum.compatible(scores)).toBe(true);
+    expect(scores.compatible(optionalNum)).toBe(false);
+  });
+
   it('prints as code, and its value and new slots are objects by key', () => {
     expect(scores.toCode()).toBe('record<num>');
     expect(ginValueCheck(scores).render(LENIENT).jsonSchema).toMatchObject({ type: 'object', additionalProperties: { type: 'number' } });

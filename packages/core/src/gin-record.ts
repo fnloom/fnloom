@@ -8,7 +8,7 @@
  * Every registry the harness parses types with defines it (`harnessRegistry`, or `defineHarnessTypes` on one made
  * elsewhere). A registry without it can't read a type that uses it, so make registries here.
  */
-import { createRegistry, Type, TypeError as GinTypeError, Value, type CodeOptions, type Registry, type Rnd, type TypeDef, type TypeScope } from '@aeye/gin';
+import { createRegistry, Type, TypeError as GinTypeError, Value, type CodeOptions, type CompatOptions, type Registry, type Rnd, type TypeDef, type TypeScope } from '@aeye/gin';
 import { a, type AnySchema } from '@aeye/schema';
 
 /** What a gin type's value schema takes. */
@@ -95,12 +95,17 @@ export class RecordType extends Type<Plain, Record<string, never>> {
     return {};
   }
 
-  compatibleType(other: Type): boolean {
-    return other instanceof RecordType && this.value.compatibleType(other.value);
+  /**
+   * A record accepts another whose values its own values accept. The values are compared with `compatible`, not
+   * `compatibleType`: only `compatible` takes the other side's `or` apart (each variant must fit) and sees through
+   * optionals and named types (in `scope`), so `record<or<A, B>>` accepts the same `record<or<A, B>>` parsed again.
+   */
+  compatibleType(other: Type, opts?: CompatOptions, scope?: TypeScope): boolean {
+    return other instanceof RecordType && this.value.compatible(other.value, opts, scope);
   }
 
   or(other: Type): Type {
-    return other instanceof RecordType && this.value.compatibleType(other.value) ? this : other;
+    return other instanceof RecordType && this.value.compatible(other.value) ? this : other;
   }
 
   narrow(): Record<string, never> {

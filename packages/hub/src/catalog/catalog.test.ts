@@ -167,6 +167,47 @@ describe('changes other systems depend on', () => {
     expect((await catalog.importManifest({ ...shopManifest, fns: shopManifest.fns.map((f) => (f.name === 'get' ? looser : f)) })).updated).toEqual(['shop/get']);
   });
 
+  it('takes an additive change to a fn whose signature holds a record of a union, and still refuses a narrowing one', async () => {
+    // widgets/draw, as the artifacts system calls it: its args hold a widget's presets (a record whose values are one
+    // of two objects) and it gains an optional result field. The unchanged args, parsed again, must still accept
+    // themselves (a record compared its values with gin's `compatibleType`, which refused any record of a union).
+    const ctx = await setup();
+    const argValue = g.or([g.obj({ literal: g.any() }), g.obj({ relative: g.enum(['today', 'now']) })]);
+    const drawArgs = g.obj({ presets: g.list(g.obj({ label: g.text(), sets: g.record(argValue) })), format: g.enum(['result', 'svg']) });
+    const widgetsLike = system('widgets', { description: 'Widgets.' }).with({
+      fns: { draw: fn({ description: 'Draw a widget.', args: drawArgs, returns: g.obj({ title: g.text(), sets: g.record(argValue) }) }) },
+    });
+    const artifactsLike = system('artifacts', { description: 'Documents.' }).with({
+      fns: {
+        render: fn({ description: 'Draws a document\'s widgets.', args: g.obj({}), returns: g.bool(), deps: { draw: widgetsLike.fns.draw } }),
+        export: fn({ description: 'Freezes a document.', args: g.obj({}), returns: g.bool(), deps: { draw: widgetsLike.fns.draw } }),
+      },
+    });
+    const widgetsManifest = await manifestFor(widgetsLike);
+    await ctx.catalog.importManifest(widgetsManifest);
+    await ctx.catalog.importManifest(await manifestFor(artifactsLike));
+    const draw = declOf(widgetsManifest, 'draw');
+    const withFns = (next: FnDecl) => ({ ...widgetsManifest, fns: widgetsManifest.fns.map((f) => (f.name === 'draw' ? next : f)) });
+
+    const additive = { ...draw, returns: wireType(g.obj({ title: g.text(), sets: g.record(argValue), titles: g.optional(g.record(g.text())) })) };
+    const report = await ctx.catalog.importManifest(withFns(additive));
+    expect(report.refused).toEqual([]);
+    expect(report.updated).toEqual(['widgets/draw']);
+
+    // a preset narrowed to one of its two shapes no longer accepts what the callers pass, and a result whose sets
+    // hold text no longer fits what they expect
+    const narrowedValue = g.obj({ literal: g.any() });
+    const narrowed = {
+      ...additive,
+      args: wireType(g.obj({ presets: g.list(g.obj({ label: g.text(), sets: g.record(narrowedValue) })), format: g.enum(['result', 'svg']) })),
+      returns: wireType(g.obj({ title: g.text(), sets: g.record(g.text()) })),
+    };
+    expect((await ctx.catalog.importManifest(withFns(narrowed))).refused).toEqual([{
+      name: 'widgets/draw',
+      problems: ['its args no longer accept what artifacts/export, artifacts/render pass', 'its result no longer fits what artifacts/export, artifacts/render expect'],
+    }]);
+  });
+
   it('parses a fn that names another system’s type', async () => {
     const { catalog } = await both();
     const signature = await catalog.signature(q('orders/place'));
