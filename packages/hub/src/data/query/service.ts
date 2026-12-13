@@ -228,7 +228,12 @@ export class DataQueryService {
       const ownOnly = readsOwnOnly(type, asker);
       return { type, ownOnly, count: (ownOnly ? ownCounts : sharedCounts).get(type.name)?.count ?? 0 };
     });
-    return recordsEngine(stored, { dialect: this.#dialect(), actor: asker.actor, ...(this.#deps.relationsOf === undefined ? {} : { relationsOf: this.#deps.relationsOf }) });
+    // the store driver's reads of a field, which the record indexes are made on
+    const reads = this.#deps.store.sql;
+    return recordsEngine(stored, {
+      dialect: this.#dialect(), actor: asker.actor,
+      ...(this.#deps.relationsOf === undefined ? {} : { relationsOf: this.#deps.relationsOf }), ...(reads === undefined ? {} : { reads }),
+    });
   }
 
   /** The dialect of this store's queries (SQLite's when the store serves none, so checks still work). */

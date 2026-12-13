@@ -16,3 +16,5 @@ export type { RunningHub } from './boot/index.ts';
 export { HUB_ENV, HUB_SETTINGS } from './boot/env.ts';
 export { hubModules } from './boot/modules.ts';
 export { calls, says, SCRIPTED_AS, ScriptedProvider, TEST_MODEL, type ScriptedReply } from './execution/testing.ts';
+// the hub data query's SQL for a query over stored types on a store, as the hub writes it: a driver's tests EXPLAIN it
+export { dataQueryPlan, type PlannedType } from './data/query/testing.ts';

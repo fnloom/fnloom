@@ -9,7 +9,8 @@
  * - the SQL a dialect writes its own way (`StoreSql`): a value inside a JSON column, "any element of a JSON array
  *   matches" (and, when it can say it better, "the array has any / all of these texts", `listHas`), case-insensitive "contains", how a filter value is compared, column types, a table's columns, and (when
  *   it can) indexes on values inside JSON (`jsonIndexValue`) and on a JSON list's values (`listIndex`), and its indexes'
- *   null placement (`indexColumn`).
+ *   null placement (`indexColumn`), and how the hub data query reads a record's field (`queryValueText`,
+ *   `queryValueJson`) so its filters and joins read those indexes.
  *
  * SQLite (`store/sqlite.ts`) is the public driver. Another (Postgres, SQL Server) is added by an extension
  * (`HubExtension.storeDrivers`) and chosen with `FNLOOM_STORE`; it needs its capability (`store.<name>`) on.
@@ -107,6 +108,23 @@ export interface StoreSql {
    * '{field}')`, the engine's text read). Only constants. Absent (SQLite): the data query reads `jsonIndexValue`'s SQL.
    */
   queryIndexValue?(column: string, path: readonly string[]): RawBuilder<unknown>;
+  /**
+   * A field inside a record's JSON value read as text, the way the hub data query reads it (`data/query/engine.ts`):
+   * SQL text with its constants written in, on `column` given as SQL text (a qualified `"t"."value"`, as a query's
+   * alias names it). It is the expression the record indexes are made on, so the data query's filters, ref joins and
+   * groups on a declared ref or a listed field find their rows through them: SQLite's `json_extract(<column>, '$.field')`
+   * (`jsonIndexValue`'s SQL), Postgres' `queryIndexValue`'s (NUL-safe, `collate "C"`). The engine casts it for a number,
+   * bool, date or timestamp field. Absent: the engine writes its own read (Postgres: `((<column>)::jsonb #>> '{field}')`).
+   */
+  queryValueText?(column: string, path: readonly string[]): string;
+  /**
+   * The same field read as JSON (`queryValueText`'s column and path), for the data query's comparisons of a number or
+   * bool field with a bound value and its reads of a JSON or list field: on Postgres `jsonIndexValue`'s expression (a
+   * NUL-safe `jsonb`, JSON null as SQL null), which the record index on a listed field serves, since `jsonb` compares
+   * numbers as numbers whatever other types share the field's name (a cast index would fail on their text); SQLite's
+   * `json_extract` already reads numbers and bools natively. Absent: the engine writes its own.
+   */
+  queryValueJson?(column: string, path: readonly string[]): string;
 }
 
 /** One SQL statement a hub data query emitted (`@aeye/query`'s SQL in the driver's dialect), its values in placeholder order. */

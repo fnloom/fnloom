@@ -17,13 +17,19 @@
  * - **Relations (declared refs).** A stored type's refs (`RecordStorage.refs`, read with core's `relationsOf`) become
  *   `@aeye/query` relations joined by name (`board` → `tasks/Board`, with the declared inverse as the has-many on the
  *   target). A ref to a type the asker can't see stays a plain id field (no join); a list ref stays a list of ids.
+ * - **Reads the indexes serve.** A field is read with the store driver's SQL (`StoreSql.queryValueText`, the expression
+ *   the record indexes are made on), so a filter, join or group on a declared ref or listed field finds its rows through
+ *   an index; on Postgres a comparison of a number, bool, date or timestamp field with a bound value is written on the
+ *   index's read rather than the typed value (`compare.ts`).
  */
 import { createHash } from 'node:crypto';
 import { PostgresDialect, QueryEngine, SqliteDialect, SqlText, createRegistry, type Dialect, type FieldDef, type FieldTypeDef, type SqlContext, type TypeBacking, type TypeDef } from '@aeye/query';
 import { isRecordTarget, relationsOf, type ActorId, type GinTypeDef, type QualifiedName, type RecordRelation, type RecordStorage, type TypeRecord } from '@fnloom/core';
 import { z } from 'zod';
+import type { StoreSql } from '../../store/driver.ts';
 import { RECORD_FIELD } from '../../store/records.ts';
 import { KEY_COLUMN } from '../../store/schema.ts';
+import { indexedComparisons, type IndexedCompare } from './compare.ts';
 
 /** A stored type as the engine is built from it: its record, how many records the asker sees, and whether only theirs. */
 export interface EngineType {
@@ -145,27 +151,81 @@ function jsonPath(path: readonly string[]): string {
   return `$.${path.join('.')}`;
 }
 
+/** A record's `value` column on a query's alias, as SQL text (the driver's reads take it so). */
+function valueColumn(alias: string, ctx: SqlContext): string {
+  return ctx.dialect.field(alias, 'value').render(ctx.dialect).sql;
+}
+
+/** A field's text read: the driver's (`StoreSql.queryValueText`), else the engine's own. */
+function textRead(dialect: 'sqlite' | 'postgres', reads: FieldReads, column: string, path: readonly string[]): string {
+  return reads.queryValueText?.(column, path) ?? (dialect === 'sqlite' ? `json_extract(${column}, '${jsonPath(path)}')` : `((${column})::jsonb #>> '{${path.join(',')}}')`);
+}
+
+/** A field's JSON read on Postgres: the driver's (`StoreSql.queryValueJson`), else the engine's own. */
+function jsonRead(reads: FieldReads, column: string, path: readonly string[]): string {
+  return reads.queryValueJson?.(column, path) ?? `((${column})::jsonb #> '{${path.join(',')}}')`;
+}
+
 /**
- * A field's value read from a record's `value`, as the dialect reads JSON. For a top-level field this is the SQL the
- * record indexes are made on (`store/record-indexes.ts`), so a filter, join or group on a declared ref or a listed field
- * reads its index: SQLite's is `StoreSql.jsonIndexValue`'s `json_extract(value, '$.field')` (the table alias doesn't
- * matter to the planner); Postgres' is the text read (`#>>`, `StoreSql.queryIndexValue`), before any cast.
+ * A field's value read from a record's `value`, as the dialect reads JSON. For a top-level field the text read is the
+ * SQL the record indexes are made on (`store/record-indexes.ts`, through the driver's `StoreSql.queryValueText`), so a
+ * filter, join or group on a declared ref or a listed field reads its index: SQLite's `json_extract(value, '$.field')`
+ * (the table alias doesn't matter to the planner), which already reads numbers and bools natively; Postgres' text read
+ * (NUL-safe, `collate "C"`), cast for a number, bool, date or timestamp field. Postgres' comparisons of those with bound
+ * values are written on the indexes' reads instead (`indexedCompare`).
  */
-function valueSql(dialect: 'sqlite' | 'postgres', alias: string, path: readonly string[], kind: FieldTypeDef['kind'], ctx: SqlContext): SqlText {
-  const value = ctx.dialect.field(alias, 'value');
-  if (dialect === 'sqlite') { return SqlText.concat([SqlText.raw('json_extract('), value, SqlText.raw(`, '${jsonPath(path)}')`)]); }
-  const at = `'{${path.join(',')}}'`;
-  if (kind === 'array') {
-    return SqlText.concat([SqlText.raw('ARRAY(SELECT jsonb_array_elements_text(('), value, SqlText.raw(`)::jsonb #> ${at}))`)]);
-  }
-  if (kind === 'json') { return SqlText.concat([SqlText.raw('(('), value, SqlText.raw(`)::jsonb #> ${at})`)]); }
-  const text = SqlText.concat([SqlText.raw('(('), value, SqlText.raw(`)::jsonb #>> ${at})`)]);
+function valueSql(dialect: 'sqlite' | 'postgres', reads: FieldReads, alias: string, path: readonly string[], kind: FieldTypeDef['kind'], ctx: SqlContext): SqlText {
+  const column = valueColumn(alias, ctx);
+  if (dialect === 'sqlite') { return SqlText.raw(textRead(dialect, reads, column, path)); }
+  if (kind === 'array') { return SqlText.raw(`ARRAY(SELECT jsonb_array_elements_text(${jsonRead(reads, column, path)}))`); }
+  if (kind === 'json') { return SqlText.raw(jsonRead(reads, column, path)); }
+  const text = textRead(dialect, reads, column, path);
   switch (kind) {
-    case 'number': case 'money': return SqlText.concat([text, SqlText.raw('::numeric')]);
-    case 'bool': return SqlText.concat([text, SqlText.raw('::boolean')]);
-    case 'date': return SqlText.concat([text, SqlText.raw('::date')]);
-    case 'text': case 'relation': return text;
-    case 'timestamp': return SqlText.concat([text, SqlText.raw('::timestamptz')]);
+    case 'number': case 'money': return SqlText.raw(`(${text})::numeric`);
+    case 'bool': return SqlText.raw(`(${text})::boolean`);
+    case 'date': return SqlText.raw(`(${text})::date`);
+    case 'text': case 'relation': return SqlText.raw(text);
+    case 'timestamp': return SqlText.raw(`(${text})::timestamptz`);
+  }
+}
+
+/** A date as JSON writes one (`YYYY-MM-DD`), which orders as its text does. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * How a field of a kind compares with bound values on Postgres through an index (`compare.ts`), when the driver gives
+ * the read: a number or bool as `jsonb` (`queryValueJson`), a date or timestamp as its text (`queryValueText`).
+ */
+function indexedCompare(reads: FieldReads, path: readonly string[], kind: FieldTypeDef['kind']): IndexedCompare | undefined {
+  const { queryValueJson, queryValueText } = reads;
+  const cast = (value: number | boolean, type: string): SqlText => SqlText.concat([SqlText.raw('to_jsonb(CAST('), SqlText.param(value), SqlText.raw(` AS ${type}))`)]);
+  switch (kind) {
+    case 'number': case 'money':
+      return queryValueJson === undefined ? undefined : {
+        read: (alias, ctx) => SqlText.raw(queryValueJson(valueColumn(alias, ctx), path)),
+        bind: (value) => (typeof value === 'number' && Number.isFinite(value) ? cast(value, 'numeric') : undefined),
+      };
+    case 'bool':
+      return queryValueJson === undefined ? undefined : {
+        read: (alias, ctx) => SqlText.raw(queryValueJson(valueColumn(alias, ctx), path)),
+        bind: (value) => (typeof value === 'boolean' ? cast(value, 'boolean') : undefined),
+      };
+    case 'date':
+      return queryValueText === undefined ? undefined : {
+        read: (alias, ctx) => SqlText.raw(`(${queryValueText(valueColumn(alias, ctx), path)})`),
+        bind: (value) => (typeof value === 'string' && ISO_DATE.test(value) ? SqlText.param(value) : undefined),
+      };
+    case 'timestamp':
+      return queryValueText === undefined ? undefined : {
+        read: (alias, ctx) => SqlText.raw(`(${queryValueText(valueColumn(alias, ctx), path)})`),
+        // as a stored timestamp is written (`toISOString`), so the two order as their text does
+        bind: (value) => {
+          const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+          return Number.isFinite(time) ? SqlText.param(new Date(time).toISOString()) : undefined;
+        },
+      };
+    // text (and a ref's id) already reads as its index has it; JSON and lists have no such index
+    case 'text': case 'relation': case 'json': case 'array': return undefined;
   }
 }
 
@@ -241,9 +301,25 @@ function fieldsOf(stored: EngineType): { defs: FieldDef[]; fields: RecordQueryFi
   return { defs, fields };
 }
 
+/**
+ * The store driver's reads of a record's field (`StoreSql`), which the engine writes its SQL with so the record indexes
+ * serve it. Absent ones: the engine's own (what a driver from before them is read with).
+ */
+export type FieldReads = Pick<StoreSql, 'queryValueText' | 'queryValueJson'>;
+
+/** How the engine is built. */
+export interface RecordsEngineOptions {
+  readonly dialect: 'sqlite' | 'postgres';
+  readonly actor: ActorId;
+  readonly relationsOf?: RelationsOf;
+  /** The store driver's reads of a field (`HubStore.sql`); none: the engine's own. */
+  readonly reads?: FieldReads;
+}
+
 /** Build the engine over the stored types one asker sees. */
-export function recordsEngine(stored: readonly EngineType[], options: { readonly dialect: 'sqlite' | 'postgres'; readonly actor: ActorId; readonly relationsOf?: RelationsOf }): RecordsEngine {
+export function recordsEngine(stored: readonly EngineType[], options: RecordsEngineOptions): RecordsEngine {
   const dialectName = options.dialect;
+  const reads = options.reads ?? {};
   const relationsFor = options.relationsOf ?? DECLARED_RELATIONS;
   const seen = stored.map((one) => one.type);
   const names = new Map(stored.map((one) => [one.type.name, queryTypeName(one.type.name)]));
@@ -265,7 +341,7 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
         const column = source.column === 'id' ? KEY_COLUMN : source.column;
         if (column !== field.name) { fieldBackings[field.name] = { name: column }; }
       } else {
-        fieldBackings[field.name] = { compute: { sql: (alias, ctx) => valueSql(dialectName, alias, source.path, source.kind, ctx) } };
+        fieldBackings[field.name] = { compute: { sql: (alias, ctx) => valueSql(dialectName, reads, alias, source.path, source.kind, ctx) } };
       }
     }
     // declared refs: a single ref to a type the asker sees becomes a relation the model joins by name
@@ -283,7 +359,7 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
       fieldBackings[name] = {
         relation: {
           on: {
-            sql: (local, joined, ctx) => refJoinSql(dialectName, valueSql(dialectName, local, path, 'text', ctx), ctx.dialect.field(joined, KEY_COLUMN)),
+            sql: (local, joined, ctx) => refJoinSql(dialectName, valueSql(dialectName, reads, local, path, 'text', ctx), ctx.dialect.field(joined, KEY_COLUMN)),
           },
         },
       };
@@ -320,6 +396,13 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
     types.set(name, { name, stored: one, def, fields, hash: createHash('sha256').update(JSON.stringify(defs)).digest('hex').slice(0, 24), refs });
   }
   for (const type of types.values()) { registry.registerType(registry.parseType(type.def)); }
+  // Postgres: comparisons with bound values on the indexes' reads, where the driver gives them
+  if (dialectName === 'postgres') {
+    indexedComparisons(registry, (name, field) => {
+      const source = types.get(name)?.fields.find((one) => one.name === field)?.source;
+      return source?.from === 'value' ? indexedCompare(reads, source.path, source.kind) : undefined;
+    });
+  }
   const engine = new QueryEngine(registry, { backings, textCasing: 'exact' });
   const dialect: Dialect = dialectName === 'sqlite' ? new SqliteDialect() : new PostgresDialect();
   return {
