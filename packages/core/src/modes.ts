@@ -326,3 +326,22 @@ export type GraphSelection = z.infer<typeof GraphSelection>;
 export const CHAT_FN_MODES = ['none', 'read', 'write', 'delete', 'auto', 'full'] as const;
 export const ChatFnMode = z.enum(CHAT_FN_MODES);
 export type ChatFnMode = z.infer<typeof ChatFnMode>;
+
+/**
+ * Each fn mode's name as people read it: `label` in menus, the composer's button and the chat's change lines
+ * ("Changed fn mode to Full access"), `short` where a row has little room (the composer's button on a phone).
+ */
+export const FN_MODE_LABELS = {
+  none: { label: 'No fns', short: 'No fns' },
+  read: { label: 'Read only', short: 'Read' },
+  write: { label: 'Up to write', short: 'Write' },
+  delete: { label: 'Up to delete', short: 'Delete' },
+  auto: { label: 'Auto', short: 'Auto' },
+  full: { label: 'Full access', short: 'Full' },
+} as const satisfies Record<ChatFnMode, { label: string; short: string }>;
+
+/** A fn mode's label; anything that isn't a mode (an older change line's words) as it is. */
+export function fnModeLabel(mode: string): string {
+  const parsed = ChatFnMode.safeParse(mode);
+  return parsed.success ? FN_MODE_LABELS[parsed.data].label : mode;
+}

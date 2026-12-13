@@ -194,6 +194,8 @@ export const images = system('images', {
         ],
         status: phases('Making a picture…', 'Made {output.images.length} picture(s)', 'Making a picture failed', 'Making pictures'),
         effects: WRITE,
+        // a picture made or marked for the person: its card is never folded into a group or the Dense line
+        ungrouped: true,
         tags: ['images', 'write'],
       }),
       edit: fn({
@@ -228,6 +230,7 @@ export const images = system('images', {
         ],
         status: phases('Editing a picture…', 'Edited {output.image.title}', 'Editing a picture failed', 'Editing pictures'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['images', 'write'],
       }),
       variations: fn({
@@ -254,6 +257,7 @@ export const images = system('images', {
         examples: [{ args: { image: 'rec_01JIMG0000000000000000000' } }, { args: { image: 'rec_01JIMG0000000000000000000', count: 2, change: 'a lot', prompt: 'at sunset' } }],
         status: phases('Making variations…', 'Made {output.images.length} variation(s)', 'Making variations failed', 'Making variations'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['images', 'write'],
       }),
       remove_background: fn({
@@ -272,6 +276,7 @@ export const images = system('images', {
         examples: [{ args: { image: 'hub://resources/uploads/2026-12-03/logo.png' } }],
         status: phases('Removing the background…', 'Removed the background of {output.image.title}', 'Removing the background failed', 'Removing backgrounds'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['images', 'write'],
       }),
       transform: fn({
@@ -316,6 +321,7 @@ export const images = system('images', {
         }],
         status: phases('Marking {args.image}…', 'Marked {output.image.title}', 'Marking {args.image} failed', 'Marking pictures'),
         effects: WRITE,
+        ungrouped: true,
         tags: ['images', 'write'],
       }),
       flatten: fn({

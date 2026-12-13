@@ -5,10 +5,11 @@
  * and the chosen items ranked by weight. Pure, so it is tested alone.
  */
 import {
-  BUDGET_POOLS, CHAT_FN_MODES, ChatModeConfig, type ChatFnMode, ContextorConfig, isJsonObject, Json, type ChatModeType, type ContextorType, type Detail, type GinTypeDef, type SelectionReport, type SelectedItem,
+  BUDGET_POOLS, CHAT_FN_MODES, ChatModeConfig, FN_MODE_LABELS, type ChatFnMode, ContextorConfig, isJsonObject, Json, type ChatModeType, type ContextorType, type Detail, type GinTypeDef, type SelectionReport, type SelectedItem,
 } from '@fnloom/core';
 import { ginOf, wireType } from '@fnloom/sdk';
 import type { z } from 'zod';
+import type { IconName } from '../../ui/index.ts';
 
 /** One variant as the settings show it. */
 export interface VariantChoice<T extends string> {
@@ -31,13 +32,32 @@ const MODE_WORDS = {
  * rules say so. Auto has a model decide; Full access lets every call go ahead.
  */
 export const FN_MODE_WORDS = {
-  none: { label: 'No fns', about: 'The agent only talks: it runs no fns.' },
-  read: { label: 'Read only', about: 'A limit, not an approval: the agent may run only fns that read.' },
-  write: { label: 'Up to write', about: 'A limit, not an approval: fns that add or change things, never delete. Each still asks you when your rules say so.' },
-  delete: { label: 'Up to delete', about: 'A limit, not an approval: any fn, deleting included. Each still asks you when your rules say so.' },
-  auto: { label: 'Auto', about: 'Reads go ahead; a model checks each call that writes or deletes and asks you only when it isn\'t plainly what you asked. With sensitive files it asks you when a secret could be shown, not when one is only used.' },
-  full: { label: 'Full access', about: 'Every call goes ahead without asking, sensitive files included. Only an admin\'s rules and fns that always ask (installs) still stop it.' },
-} as const satisfies Record<ChatFnMode, { label: string; about: string }>;
+  none: { ...FN_MODE_LABELS.none, about: 'The agent only talks: it runs no fns.' },
+  read: { ...FN_MODE_LABELS.read, about: 'A limit, not an approval: the agent may run only fns that read.' },
+  write: { ...FN_MODE_LABELS.write, about: 'A limit, not an approval: fns that add or change things, never delete. Each still asks you when your rules say so.' },
+  delete: { ...FN_MODE_LABELS.delete, about: 'A limit, not an approval: any fn, deleting included. Each still asks you when your rules say so.' },
+  auto: { ...FN_MODE_LABELS.auto, about: 'Reads go ahead; a model checks each call that writes or deletes and asks you only when it isn\'t plainly what you asked. With sensitive files it asks you when a secret could be shown, not when one is only used.' },
+  full: { ...FN_MODE_LABELS.full, about: 'Every call goes ahead without asking, sensitive files included. Only an admin\'s rules and fns that always ask (installs) still stop it.' },
+} as const satisfies Record<ChatFnMode, { label: string; short: string; about: string }>;
+
+/**
+ * How each fn mode looks on the composer's button and in its menu: its own icon, so the mode reads even where the row
+ * has room for no words, and a tone for the risky ones (Up to delete warns, Full access is red).
+ */
+export const FN_MODE_LOOKS = {
+  none: { icon: 'chat' },
+  read: { icon: 'eye' },
+  write: { icon: 'edit' },
+  delete: { icon: 'trash', tone: 'warn' },
+  auto: { icon: 'shield' },
+  full: { icon: 'unlock', tone: 'danger' },
+} as const satisfies Record<ChatFnMode, { icon: IconName; tone?: 'warn' | 'danger' }>;
+
+/** A fn mode's tone on the composer's button: none for the safer modes. */
+export function fnModeTone(mode: ChatFnMode): 'warn' | 'danger' | undefined {
+  const look: { readonly icon: IconName; readonly tone?: 'warn' | 'danger' } = FN_MODE_LOOKS[mode];
+  return look.tone;
+}
 
 /** The short word after each mode in the picker: the ceilings only limit, the others decide for you. */
 export const FN_MODE_HINTS: Partial<Record<ChatFnMode, string>> = { read: 'limit', write: 'limit', delete: 'limit', auto: 'a model asks', full: 'never asks' };

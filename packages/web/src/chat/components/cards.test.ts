@@ -1,4 +1,4 @@
-import { BudgetRule, ChatCapabilities, InstanceName, QualifiedName, RunId, SystemName, type ModelInfo, type Notification } from '@fnloom/core';
+import { BudgetRule, ChatCapabilities, InstanceName, QualifiedName, RunId, SystemName, type ChatFnMode, type ModelInfo, type Notification } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
@@ -249,6 +249,35 @@ describe('ComposerMeta fitting (Phase 3 item 5)', () => {
     expect(meta.get('[data-testid=systems-count]').text()).toBe('3 · 1');
     expect(meta.get('[data-testid=background-count]').text()).toBe('3');
     expect(meta.get('[data-testid=background-count]').attributes('aria-label')).toBe('3 in the background');
+  });
+});
+
+describe('ComposerMeta fn mode button', () => {
+  it('shows the current mode: its label, its own icon, and a tone for the risky ones', () => {
+    const want: readonly (readonly [ChatFnMode, string, string])[] = [
+      ['none', 'No fns', ''], ['read', 'Read only', ''], ['write', 'Up to write', ''], ['delete', 'Up to delete', 'warn'], ['auto', 'Auto', ''], ['full', 'Full access', 'danger'],
+    ];
+    for (const [fnMode, label, tone] of want) {
+      const meta = mount(ComposerMeta, { props: { agent: 'A', systems: { total: 1, offline: 0 }, background: 0, spent: 0, compact: false, fnMode } });
+      const button = meta.get('[data-testid=fn-mode-picker]');
+      expect(button.text()).toBe(label);
+      expect(button.attributes('aria-label')).toBe(`What the agent may do: ${label}`);
+      expect(button.classes().includes('warn')).toBe(tone === 'warn');
+      expect(button.classes().includes('danger')).toBe(tone === 'danger');
+      meta.unmount();
+    }
+  });
+
+  it('keeps a short name when the row is dense', async () => {
+    const meta = mount(ComposerMeta, { props: { agent: 'Agent’s main helper', model: 'A long model name', systems: { total: 3, offline: 1 }, background: 2, spent: 0, compact: true, fnMode: 'full' } });
+    const row = meta.get('[data-testid=composer-meta]').element;
+    Object.defineProperty(row, 'scrollWidth', { configurable: true, value: 640 });
+    Object.defineProperty(row, 'clientWidth', { configurable: true, value: 360 });
+    await meta.setProps({ background: 3 });
+    await nextTick();
+    await nextTick();
+    expect(meta.get('[data-testid=composer-meta]').attributes('data-dense')).toBe('true');
+    expect(meta.get('[data-testid=fn-mode-picker]').text()).toBe('Full');
   });
 });
 
