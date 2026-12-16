@@ -4,12 +4,13 @@
  * work to the chat and execution modules.
  */
 import { plugin } from '@ayepi/plugin';
-import { chatSlice, compact, instanceDescription, listedInChat, qualify, type ChatCapabilities, type ChatInstance, type InstanceRecord, type QualifiedName, type Session, type SessionId, type SystemName, type UserView } from '@fnloom/core';
+import { chatSlice, compact, instanceDescription, listedInChat, onChatGPTPlan, qualify, type ActorId, type ChatCapabilities, type ChatInstance, type InstanceRecord, type QualifiedName, type Session, type SessionId, type SystemName, type UserView } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { personOperations, updateSessionAs } from '../person-ops.ts';
 import { refuseLockedPatch } from '../../chat/setting-policy.ts';
 import { HUB_SYSTEM, systemAvailability } from '../../catalog/availability.ts';
 import { AGENT_KIND } from '../../execution/index.ts';
+import type { EngineModel } from '../../execution/ports.ts';
 import { allRows } from '../../store/rows.ts';
 import { CLIENTS_PATH } from '../serve.ts';
 import { userInfo, visibleSession, type FullHandlers } from './access.ts';
@@ -80,7 +81,7 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     visibleMade(hub.store, { actor: user.id, session }, { commands: true }),
     // only a live system's fns can be available: the database keeps to those, not every fn of every system
     hub.catalog.fns({ systems: [HUB_SYSTEM, ...live], available: true }),
-    hub.execution.llm.models(),
+    modelsFor(hub, user.id),
     // only a client build an admin approved is loaded: none of a system still installed, waiting for review or switched off
     Promise.all(rendering.map(async (s) => ({ system: s.name, client: await hub.link.lifecycle.approvedClient(s.name), kept: await hub.link.lifecycle.instanceClients(s.name) }))),
     hub.catalog.entries('types'),
@@ -141,6 +142,12 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     // the picker lists models that chat (an embedding or rerank model can't answer); one zero data retention rules out shows greyed out
     models: models.filter(listedInChat),
   };
+}
+
+/** The models a person can use: the hub's, and those on their own ChatGPT plan. */
+async function modelsFor(hub: HubServices, person: ActorId): Promise<readonly EngineModel[]> {
+  const [models, own] = await Promise.all([hub.execution.llm.models(), hub.models.chatgpt.modelsOf(person)]);
+  return models.filter((model) => !onChatGPTPlan(model) || own.has(model.id));
 }
 
 /** Where the hub serves a file of a system's client build (`ClientBuildRoute` in `api/serve.ts`). */

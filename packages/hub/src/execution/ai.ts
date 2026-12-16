@@ -17,7 +17,7 @@ import {
 } from '@aeye/ai';
 import { models as knownModels } from '@aeye/models';
 import { deprecatedSince, isDeprecated } from '../models/sync.ts';
-import { ActorId, compact, routesItself, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
+import { ActorId, CHATGPT_PROVIDER, compact, routesItself, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
 import { limiter, type Limiter } from '@ayepi/rate';
 import type { ModelCallLog, OpenModelCall } from '../metrics/index.ts';
 import { executionEnv } from './env.ts';
@@ -490,7 +490,11 @@ export function createHubAi(input: HubAiInput) {
     promise.catch((error: unknown) => { log.error('llm.hook-failed', { hook: what, error: messageOf(error) }); });
   return AI.with<HubCallContext, Pick<HubCallMetadata, 'provider'>>()
     .providers(input.providers)
-    .create({ models: input.models ?? knownModels, ...(input.zdr === true ? { defaultMetadata: { zdr: true } } : {}) })
+    .create({
+      models: input.models ?? knownModels,
+      // a person's ChatGPT plan costs nothing per token, so every choice by cost would land on it: it is used only when named
+      defaultMetadata: { providers: { deny: [CHATGPT_PROVIDER] }, ...(input.zdr === true ? { zdr: true } : {}) },
+    })
     .withHooks({
       onModelSelected: async (ctx, request, selected) => {
         // a cold GPU-pool model (no worker started within the admin's limit): a call someone waits on goes to the

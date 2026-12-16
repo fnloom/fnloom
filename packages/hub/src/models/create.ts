@@ -5,12 +5,14 @@
  */
 import { spec } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
-import { hubLinkSpec, isLiveModel, type HubModelInfo, type ModelForwardResult, type ModelRole, type ModelRoleView } from '@fnloom/core';
+import { hubLinkSpec, isLiveModel, onChatGPTPlan, type HubModelInfo, type ModelForwardResult, type ModelRole, type ModelRoleView } from '@fnloom/core';
 import type { EngineModel } from '../execution/ports.ts';
 import type { ModuleFactory } from '../boot/index.ts';
 import { HubDecider } from './decide.ts';
 import { HubModelGateway } from './gateway.ts';
+import { PEOPLE_MANAGE } from '../access/people.ts';
 import { StoreModelRoles } from './roles.ts';
+import { ChatGPTPlans } from './chatgpt.ts';
 import { HubZdr } from './zdr.ts';
 import { HubModelsSync } from './sync.ts';
 
@@ -31,8 +33,8 @@ export function linkModels(models: readonly EngineModel[], roles: readonly Model
     const key = `${resolved.provider}/${resolved.model}`;
     filled.set(key, [...(filled.get(key) ?? []), view.role]);
   }
-  // never a model that runs only in provider batches: no live call can use it
-  return models.filter(isLiveModel).map(({ tier, maxOutputTokens, ...info }) => ({
+  // never a model that runs only in provider batches (no live call can use it), or one on someone's ChatGPT plan
+  return models.filter((model) => isLiveModel(model) && !onChatGPTPlan(model)).map(({ tier, maxOutputTokens, ...info }) => ({
     ...info, tier: tier ?? 'efficient', ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }), roles: filled.get(`${info.provider}/${info.id}`) ?? [],
   }));
 }
@@ -41,7 +43,8 @@ export function linkModels(models: readonly EngineModel[], roles: readonly Model
 export const modelsModule: ModuleFactory<'models'> = ({ hub }) => {
   const roles = new StoreModelRoles({
     store: hub.store, bus: hub.bus, clock: () => hub.clock(), log: hub.log, defaults: hub.settings.modelEnv,
-    models: () => hub.execution.llm.models(),
+    // a role serves everyone: never a model on someone's ChatGPT plan
+    models: async () => (await hub.execution.llm.models()).filter((model) => !onChatGPTPlan(model)),
   });
   const gateway = new HubModelGateway({
     store: hub.store, log: hub.log, roles,
@@ -71,14 +74,16 @@ export const modelsModule: ModuleFactory<'models'> = ({ hub }) => {
     store: hub.store, clock: () => hub.clock(), log: hub.log, catalog: hub.execution.modelCatalog, env: hub.settings.modelEnv,
     reload: async () => { await hub.execution.providers.reload(); hub.bus.publish('capabilities.changed', {}); },
   });
+  // OpenAI lets open-source and locally hosted apps spend people's plans: not an edition that is sold
+  const chatgpt = new ChatGPTPlans({ store: hub.store, secrets: hub.api.secrets, log: hub.log, clock: () => hub.clock(), offered: () => !hub.capabilities.has(PEOPLE_MANAGE) });
   let stopZdr: (() => void) | undefined;
   return {
-    services: { roles, gateway, decider, zdr, sync },
+    services: { roles, gateway, decider, zdr, sync, chatgpt },
     // the models in use that can't keep zero data retention are checked as the hub starts and when they change
     hooks: {
       work: {
         up: async () => { stopZdr = zdr.start(); await sync.start(); },
-        pre: () => { stopZdr?.(); stopZdr = undefined; sync.stop(); return Promise.resolve(); },
+        pre: () => { stopZdr?.(); stopZdr = undefined; sync.stop(); chatgpt.stop(); return Promise.resolve(); },
       },
     },
     linkPlugins: [plugin({ name: 'models', spec: MODELS_LINK_SPEC }).handlers(() => ({

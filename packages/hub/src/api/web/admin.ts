@@ -10,7 +10,7 @@ import { proxyTrust } from '../client-address.ts';
 import { reject } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
 import {
-  adminSlice, UserView, type BudgetView, type LlmSummary, type SettingView, type TableName,
+  adminSlice, onChatGPTPlan, UserView, type BudgetView, type LlmSummary, type SettingView, type TableName,
 } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { allRows } from '../../store/rows.ts';
@@ -46,7 +46,7 @@ export function adminPlugin(hub: HubServices, systems: ReturnType<typeof systems
       systemLogs: ({ data, user }) => reads.system_logs(data, user),
       models: async (io) => {
         const data = io.data;
-        const models = await hub.execution.llm.models();
+        const models = (await hub.execution.llm.models()).filter((model) => !onChatGPTPlan(model));
         if (data.provider === undefined) { return models; }
         const record = await store.table('providers').get(data.provider);
         return record === undefined ? [] : models.filter((model) => model.provider === record.config.provider);

@@ -733,7 +733,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-423 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
+429 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1478,6 +1478,17 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Event (ws) | Who | Data | What it is |
 |---|---|---|---|
 | `eventTail` (`on.eventTail`) | signed in, `tailEvents` | `EventLogItem` | Each event stored from now on that the person may see, without its payload. |
+
+### `chatgptPlan`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `chatgptPlan` | POST | signed in | `{}` | `ChatGPTPlanView` |  |  |
+| `startChatgptSignIn` | POST | signed in | `{ other?: boolean }` | `ChatGPTSignInStart` |  | Start signing in with ChatGPT: the page to open. `other`: to another account than last time. |
+| `chatgptSignIn` | POST | signed in | `{ id: string }` | `ChatGPTSignInStatus` |  |  |
+| `finishChatgptSignIn` | POST | signed in | `{ id: string, address: string }` | `ChatGPTSignInStatus` |  | Finish a sign-in with the address the browser was sent back to, pasted from a browser the hub can't hear. |
+| `cancelChatgptSignIn` | POST | signed in | `{ id: string }` | `{ ok: boolean }` |  | Give up on a sign-in that waits. |
+| `disconnectChatgptPlan` | POST | signed in | `{}` | `{ ended: boolean }` |  | Disconnect it. `ended`: ChatGPT confirmed that the sign-in is over there too. |
 
 ### `events`
 

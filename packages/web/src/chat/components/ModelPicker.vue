@@ -8,9 +8,10 @@
  * can't is shown disabled with why (`blocked`), never picked. A model its provider no longer lists has a Deprecated chip.
  */
 import { computed, ref } from 'vue';
+import { pickedName } from '@fnloom/core';
 import { UiBadge, UiIcon, UiInput, UiSegmented, type SegmentOption } from '../../ui/index.ts';
 import {
-  abilities, contextText, deprecatedText, FILTER_LOOK, findModels, MODEL_FILTERS, MODEL_SORTS, priceText, SORT_LOOK, isFree, type ChatModel, type ModelFilter, type ModelSort,
+  abilities, contextText, deprecatedText, FILTER_LOOK, findModels, MODEL_FILTERS, MODEL_SORTS, priceText, SORT_LOOK, isFree, servedBy, type ChatModel, type ModelFilter, type ModelSort,
 } from '../logic/models.ts';
 import type { ModelPick } from '../logic/session.ts';
 
@@ -41,7 +42,7 @@ function toggle(filter: ModelFilter): void {
   filters.value = next;
 }
 
-const pickOf = (model: ChatModel): ModelPick => `model:${model.id}`;
+const pickOf = (model: ChatModel): ModelPick => `model:${pickedName(model)}`;
 </script>
 
 <template>
@@ -76,7 +77,7 @@ const pickOf = (model: ChatModel): ModelPick => `model:${model.id}`;
           <span class="main">
             <span class="name">{{ model.name }}</span>
             <span class="facts">
-              <span>{{ model.provider }} · </span>
+              <span>{{ servedBy(model) }} · </span>
               <span :class="{ free: isFree(model) }">{{ priceText(model) }}</span>
               <span v-if="contextText(model) !== ''"> · {{ contextText(model) }}</span>
             </span>

@@ -339,6 +339,11 @@ function systemProviders(hub: HubServices): SystemProviderSource {
   return new SystemProviderSource({ link: hub.link.connections, catalog: hub.catalog, bus: hub.bus, log: hub.log, offered: offeredBy(hub.link.lifecycle) });
 }
 
+/** People's ChatGPT plans, read from the models module when asked (it and execution each use the other). */
+function chatgptPlans(hub: HubServices): ProviderSource {
+  return { load: () => hub.models.chatgpt.load(), watch: (changed) => hub.models.chatgpt.watch(changed) };
+}
+
 /**
  * The hub's providers: its stored records, keys revealed from the api module's vault (reached lazily), seeded once
  * from the bootstrap API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`,
@@ -451,7 +456,7 @@ export function executionModule(options: {
       media: new ConversationMedia({ content: () => hub.resources.content, models: () => hub.execution.llm.models(), maxChars: hub.settings.resourcesEnv.FNLOOM_READ_CHARS }),
       // the job queue backend's ports (`FNLOOM_QUEUE`), the store's own by default
       ports: jobQueue ?? hub.store.ports,
-      llm: options.llm?.(hub) ?? { stored: new JoinedProviderSource([storedProviders(hub, hubActor), systemProviders(hub)]), models: () => modelCatalog.list() },
+      llm: options.llm?.(hub) ?? { stored: new JoinedProviderSource([storedProviders(hub, hubActor), systemProviders(hub), chatgptPlans(hub)]), models: () => modelCatalog.list() },
       // several hubs on the same data: runs carry this hub's boot, and recovery takes only its own or a gone hub's
       host: hubHost,
       standby: hub.settings.updatesEnv.FNLOOM_HANDOVER === 'standby',

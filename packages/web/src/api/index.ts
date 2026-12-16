@@ -14,6 +14,7 @@ import { licenseApi, type LicenseApi } from './license.ts';
 import { marketplaceApi, type MarketplaceApi } from './marketplace.ts';
 import { guideApi, type GuideApi } from './guide.ts';
 import type { Connection, Hub } from './client.ts';
+import { chatgptPlanApi, type ChatGPTPlanApi } from './chatgpt-plan.ts';
 import { notificationsApi, userEvents, type NotificationsApi, type UserEvents } from './notifications.ts';
 import { resourceEvents, resourcesApi, type ResourceEvents, type ResourcesApi } from '../resources/api/resources.ts';
 import { contextApi, contextEvents, type ContextApi, type ContextEvents } from '../context/api/context.ts';
@@ -49,6 +50,7 @@ export interface Api {
   /** The Setup guide and the tours: what the hub is set up with, and the person's progress. */
   readonly guide: GuideApi;
   readonly notifications: NotificationsApi;
+  readonly chatgptPlan: ChatGPTPlanApi;
   readonly userEvents: UserEvents;
   readonly chat: ChatApi;
   readonly sessionEvents: SessionEvents;
@@ -93,6 +95,7 @@ export function createApi(hub: Hub, me: () => ActorId | undefined, tokenless: Hu
     marketplace: marketplaceApi(hub),
     guide: guideApi(hub),
     notifications: notificationsApi(hub),
+    chatgptPlan: chatgptPlanApi(hub),
     userEvents: events,
     chat: chatApi(hub),
     sessionEvents: sessionEvents(hub),

@@ -4,7 +4,7 @@
  * records through the data system, `pickRecords`), or, with `values`, those values' options so the web can label the
  * chips it holds (a value that resolves to nothing, or to something the asker can't see, comes back `missing`).
  */
-import { contextOff, QualifiedName, RecordId, type ActorId, type DataRecord, type PickOption, type PickQuery, type PickSource } from '@fnloom/core';
+import { contextOff, onChatGPTPlan, QualifiedName, RecordId, type ActorId, type DataRecord, type PickOption, type PickQuery, type PickSource } from '@fnloom/core';
 import type { DataService } from '../../data/index.ts';
 import type { PeopleRules } from '../../access/people.ts';
 import type { AccessScope, AccessService } from '../../access/index.ts';
@@ -133,7 +133,7 @@ async function optionsOf(deps: PickerDeps, scope: AccessScope, source: Exclude<P
       return rows.items.filter(shown).map((actor) => ({ value: actor.id, label: actor.name, ...(actor.kind === 'user' ? { hint: actor.email } : {}), icon: source }));
     }
     case 'model': {
-      const models = await deps.llm.models();
+      const models = (await deps.llm.models()).filter((model) => !onChatGPTPlan(model));
       return models.map((model) => ({ value: model.id, label: model.name, hint: model.provider }));
     }
     case 'resource': {

@@ -21,6 +21,7 @@ import { ConnectionStore, PING_TIMEOUT } from '../state/connection.ts';
 import { InboxStore } from '../state/inbox.ts';
 import { LayoutStore } from '../state/layout.ts';
 import { BrowserPush, PushStore, SERVICE_WORKERS } from '../state/push.ts';
+import { ChatGPTPlanStore } from '../state/chatgpt-plan.ts';
 import { NoticesStore } from '../state/notices.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
@@ -154,6 +155,7 @@ export function createStores(win: Window): Stores {
     logs,
     push: new PushStore(api.notifications, new BrowserPush(win, import.meta.env.DEV ? SERVICE_WORKERS.source : SERVICE_WORKERS.built), () => win.navigator.userAgent),
     notices: new NoticesStore(api.notifications),
+    chatgptPlan: new ChatGPTPlanStore(api.chatgptPlan),
     install: new InstallStore(new BrowserInstall(win)),
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),

@@ -14,6 +14,7 @@
  */
 import type { DecisionAnswer } from '@aeye/ai';
 import type { Listened } from '../execution/index.ts';
+import type { ChatGPTPlans } from './chatgpt.ts';
 import type { HubZdr } from './zdr.ts';
 import type { HubModelsSync } from './sync.ts';
 import type {
@@ -114,4 +115,6 @@ export interface ModelServices {
   readonly zdr: HubZdr;
   /** The daily pull of the model list from fnloom.com (`sync.ts`). */
   readonly sync: HubModelsSync;
+  /** People's ChatGPT plans, and the provider that spends them (`chatgpt.ts`). */
+  readonly chatgpt: ChatGPTPlans;
 }

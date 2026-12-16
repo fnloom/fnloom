@@ -2,7 +2,7 @@
  * The model picker's logic: which of the hub's chat models match a search ("claude", "free", "vision 128k"), the
  * filters and sorts it offers, and a model's price, context and abilities in plain words. Pure, so it is tested alone.
  */
-import { isLiveModel, type ModelInfo } from '@fnloom/core';
+import { isLiveModel, namesModel, onChatGPTPlan, type ModelInfo } from '@fnloom/core';
 import { formatCost, formatTokens } from './format.ts';
 
 /** A model as the hub lists it (the chat's picker and the admin's model table both read these). */
@@ -46,6 +46,8 @@ const FREE_VARIANT = /:free$/;
 
 /** Whether a model costs nothing: both of its prices are zero, or it is a provider's free variant with no price listed. */
 export function isFree(model: ChatModel): boolean {
+  // a ChatGPT plan has no price per token, but it isn't free: it is spent
+  if (onChatGPTPlan(model)) { return false; }
   if (model.pricing === undefined) { return FREE_VARIANT.test(model.id); }
   return model.pricing.input === 0 && model.pricing.output === 0;
 }
@@ -78,6 +80,7 @@ export function findModels(models: readonly ChatModel[], query: ModelQuery): Cha
 
 /** A model's price in words: "Free", "$0.15 in · $0.60 out per M tokens", or "Price unknown". */
 export function priceText(model: ChatModel): string {
+  if (onChatGPTPlan(model)) { return 'Included in your plan'; }
   if (isFree(model)) { return 'Free'; }
   if (model.pricing === undefined) { return 'Price unknown'; }
   return `${formatCost(model.pricing.input)} in · ${formatCost(model.pricing.output)} out per M tokens`;
@@ -113,5 +116,11 @@ export function deprecatedText(model: Pick<ChatModel, 'deprecated' | 'deprecated
 /** The model a choice names among the hub's models, when it names one model (not a category or automatic). */
 export function chosenModel(choice: { readonly model: string; readonly provider?: string | undefined } | undefined, models: readonly ChatModel[]): ChatModel | undefined {
   if (choice === undefined) { return undefined; }
-  return models.find((m) => m.id === choice.model && (choice.provider === undefined || m.provider === choice.provider)) ?? models.find((m) => m.id === choice.model);
+  return models.find((m) => m.id === choice.model && (choice.provider === undefined || m.provider === choice.provider)) ?? models.find((m) => onChatGPTPlan(m) && namesModel(choice.model, m))
+    ?? models.find((m) => m.id === choice.model && !onChatGPTPlan(m));
+}
+
+/** Who serves a model, as its row says it. */
+export function servedBy(model: ChatModel): string {
+  return onChatGPTPlan(model) ? 'Your ChatGPT plan' : model.provider;
 }

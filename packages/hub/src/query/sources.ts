@@ -8,7 +8,7 @@
  */
 import { reject } from '@ayepi/core';
 import { PeopleRules } from '../access/people.ts';
-import { isLiveModel, offeredInChat, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
+import { isLiveModel, offeredInChat, onChatGPTPlan, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
 import {
   familyOf, promptTokenCount, type Actor, SessionSummary, runCount, type ContextListItem, type FieldValueOption, type FnRecord,
   type GraphNode, type ListField, type ListName, type ListQuery, type LlmInteraction, type LlmSummary, type ModelCall, type Notification, type Page, type ResourceRecord, type Run, type SystemView, type TypeRecord,
@@ -289,7 +289,7 @@ async function modelRows(hub: ModelReads): Promise<ModelListRow[]> {
   const [models, roles] = await Promise.all([hub.execution?.llm.models() ?? Promise.resolve([]), hub.models?.roles.list() ?? Promise.resolve([])]);
   const rows = new Map<string, ModelListRow>();
   for (const model of models) {
-    if (!isLiveModel(model)) { continue; }
+    if (!isLiveModel(model) || onChatGPTPlan(model)) { continue; }
     const key = `${model.provider} ${model.id}`;
     if (rows.has(key)) { continue; }
     const using = roles.filter((role) => role.resolved !== undefined && 'model' in role.resolved && role.resolved.model === model.id).map((role) => role.role);

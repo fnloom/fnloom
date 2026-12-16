@@ -11,7 +11,7 @@
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.15.0",
+    "@aeye/gin": "^0.17.0",
     "@ayepi/core": "^0.10.3",
     "@anthropic-ai/claude-agent-sdk": "0.3.323",
     "@ayepi/env": "^0.10.3",

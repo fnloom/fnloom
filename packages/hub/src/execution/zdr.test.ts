@@ -66,16 +66,16 @@ describe('zero data retention on the hub AI', () => {
 
   it('refuses a model no ZDR endpoint serves, before anything is sent', async () => {
     const sent = fakeOpenRouter();
-    await expect(engine(true).embed({ inputs: ['hello'], metadata: { model: 'cohere/embed-5-fast', provider: 'openrouter' } }, hub)).rejects.toThrow(/Zero data retention is required/);
+    await expect(engine(true).embed({ inputs: ['hello'], metadata: { model: 'mongodb/voyage-4', provider: 'openrouter' } }, hub)).rejects.toThrow(/Zero data retention is required/);
     expect(sent).toEqual([]);
   });
 
   it('marks which models can keep it, and blocks the others only while it is required', () => {
     const find = (llm: AeyeLlm, id: string) => llm.models().find((model) => model.id === id);
     expect(find(engine(true), 'typesafe/jev-1.14')).toMatchObject({ zdr: true });
-    expect(find(engine(true), 'cohere/embed-5-fast')).toMatchObject({ zdr: false });
-    expect(find(engine(true), 'cohere/embed-5-fast')?.blocked).toMatch(/^Zero data retention is required/);
-    expect(find(engine(false), 'cohere/embed-5-fast')).not.toHaveProperty('blocked');
+    expect(find(engine(true), 'mongodb/voyage-4')).toMatchObject({ zdr: false });
+    expect(find(engine(true), 'mongodb/voyage-4')?.blocked).toMatch(/^Zero data retention is required/);
+    expect(find(engine(false), 'mongodb/voyage-4')).not.toHaveProperty('blocked');
     expect(zdrOf(undefined, true)).toEqual({ zdr: true });
   });
 });

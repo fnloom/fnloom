@@ -14,6 +14,7 @@ import { SessionKeeper, SignInForm } from '../state/auth.ts';
 import { AccountStore } from '../state/account.ts';
 import { ConnectionStore } from '../state/connection.ts';
 import { PushStore, type PushKeys, type PushPlatform } from '../state/push.ts';
+import { ChatGPTPlanStore } from '../state/chatgpt-plan.ts';
 import { NoticesStore } from '../state/notices.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
@@ -271,6 +272,14 @@ export function fakeApi() {
       setHttps: fakeCaller<'setHttps'>(({ on }) => Promise.resolve({ ...HTTPS_VIEW, on, links: on ? HTTPS_VIEW.links : [], setBy: tokens().user.id, updatedAt: 1 })),
       createPhoneSignIn: fakeCaller<'createPhoneSignIn'>(() => Promise.resolve({ token: 'phone-token-1', expiresAt: Date.now() + 300_000 })),
     },
+    chatgptPlan: {
+      view: fakeCaller<'chatgptPlan'>(() => Promise.resolve({ offered: true, status: 'disconnected', models: [] })),
+      start: fakeCaller<'startChatgptSignIn'>(() => Promise.resolve({ id: 's1', url: 'https://auth.openai.com/api/accounts/authorize' })),
+      status: fakeCaller<'chatgptSignIn'>(() => Promise.resolve({ status: 'waiting' })),
+      finish: fakeCaller<'finishChatgptSignIn'>(() => Promise.resolve({ status: 'connected' })),
+      cancel: fakeCaller<'cancelChatgptSignIn'>(() => Promise.resolve({ ok: true })),
+      disconnect: fakeCaller<'disconnectChatgptPlan'>(() => Promise.resolve({ ended: true })),
+    },
     notifications: {
       list: fakeCaller<'notifications'>(() => Promise.resolve({ items: [] })),
       markRead: fakeCaller<'readNotifications'>(() => Promise.resolve()),
@@ -415,6 +424,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     logs: new ClientLogs({ send: fakeCaller<'clientLogs'>(() => Promise.resolve({ uri: 'hub://logs/test.jsonl', written: 1 })), signedIn: () => false, page: () => '/' }),
     push: new PushStore(api.notifications, fakePush(), () => 'Test browser'),
     notices: new NoticesStore(api.notifications),
+    chatgptPlan: new ChatGPTPlanStore(api.chatgptPlan),
     install: new InstallStore(options.install ?? fakeInstall()),
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),

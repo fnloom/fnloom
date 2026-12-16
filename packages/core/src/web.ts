@@ -89,6 +89,7 @@ import { EmbedderChoice, EmbedderView } from './embedders.ts';
 import { ModelPoolView } from './model-pools.ts';
 import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
+import { ChatGPTPlanView, ChatGPTSignInStart, ChatGPTSignInStatus } from './chatgpt-plan.ts';
 import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionSource, ConnectionView, ConnectKey, ConnectPage, SourceSignIn } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
 import { CalendarEntries, CalendarEntriesQuery } from './calendar.ts';
@@ -1982,6 +1983,22 @@ export const guideSlice = spec({
   }),
 });
 
+/** Your own ChatGPT plan (`chatgpt-plan.ts`): how it is, connecting it and disconnecting it. Every person, their own only. */
+export const chatgptPlanSlice = spec({
+  endpoints: use(tel, hubAuth).group({
+    chatgptPlan: { body: z.object({}), response: ChatGPTPlanView, ws: 'chatgptPlan' },
+    /** Start signing in with ChatGPT: the page to open. `other`: to another account than last time. */
+    startChatgptSignIn: { body: z.object({ other: z.boolean().optional() }), response: ChatGPTSignInStart, ws: 'startChatgptSignIn' },
+    chatgptSignIn: { body: z.object({ id: z.string() }), response: ChatGPTSignInStatus, ws: 'chatgptSignIn' },
+    /** Finish a sign-in with the address the browser was sent back to, pasted from a browser the hub can't hear. */
+    finishChatgptSignIn: { body: z.object({ id: z.string(), address: z.string().min(1).max(8_000) }), response: ChatGPTSignInStatus, ws: 'finishChatgptSignIn' },
+    /** Give up on a sign-in that waits. */
+    cancelChatgptSignIn: { body: z.object({ id: z.string() }), response: z.object({ ok: z.boolean() }), ws: 'cancelChatgptSignIn' },
+    /** Disconnect it. `ended`: ChatGPT confirmed that the sign-in is over there too. */
+    disconnectChatgptPlan: { body: z.object({}), response: z.object({ ended: z.boolean() }), ws: 'disconnectChatgptPlan' },
+  }),
+});
+
 /**
  * The slices the web API joins, by type: written out so `hubWebSpec`'s declared type names each slice instead of
  * spelling every endpoint out (the inferred type grew past what the compiler will write, TS7056).
@@ -1998,7 +2015,7 @@ export type HubWebSlices = readonly [
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
   typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice, typeof modelVisibilitySlice, typeof guideSlice,
-  typeof hubEventsSlice,
+  typeof hubEventsSlice, typeof chatgptPlanSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -2012,6 +2029,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
   extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
-  hubEventsSlice,
+  hubEventsSlice, chatgptPlanSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

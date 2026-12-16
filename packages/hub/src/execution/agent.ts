@@ -858,6 +858,10 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         case 'suspend':
           suspended = true;
           break;
+        case 'textTruncated':
+          // the answer hit the model's output limit: what it wrote stands as the answer
+          this.#deps.log.warn('agent.answer-cut-off', { run: run.id, iteration: state.iteration, model, continuing: event.continuing });
+          break;
         // the rest are seen through the scope's own hooks (usage, requests) or do not change the turn
         case 'text': case 'textReset': case 'textComplete': case 'reason': case 'audioPartial': case 'images': case 'citations':
         case 'refusal': case 'moderation': case 'request': case 'requestUsage': case 'responseTokens': case 'usage':

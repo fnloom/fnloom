@@ -39,6 +39,7 @@ import RequestWarningCard from '../components/spending/RequestWarningCard.vue';
 import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCard.vue';
 import ModelVisibilityCard from '../components/ModelVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
+import ChatGPTPlanCard from '../components/ChatGPTPlanCard.vue';
 import TimeZoneCard from '../components/TimeZoneCard.vue';
 import HubTimeZoneCard from '../components/HubTimeZoneCard.vue';
 
@@ -293,6 +294,7 @@ async function rename(name: string | null): Promise<void> {
               <RouterLink :to="links.guides()" class="guide-link">Every guide and tour</RouterLink>
             </template>
           </UiCard>
+          <ChatGPTPlanCard />
           <TimeZoneCard />
           <UiCard title="Chat compaction" subtitle="When your chats near their model's window, the model summarizes them and reads that in place of the earlier messages. A chat's own settings win over these." data-testid="my-compaction-card">
             <CompactionSettingsForm

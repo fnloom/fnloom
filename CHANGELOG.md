@@ -3,6 +3,14 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+- **Use your ChatGPT plan**: sign in with ChatGPT in Settings › Account, and your chats, scheduled runs and background
+  work can use OpenAI's models on your own Plus or Pro plan. Only you see its models, and only a model you picked uses it
+  ([First steps › Connect a model](docs/using.md#connect-a-model)).
+- aeye 0.17: recordings in chats go to a model in their real audio format, and Amazon Bedrock transcribes
+  recordings (Voxtral) and live speech (Nova Sonic).
+
 ## 0.13.1 (2026-12-13)
 
 - The macOS app (Apple silicon and Intel) and the Linux app build again; 0.13.0 shipped without them.

@@ -185,6 +185,7 @@ export * from './vault.ts';
 export * from './capabilities.ts';
 export * from './license.ts';
 export * from './hub-license.ts';
+export * from './chatgpt-plan.ts';
 export * from './marketplace.ts';
 export * from './marketplace-details.ts';
 export * from './updates.ts';

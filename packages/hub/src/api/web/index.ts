@@ -43,6 +43,7 @@ import { identityPlugin } from './identity.ts';
 import { imageEmbeddingPlugin } from './images.ts';
 import { embedderPlugin } from './embedders.ts';
 import { outsideImagesPlugin } from './outside-images.ts';
+import { chatgptPlanPlugin } from './chatgpt-plan.ts';
 import { guidePlugin } from './guide.ts';
 import { spendingPlugin } from './spending.ts';
 import { modelVisibilityPlugin } from './model-visibility.ts';
@@ -183,6 +184,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     llmFnsPlugin(hub, auth),
     vaultPlugin(hub, auth),
     guidePlugin(hub, auth),
+    chatgptPlanPlugin(hub, auth),
     dataPlugin(hub, auth),
     ...tablesPlugin(hub, auth),
     eventsPlugin(hub, auth, options.sockets),

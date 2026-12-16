@@ -23,6 +23,7 @@ import { HubMcp, McpSessionSecret } from './mcps.ts';
 import { AutoPairSecret } from '../auto-pair.ts';
 import { HubOption } from '../suggestions.ts';
 import { AccessRecord } from '../access.ts';
+import { ChatGPTPlanRecord } from '../chatgpt-plan.ts';
 import { UserConnection } from '../connections.ts';
 import { ItemSwitch, RefusalRecord, SystemReviewRecord } from '../lifecycle.ts';
 import { FnExampleRecord, FnFactsRecord, FnLink, FnSignatureType, FnTypeUse, FnUse, FnVersionRecord, TypeVersionRecord } from '../fn-facts.ts';
@@ -151,6 +152,8 @@ export const HUB_TABLES = {
   hubOptions: byField(HubOption, 'key'),
   access: byField(AccessRecord, 'key'),
   connections: byField(UserConnection, 'id'),
+  // people's ChatGPT plans (`chatgpt-plan.ts`): one per person, its sign-in sealed in `secrets`
+  chatgptPlans: byField(ChatGPTPlanRecord, 'actor'),
   fnExamples: byField(FnExampleRecord, 'id'),
   fnFacts: byField(FnFactsRecord, 'fn'),
   fnTypes: byFields(FnTypeUse, 'fn', 'type', 'use'),

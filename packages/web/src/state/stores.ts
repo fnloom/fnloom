@@ -15,6 +15,7 @@ import type { OutsideImagesStore } from './outside-images.ts';
 import type { LimitsStore } from './limits.ts';
 import type { LayoutStore } from './layout.ts';
 import type { PushStore } from './push.ts';
+import type { ChatGPTPlanStore } from './chatgpt-plan.ts';
 import type { NoticesStore } from './notices.ts';
 import type { HttpsStore } from './https.ts';
 import type { UpdatesStore } from './updates.ts';
@@ -73,6 +74,8 @@ export interface Stores {
   readonly push: PushStore;
   /** Chat notices (`hub/notify_me`): answering one, the reply page, and the person's and admin's settings. */
   readonly notices: NoticesStore;
+  /** Your own ChatGPT plan: connecting it, and how it is. */
+  readonly chatgptPlan: ChatGPTPlanStore;
   /** Installing the app on this device. */
   readonly install: InstallStore;
   /** The hub's https: its switch, and what a phone needs to use it. */

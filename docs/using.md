@@ -64,6 +64,20 @@ already has (an `aws sso login` or `aws configure` sign-in, the `AWS_ACCESS_KEY_
 vars, or the machine's own role on AWS), so you type only the region and no keys are stored. `AWS_PROFILE` in the
 hub's environment picks a named profile. Access keys or a Bedrock API key work too; pick them under *Sign in with*.
 
+**Your ChatGPT plan.** Settings › Account › **Continue with ChatGPT** lets your chats use OpenAI's models on your own
+ChatGPT Plus or Pro plan instead of paying per token. Sign in on the ChatGPT page that opens and allow fnloom to use your
+plan. When fnloom runs on another computer, that page ends on an address that can't load: copy it and paste it into
+Settings. The plan's models then show in your model picker as *Your ChatGPT plan*, for you alone.
+
+- It is used only where you pick one of its models: never by the hub's own choice, a role or someone else's chat.
+  Scheduled and background work on such a model spends your plan too.
+- It covers chat. Search by meaning, pictures, dictation and speech still need a provider of the hub's.
+- Nothing is charged per token, so spend limits don't see it; token and call limits do. When the plan, or the share of
+  it you gave fnloom, is used up, the chat says so and stops; it doesn't move to a model that costs money. **Manage
+  usage** opens ChatGPT's own page for both.
+- It can't keep zero data retention, so its calls are refused while the hub requires that.
+- The sign-in is kept encrypted on your hub and renewed by itself. **Disconnect** ends it here and at ChatGPT.
+
 **Require zero data retention** (Admin › Models › Providers) makes every model call keep nothing at its provider:
 only models that can are picked or offered (the others show greyed out, with why), calls to any other are refused,
 and the admins get an inbox item listing every model in use that can't, with a link to change each. OpenRouter routes

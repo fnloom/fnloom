@@ -268,7 +268,10 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
     resources: group('resources', keysOf<HubServices['resources']>({ library: true, forms: true, reader: true, content: true, context: true, questions: true, images: true, owners: true, sweep: true, folders: true, insight: true, sources: true }), fakes.resources),
     mcp: group('mcp', keysOf<HubServices['mcp']>({ registry: true, scopes: true, endpoints: true, tokens: true, grants: true }), fakes.mcp),
     metrics: group('metrics', keysOf<HubServices['metrics']>({ calls: true, fns: true }), fakes.metrics),
-    models: group('models', keysOf<HubServices['models']>({ roles: true, gateway: true, decider: true, zdr: true, sync: true }), fakes.models),
+    models: group('models', keysOf<HubServices['models']>({ roles: true, gateway: true, decider: true, zdr: true, sync: true, chatgpt: true }), {
+      // no one has a ChatGPT plan, unless a test says otherwise
+      chatgpt: fake<HubServices['models']['chatgpt']>('chatgpt', { modelsOf: () => Promise.resolve(new Set()) }), ...fakes.models,
+    }),
     access: fake<HubServices['access']>('access', { scope: (actor) => Promise.resolve(openScope(actor)), ...fakes.access }),
     connections: fake<HubServices['connections']>('connections', fakes.connections),
     fns: group('fns', keysOf<HubServices['fns']>({ search: true, decisions: true, examples: true, facts: true, gate: true, classifier: true, clientLogs: true }), fakes.fns),

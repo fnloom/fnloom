@@ -39,8 +39,13 @@ export function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
+/** aeye's errors about a person's ChatGPT plan, which say what to do about it, unlike OpenAI's own words under them. */
+const PLAN_ERRORS: ReadonlySet<unknown> = new Set(['ChatGPTPlanError', 'ChatGPTAuthError']);
+
 /** The provider's words: the innermost message that says more than aeye's wrapper ("Chat streaming failed"). */
 export function providerMessage(error: unknown): string {
+  const plan = chain(error).find((link) => PLAN_ERRORS.has(link.name));
+  if (typeof plan?.message === 'string') return plan.message.replace(/^\[chatgpt\]\s*/, '');
   const messages = chain(error).flatMap((link) => (typeof link.message === 'string' && link.message !== '' ? [link.message] : []));
   if (messages.length === 0) return typeof error === 'string' ? error : 'the call failed';
   // the API's own words are the deepest; a wrapper's prefix ("[anthropic] ") goes
@@ -64,6 +69,9 @@ export function failureKind(error: unknown): ModelFailureKind {
   const names = links.map((link) => (typeof link.name === 'string' ? link.name : ''));
   const status = statusOf(error);
   const text = links.map((link) => (typeof link.message === 'string' ? link.message : '')).join(' ');
+  // a used-up ChatGPT plan answers 429, which a minute's wait doesn't help
+  if (links.some((link) => link.code === 'subscription_sharing_usage_limit_exceeded')) return 'quota';
+  if (links.some((link) => link.name === 'ChatGPTAuthError' && Reflect.get(link, 'signInNeeded') === true)) return 'auth';
   if (names.includes('SchemaRejectedError')) return 'schema';
   if (names.includes('ContextWindowError')) return 'context';
   if (names.includes('ProviderAuthError') || status === 401 || status === 403) return 'auth';
