@@ -719,6 +719,27 @@ describe('sendDraft editing', () => {
     expect(t.pending.value).toBeUndefined();
     expect(t.messages.value.map((m) => m.parts)).toEqual([[{ type: 'text', text: 'one' }]]);
   });
+
+  it('swaps the pending copy for the hub\'s echo of it at once, so a sent message never shows twice', async () => {
+    const t = thread();
+    await t.store.open();
+    let settle: () => void = () => undefined;
+    const real = t.api.send;
+    t.api.send = fakeCaller<'send'>((body) => new Promise((resolve) => { settle = () => { void real.call(body).then(resolve); }; }));
+    const sending = t.store.send({ parts: [{ type: 'text', text: 'hello' }] });
+    const clientId = t.api.send.calls[0]?.[0].clientId;
+    expect(clientId).toEqual(expect.any(String));
+    const echo = message({ id: MessageId.parse('msg_echo'), parts: [{ type: 'text', text: 'hello' }] });
+    // someone else's message (another tab's send) leaves this one pending
+    t.push({ type: 'message', message: message({ id: MessageId.parse('msg_other'), parts: [{ type: 'text', text: 'hi' }] }), clientId: 'another-tab' });
+    expect(t.store.pending.value?.clientId).toBe(clientId);
+    // the hub's live event for this send arrives before the send answers: shown once, as the real message
+    t.push({ type: 'message', message: echo, ...(clientId === undefined ? {} : { clientId }) });
+    expect(t.store.pending.value).toBeUndefined();
+    expect(t.store.messages.value.filter((m) => m.id === echo.id)).toHaveLength(1);
+    settle();
+    expect(await sending).toBe(true);
+  });
 });
 
 describe('RendererHub views', () => {

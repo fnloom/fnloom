@@ -110,6 +110,8 @@ export class StoreTurnService implements TurnService {
     session: SessionId; author: ActorId; parts: OutgoingPart[]; replyTo?: MessageId; replyAll?: boolean; client: ClientInfo; variants?: readonly CompareVariantInput[] | undefined;
     received?: ReceivedFrom | undefined;
     notified?: NotifiedVia | undefined;
+    /** The sending browser's id for the message, carried on its live event only (`SessionEvent`). */
+    clientId?: string | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }> {
     if (!input.parts.some((part) => part.type !== 'text' || part.text.trim() !== '')) { throw new ChatError('invalid', 'A message needs something in it.'); }
     // each step of the send, timed: the agent's first step goes on with it until its request goes out (`prep`)
@@ -166,7 +168,7 @@ export class StoreTurnService implements TurnService {
           return dropChatSuggestions(store, session.id);
         });
         this.#deps.log.info('chat.turn.sent', { session: session.id, turn, message: message.id, answerers: answerers.length, parts: message.parts.length });
-        this.#deps.bus.publish('message', { message });
+        this.#deps.bus.publish('message', { message, ...(input.clientId === undefined ? {} : { clientId: input.clientId }) });
         if (cleared) { this.#deps.bus.publish('chat.suggestions', { session: session.id, texts: [] }); }
       })
       .step('loads', () => this.#loads(session, extraParts, access, parts))
@@ -231,7 +233,7 @@ export class StoreTurnService implements TurnService {
    * the message, as Continue does (`StoreSubagentService.tell`): its last limits, the message as what to do next, and
    * its answer back to the chat that started it.
    */
-  async #toSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[]; received?: ReceivedFrom | undefined; notified?: NotifiedVia | undefined }, actor: ActorId): Promise<{ turn: TurnId; message: ChatMessage }> {
+  async #toSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[]; received?: ReceivedFrom | undefined; notified?: NotifiedVia | undefined; clientId?: string | undefined }, actor: ActorId): Promise<{ turn: TurnId; message: ChatMessage }> {
     const { store, clock, random, log, bus } = this.#deps;
     const working = (await allRows(store.table('runs'), { where: { session: session.id, key: SUBAGENT_KEY, status: { in: ACTIVE_RUN_STATUSES } } }))[0];
     if (working === undefined) { return this.#carryOnSubagent(session, input); }
@@ -254,7 +256,7 @@ export class StoreTurnService implements TurnService {
       const row = await tx.table('sessions').get(session.id);
       if (row !== undefined) { await tx.table('sessions').update(session.id, { transcript: [...row.transcript, { role: 'user', content: note }] }); }
     });
-    bus.publish('message', { message });
+    bus.publish('message', { message, ...(input.clientId === undefined ? {} : { clientId: input.clientId }) });
     log.info('chat.subagent.told', { session: session.id, turn: working.turn, run: working.id, message: message.id });
     return { turn: working.turn, message };
   }

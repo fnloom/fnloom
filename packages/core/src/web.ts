@@ -258,7 +258,8 @@ export type SystemView = z.infer<typeof SystemView>;
 
 /** What a browser watching one session hears. */
 export const SessionEvent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('message'), message: ChatMessage }),
+  /** `clientId`: the id the sending browser gave a person's message (`send`), on the event the send made, never stored. */
+  z.object({ type: z.literal('message'), message: ChatMessage, clientId: z.string().optional() }),
   /** Streaming text of an assistant message. */
   z.object({ type: z.literal('token'), message: MessageId, text: z.string() }),
   /** Streaming reasoning of an assistant message. */
@@ -451,7 +452,11 @@ export const chatSlice = spec({
      * agent, and a reply to another person's message to no agent.
      */
     send: {
-      body: z.object({ session: SessionId, parts: z.array(OutgoingPart).min(1), replyTo: MessageId.optional(), replyAll: z.boolean().optional(), client: ClientInfo }),
+      body: z.object({
+        session: SessionId, parts: z.array(OutgoingPart).min(1), replyTo: MessageId.optional(), replyAll: z.boolean().optional(), client: ClientInfo,
+        /** The sending browser's own id for this message: its live `message` event carries it back, so the browser swaps its shown-at-once copy for it. */
+        clientId: z.string().max(64).optional(),
+      }),
       response: z.object({ turn: TurnId, message: ChatMessage }),
       ws: 'send',
     },
