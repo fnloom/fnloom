@@ -151,6 +151,11 @@ export const PlanStaged = z.object({
   research: RunId,
   /** The sources it cites (as on its `plan` origin), for the plan's export. */
   sources: z.array(Provenance).default([]),
+  /**
+   * Its last re-check before approval (`hub/ctx_plan_approve`, items older than the plan agent's `recheckDays`): when,
+   * and whether its source or class changed (then it waits for the person to confirm it; the diff is in its notes).
+   */
+  recheck: z.object({ at: Timestamp, changed: z.boolean() }).optional(),
 });
 export type PlanStaged = z.infer<typeof PlanStaged>;
 

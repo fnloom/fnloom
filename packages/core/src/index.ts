@@ -16,7 +16,7 @@
  * - `system-events`: the hub events systems subscribe to.
  * - `web`: the web API spec (`hubWebSpec`) and its events.
  * - `modes`: chat modes, contextors, model limits and what a prompt held.
- * - `context-graph`: context origins and weighted links; `context-questions`: context as questions (statuses, duplicate and contradiction flags, metadata, splits); `context-plan`: `hub/ctx_plan`'s decision trees (limits, answers, what is ruled out, the markdown export); `provenance`, `plan-research`, `plan-agent`: a plan's research (cited sources, staged items and their uniqueness classes, the plan agent's settings and tools); `context-notes`: people-only notes on items and an item's role in a plan; `people-only`: fields only a person sets, by hand; `context-owners`: context owners, groups and their levels, proposals, history and the sweep. `context-fit`: whether a piece of context is worth keeping (real content, a title, a source).
+ * - `context-graph`: context origins and weighted links; `context-questions`: context as questions (statuses, duplicate and contradiction flags, metadata, splits); `context-plan`: `hub/ctx_plan`'s decision trees (limits, answers, what is ruled out, the markdown export); `provenance`, `plan-research`, `plan-agent`, `plan-approve`: a plan's research (cited sources, staged items and their uniqueness classes, the plan agent's settings and tools) and its approval; `context-notes`: people-only notes on items and an item's role in a plan; `people-only`: fields only a person sets, by hand; `context-owners`: context owners, groups and their levels, proposals, history and the sweep. `context-fit`: whether a piece of context is worth keeping (real content, a title, a source).
  * - `resource-forms`: raw content, converted and made forms, sources, families; `media-types`: what content is, from its bytes then its name.
  * - `model-calls`: every model call of every modality, and model roles.
  * - `action-messages`: status words a model writes for actions that don't come from fns (MCP tools): settings, templates, checks.
@@ -75,6 +75,7 @@ export * from './provenance.ts';
 export * from './plan-research.ts';
 export * from './context-notes.ts';
 export * from './plan-agent.ts';
+export * from './plan-approve.ts';
 export * from './context-sources.ts';
 export * from './action-messages.ts';
 export * from './redact.ts';
