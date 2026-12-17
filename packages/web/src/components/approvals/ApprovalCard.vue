@@ -23,7 +23,7 @@
 import type { Approval, ApprovalPreview as Preview, Json, ProposalAsk, QualifiedName, Remember } from '@fnloom/core';
 import type { ApprovalOutcome } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import ArgList from '../../chat/components/ArgList.vue';
+import ApprovalArgs from './ApprovalArgs.vue';
 import RendererHost from '../../chat/components/RendererHost.vue';
 import { fnLabel } from '../../chat/logic/labels.ts';
 import GinForm from '../../gin/GinForm.vue';
@@ -148,6 +148,11 @@ const custom = computed(() => {
     asker: props.asker === '' ? undefined : props.asker, answer: sendAnswer,
   });
 });
+/** The fn's args type, for the args' Form and their field labels: the one the hub offers to edit, else the one the chat knows. */
+const argsType = computed(() => edit.value?.args ?? stores?.chat.capabilities.invocation(props.fn)?.args);
+// outside a chat (the inbox, a run's page, a system page) the systems' builds may not be loaded yet: their approval views need them
+onMounted(() => { if (props.record !== undefined) { void stores?.chat.prepareRenderers(); } });
+
 /** Whether the fn's system draws this card (so its view is offered back once the standard card shows). */
 const drawn = computed(() => props.record !== undefined && stores?.chat.renderers.drawsApproval(props.record.fn) === true);
 const system = computed(() => props.fn.split('/')[0] ?? '');
@@ -208,7 +213,7 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
         <GinForm :type="edit.args" :initial="args" label="Arguments" submit-label="Approve with changes" :busy="busy" @submit="approveEdited" @cancel="editing = false; problem = ''" />
       </div>
       <div v-else class="body" data-testid="approval-body">
-        <ArgList v-if="showArgs" :args="args" :max="4000" data-testid="approval-args" />
+        <ApprovalArgs v-if="showArgs" :args="args" :type="argsType" data-testid="approval-args" />
         <ChatTargets v-if="chatPick" :chats="chatPick" pickable :ident="ident" @change="answer = $event" />
         <ApprovalPreview v-if="preview" :preview="preview" :omit-chats="chatPick !== undefined" />
       </div>

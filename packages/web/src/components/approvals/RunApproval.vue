@@ -2,7 +2,7 @@
 /**
  * A run waiting for approval, answered from its details window (Phase 1 item 4): the same card as in the chat and the
  * inbox (its args, the sensitive files it touches, the subagent that asks), pinned to the bottom of the window so
- * Approve and Deny stay in sight however long the details are. Answering goes through the same `approve` the chat's
+ * Approve and Deny stay in sight however long the details are (or, with `pinned` off, simply in place: the dense sheet). Answering goes through the same `approve` the chat's
  * card uses; the hub tells every open chat and the inbox at once, and the details then show the run going.
  */
 import type { Json, RunId, RunStatus } from '@fnloom/core';
@@ -11,7 +11,13 @@ import { useFnNotice } from '../../fns/state/fn-notices.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
 import ApprovalCard from './ApprovalCard.vue';
 
-const props = defineProps<{ run: RunId; status: RunStatus; args: Json | undefined }>();
+const props = withDefaults(defineProps<{
+  run: RunId;
+  status: RunStatus;
+  args: Json | undefined;
+  /** Pinned to the bottom of a scrolling window (the details); off where it sits in a list (the dense sheet). */
+  pinned?: boolean;
+}>(), { pinned: true });
 
 const stores = useStoresIfAny();
 const noticeOf = useFnNotice();
@@ -30,7 +36,7 @@ async function decide(approve: boolean, reason: string, answer: Json | undefined
 </script>
 
 <template>
-  <div v-if="approval" class="pinned" data-testid="run-approval">
+  <div v-if="approval" :class="{ pinned }" data-testid="run-approval">
     <ApprovalCard
       class="card" :ident="approval.id" :data-approval="approval.id" :fn="approval.fn" description="" :args="approval.args ?? args" :preview="approval.preview"
       :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" :asker="approval.subagent?.title ?? ''" :raised-at="approval.createdAt" :time-left="approval.timeLeft" :record="approval"

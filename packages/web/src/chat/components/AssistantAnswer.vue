@@ -40,6 +40,7 @@ import MessageActions from './MessageActions.vue';
 import ReasoningBlock from './ReasoningBlock.vue';
 import RunGroup from './RunGroup.vue';
 import RunList from './RunList.vue';
+import RunApproval from '../../components/approvals/RunApproval.vue';
 import LiveSlot from './LiveSlot.vue';
 import TypingDots from './TypingDots.vue';
 import type { GroupStep, MessageAction, RenderView } from './types.ts';
@@ -266,6 +267,10 @@ const sheetPiecesOf = (message: ChatMessage): SheetPiece[] => piecesOf(message).
   const runs = shownIn(piece.runs).filter((run) => !props.ungroupedOf(run) && !needsPerson(run));
   return runs.length === 0 ? [] : [{ key: piece.key, runs }];
 });
+/** The answer's calls waiting for approval while its sheet is open: their cards show in the sheet, over the tray it hides. */
+const sheetApprovals = computed(() => (sheetOpen.value
+  ? props.messages.flatMap((m) => piecesOf(m).flatMap((piece) => (piece.kind === 'runs' ? shownIn(piece.runs) : []))).filter((run) => run.status === 'awaiting-approval')
+  : []));
 const sheetEmpty = computed(() => props.messages.every((m) => sheetPiecesOf(m).length === 0));
 /**
  * What a closed dense answer shows of a message: its words, attachments, links and the calls of fns that are never
@@ -385,6 +390,8 @@ function setReasoning(id: string, open: boolean): void {
           </template>
         </template>
         <p v-if="sheetEmpty" class="sheet-empty">{{ streaming ? 'Nothing has run yet.' : 'It ran nothing here.' }}</p>
+        <!-- the sheet covers the composer's tray: a call waiting for approval is answered here, on the same card -->
+        <RunApproval v-for="run in sheetApprovals" :key="`approval-${run.id}`" :run="run.id" :status="run.status" :args="run.args" :pinned="false" />
       </div>
     </UiSheet>
   </div>
