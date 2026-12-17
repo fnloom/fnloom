@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
- * The bash card: the command and where it ran, a live status chip and progress while it runs (with the last line
+ * The bash card: the command (cut to three lines; a tap or Enter on it shows the whole command, and again folds it,
+ * never when the press was selecting text in it) and where it ran, a live status chip and progress while it runs (with the last line
  * it printed), its output folded until expanded, the files it changed (a tab per text file with its diff), copy, and
  * "Run again", which starts a new `bash` run with the same args (its own card follows in the chat).
  */
 import { isSettled, type FnViewOf } from '@fnloom/sdk';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { fs } from '../shared/index.ts';
-import { failedOutput, percent, statusChip } from './bash.ts';
+import { commandPress, failedOutput, percent, statusChip } from './bash.ts';
 import ChangesView from './ChangesView.vue';
 import OutputBlock from './OutputBlock.vue';
 import { useRerun } from './rerun.ts';
@@ -26,6 +27,33 @@ const changes = computed(() => view.result?.changes);
 const where = computed(() => view.args.cwd ?? view.state.cwd);
 const fraction = computed(() => percent(view.progress?.fraction));
 const live = computed(() => view.progress?.message ?? '');
+
+/** The whole command shown, and whether, folded, it is cut short (only then can it open). */
+const commandOpen = ref(false);
+const clamped = ref(false);
+const commandEl = useTemplateRef<HTMLElement>('command');
+const canToggle = computed(() => commandOpen.value || clamped.value);
+function measure(): void {
+  const el = commandEl.value;
+  if (el === null || commandOpen.value) { return; }
+  clamped.value = el.scrollHeight > el.clientHeight + 1;
+}
+let resizes: ResizeObserver | undefined;
+onMounted(() => {
+  measure();
+  if (typeof ResizeObserver === 'function' && commandEl.value) {
+    resizes = new ResizeObserver(measure);
+    resizes.observe(commandEl.value);
+  }
+});
+onBeforeUnmount(() => { resizes?.disconnect(); });
+watch(() => view.args.command, async () => { commandOpen.value = false; await nextTick(); measure(); });
+function pressCommand(): void {
+  const selection = typeof window === 'undefined' ? null : window.getSelection();
+  const inside = selection !== null && commandEl.value !== null && selection.anchorNode !== null && commandEl.value.contains(selection.anchorNode);
+  const next = commandPress({ open: commandOpen.value, clamped: clamped.value, selected: inside ? selection.toString() : '' });
+  if (next !== undefined) { commandOpen.value = next; }
+}
 
 const rerun = useRerun(() => view.system.run.bash({ ...view.args }));
 
@@ -46,7 +74,13 @@ onBeforeUnmount(() => { clearTimeout(copiedTimer); });
   <article class="bash" :data-tone="chip.tone" :aria-busy="running">
     <header class="head">
       <span class="prompt" aria-hidden="true">$</span>
-      <code class="command" :title="view.args.command">{{ view.args.command }}</code>
+      <code
+        ref="command" class="command" :class="{ open: commandOpen, toggles: canToggle }" :title="canToggle ? undefined : view.args.command"
+        :role="canToggle ? 'button' : undefined" :tabindex="canToggle ? 0 : undefined" :aria-expanded="canToggle ? (commandOpen ? 'true' : 'false') : undefined"
+        :aria-label="canToggle ? `${commandOpen ? 'Fold the command' : 'Show the whole command'}: ${view.args.command}` : undefined" data-testid="bash-command"
+        @click="pressCommand" @keydown.enter.prevent="pressCommand" @keydown.space.prevent="pressCommand"
+      >{{ view.args.command }}</code>
+      <svg v-if="canToggle" class="fold" :class="{ open: commandOpen }" viewBox="0 0 16 16" aria-hidden="true" @click="pressCommand"><path d="M4 6l4 4 4-4" /></svg>
       <span class="chip" :class="chip.tone" role="status"><span class="dot" aria-hidden="true" />{{ chip.label }}</span>
     </header>
     <p v-if="where" class="where" :title="where">in {{ where }}</p>
@@ -104,6 +138,13 @@ onBeforeUnmount(() => { clearTimeout(copiedTimer); });
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* a command cut short opens on a tap: a pointer, a soft hover, and the fold mark beside it */
+.command.toggles { cursor: pointer; border-radius: var(--radius-sm); transition: background var(--fast) var(--ease); }
+@media (hover: hover) { .command.toggles:hover { background: var(--surface-2); } }
+.command.toggles:focus-visible { outline: none; box-shadow: var(--ring); }
+.command.open { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-wrap; }
+.fold { flex: none; align-self: flex-start; margin-top: 3px; width: 14px; height: 14px; fill: none; stroke: var(--text-dim); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; transition: transform var(--fast) var(--ease); }
+.fold.open { transform: rotate(180deg); }
 .chip {
   flex: none;
   display: inline-flex;

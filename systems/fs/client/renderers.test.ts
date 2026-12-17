@@ -3,6 +3,7 @@ import type { FnViewOf, SystemClient } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { FsContract, fs } from '../shared/index.ts';
+import { commandPress } from './bash.ts';
 import BashView from './BashView.vue';
 import DiffView from './DiffView.vue';
 import EntryInput from './EntryInput.vue';
@@ -81,6 +82,51 @@ describe('BashView', () => {
     await card.find('.more').trigger('click');
     expect(card.find('.output').classes()).not.toContain('folded');
     expect(card.find('.more').text()).toBe('Show less');
+  });
+
+  it('opens a command cut short on a tap or Enter, folds it again, and leaves it when text was selected', async () => {
+    // jsdom lays nothing out: the command reads as taller than its three lines
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
+    try {
+      const card = mount(BashView, { props: bash({ args: { command: 'npm run build && npm test -- --reporter=verbose' }, result: { exitCode: 0, stdout: '', stderr: '' } }, fakeSystem().system), attachTo: document.body });
+      await flushPromises();
+      const command = () => card.find('[data-testid=bash-command]');
+      expect(command().attributes('role')).toBe('button');
+      expect(command().attributes('aria-expanded')).toBe('false');
+      await command().trigger('click');
+      expect(command().classes()).toContain('open');
+      expect(command().attributes('aria-expanded')).toBe('true');
+      await command().trigger('keydown', { key: 'Enter' });
+      expect(command().classes()).not.toContain('open');
+      // a drag that selected part of the command doesn't open it
+      const range = document.createRange();
+      range.selectNodeContents(command().element);
+      window.getSelection()?.addRange(range);
+      await command().trigger('click');
+      expect(command().classes()).not.toContain('open');
+      window.getSelection()?.removeAllRanges();
+      card.unmount();
+    } finally {
+      scroll.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it('leaves a command that fits as plain text', () => {
+    const card = mount(BashView, { props: bash({}, fakeSystem().system) });
+    expect(card.find('[data-testid=bash-command]').attributes('role')).toBeUndefined();
+    expect(card.find('.fold').exists()).toBe(false);
+  });
+});
+
+describe('commandPress', () => {
+  it('opens a command cut short, folds an open one, and does nothing for a selection or a command that fits', () => {
+    expect(commandPress({ open: false, clamped: true, selected: '' })).toBe(true);
+    expect(commandPress({ open: true, clamped: false, selected: '' })).toBe(false);
+    expect(commandPress({ open: false, clamped: false, selected: '' })).toBeUndefined();
+    expect(commandPress({ open: false, clamped: true, selected: 'npm' })).toBeUndefined();
+    expect(commandPress({ open: true, clamped: true, selected: 'npm' })).toBeUndefined();
   });
 });
 

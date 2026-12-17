@@ -38,3 +38,14 @@ export function percent(fraction: number | undefined): number {
   return Math.round(Math.min(1, Math.max(0, fraction ?? 0)) * 100);
 }
 
+
+/**
+ * What a press on the command does: open it to the whole command when it is cut short (`clamped`), close it when it
+ * is open, and nothing when the press ended a text selection inside it (`selected`: someone copying part of it) or
+ * when it fits as it is. Returns the next open state, or undefined for no change.
+ */
+export function commandPress(state: { readonly open: boolean; readonly clamped: boolean; readonly selected: string }): boolean | undefined {
+  if (state.selected.trim() !== '') { return undefined; }
+  if (state.open) { return false; }
+  return state.clamped ? true : undefined;
+}
