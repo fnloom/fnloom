@@ -26,8 +26,9 @@ export function hubItem(record: Pick<ContextRecord, 'system' | 'split'>): boolea
 
 /**
  * Whether the job fills an item's metadata: a hub item (or one split before) with text, in use or waiting for approval
- * (or hidden by its own split), with no metadata or metadata of other text. Never an open plan question, an item a
- * person hid or ruled out, or one switched off with its system.
+ * (or hidden by its own split), with no metadata or metadata of other text. Never an open plan question, a staged item
+ * (its plan's agent wrote its question and when, and approval puts it in use), an item a person hid or ruled out, or
+ * one switched off with its system.
  */
 export function needsMetadata(record: ContextRecord): boolean {
   if (switchedOff(record) || (record.decl.content ?? '').trim() === '') return false;
@@ -41,16 +42,21 @@ export function needsMetadata(record: ContextRecord): boolean {
 
 /**
  * Whether the job checks an item for duplicates and contradictions: in use or waiting for approval, not switched off,
- * and not checked against its current text. A split original (hidden; its split items are checked) never is.
+ * and not checked against its current text. A split original (hidden; its split items are checked) never is, nor a
+ * staged item (the plan's uniqueness check, `uniqueness.ts`, replaces it until approval puts the item in use).
  */
 export function needsCheck(record: ContextRecord): boolean {
   if (switchedOff(record) || !(liveStatus(record.status) || record.status === 'pending_approval')) return false;
   return record.checked?.contentHash !== metadataHash(record);
 }
 
-/** The Review kinds a record is in (an item can be in several: a duplicate waiting for approval). */
+/**
+ * The Review kinds a record is in (an item can be in several: a duplicate waiting for approval). Never an open plan
+ * question or a staged item: those belong to their plan (approving the plan puts a staged item in use, or in Review
+ * when its group's managers decide).
+ */
 export function reviewKinds(record: ContextRecord): ContextReviewKind[] {
-  if (record.status === 'pending_plan') return [];
+  if (record.status === 'pending_plan' || record.status === 'staged') return [];
   const kinds: ContextReviewKind[] = [];
   // a flag on an item that is out of use (hidden, merged away) is not for Review
   const flagged = liveStatus(record.status) || record.status === 'pending_approval';
@@ -64,4 +70,15 @@ export function reviewKinds(record: ContextRecord): ContextReviewKind[] {
 /** The columns the store keeps from these, for one item. */
 export function contextWork(record: ContextRecord): Pick<ContextRecord, 'wantsMetadata' | 'wantsCheck' | 'inReview'> {
   return { wantsMetadata: needsMetadata(record), wantsCheck: needsCheck(record), inReview: reviewKinds(record).length > 0 };
+}
+
+/**
+ * Whether an item is context a plan staged that was never approved: origin `plan`, and never in use or waiting for a
+ * manager. Such an item is put in use only by approving its plan, never by restoring it (a withdrawn or hidden staged
+ * item stays out of use).
+ */
+export function stagedByPlan(record: Pick<ContextRecord, 'origin' | 'status' | 'statusHistory'>): boolean {
+  if (record.origin?.type !== 'plan') return false;
+  if (record.status === 'staged') return true;
+  return !(record.statusHistory ?? []).some((change) => change.status === 'active' || change.status === 'pending_approval');
 }

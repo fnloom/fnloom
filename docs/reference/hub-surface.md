@@ -92,7 +92,7 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `propose` (`po`) | linked system; capability `approvals` | `ProposeRun` | `ProposedRun` | Add a run of one of its own fns that waits for approval, with its preview (`ctx.propose`). |
 | `decide` (`de`) | linked system; capability `decide` | `DecideRequest` | `DecideAnswer` | Ask the admin's decision model to choose between candidates (`ctx.decide`); `off` when none is set. |
 | `fleet` (`fl`) | linked system | `{}` | `FleetInstance[]` | Every paired instance of the asking system, with its config (secrets kept back) and its own types. |
-| `searchFns` (`sf`) | linked system; capability `search` | `{ text?, match?, items?, kinds?, systems?, instance?, visibility?, types?, modes?, effects?, names?, filters?, off?, statuses?, returnNotApplicable?, semanticOver?, scopes?, available?, niches?, order?, offset?, limit?, run? }` | `FnSearchPage` | Search fns and context in the hub's database (`ctx.searchFns`), as `run`'s person sees them (as the system itself without one: its own fns and what is public). How `get_input` and `get_query` find saved fns. |
+| `searchFns` (`sf`) | linked system; capability `search` | `{ text?, match?, items?, kinds?, systems?, instance?, visibility?, types?, modes?, effects?, names?, filters?, off?, statuses?, returnNotApplicable?, semanticOver?, scopes?, plan?, groups?, available?, niches?, order?, offset?, limit?, run? }` | `FnSearchPage` | Search fns and context in the hub's database (`ctx.searchFns`), as `run`'s person sees them (as the system itself without one: its own fns and what is public). How `get_input` and `get_query` find saved fns. |
 | `fnExamples` (`fx`) | linked system; capability `search` | `FnExamplesQuery` | `FnExamplesPage` | A page of a fn's examples, the most relevant to `query` first (`ctx.fnExamples`). |
 | `examples` (`xp`) | linked system; capability `search` | `FnExamplesPatch` | `{ added: number, removed: number }` | Add, replace or remove examples of the system's own fn while running (`RunningSystem.examples`). |
 | `models` (`mo`) | linked system; capability `ai` | `{}` | `HubModelInfo[]` | The models the system may use, with the roles they fill, for its aeye (`ctx.ai()` / `hubAi()`). The hub answers calls outside runs too, charged to the system's own budget and limits, and records every one. |
@@ -201,7 +201,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-196 fns: 63 for admins only, 96 tagged `read`, 5 never shown to the model.
+201 fns: 63 for admins only, 97 tagged `read`, 10 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -345,13 +345,13 @@ Make, check, save and remove llm fns: saved prompts with typed args and answers 
 }` |
 | `hub/make_llm` | Make (create) a new llm fn, or change one: judgement or language work the person will ask for again, written as a saved prompt with typed args, a typed answer and the fns it may call, checked and saved as hub/<name> they can call again; it gives back the new fn's name and signature. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{request: text{minLength=1}, fn?: text}` |
 
-### Context and memory (`context`, 39)
+### Context and memory (`context`, 44)
 
-Find, read, load, drop and crawl context items, remember and forget, link context, see and switch what is injected into agents, review context (statuses, duplicates, contradictions, metadata), its groups, owners, proposals, history and sweeps, and plan: turn a request into a decision tree of questions, answer it and plan deeper.
+Find, read, load, drop and crawl context items, remember and forget, link context, see and switch what is injected into agents, review context (statuses, duplicates, contradictions, metadata), its groups, owners, proposals, history and sweeps, and plan: turn a request into a decision tree of questions, answer it and plan deeper, and the plan agent's own tools that stage cited context into a plan.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
-| `hub/ctx_search` | Search context (guides, memories, pieces of files) by words or meaning, a page at a time. | anyone who sees it | no (`read`) | the model and people | `obj{ text?, systems?, origins?, scopes?, tags?, names?, niches?, returnNotApplicable?, semanticOver?, order?, offset?, limit? … }` |
+| `hub/ctx_search` | Search context (guides, memories, pieces of files) by words or meaning, a page at a time. | anyone who sees it | no (`read`) | the model and people | `obj{ text?, systems?, origins?, scopes?, tags?, names?, niches?, returnNotApplicable?, plan?, groups?, semanticOver?, order?, offset?, limit? … }` |
 | `hub/ctx_load` | Load context items (guides, memories, pieces of files) into this chat by their full names: their text is in your prompt from your next step, with what they import, and the fns they bring join your tools. | anyone who sees it | no (`read`) | the model and people | `obj{context: list<text>{minLength=1}}` |
 | `hub/ctx_drop` | Take context items out of this chat: their text leaves your prompt from your next step. | anyone who sees it | no (`read`) | the model and people | `obj{context: list<text>{minLength=1}}` |
 | `hub/ctx_crawl` | Gather the context a task needs by following context links from starting keys, a level at a time, with the decision model choosing which links to follow. | anyone who sees it | no (`read`) | the model and people | `obj{ context, guidance, maxDepth?, maxDecisions?, maxTokens?, metadataOnly? … }` |
@@ -359,6 +359,16 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
 | `hub/ctx_plan_get` | A plan made by hub/ctx_plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. | anyone who sees it | no (`read`) | the model and people | `obj{ run, format? … }` |
 | `hub/ctx_answer` | Answer questions of a plan made by hub/ctx_plan: pick one or more options of each, with the person's own words. Questions under options not picked are ruled out, each with the reason. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ run, answers?, reasons? … }` |
 | `hub/ctx_plan_expand` | Plan deeper: go on with a plan made by hub/ctx_plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. | anyone who sees it | no (`read`) | the model and people | `obj{ run, under?, replan?, limits? … }` |
+| `hub/plan_read` | Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. | anyone who sees it | no (`read`) | code only | `obj{
+  /* One question to read, by its context name, with the questions above it; leave out for the whole plan. */ focus?: text
+}` |
+| `hub/plan_questions` | Add questions to the plan you are researching (each matched with context the way the planner matches its own, and given its options), or plan deeper under a question. | anyone who sees it | yes, unless a policy allows | code only | `obj{ add?, deepen? … }` |
+| `hub/plan_annotate` | Write notes on one question of the plan you are researching, for the person who decides it: why it matters, what follows from it, each option's pros, cons and repercussions, and pictures, files or links. | anyone who sees it | yes, unless a policy allows | code only | `obj{ question, notes … }` |
+| `hub/plan_stage` | Stage context your research found that the context layer does not have yet: each item a short piece of knowledge answering one question, citing where it came from. Staged items wait for the person to approve the plan; the hub checks each against what context already holds and says whether it is new, updates an existing item, conflicts with one, or is already known. | anyone who sees it | yes, unless a policy allows | code only | `obj{ items … }` |
+| `hub/plan_unstage` | Withdraw context you staged in the plan you are researching (a duplicate, or something you found to be wrong); it is hidden and the plan marks it discarded. | anyone who sees it | yes, unless a policy allows | code only | `obj{
+  /* The staged items to withdraw, by name. */ names: list<text>,
+  /* Why, for the person. */ reason?: text{minLength=1, maxLength=500}
+}` |
 | `hub/ctx_get` | One context item (a guide, skill, memory or piece of a resource) with its text and its links both ways. | anyone who sees it | no (`read`) | the model and people | `obj{name: text}` |
 | `hub/ctx_from_resource` | Make context items from a resource (one per section, under an outline parent), or update the ones made before. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ uri, sections?, copy?, weight?, tags?, fns?, suggestFns?, command?, visible?, suggest? … }` |
 | `hub/remember` | Keep a fact for later as a memory (a context item): for this chat, for the person in all their chats, or for everyone. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ text, title?, scope?, about?, question?, when?, group?, weight?, summary?, tags?, fns?, suggestFns?, command?, visible?, suggest?, parent? … }` |

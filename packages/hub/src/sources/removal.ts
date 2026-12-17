@@ -19,6 +19,7 @@ import type { StoreSql } from '../store/driver.ts';
 import type { HubStore, ListColumn } from '../store/index.ts';
 import { allRows, rows } from '../store/rows.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
+import { removePlanRows } from '../questions/plan-rows.ts';
 
 /** The resource fields the read for kept bytes filters on. */
 const KEPT_COLUMNS: Readonly<Record<string, ListColumn>> = { system: { column: 'system' }, hash: { column: 'raw', path: '$.hash' } };
@@ -87,6 +88,7 @@ export class AbsoluteRemoval {
       for (const edge of await graph().links(name)) await graph().remove(edge);
       for (const edge of await graph().backlinks({ kind: 'context', name })) await graph().remove(edge);
       await store.table('contextChanges').removeWhere({ name });
+      await removePlanRows(store, name);
       if (await store.table('context').remove(name)) removed += 1;
     }
     if (names.length > 0) await indexer().remove('context', names);

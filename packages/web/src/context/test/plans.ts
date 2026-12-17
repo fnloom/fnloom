@@ -65,7 +65,7 @@ export function samplePlan(now: number, by = ActorId.parse('act_ada')): ContextP
   const plan: ContextPlan = {
     description: 'Move the team\'s weekly report from a shared spreadsheet into an app that fills itself in.',
     limits: { ...PLAN_LIMIT_DEFAULTS }, stop: 'complete', cost: 0.084, time: 94_000, startedAt: now - 4_000_000, updatedAt: now - 3_000_000,
-    roots: [PLAN_Q.source, PLAN_Q.readers, PLAN_Q.ready], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 2,
+    roots: [PLAN_Q.source, PLAN_Q.readers, PLAN_Q.ready], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 2, staged: [], research: [],
   };
   return settled(plan);
 }
@@ -113,7 +113,7 @@ export function crowdedPlan(now: number): ContextPlan {
   ];
   return settled({
     description: 'Choose a database setup for a small team web app.', limits: { ...PLAN_LIMIT_DEFAULTS }, stop: 'open_questions', cost: 0.077, time: 49_000,
-    startedAt: now - 9_000_000, updatedAt: now - 8_900_000, roots: [kind, size], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 0,
+    startedAt: now - 9_000_000, updatedAt: now - 8_900_000, roots: [kind, size], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 0, staged: [], research: [],
   });
 }
 

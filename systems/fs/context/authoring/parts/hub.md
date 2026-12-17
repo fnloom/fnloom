@@ -7,7 +7,7 @@ summary: "The hub contract: the hub fns a system can call and what each does."
 question: "Which hub fns can a system call?"
 when: "When a system's code or agents call hub fns (context, memory, runs, asking people, resources, configuration)."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.server"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -18,14 +18,14 @@ choices:
     when: "Pick this for: Which hub fns work with context questions, statuses and plans?"
   - to: "fs/authoring.hub.hub-fns-load"
     when: "Pick this for hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get, hub/fns_save, hub/fns_remove, hub/fns_allow_runs, hub/llm_save, hub/llm_try, hub/llm_remove,…"
-  - to: "fs/authoring.hub.hub-update-status"
-    when: "Pick this for hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource, hub/remember, hub/forget,…"
-  - to: "fs/authoring.hub.hub-vault-declare"
-    when: "Pick this for hub/vault_declare, hub/vault_set, hub/vault_clear, hub/vault_share, hub/vault_remove, hub/vault_uses, hub/memory_update, hub/ctx_edit, hub/ctx_groups, hub/ctx_group_add,…"
-  - to: "fs/authoring.hub.hub-test-provider"
-    when: "Pick this for hub/test_provider, hub/set_model_category, hub/set_budget, hub/set_priority, hub/set_policy, hub/set_actor_setting, hub/set_sign_in_limits, hub/set_proxy_trust, hub/remove_rule,…"
-  - to: "fs/authoring.hub.hub-ctx-new-status-get"
-    when: "Pick this for hub/ctx_new_status_get, hub/system_store, hub/system_store_move_state, hub/system_store_backups."
+  - to: "fs/authoring.hub.hub-model-roles"
+    when: "Pick this for hub/model_roles, hub/model_limits, hub/query, hub/graph, hub/item_versions, hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename,…"
+  - to: "fs/authoring.hub.hub-event-get"
+    when: "Pick this for hub/event_get, hub/events_search, hub/event_wait, hub/event_emit_test, hub/vault_list, hub/vault_declare, hub/vault_set, hub/vault_clear, hub/vault_share, hub/vault_remove,…"
+  - to: "fs/authoring.hub.hub-visuals"
+    when: "Pick this for hub/visuals, hub/row_actions, hub/chat, hub/chat_small, hub/configure_provider, hub/test_provider, hub/set_model_category, hub/set_budget, hub/set_priority, hub/set_policy,…"
+  - to: "fs/authoring.hub.hub-auto-pairs-list"
+    when: "Pick this for hub/auto_pairs_list, hub/instances_list, hub/suggest_decision_get, hub/search_decision_get, hub/ctx_injections_list, hub/ctx_new_status_get, hub/system_store,…"
   - to: "fs/authoring.hub.kinds-of-hub"
     when: "Pick this for Kinds of hub, Types of hub, Mentions of hub, Sectioners of hub."
   - to: "fs/authoring.hub.reference"
@@ -47,11 +47,11 @@ This is the hub contract as the SDK declares it now:
 
 This part is in 6 pieces; load the one you need:
 
-- [hub/fns_load … hub/item_versions](context:fs/authoring.hub.hub-fns-load)
-- [hub/update_status … hub/vault_list](context:fs/authoring.hub.hub-update-status)
-- [hub/vault_declare … hub/configure_provider](context:fs/authoring.hub.hub-vault-declare)
-- [hub/test_provider … hub/ctx_injections_list](context:fs/authoring.hub.hub-test-provider)
-- [hub/ctx_new_status_get … hub/system_store_backups](context:fs/authoring.hub.hub-ctx-new-status-get)
+- [hub/fns_load … hub/system_logs](context:fs/authoring.hub.hub-fns-load)
+- [hub/model_roles … hub/event_type](context:fs/authoring.hub.hub-model-roles)
+- [hub/event_get … hub/read_table](context:fs/authoring.hub.hub-event-get)
+- [hub/visuals … hub/pairings_list](context:fs/authoring.hub.hub-visuals)
+- [hub/auto_pairs_list … hub/system_store_backups](context:fs/authoring.hub.hub-auto-pairs-list)
 - [Kinds of hub … Sectioners of hub](context:fs/authoring.hub.kinds-of-hub)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

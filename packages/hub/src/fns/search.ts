@@ -16,7 +16,7 @@
  * (`niches`), so an ordinary request finds the fns and guides it needs first; it stays searchable. A model's search
  * (`Asker.forModel`) never finds a fn whose visibility leaves the model out, since it could never load it.
  */
-import { effectsLine, switchedOff, hitAnswer, modelSeesContext, searchStatuses, nicheOf, QualifiedName, slashedName, typeMatches, type SystemName, type ContextRecord, type Filter, type IndexedKind, type SearchSection, type RegistryEffect, type FnRecord, type FnSearchHit, type FnSearchPage, type FnSearchQuery, type RowOf, type SearchHit, type SearchItemKind } from '@fnloom/core';
+import { contextHomeGroup, PLAN_SEARCH_ROLES, WELL_KNOWN_GROUPS, effectsLine, switchedOff, hitAnswer, modelSeesContext, searchStatuses, nicheOf, QualifiedName, slashedName, typeMatches, type SystemName, type ContextRecord, type Filter, type IndexedKind, type SearchSection, type RegistryEffect, type FnRecord, type FnSearchHit, type FnSearchPage, type FnSearchQuery, type RowOf, type SearchHit, type SearchItemKind } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import type { AccessService } from '../access/index.ts';
 import { seesContextAs } from '../access/scope.ts';
@@ -30,6 +30,7 @@ import type { HubStore, Where } from '../store/index.ts';
 import type { StoreSql } from '../store/driver.ts';
 import { contextVisible } from '../store/visibility.ts';
 import { allRows, rows } from '../store/rows.ts';
+import { subtreeGroups } from '../context-costs/scope.ts';
 import type { FnsTuning } from './env.ts';
 import type { Asker, FnSearch } from './index.ts';
 
@@ -71,20 +72,51 @@ function fnOnly(query: FnSearchQuery): boolean {
 
 /** Whether a query filters on anything only context has (so fns can't match it). */
 function contextOnly(query: FnSearchQuery): boolean {
-  return query.filters !== undefined || query.scopes !== undefined;
+  return query.filters !== undefined || query.scopes !== undefined || query.plan !== undefined || query.groups !== undefined;
+}
+
+/**
+ * What a query's plan and group filters let through, worked out once per search: the plan's items (`planLinks`, the
+ * roles a search within a plan finds) and the groups (each with the groups under it; a well-known parent whose
+ * children have no row, `people` and `systems`, by its id's prefix).
+ */
+interface SearchScope {
+  readonly plan?: ReadonlySet<QualifiedName>;
+  readonly groups?: { readonly ids: ReadonlySet<string>; readonly prefixes: readonly string[] };
+}
+
+/** The well-known parents whose children (`people/<person>`, `systems/<system>`) need no group row. */
+const OPEN_PARENTS: readonly string[] = [WELL_KNOWN_GROUPS.people, WELL_KNOWN_GROUPS.systems];
+
+/** Whether a context item is in the query's plan and groups, when it names them. */
+function inScope(scope: SearchScope, record: ContextRecord): boolean {
+  if (scope.plan !== undefined && !scope.plan.has(record.name)) return false;
+  if (scope.groups !== undefined) {
+    const home = contextHomeGroup(record);
+    if (!scope.groups.ids.has(home) && !scope.groups.prefixes.some((prefix) => home.startsWith(prefix))) return false;
+  }
+  return true;
+}
+
+/** Whether a query's own list filters ask for staged items by status (the Context list's "Staged by a plan" filter). */
+function asksStaged(query: FnSearchQuery): boolean {
+  return (query.filters ?? []).some((filter) => filter.field === 'status' && ((filter.op === 'is' && filter.value === 'staged') || (filter.op === 'in' && filter.values.includes('staged'))));
 }
 
 /**
  * Whether a query finds a context item by its status: with `off` (the context page's list)
- * every item but an open plan question; otherwise not one switched off with its system, and only the query's statuses
+ * every item but an open plan question and a staged item; otherwise not one switched off with its system, and only the query's statuses
  * (`searchStatuses`: active and pending removal unless it says, plus not applicable when asked). A `pending_plan`
- * question is never found here (only `hub/ctx_plan`'s own matching, `questions/plan-match.ts`, sees them). For a model
- * (`forModel`), never what a model may not see (`modelSeesContext`: hidden, pending approval, a not-applicable item
- * with no answer).
+ * question is never found here (only `hub/ctx_plan`'s own matching, `questions/plan-match.ts`, sees them). A `staged`
+ * item (context a plan's research found, not approved yet) is found only by a person's search within its plan (`plan`)
+ * or the Context list asking for staged items by status (`off` with a `status` filter naming `staged`); the uniqueness
+ * check (`questions/uniqueness.ts`) has its own search. For a model (`forModel`), never what a model may not see
+ * (`modelSeesContext`: hidden, pending approval, staged, a not-applicable item with no answer).
  */
 function contextWanted(query: FnSearchQuery, record: ContextRecord, forModel: boolean): boolean {
   if (record.status === 'pending_plan') return false;
   if (forModel && !modelSeesContext(record)) return false;
+  if (record.status === 'staged') return query.plan !== undefined || (query.off === true && asksStaged(query));
   if (query.off === true) return true;
   return !switchedOff(record) && searchStatuses(query).has(record.status);
 }
@@ -115,13 +147,15 @@ export class StoreFnSearch implements FnSearch {
     // the context list's filters and memory scopes match context only, and the fn-only filters fns only
     const items: SearchItemKind[] = (query.items ?? ['fn', 'context']).filter((item) => (item === 'fn' ? !contextOnly(query) : !fnOnly(query)));
     if (items.length === 0) return { items: [] };
-    const candidates = await this.#candidates(query, items);
+    const scope = await this.#scope(query);
+    if (scope.plan?.size === 0) return { items: [] };
+    const candidates = await this.#candidates(query, items, scope);
     const text = query.text?.trim() ?? '';
     // one more than the page, so the page knows whether another follows
     const wanted = offset + limit + 1;
     const found = text === '' || query.order === 'name'
-      ? await this.#byName(query, items, candidates, wanted, asker)
-      : await this.#byScore(query, items, candidates, text, wanted, asker);
+      ? await this.#byName(query, items, candidates, wanted, asker, scope)
+      : await this.#byScore(query, items, candidates, text, wanted, asker, scope);
     const page = found.slice(offset, offset + limit);
     return { items: page, ...(found.length > offset + limit ? { next: offset + limit } : {}) };
   }
@@ -131,8 +165,8 @@ export class StoreFnSearch implements FnSearch {
    * filter that lets through more than the candidate cap counts as none: the whole index is ranked and each hit
    * checked instead.
    */
-  async #candidates(query: FnSearchQuery, items: readonly SearchItemKind[]): Promise<Candidate[] | undefined> {
-    if (query.systems === undefined && query.names === undefined && query.filters === undefined && !fnOnly(query)) return undefined;
+  async #candidates(query: FnSearchQuery, items: readonly SearchItemKind[], scope: SearchScope): Promise<Candidate[] | undefined> {
+    if (query.systems === undefined && query.names === undefined && query.filters === undefined && scope.plan === undefined && !fnOnly(query)) return undefined;
     const cap = this.#deps.tuning.FNLOOM_FN_SEARCH_CANDIDATES;
     const store = this.#deps.store();
     const out: Candidate[] = [];
@@ -153,7 +187,7 @@ export class StoreFnSearch implements FnSearch {
       }
     }
     if (items.includes('context')) {
-      const found = await this.#contextNames(query, cap + 1 - out.length);
+      const found = await this.#contextNames(query, cap + 1 - out.length, scope);
       if (found === undefined) return undefined;
       out.push(...found.map((key) => ({ kind: 'context' as const, key })));
     }
@@ -164,13 +198,16 @@ export class StoreFnSearch implements FnSearch {
    * The context items the query's context filters let through, by name, from the database (`HubStore.lists`), fewer
    * than `most`; undefined when there are more (the filters then count as none, and each hit is checked on its own).
    */
-  async #contextNames(query: FnSearchQuery, most: number): Promise<QualifiedName[] | undefined> {
+  async #contextNames(query: FnSearchQuery, most: number, scope: SearchScope): Promise<QualifiedName[] | undefined> {
     const out: QualifiedName[] = [];
     const store = this.#deps.store();
     const filters = contextFilters(query);
+    // a plan's items are the keys (with the query's own names, those of them in the plan)
+    const keys = scope.plan === undefined ? query.names : [...scope.plan].filter((name) => query.names === undefined || query.names.includes(name));
+    if (keys !== undefined && keys.length === 0) return out;
     for (let offset = 0; out.length < most; offset += CONTEXT_PAGE) {
-      const page = await store.lists.find({ table: 'context', fields: CONTEXT_COLUMNS, filters, keys: query.names, sort: [{ field: 'name', dir: 'asc' }], offset, limit: CONTEXT_PAGE, count: false });
-      for (const row of page.items) if (contextWanted(query, row, false)) out.push(row.name);
+      const page = await store.lists.find({ table: 'context', fields: CONTEXT_COLUMNS, filters, keys, sort: [{ field: 'name', dir: 'asc' }], offset, limit: CONTEXT_PAGE, count: false });
+      for (const row of page.items) if (contextWanted(query, row, false) && inScope(scope, row)) out.push(row.name);
       if (page.items.length < CONTEXT_PAGE) return out.length < most ? out : undefined;
     }
     return undefined;
@@ -229,7 +266,7 @@ export class StoreFnSearch implements FnSearch {
   }
 
   /** Ranked by words and meaning in the database, best first, keeping only hits the asker may have. */
-  async #byScore(query: FnSearchQuery, items: readonly SearchItemKind[], candidates: Candidate[] | undefined, text: string, wanted: number, asker: Asker): Promise<FnSearchHit[]> {
+  async #byScore(query: FnSearchQuery, items: readonly SearchItemKind[], candidates: Candidate[] | undefined, text: string, wanted: number, asker: Asker, scope: SearchScope): Promise<FnSearchHit[]> {
     if (candidates?.length === 0) return [];
     const out: FnSearchHit[] = [];
     // a context item found by its text and by its sections counts once, at its best
@@ -250,7 +287,7 @@ export class StoreFnSearch implements FnSearch {
         // past the candidate cap the filters counted as none: each context hit is asked of the database instead
         if (kind === 'context' && candidates === undefined && !(await this.#contextPasses(query, name.data))) return false;
         const section = hit.kind === 'contextSection' ? sectionKeyOf(hit.key, name.data) : undefined;
-        const shown = await this.#hit(query, { kind, key: name.data }, asker, { ...hit, ...(section === undefined ? {} : { section }) });
+        const shown = await this.#hit(query, { kind, key: name.data }, asker, { ...hit, ...(section === undefined ? {} : { section }) }, scope);
         if (shown === undefined) return false;
         seen.add(`${kind}:${name.data}`);
         out.push(shown);
@@ -261,10 +298,10 @@ export class StoreFnSearch implements FnSearch {
   }
 
   /** Listed by name: the candidates, or every fn (then context) in name order when nothing filters. */
-  async #byName(query: FnSearchQuery, items: readonly SearchItemKind[], candidates: Candidate[] | undefined, wanted: number, asker: Asker): Promise<FnSearchHit[]> {
+  async #byName(query: FnSearchQuery, items: readonly SearchItemKind[], candidates: Candidate[] | undefined, wanted: number, asker: Asker, scope: SearchScope): Promise<FnSearchHit[]> {
     const out: FnSearchHit[] = [];
     const take = async (candidate: Candidate): Promise<boolean> => {
-      const shown = await this.#hit(query, candidate, asker, undefined);
+      const shown = await this.#hit(query, candidate, asker, undefined, scope);
       if (shown !== undefined) out.push(shown);
       return out.length >= wanted;
     };
@@ -290,12 +327,12 @@ export class StoreFnSearch implements FnSearch {
   }
 
   /** A candidate as a hit, or undefined when the asker may not have it (or a per-hit filter leaves it out). */
-  async #hit(query: FnSearchQuery, candidate: Candidate, asker: Asker, found: Scored | undefined): Promise<FnSearchHit | undefined> {
+  async #hit(query: FnSearchQuery, candidate: Candidate, asker: Asker, found: Scored | undefined, scope: SearchScope): Promise<FnSearchHit | undefined> {
     if (asker.keep !== undefined && !asker.keep(candidate.kind, candidate.key)) return undefined;
     const catalog = this.#deps.catalog();
     if (candidate.kind === 'context') {
       const record = candidate.record ?? await catalog.context(candidate.key);
-      if (record === undefined || !contextWanted(query, record, asker.forModel === true) || !inScopes(query, record) || !seesContextAs(asker.access, record, asker.session)) return undefined;
+      if (record === undefined || !contextWanted(query, record, asker.forModel === true) || !inScopes(query, record) || !inScope(scope, record) || !seesContextAs(asker.access, record, asker.session)) return undefined;
       return contextHit(record, found);
     }
     const record = await catalog.fn(candidate.key);
@@ -322,6 +359,23 @@ export class StoreFnSearch implements FnSearch {
       available: blocked === undefined,
       ...(blocked === undefined ? {} : { blocked }),
     };
+  }
+
+  /** The query's plan items and groups (`SearchScope`), read once. */
+  async #scope(query: FnSearchQuery): Promise<SearchScope> {
+    const store = this.#deps.store();
+    let plan: Set<QualifiedName> | undefined;
+    if (query.plan !== undefined) {
+      const links = await allRows(store.table('planLinks'), { where: { plan: query.plan, role: { in: [...PLAN_SEARCH_ROLES] } } });
+      plan = new Set(links.map((link) => link.item));
+    }
+    let groups: SearchScope['groups'];
+    if (query.groups !== undefined) {
+      const ids = new Set<string>();
+      for (const group of query.groups) for (const id of (await subtreeGroups(store, group)).ids) ids.add(id);
+      groups = { ids, prefixes: OPEN_PARENTS.filter((parent) => ids.has(parent)).map((parent) => `${parent}/`) };
+    }
+    return { ...(plan === undefined ? {} : { plan }), ...(groups === undefined ? {} : { groups }) };
   }
 
   /** Whether a fn has the asked visibility for the asker: theirs, given to them by someone else, or everyone's. */

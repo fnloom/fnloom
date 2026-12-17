@@ -6432,8 +6432,18 @@ question keeps control of its own wording.
 **What the hub does with them.** Every item has a status: `active` (in use), `hidden`, `pending_approval` (an admin
 chose to approve new context from systems first, in Admin › Context › Review), `pending_removal` (a new contract no
 longer declares it; it keeps working until an admin confirms the removal), `not_applicable` and `pending_plan` (the
-questions of plans `hub/ctx_plan` makes). A decision model compares a new or changed item with its nearest neighbours
-and flags possible duplicates and contradictions for Review.
+questions of plans `hub/ctx_plan` makes), and `staged` (context a plan's research found and cited, waiting for the
+person to approve the plan). A decision model compares a new or changed item with its nearest neighbours and flags
+possible duplicates and contradictions for Review.
+
+**Staged context and the `plan` origin.** A plan's research reads with read fns and stages what context lacks as items
+with status `staged` and origin `{ type: 'plan', plan, research, sources }`: `plan` is the `hub/ctx_plan` run, `research`
+the run that staged it, and `sources` at least one cited source (a web page with the read's run, a file with its system,
+instance, path and lines, another read's result, an item already in context, or the person). The hub checks every
+cited run is a finished read of that research before it stages the item, and checks the item against context itself
+(new, updates, conflicts or duplicate). Staged items are never searched, loaded or shown to a model until the person
+approves the plan. A system never writes a staged item or a `plan` origin itself; what a system does is answer reads
+well: give URLs, paths with line ranges and stable text, so a research run can cite them.
 
 ### Reference: context and commands
 
@@ -7682,7 +7692,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/ctx_search`: Search context (guides, memories, pieces of files) by words or meaning, a page at a time. Tags: `read`.
 
   ```text
-  (obj{ text?, systems?, origins?, scopes?, tags?, names?, niches?, returnNotApplicable?, semanticOver?, order?, offset?, limit? … }) => obj{ items, next?, filtered?, loaded?, missing? … }
+  (obj{ text?, systems?, origins?, scopes?, tags?, names?, niches?, returnNotApplicable?, plan?, groups?, semanticOver?, order?, offset?, limit? … }) => obj{ items, next?, filtered?, loaded?, missing? … }
   ```
 - `hub/fns_examples`: A page of one fn's example calls (its args, the result when kept, and what each shows), the closest to what you are about to do first. Tags: `read`.
 
@@ -7787,7 +7797,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/ctx_plan`: Turn a request into a decision tree of the questions that must be answered before it can be planned: each question with its options, and the questions each option raises if it is chosen. The person answers it on the plan's card. Tags: `read`.
 
   ```text
-  (obj{ description, limits? … }) => obj{ description, limits, stop, cost, time, startedAt, updatedAt, roots, questions, counts, revision … }
+  (obj{ description, limits? … }) => obj{ description, limits, stop, cost, time, startedAt, updatedAt, roots, questions, counts, revision, staged?, research?, target?, approved? … }
   ```
 - `hub/ctx_plan_get`: A plan made by hub/ctx_plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. Tags: `read`.
 
@@ -7806,6 +7816,39 @@ This is the hub contract as the SDK declares it now:
 
   ```text
   (obj{ run, under?, replan?, limits? … }) => obj{ run, plan, markdown? … }
+  ```
+- `hub/plan_read`: Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. Tags: `read`, `plan-agent`.
+
+  ```text
+  (obj{
+    /* One question to read, by its context name, with the questions above it; leave out for the whole plan. */ focus?: text
+  }) => obj{ run, plan, notes, staged … }
+  ```
+- `hub/plan_questions`: Add questions to the plan you are researching (each matched with context the way the planner matches its own, and given its options), or plan deeper under a question. Tags: `plan-agent`.
+
+  ```text
+  (obj{ add?, deepen? … }) => obj{ added, kept, skipped, plan … }
+  ```
+- `hub/plan_annotate`: Write notes on one question of the plan you are researching, for the person who decides it: why it matters, what follows from it, each option's pros, cons and repercussions, and pictures, files or links. Tags: `plan-agent`.
+
+  ```text
+  (obj{ question, notes … }) => obj{ question, notes … }
+  ```
+- `hub/plan_stage`: Stage context your research found that the context layer does not have yet: each item a short piece of knowledge answering one question, citing where it came from. Staged items wait for the person to approve the plan; the hub checks each against what context already holds and says whether it is new, updates an existing item, conflicts with one, or is already known. Tags: `plan-agent`.
+
+  ```text
+  (obj{ items … }) => obj{ staged, refused … }
+  ```
+- `hub/plan_unstage`: Withdraw context you staged in the plan you are researching (a duplicate, or something you found to be wrong); it is hidden and the plan marks it discarded. Tags: `plan-agent`.
+
+  ```text
+  (obj{
+    /* The staged items to withdraw, by name. */ names: list<text>,
+    /* Why, for the person. */ reason?: text{minLength=1, maxLength=500}
+  }) => obj{
+    withdrawn: list<text>,
+    skipped: list<obj{name: text, reason: text}>
+  }
   ```
 - `hub/search_resources`: Search files and other resources by meaning and words. Tags: `read`.
 
@@ -8711,7 +8754,15 @@ This is the hub contract as the SDK declares it now:
   }) => obj{
     changed: list<obj{
       name: text,
-      status: or<enum<text>{active, hidden, not_applicable, pending_approval, pending_removal, pending_plan}, literal<text>{value="removed"}>
+      status: or<enum<text>{
+        active,
+        hidden,
+        not_applicable,
+        pending_approval,
+        pending_removal,
+        pending_plan,
+        staged
+      }, literal<text>{value="removed"}>
     }>,
     skipped: list<obj{name: text, reason: text}>
   }
@@ -9460,7 +9511,9 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
 - **Finding:** `hub/ctx_search` compares a request with each item's question (`semanticOver: 'content'` compares with
   the text instead), returns items in use (`active` and `pending_removal`), and with `returnNotApplicable: true` also
   the questions a plan ruled out. A hit carries its question and, for an answered question, its answer in short.
-  `hub/ctx_load` and `hub/ctx_crawl` load what was found.
+  `groups` narrows to some context groups (and those under them); `plan` (a `hub/ctx_plan` run) to one plan's context:
+  its questions and the existing items it relies on. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search
+  a model makes returns `staged` items (context a plan's research found, waiting for approval).
 - **Planning:** `hub/ctx_plan` turns a request (`description`, with optional `limits`: `openQuestions` 60, `depth` 6,
   `minutes` 10, `cost` 2 dollars by default) into a decision tree: the questions that must be answered before the work
   can be planned, each with options, and the questions each option raises. Every question is a context item (named
@@ -24070,8 +24123,8 @@ type ApprovalPreview = {
       lead?: string | undefined;
       tail?: string | undefined;
     }[];
-    grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-    config?: "changed" | "removed" | "added" | undefined;
+    grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+    config?: "added" | "changed" | "removed" | undefined;
   } | undefined;
 };
 ```
@@ -24265,8 +24318,8 @@ type ApprovedRun = {
         lead?: string | undefined;
         tail?: string | undefined;
       }[];
-      grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-      config?: "changed" | "removed" | "added" | undefined;
+      grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+      config?: "added" | "changed" | "removed" | undefined;
     } | undefined;
   };
 };
@@ -25530,7 +25583,7 @@ type FnSearchPage = {
     } | undefined;
     question?: string | undefined;
     answer?: string | undefined;
-    status?: "active" | "hidden" | "not_applicable" | "pending_approval" | "pending_removal" | "pending_plan" | undefined;
+    status?: "active" | "hidden" | "not_applicable" | "pending_approval" | "pending_removal" | "pending_plan" | "staged" | undefined;
     statusReason?: string | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     blocked?: {
@@ -25620,6 +25673,8 @@ type FnSearchQuery = {
   returnNotApplicable?: boolean | undefined;
   semanticOver?: "question" | "content" | undefined;
   scopes?: ("user" | "session" | "everyone")[] | undefined;
+  plan?: string | undefined;
+  groups?: string[] | undefined;
   available?: boolean | undefined;
   niches?: ("admin" | "developer" | "reference")[] | undefined;
   order?: "name" | "rank" | undefined;
@@ -25917,8 +25972,8 @@ type PreviewAnswer = {
         lead?: string | undefined;
         tail?: string | undefined;
       }[];
-      grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-      config?: "changed" | "removed" | "added" | undefined;
+      grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+      config?: "added" | "changed" | "removed" | undefined;
     } | undefined;
   };
   contract?: {
@@ -27090,8 +27145,8 @@ type RunRequest = {
           lead?: string | undefined;
           tail?: string | undefined;
         }[];
-        grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-        config?: "changed" | "removed" | "added" | undefined;
+        grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+        config?: "added" | "changed" | "removed" | undefined;
       } | undefined;
     };
   } | undefined;
@@ -30391,8 +30446,8 @@ type Approval = {
         lead?: string | undefined;
         tail?: string | undefined;
       }[];
-      grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-      config?: "changed" | "removed" | "added" | undefined;
+      grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+      config?: "added" | "changed" | "removed" | undefined;
     } | undefined;
   } | undefined;
   proposed?: boolean | undefined;
@@ -31743,7 +31798,7 @@ A change seen by a watch.
 ```ts
 type ResourceChange = {
   uri: `${string}://${string}`;
-  change: "changed" | "removed" | "added";
+  change: "added" | "changed" | "removed";
   version?: string | undefined;
 };
 ```
@@ -33025,7 +33080,7 @@ type SystemEvent = {
   type: "resources";
   changes: {
     uri: `${string}://${string}`;
-    change: "changed" | "removed" | "added";
+    change: "added" | "changed" | "removed";
     version?: string | undefined;
   }[];
 } | {

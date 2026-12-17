@@ -70,7 +70,7 @@ export class ContextSource implements ListSource<'contexts', ContextListItem> {
     const search = options.search ?? {};
     const text = query.text?.trim() ?? '';
     const [page, decision] = await Promise.all([
-      text === '' ? this.#listed.page(withNames(query, search.names), viewer) : this.#searched(query, text, viewer, search),
+      text === '' ? this.#listed.page(withoutStaged(withNames(query, search.names)), viewer) : this.#searched(query, text, viewer, search),
       this.#decision(),
     ]);
     return { ...page, items: page.items.map(withStale), ...(decision === undefined ? {} : { decision }) };
@@ -131,6 +131,15 @@ function searchOptions(search: ContextListSearch): Omit<ContextListSearch, 'deci
 /** A query narrowed to some items by name (a `name in …` filter), as the list without text takes `names`. */
 function withNames(query: ListQuery, names: ContextListSearch['names']): ListQuery {
   return names === undefined || names.length === 0 ? query : { ...query, filters: [...(query.filters ?? []), { field: 'name', op: 'in', values: [...names] }] };
+}
+
+/**
+ * A query that leaves out context a plan staged (not approved yet) unless its status filter asks for staged items by
+ * name, as the one search does with `off` (`fns/search.ts`).
+ */
+function withoutStaged(query: ListQuery): ListQuery {
+  const asks = (query.filters ?? []).some((filter) => filter.field === 'status' && ((filter.op === 'is' && filter.value === 'staged') || (filter.op === 'in' && filter.values.includes('staged'))));
+  return asks ? query : { ...query, filters: [...(query.filters ?? []), { field: 'status', op: 'notIn', values: ['staged'] }] };
 }
 
 /** A row with whether its text changed since its metadata was filled (`metadataStale`; left out without metadata). */

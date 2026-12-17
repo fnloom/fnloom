@@ -7,20 +7,23 @@
  */
 import {
   CONTEXT_STATUS_ACTIONS, type ContextAskedBy, type ContextListItem, type ContextRecord, type ContextReviewEntry, type ContextReviewKind, type ContextReviewPage, type ContextStatus, type ContextStatusAction,
-  type ContextStatusChange, type Filter, type MetadataField, type NewContextStatus, type SearchableStatus,
+  type ContextStatusChange, type Filter, type MetadataField, type NewContextStatus,
 } from '@fnloom/core';
 import type { IconName, Tone } from '../../ui/index.ts';
 import type { SearchQuery } from '../../ui/search.ts';
 
 // ─── The list's filters ────────────────────────────────────────────────────────
 
-/** The statuses the list's status filter offers, in its order (`pending_plan` belongs to plans, not this list). */
-export const FILTER_STATUSES = ['active', 'hidden', 'not_applicable', 'pending_approval', 'pending_removal'] as const satisfies readonly SearchableStatus[];
+/**
+ * The statuses the list's status filter offers, in its order (`pending_plan` belongs to plans, not this list; `staged`
+ * is offered: the hub lists staged items only when the filter asks for them by name).
+ */
+export const FILTER_STATUSES = ['active', 'hidden', 'not_applicable', 'pending_approval', 'pending_removal', 'staged'] as const satisfies readonly ContextStatus[];
 export type FilterStatus = (typeof FILTER_STATUSES)[number];
 
 /** Each status's badge tone. */
 export const STATUS_TONES = {
-  active: 'ok', hidden: 'neutral', not_applicable: 'neutral', pending_approval: 'warn', pending_removal: 'danger', pending_plan: 'accent',
+  active: 'ok', hidden: 'neutral', not_applicable: 'neutral', pending_approval: 'warn', pending_removal: 'danger', pending_plan: 'accent', staged: 'accent',
 } as const satisfies Record<ContextStatus, Tone>;
 
 /** Who asked the question an item answers, in words. */
@@ -64,7 +67,7 @@ export interface Acting {
 /** Each status action in words, the statuses it starts from (as the hub's `hub/ctx_status` has them), and its look. */
 export const ACTION_WORDS = {
   approve: { label: 'Approve', icon: 'check', from: ['pending_approval'], danger: false, done: 'Approved' },
-  hide: { label: 'Hide', icon: 'eye-off', from: ['active', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan'], danger: false, done: 'Hidden' },
+  hide: { label: 'Hide', icon: 'eye-off', from: ['active', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan', 'staged'], danger: false, done: 'Hidden' },
   restore: { label: 'Restore', icon: 'undo', from: ['hidden', 'not_applicable', 'pending_removal'], danger: false, done: 'Restored' },
   confirm_removal: { label: 'Confirm removal', icon: 'trash', from: ['pending_removal'], danger: true, done: 'Removed' },
 } as const satisfies Record<ContextStatusAction, { readonly label: string; readonly icon: IconName; readonly from: readonly ContextStatus[]; readonly danger: boolean; readonly done: string }>;
@@ -169,6 +172,7 @@ export const STATUS_ABOUT = {
   pending_approval: 'New from a system or a resource; not searched or loaded until an admin approves it.',
   pending_removal: 'Its source dropped it; it keeps working until an admin confirms the removal.',
   pending_plan: 'An open question in a plan, with no answer yet.',
+  staged: 'Found by a plan’s research and cited; not searched or loaded until the person approves the plan.',
 } as const satisfies Record<ContextStatus, string>;
 
 // ─── Review ────────────────────────────────────────────────────────────────────

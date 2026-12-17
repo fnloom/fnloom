@@ -12,11 +12,14 @@
  * - `plan-match.ts`: the plan's own matching of questions to existing items (the seam `hub/ctx_plan` builds on).
  * - `plan-prompts.ts`, `planner.ts`, `plans.ts`: `hub/ctx_plan`'s planner, and plans read, listed, answered and grown
  *   (each plan is its run's saved result, changed with `RunService.updateResult`).
+ * - `staging.ts`, `uniqueness.ts`: context a plan's research stages (status `staged`, cited, verified) and the hub's
+ *   own check of it against context (new, updates, conflicts, duplicate); `plan-rows.ts`: an item's notes and plan links,
+ *   removed with it.
  *
  * The resources module builds it (`createContextQuestions`), beside the context library.
  */
 import type { Logger } from '@ayepi/log';
-import type { ActorId, ContextRecord, QualifiedName, ResolvedRole, RunId } from '@fnloom/core';
+import { seesOrigin, type ActorId, type ContextRecord, type QualifiedName, type ResolvedRole, type RunId } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import type { ContextGraph } from '../contextor/index.ts';
 import type { LlmGateway, RunService } from '../execution/index.ts';
@@ -33,6 +36,8 @@ import { contextIndexItems } from '../index/indexer.ts';
 import { ContextReview } from './review.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import { QuestionsWorker } from './worker.ts';
+import { defaultPlanAgentDef, StagedContext } from './staging.ts';
+import { StagedUniqueness } from './uniqueness.ts';
 
 /** The services of context as questions (`ResourceServices.questions`). */
 export interface ContextQuestions {
@@ -43,6 +48,10 @@ export interface ContextQuestions {
   readonly checker: DuplicateChecker;
   /** Plans (`hub/ctx_plan` and the fns and endpoints that read, answer and grow them). */
   readonly plans: ContextPlans;
+  /** The uniqueness check of staged context. */
+  readonly uniqueness: StagedUniqueness;
+  /** Staged context and the plan agent's tools over its plan; absent without context owners (tests of this module alone). */
+  readonly staging?: StagedContext;
   /**
    * For `hub/ctx_plan`: each question matched to the existing item that asks the same, if any (open plan questions
    * included, which nothing else searches). Needs a decision model: undefined while none is set.
@@ -123,5 +132,16 @@ export function createContextQuestions(deps: ContextQuestionsDeps): ContextQuest
   const plans = new ContextPlans({
     store, clock, log, planner, planModel: deps.planModel, decideReady: async () => (await checker.model()) !== undefined, embedderReady: deps.embedderReady, runs: deps.runs, write,
   });
-  return { review, worker, extractor, writer, checker, plans, matchPlanQuestions: match };
+  const uniqueness = new StagedUniqueness({
+    store, search: deps.search, decider: deps.decider, llm: deps.llm, clock,
+    // an LLM check uses the plan role's model (a model the admin pins in the plan agent's settings comes with them)
+    llmModel: () => deps.planModel(),
+    sees: async (record, who) => (owners === undefined ? seesOrigin(record.origin, who) : owners().sees(record, who)),
+  });
+  const staging = owners === undefined ? undefined : new StagedContext({
+    store, clock, log, owners, plans: () => plans, uniqueness: () => uniqueness,
+    // the admin's stored settings come with the plan agent; until then, the defaults
+    def: () => Promise.resolve(defaultPlanAgentDef()),
+  });
+  return { review, worker, extractor, writer, checker, plans, uniqueness, ...(staging === undefined ? {} : { staging }), matchPlanQuestions: match };
 }

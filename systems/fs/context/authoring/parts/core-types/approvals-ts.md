@@ -204,8 +204,8 @@ type ApprovalPreview = {
       lead?: string | undefined;
       tail?: string | undefined;
     }[];
-    grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-    config?: "changed" | "removed" | "added" | undefined;
+    grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+    config?: "added" | "changed" | "removed" | undefined;
   } | undefined;
 };
 ```
@@ -399,8 +399,8 @@ type ApprovedRun = {
         lead?: string | undefined;
         tail?: string | undefined;
       }[];
-      grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-      config?: "changed" | "removed" | "added" | undefined;
+      grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+      config?: "added" | "changed" | "removed" | undefined;
     } | undefined;
   };
 };

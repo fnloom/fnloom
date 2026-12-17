@@ -81,11 +81,13 @@ export const ORIGIN_WORDS = {
   system: { label: 'From a system', short: 'System', icon: 'server' },
   memory: { label: 'Memory', short: 'Memory', icon: 'sparkles' },
   resource: { label: 'From a resource', short: 'Resource', icon: 'file' },
+  plan: { label: 'Found by a plan', short: 'Plan', icon: 'tree' },
 } as const satisfies Record<ContextOriginType, { readonly label: string; readonly short: string; readonly icon: IconName }>;
 
 /** An item's status, in words (the Context page's status filter and badges). */
 export const STATUS_WORDS = {
   active: 'Active', hidden: 'Hidden', not_applicable: 'Not applicable', pending_approval: 'Waiting for approval', pending_removal: 'Waiting for removal', pending_plan: 'Open plan question',
+  staged: 'Staged by a plan',
 } as const satisfies Record<ContextStatus, string>;
 
 /** Where a system's own item was declared, in words. */

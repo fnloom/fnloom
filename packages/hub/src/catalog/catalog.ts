@@ -16,6 +16,7 @@ import { sha256 } from '@fnloom/sdk';
 import { canonicalOf, jsonCanonicalOf } from './canonical.ts';
 import type { EventBus } from '../bus.ts';
 import { removeLinksFrom, writeDerivedLinks } from '../contextor/graph.ts';
+import { removePlanRows } from '../questions/plan-rows.ts';
 import { contextTokens } from '../contextor/tokens.ts';
 import type { HubStore } from '../store/index.ts';
 import { AvailabilityRules, heldFns, HUB_SYSTEM, sameAvailability, systemAvailability, systemOf, unavailable } from './availability.ts';
@@ -779,6 +780,7 @@ export class StoreCatalog implements Catalog {
         if (gone?.status === 'pending_removal') { continue; }
         await tx.table('context').remove(name);
         await removeLinksFrom(tx, name);
+        await removePlanRows(tx, name);
       }
       await tx.table('manifests').put({ system, manifest: stored, importedAt: now });
       // every item that changed gets a version (a type's keeps its meta: a table's schema hash at that version)

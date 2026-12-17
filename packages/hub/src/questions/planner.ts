@@ -49,6 +49,20 @@ export function planMade(name: QualifiedName): boolean {
   return system === 'hub' && local.startsWith(PLAN_ITEM_PREFIX);
 }
 
+/** The local-name prefix of the context a plan's research stages (`hub/plan.s-1a2b3c4d`). */
+export const PLAN_STAGED_PREFIX = 'plan.s-';
+
+/** Whether an item is context a plan's research staged (its name says so; its origin is `plan`). */
+export function planStaged(name: QualifiedName): boolean {
+  const { system, local } = splitName(name);
+  return system === 'hub' && local.startsWith(PLAN_STAGED_PREFIX);
+}
+
+/** The item staged context becomes: named from its plan, question and text, so staging the same again is the same item. */
+export function planStagedName(plan: RunId, question: string, text: string): QualifiedName {
+  return qualify('hub', `${PLAN_STAGED_PREFIX}${sha256Hex(`${plan}\n${normalized(question)}\n${text.trim()}`).slice(0, 8)}`);
+}
+
 /** The item a new plan question becomes, named from its words so the same words are the same item. */
 export function planItemName(question: string): QualifiedName {
   return qualify('hub', `${PLAN_ITEM_PREFIX}${sha256Hex(normalized(question)).slice(0, 8)}`);
@@ -188,6 +202,35 @@ export class ContextPlanner {
     for (const name of todo) if (!work.queue.includes(name) && work.questions.get(name)?.planned === false) work.queue.push(name);
     await this.#grow(work, plan.description, job);
     return { roots: work.roots, questions: work.list(), stop: work.stopped ?? work.held ?? 'complete', cost: work.cost };
+  }
+
+  /**
+   * Add questions someone else wrote (the plan agent's `hub/plan_questions`) to an existing plan, under `edge` (none:
+   * first questions), matched with context like any question the planner writes (`#attach`), then write the options of
+   * the new open ones. Their options' own questions wait in `later` unless `job.maxDepth` reaches them.
+   */
+  async addQuestions(
+    plan: Pick<ContextPlan, 'description' | 'roots' | 'questions'>, written: readonly WrittenQuestion[], edge: PlanEdge | undefined, job: PlanJob,
+  ): Promise<{ readonly roots: QualifiedName[]; readonly questions: PlanQuestion[]; readonly added: QualifiedName[]; readonly kept: string[]; readonly stop: PlanStop; readonly cost: number }> {
+    const work = new Work(plan, this.#deps.clock());
+    let added: QualifiedName[];
+    let kept: string[];
+    if (edge === undefined) {
+      const attached = await this.#attach(work, written, undefined, 1, job);
+      for (const name of attached.added) if (!work.roots.includes(name)) work.roots.push(name);
+      ({ added, kept } = attached);
+    } else {
+      const parent = work.questions.get(edge.question);
+      const option = parent?.options.find((one) => one.id === edge.option);
+      if (parent === undefined || option === undefined) throw new PlanFailed(`${edge.question} has no option ${edge.option} in this plan`);
+      const before = new Set(option.raises);
+      const laterBefore = option.later?.length ?? 0;
+      await this.#raise(work, parent, option, written, job);
+      added = option.raises.filter((name) => !before.has(name));
+      kept = (option.later ?? []).slice(laterBefore);
+    }
+    await this.#grow(work, plan.description, job);
+    return { roots: work.roots, questions: work.list(), added, kept, stop: work.stopped ?? work.held ?? 'complete', cost: work.cost };
   }
 
   /** Write options level by level until the queue is empty or a limit stops it. */

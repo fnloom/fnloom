@@ -15,6 +15,9 @@
 import { z } from 'zod';
 import { formatCost } from './money.ts';
 import { ContextAskedBy, ContextStatus } from './context-questions.ts';
+import { ContextGroupId } from './context-owners.ts';
+import { StagedClass, StagedMatch, STAGED_CLASSES } from './plan-research.ts';
+import { Provenance } from './provenance.ts';
 import { ActorId, QualifiedName, RunId, Timestamp, Usd } from './primitives.ts';
 
 // ─── Limits ───────────────────────────────────────────────────────────────────
@@ -120,8 +123,51 @@ export const PlanCounts = z.object({
   ruledOut: z.number().int().min(0),
   /** Open questions nothing undecided sits above: a first question, or one under an option that was picked. */
   decide: z.number().int().min(0),
+  /** Staged context still waiting, by class (absent on plans that never researched). */
+  staged: z.record(StagedClass, z.number().int().min(0)).optional(),
 });
 export type PlanCounts = z.infer<typeof PlanCounts>;
+
+/**
+ * Where a staged item stands in its plan: `staged` (waiting), `added` (approved and in use), `pending_group` (approved,
+ * waiting for a manager of its group), `kept_old` (an existing item was kept instead), `discarded`, `replaced_old` (it
+ * replaced the existing item) or `kept_both`.
+ */
+export const PLAN_STAGED_STATES = ['staged', 'added', 'pending_group', 'kept_old', 'discarded', 'replaced_old', 'kept_both'] as const;
+export const PlanStagedState = z.enum(PLAN_STAGED_STATES);
+export type PlanStagedState = z.infer<typeof PlanStagedState>;
+
+/** One item a plan's research staged: its name and title, its class and matches, the questions it informs, and its state. */
+export const PlanStaged = z.object({
+  name: QualifiedName,
+  title: z.string(),
+  class: StagedClass,
+  matches: z.array(StagedMatch),
+  /** The plan questions it helps answer. */
+  informs: z.array(QualifiedName),
+  state: PlanStagedState,
+  stagedAt: Timestamp,
+  /** The research run that staged it. */
+  research: RunId,
+  /** The sources it cites (as on its `plan` origin), for the plan's export. */
+  sources: z.array(Provenance).default([]),
+});
+export type PlanStaged = z.infer<typeof PlanStaged>;
+
+/** The research runs' statuses. */
+export const PLAN_RESEARCH_STATUSES = ['running', 'done', 'failed', 'stopped'] as const;
+
+/** One research run of a plan: the question it focused on, how it went, and its summary. */
+export const PlanResearchRun = z.object({
+  run: RunId,
+  focus: QualifiedName.optional(),
+  status: z.enum(PLAN_RESEARCH_STATUSES),
+  cost: Usd,
+  time: z.number().min(0),
+  stop: z.string().max(200).optional(),
+  summary: z.string().max(4000).optional(),
+});
+export type PlanResearchRun = z.infer<typeof PlanResearchRun>;
 
 /** A plan: what it is for, how it ran, and its questions (a DAG: question → options → questions). */
 export const ContextPlan = z.object({
@@ -140,8 +186,18 @@ export const ContextPlan = z.object({
   counts: PlanCounts,
   /** Bumped by every change after the plan was made (an answer, planning deeper). */
   revision: z.number().int().min(0),
+  /** Context its research staged (and what became of each); empty on plans made before research (they still read). */
+  staged: z.array(PlanStaged).default([]),
+  /** Its research runs, oldest first. */
+  research: z.array(PlanResearchRun).default([]),
+  /** The context group research stages into, once one was chosen. */
+  target: ContextGroupId.optional(),
+  /** When it was approved, by whom, and its summary item. */
+  approved: z.object({ at: Timestamp, by: ActorId, item: QualifiedName }).optional(),
 });
 export type ContextPlan = z.infer<typeof ContextPlan>;
+/** A plan as it may be written (the research fields may be left out). */
+export type ContextPlanInput = z.input<typeof ContextPlan>;
 
 // ─── Fns and endpoints ────────────────────────────────────────────────────────
 
@@ -384,7 +440,7 @@ export function settlePlan(plan: Pick<ContextPlan, 'roots' | 'questions'>): Read
 }
 
 /** The counts a card shows (`PlanCounts`). */
-export function planCounts(plan: Pick<ContextPlan, 'roots' | 'questions'>): PlanCounts {
+export function planCounts(plan: Pick<ContextPlan, 'roots' | 'questions'> & { readonly staged?: readonly Pick<PlanStaged, 'class' | 'state'>[] | undefined }): PlanCounts {
   const settled = settlePlan(plan);
   const byName = new Map(plan.questions.map((question) => [question.name, question]));
   let answered = 0;
@@ -401,7 +457,16 @@ export function planCounts(plan: Pick<ContextPlan, 'roots' | 'questions'>): Plan
     });
     if (free) decide += 1;
   }
-  return { questions: plan.questions.length, answered, open, ruledOut, decide };
+  const staged = stagedCounts(plan.staged ?? []);
+  return { questions: plan.questions.length, answered, open, ruledOut, decide, ...(staged === undefined ? {} : { staged }) };
+}
+
+/** How many staged items still wait, by class (`undefined` when the plan staged none). */
+export function stagedCounts(staged: readonly Pick<PlanStaged, 'class' | 'state'>[]): Record<StagedClass, number> | undefined {
+  if (staged.length === 0) return undefined;
+  const out: Record<StagedClass, number> = { new: 0, updates: 0, conflicts: 0, duplicate: 0 };
+  for (const item of staged) if (item.state === 'staged') out[item.class] += 1;
+  return out;
 }
 
 /** The card's line: "3 answered · 5 open · 2 decisions to make now". */
@@ -448,5 +513,36 @@ export function planMarkdown(plan: ContextPlan): string {
     lines.push('', '## Ruled out', '');
     for (const question of out) lines.push(`- ${question.question} — ${question.statusReason ?? settled.get(question.name)?.reason ?? 'ruled out'}`);
   }
+  lines.push(...stagedMarkdown(plan.staged));
   return `${lines.join('\n').trimEnd()}\n`;
+}
+
+/** The words for a staged item's class and state, in the export. */
+const STAGED_CLASS_WORDS: Readonly<Record<StagedClass, string>> = { new: 'new', updates: 'updates what context has', conflicts: 'conflicts with context', duplicate: 'already known' };
+const STAGED_STATE_WORDS: Readonly<Record<PlanStagedState, string>> = {
+  staged: 'waiting for approval', added: 'added', pending_group: 'waiting for a manager of its group', kept_old: 'kept the existing item',
+  discarded: 'discarded', replaced_old: 'replaced the existing item', kept_both: 'added beside the existing item',
+};
+
+/** A source as one line of the export. */
+export function provenanceLine(source: Provenance): string {
+  switch (source.type) {
+    case 'url': return source.title === undefined ? source.url : `[${source.title}](${source.url})`;
+    case 'file': return `${source.system}${source.instance === undefined ? '' : `/${source.instance}`}:${source.path}${source.lines === undefined ? '' : `#L${source.lines[0]}-${source.lines[1]}`}`;
+    case 'fn': return `${source.fn} (run ${source.run})`;
+    case 'context': return `context ${source.name}`;
+    case 'person': return `said by ${source.by}`;
+  }
+}
+
+/** The export's "Context found" and "Sources" sections (none for a plan that staged nothing). */
+function stagedMarkdown(staged: readonly PlanStaged[]): string[] {
+  if (staged.length === 0) return [];
+  const lines: string[] = ['', '## Context found', ''];
+  for (const kind of STAGED_CLASSES) {
+    for (const item of staged.filter((one) => one.class === kind)) lines.push(`- **${item.title}** — ${STAGED_CLASS_WORDS[kind]}; ${STAGED_STATE_WORDS[item.state]}`);
+  }
+  const sources = [...new Set(staged.filter((item) => item.state !== 'discarded').flatMap((item) => item.sources.map(provenanceLine)))];
+  if (sources.length > 0) lines.push('', '## Sources', '', ...sources.map((line) => `- ${line}`));
+  return lines;
 }

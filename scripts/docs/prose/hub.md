@@ -17,7 +17,9 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
 - **Finding:** `hub/ctx_search` compares a request with each item's question (`semanticOver: 'content'` compares with
   the text instead), returns items in use (`active` and `pending_removal`), and with `returnNotApplicable: true` also
   the questions a plan ruled out. A hit carries its question and, for an answered question, its answer in short.
-  `hub/ctx_load` and `hub/ctx_crawl` load what was found.
+  `groups` narrows to some context groups (and those under them); `plan` (a `hub/ctx_plan` run) to one plan's context:
+  its questions and the existing items it relies on. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search
+  a model makes returns `staged` items (context a plan's research found, waiting for approval).
 - **Planning:** `hub/ctx_plan` turns a request (`description`, with optional `limits`: `openQuestions` 60, `depth` 6,
   `minutes` 10, `cost` 2 dollars by default) into a decision tree: the questions that must be answered before the work
   can be planned, each with options, and the questions each option raises. Every question is a context item (named

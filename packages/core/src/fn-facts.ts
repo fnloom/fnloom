@@ -19,13 +19,14 @@ import { z } from 'zod';
 import { FnDecl, FnExample, FnMode, Niche, REGISTRY_ACTIONS, RegistryAction, RegistryEffect, RegistryThing, TypeDecl } from './manifest.ts';
 import { RoleModel, type ModelRole } from './model-calls.ts';
 import { FnBlock } from './fn-block.ts';
-import { ActorId, Duration, FnKindName, IDS, InstanceName, Json, LocalName, ModelCallId, QualifiedName, type Same, SystemName, Timestamp, Usd } from './primitives.ts';
+import { ActorId, Duration, FnKindName, IDS, InstanceName, Json, LocalName, ModelCallId, QualifiedName, RunId, type Same, SystemName, Timestamp, Usd } from './primitives.ts';
 import { FnNameValue, TypeNameRef } from './model-names.ts';
 import { ResourceUri, SectionKey } from './resources.ts';
 import { Filter } from './query.ts';
 import { ContextRecord } from './records/systems.ts';
 import { CONTEXT_ORIGIN_TYPES, type MemoryScope } from './context-graph.ts';
 import { ContextStatus, ContextStatusFilters } from './context-questions.ts';
+import { ContextGroupId } from './context-owners.ts';
 import { SearchMatchedBy, SearchScores } from './records/content.ts';
 
 /** A fn example's id. */
@@ -143,6 +144,14 @@ export const FnSearchQuery = z.object({
   semanticOver: ContextStatusFilters.shape.semanticOver,
   /** Only memories of these scopes (`MemoryScope.to`); only context matches a query with them. */
   scopes: z.array(z.enum(MEMORY_SCOPE_KINDS)).min(1).optional(),
+  /**
+   * Only the context of one plan (its `hub/ctx_plan` run): the items linked to it (`planLinks`: its questions, the
+   * context it staged or added, the existing items it relies on, its summary item; never one it discarded or replaced).
+   * The one search that finds the plan's `staged` items; only context matches a query with it.
+   */
+  plan: RunId.optional(),
+  /** Only context items whose home group is one of these or under one of them; only context matches a query with them. */
+  groups: z.array(ContextGroupId).min(1).max(200).optional(),
   /** Only fns that can be used now (default true; `hub/fns_search` for the model defaults to false); false keeps the rest too, each marked with what blocks it (`FnSearchHit.blocked`). */
   available: z.boolean().optional(),
   /**
@@ -171,7 +180,7 @@ export const FN_SEARCH_TYPES_DOCS = 'Only fns that read (`reads`) or write (`wri
  * never context: that is `hub/ctx_search`), the context-only filters, the context page's own `filters` and `off`, and
  * `match` (the search merges words and meaning itself), so the tool's spec in every prompt stays small.
  */
-export const FnSearchArgs = FnSearchQuery.omit({ items: true, match: true, filters: true, off: true, scopes: true, statuses: true, returnNotApplicable: true, semanticOver: true }).extend({
+export const FnSearchArgs = FnSearchQuery.omit({ items: true, match: true, filters: true, off: true, scopes: true, statuses: true, returnNotApplicable: true, semanticOver: true, plan: true, groups: true }).extend({
   kinds: FnSearchQuery.shape.kinds.describe(FN_SEARCH_KINDS_DOCS),
   // a fn's name in any spelling (the tools', a qualified one, or only the part after its system), as plain text: a name
   // the model half knows is looked up rather than refused, and the hub reads each back (`resolveFnNames`)
@@ -182,13 +191,14 @@ export type FnSearchArgs = z.infer<typeof FnSearchArgs>;
 
 /**
  * What the model may ask `hub/ctx_search` (static mode's `find_ctx`): context only (guides, memories, pieces of
- * files), by words or meaning, filtered by system, origin (`system`, `memory`, `resource`), a memory's scope and tags.
- * It is the one search too: `ctxSearchQuery` turns it into a `FnSearchQuery` of context items.
+ * files), by words or meaning, filtered by system, origin (`system`, `memory`, `resource`, `plan`), a memory's scope,
+ * tags, groups, and one plan's context. It is the one search too: `ctxSearchQuery` turns it into a `FnSearchQuery` of
+ * context items.
  */
 export const CtxSearchArgs = z.object({
   text: FnSearchQuery.shape.text,
   systems: FnSearchQuery.shape.systems,
-  /** Where the items come from: a system's own, a memory, or made from a resource. */
+  /** Where the items come from: a system's own, a memory, made from a resource, or found by a plan's research. */
   origins: z.array(z.enum(CONTEXT_ORIGIN_TYPES)).min(1).optional(),
   /** Only memories for these: this chat, the person, or everyone. */
   scopes: FnSearchQuery.shape.scopes,
@@ -205,6 +215,8 @@ export const CtxSearchArgs = z.object({
    * What the meaning of `text` is compared with: each item's question (the default, best for a question or a need in
    * plain words), or its content (for a phrase you expect inside the text).
    */
+  plan: FnSearchQuery.shape.plan.describe('Only the context of one plan: the id of the hub/ctx_plan run that made it. Finds its questions, the context its research found (including items still waiting for approval) and the existing items it relies on. Leave it out otherwise.'),
+  groups: FnSearchQuery.shape.groups.describe('Only items in these context groups and the groups under them, by id as hub/ctx_groups gives them. Leave it out to search every group the person can see.'),
   semanticOver: FnSearchQuery.shape.semanticOver.describe('What the meaning of `text` is compared with: `question` (the default: each item is worded as the question it answers, so ask in plain words) or `content` (the item\'s text itself, for a phrase you expect inside it).'),
   order: FnSearchQuery.shape.order,
   offset: FnSearchQuery.shape.offset,

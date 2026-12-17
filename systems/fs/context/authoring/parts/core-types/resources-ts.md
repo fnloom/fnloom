@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/resources.ts."
 question: "Which core types does packages/core/src/resources.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/resources.ts."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.run-ts"
 suggest: "none"
@@ -90,7 +90,7 @@ A change seen by a watch.
 ```ts
 type ResourceChange = {
   uri: `${string}://${string}`;
-  change: "changed" | "removed" | "added";
+  change: "added" | "changed" | "removed";
   version?: string | undefined;
 };
 ```

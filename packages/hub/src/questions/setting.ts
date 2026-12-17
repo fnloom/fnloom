@@ -24,6 +24,7 @@ export function newStatusReason(status: ContextStatus): string | undefined {
   switch (status) {
     case 'pending_approval': return 'New context waits for an admin to approve it (Admin setting: new context from systems and resources).';
     case 'hidden': return 'New context starts hidden (Admin setting: new context from systems and resources).';
+    case 'staged': return 'Staged by a plan: it is added when the plan is approved.';
     case 'active': case 'not_applicable': case 'pending_removal': case 'pending_plan': return undefined;
   }
 }

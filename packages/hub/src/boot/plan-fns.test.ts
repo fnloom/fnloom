@@ -11,6 +11,8 @@ import type { ContextPlans } from '../questions/plans.ts';
 import { PlanNotReady } from '../questions/plans.ts';
 import { PlanFailed } from '../questions/planner.ts';
 import { PLAN_NOT_READY, registerPlanFns } from './plan-fns.ts';
+import { fnError, RunRefused } from '../execution/errors.ts';
+import type { StagedContext } from '../questions/staging.ts';
 
 /** Matchers typed as the values they stand for, so they sit in expected objects. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -21,7 +23,7 @@ const PLAN_RUN = mintId('run');
 
 const PLAN: ContextPlan = {
   description: 'A trip', limits: { openQuestions: 60, depth: 6, minutes: 10, cost: 2 }, stop: 'complete', cost: 0, time: 5, startedAt: 1, updatedAt: 2,
-  roots: [], questions: [], counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 0,
+  roots: [], questions: [], counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 0, staged: [], research: [],
 };
 
 interface Seen { readonly op: string; readonly args: unknown; readonly actor: ActorId; readonly run?: RunId }
@@ -77,5 +79,32 @@ describe('the plan fns', () => {
     const outcome = await broken.call('ctx_plan', { description: 'A trip' });
     expect(outcome).toMatchObject({ status: 'failed', error: { message: containing('database gone') } });
     expect(outcome.status === 'failed' ? outcome.error.code : undefined).not.toBe(PLAN_NOT_READY);
+  });
+});
+
+describe('the plan agent\'s tools', () => {
+  it('work on the plan of the research run they are called in, as its person, and refuse outside one', async () => {
+    const research = mintId('run');
+    const scope = { plan: PLAN_RUN, research, target: 'people/act_ada' };
+    const seen: Array<{ readonly op: string; readonly scope: unknown; readonly args: unknown; readonly actor?: ActorId }> = [];
+    const inside = mintId('run');
+    const staging = {
+      scopeOf: (run: RunId) => (run === inside ? Promise.resolve(scope) : Promise.reject(new RunRefused(fnError('caller', 'the plan agent\'s tools work only inside a plan\'s research', 'not-research')))),
+      read: (on: unknown, args: unknown) => { seen.push({ op: 'read', scope: on, args }); return Promise.resolve({ run: PLAN_RUN, plan: PLAN, notes: [], staged: [] }); },
+      stage: (on: unknown, items: unknown, who: { actor: ActorId }) => { seen.push({ op: 'stage', scope: on, args: items, actor: who.actor }); return Promise.resolve({ staged: [], refused: [] }); },
+    };
+    const fns = new HubFns();
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the fakes answer only what the tools call
+    registerPlanFns(fns, () => ({}) as ContextPlans, () => staging as unknown as StagedContext);
+    const call = (run: RunId, fn: string, args: Json): Promise<OutcomeWire> => fns.execute(
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the fns read only the run and its request
+      { run: { id: run, fn: QualifiedName.parse(`hub/${fn}`) }, request: { args, run: { id: run, user: { id: ADA } } } } as unknown as ExecutionJob,
+      new AbortController().signal,
+    );
+    expect(await call(inside, 'plan_read', {})).toMatchObject({ status: 'done', result: { run: PLAN_RUN } });
+    const item = { title: 'Limit', question: 'What is the limit?', when: 'When exporting.', text: 'Ten thousand rows.', sources: [{ type: 'person', by: 'act_ada', at: 1 }] };
+    expect(await call(inside, 'plan_stage', { items: [item] })).toMatchObject({ status: 'done', result: { staged: [], refused: [] } });
+    expect(seen).toEqual([{ op: 'read', scope, args: {} }, { op: 'stage', scope, args: [item], actor: ADA }]);
+    expect(await call(mintId('run'), 'plan_read', {})).toMatchObject({ status: 'failed', error: { message: containing('only inside a plan\'s research') } });
   });
 });

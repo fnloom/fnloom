@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/link.ts."
 question: "Which core types does packages/core/src/link.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/link.ts."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.llm-fns-ts"
 suggest: "none"
@@ -461,8 +461,8 @@ type RunRequest = {
           lead?: string | undefined;
           tail?: string | undefined;
         }[];
-        grants?: "changed" | "added" | "widened" | "narrowed" | undefined;
-        config?: "changed" | "removed" | "added" | undefined;
+        grants?: "added" | "changed" | "widened" | "narrowed" | undefined;
+        config?: "added" | "changed" | "removed" | undefined;
       } | undefined;
     };
   } | undefined;
