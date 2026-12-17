@@ -1,8 +1,9 @@
 /**
  * The install dialog's Marketplace choice: the first choice and the one a new system opens on; the listings with what
- * each offers here (Install, Installed · vX, Install upgrade, a disabled Install downgrade, a paid system's lock with why, the command line for one nobody packaged, and
+ * each offers here (Install, Installed · vX, Update, a disabled Install downgrade, a paid system's lock with why, the command line for one nobody packaged, and
  * on a hub that runs on a server the command that runs a system that works with the computer it runs on, connected to
- * this hub), and Install going through the package's review before the hub installs it. The Zip, npm, Folder and Git
+ * this hub), and Install going through the package's review before the hub installs it. It lists what isn't installed
+ * first, with Updates (how many on its corner), Installed and All. The Zip, npm, Folder and Git
  * choices stay.
  */
 import { InstanceName, SystemName, type MarketplaceHubView, type MarketplaceListingView } from '@fnloom/core';
@@ -55,6 +56,13 @@ async function open(hub: MarketplaceHubView = { runsOn: 'server', url: 'https://
 }
 
 const card = (name: string): HTMLElement | null => document.body.querySelector(`[data-testid="install-marketplace"] [data-testid="listing-${name}"]`);
+/** The filter buttons, by their words. */
+const filterButton = (words: string): HTMLElement | undefined => [...document.body.querySelectorAll<HTMLElement>('[data-testid="install-marketplace-filter"] [role="radio"]')].find((one) => one.textContent.trim().startsWith(words));
+async function show(words: string): Promise<void> {
+  filterButton(words)?.click();
+  await flushPromises();
+}
+const shown = (): string[] => [...document.body.querySelectorAll('[data-testid="install-listings"] [data-action]')].map((one) => one.getAttribute('data-testid')?.replace('listing-', '') ?? '');
 
 describe('the install dialog’s Marketplace choice', () => {
   it('is the first choice and the one it opens on, beside Zip, npm, Folder and Git', async () => {
@@ -79,8 +87,25 @@ describe('the install dialog’s Marketplace choice', () => {
     expect(card('crm')?.textContent).toContain('fnloom system install @acme/crm');
   });
 
+  it('lists what isn’t installed first, with Updates (how many on its corner), Installed and All', async () => {
+    await open();
+    expect(filterButton('Not installed')?.getAttribute('aria-checked')).toBe('true');
+    expect(shown()).toEqual(['notes', 'github', 'fs', 'crm']);
+    // calendar's 1.1.0-beta.2 is older than the 1.1.0 listed; weather's 1.2.0 is newer than its listing
+    expect(filterButton('Updates')?.querySelector('.count')?.textContent).toBe('1');
+    expect(filterButton('Updates')?.getAttribute('aria-label')).toBe('Updates (1)');
+    expect(filterButton('Installed')?.querySelector('.count')).toBeNull();
+    await show('Updates');
+    expect(shown()).toEqual(['calendar']);
+    await show('Installed');
+    expect(shown()).toEqual(['web', 'calendar', 'weather']);
+    await show('All');
+    expect(shown()).toEqual(LISTINGS.map((one) => one.name));
+  });
+
   it('marks what is installed, and the button says what pressing it does', async () => {
     await open();
+    await show('All');
     const button = (name: string): HTMLButtonElement | null | undefined => card(name)?.querySelector<HTMLButtonElement>(`[data-testid="install-${name}"]`);
     const badge = (name: string): string | undefined => card(name)?.querySelector('[data-testid="installed-badge"]')?.textContent.trim();
     expect(badge('notes')).toBeUndefined();
@@ -91,7 +116,7 @@ describe('the install dialog’s Marketplace choice', () => {
     expect(button('web')?.textContent.trim()).toBe('Installed · v1.1.0');
     expect(button('web')?.disabled).toBe(true);
     expect(badge('calendar')).toBe('Installed · v1.1.0-beta.2 · 2 instances');
-    expect(button('calendar')?.textContent.trim()).toBe('Install upgrade (v1.1.0-beta.2 → v1.1.0)');
+    expect(button('calendar')?.textContent.trim()).toBe('Update (v1.1.0-beta.2 → v1.1.0)');
     expect(button('calendar')?.disabled).toBe(false);
     expect(card('calendar')?.querySelector('[data-testid="add-another-instance"]')).not.toBeNull();
     expect(card('web')?.querySelector('[data-testid="add-another-instance"]')).toBeNull();
@@ -101,16 +126,17 @@ describe('the install dialog’s Marketplace choice', () => {
     expect(card('weather')?.querySelector('[data-testid="downgrade-note"]')?.textContent).toBe("Downgrades aren't supported");
   });
 
-  it('upgrades the installed instance through the review, not a fresh install beside it', async () => {
+  it('updates the installed instance through the review, not a fresh install beside it', async () => {
     const { api } = await open();
+    await show('Updates');
     card('calendar')?.querySelector<HTMLElement>('[data-testid="install-calendar"]')?.click();
     await flushPromises();
     expect(api.marketplace.marketplaceReview.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'calendar', instance: 'main' }]);
     const review = document.body.querySelector('[data-testid="marketplace-review"]');
     expect(review?.querySelector('[data-testid="review-installed"]')?.textContent.trim()).toBe('Installed · v1.1.0-beta.2 · 2 instances');
-    expect(review?.textContent).toContain('It upgrades all 2 instances.');
+    expect(review?.textContent).toContain('It updates all 2 instances.');
     const confirm = document.body.querySelector<HTMLElement>('[data-testid="review-install"]');
-    expect(confirm?.textContent.trim()).toBe('Install upgrade (v1.1.0-beta.2 → v1.1.0)');
+    expect(confirm?.textContent.trim()).toBe('Update (v1.1.0-beta.2 → v1.1.0)');
     confirm?.click();
     await flushPromises();
     expect(api.marketplace.marketplaceInstall.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'calendar', instance: 'main', sha256: 'b'.repeat(64) }]);
@@ -119,6 +145,7 @@ describe('the install dialog’s Marketplace choice', () => {
 
   it('adds another instance of a system that runs many on its page', async () => {
     const { router } = await open();
+    await show('Installed');
     card('calendar')?.querySelector<HTMLElement>('[data-testid="add-another-instance"]')?.click();
     await vi.waitFor(() => { expect(router.currentRoute.value.params).toMatchObject({ name: 'calendar', tab: 'instances' }); }, { timeout: 10_000 });
     expect(document.body.querySelector('[data-testid="install-marketplace"]')).toBeNull();

@@ -2,7 +2,7 @@
 /**
  * One marketplace listing, as Browse systems and the install dialog's Marketplace choice show it: its name, version,
  * publisher and badges (Installed · its version and instance count when the hub has it), what it is, and what it
- * offers here (`listingAction`, `listingButton`): Install, or Install upgrade (vX → vY) (the parent runs the review →
+ * offers here (`listingAction`, `listingButton`): Install, or Update (vX → vY) (the parent runs the review →
  * install flow, `useMarketplaceInstall`; an upgrade moves the installed system, never adds an instance), a disabled
  * Installed · vX for the version installed, a disabled Install downgrade for an older one (downgrades aren't
  * supported), Add another instance for an installed system that runs many (on its page), a paid system's lock with
@@ -128,9 +128,10 @@ async function enterLicense(): Promise<void> {
 
 <style scoped>
 .listing { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.listing.compact { gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-md); }
-.head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.titles { min-width: 0; }
+.listing.compact { gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius); }
+/* the badges go under the name when both don't fit a line (a phone, a long Installed badge), never squeezing the name */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.titles { flex: 1 1 12rem; min-width: 0; }
 .title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); }
 .compact .title { font-size: var(--text-sm); }
 .title-link { color: inherit; text-decoration: none; }

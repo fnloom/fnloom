@@ -5,7 +5,7 @@
  * would do (its contract, what it asks for, the scan of its code, a paired instance it would replace) before the admin
  * confirms; the install then takes only the package reviewed. A
  * paid system (`license`) comes with an extension package: Install adds it by name through the hub's one install of
- * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Install upgrade upgrades it in place.
+ * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Update upgrades it in place.
  * On a hub that runs on a server, a system that works with the computer it runs on (`runsOn: machine`: fs, claude)
  * shows the command that runs it on a person's own computer, connected to this hub, instead of Install. One of
  * fnloom's own systems (`firstPartyListing`) installed from the Setup guide goes live as soon as it connects (`goLive`).
@@ -13,6 +13,7 @@
 import type { HubLicenseView, InstanceName, MarketplaceDetailsView, MarketplaceFn, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
 import { compareVersions, formatCost, MAIN_INSTANCE, SystemName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
+import { z } from 'zod';
 import { Task, type Outcome } from '../../state/loaded.ts';
 import type { MarketplaceApi } from '../../api/marketplace.ts';
 
@@ -51,6 +52,55 @@ export function listingAction(listing: MarketplaceListingView): ListingAction {
   return change > 0 ? 'upgrade' : change < 0 ? 'downgrade' : 'installed';
 }
 
+/**
+ * Which listings show: `new` (not installed here: the default, so what's already installed doesn't crowd the list),
+ * `updates` (installed, with a newer version listed), `installed` (installed, whatever version), or `all`.
+ */
+export const ListingFilter = z.enum(['new', 'updates', 'installed', 'all']);
+export type ListingFilter = z.infer<typeof ListingFilter>;
+
+/** The filters in the order they show, with their words. */
+export const LISTING_FILTERS: readonly { readonly value: ListingFilter; readonly label: string }[] = [
+  { value: 'new', label: 'Not installed' }, { value: 'updates', label: 'Updates' }, { value: 'installed', label: 'Installed' }, { value: 'all', label: 'All' },
+];
+
+/**
+ * Whether a listing is installed here with a newer version listed: by semver (`versionChange`, a prerelease before its
+ * release), else the hub's word (`update`) when either version isn't one. Whatever stops it installing from the page
+ * (a paid system without its license) doesn't change that an update is out.
+ */
+export function hasUpdate(listing: MarketplaceListingView): boolean {
+  if (listing.installed === undefined) return false;
+  const change = versionChange(listing);
+  return change === undefined ? listing.update : change > 0;
+}
+
+/** Whether a listing shows under a filter. */
+export function showsUnder(listing: MarketplaceListingView, filter: ListingFilter): boolean {
+  if (filter === 'new') return listing.installed === undefined;
+  if (filter === 'updates') return hasUpdate(listing);
+  if (filter === 'installed') return listing.installed !== undefined;
+  return true;
+}
+
+/** How many listings show under each filter. */
+export function filterCounts(listings: readonly MarketplaceListingView[]): Record<ListingFilter, number> {
+  const counts: Record<ListingFilter, number> = { new: 0, updates: 0, installed: 0, all: 0 };
+  for (const listing of listings) {
+    for (const { value } of LISTING_FILTERS) {
+      if (showsUnder(listing, value)) counts[value] += 1;
+    }
+  }
+  return counts;
+}
+
+/** What an empty filter says, when the search found listings but none show under it. */
+export function emptyFilterText(filter: ListingFilter): { readonly title: string; readonly body: string } {
+  if (filter === 'new') return { title: 'Everything found is installed', body: 'Choose Installed or All to see them.' };
+  if (filter === 'updates') return { title: 'Everything is up to date', body: 'No newer versions are listed for the systems you have.' };
+  return { title: 'Nothing installed matches', body: 'Choose Not installed or All to see the rest.' };
+}
+
 /** `v1.2.0` for a version (as typed when it already starts with v). */
 export function vOf(version: string): string {
   return /^v/i.test(version) ? version : `v${version}`;
@@ -78,7 +128,7 @@ export function listingButton(listing: MarketplaceListingView, action: ListingAc
   const listed = listingVersion(listing);
   const to = listed === undefined ? 'the newest' : vOf(listed);
   if (action === 'installed') return { label: `Installed · ${from}`, disabled: true, reason: 'This version is installed.', icon: 'check' };
-  if (action === 'upgrade') return { label: `Install upgrade (${from} → ${to})`, disabled: false, icon: 'refresh' };
+  if (action === 'upgrade') return { label: `Update (${from} → ${to})`, disabled: false, icon: 'refresh' };
   if (action === 'downgrade') return { label: `Install downgrade (${from} → ${to})`, disabled: true, reason: "Downgrades aren't supported", icon: 'download' };
   return { label: 'Install', disabled: false, icon: 'download' };
 }

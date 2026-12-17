@@ -15,6 +15,8 @@ export interface SegmentOption<V extends string> {
   readonly value: V;
   readonly label: string;
   readonly icon?: IconName;
+  /** A number on the option's top-right corner (how many things it shows, such as updates waiting); hidden when 0. */
+  readonly count?: number;
 }
 
 /** One choice of a select. */

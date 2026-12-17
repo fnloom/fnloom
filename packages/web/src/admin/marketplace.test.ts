@@ -3,7 +3,7 @@ import { firstPartyListing, InstanceName, SystemName, type MarketplaceListingVie
 import { describe, expect, it } from 'vitest';
 import type { MarketplaceApi } from '../api/marketplace.ts';
 import { fakeCaller } from '../test/fakes.ts';
-import { commandLineOf, editionLabel, editionUrl, fnAbilities, hasLicense, installedLabel, instanceOf, listingAction, listingButton, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
+import { commandLineOf, editionLabel, editionUrl, emptyFilterText, filterCounts, fnAbilities, hasLicense, hasUpdate, installedLabel, instanceOf, listingAction, listingButton, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf, showsUnder } from './state/marketplace.ts';
 import { LICENSE_VIEW } from '../test/fakes.ts';
 import { review } from './test/review.ts';
 
@@ -75,9 +75,32 @@ describe("what a listing's button says", () => {
     expect(listingAction(at('1.1.0', '1.1.0+build.7'))).toBe('installed');
   });
 
-  it('a newer version listed: Install upgrade (vX → vY)', () => {
-    expect(listingButton(at('1.0.0', '1.1.0'))).toEqual({ label: 'Install upgrade (v1.0.0 → v1.1.0)', disabled: false, icon: 'refresh' });
-    expect(listingButton(at('1.9.0', '1.10.0')).label).toBe('Install upgrade (v1.9.0 → v1.10.0)');
+  it('a newer version listed: Update (vX → vY)', () => {
+    expect(listingButton(at('1.0.0', '1.1.0'))).toEqual({ label: 'Update (v1.0.0 → v1.1.0)', disabled: false, icon: 'refresh' });
+    expect(listingButton(at('1.9.0', '1.10.0')).label).toBe('Update (v1.9.0 → v1.10.0)');
+  });
+
+  it('filters: not installed (the default), updates (installed with a newer version listed, by semver), installed, all', () => {
+    const fresh = at(undefined, '1.1.0');
+    const behind = at('1.9.0', '1.10.0');
+    const beta = at('2.0.0-beta.2', '2.0.0');
+    const same = at('1.1.0', '1.1.0');
+    const ahead = at('1.2.0', '1.1.0');
+    // the hub's word for versions the page can't compare, and a locked paid system with an update still counts
+    const nightly = at('nightly', '1.0.0', { update: true });
+    const locked = at('1.0.0', '1.1.0', { blocked: 'locked' });
+    // the hub's flag doesn't override semver: 1.10.0 is newer than 1.9.0 even if the hub compared them as text
+    expect(hasUpdate(at('1.10.0', '1.9.0', { update: true }))).toBe(false);
+    expect([fresh, behind, beta, same, ahead, nightly, locked].map((one) => hasUpdate(one))).toEqual([false, true, true, false, false, true, true]);
+    const all = [fresh, behind, beta, same, ahead, nightly, locked];
+    expect(all.filter((one) => showsUnder(one, 'new'))).toEqual([fresh]);
+    expect(all.filter((one) => showsUnder(one, 'updates'))).toEqual([behind, beta, nightly, locked]);
+    expect(all.filter((one) => showsUnder(one, 'installed'))).toEqual([behind, beta, same, ahead, nightly, locked]);
+    expect(all.filter((one) => showsUnder(one, 'all'))).toEqual(all);
+    expect(filterCounts(all)).toEqual({ new: 1, updates: 4, installed: 6, all: 7 });
+    expect(filterCounts([])).toEqual({ new: 0, updates: 0, installed: 0, all: 0 });
+    expect(emptyFilterText('new').title).toBe('Everything found is installed');
+    expect(emptyFilterText('updates').title).toBe('Everything is up to date');
   });
 
   it("an older version listed: a disabled Install downgrade, since downgrades aren't supported", () => {
