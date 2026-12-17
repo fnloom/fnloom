@@ -189,6 +189,11 @@ export interface PolicyEngine {
      * or `noAsk`; sensitive and variant calls asked before. The run leaves it out when a chat mode asks.
      */
     standing?: () => Promise<string | undefined>;
+    /**
+     * Only work out the decision (an edited call checked again, `recheckEdit`): where it would ask, the answer holds the
+     * approval it would make, with its approver and preview, neither stored nor told to anyone.
+     */
+    probe?: boolean;
   }): Promise<RunDecision>;
   /** Make the approval of a run a system proposed (`propose` on the hub link), with its preview, and tell its approvers. */
   propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk; timeLeft?: number }): Promise<Approval>;
@@ -200,8 +205,11 @@ export interface PolicyEngine {
   /**
    * Answer an approval. For a fn whose approvals may not be remembered, any `remember` counts as `once`. Build 9: an
    * approval with `ask` is approved only with an `answer` that fits its type, set as the run's `args[into]` first.
+   * With `args` (approving only), the call as its approver edited it: checked again as a new call (`ApprovalEditor`);
+   * a refused edit throws (the approval stays pending), one that needs a fresh look comes back pending on a fresh card,
+   * and an edited approval is answered `once`.
    */
-  answer(approval: ApprovalId, input: { by: ActorId; approve: boolean; remember: Remember; reason?: string; answer?: Json }): Promise<Approval>;
+  answer(approval: ApprovalId, input: { by: ActorId; approve: boolean; remember: Remember; reason?: string; answer?: Json; args?: Json }): Promise<Approval>;
 }
 
 /** Priority and budgets for a turn: always exactly one answer (see `ResolvedLimits`). */

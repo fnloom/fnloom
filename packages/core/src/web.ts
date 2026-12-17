@@ -502,8 +502,15 @@ export const runsSlice = spec({
     llmCall: { body: z.object({ id: LlmInteractionId }), response: LlmInteraction, ws: 'llmCall' },
     /** What waits on the signed-in person in a session: pending approvals of its runs, and questions its runs asked them. */
     waiting: { body: z.object({ session: SessionId }), response: Waiting, ws: 'waiting' },
-    /** Answer a pending approval of a run the person may see: approve or decline, how long to remember the answer, a reason, and the filled form a proposal asks for. Refused (409) once it is settled. */
-    approve: { body: z.object({ approval: ApprovalId, approve: z.boolean(), remember: Remember, reason: z.string().optional(), /** Build 9: the filled form of a proposal with `ask`. */ answer: Json.optional() }), response: Approval, ws: 'approve' },
+    /** Answer a pending approval of a run the person may see: approve or decline, how long to remember the answer, a reason, the filled form a proposal asks for, and the call's args as the person edited them. Refused (409) once it is settled. */
+    approve: { body: z.object({ approval: ApprovalId, approve: z.boolean(), remember: Remember, reason: z.string().optional(), /** Build 9: the filled form of a proposal with `ask`. */ answer: Json.optional(),
+      /**
+       * The call's args as the approver changed them (an approval card's Edit, a system's approval component): checked
+       * again as a new call (its args type, the fn's check, sensitive files, the policies, a fresh preview) before it goes
+       * ahead; one that now needs someone else's say, touches more sensitive files, binds something else or can't be undone
+       * comes back pending on a fresh card. Only with `approve`; never remembered.
+       */
+      args: Json.optional() }), response: Approval, ws: 'approve' },
     /** Answer a handler a run asked a person for. */
     answer: { body: z.object({ call: HandlerCallId, value: Json }), ws: 'answer' },
     /** Send an action from a renderer. Stored, then delivered when the system is online. */

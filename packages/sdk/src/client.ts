@@ -5,7 +5,7 @@
  * chat's Vue. The chat UI provides the runtime behind `SystemClient` and `ResourceViewer`.
  */
 import type { ApiClient } from '@ayepi/core/client';
-import { ContributionDecl, type AccessInfo, type ContentRef, type Markup, type MarkKind, type DeliveryId, type DeliveryStatus, type FnError, type FormKind, type HubWebSpec, type Json, type MentionHover, type MessagePart, type QualifiedName, type ResourceStat, type ResourceUri, type ResultFacts, type ResultTable, type RunId, type RunStatus, type SectionKey, type SessionId, type ShareRule, type TypeDisplay, type UserView, type VisualBinding, type VisualShape } from '@fnloom/core';
+import { ContributionDecl, type AccessInfo, type ApprovalId, type ApprovalPreview, type GinTypeDef, type Remember, type ContentRef, type Markup, type MarkKind, type DeliveryId, type DeliveryStatus, type FnError, type FormKind, type HubWebSpec, type Json, type MentionHover, type MessagePart, type QualifiedName, type ResourceStat, type ResourceUri, type ResultFacts, type ResultTable, type RunId, type RunStatus, type SectionKey, type SessionId, type ShareRule, type TypeDisplay, type UserView, type VisualBinding, type VisualShape } from '@fnloom/core';
 import type { Component, InjectionKey, Ref } from 'vue';
 import type { ActionDef, AttachmentDef, MentionDef, ValueOf } from './declare.ts';
 import type {
@@ -55,6 +55,58 @@ export interface ResultView<T extends FnTypes> {
   result: T['result'];
   /** The run's name as the app shows it ("Make widget"). */
   title: string;
+}
+
+/**
+ * How an approval answered from a system's approval component came out: `approved` (the run goes ahead, with the
+ * edited args when there were any), `denied`, or `asked-again`: the edited call needs a fresh look (it touches more
+ * sensitive files, someone else decides it now, it binds something else or it can't be undone), so the hub raised a
+ * fresh card, with `why`. A refused answer (edited args that don't fit, a policy that refuses the edited call) rejects
+ * with the hub's words, and the card stays as it was.
+ */
+export type ApprovalOutcome =
+  | { readonly status: 'approved' | 'denied' }
+  | { readonly status: 'asked-again'; readonly why: string };
+
+/** What a system's approval component answers with: approve (with the call's args changed, and how long to remember), or decline. */
+export interface ApprovalAnswerOptions<A> {
+  /** The call's args as the person changed them; the hub checks them again as a new call (`FnInput.editable`). */
+  readonly args?: A;
+  /** How long the answer lasts (default `once`); `once` whenever the args were changed or `rememberable` is false. */
+  readonly remember?: Remember;
+}
+
+/**
+ * The props of a system's approval component (`client({ approvals })`): one run of one of its fns waiting for the
+ * person's approval, drawn inside the app's approval frame (which keeps the fn's name, who asks and how long it has
+ * waited, and offers the app's own card instead). The component shows what the call would do its own way and answers
+ * with `approve` or `decline`; with `editable` it may let the person change the args first (`approve({ args })`), which
+ * the hub checks again as a new call before the run goes ahead.
+ */
+export interface ApprovalView<T extends FnTypes> {
+  approval: ApprovalId;
+  run: RunId;
+  fn: QualifiedName;
+  /** The call's args, as the caller (most often the model) sent them, decoded with the fn's types. */
+  args: T['args'];
+  /** What the hub's card would show: the system's preview, the sensitive files it touches, the chat mode's words. */
+  preview: ApprovalPreview | undefined;
+  /** The fn's declared args type (its gin definition), served with a card that may be edited; undefined otherwise. */
+  argsType: GinTypeDef | undefined;
+  /** Whether the person may change the args here (the fn allows it, and this card offers it). */
+  editable: boolean;
+  /** The top-level args the person may not change (`FnInput.editable`'s `lock`). */
+  locked: readonly string[];
+  /** Whether the answer may be remembered past this run (`approve({ remember })`). */
+  rememberable: boolean;
+  /** Whether the call can't be undone (the preview says so). */
+  irreversible: boolean;
+  /** The subagent whose call asks, by what it was asked to do; undefined for the chat's own call. */
+  asker: string | undefined;
+  /** Approve, optionally with the args changed. Rejects with the hub's words when it refuses the answer. */
+  approve(options?: ApprovalAnswerOptions<T['args']>): Promise<ApprovalOutcome>;
+  /** Decline, with a reason the caller hears. */
+  decline(reason?: string): Promise<ApprovalOutcome>;
 }
 
 /** How a run the person sees ended: its output, or why it didn't finish (declined, refused, failed, stopped). */
@@ -435,6 +487,8 @@ type MentionTarget<C extends ContractShape, K extends keyof C['mentions']> = C['
 
 /** The props of the renderer for one of a contract's fns: `defineProps<FnViewOf<typeof fs, 'bash'>>()`. */
 export type FnViewOf<S extends AnyContract, K extends keyof S['defs']['fns']> = FnView<TypesOf<S['defs']['fns'][K]>> & WithSystem<S['defs']>;
+/** The props of the approval component for one of a contract's fns: `defineProps<ApprovalViewOf<typeof fs, 'edit'>>()`. */
+export type ApprovalViewOf<S extends AnyContract, K extends keyof S['defs']['fns']> = ApprovalView<TypesOf<S['defs']['fns'][K]>> & WithSystem<S['defs']>;
 /** The props of the result renderer for one of a contract's fns: `defineProps<ResultViewOf<typeof widgets, 'make_widget'>>()`. */
 export type ResultViewOf<S extends AnyContract, K extends keyof S['defs']['fns']> = ResultView<TypesOf<S['defs']['fns'][K]>> & WithSystem<S['defs']>;
 /** The props of one of a contract's attachments. */
@@ -463,6 +517,8 @@ export interface AnyViews {
   page: PageView & WithSystem<ContractShape>;
   /** A result renderer: a fn's own gets its run decoded; a kind's gets the JSON as it is. */
   result: ResultView<DecodedFn> & WithSystem<ContractShape>;
+  /** A fn's approval component, its args decoded. */
+  approval: ApprovalView<DecodedFn> & WithSystem<ContractShape>;
 }
 
 /**
@@ -474,6 +530,14 @@ export interface WireViews {
   attachment: AttachmentView<Json> & { attachment: QualifiedName };
   mention: Omit<MentionView<Json>, 'type'> & { provider: QualifiedName };
   result: ResultView<UntypedFn> & { kind: QualifiedName | undefined };
+  /**
+   * A waiting run's approval, its args as JSON, answered through `answer` (the app's own path, the same as its card's);
+   * the runtime encodes edited args with the fn's types before they go.
+   */
+  approval: Omit<ApprovalView<UntypedFn>, 'approve' | 'decline' | 'args'> & {
+    args: Json;
+    readonly answer: (input: { readonly approve: boolean; readonly args?: Json; readonly remember?: Remember; readonly reason?: string }) => Promise<ApprovalOutcome>;
+  };
 }
 
 /** A renderer and the props the runtime built for it. */
@@ -623,6 +687,14 @@ export interface ClientRenderers<C extends ContractShape> {
   results?: {
     readonly fns?: { readonly [K in keyof C['fns']]?: Renderer<ResultView<FnTypesOf<C, K>> & WithSystem<C>> };
     readonly kinds?: { readonly [K in keyof C['kinds']]?: Renderer<ResultView<UntypedFn> & WithSystem<C>> };
+  };
+  /**
+   * How a run of one of its fns waiting for approval is drawn (`ApprovalView`), by fn: inside the app's approval frame,
+   * in the chat, the inbox and the run's page. It may answer with the args changed (unless the fn says `editable:
+   * false`); the hub checks those as a new call. Without one, the app's own card shows (with its Edit).
+   */
+  approvals?: {
+    readonly fns?: { readonly [K in keyof C['fns']]?: Renderer<ApprovalView<FnTypesOf<C, K>> & WithSystem<C>> };
   };
   /** How a fn of a kind is drawn when the fn has no renderer of its own. */
   kinds?: { readonly [K in keyof C['kinds']]?: Renderer<FnView<UntypedFn> & WithSystem<C>> };

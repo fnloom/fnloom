@@ -855,7 +855,8 @@ export const manifest = {
         "approve",
         "remember",
         "reason",
-        "answer"
+        "answer",
+        "args"
       ],
       "f": [],
       "hasBody": true,

@@ -5,7 +5,7 @@
 import {
   messageOf,
   type Audience, type Display, type FnError, type FnLimits, type FnValidation, type InputVerdict, type InvalidInput, type Json, type Operations, type OutputVerdict, type ProgressDecl, type ProgressWire,
-  type StatusTemplates, type StepStatus, type Usd, type FnApproval, type FnEffects, type FnRouting, type FnConnectKey, type FnConnectAccount, type ProposalApprover, type ModelRole,
+  type StatusTemplates, type StepStatus, type Usd, type FnApproval, type FnEditable, type FnEffects, type FnRouting, type FnConnectKey, type FnConnectAccount, type ProposalApprover, type ModelRole,
 } from '@fnloom/core';
 import { encodeValue, json, type GinType } from './gin.ts';
 import type { ValidateCtx } from './ctx.ts';
@@ -220,6 +220,8 @@ export interface FnDef<T extends FnTypes> {
   readonly validate: FnValidators<T['args'], T['result'], T['state']> | undefined;
   /** Every run waits for approval; with `preview`, its implementation's `preview` says what the run would do. */
   readonly approval: FnApproval | undefined;
+  /** Whether a person answering its approval may change the args first (`FnInput.editable`); undefined: they may. */
+  readonly editable: FnEditable | undefined;
   /** Which instance of a fleet runs it: always one (`{ to: 'instance', instance }`), or the first available (`{ to: 'any' }`). */
   readonly routing: FnRouting | undefined;
   /** For a key-scoped `connect` system: the key it acts through, fixed or read from an arg (`FnDecl.connectKey`). */
@@ -316,6 +318,14 @@ export interface FnInput<
    * the person's own (`FnApproval.standing`).
    */
   approval?: { preview?: boolean; remember?: boolean; approver?: ProposalApprover; standing?: boolean };
+  /**
+   * Whether the person answering a run's approval (the fn's own, or a policy's or sensitive files' ask) may change the
+   * call's args first: the card's Edit, or this system's approval component (`client({ approvals })`). Default: they
+   * may, and the hub checks the edited call again as a new one before it goes ahead (its args type, `check`, `flags`,
+   * the policies and a fresh `preview`). `false`: never (args that bind something); `{ lock: ['subject'] }`: any arg but
+   * these.
+   */
+  editable?: false | { lock: readonly (keyof NoInfer<A> & string)[] };
   /** For a fleet: always one instance, or whichever is first available (never refused as ambiguous). */
   routing?: FnRouting;
   /**
@@ -417,6 +427,7 @@ export function fn<
     examples: checkedExamples(def.description, def.args, def.returns, def.examples),
     validate: def.validate,
     approval: def.approval === undefined ? undefined : { preview: def.approval.preview ?? true, remember: def.approval.remember ?? false, ...(def.approval.approver === undefined ? {} : { approver: def.approval.approver }), ...(def.approval.standing === true ? { standing: true } : {}) },
+    editable: def.editable === undefined || def.editable === false ? def.editable : { lock: [...new Set(def.editable.lock)] },
     routing: def.routing,
     connectKey: def.connectKey,
     connectAccount: def.connectAccount,
@@ -511,6 +522,7 @@ export function kindFn<N extends `${string}/${string}`, P, A, R, const T extends
     examples: def.args === undefined ? (def.examples ?? []) : checkedExamples(def.description, def.args, orDefault<GinType<R>, GinType>(def.returns, json()), def.examples),
     validate: def.validate,
     approval: undefined,
+    editable: undefined,
     routing: def.routing,
     connectKey: undefined,
     connectAccount: undefined,

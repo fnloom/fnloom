@@ -12,7 +12,7 @@
  * or the hub's own rule (`ApprovalDeciders`) settles it, and a decider that fails denies it.
  */
 import {
-  mintId, OWN_TAG, READ_TAG, TELLS_PERSON_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
+  mintId, OWN_TAG, READ_TAG, TELLS_PERSON_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ApprovalEdit, type ApprovalPreview, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
   type Json, type Remember, type Run, type RunId, type SessionId, type Verdict, problemLine,
 } from '@fnloom/core';
 import { reject } from '@ayepi/core';
@@ -22,6 +22,7 @@ import { messageOf } from './errors.ts';
 import { AGENT_KIND, type PolicyEngine, type RunDecision } from './index.ts';
 import type { ExecutionDeps } from './ports.ts';
 import { allRows, PAGE, rows } from '../store/rows.ts';
+import { withEditOffer } from './edits.ts';
 
 /** The most chats (a chat and its subagents' chats) a "for this session" answer is looked for in. */
 const MAX_SUBAGENT_CHATS = 64;
@@ -159,13 +160,35 @@ export interface ApprovalDeciders {
   hub(approval: Approval, run: Run): Promise<Verdict>;
 }
 
+/**
+ * An approval answered with the call's args edited (`answer` with `args`): the edited call checked again as a new call
+ * (`HubRunService.recheckEdit`). It throws a refusal the approver reads (the args don't fit, a locked arg changed, the
+ * fn's check, its sensitive files or a policy refuse the changed call); otherwise it gives the args to store (sealed),
+ * the approver and card the changed call would have, and `asked` when it needs a fresh look (`askAgain`). `same`: the
+ * edit changed nothing.
+ */
+export interface ApprovalEditor {
+  recheckEdit(input: { readonly approval: Approval; readonly run: Run }, args: Json): Promise<EditRecheck>;
+}
+
+/** What checking an edited call again found (`ApprovalEditor`). */
+export type EditRecheck =
+  | { readonly same: true }
+  | { readonly same?: false; readonly args: Json; readonly approver: Approver; readonly preview: ApprovalPreview | undefined; readonly asked?: string };
+
 /** The policy engine on the hub store. */
 export class HubPolicyEngine implements PolicyEngine {
   readonly #deps: Pick<ExecutionDeps, 'store' | 'bus' | 'clock' | 'random' | 'catalog' | 'approvers' | 'log'>;
   #deciders: ApprovalDeciders | undefined;
+  #editor: ApprovalEditor | undefined;
 
   constructor(deps: Pick<ExecutionDeps, 'store' | 'bus' | 'clock' | 'random' | 'catalog' | 'approvers' | 'log'>) {
     this.#deps = deps;
+  }
+
+  /** Check edited calls again with this (the run service). Until then an answer with edited args is refused. */
+  editWith(editor: ApprovalEditor): void {
+    this.#editor = editor;
   }
 
   /** Decide approvals that name a judge or the hub with these. Until then such an approval waits. */
@@ -248,6 +271,8 @@ export class HubPolicyEngine implements PolicyEngine {
       ...(input.subagent === undefined ? {} : { subagent: input.subagent }),
       ...(input.timeLeft === undefined ? {} : { timeLeft: input.timeLeft }),
     };
+    // an edited call checked again: the approval it would make, never stored nor told
+    if (input.probe === true) return { effect: 'ask', approval };
     return { effect: 'ask', approval: await this.#ask(approval, input.turnUser, input.session) };
   }
 
@@ -286,9 +311,9 @@ export class HubPolicyEngine implements PolicyEngine {
     return approval;
   }
 
-  async answer(id: ApprovalId, input: { by: ActorId; approve: boolean; remember: Remember; reason?: string; answer?: Json }): Promise<Approval> {
+  async answer(id: ApprovalId, input: { by: ActorId; approve: boolean; remember: Remember; reason?: string; answer?: Json; args?: Json }): Promise<Approval> {
     const { store } = this.#deps;
-    const approval = await store.table('approvals').get(id);
+    let approval = await store.table('approvals').get(id);
     if (approval === undefined) throw new Error(`no approval ${id}`);
     if (approval.status !== 'pending') return approval;
     const run = await store.table('runs').get(approval.run);
@@ -297,17 +322,54 @@ export class HubPolicyEngine implements PolicyEngine {
     const turnUser = turn?.user.id ?? run.actor;
     const approvers = await this.#deps.approvers.approvers(approval.approver, turnUser);
     if (!approvers.includes(input.by)) throw new Error(`${input.by} can't answer approval ${id}`);
+    // edited args: the changed call checked again; one that needs a fresh look waits again on a fresh card
+    if (input.args !== undefined) {
+      const answered = await this.#edit(approval, run, turnUser, input.by, input.approve, input.args);
+      if ('pending' in answered) return answered.pending;
+      approval = answered.approval;
+    }
     // a fn whose approvals may not be remembered (writes, schema changes) is asked about every time
     // nor is a call that touches sensitive files (its card lists them)
     const flagged = approval.preview?.parts.some((part) => part.type === 'flags') === true;
     // nor is a question: its answer is for this one run (build 9, `ask`)
     // nor is an A/B compare variant's: each variant is approved on its own, and "always" there must not reach the chat
     // (a form that picks among what the run would do, `ask.remember`, a chat_send's chats, may be remembered)
-    const once = flagged || (approval.ask !== undefined && approval.ask.remember !== true) || approval.variant !== undefined;
+    // nor is an edited call (now or on an earlier answer that asked again): the answer was about args nobody else sent
+    const once = approval.edited !== undefined || flagged || (approval.ask !== undefined && approval.ask.remember !== true) || approval.variant !== undefined;
     const remember = once || (await this.#deps.catalog.fn(approval.fn))?.decl.approval?.remember === false ? 'once' : input.remember;
     if (input.approve && approval.ask !== undefined) await this.#fill(approval, run, input.answer);
-    const { answer: _answer, ...decision } = input;
+    const { answer: _answer, args: _args, ...decision } = input;
     return this.#record(approval, run, turnUser, { ...decision, remember });
+  }
+
+  /**
+   * Approving with edited args: the changed call checked again (`ApprovalEditor`). An edit that changed nothing is a
+   * plain answer. Otherwise the run's args become the edited ones (the args as first sent kept on the run and the
+   * approval, `edited`), and the approval takes the changed call's card; when that call needs a fresh look
+   * (`EditRecheck.asked`) the approval waits again, its decisions cleared, for whoever decides it now.
+   */
+  async #edit(approval: Approval, run: Run, turnUser: ActorId, by: ActorId, approve: boolean, args: Json): Promise<{ approval: Approval } | { pending: Approval }> {
+    const { store, clock, log } = this.#deps;
+    if (!approve) throw reject(422, 'EDIT_NEEDS_APPROVE', 'Changed args go with Approve; to decline, decline the call as it is.');
+    const editor = this.#editor;
+    if (editor === undefined) throw reject(409, 'EDIT_NOT_ALLOWED', 'This hub can\'t check a changed call yet.');
+    const checked = await editor.recheckEdit({ approval, run }, args);
+    if (checked.same === true) return { approval };
+    const at = clock();
+    const before = approval.edited?.before ?? run.edited?.before ?? run.args;
+    await store.table('runs').update(run.id, { args: checked.args, edited: { by, at, approval: approval.id, before } });
+    const edit: ApprovalEdit = { by, at, before, ...(checked.asked === undefined ? {} : { asked: checked.asked }) };
+    // the card the changed call has: put whole, so a card that now lists nothing (no sensitive files) loses the old one
+    const { preview: _preview, ...rest } = approval;
+    const next: Approval = {
+      ...rest, edited: edit, approver: checked.approver, ...(checked.preview === undefined ? {} : { preview: checked.preview }),
+      ...(checked.asked === undefined ? {} : { decisions: [], status: 'pending' as const }),
+    };
+    const stored = await store.table('approvals').put(next);
+    log.info('approval.edited', { approval: approval.id, run: run.id, fn: approval.fn, by, asked: checked.asked ?? null });
+    if (checked.asked === undefined) return { approval: stored };
+    await this.#publish(stored, turnUser, await this.#chatOf(run.session));
+    return { pending: stored };
   }
 
   /**
@@ -439,8 +501,11 @@ export class HubPolicyEngine implements PolicyEngine {
   async #publish(approval: Approval, turnUser: ActorId, session: SessionId | undefined): Promise<void> {
     const approvers = await this.#deps.approvers.approvers(approval.approver, turnUser);
     // asked in a subagent's chat: shown in the chat that started it (`session`) and in its own chat too
-    const own = (await this.#deps.store.table('runs').get(approval.run))?.session;
-    this.#deps.bus.publish('approval', { approval, approvers, turnUser, ...(session === undefined ? {} : { session }), ...(own === undefined || own === session ? {} : { also: own }) });
+    const run = await this.#deps.store.table('runs').get(approval.run);
+    const own = run?.session;
+    // a pending card goes out with what it may offer to edit (the fn's args type, its locked args)
+    const served = approval.status === 'pending' ? withEditOffer(approval, await this.#deps.catalog.fn(approval.fn), run?.args) : approval;
+    this.#deps.bus.publish('approval', { approval: served, approvers, turnUser, ...(session === undefined ? {} : { session }), ...(own === undefined || own === session ? {} : { also: own }) });
   }
 
   async #facts(id: ActorId): Promise<ActorFacts> {

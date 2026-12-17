@@ -134,6 +134,31 @@ export const FnApproval = z.object({
 });
 export type FnApproval = z.infer<typeof FnApproval>;
 
+/**
+ * Whether a person answering a run's approval may change the call's args first (`FnDecl.editable`). Absent: they may
+ * (the card's Edit, or the system's own approval component, `client({ approvals })`); `false`: never (args that bind
+ * something, such as an install's hashes); `{ lock }`: they may change any arg but these top-level ones. An edited call
+ * is checked again as a new call before it goes ahead (`ApprovalEdit`).
+ */
+export const FnEditable = z.union([z.literal(false), z.object({ lock: z.array(LocalName).min(1) })]);
+export type FnEditable = z.infer<typeof FnEditable>;
+
+/**
+ * What the app offers to edit on a pending approval, served with it (`approvals`, the approval event), never stored:
+ * the fn's args type for the form, and the top-level args it may not change. Absent when the call can't be edited (the
+ * fn says so, a proposed run, a card that asks its own question, args holding sealed secrets, nobody's card).
+ */
+export const ApprovalEditOffer = z.object({ args: GinTypeDef, locked: z.array(LocalName).optional() });
+export type ApprovalEditOffer = z.infer<typeof ApprovalEditOffer>;
+
+/**
+ * A call its approver changed before approving it (`approve` with `args`): who, when, and the args as they were asked
+ * about. The run's `args` hold what runs. `asked`: the edit was asked about again on a fresh card (it touched more
+ * sensitive files, changed who decides, what the approval binds, or made it irreversible), so this approval waits again.
+ */
+export const ApprovalEdit = z.object({ by: ActorId, at: Timestamp, before: Json, asked: z.string().min(1).optional() });
+export type ApprovalEdit = z.infer<typeof ApprovalEdit>;
+
 /** The hub asks a fn's system what a run would do (`preview` on the system link). */
 export const PreviewRequest = z.object({
   run: RunId,
@@ -261,3 +286,45 @@ export type PairingGrant = z.infer<typeof PairingGrant>;
 /** The run the hub made, waiting, and its approval. */
 export const ProposedRun = z.object({ run: RunId, approval: ApprovalId });
 export type ProposedRun = z.infer<typeof ProposedRun>;
+
+/** One difference between a call's args before and after its approver edited them (`argsChanges`). */
+export interface ArgChange {
+  /** The dotted path (`replace`, `rows.2.name`); '' for args that aren't an object. */
+  readonly path: string;
+  /** The value before; absent when the edit added it. */
+  readonly before?: Json;
+  /** The value after; absent when the edit took it out. */
+  readonly after?: Json;
+}
+
+/**
+ * What an edit changed in a call's args, leaf by leaf through objects (a list that changed is one change, so a long
+ * list reads as before and after), in key order, at most `max` (default 20). The chat's "Edited by" line, the run's
+ * page and the model's reply say it in these terms.
+ */
+export function argsChanges(before: Json, after: Json, max = 20): ArgChange[] {
+  const out: ArgChange[] = [];
+  const isObject = (value: Json | undefined): value is Record<string, Json> => value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value);
+  const walk = (a: Json | undefined, b: Json | undefined, path: string): void => {
+    if (out.length >= max) return;
+    if (isObject(a) && isObject(b)) {
+      for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) walk(a[key], b[key], path === '' ? key : `${path}.${key}`);
+      return;
+    }
+    if (a !== undefined && b !== undefined && sameArgs(a, b)) return;
+    out.push({ path, ...(a === undefined ? {} : { before: a }), ...(b === undefined ? {} : { after: b }) });
+  };
+  walk(before, after, '');
+  return out;
+}
+
+/** Whether two JSON values are the same, whatever the order of their keys. */
+export function sameArgs(a: Json, b: Json): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, at) => sameArgs(item, b[at] ?? null));
+  }
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => key in b && sameArgs(a[key] ?? null, b[key] ?? null));
+}

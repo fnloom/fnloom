@@ -85,6 +85,7 @@ export {
 } from './manifest.ts';
 export {
   client, RESOURCE_VIEWER, RESOURCE_VIEWER_MODES, INPUT_ANSWERS, VALUE_EDITOR, ACCESS_INFO, SHARE_EDITOR, VISUALS, RESULT_VIEW, CHAT_HOST, APP_COMPONENTS,
+  type ApprovalView, type ApprovalViewOf, type ApprovalOutcome, type ApprovalAnswerOptions,
   type ResultView, type ResultViewOf, type ResultViewProps, type ResultLook, type ResultControls, type ResultItemView, type ResultItemEntry, type RunOutcome, type ChatHost, type ChatStart,
   HUB_IMAGE_ACTIONS, imageAction, type ImageActionInput, type AttachOptions, type ImageWhere, type ImageActionView, type ImageActionHost, type ImageActionEntry, type ImageProps, type ImageMarkupProps,
   type InputAnswer, type InputAnswers, type ValueEditorProps, type ShareEditorProps,
