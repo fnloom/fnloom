@@ -6,7 +6,7 @@
  * are put to the decision model as "the same question?", all of them in one decision split into calls the model takes;
  * the most likely yes at or above the decide role's threshold is the match.
  */
-import { QualifiedName, yesProbability, type ContextRecord, type ContextStatus, type DecisionQuestion } from '@fnloom/core';
+import { QualifiedName, switchedOff, yesProbability, type ContextRecord, type ContextStatus, type DecisionQuestion } from '@fnloom/core';
 import type { Search } from '../index/index.ts';
 import type { Decider, DecisionModel, ModelSite } from '../models/index.ts';
 import type { HubStore } from '../store/index.ts';
@@ -39,7 +39,7 @@ export async function planCandidates(deps: Pick<PlanMatchDeps, 'store' | 'search
     keep: async (hit) => {
       const name = QualifiedName.safeParse(hit.key);
       const record = name.success ? await deps.store.table('context').get(name.data) : undefined;
-      if (record === undefined || record.systemOff === true || !PLAN_MATCH_STATUSES.includes(record.status)) return false;
+      if (record === undefined || switchedOff(record) || !PLAN_MATCH_STATUSES.includes(record.status)) return false;
       out.push(record);
       return true;
     },

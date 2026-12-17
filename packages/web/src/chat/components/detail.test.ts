@@ -152,6 +152,27 @@ describe('fns that are never grouped (`ungrouped`)', () => {
     expect(answer.findAll('[data-testid=run-group]').some((group) => group.element.contains(own.element))).toBe(false);
   });
 
+  it('on a phone, open in a bottom sheet from the Dense line, the answer staying as its line and words', async () => {
+    const answer = mount(AssistantAnswer, { props: { ...props, dense: true, denseOpen: false, denseSheet: true }, attachTo: document.body });
+    await answer.find('[data-testid=dense-line]').trigger('click');
+    // the sheet opens (no inline open state is asked for), and the answer stays closed under the line
+    expect(answer.emitted('denseToggle')).toBeUndefined();
+    expect(answer.find('[data-testid=dense-line]').attributes('aria-expanded')).toBe('true');
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(0);
+    const sheet = document.querySelector('[data-testid=dense-sheet]');
+    expect(sheet?.getAttribute('role')).toBe('dialog');
+    expect(sheet?.getAttribute('aria-modal')).toBe('true');
+    // the calls are listed there, in order; the never-grouped one stays in the answer, not in the sheet
+    expect([...(sheet?.querySelectorAll('[data-testid=run-card]') ?? [])].map((card) => card.getAttribute('data-run'))).toEqual(['run_u1', 'run_u3', 'run_u4']);
+    expect(answer.findAll('[data-testid=run-card]').map((card) => card.attributes('data-run'))).toEqual(['run_u2']);
+    // its close button closes it
+    sheet?.querySelector<HTMLButtonElement>('[data-testid=sheet-close]')?.click();
+    await flushPromises();
+    expect(document.querySelector('[data-testid=dense-sheet]')).toBeNull();
+    expect(answer.find('[data-testid=dense-line]').attributes('aria-expanded')).toBe('false');
+    answer.unmount();
+  });
+
   it('are none by default: the same calls fold together', () => {
     const answer = mount(AssistantAnswer, { props: { ...props, ungroupedOf: () => false, grouped: true } });
     expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);

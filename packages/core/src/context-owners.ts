@@ -190,6 +190,11 @@ export const ContextGroupRecord = z.object({
   /** What items added here start as; absent: the hub's setting for new context (memory is always active at once). */
   newStatus: NewContextStatus.optional(),
   sweep: ContextGroupSweep.optional(),
+  /**
+   * Turned off by a manager: the group and everything in it (and in its sub-groups) is kept, but never offered,
+   * injected, searched or shown to chats (`ContextRecord.groupOff`), until it is turned back on.
+   */
+  off: z.boolean().optional(),
   createdBy: ActorId,
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -325,6 +330,15 @@ export const ContextGroupView = z.object({
   sweep: ContextGroupSweep.optional(),
   /** Whether it is one of the hub's own (`WELL_KNOWN_GROUPS`, a person's or a system's group): it can't be removed. */
   wellKnown: z.boolean(),
+  /** Turned off: kept, but nothing in it reaches a chat, an agent or a search. */
+  off: z.boolean().optional(),
+  /** The name of a group above it that is turned off (so this one is off too), when one is. */
+  offAbove: z.string().optional(),
+  /**
+   * A system's group (`systems/<system>`) whose system is removed or no longer installed: offered to admins for
+   * clean-up (`deleteContextGroup` on the Context page), which removes it with everything in it.
+   */
+  orphaned: z.boolean().optional(),
 });
 export type ContextGroupView = z.infer<typeof ContextGroupView>;
 
@@ -372,6 +386,31 @@ export type ContextGroupUpdateArgs = z.infer<typeof ContextGroupUpdateArgs>;
 /** `hub/ctx_group_remove`: remove an empty group, or move its items and sub-groups to `moveTo` first. */
 export const ContextGroupRemoveArgs = z.object({ id: ContextGroupId, moveTo: ContextGroupId.optional() });
 export type ContextGroupRemoveArgs = z.infer<typeof ContextGroupRemoveArgs>;
+
+/** Turn a group off (kept, but never offered, injected or searched) or back on. Its managers may. */
+export const ContextGroupSwitchArgs = z.object({ id: ContextGroupId, on: z.boolean() });
+export type ContextGroupSwitchArgs = z.infer<typeof ContextGroupSwitchArgs>;
+
+/**
+ * Remove a group completely (admins only): its items with their sections, links, history and index entries, its
+ * sub-groups and everything in them, and its context sources with what they imported. `dryRun`: only count what would
+ * go, changing nothing (the confirmation says it). The hub's own groups can't be, except the group of a system that is
+ * removed or no longer installed.
+ */
+export const ContextGroupDeleteArgs = z.object({ id: ContextGroupId, dryRun: z.boolean().optional() });
+export type ContextGroupDeleteArgs = z.infer<typeof ContextGroupDeleteArgs>;
+
+/** What removing a group completely takes away (or would, on a dry run). */
+export const ContextGroupDeleted = z.object({
+  removed: z.boolean(),
+  /** The group and its sub-groups. */
+  groups: z.number().int().min(0),
+  items: z.number().int().min(0),
+  sources: z.number().int().min(0),
+  /** Stored files (a source's imports, a document's resource) removed with their sections. */
+  resources: z.number().int().min(0),
+});
+export type ContextGroupDeleted = z.infer<typeof ContextGroupDeleted>;
 
 // ─── Proposals ────────────────────────────────────────────────────────────────
 

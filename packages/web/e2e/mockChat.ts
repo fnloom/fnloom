@@ -166,6 +166,8 @@ export interface MockStory {
 /** The mock chat's state and its handlers' logic. */
 /** The mock chat the Detail levels are shown on. */
 export const DETAIL_CHAT = 'Rename the route helpers';
+/** The chat with a file the agent read (`fs/read`), drawn as highlighted code (`#seedRead`). */
+export const READ_CHAT = 'Read the route table';
 
 export class MockChat {
   readonly #owner: () => ActorId;
@@ -1212,6 +1214,35 @@ export class MockChat {
     });
   }
 
+  /** A chat where the agent read a TypeScript file (`fs/read`): its card draws the file's text highlighted. */
+  #seedRead(now: number): void {
+    const chat = this.create(READ_CHAT);
+    this.sessions.set(chat.id, { ...chat, updatedAt: now - 20_000 });
+    const turn = mintId('turn');
+    this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 60_000, parts: [{ type: 'text', text: 'What does the route table look like?' }] });
+    const text = [
+      "import type { RouteRecordRaw } from 'vue-router';",
+      '',
+      '/** Every page of the app, by its path. */',
+      'export const routes: RouteRecordRaw[] = [',
+      "  { path: '/', name: 'home', component: () => import('./HomeView.vue') },",
+      "  { path: '/chat/:session?', name: 'chat', component: () => import('../chat/views/ChatView.vue'), props: true },",
+      "  { path: '/admin', name: 'admin', meta: { admin: true }, children: [] },",
+      '];',
+      '',
+      '// the page a link goes to, or home when it names none',
+      'export function routeFor(name: string | undefined): string {',
+      "  return routes.find((route) => route.name === name)?.path ?? '/';",
+      '}',
+    ].join('\n');
+    const read = this.#run(chat.id, turn, QualifiedName.parse('fs/read'), { path: 'src/app/routes.ts' }, AGENT);
+    this.runs.set(read.id, { ...read, status: 'done', createdAt: now - 58_000, startedAt: now - 58_000, endedAt: now - 57_600, outcome: { status: 'done', result: { text, lines: 13, truncated: false } } });
+    this.#add(chat.id, {
+      turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 55_000, runs: [read.id],
+      parts: [{ type: 'call', run: read.id, fn: QualifiedName.parse('fs/read') }, { type: 'text', text: 'Three routes: home, chat and admin; `routeFor` finds a route by name.' }],
+    });
+  }
+
   /**
    * Build 9: the chat a Claude session was started from, with two runs the claude system proposed for the person (a
    * tool Claude wants to use, and a question with a form) waiting in it; the waiting runs, for the session's record.
@@ -1280,6 +1311,7 @@ export class MockChat {
     this.#seedRelease(now);
     this.#seedActions(now);
     this.#seedDetail(now);
+    this.#seedRead(now);
     const turn = mintId('turn');
     const refused = this.#refused(router.id, turn, 'fs/read_file', RunId.parse('run_agent'));
     this.runs.set(refused.id, { ...refused, startedAt: now - DAY - 62_000, endedAt: now - DAY - 62_000 });

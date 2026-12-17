@@ -12,6 +12,9 @@
  * system's own run forwarding with `on` to the instance that holds what it is about (`RouteAsk.fromFleet`: the
  * database the person named); anything else is refused, telling the agent to ask the person (`hub/chat_instances`) with each instance's
  * description and roots.
+ * A resource URI is on the instances whose connected roots hold it; roots nest when their folders do, and then the
+ * deepest root among the instances the call may use places it (`routeAmong`), and a URI counts as on an instance the
+ * chat turned off only when every instance holding it is off.
  * A fn's own routing comes first (build 5): `instance` always goes to that instance; `any` takes the first of `on`, the
  * pin, the default instance and any connected one, and is never refused as ambiguous; `replicas` goes to the least
  * busy of the system's worker replicas (connections whose hello said `role: 'worker'`), else as `any`. Worker
@@ -23,6 +26,7 @@ import {
 import { hub } from '@fnloom/sdk';
 import type { HubStore } from '../store/index.ts';
 import type { InstancePin, InstanceRouter, LinkService, ResourceRouter, RouteAsk } from './index.ts';
+import { covering, routeAmong } from './resources.ts';
 import type { InstanceKeeper } from './status.ts';
 
 /** How long a call routed to a replica counts against it, at most (most heavy calls end well within it). */
@@ -208,7 +212,7 @@ export class FleetRouter implements InstanceRouter {
         const fallback = await this.#instances.defaultOf(system);
         return pick(fallback !== undefined && chosen.includes(fallback) ? fallback : chosen[0] ?? MAIN_INSTANCE);
       }
-      const fromUri = this.#fromUris(system, input.args, live);
+      const fromUri = this.#fromUris(system, input.args, live, chosen);
       if (fromUri !== undefined) return pick(fromUri);
       // a fn any instance may run takes the first the chat uses
       if (input.routing?.to === 'any') return pick(live[0] ?? MAIN_INSTANCE);
@@ -252,22 +256,39 @@ export class FleetRouter implements InstanceRouter {
     return wanted.find((name) => name !== undefined && choices.includes(name)) ?? choices[0] ?? fallback;
   }
 
-  /** An instance of the system the chat turned off that a resource URI in the args belongs to, if any. */
+  /**
+   * An instance of the system the chat turned off that a resource URI in the args is on, if any: when the system's
+   * roots hold the URI, the deepest of them, and only when no instance the chat uses holds it too; when no root holds
+   * it at all, the instance its authority names.
+   */
   #offUri(system: SystemName, args: Json, connected: readonly InstanceName[], allowed: (name: InstanceName) => boolean): InstanceName | undefined {
+    const roots = this.#resources.roots();
     for (const uri of urisIn(args)) {
-      const route = this.#resources.route(uri);
-      const instance = route === undefined ? authorityInstance(uri, connected) : route.system === system ? route.instance : undefined;
+      const holding = covering(roots, uri);
+      const mine = holding.filter((entry) => entry.system === system);
+      if (mine.length > 0) {
+        if (mine.some((entry) => allowed(entry.instance))) continue;
+        return mine[0]?.instance;
+      }
+      // another system's resource is not this one's to refuse
+      if (holding.length > 0) continue;
+      const instance = authorityInstance(uri, connected);
       if (instance !== undefined && !allowed(instance)) return instance;
     }
     return undefined;
   }
 
-  /** The one instance the resource URIs in the args belong to (by the root serving them, else their authority). */
-  #fromUris(system: SystemName, args: Json, choices: readonly InstanceName[]): InstanceName | undefined {
+  /**
+   * The one instance among `choices` the resource URIs in the args are on: for each, the deepest root of the system
+   * holding it on one of `choices` (ties to the earliest in `prefer`), else, when no root of the system holds it, the
+   * instance its authority names.
+   */
+  #fromUris(system: SystemName, args: Json, choices: readonly InstanceName[], prefer: readonly InstanceName[] = []): InstanceName | undefined {
     const found = new Set<InstanceName>();
+    const roots = this.#resources.roots();
     for (const uri of urisIn(args)) {
-      const route = this.#resources.route(uri);
-      const instance = route?.system === system ? route.instance : authorityInstance(uri, choices);
+      const held = covering(roots, uri).some((entry) => entry.system === system);
+      const instance = held ? routeAmong(roots, uri, (ref) => ref.system === system && choices.includes(ref.instance), prefer)?.instance : authorityInstance(uri, choices);
       if (instance !== undefined && choices.includes(instance)) { found.add(instance); }
     }
     return found.size === 1 ? [...found][0] : undefined;

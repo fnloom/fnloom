@@ -82,6 +82,17 @@ export function fakeContextApi(graph = fixtureGraph(), who: ReviewWho = { actor:
         return next;
       })),
       removeGroup: fakeCaller<'removeContextGroup'>((args) => answer(() => { owners.groups = owners.groups.filter((group) => group.id !== args.id); return { removed: true, moved: 0 }; })),
+      switchGroup: fakeCaller<'switchContextGroup'>((args) => answer(() => {
+        owners.groups = owners.groups.map((group) => (group.id === args.id ? { ...group, off: !args.on } : group));
+        const found = owners.groups.find((group) => group.id === args.id);
+        if (found === undefined) { throw new Error('no such group'); }
+        return found;
+      })),
+      deleteGroup: fakeCaller<'deleteContextGroup'>((args) => answer(() => {
+        const items = owners.groups.find((group) => group.id === args.id)?.items ?? 0;
+        if (args.dryRun !== true) { owners.groups = owners.groups.filter((group) => group.id !== args.id); }
+        return { removed: args.dryRun !== true, groups: 1, items, sources: 0, resources: 0 };
+      })),
       edit: fakeCaller<'editContext'>((args) => answer(() => ({ name: args.name, applied: true }))),
       move: fakeCaller<'moveContext'>((args) => answer(() => owners.move(args.names, args.group))),
       setOwner: fakeCaller<'setContextOwner'>((args) => answer(() => ({ changed: [], proposed: args.names.map((name) => ({ name, proposal: ContextProposalId.parse('cpr_owner1') })), skipped: [] }))),

@@ -5,10 +5,17 @@
  * link for a run in the chat). The read is refused naming the instance and how to turn it on. Only instances the chat
  * turned off are refused: a system it hasn't chosen for is read as before. Reads outside a chat (the person's own views
  * in the browser, the indexer) don't carry a session and are never refused here.
+ *
+ * Roots nest when instances' folders do (`github` serves `E:/GitHub`, `main` serves `E:/GitHub/app`): a URI under the
+ * inner root is on both. It is read in a chat when any instance the chat uses holds it, the deepest such one being the
+ * one it is on (`routeAmong`, the resolver the fleet router places calls with too); only when every instance holding it
+ * is off is it refused, naming the deepest.
  */
 import { reject } from '@ayepi/core';
-import { InstanceName, type InstanceRef, type ResourceUri, type SessionId } from '@fnloom/core';
+import { InstanceName, type InstanceRef, type ResourceUri, type SessionId, type SessionInstances } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
+import type { RoutedRoot } from '../link/index.ts';
+import { routeAmong } from '../link/resources.ts';
 import type { HubStore } from '../store/index.ts';
 import type { Asking } from './index.ts';
 import { isHubUri } from './rules.ts';
@@ -19,8 +26,8 @@ export const INSTANCE_OFF = 'INSTANCE_OFF';
 /** What telling a resource's instance needs. */
 export interface ChatInstanceReadsDeps {
   readonly store: () => HubStore;
-  /** The connected instance serving a URI (`ResourceRouter.route`). */
-  readonly route: (uri: ResourceUri) => InstanceRef | undefined;
+  /** Every root of every connected instance serving resources (`ResourceRouter.roots`). */
+  readonly roots: () => readonly RoutedRoot[];
 }
 
 /** Refuses a read in a chat of a resource whose instance the chat turned off; resolves otherwise. */
@@ -32,13 +39,21 @@ function hostOf(uri: string): string | undefined {
   return host === undefined || host === '' ? undefined : host;
 }
 
+/** Whether a chat's choice lets an instance in (a system it hasn't chosen for: every instance). */
+function allowedBy(choice: SessionInstances | undefined, ref: InstanceRef): boolean {
+  const chosen = choice?.[ref.system];
+  return chosen === undefined || chosen.includes(ref.instance);
+}
+
 /**
- * The instance a system resource belongs to: the connected one serving it, else (its instance away) the one of its
- * system its URI's authority names (`file://laptop/…`). Undefined for hub resources and when it can't be told.
+ * The instance a system resource belongs to, for a chat's choice (none: every instance allowed): the deepest connected
+ * root holding it on an instance the choice allows, else the deepest holding it at all, else (its instances away) the
+ * one of its system its URI's authority names (`file://laptop/…`). Undefined for hub resources and when it can't be told.
  */
-export async function resourceInstance(deps: ChatInstanceReadsDeps, uri: ResourceUri): Promise<InstanceRef | undefined> {
+export async function resourceInstance(deps: ChatInstanceReadsDeps, uri: ResourceUri, choice?: SessionInstances): Promise<InstanceRef | undefined> {
   if (isHubUri(uri)) return undefined;
-  const routed = deps.route(uri);
+  const roots = deps.roots();
+  const routed = routeAmong(roots, uri, (ref) => allowedBy(choice, ref), choiceOrder(choice, roots, uri)) ?? routeAmong(roots, uri);
   if (routed !== undefined) return { system: routed.system, instance: routed.instance };
   const name = InstanceName.safeParse(hostOf(uri));
   if (!name.success) return undefined;
@@ -46,6 +61,12 @@ export async function resourceInstance(deps: ChatInstanceReadsDeps, uri: Resourc
   if (record === undefined) return undefined;
   const row = await deps.store().table('instances').get({ system: record.system, instance: name.data });
   return row === undefined ? undefined : { system: record.system, instance: name.data };
+}
+
+/** The chat's instances in its own order, for the system whose roots hold a URI (ties between equally deep roots). */
+function choiceOrder(choice: SessionInstances | undefined, roots: readonly RoutedRoot[], uri: ResourceUri): readonly InstanceName[] {
+  const system = routeAmong(roots, uri)?.system;
+  return system === undefined ? [] : choice?.[system] ?? [];
 }
 
 /** The refusal's words: which instance is off, and how the person turns it on. */
@@ -58,10 +79,10 @@ export async function offInChat(deps: ChatInstanceReadsDeps, uri: ResourceUri, s
   if (session === undefined || isHubUri(uri)) return undefined;
   const choice = (await deps.store().table('sessions').get(session))?.instances;
   if (choice === undefined) return undefined;
-  const owner = await resourceInstance(deps, uri);
+  // an instance the chat uses that holds it wins over a wider (or narrower) one it turned off
+  const owner = await resourceInstance(deps, uri, choice);
   if (owner === undefined) return undefined;
-  const chosen = choice[owner.system];
-  return chosen === undefined || chosen.includes(owner.instance) ? undefined : owner;
+  return allowedBy(choice, owner) ? undefined : owner;
 }
 
 /** The check every read for a chat passes (`ChatInstanceReads`): a 403 `INSTANCE_OFF` naming the instance. */

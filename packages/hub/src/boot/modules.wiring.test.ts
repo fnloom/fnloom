@@ -387,8 +387,8 @@ describe('the catalog, link and index modules', () => {
     expect(pathOf(call(reads, 'access', ADA))).toBe('access.scope()');
     const inChat = depsOf('chatInstances');
     expect(call(inChat, 'store')).toBe(store);
-    call(inChat, 'route', 'file:///a.md');
-    expect(argsOf('link.resources.route')).toEqual([['file:///a.md']]);
+    call(inChat, 'roots');
+    expect(argsOf('link.resources.roots')).toEqual([[]]);
   });
 });
 

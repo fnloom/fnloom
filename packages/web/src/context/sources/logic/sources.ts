@@ -4,8 +4,8 @@
  * and the ledger grouped by folder. Pure, so they are tested alone.
  */
 import {
-  DEFAULT_SOURCE_RULES, FILE_FAMILY_NAMES, SOURCE_LLM_BATCH, scheduleMinutes, type ContextSourceAddArgs, type ContextSourceRecord, type ContextSourceUpdateArgs,
-  type FileFamily, type FileType, type PersonalDataCheck, type SourceCounts, type SourceDecide, type SourceDecision, type SourceFileRecord, type SourceImport, type SourceKind,
+  DEFAULT_SOURCE_RULES, FILE_FAMILY_NAMES, FileType, locationValues, SOURCE_LLM_BATCH, scheduleMinutes, type ContextSourceAddArgs, type ContextSourceRecord, type ContextSourceUpdateArgs,
+  type FileFamily, type PersonalDataCheck, type SourceCounts, type SourceDecide, type SourceDecision, type SourceFileRecord, type SourceImport, type SourceKind,
   type SourceKindInfo, type SourcePreview, type SourceSchedule, type SourceState,
 } from '@fnloom/core';
 import type { IconName } from '../../../ui/icons.ts';
@@ -16,12 +16,12 @@ export { formatBytes, formatCost };
 
 /** Each kind's icon. */
 export const KIND_ICONS: Record<SourceKind, IconName> = {
-  zip: 'archive', files: 'file', 'local-folder': 'folder', 'google-drive': 'globe', sharepoint: 'globe', github: 'code', gitlab: 'code', dropbox: 'download',
+  zip: 'archive', files: 'file', 'local-folder': 'folder', 'google-drive': 'globe', sharepoint: 'globe', github: 'code', gitlab: 'code', dropbox: 'download', fs: 'folder',
 };
 
 /** Each kind in words, for when the hub's list of kinds hasn't come yet. */
 export const KIND_WORDS: Record<SourceKind, string> = {
-  zip: 'Zip file', files: 'Files', 'local-folder': 'Folder on this computer', 'google-drive': 'Google Drive', sharepoint: 'SharePoint', github: 'GitHub', gitlab: 'GitLab', dropbox: 'Dropbox',
+  zip: 'Zip file', files: 'Files', 'local-folder': 'Folder on this computer', 'google-drive': 'Google Drive', sharepoint: 'SharePoint', github: 'GitHub', gitlab: 'GitLab', dropbox: 'Dropbox', fs: 'Folders on a machine',
 };
 
 /** What a source is doing, in words and colour. */
@@ -273,6 +273,31 @@ export function readLocation(location: Readonly<Record<string, string>>): Record
 function sameLocation(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...keys].every((key) => a[key] === b[key]);
+}
+
+/**
+ * A draft with a kind's starting file rules (`SourceKindInfo.startRules`: fs leaves out `node_modules` and logs), for a
+ * new source when its kind is chosen. Types that aren't families or extensions are left out.
+ */
+export function withStartRules(draft: SourceDraft, info: Pick<SourceKindInfo, 'startRules'> | undefined): SourceDraft {
+  const start = info?.startRules;
+  if (start === undefined) { return draft; }
+  const types = (start.types ?? []).flatMap((type) => { const parsed = FileType.safeParse(type); return parsed.success ? [parsed.data] : []; });
+  return {
+    ...draft, ...(types.length > 0 ? { types } : {}), ...(start.exclude === undefined ? {} : { exclude: [...start.exclude] }),
+    ...(start.dirsExclude === undefined ? {} : { dirsExclude: [...start.dirsExclude] }),
+  };
+}
+
+/** A multiple location field's values with one more (each once), as the location keeps them: one per line. */
+export function withLocationValue(current: string | undefined, value: string): string {
+  const values = locationValues(current);
+  return (values.includes(value) ? values : [...values, value]).join('\n');
+}
+
+/** A multiple location field's values without one. */
+export function withoutLocationValue(current: string | undefined, value: string): string {
+  return locationValues(current).filter((one) => one !== value).join('\n');
 }
 
 // ─── Sign-in and location ───

@@ -1,6 +1,7 @@
 /**
  * Resource routing. Instances that serve resources offer roots (folders at absolute URIs); a URI belongs to the
- * connected instance whose root holds it, the longest root winning (in a fleet each instance's URIs carry its name as
+ * connected instance whose root holds it, the longest root winning (`routeAmong`, which a chat's reads and calls use
+ * with only the instances the chat turned on; in a fleet each instance's URIs carry its name as
  * their authority, `file://laptop/…`, so its roots are its own). Reads, lists and sections go to that instance over
  * its link. Large text comes back as a content ref, fetched in chunks of the link's largest chunk.
  * Roots are asked for on connect, when its contract arrives and after it applies a config. Changes an instance
@@ -27,9 +28,38 @@ export interface ResourceRouterOptions {
   readonly maxChunk: number;
 }
 
+/** A `file://` URI with its Windows drive letter lowercased (`file:///E:/x` and `file:///e:/x` are one file). */
+function foldDrive(uri: string): string {
+  return uri.replace(/^(file:\/\/[^/]*\/)([A-Za-z])(:|%3A)/i, (_all, head: string, drive: string, colon: string) => `${head}${drive.toLowerCase()}${colon.toLowerCase()}`);
+}
+
 /** Whether `uri` is `root` or under it. */
 export function underRoot(uri: string, root: string): boolean {
-  return uri === root || uri.startsWith(root.endsWith('/') ? root : `${root}/`);
+  const at = foldDrive(uri);
+  const folder = foldDrive(root);
+  return at === folder || at.startsWith(folder.endsWith('/') ? folder : `${folder}/`);
+}
+
+/**
+ * Every root holding a URI, the deepest first. Roots nest when instances' folders do (one instance serves `E:/GitHub`,
+ * another `E:/GitHub/app`): a URI under the inner one is held by both, and names the same resource on either.
+ */
+export function covering(roots: readonly RoutedRoot[], uri: string): RoutedRoot[] {
+  return roots.filter((entry) => underRoot(uri, entry.root.uri)).sort((a, b) => b.root.uri.length - a.root.uri.length);
+}
+
+/**
+ * The one resolver of which instance a URI is on for a caller that may use only some instances (a chat's choice,
+ * `Session.instances`): among the roots holding it, the ones on instances it may use; the deepest of those, then the
+ * earliest in `prefer` (the chat's own order) when two are as deep. Undefined when no instance it may use holds it.
+ * With every instance allowed it is `ResourceRouter.route`.
+ */
+export function routeAmong(
+  roots: readonly RoutedRoot[], uri: string, allowed: (ref: InstanceRef) => boolean = () => true, prefer: readonly InstanceName[] = [],
+): RoutedRoot | undefined {
+  const rank = (name: InstanceName): number => { const at = prefer.indexOf(name); return at < 0 ? prefer.length : at; };
+  const usable = covering(roots, uri).filter((entry) => allowed({ system: entry.system, instance: entry.instance }));
+  return usable.sort((a, b) => (b.root.uri.length - a.root.uri.length) || (rank(a.instance) - rank(b.instance)))[0];
 }
 
 /** Routes resource calls to the systems that serve them. */
@@ -60,11 +90,7 @@ export class PeerResourceRouter implements ResourceRouter {
   }
 
   route(uri: ResourceUri): RoutedRoot | undefined {
-    let best: RoutedRoot | undefined;
-    for (const entry of this.roots()) {
-      if (underRoot(uri, entry.root.uri) && (best === undefined || entry.root.uri.length > best.root.uri.length)) { best = entry; }
-    }
-    return best;
+    return routeAmong(this.roots(), uri);
   }
 
   async refresh(system: SystemName, instance?: InstanceName): Promise<void> {

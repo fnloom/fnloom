@@ -6,7 +6,8 @@
  * gets focus again, a sign-in with a code through fnloom.com (first on plain http at a network address, which fnloom.com
  * can't send a browser back to), or a pasted token (with a self-hosted server's address). Location: each field in order, typed, or
  * chosen from the service's own values a level at a time (open a folder, go back up, choose the folder you are in).
- * When the service says the sign-in must be made again, it says so above the sign-in buttons.
+ * When the service says the sign-in must be made again, it says so above the sign-in buttons. A field that takes several
+ * values (`multiple`: fs's folders) lists each one chosen with a way to take it out, and each choice adds one more.
  *
  * One sign-in for the connect page and the sources: the accounts listed are every one the person has with the kind's
  * provider, wherever they signed in (a calendar's connect page, another source), each once, the default marked and
@@ -18,7 +19,8 @@ import { safeHref } from '@fnloom/sdk';
 import { PROVIDER_LABELS, type ConnectionId, type SourceChoice, type SourceKindInfo, type SourceSignIn } from '@fnloom/core';
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { UiBadge, UiBanner, UiButton, UiInput } from '../../../ui/index.ts';
-import { readLocation, withLocationField } from '../logic/sources.ts';
+import { locationValues } from '@fnloom/core';
+import { readLocation, withLocationField, withLocationValue, withoutLocationValue } from '../logic/sources.ts';
 import type { SignInWays, SourcesStore } from '../state/sources.ts';
 import SecureAddressHelp from '../../../components/SecureAddressHelp.vue';
 import CodeSignInDialog from '../../../connect/CodeSignInDialog.vue';
@@ -204,11 +206,32 @@ function setField(name: string, value: string, label?: string): void {
   emit('update:location', withLocationField(props.info, props.location, name, value));
 }
 
+/** Whether a field takes several values. */
+const many = (name: string): boolean => fields.value.some((field) => field.name === name && field.multiple === true);
+/** The words for one value of a field that takes several. */
+const valueLabels = ref<Record<string, string>>({});
+/** Choose a value: one more for a field that takes several, else the field's value. */
+function choose1(name: string, value: string, label: string): void {
+  if (!many(name)) { setField(name, value, label); return; }
+  valueLabels.value = { ...valueLabels.value, [value]: label };
+  emit('update:location', withLocationField(props.info, props.location, name, withLocationValue(props.location[name], value)));
+}
+function unchoose(name: string, value: string): void {
+  emit('update:location', withLocationField(props.info, props.location, name, withoutLocationValue(props.location[name], value)));
+}
+
 /** The fields before one, as the service is asked for its values (another repository has other folders). */
 function before(field: string): Record<string, string> {
   const at = fields.value.findIndex((one) => one.name === field);
   const names = new Set(fields.value.slice(0, Math.max(0, at)).map((one) => one.name));
   return Object.fromEntries(Object.entries(readLocation(props.location)).filter(([key]) => names.has(key)));
+}
+
+/** A required pick field before this one that is still empty (the instance before its folders), in words, or ''. */
+function missingBefore(field: string): string {
+  const at = fields.value.findIndex((one) => one.name === field);
+  const empty = fields.value.slice(0, Math.max(0, at)).find((one) => one.required === true && one.pick === true && (props.location[one.name] ?? '').trim() === '');
+  return empty === undefined ? '' : `Choose the ${empty.label.toLowerCase()} first.`;
 }
 
 /** Whether a field's values are still open (the person may have closed them while they loaded). */
@@ -232,16 +255,18 @@ function openChoice(choice: SourceChoice): void { if (browsing.value !== undefin
 function up(level: number): void { if (browsing.value !== undefined) { void load({ ...browsing.value, trail: browsing.value.trail.slice(0, level) }); } }
 function pick(choice: SourceChoice): void {
   if (browsing.value === undefined) { return; }
-  setField(browsing.value.field, choice.value, browsing.value.trail.length === 0 ? choice.label : [...browsing.value.trail.map((one) => one.label), choice.label].join(' / '));
-  browsing.value = undefined;
+  const field = browsing.value.field;
+  choose1(field, choice.value, browsing.value.trail.length === 0 ? choice.label : [...browsing.value.trail.map((one) => one.label), choice.label].join(' / '));
+  // a field that takes several stays open where it is, for the next one
+  if (!many(field)) { browsing.value = undefined; }
 }
 /** Choose the level open now (the folder you are in). */
 function pickHere(): void {
   const trail = browsing.value?.trail ?? [];
   const here = trail.at(-1);
   if (browsing.value === undefined || here === undefined) { return; }
-  setField(browsing.value.field, here.value, trail.map((one) => one.label).join(' / '));
-  browsing.value = undefined;
+  choose1(browsing.value.field, here.value, trail.map((one) => one.label).join(' / '));
+  if (!many(browsing.value.field)) { browsing.value = undefined; }
 }
 
 const accountLine = (one: SourceSignIn): string => [
@@ -324,11 +349,26 @@ const accountLine = (one: SourceSignIn): string => [
         />
         <div v-else class="pick" :data-testid="`source-where-${field.name}`">
           <span class="pick-label">{{ field.label }}<span v-if="field.required" aria-hidden="true"> *</span></span>
-          <div class="row">
+          <template v-if="field.multiple === true">
+            <ul v-if="locationValues(location[field.name]).length > 0" class="values" data-testid="source-where-values">
+              <li v-for="value in locationValues(location[field.name])" :key="value" :data-value="value">
+                <span class="chosen">{{ valueLabels[value] ?? value }}</span>
+                <UiButton size="sm" variant="ghost" icon="x" :aria-label="`Take out ${value}`" data-testid="source-where-unchoose" @click="unchoose(field.name, value)">Take out</UiButton>
+              </li>
+            </ul>
+            <p v-else class="dim" data-testid="source-where-chosen">Nothing chosen</p>
+            <div class="row">
+              <UiButton size="sm" variant="secondary" icon="folder" :disabled="needsSignIn || missingBefore(field.name) !== ''" data-testid="source-browse" @click="browse(field.name)">
+                {{ locationValues(location[field.name]).length > 0 ? 'Add another…' : 'Choose…' }}
+              </UiButton>
+            </div>
+          </template>
+          <div v-else class="row">
             <span class="chosen" data-testid="source-where-chosen">{{ (location[field.name] ?? '') === '' ? 'Nothing chosen' : (labels[field.name] ?? location[field.name]) }}</span>
-            <UiButton size="sm" variant="secondary" icon="folder" :disabled="needsSignIn" data-testid="source-browse" @click="browse(field.name)">Choose…</UiButton>
+            <UiButton size="sm" variant="secondary" icon="folder" :disabled="needsSignIn || missingBefore(field.name) !== ''" data-testid="source-browse" @click="browse(field.name)">Choose…</UiButton>
             <UiButton v-if="(location[field.name] ?? '') !== '' && field.required !== true" size="sm" variant="ghost" @click="setField(field.name, '')">Clear</UiButton>
           </div>
+          <p v-if="missingBefore(field.name) !== ''" class="dim">{{ missingBefore(field.name) }}</p>
           <p v-if="field.hint" class="dim">{{ field.hint }}</p>
           <p v-if="needsSignIn" class="dim">Sign in first to choose.</p>
           <div v-if="browsing?.field === field.name" class="browser" data-testid="source-choices">
@@ -383,6 +423,8 @@ p { margin: 0; }
 .paste-form { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
 .pick { display: grid; gap: var(--space-1); }
 .pick-label { font-weight: var(--weight-medium); font-size: var(--text-sm); }
+.values { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.values li { display: flex; gap: var(--space-2); align-items: center; padding: 2px var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .chosen { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .browser { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .trail { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; font-size: var(--text-sm); }

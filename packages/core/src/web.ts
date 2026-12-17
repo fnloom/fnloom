@@ -60,7 +60,7 @@ import {
   ContextUsageQuery, ContextUsageView, ContributorsQuery, ContributorsView, ContextBudgetSetArgs, ContextBudgetClearArgs, ContextBudgetResult, ContextPagePrefs,
 } from './context-insight.ts';
 import {
-  ContextBulkResult, ContextDecideArgs, ContextDecideResult, ContextEditArgs, ContextExportArgs, ContextExportResult, ContextGroupAddArgs, ContextGroupRemoveArgs, ContextGroupsQuery,
+  ContextBulkResult, ContextDecideArgs, ContextDecideResult, ContextEditArgs, ContextExportArgs, ContextExportResult, ContextGroupAddArgs, ContextGroupDeleteArgs, ContextGroupDeleted, ContextGroupRemoveArgs, ContextGroupSwitchArgs, ContextGroupsQuery,
   ContextGroupTree, ContextGroupUpdateArgs, ContextGroupView, ContextHistoryPage, ContextHistoryQuery, ContextImportArgs, ContextImportResult, ContextMoveArgs, ContextOwnerSetArgs,
   ContextProposalsPage, ContextProposalsQuery, ContextRevertArgs, ContextSweepArgs, ContextWriteResult, ForgetResult, RememberResult, SweepSummary,
 } from './context-owners.ts';
@@ -258,7 +258,8 @@ export type SystemView = z.infer<typeof SystemView>;
 
 /** What a browser watching one session hears. */
 export const SessionEvent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('message'), message: ChatMessage }),
+  /** `clientId`: the id the sending browser gave a person's message (`send`), on the event the send made, never stored. */
+  z.object({ type: z.literal('message'), message: ChatMessage, clientId: z.string().optional() }),
   /** Streaming text of an assistant message. */
   z.object({ type: z.literal('token'), message: MessageId, text: z.string() }),
   /** Streaming reasoning of an assistant message. */
@@ -451,7 +452,11 @@ export const chatSlice = spec({
      * agent, and a reply to another person's message to no agent.
      */
     send: {
-      body: z.object({ session: SessionId, parts: z.array(OutgoingPart).min(1), replyTo: MessageId.optional(), replyAll: z.boolean().optional(), client: ClientInfo }),
+      body: z.object({
+        session: SessionId, parts: z.array(OutgoingPart).min(1), replyTo: MessageId.optional(), replyAll: z.boolean().optional(), client: ClientInfo,
+        /** The sending browser's own id for this message: its live `message` event carries it back, so the browser swaps its shown-at-once copy for it. */
+        clientId: z.string().max(64).optional(),
+      }),
       response: z.object({ turn: TurnId, message: ChatMessage }),
       ws: 'send',
     },
@@ -940,6 +945,8 @@ export const contextOwnersSlice = spec({
     addContextGroup: { body: ContextGroupAddArgs, response: ContextGroupView, ws: 'addContextGroup' },
     updateContextGroup: { body: ContextGroupUpdateArgs, response: ContextGroupView, ws: 'updateContextGroup' },
     removeContextGroup: { body: ContextGroupRemoveArgs, response: z.object({ removed: z.boolean(), moved: z.number().int().min(0) }), ws: 'removeContextGroup' },
+    switchContextGroup: { body: ContextGroupSwitchArgs, response: ContextGroupView, ws: 'switchContextGroup' },
+    deleteContextGroup: { body: ContextGroupDeleteArgs, response: ContextGroupDeleted, ws: 'deleteContextGroup' },
     editContext: { body: ContextEditArgs, response: ContextWriteResult, ws: 'editContext' },
     moveContext: { body: ContextMoveArgs, response: ContextBulkResult, ws: 'moveContext' },
     setContextOwner: { body: ContextOwnerSetArgs, response: ContextBulkResult, ws: 'setContextOwner' },

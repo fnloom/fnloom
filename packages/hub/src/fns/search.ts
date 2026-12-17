@@ -16,7 +16,7 @@
  * (`niches`), so an ordinary request finds the fns and guides it needs first; it stays searchable. A model's search
  * (`Asker.forModel`) never finds a fn whose visibility leaves the model out, since it could never load it.
  */
-import { effectsLine, hitAnswer, modelSeesContext, searchStatuses, nicheOf, QualifiedName, slashedName, typeMatches, type SystemName, type ContextRecord, type Filter, type IndexedKind, type SearchSection, type RegistryEffect, type FnRecord, type FnSearchHit, type FnSearchPage, type FnSearchQuery, type RowOf, type SearchHit, type SearchItemKind } from '@fnloom/core';
+import { effectsLine, switchedOff, hitAnswer, modelSeesContext, searchStatuses, nicheOf, QualifiedName, slashedName, typeMatches, type SystemName, type ContextRecord, type Filter, type IndexedKind, type SearchSection, type RegistryEffect, type FnRecord, type FnSearchHit, type FnSearchPage, type FnSearchQuery, type RowOf, type SearchHit, type SearchItemKind } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import type { AccessService } from '../access/index.ts';
 import { seesContextAs } from '../access/scope.ts';
@@ -86,7 +86,7 @@ function contextWanted(query: FnSearchQuery, record: ContextRecord, forModel: bo
   if (record.status === 'pending_plan') return false;
   if (forModel && !modelSeesContext(record)) return false;
   if (query.off === true) return true;
-  return record.systemOff !== true && searchStatuses(query).has(record.status);
+  return !switchedOff(record) && searchStatuses(query).has(record.status);
 }
 
 /** Whether a context item is a memory of one of the query's scopes, when the query names any. */

@@ -15,7 +15,8 @@ import type {
 
 /** Every internal event, by name. */
 export interface HubEvents {
-  'message': { message: ChatMessage };
+  /** `clientId`: the sending browser's id for a person's message (`send`), so it can match its echo. */
+  'message': { message: ChatMessage; clientId?: string | undefined };
   'message.token': { session: SessionId; message: MessageId; text: string };
   'message.reasoning': { session: SessionId; message: MessageId; text: string };
   /** A whole cite of an assistant message streaming in (citations on); the token after it carries its marker. */
@@ -206,7 +207,7 @@ export type PermissionChange =
   /** A person joined or left a group. */
   | { readonly kind: 'membership'; readonly group: ActorId; readonly user: ActorId; readonly member: boolean }
   /** A context group (its managers, members and rules) was added, changed or removed. */
-  | { readonly kind: 'context-group'; readonly group: string; readonly action: 'added' | 'updated' | 'removed' }
+  | { readonly kind: 'context-group'; readonly group: string; readonly action: 'added' | 'updated' | 'removed' | 'switched-off' | 'switched-on' | 'deleted' }
   /** A chat was shared with a person (to read it, or to send in it too), or no longer is (`none`). */
   | {
     readonly kind: 'chat'; readonly session: SessionId; readonly owner: ActorId; readonly user: ActorId; readonly access: ChatAccess | 'none';

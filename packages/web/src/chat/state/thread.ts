@@ -116,6 +116,12 @@ export interface PendingSend {
   readonly parts: readonly OutgoingPart[];
   /** When it was sent (ms since the epoch). */
   readonly at: number;
+  /**
+   * This browser's id for the message, sent with it: the hub's live `message` event for it carries it back, often
+   * before the send itself answers, and the shown-at-once copy is swapped for the real message then, so it never
+   * shows twice.
+   */
+  readonly clientId: string;
 }
 
 /** What undoing one or more turns did, together. */
@@ -621,11 +627,12 @@ export class ThreadStore {
   async send(outgoing: Outgoing, failed = "Couldn't send that. Your message is back in the box."): Promise<boolean> {
     if (this.sending.value || outgoing.parts.length === 0) { return false; }
     this.sending.value = true;
-    this.pending.value = { parts: outgoing.parts, at: this.#deps.clock() };
+    const clientId = sendId();
+    this.pending.value = { parts: outgoing.parts, at: this.#deps.clock(), clientId };
     this.problem.value = '';
     try {
       const sent = await this.#deps.api.send.call({
-        session: this.id, parts: [...outgoing.parts], client: this.#deps.client(),
+        session: this.id, parts: [...outgoing.parts], client: this.#deps.client(), clientId,
         ...(outgoing.replyTo === undefined ? {} : { replyTo: outgoing.replyTo }), ...(outgoing.replyAll === true ? { replyAll: true } : {}),
       });
       this.messages.value = upsertMessage(this.messages.value, sent.message);
@@ -1095,6 +1102,8 @@ export class ThreadStore {
         // someone said something new: what was suggested before it no longer follows
         if (message.role === 'user' && !this.messages.value.some((m) => m.id === message.id)) { this.chatSuggestions.value = []; }
         this.messages.value = upsertMessage(this.messages.value, message);
+        // the echo of this browser's own send: the real message takes the shown-at-once copy's place, in the same tick
+        if (event.clientId !== undefined && this.pending.value?.clientId === event.clientId) { this.pending.value = undefined; }
         if (message.role === 'assistant' && message.turn === this.awaiting.value) { this.awaiting.value = undefined; }
         void this.#fetchRuns(message.runs);
         return;
@@ -1261,4 +1270,11 @@ function textOf(message: ChatMessage): string {
 /** Who is in a chat and as what, as one string to compare. */
 function peopleKey(participants: Session['participants']): string {
   return participants.map((p) => `${p.actor}:${p.role}`).sort().join(',');
+}
+
+/** A fresh id for one send (`PendingSend.clientId`): random, so two tabs never share one. */
+function sendId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }

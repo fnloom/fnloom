@@ -323,6 +323,12 @@ export const ContextRecord = z.object({
   /** Its system's context is switched off (`SystemEnabled.context`); kept apart from `status`, so switching the system back on restores each item's own status. */
   systemOff: z.boolean().optional(),
   /**
+   * Its context group (or one above it) is turned off (`ContextGroupRecord.off`): kept, but never offered, injected,
+   * searched or loaded. Kept apart from `status`, and written by the store whenever the item or a group changes, so
+   * turning the group back on restores each item's own status.
+   */
+  groupOff: z.boolean().optional(),
+  /**
    * When its text last changed: what its declaration says (`ContextDecl.lastModified`), else for a system's own
    * context when the hub first saw its current version, for a resource's the resource's modified time, otherwise when
    * it was written. Duplicates compare it: the older item is the one flagged.
@@ -370,12 +376,18 @@ export const ContextRecord = z.object({
 export type ContextRecord = z.infer<typeof ContextRecord>;
 
 /**
- * Whether a context item is out of use: switched off with all its system's context (`systemOff`), or a status other
- * than `active` and `pending_removal` (`LIVE_STATUSES`). Off items are never chosen for a model, searched by default or
- * loaded; a `not_applicable` item with an answer can still be read by name or asked for (`modelSeesContext`).
+ * Whether a context item is out of use: switched off with all its system's context (`systemOff`), in a group that is
+ * turned off (`groupOff`), or a status other than `active` and `pending_removal` (`LIVE_STATUSES`). Off items are never
+ * chosen for a model, searched by default or loaded; a `not_applicable` item with an answer can still be read by name
+ * or asked for (`modelSeesContext`).
  */
-export function contextOff(record: Pick<ContextRecord, 'status' | 'systemOff'>): boolean {
-  return record.systemOff === true || !liveStatus(record.status);
+export function contextOff(record: Pick<ContextRecord, 'status' | 'systemOff' | 'groupOff'>): boolean {
+  return switchedOff(record) || !liveStatus(record.status);
+}
+
+/** Whether an item is switched off whatever its status: its system's context, or its group, is off. */
+export function switchedOff(record: Pick<ContextRecord, 'systemOff' | 'groupOff'>): boolean {
+  return record.systemOff === true || record.groupOff === true;
 }
 
 /** Whether an item has an answer: text a model can read. A `pending_plan` question has none until it is answered. */
@@ -388,8 +400,8 @@ export function contextAnswered(record: Pick<ContextRecord, 'decl' | 'status'>):
  * `not_applicable` one that has an answer. Never a hidden, pending-approval or pending-plan item, nor a not-applicable
  * one with no answer.
  */
-export function modelSeesContext(record: Pick<ContextRecord, 'status' | 'systemOff' | 'decl'>): boolean {
-  if (record.systemOff === true) return false;
+export function modelSeesContext(record: Pick<ContextRecord, 'status' | 'systemOff' | 'groupOff' | 'decl'>): boolean {
+  if (switchedOff(record)) return false;
   return liveStatus(record.status) || (record.status === 'not_applicable' && contextAnswered(record));
 }
 

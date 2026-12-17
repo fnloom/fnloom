@@ -44,7 +44,7 @@ type Route<E extends HubEventName> = (data: HubEvents[E], to: WebAudience) => vo
 
 /** Every relayed bus event. Events browsers don't hear (resources, internal catalog detail) are absent. */
 export const ROUTES: { readonly [E in HubEventName]?: Route<E> } = {
-  'message': ({ message }, to) => { to.session(message.session, { type: 'message', message }); },
+  'message': ({ message, clientId }, to) => { to.session(message.session, { type: 'message', message, ...(clientId === undefined ? {} : { clientId }) }); },
   'message.token': ({ session, message, text }, to) => { to.session(session, { type: 'token', message, text }); },
   'message.reasoning': ({ session, message, text }, to) => { to.session(session, { type: 'reasoning', message, text }); },
   'message.cite': ({ session, message, cite }, to) => { to.session(session, { type: 'cite', message, cite }); },

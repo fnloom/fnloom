@@ -144,13 +144,20 @@ export function textParts(text: string, mentions: readonly DraftMention[]): Outg
   return parts.filter((part) => part.type !== 'text' || part.text.trim() !== '');
 }
 
-/** The parts a draft sends: a leading command (its args from the first line), then the text with its chips. */
+/**
+ * The parts a draft sends: a leading command (its args from the first line), then the text with its chips. A command
+ * that takes no args takes nothing from the line either: everything after its name (`/context etc etc` → `etc etc`) is
+ * the message, sent with the command.
+ */
 export function draftParts(text: string, mentions: readonly DraftMention[], commands: readonly Command[]): OutgoingPart[] {
   const trimmed = text.trim();
   const command = leadingCommand(trimmed, commands);
   if (command === undefined) { return textParts(trimmed, mentions); }
-  const [first = '', ...lines] = trimmed.split('\n');
-  const rest = first.slice(command.name.length + 1);
+  const after = trimmed.slice(command.name.length + 1);
+  if (command.args.length === 0) {
+    return [{ type: 'command', context: command.context, args: {} }, ...textParts(after.trim(), mentions)];
+  }
+  const [rest = '', ...lines] = after.split('\n');
   const body = lines.join('\n').trim();
   return [{ type: 'command', context: command.context, args: commandArgs(command, rest) }, ...textParts(body, mentions)];
 }

@@ -6,11 +6,12 @@
  */
 import { PeopleRules } from '../access/people.ts';
 import { ApiError } from '@ayepi/core';
-import { ConnectionId, type QualifiedName, type ResolvedRole, type ResourceUri } from '@fnloom/core';
+import { ConnectionId, instanceDescription, type QualifiedName, type ResolvedRole, type ResourceUri } from '@fnloom/core';
 import { allRows } from '../store/rows.ts';
 import { ContextOwnership } from '../context-owners/service.ts';
 import { ContextSweeper } from '../context-owners/sweep.ts';
 import { ContextFolders } from '../context-owners/folder.ts';
+import { GroupDeletion } from '../context-owners/delete.ts';
 import { ContextInsight } from '../context-insight/index.ts';
 import { LedgerSpend } from '../execution/spend.ts';
 import { roleModel } from '../models/roles.ts';
@@ -55,7 +56,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     store, content, raw, converters, models, log, clock, settings, tasks: () => hub.workers.tasks,
     onForms: (record) => { bus.publish('resource.forms', { uri: record.uri, forms: badges(record) }); },
     // a chat's agent never reads what an instance it turned off serves
-    inChat: chatInstanceReads({ store: () => store, route: (uri) => hub.link.resources.route(uri) }),
+    inChat: chatInstanceReads({ store: () => store, roots: () => hub.link.resources.roots() }),
   });
   const reader = new FormReader({
     store, content, forms, readChars: settings.FNLOOM_READ_CHARS,
@@ -111,12 +112,21 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
       const records = (await allRows(store.table('systems'))).filter((record) => record.status !== 'removed');
       return Promise.all(records.map(async (record) => ({ name: record.name, manifest: await hub.catalog.manifest(record.name) })));
     },
-    link: (system) => hub.link.connections.connection(system),
+    link: (system, instance) => hub.link.connections.connection(system, instance),
+    // a per-instance kind (fs) offers the system's instances that aren't removed, connected or not
+    instances: async (system) => {
+      const rows = (await allRows(store.table('instances'), { where: { system } })).filter((row) => row.status !== 'removed');
+      return rows.map((row) => ({ name: row.instance, description: instanceDescription(row), connected: hub.link.connections.connection(system, row.instance) !== undefined }));
+    },
+    rootUri: (system, instance, root) => hub.link.resources.roots().find((one) => one.system === system && one.instance === instance && one.root.name === root)?.root.uri,
+    access: (actor) => hub.access.scope(actor),
     token: (connection, owner) => hub.connections.providerToken(ConnectionId.parse(connection), owner),
     has: (capability) => hub.capabilities.has(capability),
     log,
   });
   sourceKinds.useSystems(systemKinds);
+  // absolute removal: what a source does to the files it drops, and removing a group with everything in it
+  const removal = new AbsoluteRemoval({ store, graph: () => hub.contextor.graph, indexer: () => hub.index.indexer, content, clock, log, onContext });
   // context sources: their file picker by the Source file picker role (else Decisions), an LLM by the metadata role's model
   const sources = new ContextSources({
     store, clock, log, bus, hubActor, owners: () => owners, library: () => library, forms: () => forms, context: () => context, content,
@@ -127,7 +137,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
         return view.from === 'setting' && view.choice !== undefined ? roleModel(view.choice) : undefined;
       },
     }),
-    removal: new AbsoluteRemoval({ store, graph: () => hub.contextor.graph, indexer: () => hub.index.indexer, content, clock, log, onContext }),
+    removal,
     queue: new InlineImportQueue(log, settings.FNLOOM_SOURCE_IMPORTS),
     kinds: sourceKinds,
     models: () => hub.execution.llm.models(),
@@ -174,7 +184,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
   let stopSourceSystems: (() => void) | undefined;
   return {
     services: {
-      library, forms, reader, context, questions, owners, sweep, folders: new ContextFolders({ store, owners: () => owners, clock }), insight, sources,
+      library, forms, reader, context, questions, owners, sweep, groupDeletion: new GroupDeletion({ store, log, owners: () => owners, sources: () => sources, removal: () => removal }), folders: new ContextFolders({ store, owners: () => owners, clock }), insight, sources,
       // a model that can't see reads an image as a block it can ask about while the describe role has a model
       content: new FormMessageContent({ forms, reader, content, log, answersImages: async () => (await models.model('description')) !== undefined, tasks: () => hub.workers.tasks }),
       images: new HubImageQuestions({ forms, content, models, tasks: () => hub.workers.tasks }),

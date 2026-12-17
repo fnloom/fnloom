@@ -16,14 +16,14 @@
  * changed; removals stay removed.
  *
  * Kinds: `zip`, `files` and `local-folder` are built in. Cloud kinds (`google-drive`, `sharepoint`, `github`, `gitlab`,
- * `dropbox`) plug in through the hub's source kinds (`SourceKindInfo.available` says when one is not on this hub). The
- * rules are matched here, so the browser applies the same rules to a folder it walks as the hub applies to a zip.
+ * `dropbox`) and `fs` (folders on a machine the fs system serves) plug in through the hub's source kinds, mostly from the
+ * systems that offer them (`SourceKindInfo.available` says when one is not on this hub). The rules are matched here, so the browser applies the same rules to a folder it walks as the hub applies to a zip.
  */
 import { z } from 'zod';
 import { ContextGroupId } from './context-owners.ts';
 import { NewContextStatus } from './context-questions.ts';
 import { ProviderConnect } from './connect-providers.ts';
-import { SourceKind, SourceLocationField, SourceScheduleMode } from './source-kinds.ts';
+import { SourceKind, SourceLocationField, SourceScheduleMode, SourceStartRules } from './source-kinds.ts';
 import { ActorId, IDS, PageRequest, QualifiedName, SystemName, Timestamp, Usd, page } from './primitives.ts';
 import { ContentRef, ResourceUri } from './resources.ts';
 
@@ -62,6 +62,10 @@ export const SourceKindInfo = z.object({
   connect: ProviderConnect.optional(),
   /** What the wizard asks for, in order (each goes in the source's `location`). */
   location: z.array(SourceLocationField).optional(),
+  /** Its sources each use one instance of its system: the first location field (`instance`) chooses it. */
+  perInstance: z.boolean().optional(),
+  /** The file rules a new source of it starts with in the wizard; absent: the usual ones. */
+  startRules: SourceStartRules.optional(),
 });
 export type SourceKindInfo = z.infer<typeof SourceKindInfo>;
 
@@ -218,7 +222,7 @@ export type SourcePause = z.infer<typeof SourcePause>;
  * Where a source's files come from, by kind: for a local folder the label the browser gave it (its folder name); for
  * cloud kinds the repository and ref, drive folder, site and library, or path.
  */
-export const SourceLocation = z.record(z.string().min(1).max(60), z.string().max(1000));
+export const SourceLocation = z.record(z.string().min(1).max(60), z.string().max(4000));
 export type SourceLocation = z.infer<typeof SourceLocation>;
 
 /** A source (`contextSources`). */

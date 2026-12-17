@@ -4,7 +4,7 @@
  * under their parents (folded and unfolded here), each with how many items live in it, how many proposals wait for
  * the person there, and their level (view, add, manage). Choosing a group filters the list to it (`select`, '' for
  * every group); a group the person manages offers its settings (`manage`), and "New" adds one under the chosen
- * group when they manage it. An admin (`topLevel`) also gets "New top-level group" under the tree (`add` with no parent).
+ * group when they manage it. A group turned off (or under one) says "Off"; a removed system's group says "Gone". An admin (`topLevel`) also gets "New top-level group" under the tree (`add` with no parent).
  */
 import type { ContextGroupId, ContextGroupView } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -69,6 +69,8 @@ function fold(id: ContextGroupId): void {
             <span v-if="row.group.proposals > 0" class="waiting" :title="`${row.group.proposals} proposals wait for you`" data-testid="group-proposals">{{ row.group.proposals }}</span>
             <span class="count">{{ row.group.items }}</span>
           </button>
+          <UiBadge v-if="row.group.off === true || row.group.offAbove !== undefined" tone="warn" class="level" :title="row.group.off === true ? 'Turned off: nothing in it reaches chats or searches' : `Off with ${row.group.offAbove ?? ''}`" data-testid="group-off">Off</UiBadge>
+          <UiBadge v-if="row.group.orphaned === true" tone="neutral" class="level" title="Its system is no longer installed" data-testid="group-orphaned-badge">Gone</UiBadge>
           <UiBadge v-if="row.group.level !== 'view'" :tone="row.group.level === 'manage' ? 'accent' : 'neutral'" class="level">{{ LEVEL_WORDS[row.group.level].label }}</UiBadge>
           <button
             v-if="row.group.level === 'manage'" type="button" class="gear" :aria-label="`Settings of ${row.group.name}`" data-testid="group-manage"

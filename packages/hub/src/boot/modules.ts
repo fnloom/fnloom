@@ -233,7 +233,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           store: () => hub.store, capabilities: () => hub.capabilities, bus: () => hub.bus, clock: hub.clock, log: hub.log,
         }), linkReadsPlugin({
           store: () => hub.store, access: (actor) => hub.access.scope(actor), router: () => hub.link.resources, reader: () => hub.resources.reader, pairing: () => hub.link.pairing,
-          inChat: chatInstanceReads({ store: () => hub.store, route: (uri) => hub.link.resources.route(uri) }),
+          inChat: chatInstanceReads({ store: () => hub.store, roots: () => hub.link.resources.roots() }),
         })],
       };
     },

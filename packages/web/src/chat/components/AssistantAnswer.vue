@@ -16,17 +16,19 @@
  * with its status) and then its words, attachments and links; a call that waits on the person still shows its card, and
  * so, in its place, does a call of a fn that declared it is never grouped (`ungrouped`), which no grouped
  * level folds into a group either.
- * Tapping the line opens the grouped view with reasoning under it (`denseOpen`, the caller's, per answer). The line is
+ * Tapping the line opens the grouped view with reasoning under it (`denseOpen`, the caller's, per answer); on a phone
+ * (`denseSheet`) it opens the calls and reasoning in a bottom sheet instead, which can be dragged to full screen, and
+ * the answer stays as its line and words. The line is
  * there from the answer's first draw while it arrives and stays once drawn, so nothing moves when it starts or ends.
  */
 import type { ChatMessage, Display, Link, MessagePart, RunId } from '@fnloom/core';
 import { computed, h, ref, watch, type VNode } from 'vue';
-import { UiAvatar, UiIcon, UiMarkdown, fullTime, relativeTime } from '../../ui/index.ts';
+import { UiAvatar, UiIcon, UiMarkdown, UiSheet, fullTime, relativeTime } from '../../ui/index.ts';
 import { groupPieces, mergeReasoning, needsPerson, splitAlone, type GroupedPiece } from '../logic/groups.ts';
 import { denseLatest, denseSummary } from '../logic/dense.ts';
 import DenseLine from './DenseLine.vue';
 import type { HeldSystem } from '../logic/held.ts';
-import { lineHasNews, runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
+import { runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
 import { answerPieces, type AnswerPiece, type AnswerSegment } from '../logic/thread.ts';
 import AttachmentCard from './AttachmentCard.vue';
@@ -38,7 +40,7 @@ import MessageActions from './MessageActions.vue';
 import ReasoningBlock from './ReasoningBlock.vue';
 import RunGroup from './RunGroup.vue';
 import RunList from './RunList.vue';
-import StatusLine from './StatusLine.vue';
+import LiveSlot from './LiveSlot.vue';
 import TypingDots from './TypingDots.vue';
 import type { GroupStep, MessageAction, RenderView } from './types.ts';
 
@@ -61,7 +63,7 @@ const props = withDefaults(defineProps<{
   ungroupedOf?: (run: RunView) => boolean;
   attachmentView: (part: Attachment) => RenderView<'attachment'> | undefined;
   actions: readonly MessageAction[];
-  /** The line under an answer in flight. */
+  /** The live turn's line, given only to the answer of the turn in flight: its place (`LiveSlot`) is kept until the turn ends. */
   statusLine?: Line | undefined;
   /** Nothing has arrived yet: show the typing indicator. */
   waiting?: boolean;
@@ -90,11 +92,13 @@ const props = withDefaults(defineProps<{
   dense?: boolean;
   /** Whether this answer's dense line is open (the caller remembers it per answer). */
   denseOpen?: boolean;
+  /** On a phone: the dense line opens the answer's calls in a bottom sheet (`UiSheet`), not under the line. */
+  denseSheet?: boolean;
   /** The models that wrote it, as a quiet tag in its head (every model with its calls on hover); none when unknown or hidden. */
   modelTag?: { readonly text: string; readonly title: string } | undefined;
 }>(), {
   modelTag: undefined,
-  groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false, dense: false, denseOpen: false,
+  groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false, dense: false, denseOpen: false, denseSheet: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
   grouped: true, canReview: false, held: () => [], displayOf: () => (): Display => 'card', ungroupedOf: (): boolean => false, liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
 
@@ -121,7 +125,13 @@ const hide = computed(() => !props.dense && props.hideReasoning);
 /** Calls are grouped: always in Dense. */
 const grouping = computed(() => props.dense || props.grouped);
 /** The dense line is closed: the answer shows as its line and its words. */
-const denseClosed = computed(() => props.dense && !props.denseOpen);
+const denseClosed = computed(() => props.dense && (props.denseSheet || !props.denseOpen));
+/** The dense sheet is open (a phone's dense line was tapped); this answer's own, not remembered. */
+const sheetOpen = ref(false);
+/** The dense line opened or closed: the sheet on a phone, else the caller's open state. */
+function denseToggle(open: boolean): void {
+  if (props.denseSheet) { sheetOpen.value = open; } else { emit('denseToggle', open); }
+}
 
 /**
  * The calls of a piece that take a place in the answer's shape: by their fn's display, not their status, so a call
@@ -136,7 +146,7 @@ const pieced = computed(() => new Map(props.messages.map((m) => {
 })));
 const piecesOf = (message: ChatMessage): AnswerPiece[] => pieced.value.get(message.id) ?? [];
 /** Reasoning still arriving: the last piece of a streaming message. */
-const thinking = (message: ChatMessage, piece: AnswerPiece): boolean => message.status === 'streaming' && piecesOf(message).at(-1)?.key === piece.key;
+const thinking = (message: ChatMessage, piece: { readonly key: string }): boolean => message.status === 'streaming' && piecesOf(message).at(-1)?.key === piece.key;
 /** A message's runs by id, for its run pieces. */
 // a failed run tried again later in the answer is marked `retried`, so it shows as "failed, retried", not a failure
 const runsById = computed(() => new Map(withRetries(props.messages.flatMap((m) => props.runsOf(m))).map((run) => [run.id, run])));
@@ -246,6 +256,18 @@ const dense = computed(() => ({
 /** In a closed dense answer, the calls that wait on the person: their cards still show, so they can be answered. */
 const waitingRuns = computed(() => (denseClosed.value ? answerRuns.value.filter(needsPerson) : []));
 /**
+ * What the dense sheet lists of a message: its reasoning and its calls in order, as cards (the calls on cards of their
+ * own in the answer, never grouped or waiting on the person, are left out: they show there already).
+ */
+type SheetPiece = { key: string; reasoning: string } | { key: string; runs: RunView[] };
+const sheetPiecesOf = (message: ChatMessage): SheetPiece[] => piecesOf(message).flatMap((piece): SheetPiece[] => {
+  if (piece.kind === 'reasoning') { return [{ key: piece.key, reasoning: piece.text }]; }
+  if (piece.kind !== 'runs') { return []; }
+  const runs = shownIn(piece.runs).filter((run) => !props.ungroupedOf(run) && !needsPerson(run));
+  return runs.length === 0 ? [] : [{ key: piece.key, runs }];
+});
+const sheetEmpty = computed(() => props.messages.every((m) => sheetPiecesOf(m).length === 0));
+/**
  * What a closed dense answer shows of a message: its words, attachments, links and the calls of fns that are never
  * grouped (`ungrouped`), in order.
  */
@@ -305,8 +327,8 @@ function setReasoning(id: string, open: boolean): void {
       </header>
       <div class="body">
         <DenseLine
-          v-if="denseShows" :open="denseOpen" :summary="dense.summary" :latest="dense.latest" :status="dense.status" :streaming="streaming"
-          @update:open="emit('denseToggle', $event)"
+          v-if="denseShows" :open="denseSheet ? sheetOpen : denseOpen" :summary="dense.summary" :latest="dense.latest" :status="dense.status" :streaming="streaming"
+          @update:open="denseToggle"
         />
         <RunList
           v-if="waitingRuns.length > 0" :runs="waitingRuns" :now="now" :collapsed="collapsed" :view-of="viewOf" :show-of="showOf"
@@ -336,7 +358,8 @@ function setReasoning(id: string, open: boolean): void {
         </template>
         <ReasoningBlock v-if="reasoningSlot" class="reasoning-slot" :text="''" :thinking="false" :open="false" aria-hidden="true" inert data-testid="reasoning-slot" />
         <HeldBanner v-for="system in held" :key="system.system" :held="system" :can-review="canReview" @dismiss="emit('dismissHeld', system.system)" />
-        <StatusLine v-if="statusLine && lineHasNews(statusLine) && !denseClosed" :line="statusLine" @tree="emit('tree')" />
+        <!-- the live turn's place for what is happening now: kept, at one height, until the turn ends (a closed dense line shows it instead) -->
+        <LiveSlot v-if="statusLine && !denseClosed" :line="statusLine" :label="`${authorName} is working`" @tree="emit('tree')" />
         <TypingDots v-else-if="pending && !denseShows" :label="`${authorName} is working`" data-testid="answer-typing" />
         <p v-if="uncited" class="uncited" data-testid="answer-uncited"><UiIcon name="info" :size="14" /><span>No citations: this answer doesn’t point to any tool result.</span></p>
       </div>
@@ -344,6 +367,26 @@ function setReasoning(id: string, open: boolean): void {
         <MessageActions class="actions" :actions="actions" @action="emit('action', $event)" />
       </div>
     </div>
+    <UiSheet
+      v-if="denseSheet && denseShows" v-model:open="sheetOpen" :title="dense.summary === '' ? 'What it did' : dense.summary" :description="dense.latest?.text ?? ''"
+      data-testid="dense-sheet"
+    >
+      <div class="sheet-work">
+        <template v-for="message in messages" :key="message.id">
+          <template v-for="piece in sheetPiecesOf(message)" :key="`${message.id}-${piece.key}`">
+            <ReasoningBlock
+              v-if="'reasoning' in piece" :text="piece.reasoning" :thinking="thinking(message, piece)"
+              :open="openReasoning.has(keyOf(message, piece))" @update:open="setReasoning(keyOf(message, piece), $event)"
+            />
+            <RunList
+              v-else :runs="piece.runs" :now="now" :collapsed="collapsed" :view-of="viewOf" :show-of="showOf"
+              @open="emit('runOpen', $event)" @toggle="(id, c) => emit('runToggle', id, c)" @background="emit('background', $event)"
+            />
+          </template>
+        </template>
+        <p v-if="sheetEmpty" class="sheet-empty">{{ streaming ? 'Nothing has run yet.' : 'It ran nothing here.' }}</p>
+      </div>
+    </UiSheet>
   </div>
 </template>
 
@@ -374,6 +417,8 @@ function setReasoning(id: string, open: boolean): void {
 }
 @keyframes caret { 50% { opacity: 0; } }
 .meta { display: flex; min-height: 32px; }
+.sheet-work { display: grid; gap: var(--space-2); min-width: 0; }
+.sheet-empty { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .uncited {
   display: inline-flex; align-items: center; gap: var(--space-2); justify-self: start; margin: 0; padding: 2px var(--space-2); border: 1px dashed var(--border-strong);
   border-radius: var(--radius-full); color: var(--text-dim); font-size: var(--text-xs);

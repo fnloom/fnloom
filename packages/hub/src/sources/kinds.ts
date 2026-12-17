@@ -8,8 +8,8 @@
  */
 import JSZip from 'jszip';
 import {
-  detectMime, normalSourcePath, type CapabilityName, type ContentRef, type ContextSourceRecord, type ListedFile, type ProviderConnect, type SourceFileRecord, type SourceKind, type SourceKindInfo,
-  type SourceLocationField, type SourceScheduleMode, type SystemName,
+  detectMime, normalSourcePath, type ActorId, type CapabilityName, type ContentRef, type ContextSourceRecord, type ListedFile, type ProviderConnect, type SourceFileRecord, type SourceKind, type SourceKindInfo,
+  type SourceLocationField, type SourceScheduleMode, type SourceStartRules, type SystemName,
 } from '@fnloom/core';
 import type { SystemSourceKinds } from './system-kinds.ts';
 
@@ -67,6 +67,15 @@ export interface SourceKindDriver {
   readonly connect?: ProviderConnect;
   /** What the wizard asks for, in order (each goes in the source's `location`). */
   readonly location?: readonly SourceLocationField[];
+  /** Its sources each use one instance of its system (`location.instance`). */
+  readonly perInstance?: boolean;
+  /** The file rules a new source of it starts with in the wizard. */
+  readonly startRules?: SourceStartRules;
+  /**
+   * Whether a person may add or point a source of this kind at a location (an instance they may use, folders under roots
+   * they may see): undefined when they may, else why not, in words.
+   */
+  allows?(location: Readonly<Record<string, string>>, who: { readonly actor: ActorId; readonly admin?: boolean | undefined }): Promise<string | undefined>;
   /** Open the source for a sync (hub-listed kinds). */
   open?(source: ContextSourceRecord, input: SourceOpenInput, signal: AbortSignal): Promise<SourceSession>;
   /** Live sync: watch the service's change feed and call `changed` on a change; returns the stop. */
@@ -80,6 +89,7 @@ const LATER: Readonly<Partial<Record<SourceKind, { readonly label: string; reado
   github: { label: 'GitHub', about: 'A repository\'s files at a branch, updated on every push.', why: 'Coming in a later build, for Enterprise.' },
   gitlab: { label: 'GitLab', about: 'A repository\'s files at a branch, updated on every push.', why: 'Coming in a later build, for Enterprise.' },
   dropbox: { label: 'Dropbox', about: 'A Dropbox folder, kept in step through its change feed.', why: 'Coming in a later build, for Pro and Enterprise.' },
+  fs: { label: 'Folders on a machine', about: 'Folders an fs instance serves, kept in step as their files change.', why: 'Connect the fs system to sync folders from a machine.' },
 };
 
 /** A zip upload: the hub reads its entries, then imports the ones decided in. */
@@ -246,6 +256,8 @@ export class SourceKinds {
         ...(driver.icon === undefined ? {} : { icon: driver.icon }),
         ...(driver.connect === undefined ? {} : { connect: driver.connect }),
         ...(driver.location === undefined ? {} : { location: [...driver.location] }),
+        ...(driver.perInstance === true ? { perInstance: true } : {}),
+        ...(driver.startRules === undefined ? {} : { startRules: driver.startRules }),
       };
     });
   }

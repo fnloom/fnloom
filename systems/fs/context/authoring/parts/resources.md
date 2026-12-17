@@ -7,7 +7,7 @@ summary: "Resources, embedders and sectioners a system serves."
 question: "How does a system serve files or documents as resources?"
 when: "When a system serves files or documents as resources, or adds an embedder or a sectioner."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -61,5 +61,20 @@ matching resources. Declare it with `sectioner({ description, match })`, where `
 `async (text, stat) => sections`. Section keys must come from structure (a heading path, a symbol name), never from
 position, so they survive edits: make them with `sectionKeys(paths)`, which joins each outline path with ` > ` and
 numbers repeats (` ~2`) the same way the hub's own sectioners do.
+
+**Context source kinds.** A system can bring a kind of *context source*: files the hub imports into a context group and
+keeps in step (the Context page's Sources tab). Declare it in the contract's `sources`, by kind, with a
+`SourceKindDecl`: `label`, `about`, the `schedules` it supports (`manual`, `periodic`, `live`), `connect` when its
+sources sign in, and `location`, the fields the add-source wizard asks for in order. A field marked `pick` is chosen
+from values the system gives (`choices`, one level of a tree at a time, `more: true` on a value with more inside);
+`multiple` lets the person choose several (the location keeps them one per line, `locationValues` reads them).
+`perInstance: true` is for a system with many instances (fs on several machines): the hub asks which instance first
+(`location.instance`, among those the person may use), sends every call for the source to that instance, and expects
+each pick value to start with one of that instance's root names, so a person only picks under roots they may see.
+`startRules` gives the file rules a new source starts with (types, `exclude` patterns like `**/node_modules/**`).
+Implement each kind in `sources` with `list` (a page of at most 1000 files from the source's top; `next` while there
+are more, a `cursor` on the last page, `incremental` when only changes are listed), `read` (one file's bytes; refuse
+one over `maxBytes`), `choices`, and for `live` a `watch` that calls `ctx.changed()`. fs's own kind, `fs`, is the
+worked example: `systems/fs/server/sources.ts`.
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

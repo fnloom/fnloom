@@ -4,7 +4,7 @@
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule, type SourceKindDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, action, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
@@ -108,6 +108,27 @@ export const FileTarget = g.obj({ root: g.text(), path: g.text() });
 /** How fns take a path: absolute inside a root, or relative to the first root (or to a root named first). */
 const PATH_DOCS = 'A path inside one of the folders this system serves (its roots): relative to the first root (`docs/a.md`), starting with a root\'s name (`<root name>/docs/a.md`), or absolute inside a root. `/` and folders outside the roots are refused; `.` is the first root.';
 const path = () => g.field(g.text({ minLength: 1 }), { docs: PATH_DOCS });
+
+/**
+ * Folders on this machine as a context source (the Context page's Sources tab): the person picks an fs instance (the
+ * hub asks which, `perInstance`), then folders under its roots; the source's file rules leave out what they say
+ * (`node_modules`, logs and locks to start with; hidden files and folders such as `.git` unless asked), and fs's own
+ * sensitivity rules leave out secrets, gitignored files and keys whatever the rules say. It syncs by hand, every so
+ * often, or live (fs watches the folders and tells the hub when files change).
+ */
+export const FS_SOURCE_KIND: SourceKindDecl = {
+  label: 'Folders on a machine',
+  about: 'Folders an fs instance serves: pick the machine, then folders under its roots. Kept in step as files change; secrets and gitignored files stay out.',
+  icon: 'folder',
+  schedules: ['manual', 'periodic', 'live'],
+  perInstance: true,
+  location: [{ name: 'folders', label: 'Folders', hint: 'Folders under the instance\'s roots; everything inside each is listed.', required: true, pick: true, multiple: true }],
+  startRules: {
+    types: ['documents', 'text', 'data', 'code'],
+    exclude: ['**/node_modules/**', '*.log', '*.lock', 'package-lock.json', '*.min.js', '*.map'],
+    dirsExclude: [],
+  },
+};
 
 /** The shortest timeout `bash` accepts, in milliseconds; a shorter one is refused as invalid input. */
 export const COMMAND_TIMEOUT_MIN = 1_000;
@@ -731,7 +752,9 @@ export const fs = system('fs', {
   // the Machines page's Files tab: browsing, git and comments (`files-page.ts`)
   .with({ fns: FILES_PAGE_FNS })
   // what it tells the hub (`events.ts`): files, commands, commits, comments, hosted systems and the machine
-  .with({ events: fsEvents });
+  .with({ events: fsEvents })
+  // folders under its roots kept as context: a context source kind (`server/sources.ts`)
+  .with({ sources: { fs: FS_SOURCE_KIND } });
 
 /** The fs contract's type. */
 export type FsContract = typeof fs;

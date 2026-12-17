@@ -1,11 +1,11 @@
-import { InstanceName, QualifiedName, ResourceUri, SessionId, SystemName, type InstanceRef, type SessionInstances } from '@fnloom/core';
+import { InstanceName, QualifiedName, ResourceUri, SessionId, SystemName, type SessionInstances } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { ConversationMedia } from '../chat/shown.ts';
 import type { HubStore } from '../store/index.ts';
 import { chatInstanceReads, INSTANCE_OFF, offInChat, resourceInstance, type ChatInstanceReadsDeps } from './chat-instances.ts';
 import { FormMessageContent } from './content.ts';
 import { HubImageQuestions } from './images.ts';
-import { ALICE, bytes, resourcesRig, statOf } from './testing.ts';
+import { ALICE, bytes, resourcesRig, routedRoot, statOf } from './testing.ts';
 
 /** A matcher for text containing `text`. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -37,7 +37,7 @@ async function rig(connected: readonly InstanceName[] = [LAPTOP, SANDBOX]) {
   const holder: { store?: HubStore } = {};
   const deps: ChatInstanceReadsDeps = {
     store: () => { if (holder.store === undefined) throw new Error('no store yet'); return holder.store; },
-    route: (uri): InstanceRef | undefined => connected.map((name) => ({ system: FS, instance: name })).find((one) => uri.startsWith(`file://${one.instance}/`)),
+    roots: () => connected.map((name) => routedRoot(FS, name)),
   };
   const r = await resourcesRig({ inChat: chatInstanceReads(deps), sectionShape: { minChars: 0, maxChars: 100_000 } });
   holder.store = r.store;
@@ -120,5 +120,55 @@ describe('reads for a chat of a resource on an instance it turned off', () => {
   it('refuses making context from it (hub/ctx_from_resource)', async () => {
     const r = await rig();
     await expect(r.context.fromResource({ uri: onLaptop, copy: 'live' }, { actor: ALICE, session: CHAT })).rejects.toMatchObject(refusal);
+  });
+});
+
+describe('a resource under nested roots of two instances (github serves E:/GitHub, main E:/GitHub/app)', () => {
+  const GITHUB = InstanceName.parse('github');
+  const MAIN = InstanceName.parse('main');
+  const inApp = ResourceUri.parse('file:///E:/GitHub/app/scripts/run.ts');
+  const onlyWide = ResourceUri.parse('file:///E:/GitHub/other/a.ts');
+  const MAIN_ON = SessionId.parse('ses_main');
+  const GITHUB_ON = SessionId.parse('ses_github');
+  const BOTH_ON = SessionId.parse('ses_both');
+  const NONE_ON = SessionId.parse('ses_none');
+
+  async function nested() {
+    const holder: { store?: HubStore } = {};
+    const deps: ChatInstanceReadsDeps = {
+      store: () => { if (holder.store === undefined) throw new Error('no store yet'); return holder.store; },
+      roots: () => [routedRoot(FS, 'github', 'file:///E:/GitHub'), routedRoot(FS, 'main', 'file:///E:/GitHub/app')],
+    };
+    const r = await resourcesRig({ inChat: chatInstanceReads(deps), sectionShape: { minChars: 0, maxChars: 100_000 } });
+    holder.store = r.store;
+    for (const uri of [inApp, onlyWide]) r.raw.serve({ stat: statOf(uri, { format: 'text', mime: 'text/plain' }), bytes: bytes('run the stack') });
+    await chat(r.store, MAIN_ON, { [FS]: [MAIN] });
+    await chat(r.store, GITHUB_ON, { [FS]: [GITHUB] });
+    await chat(r.store, BOTH_ON, { [FS]: [GITHUB, MAIN] });
+    await chat(r.store, NONE_ON, { [FS]: [InstanceName.parse('laptop')] });
+    return { ...r, deps };
+  }
+
+  it('is read through the inner instance the chat uses though the wider one is off', async () => {
+    const r = await nested();
+    expect(await offInChat(r.deps, inApp, MAIN_ON)).toBeUndefined();
+    expect(await resourceInstance(r.deps, inApp, { [FS]: [MAIN] })).toEqual({ system: FS, instance: MAIN });
+    expect((await r.reader.read({ uri: inApp }, { actor: ALICE, session: MAIN_ON })).text).toContain('run the stack');
+    // what only the wider (off) one holds is still refused
+    await expect(r.reader.read({ uri: onlyWide }, { actor: ALICE, session: MAIN_ON })).rejects.toMatchObject({ status: 403, code: INSTANCE_OFF, message: containing('fs github, which is turned off') });
+  });
+
+  it('is read through the wider instance the chat uses though the inner one is off', async () => {
+    const r = await nested();
+    expect(await resourceInstance(r.deps, inApp, { [FS]: [GITHUB] })).toEqual({ system: FS, instance: GITHUB });
+    expect((await r.reader.read({ uri: inApp }, { actor: ALICE, session: GITHUB_ON })).text).toContain('run the stack');
+  });
+
+  it('is on the deepest when the chat uses both, and refused naming the deepest when it uses neither', async () => {
+    const r = await nested();
+    expect(await resourceInstance(r.deps, inApp, { [FS]: [GITHUB, MAIN] })).toEqual({ system: FS, instance: MAIN });
+    expect(await offInChat(r.deps, inApp, BOTH_ON)).toBeUndefined();
+    expect(await offInChat(r.deps, inApp, NONE_ON)).toEqual({ system: FS, instance: MAIN });
+    await expect(r.reader.read({ uri: inApp }, { actor: ALICE, session: NONE_ON })).rejects.toMatchObject({ status: 403, code: INSTANCE_OFF, message: containing('fs main, which is turned off') });
   });
 });

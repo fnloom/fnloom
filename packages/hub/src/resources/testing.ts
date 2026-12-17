@@ -4,6 +4,7 @@
  * they were told, and `resourcesRig`, which puts the real services together over them. Tests only.
  */
 import type { ChatInstanceReads } from './chat-instances.ts';
+import type { RoutedRoot } from '../link/index.ts';
 import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
 import { HubTasks } from '../workers/hub-tasks.ts';
 import { workersEnv } from '../workers/env.ts';
@@ -11,8 +12,8 @@ import { deflateSync } from 'node:zlib';
 import { PeopleRules } from '../access/people.ts';
 import type { Presigner } from '@ayepi/files';
 import {
-  ActorId, linkTargetKey, ResourceStat, SessionId, SystemName, type ContextLink, type ContextRecord, type IndexedKind, type MadeFormKind, type QualifiedName,
-  type ResolvedRole, type ResourceLink, type ResourceUri, type RoleModel,
+  ActorId, InstanceName, linkTargetKey, ResourceStat, ResourceUri, SessionId, SystemName, type ContextLink, type ContextRecord, type IndexedKind, type MadeFormKind, type QualifiedName,
+  type ResolvedRole, type ResourceLink, type RoleModel,
 } from '@fnloom/core';
 import { FileContentStore } from '../api/files.ts';
 import { memoryLog, RecordingBus, testStore } from '../testing.ts';
@@ -347,4 +348,9 @@ export function madePdf(pages: readonly MadePage[]): Uint8Array {
   const rows = Array.from({ length: count }, (_, i) => (i === 0 ? '0000000000 65535 f \n' : `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`));
   push(`xref\n0 ${count}\n${rows.join('')}trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A connected root of `system` at `uri` on `instance` (default `file://<instance>/`), as the resource router keeps one. */
+export function routedRoot(system: SystemName, instance: string, uri = `file://${instance}/`): RoutedRoot {
+  return { system, instance: InstanceName.parse(instance), root: { uri: ResourceUri.parse(uri), name: instance, description: '', index: 'none', ignore: [], watch: false } };
 }

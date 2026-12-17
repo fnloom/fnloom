@@ -12,7 +12,7 @@ import type { ResourceServices } from './index.ts';
 import { ContextInsight } from '../context-insight/index.ts';
 import { LedgerSpend } from '../execution/spend.ts';
 import { memoryLog, RecordingBus } from '../testing.ts';
-import { bytes, madePdf, resourcesRig, statOf } from './testing.ts';
+import { bytes, madePdf, resourcesRig, routedRoot, statOf } from './testing.ts';
 import { fake } from '../api/testing/rig.ts';
 
 /** A matcher for text containing `text`. */
@@ -38,13 +38,13 @@ async function started(scope: () => ReachScope | undefined = () => undefined, ac
   rig = r;
   // with a chat's instance choice: reads keep to it, each `file://<instance>/` served by that instance of fs
   const inChat = instances === undefined ? {} : {
-    inChat: chatInstanceReads({ store: () => r.store, route: (uri) => ({ system: SystemName.parse('fs'), instance: InstanceName.parse(/^file:\/\/([^/]+)\//.exec(uri)?.[1] ?? 'main') }) }),
+    inChat: chatInstanceReads({ store: () => r.store, roots: () => ['main', 'laptop', 'sandbox'].map((name) => routedRoot(SystemName.parse('fs'), name)) }),
   };
   // sections as written (one per heading): tiny documents here test the fns, not shaping
   const resources = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 }, ...inChat });
   const services: ResourceServices = {
     library: resources.library, forms: resources.forms, reader: resources.reader, context: resources.context, questions: resources.questions,
-    owners: resources.owners, sweep: resources.sweep, folders: resources.folders, sources: fake<ResourceServices['sources']>('sources'),
+    owners: resources.owners, sweep: resources.sweep, folders: resources.folders, sources: fake<ResourceServices['sources']>('sources'), groupDeletion: fake<ResourceServices['groupDeletion']>('groupDeletion'),
     content: { parts: () => Promise.resolve([{ type: 'text', content: 'the text', name: 'a.md' }]) },
     images: new HubImageQuestions({ forms: resources.forms, content: resources.content, models: resources.models }),
     // the Context page's views: not what these tests are about
