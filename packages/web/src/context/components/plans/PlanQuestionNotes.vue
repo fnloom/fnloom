@@ -63,6 +63,7 @@ const options = computed(() => props.question.options.flatMap((option) => {
 
 <style scoped>
 .notes { display: grid; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.notes > :deep(.ui-compare) { max-width: 560px; }
 .recommend { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
 .lead { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--accent); }
 .reasons { margin: 0; padding-left: var(--space-4); }

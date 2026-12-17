@@ -45,14 +45,20 @@ async function start(): Promise<void> {
     v-model:open="open" title="New plan" width="560px" data-testid="new-plan-dialog"
     description="Say what is to be planned. The hub lists the questions it needs answered, with their options and what each option leads to; you answer them on the plan's card."
   >
-    <UiTextarea
-      v-model="description" label="What is to be planned" placeholder="What you want to do, what exists already, and any limits" :rows="4" :max-rows="12" required
-      data-testid="new-plan-description" @keydown.ctrl.enter="start" @keydown.meta.enter="start"
-    />
-    <PlanModelField v-model="model" fallback="The Plan role's model" testid="new-plan-model" />
+    <div class="new-plan">
+      <UiTextarea
+        v-model="description" label="What is to be planned" placeholder="What you want to do, what exists already, and any limits" :rows="4" :max-rows="12" required
+        data-testid="new-plan-description" @keydown.ctrl.enter="start" @keydown.meta.enter="start"
+      />
+      <PlanModelField v-model="model" fallback="The Plan role's model" testid="new-plan-model" />
+    </div>
     <template #footer>
       <UiButton variant="ghost" @click="open = false">Cancel</UiButton>
       <UiButton variant="primary" icon="tree" :disabled="!valid" :loading="busy" data-testid="new-plan-start" @click="start">Plan it</UiButton>
     </template>
   </UiDialog>
 </template>
+
+<style scoped>
+.new-plan { display: grid; gap: var(--space-3); min-width: 0; }
+</style>
