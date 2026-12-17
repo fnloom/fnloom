@@ -12,13 +12,13 @@ import type { PageViewOf } from '@fnloom/sdk';
 import { useAppParts } from '@fnloom/sdk/client-ui';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import type { HooksContract } from '../shared/index.ts';
-import type { FiringShape, TestOutcome, HookView } from '../shared/types.ts';
+import type { FiringShape, HookView } from '../shared/types.ts';
 import { firingDays, firingShows, firingsOf, firingTone, FIRING_WORDS, listOf, outcomesOf, statusOf, titleOf, HOOK_FNS, HOOK_PAGES, hookWords, type FiringFilter } from './logic.ts';
 import { read } from './reads.ts';
 
 const props = defineProps<PageViewOf<HooksContract>>();
 const host = props.host;
-const { Frame, Button, Badge, FnPill, LoadState, Approval, Dialog, Sharing } = host.components;
+const { Frame, Button, Badge, FnPill, LoadState, Approval, Dialog, Sharing, DataView } = host.components;
 const { Segmented } = useAppParts().components;
 
 const local = computed(() => props.path[0] ?? '');
@@ -29,8 +29,8 @@ onBeforeUnmount(() => { runs.close(); });
 const view = ref<HookView | undefined>();
 const firings = shallowRef<FiringShape[]>([]);
 /** A dry run as the page shows it: its args already as text. */
-interface Shown { readonly event: string; readonly when?: boolean | undefined; readonly args?: string | undefined; readonly problems: readonly string[] }
-const outcomes = ref<Shown[]>([]);
+interface Shown { readonly event: string; readonly when?: boolean | undefined; readonly args?: Json | undefined; readonly problems: readonly string[] }
+const outcomes = shallowRef<Shown[]>([]);
 const loading = ref(true);
 const problem = ref('');
 const multiUser = ref(false);
@@ -64,14 +64,12 @@ async function test(on: 'sample' | 'recent'): Promise<void> {
   const outcome = await read(host, HOOK_FNS.test, { hook: name.value, ...(on === 'recent' ? { event: 'recent' } : {}) });
   acting.value = '';
   if (!outcome.ok) { host.notify.error('It couldn’t be tried', outcome.problem); return; }
-  outcomes.value = outcomesOf(outcome.output).map((one): Shown => ({ event: one.event, when: one.when, problems: one.problems, ...(one.args === undefined ? {} : { args: pretty(one) }) }));
+  outcomes.value = outcomesOf(outcome.output).map((one): Shown => ({ event: one.event, when: one.when, problems: one.problems, ...(one.args === undefined ? {} : { args: one.args }) }));
 }
 async function decide(approve: boolean, remember: Parameters<typeof runs.approve>[2], reason: string, answer: Json | undefined): Promise<void> {
   const approval = runs.approvals[0];
   if (approval !== undefined && !(await runs.approve(approval, approve, remember, reason, answer))) host.notify.error("Couldn't send your answer", runs.problem);
 }
-/** A dry run's args, as JSON to read. */
-const pretty = (outcome: TestOutcome): string => JSON.stringify(outcome.args ?? null, null, 2);
 
 const filter = computed<FiringFilter>({
   get: () => { const value = host.query.get('firings'); return value === 'ran' || value === 'failed' || value === 'held' || value === 'skipped' ? value : 'all'; },
@@ -111,7 +109,7 @@ const sharing = ref(false);
           <h3>Dry run (nothing was called)</h3>
           <div v-for="outcome in outcomes" :key="outcome.event" class="test">
             <p><strong>{{ outcome.when === false ? 'Would not react' : outcome.when === true ? 'Would react' : 'Couldn’t tell' }}</strong> to {{ outcome.event === 'evt_sample' ? 'the sample' : outcome.event }}</p>
-            <pre v-if="outcome.args !== undefined">{{ outcome.args }}</pre>
+            <DataView v-if="outcome.args !== undefined" :value="outcome.args" label="Args" place="hooks-test-args" compact :max-height="280" />
             <p v-for="line in outcome.problems" :key="line" class="stale">{{ line }}</p>
           </div>
         </section>

@@ -230,7 +230,7 @@ describe('lists and cards', () => {
     expect(list.text()).toContain('Showing the first 1');
     await list.findAll('[data-testid="system-part"]')[1]?.trigger('click');
     expect(list.find('[data-testid="system-part-owner"]').exists()).toBe(true);
-    expect(list.text()).toContain('"name": "guide"');
+    expect(list.get('[data-testid=data-view] [data-path=name]').text()).toContain('guide');
   });
 
   it('LogView shows lines by stream and offers to follow again', async () => {

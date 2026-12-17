@@ -28,7 +28,7 @@ const slot = (tag: string): Component => defineComponent({ setup(_, { slots }) {
 const Popover: Component = defineComponent({ props: ['open', 'anchor', 'label'], setup(props, { slots }) { return () => (props['open'] === true ? h('div', { role: 'dialog' }, slots['default']?.()) : null); } });
 const components: SharedComponents = {
   Frame: slot('main'), LoadState: slot('section'), Icon: slot('i'), Badge: slot('em'), Input: slot('div'), Markdown: slot('div'), Empty: slot('div'), Reasoning: slot('div'),
-  Typing: slot('div'), ResourceViewer: slot('div'), ValueEditor: slot('div'), Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover, Form: slot('form'),
+  Typing: slot('div'), ResourceViewer: slot('div'), ValueEditor: slot('div'), DataView: slot('div'), Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover, Form: slot('form'),
   Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), RecordPicker: slot('div'), Events: slot('div'), Sharing: slot('div'), FnPill: slot('span'),
   Button: defineComponent({ props: ['disabled', 'loading'], emits: ['click'], setup(props, { slots, emit }) { return () => h('button', { disabled: props['disabled'] === true, onClick: () => { emit('click'); } }, slots['default']?.()); } }),
 };

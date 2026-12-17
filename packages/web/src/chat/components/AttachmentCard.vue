@@ -16,7 +16,7 @@
  */
 import { HUB_VISUALS, QualifiedName, ResultTable, type Json, type RunId } from '@fnloom/core';
 import { computed, inject, ref } from 'vue';
-import { UiIcon } from '../../ui/index.ts';
+import { UiDataView, UiIcon } from '../../ui/index.ts';
 import ResultBlock from '../../components/results/ResultBlock.vue';
 import { fnLabel } from '../logic/labels.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
@@ -49,7 +49,6 @@ function toggle(): void {
 }
 
 const open = ref(false);
-const peek = computed(() => JSON.stringify(props.data, null, 2));
 const table = computed(() => { const parsed = ResultTable.safeParse(props.data); return parsed.success ? parsed.data : undefined; });
 const changed = computed(() => changeData(props.data));
 const change = computed(() => (props.view === undefined && table.value === undefined ? changed.value : undefined));
@@ -101,8 +100,7 @@ const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.
       <ResultBlock v-else-if="table" :table="table" :title="title" :registry="registry" :view-key="viewKey" />
       <PlainDiff v-else-if="change" :change="change" />
       <template v-else>
-        <pre class="peek" :class="{ open }">{{ peek }}</pre>
-        <button v-if="peek.split('\n').length > 6" type="button" class="toggle" @click="open = !open">{{ open ? 'Show less' : 'Show all' }}</button>
+        <UiDataView :value="data" :label="title" compact :max-height="320" place="attachment" data-testid="attachment-data" />
       </template>
     </div>
   </section>
@@ -129,8 +127,6 @@ const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.
 .minus { color: var(--danger); }
 .chevron { flex: none; color: var(--text-faint); }
 .body { display: grid; gap: var(--space-2); min-width: 0; }
-.peek { margin: 0; max-height: 7.5em; overflow: hidden; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
-.peek.open { max-height: 320px; overflow: auto; }
 .toggle { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: var(--text-sm); }
 .summary {
   display: flex; align-items: center; gap: var(--space-2); justify-self: start; max-width: 100%; min-width: 0; padding: 2px var(--space-2);

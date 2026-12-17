@@ -14243,7 +14243,7 @@ next says something. To have the agent take it up now, ask it on purpose (`CHAT_
 `view.submit({ approved, note })` and shows the answer once the run is done).
 
 **Approvals.** An approval component draws a run of one of the system's fns that waits for the person's approval, in
-the chat's tray, the inbox and the run's page. It sits inside the app's own frame, which keeps the fn's name, the
+every place a waiting call shows: the chat's tray (and a phone's Dense sheet, which covers it), a run's details, the inbox, the run's page, the runs browser, an A/B compare column and a page's `components.Approval`. It sits inside the app's own frame, which keeps the fn's name, the
 subagent that asks and how long it has waited, and offers **Standard card** (the app's card, with its own **Edit**), so
 a system's card can show more but never hide what the app would. It shows the call its own way (`args` decoded with
 the fn's types; `preview` is what the app's card would show: the system's preview, the sensitive files, the chat mode's
@@ -14350,7 +14350,7 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `runs({ title })` | runs the page starts and waits on (`PageRuns`): each `run(fn, args, { on?, waiting? })` is the person's own run, started outside any chat, so approval rules apply and its run page records it (result, tree, Undo); no chat is made for it. It resolves only once the run settled with its outcome (`{ ok, output }` or `{ ok: false, problem }`, never early on the hub's `done`). A run that asks first waits in the person's inbox and in `approvals` (with `argsOf(run)`), answered on the page with `approve` (`waiting` is called once when it stops). `attach(session)` runs them in a chat the page chose on purpose (an item's own chat) instead, and its approvals join `approvals`. `run` is for changes the person makes: read what the page shows through `hub` (`records`, `readFn`), never with `run`, so a visit leaves no runs behind. `close()` when the page goes (`title` once named a chat; no chat is made now) |
 | `inbox` | the approvals waiting outside any chat, for runs the page knows wait on the person: `load(runs)`, `byRun(run)`, `decide` |
 | `notify` / `format` / `live(refresh, every)` | the app's toasts (`ok`, `error`); money and times as the app writes them (`cost`, `relativeTime`, `fullTime`); and keeping the page live (every `every` ms while it is in view, once more when it comes back) |
-| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor`, `RecordPicker` (the record picker, below), `Events` (the hub's event log as the person may see it: the live tail with a pause, the history with filters and a search by meaning, each row opening the event's page; `EventsProps`: `event` narrows it to a name or pattern, `subject` to one thing, `live: false` hides the tail) and `Sharing` (who may see and use one of the person's saved fns, `SharingProps`: `fn`; it shows nothing on a hub for one person); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`, so it may be remembered), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
+| `components` | the app's own components, so a page looks like the rest of the app: `Frame` (the page frame: title, description, width, `actions` slot), `Input` (a search box or field), `Button`, `Select`, `Textarea`, `Dialog`, `Banner`, `Badge`, `Skeleton`, `Markdown`, `Icon`, `Empty`, `LoadState`, `FnPill`, `ResourceViewer`, `ValueEditor`, `DataView` (data shown readably, `DataViewProps`: a `value` or JSON `text` as a tree with long text folded, links, dates, arrays of like objects as a small table, a search, copying a value or its path, and the JSON under Source; `type` (a gin `TypeDef`) labels its fields, `place` remembers Viewer or Source; use it wherever a page would show JSON), `RecordPicker` (the record picker, below), `Events` (the hub's event log as the person may see it: the live tail with a pause, the history with filters and a search by meaning, each row opening the event's page; `EventsProps`: `event` narrows it to a name or pattern, `subject` to one thing, `live: false` hides the tail) and `Sharing` (who may see and use one of the person's saved fns, `SharingProps`: `fn`; it shows nothing on a hub for one person); and the chat's own parts: `Reasoning`, `Typing`, `Approval` (an approval card, `inChat` when answered through `runs`, so it may be remembered; the fn's system's approval view and **Edit** show on it as everywhere else), `Conversation` (`ConversationEntry`s drawn as the chat draws a thread: the person's bubbles, answers with reasoning folded, calls as run cards folded into one section) and `Composer` (`v-model`, `@send`, `@stop`). The claude system's pages are drawn this way |
 
 **Picking records.** A field that holds the ids of records of a stored type (a task's project, a declared ref) is
 picked by the records' titles, never typed as an id. On a page, `host.components.RecordPicker` (`RecordPickerProps`:
@@ -14893,6 +14893,31 @@ interface ValueEditorProps {
   type: unknown;
   modelValue: Json | undefined;
   readonly?: boolean;
+}
+```
+
+Refers to: [`Json`](#core-json).
+
+#### `DataViewProps`
+
+interface · `import { DataViewProps } from '@fnloom/sdk'`
+
+The props of the app's data viewer: a JSON value (or JSON text) as a tree whose branches open and close, each value by
+what it is (long text folded, links, dates, ids), an array of like objects as a small table, a search that narrows it,
+copying a value or its path, and the JSON itself under Source. With `type` (a gin `TypeDef`) its fields read by their
+labels and docs. `place` names where it shows, so Viewer or Source is remembered there.
+
+```ts
+interface DataViewProps {
+  value?: Json | undefined;
+  /** JSON text, in place of `value`. */
+  text?: string | undefined;
+  type?: unknown;
+  label?: string;
+  place?: string;
+  compact?: boolean;
+  /** Px; 0 for no limit. */
+  maxHeight?: number;
 }
 ```
 
@@ -15933,6 +15958,8 @@ interface SharedComponents {
   readonly Typing: Component<TypingProps>;
   readonly ResourceViewer: Component<ResourceViewerProps>;
   readonly ValueEditor: Component<ValueEditorProps>;
+  /** Data shown readably (a fn's args or result, a payload, a record): the app's data viewer, with its JSON under Source. */
+  readonly DataView: Component<DataViewProps>;
   // the app's controls, so a page's buttons, choices and dialogs are the app's own
   readonly Button: Component<ButtonProps>;
   readonly Select: Component<SelectProps>;

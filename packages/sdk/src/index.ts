@@ -88,7 +88,7 @@ export {
   type ApprovalView, type ApprovalViewOf, type ApprovalOutcome, type ApprovalAnswerOptions,
   type ResultView, type ResultViewOf, type ResultViewProps, type ResultLook, type ResultControls, type ResultItemView, type ResultItemEntry, type RunOutcome, type ChatHost, type ChatStart,
   HUB_IMAGE_ACTIONS, imageAction, type ImageActionInput, type AttachOptions, type ImageWhere, type ImageActionView, type ImageActionHost, type ImageActionEntry, type ImageProps, type ImageMarkupProps,
-  type InputAnswer, type InputAnswers, type ValueEditorProps, type ShareEditorProps,
+  type InputAnswer, type InputAnswers, type ValueEditorProps, type DataViewProps, type ShareEditorProps,
   type Renderer, type Delivery, type FnView, type SystemClient, type WithSystem, type AttachmentView, type InputView, type MentionView, type ResourceView,
   type ConfigView, type ConfigViewOf, type FnViewOf, type AttachmentViewOf, type InputViewOf, type AnyViews, type WireViews, type Mount, type InputMount, type ClientRenderers, type ClientModule, type ResourceViewerProps,
   PAGE_HOST, CONFIG_HOST, type ConfigHost, CODE_HIGHLIGHTER, type CodeHighlighter, type CodeToken, type CodeTokenKind, type PageView, type PageViewOf, type PageHost, type PageLocation, type PageQuery, type QueryBinding, type HubClient, type SharedComponents,

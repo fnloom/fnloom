@@ -74,7 +74,7 @@ export function fakeComponents(): SharedComponents {
   const LoadState: FunctionalComponent<LoadStateProps> = (props, { slots, attrs }) => h('div', { ...attrs, 'data-part': 'LoadState' },
     props.loading ? 'loading' : props.problem !== '' ? props.problem : props.empty ? slots['empty']?.() ?? props.emptyTitle : props.ready ? slots['default']?.() : undefined);
   const names = [
-    'Frame', 'Input', 'Markdown', 'Icon', 'Empty', 'Reasoning', 'Typing', 'ResourceViewer', 'ValueEditor', 'Button', 'Select', 'Textarea', 'Dialog', 'Banner', 'Badge', 'Skeleton',
+    'Frame', 'Input', 'Markdown', 'Icon', 'Empty', 'Reasoning', 'Typing', 'ResourceViewer', 'ValueEditor', 'DataView', 'Button', 'Select', 'Textarea', 'Dialog', 'Banner', 'Badge', 'Skeleton',
     'FnPill', 'Approval', 'Conversation', 'Composer', 'Popover', 'Form', 'Events', 'Sharing',
   ] as const;
   const parts = Object.fromEntries(names.map((name) => [name, standIn(name)]));

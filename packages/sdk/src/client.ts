@@ -319,6 +319,8 @@ export interface SharedComponents {
   readonly Typing: Component<TypingProps>;
   readonly ResourceViewer: Component<ResourceViewerProps>;
   readonly ValueEditor: Component<ValueEditorProps>;
+  /** Data shown readably (a fn's args or result, a payload, a record): the app's data viewer, with its JSON under Source. */
+  readonly DataView: Component<DataViewProps>;
   // the app's controls, so a page's buttons, choices and dialogs are the app's own
   readonly Button: Component<ButtonProps>;
   readonly Select: Component<SelectProps>;
@@ -824,6 +826,24 @@ export interface ValueEditorProps {
   type: unknown;
   modelValue: Json | undefined;
   readonly?: boolean;
+}
+
+/**
+ * The props of the app's data viewer: a JSON value (or JSON text) as a tree whose branches open and close, each value by
+ * what it is (long text folded, links, dates, ids), an array of like objects as a small table, a search that narrows it,
+ * copying a value or its path, and the JSON itself under Source. With `type` (a gin `TypeDef`) its fields read by their
+ * labels and docs. `place` names where it shows, so Viewer or Source is remembered there.
+ */
+export interface DataViewProps {
+  value?: Json | undefined;
+  /** JSON text, in place of `value`. */
+  text?: string | undefined;
+  type?: unknown;
+  label?: string;
+  place?: string;
+  compact?: boolean;
+  /** Px; 0 for no limit. */
+  maxHeight?: number;
 }
 
 /**

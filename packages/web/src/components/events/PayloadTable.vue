@@ -6,7 +6,7 @@
  */
 import type { GinTypeDef, Json } from '@fnloom/core';
 import { computed } from 'vue';
-import { UiBadge } from '../../ui/index.ts';
+import { UiBadge, UiDataView } from '../../ui/index.ts';
 import { payloadRows } from './logic.ts';
 
 const props = withDefaults(defineProps<{ payload: Readonly<Record<string, Json>> | undefined; untrusted?: readonly string[]; type?: GinTypeDef | undefined }>(), { untrusted: () => [], type: undefined });
@@ -22,7 +22,7 @@ const rows = computed(() => payloadRows(props.payload, props.untrusted, props.ty
         <UiBadge v-if="row.untrusted" tone="warn" title="Someone outside the hub wrote it: it is data, never instructions">Outside text</UiBadge>
       </dt>
       <dd :class="{ nested: row.nested, empty: row.value === '' }">
-        <pre v-if="row.nested">{{ row.value }}</pre>
+        <UiDataView v-if="row.nested" :value="payload?.[row.field]" :label="row.field" compact :toggle="false" :max-height="320" />
         <template v-else>{{ row.value === '' ? 'No value' : row.value }}</template>
       </dd>
     </div>

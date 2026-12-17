@@ -30,7 +30,7 @@ import { fnShape, read, hookRules } from './reads.ts';
 
 const props = defineProps<PageViewOf<HooksContract>>();
 const host = props.host;
-const { Frame, Button, Input, Select, Badge, Banner, Approval, FnPill } = host.components;
+const { Frame, Button, Input, Select, Badge, Banner, Approval, FnPill, DataView } = host.components;
 const { Segmented } = useAppParts().components;
 
 const editing = computed(() => host.query.get('edit') ?? '');
@@ -87,7 +87,6 @@ function addPattern(): void {
   draft.value.events = [...draft.value.events, text];
   pattern.value = '';
 }
-const sampleOf = (type: EventTypeRecord): string => JSON.stringify(type.decl.sample, null, 2);
 
 // ─── step 2: rules ───────────────────────────────────────────────────────────
 const problems = computed(() => ruleProblems(draft.value.rules, fields.value));
@@ -172,7 +171,6 @@ async function tryIt(): Promise<void> {
   outcomes.value = answer.ok ? outcomesOf(answer.output) : [{ event: tryOn.value, problems: [answer.problem] }];
 }
 watch([() => JSON.stringify(built.value.definition), tryOn], () => { clearTimeout(tryTimer); tryTimer = setTimeout(() => { void tryIt(); }, 600); });
-const pretty = (value: Json | undefined): string => JSON.stringify(value ?? null, null, 2);
 
 const saving = ref(false);
 async function save(): Promise<void> {
@@ -253,7 +251,7 @@ const sampleTitle = (type: EventTypeRecord): string => type.decl.title.replace(/
               </div>
               <p class="desc">{{ type.decl.description }}</p>
               <button type="button" class="link" @click="opened = opened === type.name ? '' : type.name">{{ opened === type.name ? 'Hide the sample' : 'See a sample' }}</button>
-              <div v-if="opened === type.name" class="sample"><p class="dim">“{{ sampleTitle(type) }}”</p><pre>{{ sampleOf(type) }}</pre></div>
+              <div v-if="opened === type.name" class="sample"><p class="dim">“{{ sampleTitle(type) }}”</p><DataView :value="type.decl.sample" label="Sample payload" place="hooks-sample" compact :max-height="280" /></div>
             </li>
           </ul>
           <p v-if="!searching && found.length === 0" class="dim">No event you may listen to matches. Try other words.</p>
@@ -364,7 +362,7 @@ const sampleTitle = (type: EventTypeRecord): string => type.decl.title.replace(/
         <p v-if="trying" class="dim">Trying…</p>
         <div v-for="outcome in outcomes" :key="outcome.event" class="outcome" data-testid="builder-outcome">
           <Badge :tone="outcome.problems.length > 0 ? 'danger' : outcome.when === false ? 'neutral' : 'ok'" dot>{{ outcome.problems.length > 0 ? 'A problem' : outcome.when === false ? 'Would not react' : 'Would react' }}</Badge>
-          <pre v-if="outcome.args !== undefined && outcome.when !== false">{{ pretty(outcome.args) }}</pre>
+          <DataView v-if="outcome.args !== undefined && outcome.when !== false" :value="outcome.args" label="Args" place="hooks-test-args" compact :max-height="280" />
           <p v-for="line in outcome.problems" :key="line" class="problem">{{ line }}</p>
         </div>
         <Button variant="primary" block :loading="saving" :disabled="built.problems.length > 0 || notAllowed" data-testid="builder-save" @click="save">{{ editing ? 'Save a new version' : 'Save the hook' }}</Button>

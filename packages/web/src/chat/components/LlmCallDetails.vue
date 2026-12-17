@@ -13,7 +13,7 @@
  */
 import { fnOfStoredToolName, promptTokenCount, type LlmInteraction, type LlmToolCall, type QualifiedName } from '@fnloom/core';
 import { computed, watchEffect } from 'vue';
-import { UiBadge, UiCodeBlock, UiTabs, fullTime, type TabItem } from '../../ui/index.ts';
+import { UiBadge, UiDataView, UiTabs, fullTime, type TabItem } from '../../ui/index.ts';
 import { formatCost, formatDuration, formatTokens } from '../logic/format.ts';
 import { humanize } from '../logic/labels.ts';
 import { callToolNames, toolCallFn as callFn, toolCallSlip, type LlmCallTab as Tab } from '../logic/inspect.ts';
@@ -51,7 +51,6 @@ const prep = computed(() => {
   return { total, steps: steps.map((step) => ({ ...step, left: (step.start / total) * 100, width: Math.max(0.5, (step.ms / total) * 100), slow: step.ms === slowest && slowest > 0 })) };
 });
 const duration = computed(() => (props.call.startedAt === undefined || props.call.endedAt === undefined ? undefined : props.call.endedAt - props.call.startedAt));
-const json = computed(() => JSON.stringify(props.call, null, 2));
 /** The tools this call offered, by name: a call to any other went back to the model. */
 const offered = computed(() => (props.call.request.tools ?? []).map((tool) => tool.name));
 </script>
@@ -98,12 +97,12 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
           <template v-if="call.response">
             <p v-if="call.response.reasoning" class="reasoning">{{ call.response.reasoning }}</p>
             <pre class="text">{{ call.response.content }}</pre>
-            <div v-for="tool in call.response.toolCalls ?? []" :key="tool.id" class="tool-call" data-testid="llm-tool-call"><code v-if="fnOfToolName(tool.name) === undefined" class="tool-name">{{ tool.name }}</code><FnPill v-if="toolCallFn(tool)" :name="toolCallFn(tool) ?? ''" /><p v-if="toolCallSlip(tool, offered) !== ''" class="slip" data-testid="llm-tool-slip">{{ toolCallSlip(tool, offered) }}</p><pre class="args">{{ tool.arguments }}</pre></div>
+            <div v-for="tool in call.response.toolCalls ?? []" :key="tool.id" class="tool-call" data-testid="llm-tool-call"><code v-if="fnOfToolName(tool.name) === undefined" class="tool-name">{{ tool.name }}</code><FnPill v-if="toolCallFn(tool)" :name="toolCallFn(tool) ?? ''" /><p v-if="toolCallSlip(tool, offered) !== ''" class="slip" data-testid="llm-tool-slip">{{ toolCallSlip(tool, offered) }}</p><UiDataView class="args" :text="tool.arguments" label="Args" compact :max-height="240" place="llm-tool-args" /></div>
             <p class="dim">Stopped: {{ call.response.finishReason }}</p>
           </template>
           <p v-else class="dim">No answer yet.</p>
         </div>
-        <UiCodeBlock v-else :code="json" language="json" :max-height="520" />
+        <UiDataView v-else :value="call" label="The call" place="llm-call" :max-height="520" data-testid="llm-call-json" />
       </template>
     </UiTabs>
   </div>
@@ -127,9 +126,9 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 /* the model's slip, sent back to it: a quiet note, never red */
 .slip { margin: 0; color: var(--text-faint); font-size: var(--text-xs); font-style: italic; }
 .tools { display: grid; gap: var(--space-3); margin: 0; padding: var(--space-3) 0 0; list-style: none; }
-.text, .args { margin: 0; font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
+.text { margin: 0; font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
 .tool-call { display: grid; justify-items: start; gap: 4px; }
-.args { justify-self: stretch; color: var(--warn); }
+.args { justify-self: stretch; min-width: 0; }
 .tool-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
 .tool-name { color: var(--text-faint); font-size: var(--text-xs); }
 .reasoning { margin: 0; color: var(--text-dim); font-size: var(--text-sm); white-space: pre-wrap; }

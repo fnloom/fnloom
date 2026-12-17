@@ -93,15 +93,14 @@ describe('BackgroundStrip', () => {
 });
 
 describe('AttachmentCard', () => {
-  it('peeks at data without a renderer, folding long data behind Show all', async () => {
+  it('shows data without a renderer in the data viewer, its JSON a tap away', async () => {
     const data = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`k${i}`, i]));
     const card = mount(AttachmentCard, { props: { title: 'Diff', attachment: 'fs/diff', data } });
     expect(card.get('.title').text()).toBe('Diff');
     expect(card.get('.kind').text()).toBe('Diff');
-    expect(card.get('.peek').classes()).not.toContain('open');
-    await card.get('.toggle').trigger('click');
-    expect(card.get('.peek').classes()).toContain('open');
-    expect(card.get('.toggle').text()).toBe('Show less');
+    expect(card.get('[data-testid=attachment-data] [data-path=k7]').text()).toContain('7');
+    await card.findAll('[data-testid=data-mode] [role=radio]')[1]?.trigger('click');
+    expect(card.get('[data-testid=data-source]').text()).toContain('"k7": 7');
   });
 
   it("draws a change it has no renderer for as a plain diff from its before and after, never as raw JSON", () => {

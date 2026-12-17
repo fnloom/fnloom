@@ -268,7 +268,7 @@ describe('a run\'s transcript', () => {
     expect(call.attributes('data-fn')).toBe('fs/bash');
     expect(call.get('[data-testid="transcript-call-result"]').text()).toContain('refunds.md');
     expect(call.get('[data-testid="transcript-approval"]').text()).toContain('Approved by act_ada');
-    expect(view.get('[data-testid="transcript-answer"]').text()).toContain('"queue": "billing"');
+    expect(view.get('[data-testid="transcript-answer"] [data-testid=data-view] [data-path=queue]').text()).toContain('billing');
     // never "tool" in what a person reads
     expect(view.text()).not.toMatch(/\btool\b/i);
   });
