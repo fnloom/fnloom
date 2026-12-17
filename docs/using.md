@@ -198,6 +198,14 @@ edited 2 files and ran command") and names the latest fn with its live status. W
 changes in place, never its size, so nothing below it moves. Tap it to see the work (grouped, with reasoning); an
 answer you opened stays open on that device. A call waiting for your approval or answer still shows its card.
 
+**Stop, pause or resume one call** wherever it shows while it is going: its details (the panel beside the chat, or
+the sheet on a phone), an opened card, a background chip's **⋯** menu, its run page and the runs browser (a row's
+stop button, and the opened run). Before you press, Stop says what it also stops (the calls still going under it,
+subagents among them), and Pause what keeps going (calls it already started finish); Pause shows only for fns that can
+pause (agents, saved llm fns, fns with a resume point). Stop reads **Stopping…** until the call has stopped, then
+**Stopped by you**; a call someone else stopped says so. Only the person who started it, or an admin, can stop or pause
+it (the hub checks); anyone else it's shared with sees why not. The composer's Stop still stops the whole turn.
+
 The older **Group fn calls** and **Hide reasoning** switches became Detail: if you had changed either, you start at the
 level they amounted to (both off: Detailed with reasoning; grouping off and reasoning hidden: Detailed; and so on).
 **Show diffs** sits beside Detail: open, collapsed (the default: the file and its +/− counts, opened with a tap), or

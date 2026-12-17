@@ -353,7 +353,7 @@ niche: "developer"
 - `hub/run_get`: One run: its fn, args, status, result or error, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, via?, connection?, llmCall?, toolCallId?, args, edited?, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
+  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, via?, connection?, llmCall?, toolCallId?, args, edited?, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy?, stopped? … }
   ```
 - `hub/run_tree`: The tree of runs a turn made: each run with the runs it called. Tags: `read`.
 

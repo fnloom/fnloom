@@ -5,6 +5,13 @@ same version.
 
 ## Unreleased
 
+- **Stop a call where it shows**: a call that is going has its own **Stop** (and **Pause** / **Resume** when its fn can
+  pause) in its details, an opened card, a phone's Dense sheet, a background chip's menu, its run page and the runs
+  browser (a row's stop button too). Stop says first what it also stops (calls still going under it, subagents among
+  them), stops all of it, reads **Stopping…** until it has, then **Stopped by you**; the run keeps who stopped or paused
+  it (`Run.stopped`, also set by the composer's Stop). Only the run's person or an admin may (the hub refuses anyone
+  else, 403). New web endpoints `runControls` and `controlRun`
+  ([How the chat looks](docs/using.md#how-the-chat-looks)).
 - **Change a plan's questions in place**: each open question of a plan has a **Change** menu: more options, condense,
   break it up, simpler words, research just this question, not now / I don't know yet (parked: open, but out of the
   decisions to make now), and a recommendation with reasons (it never picks). A spinner shows while it works, and

@@ -753,7 +753,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-436 endpoints and 4 event channels; 184 endpoints are for admins only, and 134 are also hub fns.
+438 endpoints and 4 event channels; 184 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -814,6 +814,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `continueTurn` | POST | signed in | `{ turn: TurnId }` | `{ turn: TurnId, run: RunId }` |  | Carry on a turn whose agent hit its step limit or was cancelled: the same run, its transcript kept, its step count fresh. |
 | `tree` | POST | signed in | `{ turn: TurnId }` | `TreeNode` | `hub/run_tree` | The tree of runs a turn made: each run with the runs it called. |
 | `run` | POST | signed in | `{ run: RunId }` | `Run` | `hub/run_get` | One run: its fn, args, status, result or error, cost and timings. |
+| `runControls` | POST | signed in | `{ run: RunId }` | `RunControls` |  | What the signed-in person may do to one run now: stop, pause or resume it, and what stopping it also stops (its calls still going, its subagents). Only the run's own person or an admin may act; anyone else who can see the run reads `may: false` with the reason. 404 for a run they can't see. |
+| `controlRun` | POST | signed in | `{ run: RunId, action: SessionControlAction }` | `RunControlAnswer` |  | Stop (`cancel`), pause or resume one run from wherever it shows (its details, the run page, the runs browser, a chat card, a background chip). Only the run's own person or an admin (403 for anyone else who can see it, 404 for a run they can't). Stopping it also stops every call still going under it (its subagents and their work); a pause holds it where it is, and calls it already started finish. Records who stopped it (`Run.stopped`). |
 | `startRun` | POST | signed in | `{ fn: QualifiedName, args: Json, on?: InstanceName }` | `{ turn: TurnId, run: RunId }` |  | Run a fn as the signed-in person outside any chat (a system page's `host.runs`, the Data page's actions), in a turn of its own: its run and turn, followed with `run`. A run that stops for approval waits in the person's inbox (`approvals`, `approve`); its turn is undone with `undoTurn`. No chat is made. |
 | `llmCall` | POST | signed in | `{ id: LlmInteractionId }` | `LlmInteraction` | `hub/llm_call` | One LLM call: its whole request and response, tokens, cost and timings. |
 | `waiting` | POST | signed in | `{ session: SessionId }` | `Waiting` |  | What waits on the signed-in person in a session: pending approvals of its runs, and questions its runs asked them. |
