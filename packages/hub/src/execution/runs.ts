@@ -27,7 +27,7 @@ import { DeadlineTimers, deadlineError, runDeadline, type RunDeadline } from './
 import { fnError, HubStopping, messageOf, noAccount, notConnected, ResultUpdateRefused, RunRefused, RunStopped, RunTimedOut } from './errors.ts';
 import { allRows, rows } from '../store/rows.ts';
 import { SystemGone } from './executors.ts';
-import { AGENT_KIND, type Ledger, type LimitResolver, type PolicyEngine, type RunInput, type RunService } from './index.ts';
+import { AGENT_KIND, RUN_TREE_MAX, type Ledger, type LimitResolver, type PolicyEngine, type RunInput, type RunService, type StopOptions } from './index.ts';
 import type { ControlAnswer, ExecutionDeps, RunCosts, RunEvents, RunExecutor, RunSettler } from './ports.ts';
 import type { ExecutionQueues } from './queues.ts';
 import { runTags, tag } from './queue-tags.ts';
@@ -1320,12 +1320,58 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     await this.#settleTurn(updated);
   }
 
-  async cancel(id: RunId, by: ActorId): Promise<{ accepted: boolean; reason?: string }> {
-    return this.#stop(id, 'cancel', by);
+  async cancel(id: RunId, by: ActorId, options: StopOptions = {}): Promise<{ accepted: boolean; reason?: string }> {
+    return this.#marked(id, 'cancel', by, options, await this.#stop(id, 'cancel', by));
   }
 
-  async pause(id: RunId, by: ActorId): Promise<{ accepted: boolean; reason?: string }> {
-    return this.#stop(id, 'pause', by);
+  async pause(id: RunId, by: ActorId, options: StopOptions = {}): Promise<{ accepted: boolean; reason?: string }> {
+    return this.#marked(id, 'pause', by, options, await this.#stop(id, 'pause', by));
+  }
+
+  async cancelTree(id: RunId, by: ActorId): Promise<{ accepted: boolean; reason?: string; children: number }> {
+    // what is going under it now: the run's own stop may end some of it (an agent cancels its calls), the rest is stopped here
+    const under = await this.activeUnder(id);
+    const answer = await this.cancel(id, by, { person: true });
+    if (!answer.accepted) return { ...answer, children: 0 };
+    let children = 0;
+    for (const child of under) {
+      const now = await this.get(child.id);
+      if (now === undefined) continue;
+      // stopped by the run's own stop meanwhile (an agent's calls, a subagent's agent): it counts, nothing more to do
+      if (isSettled(now.status)) { if (now.status === 'cancelled') children += 1; continue; }
+      if (!now.allowed.cancel) continue;
+      if ((await this.cancel(child.id, by)).accepted) children += 1;
+    }
+    this.#deps.log.info('run.cancel-tree', { run: id, by, under: under.length, children });
+    return { ...answer, children };
+  }
+
+  async activeUnder(id: RunId): Promise<Run[]> {
+    const found: Run[] = [];
+    // settled calls are walked too: a settled call may have left work going under it (a subagent moved to the background)
+    let level: RunId[] = [id];
+    const seen = new Set<RunId>([id]);
+    while (level.length > 0 && seen.size <= RUN_TREE_MAX) {
+      const children = await allRows(this.#deps.store.table('runs'), { where: { parent: { in: level } }, order: [['createdAt', 'asc']] });
+      level = [];
+      for (const child of children) {
+        if (seen.has(child.id) || seen.size > RUN_TREE_MAX) continue;
+        seen.add(child.id);
+        level.push(child.id);
+        if (!isSettled(child.status)) found.push(child);
+      }
+    }
+    return found;
+  }
+
+  /** A person's accepted stop or pause, marked on the run (`Run.stopped`). */
+  async #marked(id: RunId, action: RunControlAction, by: ActorId, options: StopOptions, answer: ControlAnswer): Promise<ControlAnswer> {
+    if (options.person !== true || !answer.accepted) return answer;
+    const run = await this.get(id);
+    // a pause asked of a run already paused leaves its first mark
+    if (run === undefined || run.stopped?.action === action) return answer;
+    await this.#deps.store.table('runs').update(id, { stopped: { by, at: this.#deps.clock(), action } });
+    return answer;
   }
 
   async #stop(id: RunId, how: RunControlAction, by: ActorId): Promise<ControlAnswer> {
@@ -1460,7 +1506,9 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const run = await this.get(id);
     if (run?.status !== 'paused') return;
     this.#resumes.set(id, 'resumed');
-    const queued = await this.#moveTo(run, { status: 'queued' });
+    // a person's pause mark goes with the pause
+    const { stopped, ...unmarked } = run;
+    const queued = await this.#moveTo(stopped === undefined ? run : await this.#deps.store.table('runs').put(unmarked), { status: 'queued' });
     this.#deps.log.info('run.resume', { run: id, by });
     this.#enqueue(queued);
   }
@@ -1472,7 +1520,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   async reopen(id: RunId, resume: Json, by: ActorId): Promise<boolean> {
     const run = await this.get(id);
     if (run === undefined || (run.status !== 'failed' && run.status !== 'cancelled')) return false;
-    const { outcome: _outcome, endedAt: _endedAt, ...kept } = run;
+    const { outcome: _outcome, endedAt: _endedAt, stopped: _stopped, ...kept } = run;
     const reopened = await this.#deps.store.table('runs').put({ ...kept, resume });
     this.#resumes.set(id, 'resumed');
     const queued = await this.#moveTo(reopened, { status: 'queued' });

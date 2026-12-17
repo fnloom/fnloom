@@ -258,6 +258,8 @@ export class FakeRuns implements RunService {
 
   async get(run: RunId): Promise<Run | undefined> { return this.#store.table('runs').get(run); }
   async cancel(run: RunId): Promise<{ accepted: boolean }> { this.controlled.push({ action: 'cancel', run }); return Promise.resolve({ accepted: true }); }
+  async cancelTree(run: RunId): Promise<{ accepted: boolean; children: number }> { this.controlled.push({ action: 'cancel', run }); return Promise.resolve({ accepted: true, children: 0 }); }
+  async activeUnder(): Promise<Run[]> { return Promise.resolve([]); }
   /** The chats whose queued work was cancelled (`cancelSessionWork`). */
   readonly sessionWorkCancelled: SessionId[] = [];
   async cancelSessionWork(session: SessionId): Promise<number> { this.sessionWorkCancelled.push(session); return Promise.resolve(0); }

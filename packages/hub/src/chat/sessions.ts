@@ -289,8 +289,8 @@ export class StoreSessionService implements SessionService {
     const active = all.filter((run) => chosen === undefined || chosen.has(run.id));
     const results = await Promise.all(active.map(async (run): Promise<boolean> => {
       switch (action) {
-        case 'pause': return run.allowed.pause && run.status !== 'paused' ? (await this.#deps.runs.pause(run.id, by)).accepted : false;
-        case 'cancel': return run.allowed.cancel ? (await this.#deps.runs.cancel(run.id, by)).accepted : false;
+        case 'pause': return run.allowed.pause && run.status !== 'paused' ? (await this.#deps.runs.pause(run.id, by, { person: true })).accepted : false;
+        case 'cancel': return run.allowed.cancel ? (await this.#deps.runs.cancel(run.id, by, { person: true })).accepted : false;
         case 'resume':
           if (run.status !== 'paused') { return false; }
           await this.#deps.runs.resume(run.id, by);
