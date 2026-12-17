@@ -19,7 +19,7 @@ function adminOnlyEndpoints(): string[] {
 const READS = [
   'actionMessages', 'actionTemplates', 'actorSettings', 'actors', 'autoClassifier', 'autoPairs', 'budgets', 'chatSettingsPolicy', 'checkCompatibility', 'checkSignInApp', 'embedder', 'eventCatalog', 'eventConsumers', 'eventCounts', 'eventsSettings', 'exportSystemData', 'fnMetrics', 'fnMetricsDays', 'fns',
   'hubLicense', 'hubLicenseReleases', 'hubTimeZone', 'hubWork', 'imageEmbedding', 'indexStatus', 'injections', 'instances', 'llmCalls', 'marketplaceDetails', 'marketplaceReview', 'marketplaceSearch', 'mcp', 'mcpSecrets', 'mcpSessions', 'mcps', 'modelCall', 'modelCalls', 'modelCategories', 'modelList', 'modelPools',
-  'modelRoles', 'models', 'modelsSync', 'newContextStatus', 'notifyMeSettings', 'pairing', 'pairings', 'policies', 'previewMcp', 'previewPrompt', 'previewSuggestions', 'priorityRules',
+  'modelRoles', 'models', 'modelsSync', 'newContextStatus', 'notifyMeSettings', 'pairing', 'pairings', 'planAgent', 'policies', 'previewMcp', 'previewPrompt', 'previewSuggestions', 'priorityRules',
   'providers', 'recordsQuerySettings', 'refusals', 'resolveLimits', 'resources', 'runs', 'searchDecisions', 'signInApps', 'signInLimits', 'spending', 'suggestDecision', 'system', 'systemFns',
   'systemLogs', 'systemParts', 'systemReview', 'systemStore', 'systemStoreBackups', 'systemStoreMoveState', 'systems', 'toolUsage', 'updates', 'workers', 'zdr',
 ].sort();

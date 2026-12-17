@@ -15,6 +15,7 @@
 import { z } from 'zod';
 import { ContextGroupId } from './context-owners.ts';
 import { ModelChoice } from './llm.ts';
+import { formatCost } from './money.ts';
 import { InstanceName, QualifiedName, RunId, SystemName, Timestamp, Usd } from './primitives.ts';
 import { Provenance } from './provenance.ts';
 
@@ -124,7 +125,7 @@ function held(asked: number | undefined, fallback: number | undefined, ceiling: 
  */
 export function researchLimits(asked: PlanResearchLimits | undefined, def: Pick<PlanAgentDef, 'defaults' | 'ceilings'>): ResolvedResearchLimits {
   const notes: string[] = [];
-  const words = { minutes: (n: number) => `${n} minutes`, cost: (n: number) => `$${n.toFixed(2)}`, staged: (n: number) => `${n} staged items`, questions: (n: number) => `${n} questions` } as const;
+  const words = { minutes: (n: number) => `${n} minutes`, cost: (n: number) => formatCost(n), staged: (n: number) => `${n} staged items`, questions: (n: number) => `${n} questions` } as const;
   const out = { minutes: 0, cost: 0, staged: 0, questions: 0 };
   for (const field of ['minutes', 'cost', 'staged', 'questions'] as const) {
     const last = PLAN_AGENT_DEFAULTS.defaults[field];
@@ -142,7 +143,7 @@ export function researchLimits(asked: PlanResearchLimits | undefined, def: Pick<
       next.calls = ceiling.calls;
     }
     if (ceiling.cost !== undefined && (cap.cost === undefined || cap.cost > ceiling.cost)) {
-      if (cap.cost !== undefined) notes.push(`You asked for $${cap.cost.toFixed(2)} of ${source}; the admin's ceiling is $${ceiling.cost.toFixed(2)}, so it runs with that.`);
+      if (cap.cost !== undefined) notes.push(`You asked for ${formatCost(cap.cost)} of ${source}; the admin's ceiling is ${formatCost(ceiling.cost)}, so it runs with that.`);
       next.cost = ceiling.cost;
     }
     perSource[source] = next;
