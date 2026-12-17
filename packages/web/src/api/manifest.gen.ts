@@ -4003,6 +4003,26 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "planNotes": {
+      "method": "POST",
+      "path": "/planNotes",
+      "ws": "planNotes",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "run"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "planAgent": {
       "method": "POST",
       "path": "/planAgent",

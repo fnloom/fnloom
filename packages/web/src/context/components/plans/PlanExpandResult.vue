@@ -12,9 +12,9 @@ const props = defineProps<ResultViewOf<typeof hub, 'ctx_plan_expand'>>();
 const view = computed(() => ContextPlanView.safeParse(props.result));
 const lead = computed(() => (props.args.replan === true ? 'Re-planned' : 'Planned deeper'));
 
-function deeper(under: QualifiedName | undefined): void {
+function deeper(under: QualifiedName | undefined, model?: string): void {
   if (!view.value.success) return;
-  void props.system.run.ctx_plan_expand({ run: view.value.data.run, ...(under === undefined ? {} : { under }) });
+  void props.system.run.ctx_plan_expand({ run: view.value.data.run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) });
 }
 </script>
 

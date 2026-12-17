@@ -25,12 +25,12 @@ const dialogOpen = computed({ get: () => opened.value !== undefined, set: (isOpe
 onMounted(() => { void plans.loadList(); });
 const items = computed(() => plans.list.value.value?.items ?? []);
 
-async function deeper(under: QualifiedName | undefined): Promise<void> {
+async function deeper(under: QualifiedName | undefined, model?: string): Promise<void> {
   const run = opened.value;
   if (run === undefined) return;
   opened.value = undefined;
   try {
-    await openChat({ chat, push: (to) => router.push(to) }, { title: 'Plan deeper', run: { fn: hub.fns.ctx_plan_expand.name, args: { run, ...(under === undefined ? {} : { under }) } } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: 'Plan deeper', run: { fn: hub.fns.ctx_plan_expand.name, args: { run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) } } });
   } catch (error) {
     toasts.error("Couldn't plan deeper", error instanceof Error ? error.message : undefined);
   }

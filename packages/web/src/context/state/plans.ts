@@ -4,15 +4,17 @@
  * sends one question's picks and words and shows the plan the hub answers with. A live context event (a plan item
  * changed) reloads the list and the open plan quietly. Planning itself (a new plan, planning deeper, research) runs as a
  * fn in a chat, so its progress shows on a card there; the research form reads what it may offer first (`choices`).
+ * Beside the plan, its people-only notes (`notes`: why a question matters, pros and cons, pictures, knobs used, staged
+ * items' quotes and checks) are read for the viewer; a knob's answer (`knobbed`) replaces the plan and that question's notes.
  * Admins read and save the plan agent's settings (`agent`).
  */
-import type { ContextAnswerArgs, ContextAnswerResult, ContextPlansPage, FnSearchPage, ContextPlanView, PlanAgentDef, PlanAgentView, PlanAnswer, PlanReason, PlanResearchChoices, RunId } from '@fnloom/core';
+import type { ContextAnswerArgs, ContextAnswerResult, ContextPlansPage, FnSearchPage, ContextPlanView, PlanAgentDef, PlanAgentView, PlanAnswer, PlanKnobAction, PlanKnobResult, PlanNotesView, PlanReason, PlanResearchChoices, RunId } from '@fnloom/core';
 import { ref } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { ContextApi } from '../api/context.ts';
 
 /** The callers plans use. */
-export type PlansApi = Pick<ContextApi, 'plans' | 'plan' | 'answerPlan' | 'searchPlan' | 'researchChoices' | 'planAgent' | 'setPlanAgent'>;
+export type PlansApi = Pick<ContextApi, 'plans' | 'plan' | 'answerPlan' | 'searchPlan' | 'researchChoices' | 'planNotes' | 'planAgent' | 'setPlanAgent'>;
 
 /** Plans. */
 export class ContextPlansStore {
@@ -25,6 +27,10 @@ export class ContextPlansStore {
   readonly busyQuestion = ref('');
   /** Where planning deeper would help, from the last answer (the questions to offer "Plan deeper here" on). */
   readonly deeper = ref<readonly string[]>([]);
+  /** The open plan's people-only notes (questions', staged items' with their matches) and its last research's args. */
+  readonly notes = new Loaded<PlanNotesView>();
+  /** The question a knob is running on, and which knob (its spinner). */
+  readonly knobbing = ref<{ readonly question: string; readonly knob: PlanKnobAction } | undefined>(undefined);
   /** What the research form may offer: the systems with read fns, and the limits' defaults and ceilings. */
   readonly choices = new Loaded<PlanResearchChoices>();
   /** The plan agent's settings (admins). */
@@ -45,12 +51,31 @@ export class ContextPlansStore {
   /** Open a plan (quietly again when it is the one open). */
   async show(run: RunId): Promise<void> {
     const same = this.open.value.value?.run === run;
-    if (!same) { this.open.reset(); this.deeper.value = []; }
-    await this.open.load(() => this.#api.plan.call({ run }), "Couldn't load the plan.", same);
+    if (!same) { this.open.reset(); this.notes.reset(); this.deeper.value = []; }
+    await Promise.all([
+      this.open.load(() => this.#api.plan.call({ run }), "Couldn't load the plan.", same),
+      this.loadNotes(run, same),
+    ]);
+  }
+
+  /** The open plan's notes (again, quietly, after a change). */
+  async loadNotes(run: RunId, quiet = false): Promise<void> {
+    await this.notes.load(() => this.#api.planNotes.call({ run }), "Couldn't load the plan's notes.", quiet);
+  }
+
+  /** What a knob did: the open plan becomes the plan it answered with, and the question's notes its notes. */
+  knobbed(result: PlanKnobResult): void {
+    if (this.open.value.value?.run !== result.run) return;
+    this.open.set({ run: result.run, plan: result.plan });
+    const view = this.notes.value.value;
+    const questions = [...(view?.questions ?? []).filter((one) => one.question !== result.question), { question: result.question, notes: result.notes }];
+    this.notes.set({ run: result.run, staged: view?.staged ?? [], questions, ...(view?.research === undefined ? {} : { research: view.research }) });
+    if (this.#listed) void this.loadList(true);
   }
 
   close(): void {
     this.open.reset();
+    this.notes.reset();
     this.deeper.value = [];
   }
 
@@ -105,6 +130,6 @@ export class ContextPlansStore {
   changed(): void {
     if (this.#listed) void this.loadList(true);
     const run = this.open.value.value?.run;
-    if (run !== undefined && !this.answering.busy.value) void this.show(run);
+    if (run !== undefined && !this.answering.busy.value && this.knobbing.value === undefined) void this.show(run);
   }
 }

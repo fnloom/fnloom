@@ -127,8 +127,8 @@ export class ChatStore {
   readonly visuals: VisualHost;
   /** Approvals answered outside a chat (the inbox). */
   readonly approvals: ApprovalDesk;
-  /** The hub's callers for the person's own runs outside any chat (`PersonRuns`: a system page's `host.runs`). */
-  readonly runs: Pick<ChatApi, 'startRun' | 'run'>;
+  /** The hub's callers for the person's own runs outside any chat (`PersonRuns`: a system page's `host.runs`), and undoing one's turn. */
+  readonly runs: Pick<ChatApi, 'startRun' | 'run' | 'undoTurn'>;
   /** Your own compaction settings and the admin's defaults (Settings). */
   readonly compactionSettings: CompactionSettingsStore;
   /** Chat titles read for ids the list doesn't hold (a search pill's session), by id. */

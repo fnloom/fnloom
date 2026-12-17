@@ -28,6 +28,12 @@ const FORMATS: Readonly<Record<string, string>> = {
 const HASH = 'b'.repeat(64);
 const DAY = 86_400_000;
 
+/** The weekly report as the team's spreadsheet shows it now: a grid of numbers. */
+const REPORT_NOW = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#f4f6f8"/><rect x="24" y="24" width="592" height="36" fill="#1f7a4d"/><text x="40" y="48" font-family="sans-serif" font-size="18" fill="#fff">Weekly numbers.xlsx</text>${Array.from({ length: 7 }, (_, row) => Array.from({ length: 5 }, (__, col) => `<rect x="${String(24 + col * 118)}" y="${String(72 + row * 38)}" width="116" height="36" fill="${row === 0 ? '#dfe6ea' : '#fff'}" stroke="#c4ccd2"/><text x="${String(34 + col * 118)}" y="${String(96 + row * 38)}" font-family="sans-serif" font-size="14" fill="#38424a">${row === 0 ? ['Team', 'Mon', 'Tue', 'Wed', 'Thu'][col] ?? '' : String((row * 37 + col * 53) % 400)}</text>`).join('')).join('')}</svg>`;
+
+/** The same report as the app would show it: three tiles and a bar chart. */
+const REPORT_NEXT = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#101828"/><text x="32" y="52" font-family="sans-serif" font-size="22" fill="#f2f4f7">Weekly report</text>${[['Signups', '1,284'], ['Active', '932'], ['Churn', '2.1%']].map(([label, value], i) => `<rect x="${String(32 + i * 196)}" y="76" width="180" height="84" rx="12" fill="#1d2939"/><text x="${String(48 + i * 196)}" y="106" font-family="sans-serif" font-size="14" fill="#98a2b3">${label ?? ''}</text><text x="${String(48 + i * 196)}" y="142" font-family="sans-serif" font-size="28" fill="#f2f4f7">${value ?? ''}</text>`).join('')}${[120, 160, 90, 200, 170, 140, 210].map((h, i) => `<rect x="${String(48 + i * 80)}" y="${String(330 - h * 0.7)}" width="48" height="${String(h * 0.7)}" rx="6" fill="#7a5af8"/>`).join('')}</svg>`;
+
 /** One resource in the library: its record, raw bytes or text, its converted versions and its made forms. */
 interface Entry {
   record: ResourceRecord;
@@ -88,6 +94,9 @@ export class MockResources {
     add(`${HUB_RESOURCE_ROOT}uploads/2026-11-07/walkthrough.wav`, { name: 'walkthrough.wav', format: 'audio', mime: 'audio/wav' }, wav(), {
       system: 'hub', ago: 0.2, made: { transcript: '[0:00] Welcome to the harness walkthrough.\n[0:00.4] First, pair a system.\n[0:00.8] Then ask the chat to read a file.' },
     });
+    // the pictures a plan's notes compare: the weekly report as a spreadsheet now, and in the app
+    add(`${HUB_RESOURCE_ROOT}plans/report-now.svg`, { name: 'report-now.svg', format: 'svg', mime: 'image/svg+xml' }, utf8(REPORT_NOW), { system: 'hub', ago: 1 });
+    add(`${HUB_RESOURCE_ROOT}plans/report-next.svg`, { name: 'report-next.svg', format: 'svg', mime: 'image/svg+xml' }, utf8(REPORT_NEXT), { system: 'hub', ago: 1 });
     add('fs://work/docs', { name: 'docs', mime: 'inode/directory', type: 'folder' }, new Uint8Array(), {
       ago: 40, links: [{ uri: 'fs://work/docs/guide.pdf', raw: 'guide.pdf', kind: 'child', title: 'guide.pdf' }],
     });

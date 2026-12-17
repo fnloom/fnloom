@@ -2,10 +2,12 @@
 /**
  * A plan's "Research" (or "Research this one more" with `focus`): a dialog with the research's fields
  * (`PlanResearchForm`), then a new chat where `hub/ctx_plan_research` runs as the person's own run. Its approval card
- * shows there first (the same fields, to change before it starts), then its progress and what it staged.
+ * shows there first (the same fields, to change before it starts), then its progress and what it staged. `prefill`
+ * starts the form from a research's args (the plan's last research, from the "Research this more" knob); without the
+ * button (`button: false`), the dialog opens from `show()`.
  */
 import { hub } from '@fnloom/sdk';
-import { Json, type ContextGroupId, type QualifiedName, type RunId } from '@fnloom/core';
+import { Json, type ContextGroupId, type PlanResearchArgs, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { openChat } from '../../../chat/state/open-chat.ts';
@@ -14,7 +16,9 @@ import { UiButton, UiDialog } from '../../../ui/index.ts';
 import { researchArgs, researchDraft, type ResearchDraft } from '../../logic/research.ts';
 import PlanResearchForm from './PlanResearchForm.vue';
 
-const props = withDefaults(defineProps<{ run: RunId; description: string; focus?: QualifiedName | undefined; target?: ContextGroupId | undefined }>(), { focus: undefined, target: undefined });
+const props = withDefaults(defineProps<{
+  run: RunId; description: string; focus?: QualifiedName | undefined; target?: ContextGroupId | undefined; prefill?: PlanResearchArgs | undefined; button?: boolean;
+}>(), { focus: undefined, target: undefined, prefill: undefined, button: true });
 
 const { chat, context, toasts } = useStores();
 const router = useRouter();
@@ -29,7 +33,7 @@ const groups = computed(() => context.groups.tree.value.value?.groups ?? []);
 const home = computed(() => props.target ?? groups.value.find((group) => group.id.startsWith('people/') && group.level === 'manage')?.id ?? 'shared');
 
 watch([open, choices, home], ([isOpen, options]) => {
-  if (isOpen && options !== undefined && draft.value === undefined) draft.value = researchDraft(options, undefined, home.value);
+  if (isOpen && options !== undefined && draft.value === undefined) draft.value = researchDraft(options, props.prefill, home.value);
 });
 
 async function show(): Promise<void> {
@@ -38,10 +42,11 @@ async function show(): Promise<void> {
   problem.value = '';
   await Promise.all([plans.loadChoices(), context.groups.load(true)]);
 }
+defineExpose({ show });
 
 async function start(): Promise<void> {
   if (draft.value === undefined) return;
-  const read = researchArgs(draft.value, { run: props.run, focus: props.focus });
+  const read = researchArgs(draft.value, { run: props.run, focus: props.focus, limits: props.prefill?.limits });
   if (!read.ok) { problem.value = read.problem; return; }
   busy.value = true;
   try {
@@ -56,7 +61,7 @@ async function start(): Promise<void> {
 </script>
 
 <template>
-  <UiButton icon="search" data-testid="plan-research" @click="show">{{ focus === undefined ? 'Research' : 'Research this more' }}</UiButton>
+  <UiButton v-if="button" icon="search" data-testid="plan-research" @click="show">{{ focus === undefined ? 'Research' : 'Research this more' }}</UiButton>
   <UiDialog
     v-model:open="open" :title="focus === undefined ? 'Research the plan' : 'Research this question'" width="min(640px, 100vw)" data-testid="plan-research-dialog"
     description="The plan agent reads with the systems you choose and stages what the plan needs that your context doesn't hold yet, citing each source. Nothing is added until you approve the plan."

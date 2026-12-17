@@ -12,8 +12,8 @@ import PlanCardBody from './PlanCardBody.vue';
 const props = defineProps<ResultViewOf<typeof hub, 'ctx_plan'>>();
 const plan = computed(() => ContextPlan.safeParse(props.result));
 
-function deeper(under: QualifiedName | undefined): void {
-  void props.system.run.ctx_plan_expand({ run: props.run, ...(under === undefined ? {} : { under }) });
+function deeper(under: QualifiedName | undefined, model?: string): void {
+  void props.system.run.ctx_plan_expand({ run: props.run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) });
 }
 </script>
 
