@@ -44,7 +44,7 @@ async function started(scope: () => ReachScope | undefined = () => undefined, ac
   const resources = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 }, ...inChat });
   const services: ResourceServices = {
     library: resources.library, forms: resources.forms, reader: resources.reader, context: resources.context, questions: resources.questions,
-    owners: resources.owners, sweep: resources.sweep, folders: resources.folders, sources: fake<ResourceServices['sources']>('sources'),
+    owners: resources.owners, sweep: resources.sweep, folders: resources.folders, sources: fake<ResourceServices['sources']>('sources'), groupDeletion: fake<ResourceServices['groupDeletion']>('groupDeletion'),
     content: { parts: () => Promise.resolve([{ type: 'text', content: 'the text', name: 'a.md' }]) },
     images: new HubImageQuestions({ forms: resources.forms, content: resources.content, models: resources.models }),
     // the Context page's views: not what these tests are about

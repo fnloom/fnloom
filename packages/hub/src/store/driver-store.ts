@@ -21,6 +21,7 @@ import { syncRecordIndexes, type RecordIndex, type RecordIndexChange } from './r
 import { TABLE_DEFS, TABLE_NAMES, tableIndexes, tableJsonIndexes, tableLayout } from './schema.ts';
 import { DriverTable } from './table.ts';
 import { bumpAccessGeneration, rebuildGroupTree, syncGroupTree } from './context-tree.ts';
+import { syncGroupsOff, syncItemsOff } from './group-off.ts';
 import { SqlRecordQueries, type RecordQueries } from './records.ts';
 import { SqlListQueries, type ListQueries } from './lists.ts';
 import { createAuxTable } from './auxTables.ts';
@@ -101,9 +102,16 @@ function codecOf<K extends TableName>(name: K): RowCodec<RowOf<K>, KeyOf<K>> {
  */
 type WriteHook = (store: HubStore, keys: readonly string[] | 'all') => Promise<unknown>;
 
-/** The tables whose writes keep others up to date: a group's tree and grants (`context-tree.ts`), and the generations kept reads follow. */
+/**
+ * The tables whose writes keep others up to date: a group's tree and grants (`context-tree.ts`), the items of groups
+ * turned off (`group-off.ts`), and the generations kept reads follow.
+ */
 const WRITE_HOOKS: { readonly [K in TableName]?: WriteHook } = {
-  contextGroups: (store, keys) => (keys === 'all' ? rebuildGroupTree(store) : syncGroupTree(store, keys)),
+  contextGroups: async (store, keys) => {
+    await (keys === 'all' ? rebuildGroupTree(store) : syncGroupTree(store, keys));
+    await syncGroupsOff(store, keys);
+  },
+  context: (store, keys) => syncItemsOff(store, keys),
   // who sees what may have changed: a person's kept scope is read again (`AccessService.scope`)
   memberships: (store) => bumpAccessGeneration(store),
   access: (store) => bumpAccessGeneration(store),

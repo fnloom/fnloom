@@ -7,7 +7,7 @@ summary: "The contract in shared/index.ts: system(), with() and its sections."
 question: "How do I write a system's contract in shared/index.ts?"
 when: "When writing or changing a system's shared/index.ts: system(), with() and the sections a contract has."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.gin"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -107,6 +107,7 @@ The sections, all optional:
 | `sectioners` | ways of cutting resources into sections | `sectioner()` |
 | `providers` | model providers whose calls run in the system; their embedding models are the hub's embedders | `provider()` |
 | `actions` | typed messages the system's renderers send it | `action()` |
+| `sources` | kinds of context source the hub syncs files from (a Drive folder, a repository, folders on a machine) | a `SourceKindDecl` per kind |
 
 The contract is a value with typed refs for everything in it: `notes.fns.add` is a `FnRef<'notes/add', Args, Result,
 Handlers>`, `notes.types.Note` a `TypeRef`, `notes.context.recent` a `ContextRef` whose command args are typed. `notes.defs`

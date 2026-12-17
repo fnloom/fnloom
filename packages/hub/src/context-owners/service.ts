@@ -11,7 +11,7 @@ import type { Logger } from '@ayepi/log';
 import {
   CONTEXT_PATCH_FIELDS, ContextDecl, contextFit, DEFAULT_CONTEXT_MIN_CHARS, defaultGroup, groupLineage, levelReaches, mintId, personGroupId, personOfGroup, qualify, secureRandom, splitName, withStatus, WELL_KNOWN_GROUPS,
   type ActorId, type ContextBulkResult, type ContextChangeAction, type ContextDecideArgs, type ContextDecideResult, type ContextEditArgs, type ContextGroupAddArgs, type ContextGroupId,
-  type ContextGroupRecord, type ContextGroupRemoveArgs, type ContextGroupTree, type ContextGroupUpdateArgs, type ContextGroupView, type ContextHistoryPage, type ContextHistoryQuery,
+  type ContextGroupRecord, type ContextGroupRemoveArgs, type ContextGroupSwitchArgs, type ContextGroupTree, type ContextGroupUpdateArgs, type ContextGroupView, type ContextHistoryPage, type ContextHistoryQuery,
   type ContextMoveArgs, type ContextOwnerSetArgs, type ContextPatch, type ContextPatchField, type ContextProposalId, type ContextProposalItem, type ContextProposalPart, type ContextProposalRecord,
   type ContextProposalsPage, type ContextProposalsQuery, type ContextProposalView, type ContextRecord, type ContextRevertArgs, type ContextSnapshot, type ContextWriteResult,
   type IdRandom, type MemoryScope, type QualifiedName, type RunId, type ShareRule,
@@ -65,8 +65,8 @@ export interface ContextOwnersDeps {
   readonly onContext?: (name: QualifiedName) => void;
   /** Told after someone decides proposals (the auditable event `context.decision`). */
   readonly onDecided?: (decided: ContextDecision) => void;
-  /** Told after a context group is added, changed or removed (the auditable event `permission.changed`). */
-  readonly onGroupChanged?: (changed: { readonly by: ActorId; readonly group: ContextGroupId; readonly action: 'added' | 'updated' | 'removed' }) => void;
+  /** Told after a context group is added, changed, turned off or on, or removed (the auditable event `permission.changed`). */
+  readonly onGroupChanged?: (changed: { readonly by: ActorId; readonly group: ContextGroupId; readonly action: GroupChangeAction }) => void;
   /** Tell someone something (the inbox). */
   readonly notify?: (input: NotificationInput) => Promise<unknown>;
   /** Point the links into a merged-away item, its mentions and its own drawn links at the kept one (`ContextReview.moveLinks`). */
@@ -77,6 +77,9 @@ export interface ContextOwnersDeps {
   /** The least real content an item's words need (`FNLOOM_CONTEXT_MIN_CHARS`, `contextFit`). */
   readonly contextMinChars?: number;
 }
+
+/** What happened to a group, as the auditable event says: `deleted` is a removal with everything in it. */
+export type GroupChangeAction = 'added' | 'updated' | 'removed' | 'switched-off' | 'switched-on' | 'deleted';
 
 /** A proposal to make: everything but what the service fills. */
 export type ProposalInput = Omit<ContextProposalRecord, 'id' | 'status' | 'createdAt' | 'expiresAt' | 'group' | 'decider' | 'items'> & {
@@ -479,6 +482,9 @@ export class ContextOwnership {
     const views: ContextGroupView[] = [];
     // a hub for one person never names the people it keeps: their own groups stay out of the tree
     const shown = this.#deps.people === undefined ? () => true : await this.#deps.people.shownActors();
+    // the systems still installed: another system's group is offered for clean-up
+    const installed = new Set((await allRows(store.table('systems'))).filter((system) => system.status !== 'removed').map((system) => `systems/${system.name}`));
+    installed.add('systems/hub');
     for (const id of ids) {
       const group = groupOf(id);
       const level = asker.level(id);
@@ -488,13 +494,18 @@ export class ContextOwnership {
       const items = await store.table('context').count({ group: id });
       // a person's own group shows even while empty; another person's only with items (admins see them all)
       if (personOfGroup(id) !== undefined && personOfGroup(id) !== who.actor && items === 0 && !rows.has(id)) continue;
+      const orphaned = id.startsWith('systems/') && !installed.has(id);
+      // a removed system's group that holds nothing is gone from the tree
+      if (orphaned && items === 0 && !rows.has(id)) continue;
       const deciding = proposals.filter((one) => one.group === id && this.#mayDecide(one, asker)).length;
+      const offAbove = groupLineage(id, groupOf).slice(1).map((one) => groupOf(one)).find((one) => one?.off === true);
       views.push({
         id, name: group.name, ...(group.parent === undefined ? {} : { parent: group.parent }), ...(group.about === undefined ? {} : { about: group.about }),
         owner: group.owner, level, path: this.#path(id, groupOf), items, proposals: deciding,
         ...(level === 'manage' ? { rules: { view: group.view, add: group.add, manage: group.manage } } : {}),
         ...(group.newStatus === undefined ? {} : { newStatus: group.newStatus }), ...(group.sweep === undefined || level !== 'manage' ? {} : { sweep: group.sweep }),
         wellKnown: defaultGroup(id, hubActor) !== undefined,
+        ...(group.off === true ? { off: true } : {}), ...(offAbove === undefined ? {} : { offAbove: offAbove.name }), ...(orphaned ? { orphaned: true } : {}),
       });
     }
     // parents first, then by name
@@ -579,6 +590,29 @@ export class ContextOwnership {
     const group = (await this.ensureGroup(id)) ?? (await this.#deps.store.table('contextGroups').get(id));
     if (group === undefined) return;
     await this.#deps.store.table('contextGroups').put({ ...group, sweep, updatedAt: this.#deps.clock() });
+  }
+
+  /**
+   * Turn a group off (kept, but nothing in it or under it is offered, injected, searched or shown to chats) or back on.
+   * Its managers may (admins for the hub's own groups). The store keeps every item's `groupOff` in step (`store/group-off.ts`).
+   */
+  async switchGroup(args: ContextGroupSwitchArgs, who: Asking): Promise<ContextGroupView> {
+    const asker = await this.asker(who);
+    if (asker.group(args.id) === undefined || asker.level(args.id) === undefined) throw reject(404, 'NO_GROUP', `there is no context group ${args.id}`);
+    if (!levelReaches(asker.level(args.id), 'manage')) throw reject(403, 'NO_MANAGE', `only a manager of ${await this.#pathText(args.id)} can turn it ${args.on ? 'on' : 'off'}`);
+    const group = (await this.ensureGroup(args.id)) ?? (await this.#deps.store.table('contextGroups').get(args.id));
+    if (group === undefined) throw reject(404, 'NO_GROUP', `there is no context group ${args.id}`);
+    if ((group.off === true) !== args.on) return this.#groupView(args.id, who);
+    const { off: _off, ...rest } = group;
+    await this.#deps.store.table('contextGroups').put({ ...rest, ...(args.on ? {} : { off: true }), updatedAt: this.#deps.clock() });
+    this.#deps.log.info(args.on ? 'context.group.switched-on' : 'context.group.switched-off', { id: args.id, by: who.actor });
+    this.#deps.onGroupChanged?.({ by: who.actor, group: args.id, action: args.on ? 'switched-on' : 'switched-off' });
+    return this.#groupView(args.id, who);
+  }
+
+  /** Tell what happened to a group (the auditable event), for work done elsewhere (`GroupDeletion`). */
+  groupChanged(by: ActorId, group: ContextGroupId, action: GroupChangeAction): void {
+    this.#deps.onGroupChanged?.({ by, group, action });
   }
 
   /** `hub/ctx_group_remove`: an empty group, or one whose items and sub-groups go to `moveTo` first. */

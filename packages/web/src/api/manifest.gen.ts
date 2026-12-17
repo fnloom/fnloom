@@ -3186,6 +3186,48 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "switchContextGroup": {
+      "method": "POST",
+      "path": "/switchContextGroup",
+      "ws": "switchContextGroup",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id",
+        "on"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "deleteContextGroup": {
+      "method": "POST",
+      "path": "/deleteContextGroup",
+      "ws": "deleteContextGroup",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id",
+        "dryRun"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "editContext": {
       "method": "POST",
       "path": "/editContext",

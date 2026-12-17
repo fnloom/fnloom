@@ -37,6 +37,8 @@ export function contextApi(hub: Hub) {
     addGroup: hub.caller('addContextGroup'),
     updateGroup: hub.caller('updateContextGroup'),
     removeGroup: hub.caller('removeContextGroup'),
+    switchGroup: hub.caller('switchContextGroup'),
+    deleteGroup: hub.caller('deleteContextGroup'),
     edit: hub.caller('editContext'),
     move: hub.caller('moveContext'),
     setOwner: hub.caller('setContextOwner'),

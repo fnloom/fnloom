@@ -733,7 +733,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-429 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
+431 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -961,6 +961,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `addContextGroup` | POST | signed in | `ContextGroupAddArgs` | `ContextGroupView` | `hub/ctx_group_add` | Make a context group under one the person manages, or, for an admin, a top-level group (leave out `parent`). It starts with its parent's rules (a top-level one with only its owner's); give `view` to narrow who sees it (it can only narrow), and `add` or `manage` to say who may add or manage there. |
 | `updateContextGroup` | POST | signed in | `ContextGroupUpdateArgs` | `ContextGroupView` | `hub/ctx_group_update` | Change a context group the person manages: its name, description, parent, owner, rules (view, add, manage), what new items there start as (`newStatus`), or its sweep (`sweep: { every: days, options }`, null for none). |
 | `removeContextGroup` | POST | signed in | `ContextGroupRemoveArgs` | `{ removed: boolean, moved: number }` | `hub/ctx_group_remove` | Remove a context group the person manages: an empty one, or give `moveTo` for its items and sub-groups. |
+| `switchContextGroup` | POST | signed in | `ContextGroupSwitchArgs` | `ContextGroupView` |  | Body: Turn a group off (kept, but never offered, injected or searched) or back on. Its managers may. |
+| `deleteContextGroup` | POST | signed in | `ContextGroupDeleteArgs` | `ContextGroupDeleted` |  | Body: Remove a group completely (admins only): its items with their sections, links, history and index entries, its sub-groups and everything in them, and its context sources with what they imported. `dryRun`: only count what would go, changing nothing (the confirmation says it). The hub's own groups can't be, except the group of a system that is removed or no longer installed. |
 | `editContext` | POST | signed in | `ContextEditArgs` | `ContextWriteResult` | `hub/ctx_edit` | Change the words of a context item the hub keeps (a memory, an imported item, a plan question): its title, text, question, when or tags, at once where the person may, else as a proposal. |
 | `moveContext` | POST | signed in | `ContextMoveArgs` | `ContextBulkResult` | `hub/ctx_move` | Move up to 200 context items into another group: at once where the person may (they own or manage each and may add in the target), else as proposals. |
 | `setContextOwner` | POST | signed in | `ContextOwnerSetArgs` | `ContextBulkResult` | `hub/ctx_owner_set` | Hand up to 200 context items to another person or people group (who must be able to add in the item's group): at once for their owner or a manager, else as proposals. |

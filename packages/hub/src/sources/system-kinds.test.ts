@@ -4,7 +4,7 @@
  * that can't be had or a system that says so turning into `ConnectionNeeded`, and watches.
  */
 import { ApiError } from '@ayepi/core';
-import { ActorId, ConnectionNeeded, ContextGroupId, DEFAULT_SOURCE_RULES, mintId, SourceDecide, SystemName, type ContextSourceRecord, type Manifest, type ProviderToken, type SourceKindDecl } from '@fnloom/core';
+import { ActorId, ConnectionNeeded, InstanceName, ContextGroupId, DEFAULT_SOURCE_RULES, mintId, SourceDecide, SystemName, type ContextSourceRecord, type Manifest, type ProviderToken, type SourceKindDecl } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { SystemConnection } from '../link/index.ts';
@@ -182,5 +182,64 @@ describe('source kinds systems offer', () => {
     expect(calls.at(-1)).toMatchObject({ name: 'sourceWatch', body: { on: false } });
     expect(systems.changed(DRIVE, SOURCE)).toBe(false);
     await expect(systems.watchToken(DRIVE, source())).rejects.toThrow(/isn't watching/);
+  });
+});
+
+describe('a kind whose sources each use one instance (fs)', () => {
+  const FS = SystemName.parse('fs');
+  const FS_DECL: SourceKindDecl = {
+    label: 'Folders on a machine', about: 'Folders.', schedules: ['manual', 'periodic', 'live'], perInstance: true,
+    location: [{ name: 'folders', label: 'Folders', pick: true, required: true, multiple: true }], startRules: { exclude: ['**/node_modules/**'] },
+  };
+  const BOB = ActorId.parse('act_bob');
+
+  async function fsKinds() {
+    const laptop = fakeLink({ sourceChoices: () => ({ options: [{ value: 'notes', label: 'notes', more: true }, { value: 'secret', label: 'secret', more: true }] }), sourceList: () => ({ files: [{ path: 'notes/a.md', size: 1 }] }) });
+    const server = fakeLink({ sourceList: () => ({ files: [{ path: 'srv/b.md', size: 1 }] }) });
+    const links: Record<string, SystemConnection> = { laptop: laptop.link, server: server.link };
+    const systems = new SystemSourceKinds({
+      systems: () => Promise.resolve([{ name: FS, manifest: { sources: { fs: FS_DECL } } }]),
+      link: (_system, instance) => (instance === undefined ? undefined : links[instance]),
+      instances: () => Promise.resolve([{ name: InstanceName.parse('laptop'), description: 'On the laptop', connected: true }, { name: InstanceName.parse('server'), description: 'On the server', connected: false }]),
+      rootUri: (_system, instance, root) => (instance === 'laptop' ? `file://laptop/${root}` : undefined),
+      // Bob may use fs, but not the laptop's "secret" root
+      access: (actor) => Promise.resolve({ seesSystem: () => actor === BOB, seesUri: (uri: string) => !uri.endsWith('/secret') }),
+      token: () => Promise.resolve(TOKEN), has: () => true, log: memoryLog().log,
+    });
+    await systems.refresh();
+    const kinds = new SourceKinds();
+    kinds.useSystems(systems);
+    return { kinds, systems, laptop, server };
+  }
+
+  it('asks which instance first, among those the person may use, and keeps them to roots they may see', async () => {
+    const { kinds, systems } = await fsKinds();
+    const info = kinds.list(['fs'])[0];
+    expect(info).toMatchObject({ kind: 'fs', available: true, perInstance: true, startRules: { exclude: ['**/node_modules/**'] } });
+    expect(info?.location?.map((field) => field.name)).toEqual(['instance', 'folders']);
+    expect((await systems.choices('fs', 'instance', {}, undefined, undefined, { actor: BOB })).map((one) => [one.value, one.hint])).toEqual([['laptop', 'On the laptop'], ['server', 'On the server · Not connected now']]);
+    // someone who may not use fs is offered none
+    expect(await systems.choices('fs', 'instance', {}, undefined, undefined, { actor: ADA })).toEqual([]);
+    await expect(systems.choices('fs', 'folders', {}, undefined, undefined, { actor: BOB })).rejects.toMatchObject({ status: 422 });
+    expect((await systems.choices('fs', 'folders', { instance: 'laptop' }, undefined, undefined, { actor: BOB })).map((one) => one.value)).toEqual(['notes']);
+    expect((await systems.choices('fs', 'folders', { instance: 'laptop' }, undefined, undefined, { actor: BOB, admin: true })).map((one) => one.value)).toEqual(['notes', 'secret']);
+    // adding a source checks the same
+    const driver = kinds.get('fs');
+    expect(await driver?.allows?.({ instance: 'laptop', folders: 'notes/2026' }, { actor: BOB })).toBeUndefined();
+    expect(await driver?.allows?.({ instance: 'laptop', folders: 'notes\nsecret/keys' }, { actor: BOB })).toMatch(/secret/);
+    expect(await driver?.allows?.({ instance: 'nowhere', folders: 'notes' }, { actor: BOB })).toMatch(/isn't one/);
+    // a folder on an instance that is away can't be checked, so only an admin may add it
+    expect(await driver?.allows?.({ instance: 'server', folders: 'srv' }, { actor: BOB })).toMatch(/connected/);
+    expect(await driver?.allows?.({ instance: 'server', folders: 'srv' }, { actor: BOB, admin: true })).toBeUndefined();
+  });
+
+  it('sends every call for a source to its own instance', async () => {
+    const { kinds, laptop, server } = await fsKinds();
+    const session = await kinds.get('fs')?.open?.(source({ kind: 'fs', location: { instance: 'laptop', folders: 'notes' } }), input, new AbortController().signal);
+    const pages = [];
+    for await (const page of session?.list(new AbortController().signal) ?? []) pages.push(page);
+    expect(pages.flatMap((page) => page.files.map((file) => file.path))).toEqual(['notes/a.md']);
+    expect(laptop.calls.map((call) => call.name)).toEqual(['sourceList']);
+    expect(server.calls).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ summary: "Core types: PreviewAnswer."
 question: "What fields does the core type PreviewAnswer have?"
 when: "When code uses the core type PreviewAnswer."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.limits-ts"
 suggest: "none"
@@ -674,7 +674,7 @@ type PreviewAnswer = {
         ask: boolean;
       } | undefined;
     } | undefined;
-    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
       label: string;
       about: string;
       schedules: ("live" | "manual" | "periodic")[];
@@ -692,7 +692,14 @@ type PreviewAnswer = {
         hint?: string | undefined;
         required?: boolean | undefined;
         pick?: boolean | undefined;
+        multiple?: boolean | undefined;
       }[] | undefined;
+      perInstance?: boolean | undefined;
+      startRules?: {
+        types?: string[] | undefined;
+        exclude?: string[] | undefined;
+        dirsExclude?: string[] | undefined;
+      } | undefined;
     }>> | undefined;
     capability?: string | undefined;
     registries?: {

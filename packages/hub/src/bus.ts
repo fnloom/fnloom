@@ -206,7 +206,7 @@ export type PermissionChange =
   /** A person joined or left a group. */
   | { readonly kind: 'membership'; readonly group: ActorId; readonly user: ActorId; readonly member: boolean }
   /** A context group (its managers, members and rules) was added, changed or removed. */
-  | { readonly kind: 'context-group'; readonly group: string; readonly action: 'added' | 'updated' | 'removed' }
+  | { readonly kind: 'context-group'; readonly group: string; readonly action: 'added' | 'updated' | 'removed' | 'switched-off' | 'switched-on' | 'deleted' }
   /** A chat was shared with a person (to read it, or to send in it too), or no longer is (`none`). */
   | {
     readonly kind: 'chat'; readonly session: SessionId; readonly owner: ActorId; readonly user: ActorId; readonly access: ChatAccess | 'none';

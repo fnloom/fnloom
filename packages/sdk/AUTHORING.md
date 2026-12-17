@@ -950,6 +950,7 @@ The sections, all optional:
 | `sectioners` | ways of cutting resources into sections | `sectioner()` |
 | `providers` | model providers whose calls run in the system; their embedding models are the hub's embedders | `provider()` |
 | `actions` | typed messages the system's renderers send it | `action()` |
+| `sources` | kinds of context source the hub syncs files from (a Drive folder, a repository, folders on a machine) | a `SourceKindDecl` per kind |
 
 The contract is a value with typed refs for everything in it: `notes.fns.add` is a `FnRef<'notes/add', Args, Result,
 Handlers>`, `notes.types.Note` a `TypeRef`, `notes.context.recent` a `ContextRef` whose command args are typed. `notes.defs`
@@ -7484,6 +7485,21 @@ matching resources. Declare it with `sectioner({ description, match })`, where `
 position, so they survive edits: make them with `sectionKeys(paths)`, which joins each outline path with ` > ` and
 numbers repeats (` ~2`) the same way the hub's own sectioners do.
 
+**Context source kinds.** A system can bring a kind of *context source*: files the hub imports into a context group and
+keeps in step (the Context page's Sources tab). Declare it in the contract's `sources`, by kind, with a
+`SourceKindDecl`: `label`, `about`, the `schedules` it supports (`manual`, `periodic`, `live`), `connect` when its
+sources sign in, and `location`, the fields the add-source wizard asks for in order. A field marked `pick` is chosen
+from values the system gives (`choices`, one level of a tree at a time, `more: true` on a value with more inside);
+`multiple` lets the person choose several (the location keeps them one per line, `locationValues` reads them).
+`perInstance: true` is for a system with many instances (fs on several machines): the hub asks which instance first
+(`location.instance`, among those the person may use), sends every call for the source to that instance, and expects
+each pick value to start with one of that instance's root names, so a person only picks under roots they may see.
+`startRules` gives the file rules a new source starts with (types, `exclude` patterns like `**/node_modules/**`).
+Implement each kind in `sources` with `list` (a page of at most 1000 files from the source's top; `next` while there
+are more, a `cursor` on the last page, `incremental` when only changes are listed), `read` (one file's bytes; refuse
+one over `maxBytes`), `choices`, and for `live` a `watch` that calls `ctx.changed()`. fs's own kind, `fs`, is the
+worked example: `systems/fs/server/sources.ts`.
+
 ### Reference: resources, embedders and sectioners
 
 #### `ResourceProvider`
@@ -8514,12 +8530,12 @@ This is the hub contract as the SDK declares it now:
 - `hub/ctx_group_add`: Make a context group under one the person manages, or, for an admin, a top-level group (leave out `parent`). It starts with its parent's rules (a top-level one with only its owner's); give `view` to narrow who sees it (it can only narrow), and `add` or `manage` to say who may add or manage there.
 
   ```text
-  (obj{ name, parent?, about?, view?, add?, manage? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown … }
+  (obj{ name, parent?, about?, view?, add?, manage? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown, off?, offAbove?, orphaned? … }
   ```
 - `hub/ctx_group_update`: Change a context group the person manages: its name, description, parent, owner, rules (view, add, manage), what new items there start as (`newStatus`), or its sweep (`sweep: { every: days, options }`, null for none).
 
   ```text
-  (obj{ id, name?, about?, parent?, owner?, view?, add?, manage?, newStatus?, sweep? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown … }
+  (obj{ id, name?, about?, parent?, owner?, view?, add?, manage?, newStatus?, sweep? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown, off?, offAbove?, orphaned? … }
   ```
 - `hub/ctx_group_remove`: Remove a context group the person manages: an empty one, or give `moveTo` for its items and sub-groups.
 
@@ -21129,7 +21145,7 @@ The fs system (`systems/fs`) gives agents files and a shell over chosen folders.
 real system's declarations: a named type with a method, a setting, an attachment, fns with status words, undo, state,
 progress and handlers, a hook, a mention provider, static and dynamic context, and an agent.
 
-#### `systems/fs/shared/index.ts`, lines 1-163
+#### `systems/fs/shared/index.ts`, lines 1-170
 
 ```ts
 /**
@@ -21138,7 +21154,7 @@ progress and handlers, a hook, a mention provider, static and dynamic context, a
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule, type SourceKindDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, action, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
@@ -21243,6 +21259,27 @@ export const FileTarget = g.obj({ root: g.text(), path: g.text() });
 const PATH_DOCS = 'A path inside one of the folders this system serves (its roots): relative to the first root (`docs/a.md`), starting with a root\'s name (`<root name>/docs/a.md`), or absolute inside a root. `/` and folders outside the roots are refused; `.` is the first root.';
 const path = () => g.field(g.text({ minLength: 1 }), { docs: PATH_DOCS });
 
+/**
+ * Folders on this machine as a context source (the Context page's Sources tab): the person picks an fs instance (the
+ * hub asks which, `perInstance`), then folders under its roots; the source's file rules leave out what they say
+ * (`node_modules`, logs and locks to start with; hidden files and folders such as `.git` unless asked), and fs's own
+ * sensitivity rules leave out secrets, gitignored files and keys whatever the rules say. It syncs by hand, every so
+ * often, or live (fs watches the folders and tells the hub when files change).
+ */
+export const FS_SOURCE_KIND: SourceKindDecl = {
+  label: 'Folders on a machine',
+  about: 'Folders an fs instance serves: pick the machine, then folders under its roots. Kept in step as files change; secrets and gitignored files stay out.',
+  icon: 'folder',
+  schedules: ['manual', 'periodic', 'live'],
+  perInstance: true,
+  location: [{ name: 'folders', label: 'Folders', hint: 'Folders under the instance\'s roots; everything inside each is listed.', required: true, pick: true, multiple: true }],
+  startRules: {
+    types: ['documents', 'text', 'data', 'code'],
+    exclude: ['**/node_modules/**', '*.log', '*.lock', 'package-lock.json', '*.min.js', '*.map'],
+    dirsExclude: [],
+  },
+};
+
 /** The shortest timeout `bash` accepts, in milliseconds; a shorter one is refused as invalid input. */
 export const COMMAND_TIMEOUT_MIN = 1_000;
 
@@ -21281,6 +21318,11 @@ export const fs = system('fs', {
     // set by an admin in the hub; the server gets it typed when it starts
     config: g.obj({
       // the folders it serves and works in; nothing outside them is reachable
+```
+
+#### `systems/fs/shared/index.ts`, lines 171-339
+
+```ts
       roots: g.list(Root),
       // its own source folder, so it can change itself and restart
       self: g.optional(g.text()),
@@ -21295,11 +21337,6 @@ export const fs = system('fs', {
       // out: none, so fs's own keys never reach a command
       commandEnv: g.field(g.optional(g.list(g.text({ minLength: 1 }))), { docs: 'Env variables commands also get, by name. Others are never passed on.' }),
       // how many undo copies fs keeps (server/snapshots.ts); left out: SNAPSHOT_DEFAULTS
-```
-
-#### `systems/fs/shared/index.ts`, lines 164-329
-
-```ts
       snapshots: g.field(g.optional(SnapshotLimits), { docs: 'How many undo copies to keep per file, and how much space they may use in all.' }),
       // whether this machine records its metrics into the store (server/metrics/); left out: it doesn't
       metrics: g.field(g.optional(MetricsConfig), { docs: 'Record this machine\'s metrics (CPU, memory, drives, network, disk, GPU, busiest processes) for the Machines page and the metrics fns.' }),
@@ -21455,6 +21492,11 @@ export const fs = system('fs', {
         },
         tags: ['read'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 340-505
+
+```ts
       glob: fn({
         group: 'files',
         description: 'Find files by name or path with a glob pattern (`*.md`, `src/**/*.ts`). Gives the matching paths.',
@@ -21466,11 +21508,6 @@ export const fs = system('fs', {
         effects: { mode: 'read', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
-```
-
-#### `systems/fs/shared/index.ts`, lines 330-495
-
-```ts
         args: g.obj({ pattern: g.text(), root: g.optional(g.text()) }),
         returns: g.obj({
           paths: g.list(g.text()), hidden: hidden(),
@@ -21626,6 +21663,11 @@ export const fs = system('fs', {
           { args: {}, note: 'Every hosted system.' },
         ],
         args: StatusArgs,
+```
+
+#### `systems/fs/shared/index.ts`, lines 506-687
+
+```ts
         returns: g.list(HostedStatus),
         effects: { mode: 'read', free: true },
         display: 'message',
@@ -21637,11 +21679,6 @@ export const fs = system('fs', {
         instructions: 'Use it when a hosted system is stuck, crashed or was disabled after too many crashes. It runs the approved bundle again; it never picks up changed code (call install_system for that). Say why in `reason`.',
         examples: [{ args: { system: 'random', reason: 'It stopped answering after the hub restarted.' }, result: { state: 'connected' } }],
         args: RestartArgs,
-```
-
-#### `systems/fs/shared/index.ts`, lines 496-677
-
-```ts
         returns: g.obj({ state: HostedState }),
         effects: { mode: 'write', free: true },
         operations: { cancel: false, background: false },
@@ -21813,6 +21850,11 @@ export const fs = system('fs', {
         // it sits in every chat agent's prompt, so its one question is the least a model must know about files
         question: 'What must every chat agent know before it touches the person\'s files?',
         when: 'Always, in every chat: it is in each chat agent\'s system prompt, so a model knows where the files system works before any request about files.',
+```
+
+#### `systems/fs/shared/index.ts`, lines 688-787
+
+```ts
         lastModified: Date.parse('2026-11-28'),
         askedBy: 'system',
         content: [
@@ -21824,11 +21866,6 @@ export const fs = system('fs', {
         fns: [fns.list, fns.read],
         inject: { into: [agents.startingWith(hub.fns.chat)] },
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 678-764
-
-```ts
       tree: context({
         description: 'The folder tree of a root, as it is now.',
         question: 'What does the folder tree of the person\'s roots look like right now?',
@@ -21885,7 +21922,9 @@ export const fs = system('fs', {
   // the Machines page's Files tab: browsing, git and comments (`files-page.ts`)
   .with({ fns: FILES_PAGE_FNS })
   // what it tells the hub (`events.ts`): files, commands, commits, comments, hosted systems and the machine
-  .with({ events: fsEvents });
+  .with({ events: fsEvents })
+  // folders under its roots kept as context: a context source kind (`server/sources.ts`)
+  .with({ sources: { fs: FS_SOURCE_KIND } });
 
 /** The fs contract's type. */
 export type FsContract = typeof fs;
@@ -26157,7 +26196,7 @@ type PreviewAnswer = {
         ask: boolean;
       } | undefined;
     } | undefined;
-    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
       label: string;
       about: string;
       schedules: ("live" | "manual" | "periodic")[];
@@ -26175,7 +26214,14 @@ type PreviewAnswer = {
         hint?: string | undefined;
         required?: boolean | undefined;
         pick?: boolean | undefined;
+        multiple?: boolean | undefined;
       }[] | undefined;
+      perInstance?: boolean | undefined;
+      startRules?: {
+        types?: string[] | undefined;
+        exclude?: string[] | undefined;
+        dirsExclude?: string[] | undefined;
+      } | undefined;
     }>> | undefined;
     capability?: string | undefined;
     registries?: {
@@ -28138,7 +28184,7 @@ type Manifest = {
       ask: boolean;
     } | undefined;
   } | undefined;
-  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
     label: string;
     about: string;
     schedules: ("live" | "manual" | "periodic")[];
@@ -28156,7 +28202,14 @@ type Manifest = {
       hint?: string | undefined;
       required?: boolean | undefined;
       pick?: boolean | undefined;
+      multiple?: boolean | undefined;
     }[] | undefined;
+    perInstance?: boolean | undefined;
+    startRules?: {
+      types?: string[] | undefined;
+      exclude?: string[] | undefined;
+      dirsExclude?: string[] | undefined;
+    } | undefined;
   }>> | undefined;
   capability?: string | undefined;
   registries?: {
@@ -32268,7 +32321,7 @@ type SensitivityFlag = {
 const, type · declared in `packages/core/src/source-kinds.ts`
 
 ```ts
-type SourceKind = "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+type SourceKind = "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
 ```
 
 #### <a id="core-sourcekinddecl"></a>`SourceKindDecl`
@@ -32296,7 +32349,14 @@ type SourceKindDecl = {
     hint?: string | undefined;
     required?: boolean | undefined;
     pick?: boolean | undefined;
+    multiple?: boolean | undefined;
   }[] | undefined;
+  perInstance?: boolean | undefined;
+  startRules?: {
+    types?: string[] | undefined;
+    exclude?: string[] | undefined;
+    dirsExclude?: string[] | undefined;
+  } | undefined;
 };
 ```
 
@@ -32348,7 +32408,7 @@ Hub → system: the values for one location field, given the fields filled so fa
 
 ```ts
 type SourceChoicesRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   field: string;
   location: Record<string, string>;
   connection?: {
@@ -32404,7 +32464,7 @@ Hub → system: one page of a source's files (`page` from the last answer's `nex
 
 ```ts
 type SourceListRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -32431,7 +32491,7 @@ Hub → system: one file's bytes, at most `maxBytes` (a larger file is refused, 
 
 ```ts
 type SourceReadRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -32464,7 +32524,7 @@ Hub → system: start or stop watching a source's change feed (a kind that offer
 
 ```ts
 type SourceWatchRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;

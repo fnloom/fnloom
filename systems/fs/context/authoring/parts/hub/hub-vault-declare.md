@@ -7,7 +7,7 @@ summary: "The hub contract: hub/vault_declare, hub/vault_set, hub/vault_clear, h
 question: "What do the hub fns hub/vault_declare, hub/vault_set, hub/vault_clear, hub/vault_share, hub/vault_remove, hub/vault_uses and 33 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/vault_declare, hub/vault_set, hub/vault_clear, hub/vault_share, hub/vault_remove, hub/vault_uses and 33 more."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-test-provider"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -90,12 +90,12 @@ niche: "developer"
 - `hub/ctx_group_add`: Make a context group under one the person manages, or, for an admin, a top-level group (leave out `parent`). It starts with its parent's rules (a top-level one with only its owner's); give `view` to narrow who sees it (it can only narrow), and `add` or `manage` to say who may add or manage there.
 
   ```text
-  (obj{ name, parent?, about?, view?, add?, manage? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown … }
+  (obj{ name, parent?, about?, view?, add?, manage? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown, off?, offAbove?, orphaned? … }
   ```
 - `hub/ctx_group_update`: Change a context group the person manages: its name, description, parent, owner, rules (view, add, manage), what new items there start as (`newStatus`), or its sweep (`sweep: { every: days, options }`, null for none).
 
   ```text
-  (obj{ id, name?, about?, parent?, owner?, view?, add?, manage?, newStatus?, sweep? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown … }
+  (obj{ id, name?, about?, parent?, owner?, view?, add?, manage?, newStatus?, sweep? … }) => obj{ id, name, parent?, about?, owner, level, path, items, proposals, rules?, newStatus?, sweep?, wellKnown, off?, offAbove?, orphaned? … }
   ```
 - `hub/ctx_group_remove`: Remove a context group the person manages: an empty one, or give `moveTo` for its items and sub-groups.
 

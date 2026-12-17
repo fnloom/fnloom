@@ -19,12 +19,14 @@ export function contextOwnersPlugin(hub: HubServices, auth: ReturnType<typeof au
   return plugin({ name: 'web.contextOwners', spec: contextOwnersSlice, requires: [auth] })
     .handlers((): FullHandlers<typeof contextOwnersSlice> => {
       const as = (user: { readonly id: Asking['actor']; readonly role: string }): Asking => ({ actor: user.id, admin: user.role === 'admin' });
-      const { owners, sweep, folders } = hub.resources;
+      const { owners, sweep, folders, groupDeletion } = hub.resources;
       return {
         contextGroups: ({ user }) => owners.tree(as(user)),
         addContextGroup: ({ data, user }) => owners.addGroup(data, as(user)),
         updateContextGroup: ({ data, user }) => owners.updateGroup(data, as(user)),
         removeContextGroup: ({ data, user }) => owners.removeGroup(data, as(user)),
+        switchContextGroup: ({ data, user }) => owners.switchGroup(data, as(user)),
+        deleteContextGroup: ({ data, user }) => groupDeletion.delete(data, as(user)),
         editContext: ({ data, user }) => owners.edit(data, as(user)),
         moveContext: ({ data, user }) => owners.move(data, as(user)),
         setContextOwner: ({ data, user }) => owners.setOwner(data, as(user)),

@@ -7,7 +7,7 @@
  *
  * This module depends on core alone (and the hash), so the store can use it.
  */
-import { liveStatus, type ContextRecord, type ContextReviewKind } from '@fnloom/core';
+import { liveStatus, switchedOff, type ContextRecord, type ContextReviewKind } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import { sha256Hex } from '../link/keys.ts';
 
@@ -30,7 +30,7 @@ export function hubItem(record: Pick<ContextRecord, 'system' | 'split'>): boolea
  * person hid or ruled out, or one switched off with its system.
  */
 export function needsMetadata(record: ContextRecord): boolean {
-  if (record.systemOff === true || (record.decl.content ?? '').trim() === '') return false;
+  if (switchedOff(record) || (record.decl.content ?? '').trim() === '') return false;
   const usable = liveStatus(record.status) || record.status === 'pending_approval' || (record.status === 'hidden' && record.statusReason === SPLIT_REASON);
   if (!usable || !(hubItem(record) || record.split?.into !== undefined)) return false;
   // an injected item split before injected items stayed whole is filled again, which makes it whole and puts it back
@@ -44,7 +44,7 @@ export function needsMetadata(record: ContextRecord): boolean {
  * and not checked against its current text. A split original (hidden; its split items are checked) never is.
  */
 export function needsCheck(record: ContextRecord): boolean {
-  if (record.systemOff === true || !(liveStatus(record.status) || record.status === 'pending_approval')) return false;
+  if (switchedOff(record) || !(liveStatus(record.status) || record.status === 'pending_approval')) return false;
   return record.checked?.contentHash !== metadataHash(record);
 }
 

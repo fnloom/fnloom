@@ -17,7 +17,7 @@
  * Search hits without a vector (no embedder) are compared all the same, found by words.
  */
 import {
-  crawlBatchSize, lastModifiedOf, liveStatus, QualifiedName, yesProbability, type ContextFlag, type ContextRecord, type DecisionQuestion,
+  crawlBatchSize, lastModifiedOf, switchedOff, liveStatus, QualifiedName, yesProbability, type ContextFlag, type ContextRecord, type DecisionQuestion,
   itemAttribution,
 } from '@fnloom/core';
 import type { Search } from '../index/index.ts';
@@ -129,7 +129,7 @@ export class DuplicateChecker {
         if (!name.success || name.data === record.name) return false;
         const other = await store.table('context').get(name.data);
         // compared with what is in use or waiting to be: never hidden items, open plan questions, or ruled-out ones
-        if (other === undefined || other.systemOff === true || !(liveStatus(other.status) || other.status === 'pending_approval') || related(record, other)) return false;
+        if (other === undefined || switchedOff(other) || !(liveStatus(other.status) || other.status === 'pending_approval') || related(record, other)) return false;
         found.push({ record: other, ...(hit.similarity === undefined ? {} : { similarity: Math.max(0, Math.min(1, hit.similarity)) }) });
         return true;
       },

@@ -60,7 +60,7 @@ import {
   ContextUsageQuery, ContextUsageView, ContributorsQuery, ContributorsView, ContextBudgetSetArgs, ContextBudgetClearArgs, ContextBudgetResult, ContextPagePrefs,
 } from './context-insight.ts';
 import {
-  ContextBulkResult, ContextDecideArgs, ContextDecideResult, ContextEditArgs, ContextExportArgs, ContextExportResult, ContextGroupAddArgs, ContextGroupRemoveArgs, ContextGroupsQuery,
+  ContextBulkResult, ContextDecideArgs, ContextDecideResult, ContextEditArgs, ContextExportArgs, ContextExportResult, ContextGroupAddArgs, ContextGroupDeleteArgs, ContextGroupDeleted, ContextGroupRemoveArgs, ContextGroupSwitchArgs, ContextGroupsQuery,
   ContextGroupTree, ContextGroupUpdateArgs, ContextGroupView, ContextHistoryPage, ContextHistoryQuery, ContextImportArgs, ContextImportResult, ContextMoveArgs, ContextOwnerSetArgs,
   ContextProposalsPage, ContextProposalsQuery, ContextRevertArgs, ContextSweepArgs, ContextWriteResult, ForgetResult, RememberResult, SweepSummary,
 } from './context-owners.ts';
@@ -940,6 +940,8 @@ export const contextOwnersSlice = spec({
     addContextGroup: { body: ContextGroupAddArgs, response: ContextGroupView, ws: 'addContextGroup' },
     updateContextGroup: { body: ContextGroupUpdateArgs, response: ContextGroupView, ws: 'updateContextGroup' },
     removeContextGroup: { body: ContextGroupRemoveArgs, response: z.object({ removed: z.boolean(), moved: z.number().int().min(0) }), ws: 'removeContextGroup' },
+    switchContextGroup: { body: ContextGroupSwitchArgs, response: ContextGroupView, ws: 'switchContextGroup' },
+    deleteContextGroup: { body: ContextGroupDeleteArgs, response: ContextGroupDeleted, ws: 'deleteContextGroup' },
     editContext: { body: ContextEditArgs, response: ContextWriteResult, ws: 'editContext' },
     moveContext: { body: ContextMoveArgs, response: ContextBulkResult, ws: 'moveContext' },
     setContextOwner: { body: ContextOwnerSetArgs, response: ContextBulkResult, ws: 'setContextOwner' },
