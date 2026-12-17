@@ -7,7 +7,9 @@ import { Loaded, Paged, Task } from '../../state/loaded.ts';
 import { withPage } from '../../state/query.ts';
 import { modelCallsBody } from './browsers.ts';
 import { RESTART_REASON } from './system.ts';
-import { budget, fakeAdmin, fakeAdminApi, fnRecord, installed, logLine, pairing, settingView, systemView, T0 } from '../test/fakes.ts';
+import { budget, fakeAdmin, fakeAdminApi, fnRecord, installed, logLine, model, pairing, settingView, systemView, T0 } from '../test/fakes.ts';
+import { ModelsStore } from './models.ts';
+import { ModelRolesStore } from './roles.ts';
 
 const fs = SystemName.parse('fs');
 const failure = new ApiError(500, 'boom', undefined);
@@ -234,6 +236,25 @@ describe('SystemStore', () => {
     const before = admin.system.fns.value.value;
     user.push({ type: 'fn', fn: first.name, system: SystemName.parse('other'), stats: { ...stats, averageTime: 9 } });
     expect(admin.system.fns.value.value).toBe(before);
+  });
+});
+
+describe('deprecated models in Admin › Models', () => {
+  it('offers categories no deprecated model to add, and names the deprecated ones a category may hold', async () => {
+    const api = { ...fakeAdminApi(), models: fakeCaller<'models'>(() => Promise.resolve([model(), model({ id: 'old/one', deprecated: true }), model({ id: 'both', deprecated: true }), model({ id: 'both', provider: 'openai' })])) };
+    const models = new ModelsStore(api);
+    await models.load();
+    expect(models.modelIds.value).toEqual(['both', 'openai/gpt-oss-20b:free']);
+    expect(models.deprecatedIds.value).toEqual(['old/one']);
+  });
+
+  it('asks for deprecated models\' limits only while Show deprecated is on', async () => {
+    const modelLimits = fakeCaller<'modelLimits'>(() => Promise.resolve([]));
+    const roles = new ModelRolesStore({ ...fakeAdminApi(), modelLimits });
+    await roles.loadLimits();
+    roles.limitsDeprecated.value = true;
+    await roles.loadLimits();
+    expect(modelLimits.calls.map((call) => call[0])).toEqual([{}, { includeDeprecated: true }]);
   });
 });
 

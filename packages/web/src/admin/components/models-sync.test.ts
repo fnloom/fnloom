@@ -70,13 +70,41 @@ describe('the deprecated chip', () => {
     expect(chosenModel({ model: 'openai/gpt-4' }, [NEW, OLD])).toBe(OLD);
   });
 
-  it('shows in Admin › Models and in the model picker', () => {
+  it('shows in Admin › Models and in the model picker', async () => {
     const table = mount(ModelRows, { props: { rows: [OLD, NEW].map((one) => ({ ...one, roles: [] })), providerName: () => 'OpenRouter' } });
     expect(table.findAll('[data-testid=model-deprecated]')).toHaveLength(1);
     const picker = mount(ModelPicker, { props: { models: [OLD, NEW], current: 'default' } });
+    await picker.get('[data-testid=model-show-deprecated]').trigger('click');
     const chip = picker.get('[data-testid=model-deprecated]');
     expect(chip.text()).toBe('Deprecated');
     expect(chip.attributes('title')).toContain('no longer lists it');
+  });
+
+  it('hides deprecated models from the picker until Show deprecated is on', async () => {
+    const picker = mount(ModelPicker, { props: { models: [OLD, NEW], current: 'default', ownChoice: false } });
+    const ids = () => picker.findAll('[data-model]').map((row) => row.attributes('data-model'));
+    expect(ids()).toEqual([NEW.id]);
+    expect(picker.get('[data-testid=model-count]').text()).toBe('1 model');
+    const toggle = picker.get('[data-testid=model-show-deprecated]');
+    expect(toggle.attributes('aria-pressed')).toBe('false');
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-pressed')).toBe('true');
+    expect(ids()).toEqual([OLD.id, NEW.id]);
+    await toggle.trigger('click');
+    expect(ids()).toEqual([NEW.id]);
+  });
+
+  it('keeps the chosen model when it is deprecated, marked, with a hint to choose another', () => {
+    const picker = mount(ModelPicker, { props: { models: [OLD, NEW], current: `model:${OLD.id}`, ownChoice: false } });
+    expect(picker.findAll('[data-model]').map((row) => row.attributes('data-model'))).toEqual([OLD.id, NEW.id]);
+    expect(picker.get(`[data-model="${OLD.id}"]`).attributes('aria-selected')).toBe('true');
+    expect(picker.get('[data-testid=model-deprecated]').text()).toBe('Deprecated');
+    expect(picker.get('[data-testid=model-deprecated-hint]').text()).toContain('Choose another model');
+  });
+
+  it('offers no toggle when no model is deprecated', () => {
+    const picker = mount(ModelPicker, { props: { models: [NEW], current: 'default' } });
+    expect(picker.find('[data-testid=model-show-deprecated]').exists()).toBe(false);
   });
 
   it('turns the chat\'s model chip into a warning', () => {

@@ -109,6 +109,7 @@ const limitPages = ref(1);
 const LIMIT_SHOWS = [{ value: 'all', label: 'All' }, { value: 'changed', label: 'Changed here' }] as const;
 const limitRows = computed(() => pageOfLimits(roles.limits.value.value ?? [], { text: limitText.value, changed: limitShow.value === 'changed', pages: limitPages.value }));
 watch([limitText, limitShow], () => { limitPages.value = 1; });
+watch(roles.limitsDeprecated, () => { limitPages.value = 1; void roles.loadLimits(true); });
 const roleParam = query.text('role', { push: true });
 const openRole = computed(() => { const parsed = ModelRole.safeParse(roleParam.value); return parsed.success ? parsed.data : undefined; });
 const openModel = query.text('model', { push: true });
@@ -444,6 +445,7 @@ async function confirmRemove(): Promise<void> {
         <div class="limits-bar">
           <UiInput v-model="limitText" type="search" icon="search" label="Find a model's limits" hide-label placeholder="Find a model" clearable data-testid="limits-search" />
           <UiSegmented v-model="limitShow" :options="LIMIT_SHOWS" label="Show" data-testid="limits-show" />
+          <UiSwitch v-model="roles.limitsDeprecated.value" label="Show deprecated" data-testid="limits-show-deprecated" />
           <span class="limits-count" data-testid="limits-count">{{ limitRows.total === limitRows.all ? `${limitRows.all} models` : `${limitRows.total} of ${limitRows.all} models` }}</span>
         </div>
         <RuleList title="Limits" description="What prompts are budgeted against, so a small model is never sent more than it takes." testid="model-limits">
@@ -498,7 +500,7 @@ async function confirmRemove(): Promise<void> {
     <ProviderDialog
       v-model:open="providerOpen" :editing="editingProvider?.settings" :busy="models.save.busy.value" :problem="models.save.problem.value" :test="testProvider" @save="saveProvider"
     />
-    <CategoryDialog v-model:open="categoryOpen" :category="editing" :models="models.modelIds.value" :busy="models.save.busy.value" :problem="models.save.problem.value" @save="saveCategory" />
+    <CategoryDialog v-model:open="categoryOpen" :category="editing" :models="models.modelIds.value" :deprecated="models.deprecatedIds.value" :busy="models.save.busy.value" :problem="models.save.problem.value" @save="saveCategory" />
     <ConfirmDialog
       v-model:open="removeOpen" :title="removing?.kind === 'provider' ? 'Remove this provider?' : `Remove ${removing?.kind === 'category' ? removing.row.name : ''}?`"
       :body="removing?.kind === 'provider' ? 'Its models stop being available and its key is deleted.' : 'Agents using it fall back to the default.'"

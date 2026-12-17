@@ -2,7 +2,7 @@
  * The model picker's logic: which of the hub's chat models match a search ("claude", "free", "vision 128k"), the
  * filters and sorts it offers, and a model's price, context and abilities in plain words. Pure, so it is tested alone.
  */
-import { isLiveModel, namesModel, onChatGPTPlan, type ModelInfo } from '@fnloom/core';
+import { isDeprecatedModel, isLiveModel, namesModel, onChatGPTPlan, withoutDeprecated, type ModelInfo } from '@fnloom/core';
 import { formatCost, formatTokens } from './format.ts';
 
 /** A model as the hub lists it (the chat's picker and the admin's model table both read these). */
@@ -34,11 +34,16 @@ export const SORT_LOOK = {
 /** The abilities a row shows as badges, in this order. */
 const SHOWN_ABILITIES = ['tools', 'vision', 'reasoning', 'structured', 'audio', 'files'] as const;
 
-/** What the picker is asked for: the search words, the filters on, and the order. */
+/**
+ * What the picker is asked for: the search words, the filters on, and the order; whether deprecated models show
+ * (**Show deprecated**, off by default), and the model kept even when deprecated (the one chosen now).
+ */
 export interface ModelQuery {
   readonly text: string;
   readonly filters: ReadonlySet<ModelFilter>;
   readonly sort: ModelSort;
+  readonly showDeprecated?: boolean | undefined;
+  readonly keep?: ((model: ChatModel) => boolean) | undefined;
 }
 
 /** The id suffix OpenRouter gives a model's free variant (`google/gemma-4:free`), whose list price aeye leaves out. */
@@ -70,12 +75,20 @@ function matches(model: ChatModel, words: readonly string[]): boolean {
   });
 }
 
-/** The models that match a query, in its order; never one that runs only in provider batches (no live call can use it). */
+/**
+ * The models that match a query, in its order; never one that runs only in provider batches (no live call can use it),
+ * and no deprecated one unless the query shows them or keeps it (the one chosen now).
+ */
 export function findModels(models: readonly ChatModel[], query: ModelQuery): ChatModel[] {
   const words = query.text.toLowerCase().split(/\s+/).filter((word) => word !== '');
-  return models
+  return withoutDeprecated(models, { includeDeprecated: query.showDeprecated, keep: query.keep })
     .filter((model) => isLiveModel(model) && matches(model, words) && [...query.filters].every((filter) => FILTER_LOOK[filter].test(model)))
     .sort(SORT_LOOK[query.sort].compare);
+}
+
+/** How many of the models a picker could list are deprecated (live ones): what its **Show deprecated** toggle adds. */
+export function deprecatedCount(models: readonly ChatModel[]): number {
+  return models.filter((model) => isLiveModel(model) && isDeprecatedModel(model)).length;
 }
 
 /** A model's price in words: "Free", "$0.15 in · $0.60 out per M tokens", or "Price unknown". */

@@ -5,13 +5,15 @@
  * choice. Each row shows the model's provider, price, context size and abilities. Picking emits; the chat saves it.
  * The admin's model role editor uses it too, over the models able to do the role and without the agent's-choice row.
  * A model that keeps no data at its provider says so (ZDR); while the hub requires zero data retention, a model that
- * can't is shown disabled with why (`blocked`), never picked. A model its provider no longer lists has a Deprecated chip.
+ * can't is shown disabled with why (`blocked`), never picked. A model its provider no longer lists (deprecated) is left out
+ * unless **Show deprecated** is on (off by default), except the one chosen now, which shows with a Deprecated chip and
+ * a hint to choose another.
  */
 import { computed, ref } from 'vue';
 import { pickedName } from '@fnloom/core';
 import { UiBadge, UiIcon, UiInput, UiSegmented, type SegmentOption } from '../../ui/index.ts';
 import {
-  abilities, contextText, deprecatedText, FILTER_LOOK, findModels, MODEL_FILTERS, MODEL_SORTS, priceText, SORT_LOOK, isFree, servedBy, type ChatModel, type ModelFilter, type ModelSort,
+  abilities, contextText, deprecatedCount, deprecatedText, FILTER_LOOK, findModels, MODEL_FILTERS, MODEL_SORTS, priceText, SORT_LOOK, isFree, servedBy, type ChatModel, type ModelFilter, type ModelSort,
 } from '../logic/models.ts';
 import type { ModelPick } from '../logic/session.ts';
 
@@ -31,9 +33,15 @@ const emit = defineEmits<{ pick: [pick: ModelPick] }>();
 const text = ref('');
 const filters = ref<ReadonlySet<ModelFilter>>(new Set());
 const sort = ref<ModelSort>('name');
+/** Whether deprecated models show (off: only the one chosen now does). */
+const showDeprecated = ref(false);
+/** How many deprecated models the toggle would add: no toggle when there are none. */
+const deprecated = computed(() => deprecatedCount(props.models));
 const SORTS: readonly SegmentOption<ModelSort>[] = MODEL_SORTS.map((value) => ({ value, label: SORT_LOOK[value].label }));
 
-const found = computed(() => findModels(props.models, { text: text.value, filters: filters.value, sort: sort.value }));
+const found = computed(() => findModels(props.models, {
+  text: text.value, filters: filters.value, sort: sort.value, showDeprecated: showDeprecated.value, keep: (model) => props.current === pickOf(model),
+}));
 const shown = computed(() => found.value.slice(0, props.limit));
 
 function toggle(filter: ModelFilter): void {
@@ -42,7 +50,7 @@ function toggle(filter: ModelFilter): void {
   filters.value = next;
 }
 
-const pickOf = (model: ChatModel): ModelPick => `model:${pickedName(model)}`;
+function pickOf(model: ChatModel): ModelPick { return `model:${pickedName(model)}`; }
 </script>
 
 <template>
@@ -55,6 +63,12 @@ const pickOf = (model: ChatModel): ModelPick => `model:${pickedName(model)}`;
           :data-filter="filter" @click="toggle(filter)"
         >
           {{ FILTER_LOOK[filter].label }}
+        </button>
+        <button
+          v-if="deprecated > 0" type="button" class="chip" :class="{ on: showDeprecated }" :aria-pressed="showDeprecated" data-testid="model-show-deprecated"
+          :title="`Also list the ${deprecated} model${deprecated === 1 ? '' : 's'} their providers no longer list. They may stop working.`" @click="showDeprecated = !showDeprecated"
+        >
+          Show deprecated
         </button>
       </div>
       <UiSegmented v-model="sort" :options="SORTS" label="Sort by" data-testid="model-sort" />
@@ -87,6 +101,7 @@ const pickOf = (model: ChatModel): ModelPick => `model:${pickedName(model)}`;
               <UiBadge v-if="model.zdr === true" tone="ok" data-testid="model-zdr">ZDR</UiBadge>
             </span>
             <span v-if="model.blocked !== undefined" class="blocked" data-testid="model-blocked">{{ model.blocked }}</span>
+            <span v-if="model.deprecated === true && current === pickOf(model)" class="stale" data-testid="model-deprecated-hint">Chosen now, but deprecated: it may stop working. Choose another model.</span>
           </span>
           <UiIcon v-if="current === pickOf(model)" class="check" name="check" :size="16" />
         </button>
@@ -122,6 +137,7 @@ const pickOf = (model: ChatModel): ModelPick => `model:${pickedName(model)}`;
 .row:disabled { cursor: not-allowed; opacity: 0.6; }
 .row:disabled:hover { background: transparent; }
 .blocked { color: var(--danger); font-size: var(--text-sm); }
+.stale { color: var(--warn); font-size: var(--text-sm); }
 .row[aria-selected='true'] { border-color: var(--accent-soft-strong); background: var(--accent-soft); }
 .row:focus-visible { outline: none; box-shadow: var(--ring); }
 .main { display: grid; gap: 2px; min-width: 0; }

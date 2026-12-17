@@ -1,6 +1,7 @@
 /**
  * Admin › Models: the Models tab's long list searched, filtered, sorted and paged by the hub (50 at a time, Show more;
- * filters by ability, price band, context and whether the chat's picker offers a model, in the URL), the Limits tab's search and Show more, and the Roles tab
+ * filters by ability, price band, context and whether the chat's picker offers a model, in the URL; deprecated models only with Show deprecated),
+ * the Limits tab's search and Show more, a role's model picker hiding deprecated models until its Show deprecated is on, and the Roles tab
  * saying what each role powers, with the role editor's pitch (what it powers, with it, without it, a good pick). In
  * light and dark, on a desktop and a phone.
  */
@@ -42,6 +43,14 @@ export default feature({
       check(!(await page.$eval('main', (el) => el.textContent)).includes('Can be picked'), 'the old Can be picked wording is gone');
       await shot('models-in-picker');
 
+      // deprecated models: left out until Show deprecated is on
+      await open(ctx, '/admin/models/models', tid('models-show-deprecated'));
+      const before = await count(page, 'model-deprecated');
+      if (ctx.mock) { check(before === 0, `no deprecated model is listed by default (got ${String(before)})`); }
+      await page.click(`${tid('models-show-deprecated')} button`);
+      await page.waitForSelector(tid('model-deprecated'), { timeout: 15_000 });
+      await shot('models-deprecated');
+
       // the Limits tab: found by words, a page at a time
       await open(ctx, '/admin/models/limits', tid('limits-search'));
       await shot('limits');
@@ -58,6 +67,18 @@ export default feature({
       await shot('role-compact');
       await open(ctx, '/admin/models/roles?role=decide', tid('role-pitch'));
       await shot('role-decide');
+
+      // a role's model picker: no deprecated model until its Show deprecated chip is on
+      await open(ctx, '/admin/models/roles?role=chat', tid('model-picker'));
+      if (ctx.mock) {
+        check(await count(page, 'model-deprecated') === 0, 'the picker hides deprecated models');
+        await show(page, tid('model-show-deprecated'));
+        await shot('role-picker');
+        await page.click(tid('model-show-deprecated'));
+        await page.waitForSelector(`${tid('model-picker')} ${tid('model-deprecated')}`, { timeout: 15_000 });
+        await show(page, tid('model-show-deprecated'));
+        await shot('role-picker-deprecated');
+      }
     });
   },
 });

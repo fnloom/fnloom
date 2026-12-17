@@ -104,6 +104,8 @@ export class MockAdmin {
       model(),
       model({ id: 'meta-llama/llama-3.3-8b-instruct:free', name: 'Llama 3.3 8B (free)', contextWindow: 128_000 }),
       model({ id: 'anthropic/claude-sonnet', name: 'Claude Sonnet', contextWindow: 200_000, pricing: { input: 3, output: 15 }, capabilities: ['chat', 'tools', 'vision', 'reasoning'] }),
+      // one its provider no longer lists: pickers hide it until Show deprecated is on
+      model({ id: 'openai/gpt-4', name: 'GPT-4', contextWindow: 8_192, pricing: { input: 30, output: 60 }, deprecated: true, deprecatedSince: '2026-12-01' }),
     ];
     this.categories = [category(), category({ id: 'mct_careful', name: 'careful', description: 'Hard problems, checked twice', models: ['anthropic/claude-sonnet', 'openai/gpt-oss-20b:free'] })];
     this.budgets = [
