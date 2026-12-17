@@ -88,10 +88,10 @@ describe('generated fns over the hub\'s records', () => {
 
   it('reads a system\'s relation field, which holds the key itself, as its own column and foreign key', () => {
     // a database's projects.owner_id read as the relation owner (`owner` → `owner`)
-    const owners: GeneratingType = { name: 'owners', def: { name: 'owners', identity: 'id', fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'name', type: { kind: 'text' } }] }, filled: new Set<string>(), joins: new Map<string, string>() };
+    const owners: GeneratingType = { name: 'owners', def: { name: 'owners', identity: 'id', count: 1, fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'name', type: { kind: 'text' } }] }, filled: new Set<string>(), joins: new Map<string, string>() };
     const projects: GeneratingType = {
       name: 'projects', filled: new Set<string>(), joins: new Map([['owner', 'owner']]),
-      def: { name: 'projects', identity: 'id', fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'owner', type: { kind: 'relation', to: 'owners', count: 1 } }] },
+      def: { name: 'projects', identity: 'id', count: 1, fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'owner', type: { kind: 'relation', to: 'owners', count: 1 } }] },
     };
     const set = specsOf([owners, projects]);
     const spec = set.specs.find((one) => one.name === 'projects');
