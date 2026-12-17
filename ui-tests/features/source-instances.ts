@@ -22,11 +22,14 @@ export default feature({
     // nothing to type: the instances show at once, as radio cards
     await find(page, 'source-choice-list');
     await settle(page);
-    const cards = await page.$$eval('[data-testid="source-where-instance"] [data-testid="source-choice"]', (all) => all.map((card) => ({
-      name: card.querySelector('.name')?.textContent ?? '', radio: card.querySelector('input')?.getAttribute('type') ?? '',
-      // one line: under two font sizes tall
-      oneLine: ((name) => name !== null && name.getBoundingClientRect().height < parseFloat(getComputedStyle(name).fontSize) * 2)(card.querySelector('.name')),
-    })));
+    const cards = await page.$$eval('[data-testid="source-where-instance"] [data-testid="source-choice"]', (all) => all.map((card) => {
+      const name = card.querySelector('.name');
+      return {
+        name: name?.textContent ?? '', radio: card.querySelector('input')?.getAttribute('type') ?? '',
+        // one line: under two font sizes tall
+        oneLine: name !== null && name.getBoundingClientRect().height < parseFloat(getComputedStyle(name).fontSize) * 2,
+      };
+    }));
     check(cards.map((card) => card.name).join(',') === 'laptop,server', 'each instance is a card');
     check(cards.every((card) => card.radio === 'radio'), 'each card is a radio button');
     check(cards.every((card) => card.oneLine), 'each name stays on one line');
