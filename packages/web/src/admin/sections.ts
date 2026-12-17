@@ -9,8 +9,8 @@ import { z } from 'zod';
 export const AdminSection = z.enum(['systems', 'fns', 'graph', 'models', 'limits', 'people', 'policies', 'actor-settings', 'chat-settings', 'runs', 'model-calls', 'workers', 'events', 'event-log', 'listeners', 'event-settings', 'mcps', 'vault']);
 export type AdminSection = z.infer<typeof AdminSection>;
 
-/** A fn's tabs, on its page (`?tab=`) and in the fn modal (`?fnTab=`): everything about it, and for an agent what is injected into it. */
-export const FnTab = z.enum(['about', 'injected']);
+/** A fn's tabs, on its page (`?tab=`) and in the fn modal (`?fnTab=`): everything about it, for an agent what is injected into it, and for the plan agent its settings. */
+export const FnTab = z.enum(['about', 'injected', 'plan-agent']);
 export type FnTab = z.infer<typeof FnTab>;
 
 /**

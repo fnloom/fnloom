@@ -10,15 +10,17 @@
  * where the rest opens: a run (`run`), all its runs (`runs`); `switched` says it was turned on or off. The `runs` slot adds the opener's own runs of it
  * (the chat's) under the overview. `compact` (a modal) stacks the charts and keeps the code short. An agent (a `hub/llm`
  * fn) has two tabs (`v-model:tab`, URL-bound by the page or the modal): About (all of the above) and Injected (what is
- * injected into its system prompt, each item with its per-agent switch and order, `InjectedList`).
+ * injected into its system prompt, each item with its per-agent switch and order, `InjectedList`); the plan agent
+ * (`hub/plan_agent`) has a third, its settings (`PlanAgentSettings`).
  */
-import { HOOK_KIND, type InjectionView, type QualifiedName, type RunId } from '@fnloom/core';
+import { HOOK_KIND, PLAN_AGENT_FN, type InjectionView, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, onBeforeUnmount, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import { HOOKS } from '../../components/events/logic.ts';
 import InjectedList from '../../admin/components/InjectedList.vue';
 import LoadState from '../../admin/components/LoadState.vue';
+import PlanAgentSettings from '../../admin/components/PlanAgentSettings.vue';
 import { AGENT_KIND, fnTabs, type FnTab } from '../../admin/logic/injected.ts';
 import FnStats from '../../admin/components/FnStats.vue';
 import type { FnPeriod } from '../../admin/state/fn.ts';
@@ -76,7 +78,8 @@ const { opening, open: openInChat } = useChatOpener();
 const isAgent = computed(() => record.value?.decl.kind === AGENT_KIND);
 const injected = admin.injected;
 const injectedViews = computed(() => injected.page.value.value?.injections ?? []);
-const tabs = computed(() => fnTabs(isAgent.value, injected.page.value.value === undefined ? undefined : injectedViews.value.length));
+const isPlanAgent = computed(() => props.name === PLAN_AGENT_FN);
+const tabs = computed(() => fnTabs(isAgent.value, injected.page.value.value === undefined ? undefined : injectedViews.value.length, isPlanAgent.value));
 const shownTab = computed<FnTab>(() => (isAgent.value ? tab.value : 'about'));
 
 async function switchInjected(view: InjectionView, on: boolean): Promise<void> {
@@ -111,6 +114,7 @@ onBeforeUnmount(() => { store.close(); fns.close(); injected.close(); });
         v-if="shownTab === 'injected'" per="agent" :views="injectedViews" :loading="injected.page.loading.value" :problem="injected.page.problem.value"
         :busy="injected.busyKey.value" :now="now" data-testid="fn-injected" @switch="switchInjected" @reorder="reorderInjected" @retry="injected.refresh()"
       />
+      <PlanAgentSettings v-else-if="shownTab === 'plan-agent' && isPlanAgent" />
       <template v-else>
         <UiCard v-if="drawnKind" title="Latest result" data-testid="fn-widget">
           <template #actions>

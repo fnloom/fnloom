@@ -2,7 +2,7 @@
  * Test doubles for the context pages: callers answering from the in-memory graph (`ContextGraphDouble`, which the
  * mock hub answers from too), a context-event channel a test pushes into, and the store built on them.
  */
-import { ContextFeedbackId, ContextProposalId, ContextTestId, IDS, QualifiedName, type ContextTraceId, type TraceStep } from '@fnloom/core';
+import { ContextFeedbackId, ContextProposalId, ContextTestId, IDS, QualifiedName, SetPlanAgentArgs, type ContextTraceId, type TraceStep } from '@fnloom/core';
 import { ApiError } from '@ayepi/core/client';
 import { fakeCaller } from '../../test/fakes.ts';
 import type { ContextEvents } from '../api/context.ts';
@@ -68,6 +68,9 @@ export function fakeContextApi(graph = fixtureGraph(), who: ReviewWho = { actor:
       plans: fakeCaller<'contextPlans'>(() => answer(() => plans.list())),
       plan: fakeCaller<'contextPlan'>((body) => answer(() => plans.get(body))),
       answerPlan: fakeCaller<'answerPlan'>((args) => answer(() => plans.answer(args, who.actor))),
+      researchChoices: fakeCaller<'planResearchChoices'>(() => answer(() => plans.choices())),
+      planAgent: fakeCaller<'planAgent'>(() => answer(() => plans.agent())),
+      setPlanAgent: fakeCaller<'setPlanAgent'>((args) => answer(() => plans.setAgent(SetPlanAgentArgs.parse(args ?? {})))),
       groups: fakeCaller<'contextGroups'>(() => answer(() => ({ groups: owners.groups }))),
       addGroup: fakeCaller<'addContextGroup'>((args) => answer(() => {
         const made = { id: 'grp_new', name: args.name, ...(args.parent === undefined ? {} : { parent: args.parent }), owner: who.actor, level: 'manage' as const, path: [args.name], items: 0, proposals: 0, wellKnown: false };

@@ -14,11 +14,16 @@ export { FnTab };
 /** The kind whose fns are agents. */
 export const AGENT_KIND = 'hub/llm';
 
-/** The tabs a fn shows: an agent also has its Injected tab, with how many items reach it when known. */
-export function fnTabs(isAgent: boolean, injected?: number): Array<TabItem<FnTab>> {
-  return isAgent
-    ? [{ value: 'about', label: 'About', icon: 'info' }, { value: 'injected', label: 'Injected', icon: 'layers', ...(injected === undefined ? {} : { count: injected }) }]
-    : [{ value: 'about', label: 'About', icon: 'info' }];
+/**
+ * The tabs a fn shows: an agent also has its Injected tab, with how many items reach it when known; the plan agent
+ * (`hub/plan_agent`) also has its settings.
+ */
+export function fnTabs(isAgent: boolean, injected?: number, planAgent = false): Array<TabItem<FnTab>> {
+  if (!isAgent) return [{ value: 'about', label: 'About', icon: 'info' }];
+  return [
+    { value: 'about', label: 'About', icon: 'info' }, { value: 'injected', label: 'Injected', icon: 'layers', ...(injected === undefined ? {} : { count: injected }) },
+    ...(planAgent ? [{ value: 'plan-agent' as const, label: 'Plan agent settings', icon: 'settings' as const }] : []),
+  ];
 }
 
 /** Why an item is left out, in a few words. */

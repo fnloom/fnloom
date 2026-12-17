@@ -53,6 +53,10 @@ export function contextApi(hub: Hub) {
     plans: hub.caller('contextPlans', { lastOnly: true }),
     plan: hub.caller('contextPlan'),
     answerPlan: hub.caller('answerPlan'),
+    // research (`hub/ctx_plan_research`): what its form may offer; the plan agent's settings (admins)
+    researchChoices: hub.caller('planResearchChoices', { dedupe: true }),
+    planAgent: hub.caller('planAgent'),
+    setPlanAgent: hub.caller('setPlanAgent'),
   };
 }
 

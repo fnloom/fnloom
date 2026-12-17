@@ -1263,6 +1263,24 @@ export class MockChat {
     return { chat: chat.id, run: run.id };
   }
 
+  /**
+   * A plan's research waiting for approval (`hub/ctx_plan_research`): the hub's own card, with what it would read and
+   * where it would stage, and its fields to change before it starts (`edit`, the plan and its question locked).
+   */
+  seedResearch(plan: RunId, args: Json, preview: Approval['preview'], argsType: Approval['edit']): { chat: SessionId; run: RunId } {
+    const now = this.#now();
+    const chat = this.create('Research the weekly report plan');
+    this.sessions.set(chat.id, { ...chat, updatedAt: now - 4_000 });
+    const turn = mintId('turn');
+    this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 60_000, parts: [{ type: 'text', text: `Research plan ${plan}: check the spreadsheet API's limits and our report folder.` }] });
+    const run = this.#run(chat.id, turn, QualifiedName.parse('hub/ctx_plan_research'), args, AGENT, undefined, 'awaiting-approval');
+    this.runs.set(run.id, run);
+    const approval = fixture(Approval, { id: mintId('approval'), run: run.id, fn: run.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: now - 50_000, preview, ...(argsType === undefined ? {} : { edit: argsType }) });
+    this.approvals.set(approval.id, { approval, resume: () => { this.#settle(chat.id, run.id, 'done'); } });
+    this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 45_000, runs: [run.id], parts: [{ type: 'text', text: 'I can research it with the web and your laptop\'s files; approve to start.' }] });
+    return { chat: chat.id, run: run.id };
+  }
+
   /** A finished run's saved result changed (a plan answered): keep it and tell the chat, as the hub does. */
   updateResult(run: RunId, result: Json): void {
     const current = this.runs.get(run);

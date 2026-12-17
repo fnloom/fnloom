@@ -6,7 +6,8 @@
  * ruled out gathered into one collapsed row under it (opened: each compactly, its reason editable, and a way to take
  * the pick back). Graph: the same plan as boxes and edges. Answers save at once and the
  * plan redraws with what the hub answered (what they ruled out, what came back, where planning deeper would help).
- * "Plan deeper" (the whole plan, or "here" on one question) and the markdown export are in the footer.
+ * "Plan deeper" (the whole plan, or "here" on one question), Research (the plan agent, `PlanResearchButton`) and the
+ * markdown export are in the footer; what research found waits under the outline (`PlanStagedSummary`).
  */
 import type { PlanAnswer, PlanReason, QualifiedName, RunId } from '@fnloom/core';
 import { computed, nextTick, ref, watch } from 'vue';
@@ -17,6 +18,8 @@ import { exportName, outlineItems, outlineRows, planLine } from '../../logic/pla
 import PlanGraph from './PlanGraph.vue';
 import PlanQuestionRow from './PlanQuestionRow.vue';
 import PlanRuledOutGroup from './PlanRuledOutGroup.vue';
+import PlanResearchButton from './PlanResearchButton.vue';
+import PlanStagedSummary from './PlanStagedSummary.vue';
 
 const props = withDefaults(defineProps<{ run: RunId; canDeepen?: boolean }>(), { canDeepen: true });
 const open = defineModel<boolean>('open', { required: true });
@@ -88,11 +91,13 @@ async function copy(): Promise<void> {
           </template>
         </ul>
         <PlanGraph v-else :plan="plan" @pick="jump" />
+        <PlanStagedSummary :plan="plan" />
       </div>
     </LoadState>
     <template #footer>
       <UiButton variant="ghost" icon="copy" data-testid="plan-copy" @click="copy">Copy markdown</UiButton>
       <UiButton variant="ghost" icon="download" data-testid="plan-export" @click="download">Export</UiButton>
+      <PlanResearchButton v-if="plan" :run="run" :description="plan.description" :target="plan.target" />
       <UiButton v-if="canDeepen" icon="tree" data-testid="plan-deeper" @click="emit('deeper', undefined)">Plan deeper</UiButton>
     </template>
   </UiDialog>

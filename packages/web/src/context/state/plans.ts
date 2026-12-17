@@ -2,16 +2,17 @@
  * Plans (`hub/ctx_plan`) in the app: the Context page's Plans list and the plan modal that a
  * chat card or the list opens. The open plan is read from the hub (its run's saved result, as it is now); answering
  * sends one question's picks and words and shows the plan the hub answers with. A live context event (a plan item
- * changed) reloads the list and the open plan quietly. Planning itself (a new plan, planning deeper) runs as a fn in a
- * chat, so its progress shows on a card there.
+ * changed) reloads the list and the open plan quietly. Planning itself (a new plan, planning deeper, research) runs as a
+ * fn in a chat, so its progress shows on a card there; the research form reads what it may offer first (`choices`).
+ * Admins read and save the plan agent's settings (`agent`).
  */
-import type { ContextAnswerArgs, ContextAnswerResult, ContextPlansPage, ContextPlanView, PlanAnswer, PlanReason, RunId } from '@fnloom/core';
+import type { ContextAnswerArgs, ContextAnswerResult, ContextPlansPage, ContextPlanView, PlanAgentDef, PlanAgentView, PlanAnswer, PlanReason, PlanResearchChoices, RunId } from '@fnloom/core';
 import { ref } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { ContextApi } from '../api/context.ts';
 
 /** The callers plans use. */
-export type PlansApi = Pick<ContextApi, 'plans' | 'plan' | 'answerPlan'>;
+export type PlansApi = Pick<ContextApi, 'plans' | 'plan' | 'answerPlan' | 'researchChoices' | 'planAgent' | 'setPlanAgent'>;
 
 /** Plans. */
 export class ContextPlansStore {
@@ -24,6 +25,11 @@ export class ContextPlansStore {
   readonly busyQuestion = ref('');
   /** Where planning deeper would help, from the last answer (the questions to offer "Plan deeper here" on). */
   readonly deeper = ref<readonly string[]>([]);
+  /** What the research form may offer: the systems with read fns, and the limits' defaults and ceilings. */
+  readonly choices = new Loaded<PlanResearchChoices>();
+  /** The plan agent's settings (admins). */
+  readonly agent = new Loaded<PlanAgentView>();
+  readonly savingAgent = new Task();
   #listed = false;
 
   constructor(api: PlansApi) {
@@ -68,6 +74,24 @@ export class ContextPlansStore {
       this.deeper.value = outcome.value.deeper;
       if (this.#listed) void this.loadList(true);
     }
+    return outcome;
+  }
+
+  /** What the research form may offer (once; again with `fresh`). */
+  async loadChoices(fresh = false): Promise<void> {
+    if (!fresh && this.choices.value.value !== undefined) return;
+    await this.choices.load(() => this.#api.researchChoices.call({}), "Couldn't load what research can read with.", fresh);
+  }
+
+  /** The plan agent's settings. */
+  async loadAgent(quiet = false): Promise<void> {
+    await this.agent.load(() => this.#api.planAgent.call({}), "Couldn't load the plan agent's settings.", quiet);
+  }
+
+  /** Save the plan agent's settings, or put the defaults back; the page shows what the hub saved. */
+  async saveAgent(change: { readonly def: PlanAgentDef } | { readonly reset: true }): Promise<Outcome<PlanAgentView>> {
+    const outcome = await this.savingAgent.run(() => this.#api.setPlanAgent.call(change), "Couldn't save the plan agent's settings.");
+    if (outcome.ok) this.agent.set(outcome.value);
     return outcome;
   }
 

@@ -19,6 +19,9 @@
  * (`Approval.edit`), Edit opens the call's args in the app's args form (as running a fn by hand does) and "Approve with
  * changes" sends them: the hub checks the changed call again, refuses it with words shown here, or asks again on a
  * fresh card, which then says what changed and why it is asked again (`EditedArgs`).
+ *
+ * The hub draws some of its own fns' cards the same way (`HUB_APPROVAL_VIEWS`): a plan's research
+ * (`PlanResearchApproval`) shows its fields to change before it starts.
  */
 import type { Approval, ApprovalPreview as Preview, Json, ProposalAsk, QualifiedName, Remember } from '@fnloom/core';
 import type { ApprovalOutcome } from '@fnloom/sdk';
@@ -36,6 +39,10 @@ import ApprovalAsk from './ApprovalAsk.vue';
 import ApprovalPreview from './ApprovalPreview.vue';
 import ApprovalWait from './ApprovalWait.vue';
 import ChatTargets from './ChatTargets.vue';
+import PlanResearchApproval from './PlanResearchApproval.vue';
+
+/** The hub's own fns whose approval cards the app draws itself, as a system's approval component would. */
+const HUB_APPROVAL_VIEWS: ReadonlySet<string> = new Set(['hub/ctx_plan_research']);
 
 const props = withDefaults(defineProps<{
   fn: QualifiedName;
@@ -148,8 +155,10 @@ const custom = computed(() => {
     asker: props.asker === '' ? undefined : props.asker, answer: sendAnswer,
   });
 });
-/** Whether the fn's system draws this card (so its view is offered back once the standard card shows). */
-const drawn = computed(() => props.record !== undefined && stores?.chat.renderers.drawsApproval(props.record.fn) === true);
+/** The hub's own card for one of its fns (a plan's research), unless the person asked for the standard card. */
+const hubView = computed(() => props.record !== undefined && !standard.value && props.ask === undefined && HUB_APPROVAL_VIEWS.has(props.record.fn));
+/** Whether the fn's system (or the hub) draws this card (so its view is offered back once the standard card shows). */
+const drawn = computed(() => props.record !== undefined && (stores?.chat.renderers.drawsApproval(props.record.fn) === true || HUB_APPROVAL_VIEWS.has(props.record.fn)));
 const system = computed(() => props.fn.split('/')[0] ?? '');
 
 /**
@@ -202,7 +211,10 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
         <p class="asked-why"><UiIcon name="warning" :size="13" /><span>{{ askedAgain.asked }} Look again before approving.</span></p>
         <EditedArgs :edited="askedAgain" :after="args" compact />
       </div>
-      <RendererHost v-if="custom" :view="custom" :label="fnLabel(fn)" data-testid="approval-custom" />
+      <PlanResearchApproval
+        v-if="hubView && record" :approval="record.id" :args="args ?? record.args ?? null" :preview="preview" :editable="edit !== undefined" :answer="sendAnswer"
+      />
+      <RendererHost v-else-if="custom" :view="custom" :label="fnLabel(fn)" data-testid="approval-custom" />
       <div v-else-if="editing && edit" class="editing" data-testid="approval-edit-form">
         <p class="edit-note">Change what it runs with. The hub checks the changed call again before it goes ahead<template v-if="edit.locked?.length">; {{ edit.locked.join(', ') }} can't be changed</template>.</p>
         <GinForm :type="edit.args" :initial="args" label="Arguments" submit-label="Approve with changes" :busy="busy" @submit="approveEdited" @cancel="editing = false; problem = ''" />
@@ -212,11 +224,11 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
         <ChatTargets v-if="chatPick" :chats="chatPick" pickable :ident="ident" @change="answer = $event" />
         <ApprovalPreview v-if="preview" :preview="preview" :omit-chats="chatPick !== undefined" />
       </div>
-      <ApprovalAsk v-if="ask && !chatPick && !custom" :type="ask.type" :label="ask.label" :ident="ident" @change="answer = $event" />
+      <ApprovalAsk v-if="ask && !chatPick && !custom && !hubView" :type="ask.type" :label="ask.label" :ident="ident" @change="answer = $event" />
       <p v-if="problem !== ''" class="problem" role="alert" data-testid="approval-problem">{{ problem }}</p>
       <slot name="after" />
     </div>
-    <footer v-if="custom" class="foot custom-foot">
+    <footer v-if="custom || hubView" class="foot custom-foot">
       <span class="drawn-by">Shown by {{ system }}</span>
       <div class="custom-buttons">
         <slot name="buttons" remember="once" />

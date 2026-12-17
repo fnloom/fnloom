@@ -4,8 +4,9 @@
  * core's: `settlePlan`, `plannedStatus`, `planCounts`, `planMarkdown`).
  */
 import {
-  ActorId, ContextPlan, planAnswered, planCounts, planMarkdown, plannedStatus, PLAN_LIMIT_DEFAULTS, QualifiedName, RunId, settlePlan,
-  type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlanView, type PlanQuestion,
+  ActorId, ContextPlan, PlanAgentDef, planAnswered, planCounts, planMarkdown, plannedStatus, PLAN_LIMIT_DEFAULTS, QualifiedName, RunId, settlePlan,
+  type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlanView, type PlanAgentView, type PlanQuestion,
+  type SetPlanAgentArgs, type ApprovalPreview, PlanResearchArgs, PlanResearchChoices,
 } from '@fnloom/core';
 
 /** The sample plan's run. */
@@ -68,6 +69,55 @@ export function samplePlan(now: number, by = ActorId.parse('act_ada')): ContextP
     roots: [PLAN_Q.source, PLAN_Q.readers, PLAN_Q.ready], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 2, staged: [], research: [],
   };
   return settled(plan);
+}
+
+/** The sample plan's research run. */
+export const SAMPLE_RESEARCH_RUN = RunId.parse('run_01JPLANRESEARCH000000000000');
+
+/** A plan with what one research found: four staged items (one of each class), and the research run. */
+export function withStaged(plan: ContextPlan, now: number): ContextPlan {
+  const s = (local: string): QualifiedName => QualifiedName.parse(`hub/plan.s-${local}`);
+  const read = RunId.parse('run_01JPLANREAD0000000000000000');
+  const at = now - 600_000;
+  return ContextPlan.parse({
+    ...plan, target: 'people/act_ada',
+    staged: [
+      { name: s('7b2e0001'), title: 'Sheets API read quota', class: 'new', matches: [], informs: [PLAN_Q.often], state: 'staged', stagedAt: at, research: SAMPLE_RESEARCH_RUN, sources: [{ type: 'url', url: 'https://developers.google.com/sheets/api/limits', title: 'Usage limits', fetchedAt: at, run: read }] },
+      { name: s('7b2e0002'), title: 'The report sheet has a Totals tab', class: 'updates', matches: [{ name: QualifiedName.parse('memory/report-sheet-1a2b'), class: 'updates', probability: 0.86 }], informs: [PLAN_Q.source], state: 'staged', stagedAt: at, research: SAMPLE_RESEARCH_RUN, sources: [{ type: 'file', system: 'fs', instance: 'laptop', path: 'reports/README.md', lines: [12, 30], run: read }] },
+      { name: s('7b2e0003'), title: 'Reports are due Friday, not Monday', class: 'conflicts', matches: [{ name: QualifiedName.parse('memory/report-due-3c4d'), class: 'conflicts', probability: 0.91 }], informs: [PLAN_Q.ready], state: 'staged', stagedAt: at, research: SAMPLE_RESEARCH_RUN, sources: [{ type: 'file', system: 'fs', instance: 'laptop', path: 'reports/schedule.md', lines: [1, 8], run: read }] },
+      { name: s('7b2e0004'), title: 'Who owns the report', class: 'duplicate', matches: [{ name: QualifiedName.parse('memory/report-owner-5e6f'), class: 'duplicate', probability: 0.95 }], informs: [], state: 'staged', stagedAt: at, research: SAMPLE_RESEARCH_RUN, sources: [{ type: 'context', name: QualifiedName.parse('memory/report-owner-5e6f') }] },
+    ],
+    research: [{ run: SAMPLE_RESEARCH_RUN, status: 'done', cost: 0.21, time: 312_000, summary: 'Found the read quota, the Totals tab and a different due day.', questions: [PLAN_Q.tools] }],
+  });
+}
+
+/** A research of the sample plan as a chat asks for it: the web and one machine's files, staged into the person's own group. */
+export function RESEARCH_ARGS(run: RunId): PlanResearchArgs {
+  return PlanResearchArgs.parse({ run, guidance: 'Check the spreadsheet API\'s limits and what our report folder says.', sources: { context: 'all' }, systems: [{ system: 'web' }, { system: 'fs', instances: ['laptop'] }], target: 'people/act_ada', limits: { minutes: 10, cost: 1.5, perSource: { web: { calls: 40 } } } });
+}
+
+/** The hub's card for that research. */
+export const RESEARCH_PREVIEW: ApprovalPreview = {
+  title: 'Research this plan?', irreversible: false,
+  parts: [
+    { type: 'text', text: 'Research: the whole plan "Move the team\'s weekly report from a shared spreadsheet into an app that fills itself in.".' },
+    { type: 'text', text: 'Reads with: web (3 read fns); fs (6 read fns on laptop). It only reads: nothing outside the plan changes.' },
+    { type: 'text', text: 'Searches: all the context you can see.' },
+    { type: 'text', text: 'Stages into: People › Ada.' },
+    { type: 'text', text: 'Up to 10 min, $1.50, 30 staged items, 20 new questions; web ≤ 40 calls.' },
+  ],
+};
+
+/** What the research form offers in the doubles: the web and one machine's files, with the default limits. */
+export function sampleChoices(): PlanResearchChoices {
+  const def = PlanAgentDef.parse({});
+  return PlanResearchChoices.parse({
+    systems: [
+      { system: 'web', title: 'web', reads: 3, instances: [{ name: 'default', title: 'default', connected: true }] },
+      { system: 'fs', title: 'fs', reads: 6, instances: [{ name: 'laptop', title: 'Phil\'s laptop', connected: true }, { name: 'nas', title: 'The NAS', connected: false }] },
+    ],
+    defaults: def.defaults, ceilings: def.ceilings,
+  });
 }
 
 /** The crowded plan's run (the mock hub lists it under the sample plan). */
@@ -135,6 +185,10 @@ export class PlanDouble {
   readonly plans = new Map<RunId, { readonly plan: ContextPlan; readonly createdAt: number }>();
   /** Told about every answer (the mock hub updates the plan run's saved result and tells the chat). */
   onChange: (run: RunId, plan: ContextPlan) => void = () => undefined;
+  /** The plan agent's settings, as an admin saved them (none: the defaults). */
+  agentDef: PlanAgentDef | undefined;
+  agentSavedAt = 0;
+  agentVersions = 1;
 
   readonly by: ActorId;
 
@@ -149,6 +203,29 @@ export class PlanDouble {
         run, description: plan.description, counts: plan.counts, stop: plan.stop, running: false, actor: this.by, createdAt, updatedAt: plan.updatedAt,
       })),
     };
+  }
+
+  /** What the research form offers. */
+  choices(): PlanResearchChoices {
+    return sampleChoices();
+  }
+
+  /** The plan agent's settings page. */
+  agent(): PlanAgentView {
+    const defaults = PlanAgentDef.parse({});
+    return {
+      def: this.agentDef ?? defaults, stored: this.agentDef !== undefined, ...(this.agentDef === undefined ? {} : { setBy: this.by, updatedAt: this.agentSavedAt }),
+      base: 'You are the plan agent. You research one plan…', defaults,
+      versions: Array.from({ length: this.agentVersions }, (_, index) => ({ version: String(this.agentVersions - index), at: Date.now() - index * 86_400_000 })),
+    };
+  }
+
+  /** Save the plan agent's settings, or reset them. */
+  setAgent(args: SetPlanAgentArgs): PlanAgentView {
+    this.agentDef = args.reset === true ? undefined : args.def;
+    this.agentSavedAt = Date.now();
+    this.agentVersions += 1;
+    return this.agent();
   }
 
   get(args: ContextPlanGetArgs): ContextPlanView {

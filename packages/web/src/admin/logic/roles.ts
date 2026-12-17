@@ -25,6 +25,10 @@ export const ROLE_WORDS = {
     can: 'chat',
   },
   plan: { label: 'Planning', about: 'Turns a goal into a plan: the questions to settle, options for each, and what each option leads to. Called only while a plan is made or planned deeper.', can: 'chat' },
+  plan_agent: {
+    label: 'Plan agent', about: 'Researches a plan with read fns (web pages, files, data) and stages the cited context it finds for you to approve with the plan. Its own settings (instructions, steps, research limits) are on its agent page. When not set it uses the Chat model.',
+    can: 'chat',
+  },
   sweep_check: {
     label: 'Context sweep checks', about: 'A decision model the context sweep asks about pairs of items: the same question, answers that contradict, related, one that should be split, one in the wrong group. When not set it uses the Decisions model.',
     can: 'decide',
@@ -120,7 +124,7 @@ export const ROLE_PITCH = {
     pick: 'A small, cheap chat model: it runs once for every new item.',
   },
   plan: {
-    powers: 'Turns a goal into a plan: the questions to settle, a few options for each, and the questions each option leads to. Used by “plan …” in a chat and New plan on the Context page.',
+    powers: 'Writes a plan’s questions and each question’s options, breadth first: “plan …” in a chat, New plan on the Context page, and Plan deeper. It does not research; the Plan agent role does.',
     calls: 'Only when someone makes a plan or presses Plan deeper. One call writes the first questions; then one call per open question writes its options and what each leads to, level by level, up to three at once, until the plan’s time, cost or size limit is reached. A plan is usually a few to a few dozen calls.',
     withIt: 'A plan lists every question to settle first, the options for each, and what each option leads to. Before a question joins the plan, search by meaning and the Decisions model check whether your context already asks or answers it, so it appears once and known answers are filled in.',
     without: 'No plans can be made: “plan …” in a chat and New plan don’t run, and no other model stands in. (Plans also need the Decisions model and search by meaning.)',
@@ -160,6 +164,13 @@ export const ROLE_PITCH = {
     withIt: 'Sources bring in only what fits their instructions, from names alone, never the content.',
     without: 'It borrows the Decisions model.',
     pick: 'A small decision model.',
+  },
+  plan_agent: {
+    powers: 'Research on a plan: it reads with the read fns you pick (web, files, data), searches your context, and stages what the plan needs and your context lacks, each piece citing its source, with notes for each question. Its instructions, steps and limits are under Admin › Fns › hub/plan_agent › Plan agent settings.',
+    calls: 'Only when someone starts research on a plan (Research in the plan, or a chat asks for it): an agent run of up to its step limit, within the research’s minutes and dollars.',
+    withIt: 'Plans come with the facts they need, checked against what your context already holds (new, updates, conflicts, already known).',
+    without: 'It borrows the Chat model.',
+    pick: 'A model good at using tools over many steps; research reads a lot, so a large window helps.',
   },
   chat_suggest: {
     powers: 'Suggested replies after each answer (switched on in Settings › Hub).',

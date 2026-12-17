@@ -29,6 +29,7 @@ import {
 } from '@fnloom/core';
 import { z } from 'zod';
 import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, QualifiedName, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
+import { hub, wireType } from '@fnloom/sdk';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -57,7 +58,7 @@ import { MOCK_FILES, MOCK_UPLOADS, MockResources } from './mockResources.ts';
 import { MockStores } from './mockStores.ts';
 import { ContextGraphDouble } from '../src/context/test/graph.ts';
 import { reviewSamples } from '../src/context/test/review.ts';
-import { CROWDED_PLAN_RUN, crowdedPlan, PlanDouble, samplePlan } from '../src/context/test/plans.ts';
+import { CROWDED_PLAN_RUN, crowdedPlan, PlanDouble, RESEARCH_ARGS, RESEARCH_PREVIEW, samplePlan, withStaged } from '../src/context/test/plans.ts';
 import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
 import { DRIVE_KIND, fakeSignInApi, fakeSourcesApi, googleAccount, SAMPLE_KINDS, SourcesDouble } from '../src/context/sources/test/fakes.ts';
@@ -399,6 +400,10 @@ export function mockHub(options: MockHubOptions): MockHub {
   // plans: a chat with a plan's card (some questions answered, some ruled out), answered on its card or the Context page
   const planned = chat.seedPlan(samplePlan(Date.now()).description, Json.parse(samplePlan(Date.now(), owner())));
   const plans = new PlanDouble(owner(), Date.now(), planned.run);
+  // what a research found, under the plan; and a research waiting for approval with the hub's own card
+  const kept = plans.plans.get(planned.run);
+  if (kept !== undefined) plans.plans.set(planned.run, { ...kept, plan: withStaged(kept.plan, Date.now()) });
+  chat.seedResearch(planned.run, Json.parse(RESEARCH_ARGS(planned.run)), RESEARCH_PREVIEW, { args: wireType(hub.defs.fns.ctx_plan_research.args), locked: ['run', 'focus'] });
   // the Context page's group tree: Shared and a family group under it, the person's own, and top-level groups an admin adds
   const owners = new OwnersDouble();
   // a group turned off (and one under it), and a removed system's group offered for clean-up
@@ -877,6 +882,9 @@ export function mockHub(options: MockHubOptions): MockHub {
       contextPlans: () => plans.list(),
       contextPlan: ({ data }) => plans.get(data),
       answerPlan: ({ data }) => plans.answer(data, owner()),
+      planResearchChoices: () => plans.choices(),
+      planAgent: () => plans.agent(),
+      setPlanAgent: ({ data }) => plans.setAgent(data),
       contextGroups: () => ({ groups: owners.groups }),
       // a group turned off and on, and one removed with everything in it (the confirmation counts first)
       switchContextGroup: ({ data }) => {
@@ -1026,7 +1034,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
     'pick', 'calendarEntries', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource', 'connectionSources',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',
-    'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'contextGroups', 'addContextGroup', 'switchContextGroup', 'deleteContextGroup', 'sourceChoices', 'contextProposals',
+    'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'planResearchChoices', 'planAgent', 'setPlanAgent', 'contextGroups', 'addContextGroup', 'switchContextGroup', 'deleteContextGroup', 'sourceChoices', 'contextProposals',
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',
     'sourceKinds', 'contextSources', 'contextSource', 'addContextSource', 'updateContextSource', 'removeContextSource', 'syncContextSource', 'previewSourceList', 'sourceListPage', 'sourceWanted',
     'sourceFileReady', 'sourceFiles', 'decideSourceFiles', 'reevaluateSource', 'pauseContextSources', 'rollbackSource', 'releaseSourceFile', 'sourceSyncs', 'sourceAudit',
