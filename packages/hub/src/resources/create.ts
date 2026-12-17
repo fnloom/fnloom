@@ -6,7 +6,7 @@
  */
 import { PeopleRules } from '../access/people.ts';
 import { ApiError } from '@ayepi/core';
-import { ConnectionId, instanceDescription, type QualifiedName, type ResolvedRole, type ResourceUri } from '@fnloom/core';
+import { ConnectionId, type QualifiedName, type ResolvedRole, type ResourceUri } from '@fnloom/core';
 import { allRows } from '../store/rows.ts';
 import { ContextOwnership } from '../context-owners/service.ts';
 import { ContextSweeper } from '../context-owners/sweep.ts';
@@ -23,6 +23,7 @@ import type { ModuleFactory } from '../boot/index.ts';
 import { createContextQuestions } from '../questions/index.ts';
 import { StoreContextLibrary } from './context.ts';
 import { chatInstanceReads } from './chat-instances.ts';
+import { sourceInstanceChoices } from './source-instances.ts';
 import { FormMessageContent } from './content.ts';
 import { RegistryConverters } from './converters.ts';
 import { LibraryFetcher, WEB, WebSystemFetcher } from './fetch.ts';
@@ -113,11 +114,11 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
       return Promise.all(records.map(async (record) => ({ name: record.name, manifest: await hub.catalog.manifest(record.name) })));
     },
     link: (system, instance) => hub.link.connections.connection(system, instance),
-    // a per-instance kind (fs) offers the system's instances that aren't removed, connected or not
-    instances: async (system) => {
-      const rows = (await allRows(store.table('instances'), { where: { system } })).filter((row) => row.status !== 'removed');
-      return rows.map((row) => ({ name: row.instance, description: instanceDescription(row), connected: hub.link.connections.connection(system, row.instance) !== undefined }));
-    },
+    // a per-instance kind (fs) offers the system's instances that aren't removed or turned off by an admin, connected or not
+    instances: async (system) => sourceInstanceChoices(
+      await allRows(store.table('instances'), { where: { system } }),
+      (instance) => hub.link.connections.connection(system, instance) !== undefined,
+    ),
     rootUri: (system, instance, root) => hub.link.resources.roots().find((one) => one.system === system && one.instance === instance && one.root.name === root)?.root.uri,
     access: (actor) => hub.access.scope(actor),
     token: (connection, owner) => hub.connections.providerToken(ConnectionId.parse(connection), owner),
