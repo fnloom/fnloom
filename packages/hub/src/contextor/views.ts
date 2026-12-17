@@ -5,7 +5,7 @@
  * answered here too, so every mode and contextor asks the same question the same way.
  */
 import { effectsLine, PLAN_AGENT_TAG, RESULT_TABLE_ROUTING, subagentRefusal, type Audience, type FnBlock, type FnRefusal, type FnRecord, type QualifiedName, type RegistryEffect, type Session, type TypeRecord } from '@fnloom/core';
-import { returnsTable } from '@fnloom/sdk';
+import { hub, returnsTable } from '@fnloom/sdk';
 import type { AccessScope } from '../access/index.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { GinScopes } from '../catalog/scope.ts';
@@ -55,9 +55,19 @@ export function fnRefusal(record: FnRecord | undefined, session: FnSession | und
   if (record.disabled) return { code: 'disabled', reason: `${record.name} is switched off`, system };
   if (session !== undefined && !allowsSystem(session, system)) return { code: 'other-system', reason: `this session does not use ${system}`, system };
   if (session?.subagent !== undefined && !allowsFn(session, record.name)) return { code: 'outside-subagent', reason: subagentRefusal(session.subagent, record.name), system };
-  if (!forSessionModel(record, session)) return { code: 'not-for-model', reason: 'not for the model', system };
+  if (!forSessionModel(record, session)) return { code: 'not-for-model', reason: notForModelReason(record), system };
   // every other check passed above, so one of these two is what blocks it
   return unavailableBlock(record, access) ?? { code: 'connect-account', reason: 'connect your account to use this fn', system };
+}
+
+/**
+ * Why the model may not have a fn it named whose visibility leaves the model out. An agent the hub runs itself (the chat
+ * agents, the plan agent) says so with its description, which names the fn to call instead (the plan agent's names
+ * hub/ctx_plan_research), so a model that read the name somewhere goes to the right fn rather than giving up.
+ */
+export function notForModelReason(record: Pick<FnRecord, 'name' | 'decl'>): string {
+  if (record.decl.kind !== hub.kinds.llm.name) return 'not for the model';
+  return `not for the model: ${record.name} is an agent the hub runs itself, never a fn you call. ${record.decl.description}`;
 }
 
 /**

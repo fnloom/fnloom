@@ -1524,7 +1524,7 @@ const CONTEXT_PLAN_GUIDE = [
   `It stops at the first limit reached: \`openQuestions\` (default ${PLAN_LIMIT_DEFAULTS.openQuestions}), \`depth\` (default ${PLAN_LIMIT_DEFAULTS.depth} levels), \`minutes\` (default ${PLAN_LIMIT_DEFAULTS.minutes}) or \`cost\` in US dollars (default ${PLAN_LIMIT_DEFAULTS.cost}). Set smaller limits for a small request. It runs in the background after a short wait and its card shows how far it got.`,
   'The Plan role\'s model writes the questions and options; give `model` (a model the person may use, by its id as the hub lists it, or a model category) only when the person asks for a particular one. A model the hub doesn\'t offer, or one zero data retention rules out, is refused with why.',
   CONTEXT_PLAN_SHAPE,
-  'The plan shows as a card in the chat (answered · open · decisions to make now). The person opens it to pick options, write their own detail and plan deeper; you do not need to repeat the questions in your reply. Say in a sentence or two what the plan covers and which decisions come first, then wait for the person, and read it again with hub/ctx_plan_get before you act on it.',
+  'The plan shows as a card in the chat (answered · open · decisions to make now) with two buttons: Open, which opens the plan viewer, where the person picks options, writes their own detail, plans deeper under a question, researches the plan and approves what research found; and Plan deeper, which goes on where planning stopped. Every plan is also listed on the Context page, under Plans. You do not need to repeat the questions in your reply. Say in a sentence or two what the plan covers and which decisions come first, tell the person to press Open on the plan\'s card to answer them (those are the steps to give; describe no other menus), then wait for them, and read it again with hub/ctx_plan_get before you act on it. To research it, offer hub/ctx_plan_research.',
 ].join(' ');
 
 /** How `hub/ctx_answer` works, for the model. */
@@ -1572,7 +1572,7 @@ const CONTEXT_PLAN_RESEARCH_TIMEOUT = 245 * 60_000;
 /** How `hub/ctx_plan_research` works, for the model. */
 const CONTEXT_PLAN_RESEARCH_GUIDE = [
   CONTEXT_PLAN_SHAPE,
-  'Research runs the plan agent (hub/plan_agent) on a plan: it reads with the read fns of the systems you choose (web pages, files, data; never a fn that writes), searches the context the person can see, and stages what the plan needs that context does not hold yet, each piece citing where it came from. It may also add questions it finds the plan is missing, and notes for the person (why a question matters, pros and cons of each option).',
+  'Research runs the hub\'s plan agent on a plan (an agent only the hub starts, through this fn; it is never a fn you call yourself): it reads with the read fns of the systems you choose (web pages, files, data; never a fn that writes), searches the context the person can see, and stages what the plan needs that context does not hold yet, each piece citing where it came from. It may also add questions it finds the plan is missing, and notes for the person (why a question matters, pros and cons of each option).',
   'Staged context waits in the `target` group, out of every search and chat, until the person approves the plan; the hub checks each staged item against what context holds and says whether it is new, updates an existing item, conflicts with one, or is already known.',
   'Give the plan\'s `run`; `focus` to research one question of it (by its context name) rather than the whole plan; `guidance` with what the person wants looked at; `sources`, the context it may search (`{ "context": "all" }`, `{ "groups": [...] }` or `{ "context": "none" }`); `systems`, what it reads with (`"all"` for every system with read fns, or a list such as `[{ "system": "web" }, { "system": "fs", "instances": ["laptop"] }]`); `target`, the context group to stage into; and `limits` (minutes, US dollars, items staged, questions added, and per-source caps such as `{ "web": { "calls": 40 } }`). Limits over the admin\'s ceilings are lowered to them (`notes` says so).',
   'The person sees a card with what the research would read and where it would stage, and may change it before approving. Its result counts what was staged by class and the questions added, with the agent\'s summary; the plan\'s card shows the staged context. Tell the person what was found and that it waits for their approval of the plan.',
@@ -2258,6 +2258,8 @@ const hubContract = system('hub', {
           },
           args: g.obj({}),
           returns: g.text(),
+          // people pick it as a chat's agent; no model searches, loads or calls it (the hub runs it for each message)
+          visibility: 'user',
         }),
         chat_small: kinds.llm.fn({
           description: 'The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window.',
@@ -2279,10 +2281,11 @@ const hubContract = system('hub', {
           },
           args: g.obj({}),
           returns: g.text(),
+          visibility: 'user',
         }),
         plan_agent: kinds.llm.fn({
-          description: 'The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research.',
-          instructions: 'The hub runs it for hub/ctx_plan_research, in a chat of its own that may only read: never call it directly. An admin changes its instructions, model, steps and research limits on its page (Plan agent settings).',
+          description: 'The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/ctx_plan_research.',
+          instructions: 'The hub runs it for hub/ctx_plan_research, in a chat of its own that may only read: never call it directly. To research a plan, call hub/ctx_plan_research (the person approves its card and may change what it reads, where it stages and its model). An admin changes its instructions, model, steps and research limits on its page (Plan agent settings).',
           examples: [{ args: {}, note: 'Its input is its research run\'s command: it takes no args.' }],
           payload: {
             instructions: PLAN_AGENT_BASE,
@@ -2310,7 +2313,7 @@ const hubContract = system('hub', {
  * at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
  */
 export const HUB_CONTEXT_KEYS = [
-  'asking', 'attached_files', 'background_runs', 'data_query', 'earlier_chats', 'events', 'examples', 'finding_fns', 'images', 'later', 'limits', 'memory', 'resources',
+  'asking', 'attached_files', 'background_runs', 'data_query', 'earlier_chats', 'events', 'examples', 'finding_fns', 'images', 'later', 'limits', 'memory', 'planning', 'resources',
   'saved_fns', 'undo',
 ] as const;
 /** One of the hub's own context items, by key. */
@@ -2327,7 +2330,7 @@ function hubContextRef<K extends HubContextKey>(key: K): ContextRef<QualifiedNam
 const hubContextRefs: HubContextRefs = {
   asking: hubContextRef('asking'), attached_files: hubContextRef('attached_files'), background_runs: hubContextRef('background_runs'), data_query: hubContextRef('data_query'),
   earlier_chats: hubContextRef('earlier_chats'), events: hubContextRef('events'), examples: hubContextRef('examples'), finding_fns: hubContextRef('finding_fns'),
-  images: hubContextRef('images'), later: hubContextRef('later'), limits: hubContextRef('limits'), memory: hubContextRef('memory'),
+  images: hubContextRef('images'), later: hubContextRef('later'), limits: hubContextRef('limits'), memory: hubContextRef('memory'), planning: hubContextRef('planning'),
   resources: hubContextRef('resources'), saved_fns: hubContextRef('saved_fns'), undo: hubContextRef('undo'),
 };
 

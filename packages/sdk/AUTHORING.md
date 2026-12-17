@@ -8910,7 +8910,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj) => text
   ```
-- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research. A fn of the `hub/llm` kind.
+- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/ctx_plan_research. A fn of the `hub/llm` kind.
 
   ```text
   (obj) => text
@@ -9565,10 +9565,16 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+  Planning is first class in a chat: the hub's own context item `hub/planning` (injected into `hub/chat*`) tells the
+  chat agents when to plan, what a plan is, which buttons the person presses (Open on the plan's card; Plans on the
+  Context page), how research and approving work, and brings `hub/ctx_plan` into their tools from the first step;
+  `hub/ctx_plan_research` and the rest are named there for loading when needed.
   Both take `model` to plan with another model this time: a model the person may use, by its id as the hub lists it,
   or a model category; one the hub doesn't offer, or one zero data retention rules out, is refused before the run
   starts, with why.
-- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`) on a plan, or on one question of it
+- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`, an agent only the hub runs: its
+  visibility is `none`, so no model's search, API index or load offers it, and a model that names it is refused with
+  what to call instead) on a plan, or on one question of it
   (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
   the context chosen (`sources`: all, some `groups`, or none), and stages what the plan needs that context lacks into
   `target` with the plan agent on `model` when given (a model the person may use, else its settings' or the Plan agent
@@ -9641,7 +9647,7 @@ The keys of the hub's own context items: the markdown files in the hub's `contex
 at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
 
 ```ts
-const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "events", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
+const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "events", "examples", "finding_fns", "images", "later", "limits", "memory", "planning", "resources", "saved_fns", "undo"];
 ```
 
 #### `HubContextKey`

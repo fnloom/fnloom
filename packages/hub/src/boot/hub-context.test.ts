@@ -16,6 +16,8 @@ const FEATURES: Record<string, { title: string; fns: string[]; requires?: string
   memory: { title: 'Memory', fns: ['hub/remember'], requires: ['hub/ctx_search', 'hub/forget', 'hub/memory_update'] },
   earlier_chats: { title: 'Other chats', fns: ['hub/sessions_list', 'hub/session_messages', 'hub/chats_list', 'hub/chat_send'] },
   asking: { title: 'Asking mid-task', fns: ['hub/ask_user'] },
+  // planning is first class: hub/ctx_plan is in the chat's tools; research and approving are named for loading when needed
+  planning: { title: 'Planning', fns: ['hub/ctx_plan'] },
   attached_files: { title: 'Attached files', fns: ['hub/resource_read', 'hub/resource_send'] },
   // only while a model that can see images is set up (hub/image_read needs the describe role)
   images: { title: 'Unseen images', fns: ['hub/image_read'] },
@@ -57,8 +59,8 @@ describe('the hub\'s context files', () => {
   it('keep the whole set of summaries inside the small agent\'s 600-token cap', async () => {
     const items = await hubContext(await manifestOf(hub, { version: '0' }));
     const words = items.reduce((sum, item) => sum + `## ${item.title ?? ''}\n\n${item.summary ?? ''}`.split(/\s+/).length, 0);
-    // about 4/3 tokens a word: the hub's share leaves room for the systems' items
-    expect(words * 4 / 3).toBeLessThan(400);
+    // about 4/3 tokens a word: the hub's share leaves room for the systems' items (425 since planning joined, 2026-12-17)
+    expect(words * 4 / 3).toBeLessThan(425);
   });
 
   it('are the keys the SDK gives refs to (hub.context.later), so a system can name one', async () => {

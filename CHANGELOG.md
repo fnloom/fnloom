@@ -5,6 +5,12 @@ same version.
 
 ## Unreleased
 
+- **Planning is first class in a chat**: ask the assistant to plan, think through or design something and it makes a
+  plan right away (`hub/ctx_plan` is in every chat's tools, and a new hub item, **Planning**, tells the chat when to
+  plan, how you answer it, how research and approving work). It tells you to press **Open** on the plan's card, and the
+  card now has **Research** too. The plan agent and the chat agents are never offered to a model to call any more (no
+  search, API listing or load finds them; naming one says what to call instead), and the plan agent is no longer
+  offered as a chat's agent ([Plan before you build](docs/using.md#plan-before-you-build)).
 - **Change a plan's questions in place**: each open question of a plan has a **Change** menu: more options, condense,
   break it up, simpler words, research just this question, not now / I don't know yet (parked: open, but out of the
   decisions to make now), and a recommendation with reasons (it never picks). A spinner shows while it works, and

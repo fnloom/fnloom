@@ -45,7 +45,7 @@ The keys of the hub's own context items: the markdown files in the hub's `contex
 at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
 
 ```ts
-const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "events", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
+const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "events", "examples", "finding_fns", "images", "later", "limits", "memory", "planning", "resources", "saved_fns", "undo"];
 ```
 
 #### `HubContextKey`

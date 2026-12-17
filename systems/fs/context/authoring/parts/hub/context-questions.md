@@ -33,10 +33,16 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+  Planning is first class in a chat: the hub's own context item `hub/planning` (injected into `hub/chat*`) tells the
+  chat agents when to plan, what a plan is, which buttons the person presses (Open on the plan's card; Plans on the
+  Context page), how research and approving work, and brings `hub/ctx_plan` into their tools from the first step;
+  `hub/ctx_plan_research` and the rest are named there for loading when needed.
   Both take `model` to plan with another model this time: a model the person may use, by its id as the hub lists it,
   or a model category; one the hub doesn't offer, or one zero data retention rules out, is refused before the run
   starts, with why.
-- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`) on a plan, or on one question of it
+- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`, an agent only the hub runs: its
+  visibility is `none`, so no model's search, API index or load offers it, and a model that names it is refused with
+  what to call instead) on a plan, or on one question of it
   (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
   the context chosen (`sources`: all, some `groups`, or none), and stages what the plan needs that context lacks into
   `target` with the plan agent on `model` when given (a model the person may use, else its settings' or the Plan agent

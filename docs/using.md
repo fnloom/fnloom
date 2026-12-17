@@ -717,7 +717,7 @@ and the further questions each option raises. It stops at the limits you give it
 levels deep, 10 minutes, $2).
 
 The plan shows as a card in the chat: how many questions are answered, how many are open, and how many you can decide
-now. Open it to see the questions as an outline or a graph, pick options (more than one if you like), and add your own
+now, with **Open**, **Plan deeper** and **Research**. Every plan is also on the Context page, under **Plans**. Open it to see the questions as an outline or a graph, pick options (more than one if you like), and add your own
 detail. Questions only reachable through options you didn't pick are ruled out, each with the reason, so nothing you
 had to decide gets lost; change an answer and they come back. **Plan deeper** continues under any question, and
 **Export** gives the whole plan as markdown. A plan needs a decision model, a plan model and an embedder. New plan and
@@ -733,7 +733,7 @@ it matters and what follows, each option's pros and cons, pictures (press one to
 the Files page at the right line) and links, and before/after pictures with a slider you drag (or move with the arrow
 keys). These notes are for you: chats and search never read them.
 
-**Research a plan.** Press **Research** in the plan (or ask a chat to research it). Choose what it reads with (every
+**Research a plan.** Press **Research** on the plan's card or in the plan (or ask a chat to research it). Choose what it reads with (every
 system that can read, or some: the web, one machine's files), which context it searches (all you can see, some groups,
 or none), the group what it finds goes into, the model the plan agent uses (the plan agent's own unless you pick one),
 and its limits (minutes, dollars, how many items and new questions). A

@@ -4,7 +4,7 @@
  * (`PlanResearchForm`), then a new chat where `hub/ctx_plan_research` runs as the person's own run. Its approval card
  * shows there first (the same fields, to change before it starts), then its progress and what it staged. `prefill`
  * starts the form from a research's args (the plan's last research, from the "Research this more" knob); without the
- * button (`button: false`), the dialog opens from `show()`.
+ * button (`button: false`), the dialog opens from `show()`. `size` is its button's (`sm` on a plan's chat card).
  */
 import { hub } from '@fnloom/sdk';
 import { Json, type ContextGroupId, type PlanResearchArgs, type QualifiedName, type RunId } from '@fnloom/core';
@@ -12,13 +12,14 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { openChat } from '../../../chat/state/open-chat.ts';
 import { useStores } from '../../../state/stores.ts';
-import { UiButton, UiDialog } from '../../../ui/index.ts';
+import { UiButton, UiDialog, type ControlSize } from '../../../ui/index.ts';
 import { researchArgs, researchDraft, type ResearchDraft } from '../../logic/research.ts';
 import PlanResearchForm from './PlanResearchForm.vue';
 
 const props = withDefaults(defineProps<{
   run: RunId; description: string; focus?: QualifiedName | undefined; target?: ContextGroupId | undefined; prefill?: PlanResearchArgs | undefined; button?: boolean;
-}>(), { focus: undefined, target: undefined, prefill: undefined, button: true });
+  size?: ControlSize;
+}>(), { focus: undefined, target: undefined, prefill: undefined, button: true, size: 'md' });
 
 const { chat, context, toasts } = useStores();
 const router = useRouter();
@@ -61,7 +62,7 @@ async function start(): Promise<void> {
 </script>
 
 <template>
-  <UiButton v-if="button" icon="search" data-testid="plan-research" @click="show">{{ focus === undefined ? 'Research' : 'Research this more' }}</UiButton>
+  <UiButton v-if="button" :size="size" icon="search" data-testid="plan-research" @click="show">{{ focus === undefined ? 'Research' : 'Research this more' }}</UiButton>
   <UiDialog
     v-model:open="open" :title="focus === undefined ? 'Research the plan' : 'Research this question'" width="min(640px, 100vw)" data-testid="plan-research-dialog"
     description="The plan agent reads with the systems you choose and stages what the plan needs that your context doesn't hold yet, citing each source. Nothing is added until you approve the plan."

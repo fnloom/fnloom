@@ -201,7 +201,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-207 fns: 65 for admins only, 98 tagged `read`, 12 never shown to the model.
+207 fns: 65 for admins only, 98 tagged `read`, 14 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -228,7 +228,7 @@ it, the contextor picks it, or a result exposes it. Hub fns are indexed and sugg
 |---|---|---|---|
 | `hub/chat` | `tools` | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop`, `hub/subagent` | The chat agent: answers people in a session with every tool the session allows. |
 | `hub/chat_small` | `static` | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. |
-| `hub/plan_agent` | `tools` | `hub/plan_read`, `hub/plan_questions`, `hub/plan_annotate`, `hub/plan_stage`, `hub/plan_unstage`, `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research. |
+| `hub/plan_agent` | `tools` | `hub/plan_read`, `hub/plan_questions`, `hub/plan_annotate`, `hub/plan_stage`, `hub/plan_unstage`, `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/ctx_plan_research. |
 
 The hub's own context items are injected into the chat agents, and each brings the fns it explains:
 
@@ -237,6 +237,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 | `hub/finding_fns` | `hub/chat*` (tools mode only) | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | Tools mode: your tools are a few of the fns you can use; how to find another, add it to your tools and call it, and how to put fns and context down. |
 | `hub/memory` | `hub/chat*` | `hub/remember` | What a memory is, who it is for, when to keep one (even mid-task), and finding memories before a personal answer or question: only the closest few come with a message by themselves. |
 | `hub/earlier_chats` | `hub/chat*` | `hub/sessions_list`, `hub/session_messages`, `hub/chats_list`, `hub/chat_send` | How to find what was said in the person's other chats, see which are working or waiting, and send one a message: only this chat is in front of you. |
+| `hub/planning` | `hub/chat*` | `hub/ctx_plan` | Planning with the person: hub/ctx_plan makes a plan (a decision tree of the questions to answer first), hub/ctx_plan_research researches it, and the person answers and approves it in the plan viewer. |
 | `hub/asking` | `hub/chat*` | `hub/ask_user` | Asking the person one plain question while a call stays open, with hub/ask_user, and when to do that rather than asking in your answer. |
 | `hub/attached_files` | `hub/chat*` | `hub/resource_read`, `hub/resource_send` | How to read a file the person attached to a message, from its <file> tag, and to check what you read from it before saving it. |
 | `hub/images` | `hub/chat*` | `hub/image_read` | How to learn what an image shows when the model you run on can't see images: the <image id> block and hub/image_read. |
@@ -294,8 +295,8 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
 | `hub/chat_send` | Send one message to one or more other chats by their keys, after the person picks which of them get it on a card: it reaches each chat's agent as soon as it can (the step it is on, when it is working; a new paid turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person. | anyone who sees it | always, with a preview | the model and people | `obj{ to, text … }` |
 | `hub/chat_instances` | Ask the person which instances (machines) of a system this chat should use, when the system has several and the chat hasn't chosen, or the person asked for another one: a card lists every instance with its description and roots, the ones you propose ticked, and what they tick becomes this chat's choice. Calls to that system then go to the chosen instance. | anyone who sees it | always, with a preview | the model and people | `obj{system: text, instances: list<text>, why?: text{maxLength=300}}` |
 | `hub/notify_me` | Notify the person (or people) of this chat: an item in their Inbox, a notification on their phone and computers, or both, with up to two buttons (a reply is one); what they press or write comes back into this chat as their message. Only this chat's people get it. | anyone who sees it | no, unless a policy asks (`tells-person`); not in Read-only chats | the model and people | `obj{ title, body, channels?, link?, urgency?, actions?, reply?, requireInteraction?, silent?, tag?, renotify?, image?, icon? … }` |
-| `hub/chat` | The chat agent: answers people in a session with every tool the session allows. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
-| `hub/chat_small` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
+| `hub/chat` | The chat agent: answers people in a session with every tool the session allows. | anyone who sees it | yes, unless a policy allows | people only | `obj` |
+| `hub/chat_small` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. | anyone who sees it | yes, unless a policy allows | people only | `obj` |
 
 ### Fns and types (`catalog`, 15)
 
@@ -438,7 +439,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
 }` |
 | `hub/ctx_not_duplicate` | Tell the hub that two context items flagged as possible duplicates are different: the flag is cleared and the pair is remembered, so the check never flags them again. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{name: text, of: text}` |
 | `hub/ctx_trace` | Test how context would be found for a question, without loading anything into the chat: run the context search (by words and meaning, judged by the search decision when `judge` is true) and, with `crawl`, a context crawl from the best hits (or from `start`), and get back every step as a trace: each hit with its scores and whether it was kept, each item the crawl reached with how it got there, the question the decision model was asked, its yes probability against the threshold, its tokens, whether it would be loaded or why not, and what each step cost. | anyone who sees it | no (`read`) | the model and people | `obj{ text?, start?, group?, justThisGroup?, judge?, hits?, fromHits?, crawl?, explain?, asPerson?, label? … }` |
-| `hub/plan_agent` | The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research. | anyone who sees it | yes, unless a policy allows | code only | `obj` |
+| `hub/plan_agent` | The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/ctx_plan_research. | anyone who sees it | yes, unless a policy allows | code only | `obj` |
 | `hub/ctx_injection_set` | Switch one injected item off or back on for one agent, or move it earlier or later in that agent's instructions. Other agents keep it as they had it. | admins | yes, unless a policy allows | the model and people | `obj{
   agent: text,
   context: text,

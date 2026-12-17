@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * A plan on a chat card: what it is for, "N answered · M open · K decisions to make now" (and why it stopped, when a
- * limit stopped it), Open (the plan modal: outline and graph) and Plan deeper (runs `hub/ctx_plan_expand` in the chat,
+ * limit stopped it), Open (the plan modal: outline and graph), Plan deeper (runs `hub/ctx_plan_expand` in the chat,
  * so its progress shows on a card of its own; the plan's card redraws when it is done, since its run's saved result
- * changes). Outside the app (a component test) Open has nothing to open and is left out.
+ * changes) and Research (the research form, `PlanResearchButton`). The chat agent's planning guide names these buttons
+ * (packages/hub/context/planning.md), so keep the two in step. Outside the app (a component test) Open and Research have
+ * nothing to open and are left out.
  */
 import { PLAN_STOP_WORDS, type ContextPlan, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -11,6 +13,7 @@ import { useStoresIfAny } from '../../../state/stores.ts';
 import { UiButton, UiIcon } from '../../../ui/index.ts';
 import { countsLine } from '../../logic/plans.ts';
 import PlanDialog from './PlanDialog.vue';
+import PlanResearchButton from './PlanResearchButton.vue';
 
 const props = withDefaults(defineProps<{
   /** The run of hub/ctx_plan whose result the plan is. */
@@ -49,6 +52,7 @@ function deeper(under: QualifiedName | undefined, model?: string): void {
     <div class="actions">
       <UiButton v-if="stores" size="sm" variant="primary" icon="maximize" data-testid="plan-card-open" @click="open = true">Open</UiButton>
       <UiButton size="sm" icon="tree" :loading="deepening" data-testid="plan-card-deeper" @click="deeper(undefined)">Plan deeper</UiButton>
+      <PlanResearchButton v-if="stores" size="sm" :run="planRun" :description="plan.description" :target="plan.target" />
     </div>
     <PlanDialog v-if="stores && open" v-model:open="open" :run="planRun" @deeper="deeper" />
   </section>

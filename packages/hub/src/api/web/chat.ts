@@ -122,7 +122,8 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
         : c.system === HUB_SYSTEM || usable.has(c.system) ? undefined : unusableReason(c.system);
       return [{ name: c.decl.command.name, context: c.name, args: c.decl.command.args, description: c.decl.description, ...(why === undefined ? {} : { unavailable: why }) }];
     }),
-    agents: fns.filter((f) => (f.system === HUB_SYSTEM || usable.has(f.system)) && f.decl.kind === AGENT_KIND).map((f) => ({ fn: f.name, description: f.decl.description })),
+    // an agent only the hub runs (visibility none: the plan agent, for a plan's research) is no chat's agent to pick
+    agents: fns.filter((f) => (f.system === HUB_SYSTEM || usable.has(f.system)) && f.decl.kind === AGENT_KIND && f.decl.visibility !== 'none').map((f) => ({ fn: f.name, description: f.decl.description })),
     display: Object.fromEntries(fns.filter((f) => f.decl.display !== 'card').map((f) => [f.name, f.decl.display])),
     // the fns whose runs are always their own card: declared on the fn, or on its kind
     ungrouped: fns.filter((f) => f.decl.ungrouped === true || ungroupedKinds.has(f.decl.kind)).map((f) => f.name),

@@ -42,10 +42,11 @@ function item(name: string, description: string, content: string, extra: Partial
 
 /**
  * The API index items of one system's fns: none for a system without fns the model may call. Fns only people see
- * (`visibility: 'user'`) are left out, as the model can't call them.
+ * (`visibility: 'user'`, such as the chat agents) and fns only the hub runs (`none`, such as the plan agent and its own
+ * tools) are left out, as the model can't call them: a listing that named one sent models to a fn they were refused.
  */
 export function apiIndexDecls(system: SystemName, fns: readonly FnDecl[], declared: readonly ApiGroupDecl[]): ContextDecl[] {
-  const callable = fns.filter((fn) => fn.visibility !== 'user');
+  const callable = fns.filter((fn) => fn.visibility === 'llm' || fn.visibility === 'both');
   if (callable.length === 0) { return []; }
   const groups = groupsOf(system, callable, declared);
   const index: QualifiedName = apiContextName(system);
