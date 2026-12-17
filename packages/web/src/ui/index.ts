@@ -26,6 +26,8 @@ export { default as UiPopover } from './UiPopover.vue';
 export { default as UiScrollX } from './UiScrollX.vue';
 export { default as UiSegmented } from './UiSegmented.vue';
 export { default as UiSelect } from './UiSelect.vue';
+export { default as UiSheet } from './UiSheet.vue';
+export { sheetAfterDrag, type SheetSize } from './sheet.ts';
 export { default as UiSkeleton } from './UiSkeleton.vue';
 export { default as UiSpinner } from './UiSpinner.vue';
 export { default as UiSplitter } from './UiSplitter.vue';
