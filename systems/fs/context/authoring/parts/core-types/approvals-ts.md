@@ -128,7 +128,7 @@ type ApprovalPreview = {
     grants?: {
       hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -323,7 +323,7 @@ type ApprovedRun = {
       grants?: {
         hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -490,7 +490,7 @@ type PairingGrantRequest = {
     grants?: {
       hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;

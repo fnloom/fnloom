@@ -722,6 +722,16 @@ detail. Questions only reachable through options you didn't pick are ruled out, 
 had to decide gets lost; change an answer and they come back. **Plan deeper** continues under any question, and
 **Export** gives the whole plan as markdown. A plan needs a decision model, a plan model and an embedder.
 
+**Research a plan.** Press **Research** in the plan (or ask a chat to research it). Choose what it reads with (every
+system that can read, or some: the web, one machine's files), which context it searches (all you can see, some groups,
+or none), the group what it finds goes into, and its limits (minutes, dollars, how many items and new questions). A
+card asks you first, with the same choices, so you can change them before it starts. The plan agent then reads, never
+changes anything, and stages what the plan needs that your context doesn't hold yet, each piece citing where it came
+from (a web page, a file and its lines). What it found waits under the plan, marked **New**, **Updates**,
+**Conflicts** or **Already known** against your context, and nothing is added until you approve the plan. Admins
+change the plan agent's instructions, model and limits in Admin › Fns › hub/plan_agent › **Plan agent settings**, and
+pick its model under Models › **Plan agent** (it uses the Chat model until one is set).
+
 ## Watch your machines
 
 Every computer running the **fs** system shows on the **Machines** page. Pick one to see:

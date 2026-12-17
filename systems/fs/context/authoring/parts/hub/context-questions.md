@@ -32,6 +32,17 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`) on a plan, or on one question of it
+  (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
+  the context chosen (`sources`: all, some `groups`, or none), and stages what the plan needs that context lacks into
+  `target`, each item citing its sources, within `limits` (minutes, dollars, items staged, questions added, and
+  `perSource` caps such as `{ web: { calls: 40 } }`; anything over the admin's ceilings is lowered, and `notes` says
+  so). It always asks first: its card says what it reads and where it stages, and the person may change everything but
+  the plan and its question before approving. The plan agent runs in a chat of its own that may only read: its calls
+  keep to the chosen systems and instances, and a source past its cap is refused. Its result counts what it staged
+  by class (new, updates, conflicts, duplicate) and the questions it added. `hub/plan_agent_get` and
+  `hub/plan_agent_set` (admins) read and change the plan agent's settings (instructions, model, steps, the limits'
+  defaults and ceilings, per-source caps, how staged items are checked); each change is a new version of the agent.
 - **Review (admins):** `hub/ctx_review` lists possible duplicates, contradictions, items waiting for approval and items
   waiting for their removal to be confirmed; `hub/ctx_status` approves, hides, restores or confirms the removal of up
   to 200 items; `hub/ctx_merge` keeps one of two duplicates and hides the other; `hub/ctx_not_duplicate` clears a

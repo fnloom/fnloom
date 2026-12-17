@@ -217,6 +217,18 @@ An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `
 (a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
 most 100 days. A source that fails is named on the calendar and the others still show.
 
+**Planning research.** A plan's research (`hub/ctx_plan_research`) reads with the read fns of the systems a person
+chooses for it, so any fn whose mode is `read` can take part: the hub works the mode out deeply (what the fn calls
+counts), so declare `effects: { mode: 'read' }` on a fn that only reads, and never write anything in one (the research
+chat refuses every fn that isn't a read, whatever the chat it came from allows). The plan agent cites each piece it
+stages with the run of the read that found it, and the hub checks the citation against that run: a web page's URL
+must be in the read's args or result, a file must come from a read of that system (and instance). So return what a
+citation needs: the URL you fetched, a file's path with its line numbers, and text that stays the same for the same
+input. Text from outside (a web page, someone else's file) should reach a model fenced: fence it in the result
+(`fenceUntrusted` from `@fnloom/core`, as **Data** says for stored types), and the hub fences what is staged from a
+web page wherever a model reads it after approval. A person may cap one system's calls or spend in each research (`perSource`), so a read
+that is costly should say so in its description.
+
 **API groups.** `system(name, { groups: [{ name, title, description }] })` names the groups a system's fns are listed
 in, and `fn({ group })` puts a fn in one. The hub keeps an index item per system (`<system>/api`, its groups as
 choices) and one per group listing its fns a line each, so a model walks a large API like a context folder.

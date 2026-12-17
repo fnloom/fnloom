@@ -3554,6 +3554,18 @@ An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `
 (a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
 most 100 days. A source that fails is named on the calendar and the others still show.
 
+**Planning research.** A plan's research (`hub/ctx_plan_research`) reads with the read fns of the systems a person
+chooses for it, so any fn whose mode is `read` can take part: the hub works the mode out deeply (what the fn calls
+counts), so declare `effects: { mode: 'read' }` on a fn that only reads, and never write anything in one (the research
+chat refuses every fn that isn't a read, whatever the chat it came from allows). The plan agent cites each piece it
+stages with the run of the read that found it, and the hub checks the citation against that run: a web page's URL
+must be in the read's args or result, a file must come from a read of that system (and instance). So return what a
+citation needs: the URL you fetched, a file's path with its line numbers, and text that stays the same for the same
+input. Text from outside (a web page, someone else's file) should reach a model fenced: fence it in the result
+(`fenceUntrusted` from `@fnloom/core`, as **Data** says for stored types), and the hub fences what is staged from a
+web page wherever a model reads it after approval. A person may cap one system's calls or spend in each research (`perSource`), so a read
+that is costly should say so in its description.
+
 **API groups.** `system(name, { groups: [{ name, title, description }] })` names the groups a system's fns are listed
 in, and `fn({ group })` puts a fn in one. The hub keeps an index item per system (`<system>/api`, its groups as
 choices) and one per group listing its fns a line each, so a model walks a large API like a context folder.
@@ -7817,6 +7829,11 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ run, under?, replan?, limits? … }) => obj{ run, plan, markdown? … }
   ```
+- `hub/ctx_plan_research`: Research a plan made by hub/ctx_plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan.
+
+  ```text
+  (obj{ run, focus?, guidance?, sources, systems, target, limits? … }) => obj{ research, agent?, staged, questions, cost, time, stop, summary, notes … }
+  ```
 - `hub/plan_read`: Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. Tags: `read`, `plan-agent`.
 
   ```text
@@ -8192,12 +8209,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -8883,6 +8900,11 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj) => text
   ```
+- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research. A fn of the `hub/llm` kind.
+
+  ```text
+  (obj) => text
+  ```
 - `hub/configure_provider`: Add a model provider (OpenAI, Anthropic, Google Gemini, OpenRouter, Amazon Bedrock, Ollama) with its API key, or change the one of that kind: its key, or its other settings (region, base URL, inference profile prefix, zero data retention). A key left out keeps the saved one. Keys are stored encrypted. Tags: `admin`.
 
   ```text
@@ -9053,6 +9075,7 @@ This is the hub contract as the SDK declares it now:
       decide,
       metadata,
       plan,
+      plan_agent,
       sweep_check,
       sweep_write,
       compact,
@@ -9186,6 +9209,11 @@ This is the hub contract as the SDK declares it now:
     setBy?: text,
     updatedAt?: num{whole=true}
   }
+  ```
+- `hub/plan_agent_set`: Change the plan agent's settings (hub/plan_agent): its instructions, its model, how many steps it may take, the research limits a run gets by default and the most it may ask, per-source caps, how staged items are checked (the decision model or an LLM), how many nearest items each is compared with, after how many days staged items are checked again, and how many one stage call may hold. Or put them all back to the defaults. Each change makes a new version of the agent. Tags: `admin`.
+
+  ```text
+  (obj{ def?, reset? … }) => obj{ def, stored, setBy?, updatedAt?, base, defaults, versions … }
   ```
 - `hub/system_store_move`: Move a system's own store to another place: on the hub, with the system, or an external Postgres or SQL Server database (its connection kept encrypted). Calls to the system wait while it moves, and the old copy is kept as a backup. Tags: `admin`.
 
@@ -9356,6 +9384,11 @@ This is the hub contract as the SDK declares it now:
     updatedAt?: num{whole=true}
   }
   ```
+- `hub/plan_agent_get`: The plan agent's settings (hub/plan_agent, the agent a plan's research runs): its instructions (or the built-in ones), its model (else the Plan agent role's), how many steps it may take, the research limits a run gets by default and the most it may ask (minutes, US dollars, items staged, questions added, per-source caps), how staged items are checked against context (the decision model or an LLM), and its versions. Tags: `admin`, `read`.
+
+  ```text
+  (obj) => obj{ def, stored, setBy?, updatedAt?, base, defaults, versions … }
+  ```
 - `hub/system_store`: A system's own store (its private database, for systems whose contract declares one): what it holds, where it lives (on the hub, with the system, or an external Postgres or SQL Server database), its state and migrations, its size, its backups and its current or last move. Tags: `admin`, `read`.
 
   ```text
@@ -9521,6 +9554,17 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`) on a plan, or on one question of it
+  (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
+  the context chosen (`sources`: all, some `groups`, or none), and stages what the plan needs that context lacks into
+  `target`, each item citing its sources, within `limits` (minutes, dollars, items staged, questions added, and
+  `perSource` caps such as `{ web: { calls: 40 } }`; anything over the admin's ceilings is lowered, and `notes` says
+  so). It always asks first: its card says what it reads and where it stages, and the person may change everything but
+  the plan and its question before approving. The plan agent runs in a chat of its own that may only read: its calls
+  keep to the chosen systems and instances, and a source past its cap is refused. Its result counts what it staged
+  by class (new, updates, conflicts, duplicate) and the questions it added. `hub/plan_agent_get` and
+  `hub/plan_agent_set` (admins) read and change the plan agent's settings (instructions, model, steps, the limits'
+  defaults and ceilings, per-source caps, how staged items are checked); each change is a new version of the agent.
 - **Review (admins):** `hub/ctx_review` lists possible duplicates, contradictions, items waiting for approval and items
   waiting for their removal to be confirmed; `hub/ctx_status` approves, hides, restores or confirms the removal of up
   to 200 items; `hub/ctx_merge` keeps one of two duplicates and hides the other; `hub/ctx_not_duplicate` clears a
@@ -9878,6 +9922,7 @@ const ADMIN_READ_ENDPOINTS = {
   search_decision_get: suggestionsSlice.endpoints.searchDecisions,
   ctx_injections_list: injectionsSlice.endpoints.injections,
   ctx_new_status_get: contextReviewSlice.endpoints.newContextStatus,
+  plan_agent_get: contextPlanSlice.endpoints.planAgent,
   system_store: systemsSlice.endpoints.systemStore,
   system_store_move_state: systemsSlice.endpoints.systemStoreMoveState,
   system_store_backups: systemsSlice.endpoints.systemStoreBackups,
@@ -10118,6 +10163,16 @@ proposals lapse (the hub's context history, `context-owners`).
 
 ```ts
 const ContextUndo: ObjType<{ run: string; }>;
+```
+
+#### `PLAN_AGENT_BASE`
+
+const · `import { PLAN_AGENT_BASE } from '@fnloom/sdk'`
+
+The plan agent's built-in instructions (an admin's settings may replace them).
+
+```ts
+const PLAN_AGENT_BASE: string;
 ```
 
 ## 22. The server: serve and the implementation
@@ -23890,7 +23945,7 @@ type HubModelInfo = {
   name: string;
   capabilities: string[];
   tier: "flagship" | "efficient" | "legacy" | "experimental";
-  roles: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[];
+  roles: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[];
   contextWindow?: number | undefined;
   pricing?: {
     input: number;
@@ -24047,7 +24102,7 @@ type ApprovalPreview = {
     grants?: {
       hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -24242,7 +24297,7 @@ type ApprovedRun = {
       grants?: {
         hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -24409,7 +24464,7 @@ type PairingGrantRequest = {
     grants?: {
       hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -25744,7 +25799,7 @@ grants gets the base only. The hub refuses (and logs as a `RefusalRecord`) anyth
 type SystemGrants = {
   hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
   models?: {
-    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     models?: string[] | undefined;
     perRun?: number | undefined;
     perDay?: number | undefined;
@@ -25896,7 +25951,7 @@ type PreviewAnswer = {
       grants?: {
         hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -26197,7 +26252,7 @@ type PreviewAnswer = {
       promptExamples?: number | undefined;
       group?: string | undefined;
       flags?: boolean | undefined;
-      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       live?: {
         every: number;
       } | undefined;
@@ -26615,7 +26670,7 @@ type PreviewAnswer = {
     grants?: {
       hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
-        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+        roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
         perRun?: number | undefined;
         perDay?: number | undefined;
@@ -27069,7 +27124,7 @@ type RunRequest = {
         grants?: {
           hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
           models?: {
-            roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+            roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
             models?: string[] | undefined;
             perRun?: number | undefined;
             perDay?: number | undefined;
@@ -27658,7 +27713,7 @@ type FnDecl = {
   promptExamples?: number | undefined;
   group?: string | undefined;
   flags?: boolean | undefined;
-  roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+  roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
   live?: {
     every: number;
   } | undefined;
@@ -28191,7 +28246,7 @@ type Manifest = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     live?: {
       every: number;
     } | undefined;
@@ -28609,7 +28664,7 @@ type Manifest = {
   grants?: {
     hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
-      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;
       perRun?: number | undefined;
       perDay?: number | undefined;
@@ -28877,7 +28932,7 @@ type ManifestPatch = {
       promptExamples?: number | undefined;
       group?: string | undefined;
       flags?: boolean | undefined;
-      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+      roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       live?: {
         every: number;
       } | undefined;
@@ -29706,7 +29761,7 @@ type ModelForwardResult = ({
 const, type · declared in `packages/core/src/model-calls.ts`
 
 ```ts
-type ModelRole = "metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages";
+type ModelRole = "metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages";
 ```
 
 ### From `packages/core/src/model-names.ts`
@@ -30370,7 +30425,7 @@ type Approval = {
       grants?: {
         hub: ("search" | "embed" | "events" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
-          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+          roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
           perRun?: number | undefined;
           perDay?: number | undefined;
@@ -31053,7 +31108,7 @@ type FnRecord = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "plan_agent" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     live?: {
       every: number;
     } | undefined;

@@ -7,7 +7,7 @@ summary: "Signatures and options for the hub contract."
 question: "What are the exact signatures and options in the API of the hub contract?"
 when: "When writing code for the hub contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.hub"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -364,6 +364,7 @@ const ADMIN_READ_ENDPOINTS = {
   search_decision_get: suggestionsSlice.endpoints.searchDecisions,
   ctx_injections_list: injectionsSlice.endpoints.injections,
   ctx_new_status_get: contextReviewSlice.endpoints.newContextStatus,
+  plan_agent_get: contextPlanSlice.endpoints.planAgent,
   system_store: systemsSlice.endpoints.systemStore,
   system_store_move_state: systemsSlice.endpoints.systemStoreMoveState,
   system_store_backups: systemsSlice.endpoints.systemStoreBackups,
@@ -604,4 +605,14 @@ proposals lapse (the hub's context history, `context-owners`).
 
 ```ts
 const ContextUndo: ObjType<{ run: string; }>;
+```
+
+#### `PLAN_AGENT_BASE`
+
+const · `import { PLAN_AGENT_BASE } from '@fnloom/sdk'`
+
+The plan agent's built-in instructions (an admin's settings may replace them).
+
+```ts
+const PLAN_AGENT_BASE: string;
 ```

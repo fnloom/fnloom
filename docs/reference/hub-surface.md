@@ -201,7 +201,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-201 fns: 63 for admins only, 97 tagged `read`, 10 never shown to the model.
+205 fns: 65 for admins only, 98 tagged `read`, 11 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -228,6 +228,7 @@ it, the contextor picks it, or a result exposes it. Hub fns are indexed and sugg
 |---|---|---|---|
 | `hub/chat` | `tools` | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop`, `hub/subagent` | The chat agent: answers people in a session with every tool the session allows. |
 | `hub/chat_small` | `static` | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. |
+| `hub/plan_agent` | `tools` | `hub/plan_read`, `hub/plan_questions`, `hub/plan_annotate`, `hub/plan_stage`, `hub/plan_unstage`, `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research. |
 
 The hub's own context items are injected into the chat agents, and each brings the fns it explains:
 
@@ -345,9 +346,9 @@ Make, check, save and remove llm fns: saved prompts with typed args and answers 
 }` |
 | `hub/make_llm` | Make (create) a new llm fn, or change one: judgement or language work the person will ask for again, written as a saved prompt with typed args, a typed answer and the fns it may call, checked and saved as hub/<name> they can call again; it gives back the new fn's name and signature. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{request: text{minLength=1}, fn?: text}` |
 
-### Context and memory (`context`, 44)
+### Context and memory (`context`, 48)
 
-Find, read, load, drop and crawl context items, remember and forget, link context, see and switch what is injected into agents, review context (statuses, duplicates, contradictions, metadata), its groups, owners, proposals, history and sweeps, and plan: turn a request into a decision tree of questions, answer it and plan deeper, and the plan agent's own tools that stage cited context into a plan.
+Find, read, load, drop and crawl context items, remember and forget, link context, see and switch what is injected into agents, review context (statuses, duplicates, contradictions, metadata), its groups, owners, proposals, history and sweeps, and plan: turn a request into a decision tree of questions, answer it and plan deeper; research a plan with the plan agent (its settings for admins) and the plan agent's own tools that stage cited context into a plan.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -359,6 +360,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
 | `hub/ctx_plan_get` | A plan made by hub/ctx_plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. | anyone who sees it | no (`read`) | the model and people | `obj{ run, format? … }` |
 | `hub/ctx_answer` | Answer questions of a plan made by hub/ctx_plan: pick one or more options of each, with the person's own words. Questions under options not picked are ruled out, each with the reason. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ run, answers?, reasons? … }` |
 | `hub/ctx_plan_expand` | Plan deeper: go on with a plan made by hub/ctx_plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. | anyone who sees it | no (`read`) | the model and people | `obj{ run, under?, replan?, limits? … }` |
+| `hub/ctx_plan_research` | Research a plan made by hub/ctx_plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan. | anyone who sees it | always, with a preview | the model and people | `obj{ run, focus?, guidance?, sources, systems, target, limits? … }` |
 | `hub/plan_read` | Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. | anyone who sees it | no (`read`) | code only | `obj{
   /* One question to read, by its context name, with the questions above it; leave out for the whole plan. */ focus?: text
 }` |
@@ -434,6 +436,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
 }` |
 | `hub/ctx_not_duplicate` | Tell the hub that two context items flagged as possible duplicates are different: the flag is cleared and the pair is remembered, so the check never flags them again. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{name: text, of: text}` |
 | `hub/ctx_trace` | Test how context would be found for a question, without loading anything into the chat: run the context search (by words and meaning, judged by the search decision when `judge` is true) and, with `crawl`, a context crawl from the best hits (or from `start`), and get back every step as a trace: each hit with its scores and whether it was kept, each item the crawl reached with how it got there, the question the decision model was asked, its yes probability against the threshold, its tokens, whether it would be loaded or why not, and what each step cost. | anyone who sees it | no (`read`) | the model and people | `obj{ text?, start?, group?, justThisGroup?, judge?, hits?, fromHits?, crawl?, explain?, asPerson?, label? … }` |
+| `hub/plan_agent` | The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Runs only for hub/ctx_plan_research. | anyone who sees it | yes, unless a policy allows | code only | `obj` |
 | `hub/ctx_injection_set` | Switch one injected item off or back on for one agent, or move it earlier or later in that agent's instructions. Other agents keep it as they had it. | admins | yes, unless a policy allows | the model and people | `obj{
   agent: text,
   context: text,
@@ -444,6 +447,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
 | `hub/ctx_new_status_set` | Choose what new context from systems and from documents starts as: active (in use at once, the default), pending_approval (each new item waits in Review until an admin approves it) or hidden (off until an admin restores it). Items that exist keep their status; memories are always in use at once. | admins | yes, unless a policy allows | the model and people | `obj{
   value: enum<text>{active, pending_approval, hidden}
 }` |
+| `hub/plan_agent_set` | Change the plan agent's settings (hub/plan_agent): its instructions, its model, how many steps it may take, the research limits a run gets by default and the most it may ask, per-source caps, how staged items are checked (the decision model or an LLM), how many nearest items each is compared with, after how many days staged items are checked again, and how many one stage call may hold. Or put them all back to the defaults. Each change makes a new version of the agent. | admins | yes, unless a policy allows | the model and people | `obj{ def?, reset? … }` |
 | `hub/ctx_injections_list` | What is injected into agents' system prompts: for each agent (a fn that runs a model, such as hub/chat), the context items and hook notes the hub puts into its instructions, in order, each with its text as the model reads it, its tokens, whether an admin left it on for that agent, and why it is left out if it is (switched off, waiting for review, declined, its system off, its fns unusable, the other chat mode, replaced by another item, or no room). | admins | no (`read`) | the model and people | `obj{
   agent?: text,
   context?: text,
@@ -451,6 +455,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
   fnMode?: enum<text>{none, read, write, delete, auto, full}
 }` |
 | `hub/ctx_new_status_get` | What new context from systems and from documents starts as: active (in use at once, the default), pending approval (an admin approves each item first) or hidden. Memories are always in use at once. | admins | no (`read`) | the model and people | `obj` |
+| `hub/plan_agent_get` | The plan agent's settings (hub/plan_agent, the agent a plan's research runs): its instructions (or the built-in ones), its model (else the Plan agent role's), how many steps it may take, the research limits a run gets by default and the most it may ask (minutes, US dollars, items staged, questions added, per-source caps), how staged items are checked against context (the decision model or an LLM), and its versions. | admins | no (`read`) | the model and people | `obj` |
 
 ### Resources and files (`resources`, 13)
 
@@ -746,7 +751,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-432 endpoints and 4 event channels; 182 endpoints are for admins only, and 132 are also hub fns.
+435 endpoints and 4 event channels; 184 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1019,6 +1024,9 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `contextPlans` | POST | signed in | `ContextPlansQuery` | `ContextPlansPage` |  | Body: The plans list: newest first. |
 | `contextPlan` | POST | signed in | `ContextPlanGetArgs` | `ContextPlanView` |  | Body: `hub/ctx_plan_get`: a plan as it is now, or its markdown export. |
 | `answerPlan` | POST | signed in | `ContextAnswerArgs` | `ContextAnswerResult` |  | Body: `hub/ctx_answer`: answer questions of a plan, and say why ruled-out ones don't apply. |
+| `planResearchChoices` | POST | signed in | `{}` | `PlanResearchChoices` |  | The systems research may read with for the person (each with its read fns and instances), and the limits it gets. |
+| `planAgent` | POST | signed in, admin | `{}` | `PlanAgentView` | `hub/plan_agent_get` | The plan agent's settings, its built-in instructions and defaults, and its versions. |
+| `setPlanAgent` | POST | signed in, admin | `SetPlanAgentArgs` | `PlanAgentView` | `hub/plan_agent_set` | Save the plan agent's settings, or put them back to the defaults: the agent gets a new version either way. |
 
 ### `contextInsight`
 

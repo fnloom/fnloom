@@ -18,14 +18,14 @@ choices:
     when: "Pick this for: Which hub fns work with context questions, statuses and plans?"
   - to: "fs/authoring.hub.hub-fns-load"
     when: "Pick this for hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get, hub/fns_save, hub/fns_remove, hub/fns_allow_runs, hub/llm_save, hub/llm_try, hub/llm_remove,…"
-  - to: "fs/authoring.hub.hub-model-roles"
-    when: "Pick this for hub/model_roles, hub/model_limits, hub/query, hub/graph, hub/item_versions, hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename,…"
-  - to: "fs/authoring.hub.hub-event-get"
-    when: "Pick this for hub/event_get, hub/events_search, hub/event_wait, hub/event_emit_test, hub/vault_list, hub/vault_declare, hub/vault_set, hub/vault_clear, hub/vault_share, hub/vault_remove,…"
-  - to: "fs/authoring.hub.hub-visuals"
-    when: "Pick this for hub/visuals, hub/row_actions, hub/chat, hub/chat_small, hub/configure_provider, hub/test_provider, hub/set_model_category, hub/set_budget, hub/set_priority, hub/set_policy,…"
-  - to: "fs/authoring.hub.hub-auto-pairs-list"
-    when: "Pick this for hub/auto_pairs_list, hub/instances_list, hub/suggest_decision_get, hub/search_decision_get, hub/ctx_injections_list, hub/ctx_new_status_get, hub/system_store,…"
+  - to: "fs/authoring.hub.hub-system-logs"
+    when: "Pick this for hub/system_logs, hub/model_roles, hub/model_limits, hub/query, hub/graph, hub/item_versions, hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import,…"
+  - to: "fs/authoring.hub.hub-event-type"
+    when: "Pick this for hub/event_type, hub/event_get, hub/events_search, hub/event_wait, hub/event_emit_test, hub/vault_list, hub/vault_declare, hub/vault_set, hub/vault_clear, hub/vault_share,…"
+  - to: "fs/authoring.hub.hub-notify-me"
+    when: "Pick this for hub/notify_me, hub/read_table, hub/visuals, hub/row_actions, hub/chat, hub/chat_small, hub/plan_agent, hub/configure_provider, hub/test_provider, hub/set_model_category,…"
+  - to: "fs/authoring.hub.hub-actors-list"
+    when: "Pick this for hub/actors_list, hub/actor_settings_list, hub/mcps_list, hub/mcp_sessions_list, hub/pairings_list, hub/auto_pairs_list, hub/instances_list, hub/suggest_decision_get,…"
   - to: "fs/authoring.hub.kinds-of-hub"
     when: "Pick this for Kinds of hub, Types of hub, Mentions of hub, Sectioners of hub."
   - to: "fs/authoring.hub.reference"
@@ -47,11 +47,11 @@ This is the hub contract as the SDK declares it now:
 
 This part is in 6 pieces; load the one you need:
 
-- [hub/fns_load … hub/system_logs](context:fs/authoring.hub.hub-fns-load)
-- [hub/model_roles … hub/event_type](context:fs/authoring.hub.hub-model-roles)
-- [hub/event_get … hub/read_table](context:fs/authoring.hub.hub-event-get)
-- [hub/visuals … hub/pairings_list](context:fs/authoring.hub.hub-visuals)
-- [hub/auto_pairs_list … hub/system_store_backups](context:fs/authoring.hub.hub-auto-pairs-list)
+- [hub/fns_load … hub/system_fns](context:fs/authoring.hub.hub-fns-load)
+- [hub/system_logs … hub/events_catalog](context:fs/authoring.hub.hub-system-logs)
+- [hub/event_type … hub/chat_instances](context:fs/authoring.hub.hub-event-type)
+- [hub/notify_me … hub/providers_list](context:fs/authoring.hub.hub-notify-me)
+- [hub/actors_list … hub/system_store_backups](context:fs/authoring.hub.hub-actors-list)
 - [Kinds of hub … Sectioners of hub](context:fs/authoring.hub.kinds-of-hub)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.
