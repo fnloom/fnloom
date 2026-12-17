@@ -8,6 +8,9 @@
  * chosen from the service's own values a level at a time (open a folder, go back up, choose the folder you are in).
  * When the service says the sign-in must be made again, it says so above the sign-in buttons. A field that takes several
  * values (`multiple`: fs's folders) lists each one chosen with a way to take it out, and each choice adds one more.
+ * A level's values are cards, one per value with its name on a line and what it is below: radio buttons for a field
+ * that takes one (the one chosen stays marked, and the list stays open until Done, so arrow keys can move through it),
+ * checkboxes for one that takes several. A per-instance kind's Instance list opens by itself while nothing is chosen.
  *
  * One sign-in for the connect page and the sources: the accounts listed are every one the person has with the kind's
  * provider, wherever they signed in (a calendar's connect page, another source), each once, the default marked and
@@ -16,7 +19,7 @@
  * again, offers to sign in to that same account again with the kind's access too, rather than a second sign-in.
  */
 import { safeHref } from '@fnloom/sdk';
-import { PROVIDER_LABELS, type ConnectionId, type SourceChoice, type SourceKindInfo, type SourceSignIn } from '@fnloom/core';
+import { INSTANCE_FIELD, PROVIDER_LABELS, type ConnectionId, type SourceChoice, type SourceKindInfo, type SourceSignIn } from '@fnloom/core';
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { UiBadge, UiBanner, UiButton, UiInput } from '../../../ui/index.ts';
 import { locationValues } from '@fnloom/core';
@@ -155,6 +158,7 @@ function focused(): void {
 }
 
 onMounted(async () => {
+  openInstances();
   if (connect.value === undefined) { return; }
   window.addEventListener('focus', focused);
   await Promise.all([refresh(), props.store.signInWays(connect.value.provider, connect.value.scopes, connect.value.fnloomScopes).then((found) => { ways.value = found; })]);
@@ -253,12 +257,33 @@ function browse(field: string): void { void load({ field, trail: [], options: []
 function openChoice(choice: SourceChoice): void { if (browsing.value !== undefined) { void load({ ...browsing.value, trail: [...browsing.value.trail, choice] }); } }
 /** Go back to a level: 0 is the top. */
 function up(level: number): void { if (browsing.value !== undefined) { void load({ ...browsing.value, trail: browsing.value.trail.slice(0, level) }); } }
+/**
+ * Choose a value from the list: a field that takes one keeps its list open with the value marked (Done closes it), so
+ * arrow keys can move through the radio buttons; a field that takes several stays open where it is, for the next one.
+ */
 function pick(choice: SourceChoice): void {
   if (browsing.value === undefined) { return; }
   const field = browsing.value.field;
   choose1(field, choice.value, browsing.value.trail.length === 0 ? choice.label : [...browsing.value.trail.map((one) => one.label), choice.label].join(' / '));
-  // a field that takes several stays open where it is, for the next one
-  if (!many(field)) { browsing.value = undefined; }
+}
+/** Tick or untick a value of a field that takes several (its checkbox). */
+function toggle(choice: SourceChoice, event: Event): void {
+  if (browsing.value === undefined) { return; }
+  if (event.target instanceof HTMLInputElement && event.target.checked) { pick(choice); return; }
+  unchoose(browsing.value.field, choice.value);
+}
+/** Whether a value is the one chosen (or one of those chosen) for a field. */
+function isChosen(field: string, value: string): boolean {
+  return many(field) ? locationValues(props.location[field]).includes(value) : (props.location[field] ?? '') === value;
+}
+/** The list open is one level with nothing to open (an instance list): no trail, and no frame around the cards. */
+const flat = (open: Browsing): boolean => open.trail.length === 0 && !open.options.some((option) => option.more === true);
+/** Whether a field has a value chosen. */
+const isChosenAny = (field: string): boolean => locationValues(props.location[field]).length > 0;
+/** A per-instance kind's Instance list opens by itself while nothing is chosen: there is nothing to type. */
+function openInstances(): void {
+  const first = fields.value.find((field) => field.pick === true);
+  if (first?.name === INSTANCE_FIELD && (props.location[INSTANCE_FIELD] ?? '') === '' && !needsSignIn.value && browsing.value === undefined) { browse(INSTANCE_FIELD); }
 }
 /** Choose the level open now (the folder you are in). */
 function pickHere(): void {
@@ -357,22 +382,24 @@ const accountLine = (one: SourceSignIn): string => [
               </li>
             </ul>
             <p v-else class="dim" data-testid="source-where-chosen">Nothing chosen</p>
-            <div class="row">
+            <div v-if="browsing?.field !== field.name" class="row">
               <UiButton size="sm" variant="secondary" icon="folder" :disabled="needsSignIn || missingBefore(field.name) !== ''" data-testid="source-browse" @click="browse(field.name)">
                 {{ locationValues(location[field.name]).length > 0 ? 'Add another…' : 'Choose…' }}
               </UiButton>
             </div>
           </template>
-          <div v-else class="row">
+          <div v-else-if="browsing?.field !== field.name" class="row">
             <span class="chosen" data-testid="source-where-chosen">{{ (location[field.name] ?? '') === '' ? 'Nothing chosen' : (labels[field.name] ?? location[field.name]) }}</span>
-            <UiButton size="sm" variant="secondary" icon="folder" :disabled="needsSignIn || missingBefore(field.name) !== ''" data-testid="source-browse" @click="browse(field.name)">Choose…</UiButton>
+            <UiButton size="sm" variant="secondary" icon="folder" :disabled="needsSignIn || missingBefore(field.name) !== ''" data-testid="source-browse" @click="browse(field.name)">
+              {{ (location[field.name] ?? '') === '' ? 'Choose…' : 'Change…' }}
+            </UiButton>
             <UiButton v-if="(location[field.name] ?? '') !== '' && field.required !== true" size="sm" variant="ghost" @click="setField(field.name, '')">Clear</UiButton>
           </div>
           <p v-if="missingBefore(field.name) !== ''" class="dim">{{ missingBefore(field.name) }}</p>
           <p v-if="field.hint" class="dim">{{ field.hint }}</p>
           <p v-if="needsSignIn" class="dim">Sign in first to choose.</p>
-          <div v-if="browsing?.field === field.name" class="browser" data-testid="source-choices">
-            <nav class="trail" aria-label="Where you are">
+          <div v-if="browsing?.field === field.name" class="browser" :class="{ flat: flat(browsing) }" data-testid="source-choices">
+            <nav v-if="!flat(browsing)" class="trail" aria-label="Where you are">
               <button type="button" class="crumb" data-testid="source-choices-top" @click="up(0)">Top</button>
               <template v-for="(level, i) in browsing.trail" :key="level.value">
                 <span aria-hidden="true">›</span>
@@ -386,18 +413,26 @@ const accountLine = (one: SourceSignIn): string => [
             <p v-if="browsing.loading" class="dim">Loading…</p>
             <p v-else-if="browsing.problem !== ''" class="error" role="alert" data-testid="source-choices-problem">{{ browsing.problem }}</p>
             <p v-else-if="browsing.options.length === 0" class="dim">Nothing here.</p>
-            <ul v-else class="options">
-              <li v-for="option in browsing.options" :key="option.value" :data-choice="option.value">
-                <a v-if="option.link !== undefined && safeHref(option.link) !== undefined" class="choice link" :href="safeHref(option.link)" target="_blank" rel="noopener noreferrer" data-testid="source-choice-link" @click="linkOpened">
-                  <span>{{ option.label }}</span><span v-if="option.hint" class="dim">{{ option.hint }}</span>
+            <div
+              v-else class="options" :role="many(field.name) ? 'group' : 'radiogroup'" :aria-label="`Choose the ${field.label.toLowerCase()}`"
+              data-testid="source-choice-list"
+            >
+              <div v-for="option in browsing.options" :key="option.value" class="option" :data-choice="option.value">
+                <a v-if="option.link !== undefined && safeHref(option.link) !== undefined" class="card link" :href="safeHref(option.link)" target="_blank" rel="noopener noreferrer" data-testid="source-choice-link" @click="linkOpened">
+                  <span class="words"><span class="name">{{ option.label }}</span><span v-if="option.hint" class="about">{{ option.hint }}</span></span>
                 </a>
-                <button v-else-if="option.link === undefined" type="button" class="choice" data-testid="source-choice" @click="pick(option)">
-                  <span>{{ option.label }}</span><span v-if="option.hint" class="dim">{{ option.hint }}</span>
-                </button>
+                <label v-else-if="option.link === undefined" class="card" :class="{ on: isChosen(field.name, option.value) }" data-testid="source-choice">
+                  <input
+                    v-if="many(field.name)" type="checkbox" :value="option.value" :checked="isChosen(field.name, option.value)"
+                    @change="toggle(option, $event)"
+                  >
+                  <input v-else type="radio" :name="`source-choice-${field.name}`" :value="option.value" :checked="isChosen(field.name, option.value)" @change="pick(option)">
+                  <span class="words"><span class="name">{{ option.label }}</span><span v-if="option.hint" class="about">{{ option.hint }}</span></span>
+                </label>
                 <UiButton v-if="option.more" size="sm" variant="ghost" icon="chevron-right" :aria-label="`Open ${option.label}`" data-testid="source-choice-open" @click="openChoice(option)">Open</UiButton>
-              </li>
-            </ul>
-            <div><UiButton size="sm" variant="ghost" @click="browsing = undefined">Close</UiButton></div>
+              </div>
+            </div>
+            <div><UiButton size="sm" :variant="isChosenAny(field.name) ? 'primary' : 'ghost'" data-testid="source-choices-done" @click="browsing = undefined">{{ isChosenAny(field.name) ? 'Done' : 'Close' }}</UiButton></div>
           </div>
         </div>
       </template>
@@ -414,8 +449,11 @@ p { margin: 0; }
 .error { color: var(--danger); font-size: var(--text-sm); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .accounts { display: grid; gap: var(--space-1); }
-.account { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
-.account.on { border-color: var(--accent); }
+.account { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.account:hover { border-color: var(--border-strong); }
+.account.on { border-color: var(--accent); background: var(--accent-soft); }
+.account:focus-within { box-shadow: var(--ring); }
+.account input { margin: 3px 0 0; accent-color: var(--accent); }
 .account-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .account-name { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .banner-action { margin-top: var(--space-2); }
@@ -426,12 +464,26 @@ p { margin: 0; }
 .values { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .values li { display: flex; gap: var(--space-2); align-items: center; padding: 2px var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .chosen { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-.browser { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.browser { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.browser.flat { padding: 0; border: 0; background: none; }
 .trail { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; font-size: var(--text-sm); }
 .crumb { padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
-.options { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 16rem; overflow-y: auto; }
-.options li { display: flex; gap: var(--space-2); align-items: center; }
-.choice { display: flex; flex: 1; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; overflow-wrap: anywhere; }
-.choice:hover { background: var(--surface-2); }
-a.choice.link { color: var(--accent, var(--text)); text-decoration: underline; }
+/* one card per value: a radio (or checkbox) beside its name, what it is below; the one chosen in the accent */
+.options { display: grid; gap: var(--space-2); max-height: 22rem; padding: 2px; overflow-y: auto; }
+.option { display: flex; gap: var(--space-2); align-items: center; min-width: 0; }
+.card {
+  display: grid; flex: 1 1 auto; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: start; min-width: 0; padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer;
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.card:hover { border-color: var(--border-strong); }
+.card.on { border-color: var(--accent); background: var(--accent-soft); }
+.card:focus-within { box-shadow: var(--ring); }
+.card input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.words { display: grid; gap: 2px; min-width: 0; }
+/* a name breaks only when it can't fit a line by itself, never mid-word otherwise */
+.name { font-weight: var(--weight-medium); overflow-wrap: break-word; }
+.about { color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: break-word; }
+a.card.link { grid-template-columns: minmax(0, 1fr); text-decoration: none; }
+a.card.link .name { color: var(--accent); text-decoration: underline; }
 </style>

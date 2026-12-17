@@ -67,11 +67,26 @@ export function googleAccount(id: string, email: string, change: Partial<SourceS
   };
 }
 
+/** A kind each of a system's instances offers (fs): which instance first, then folders under its roots (several). */
+export const FS_KIND: SourceKindInfo = {
+  kind: 'fs', label: 'Folders on a computer', about: 'Folders an fs instance shares.', listing: 'hub', schedules: ['manual', 'periodic'], available: true, system: SystemName.parse('fs'),
+  location: [
+    { name: 'instance', label: 'Instance', hint: 'Which fs instance its files come from.', required: true, pick: true },
+    { name: 'folders', label: 'Folders', required: true, pick: true, multiple: true },
+  ],
+};
+
 /** The values the fake service offers for each location field: repositories, and a folder tree (by parent). */
 export const GITHUB_CHOICES: Readonly<Record<string, readonly SourceChoice[]>> = {
   repo: [{ value: 'acme/handbook', label: 'acme/handbook' }, { value: 'acme/site', label: 'acme/site' }],
   'folder:': [{ value: 'docs', label: 'docs', more: true }, { value: 'src', label: 'src' }],
   'folder:docs': [{ value: 'docs/policies', label: 'policies' }, { value: 'docs/old', label: 'old' }],
+  // fs: its instances (with where each runs), then folders under the chosen one's roots
+  instance: [
+    { value: 'main', label: 'main', hint: 'On BagEnd, roots: "GitHub" E:/GitHub (writable).' },
+    { value: 'sandbox', label: 'sandbox', hint: 'A scratch folder · Not connected now' },
+  ],
+  folders: [{ value: 'GitHub', label: 'GitHub', more: true }, { value: 'Notes', label: 'Notes' }],
 };
 
 /** A source record with its defaults. */
