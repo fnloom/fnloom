@@ -76,6 +76,20 @@ export const SAMPLE_TABLES: readonly Table[] = [
 /** JSON to browse. */
 export const SAMPLE_JSON = JSON.stringify({ name: 'harness', private: true, workspaces: ['packages/core', 'packages/sdk', 'packages/hub', 'packages/web'], engines: { node: '>=22.18' }, scripts: { dev: 'tsx scripts/dev.ts', test: 'vitest run' } }, null, 2);
 
+/**
+ * A large fn result for the data viewer: an order export with a long note, links, dates, ids and 400 like rows (drawn
+ * as a table a page at a time).
+ */
+export const SAMPLE_DATA = {
+  export: 'exp_01JF8Q7Z3W2X9K4M5N6P7R8S9T', createdAt: 1_765_000_000_000, source: 'https://shop.example.com/admin/orders', owner: 'ops@example.com',
+  note: Array.from({ length: 12 }, (_, i) => `Line ${String(i + 1)}: refunds over 30 days need a second approver; partial refunds keep the original order id.`).join('\n'),
+  totals: { orders: 400, revenue: 48_212.5, currency: 'USD', refunded: false },
+  orders: Array.from({ length: 400 }, (_, i) => ({
+    id: `ord_${String(100_000 + i)}abcdefgh`, customer: ['Ada', 'Grace', 'Alan', 'Edsger', 'Barbara'][i % 5] ?? '', total: Math.round((19.99 + i * 3.17) * 100) / 100,
+    placed: new Date(Date.UTC(2026, 10, 1 + (i % 28), 9 + (i % 8))).toISOString(), paid: i % 7 !== 0, link: `https://shop.example.com/orders/${String(i)}`,
+  })),
+};
+
 /** A pdf's pages. */
 export const SAMPLE_PAGES: readonly string[] = ['Harness\n\nA hub and its systems.', 'Systems connect over WebSocket and add fns, types and resources.', 'The hub owns every model call.'];
 

@@ -18,7 +18,7 @@ const props = withDefaults(defineProps<{ args: Json | undefined; type?: GinTypeD
 
 const views = computed<SegmentOption<View>[]>(() => [
   { value: 'fields', label: 'Fields', icon: 'list' },
-  ...(props.type === undefined ? [] : [{ value: 'form' as const, label: 'Form', icon: 'edit' as const }]),
+  ...(props.type === undefined ? [] : [{ value: 'form' as const, label: 'Form', icon: 'type' as const }]),
   { value: 'viewer', label: 'Viewer', icon: 'braces' },
   { value: 'source', label: 'Source', icon: 'code' },
 ]);
@@ -26,7 +26,7 @@ const fields = computed(() => ginFields(props.type));
 </script>
 
 <template>
-  <UiViews :views="views" place="approval.args" label="How the args show" icon-only class="approval-args">
+  <UiViews :views="views" place="approval.args" label="How the args show" title="Runs with" icon-only class="approval-args">
     <template #default="{ view }">
       <ArgList v-if="view === 'fields'" :args="args" :max="max" />
       <GinValueView v-else-if="view === 'form' && type" :type="type" :model-value="args" readonly label="Args" />
@@ -35,7 +35,3 @@ const fields = computed(() => ginFields(props.type));
   </UiViews>
 </template>
 
-<style scoped>
-/* the switch sits at the top right, small, so the args stay the first thing read */
-.approval-args :deep(.switch) { justify-content: flex-end; }
-</style>

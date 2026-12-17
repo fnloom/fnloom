@@ -55,7 +55,7 @@ const fields = computed(() => (props.part === 'args' ? ginFields(props.argsType)
 
 const views = computed<SegmentOption<View>[]>(() => [
   ...(custom.value !== undefined || rows.value || fileCode.value !== undefined ? [{ value: 'card' as const, label: 'Card', icon: 'layers' as const }] : []),
-  ...(props.part === 'args' && props.argsType !== undefined && value.value !== undefined ? [{ value: 'form' as const, label: 'Form', icon: 'list' as const }] : []),
+  ...(props.part === 'args' && props.argsType !== undefined && value.value !== undefined ? [{ value: 'form' as const, label: 'Form', icon: 'type' as const }] : []),
   ...(value.value === undefined ? [] : [{ value: 'viewer' as const, label: 'Viewer', icon: 'braces' as const }, { value: 'source' as const, label: 'Source', icon: 'code' as const }]),
 ]);
 const what = computed(() => (props.part === 'args' ? 'Args' : 'Result'));

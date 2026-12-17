@@ -155,7 +155,6 @@ const nameOf = (row: Extract<DataRow, { kind: 'value' }>): string => row.label |
               <a v-if="row.href" class="value" :href="row.href" target="_blank" rel="noopener noreferrer">{{ row.preview }}</a>
               <span v-else-if="row.look === 'long' && unfolded.has(row.id)" class="value long">{{ row.text }}</span>
               <span v-else class="value" :title="row.text ?? (row.preview.length > 60 ? row.preview : undefined)">{{ row.preview }}</span>
-              <button v-if="row.look === 'long' && !unfolded.has(row.id)" type="button" class="link fold" @click="unfold(row.id)">Show all {{ (row.text?.length ?? 0).toLocaleString() }} characters</button>
               <span class="row-tools">
                 <UiIconButton v-if="row.table" icon="tree" size="sm" label="Show as a tree" @click="asTree(row.id, true)" />
                 <UiIconButton v-else-if="row.open && trees.has(row.id)" icon="table" size="sm" label="Show as a table" @click="asTree(row.id, false)" />
@@ -163,6 +162,7 @@ const nameOf = (row: Extract<DataRow, { kind: 'value' }>): string => row.label |
                 <UiIconButton icon="copy" size="sm" :label="`Copy ${nameOf(row) || label}`" @click="copy(row.path, 'value')" />
               </span>
             </div>
+            <button v-if="row.look === 'long' && !unfolded.has(row.id)" type="button" class="link fold" @click="unfold(row.id)">Show all {{ (row.text?.length ?? 0).toLocaleString() }} characters</button>
             <p v-if="row.docs !== '' && row.label !== '' && !compact" class="docs">{{ row.docs }}</p>
             <div v-if="row.table" class="table-wrap" data-testid="data-table">
               <table>
@@ -210,7 +210,7 @@ const nameOf = (row: Extract<DataRow, { kind: 'value' }>): string => row.label |
 .key { flex: none; max-width: 45%; overflow: hidden; color: var(--accent); text-overflow: ellipsis; white-space: nowrap; }
 .key.labelled { font-family: var(--font, inherit); }
 .colon { flex: none; color: var(--text-faint); }
-.value { flex: 1; min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.value { flex: 1 1 0; min-width: 6ch; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 .value.long { white-space: pre-wrap; overflow-wrap: anywhere; }
 a.value, .lone a, td a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .look-text .value, .look-long .value, td.look-text, td.look-long { color: light-dark(oklch(0.48 0.13 150), oklch(0.8 0.12 150)); }
@@ -223,7 +223,7 @@ a.value, .lone a, td a { color: var(--accent); text-decoration: underline; text-
 .row:hover > .line > .row-tools, .row:focus-within > .line > .row-tools { opacity: 1; }
 @media (hover: none) { .row-tools { opacity: 1; } }
 .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-xs); cursor: pointer; }
-.fold { flex: none; }
+.fold { display: block; margin: 0 0 2px 20px; }
 .more-row { padding-top: 2px; padding-bottom: 2px; }
 .table-wrap { display: grid; gap: var(--space-1); margin: 2px 0 var(--space-2) 20px; min-width: 0; overflow-x: auto; }
 table { border-collapse: collapse; font-size: var(--text-xs); }

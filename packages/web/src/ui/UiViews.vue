@@ -18,7 +18,9 @@ const props = withDefaults(defineProps<{
   label: string;
   /** Icons only, for a tight spot. */
   iconOnly?: boolean;
-}>(), { iconOnly: false });
+  /** A heading beside the switch ("Args"), so it shares the heading's line. */
+  title?: string;
+}>(), { iconOnly: false, title: '' });
 defineSlots<{ default: (scope: { view: V }) => unknown; tools?: () => unknown }>();
 
 const remembered = rememberedView(props.place === '' ? '' : `views.${props.place}`);
@@ -28,7 +30,8 @@ function choose(next: V): void { remembered.value = next; }
 
 <template>
   <div class="ui-views" :data-view="chosen" data-testid="views">
-    <div v-if="views.length > 1 || $slots['tools']" class="switch">
+    <div v-if="views.length > 1 || $slots['tools'] || title !== ''" class="switch">
+      <span v-if="title !== ''" class="title">{{ title }}</span>
       <UiSegmented v-if="views.length > 1 && chosen !== undefined" :model-value="chosen" :options="views" :label="label" :icon-only="iconOnly" data-testid="views-switch" @update:model-value="choose" />
       <slot name="tools" />
     </div>
@@ -38,5 +41,6 @@ function choose(next: V): void { remembered.value = next; }
 
 <style scoped>
 .ui-views { display: grid; gap: var(--space-2); min-width: 0; }
+.title { margin-right: auto; color: var(--text-dim); font-size: var(--text-xs); font-weight: var(--weight-strong); }
 .switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 </style>

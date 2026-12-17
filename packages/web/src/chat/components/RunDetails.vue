@@ -85,6 +85,8 @@ const worked = computed(() => (props.run === undefined ? undefined : workedFor(p
 /** The args and result in brief, for the overview. */
 const about = computed(() => argSummary(props.run?.args, 200));
 const brief = computed(() => resultBrief(result.value));
+/** A result with no words to give in brief (an object or a list): read in the data viewer. */
+const briefIsData = computed(() => result.value !== null && typeof result.value === 'object' && brief.value === JSON.stringify(result.value, null, 2));
 const detail = computed(() => (props.run === undefined ? '' : statusDetail(props.run, about.value)));
 
 </script>
@@ -151,7 +153,8 @@ const detail = computed(() => (props.run === undefined ? '' : statusDetail(props
               <template v-if="about !== ''"><dt>Asked</dt><dd><code class="value">{{ about }}</code></dd></template>
               <dt>{{ isSettled(run.status) ? 'Returned' : 'So far' }}</dt>
               <dd>
-                <pre v-if="brief !== ''" class="value brief" data-testid="run-brief">{{ brief }}</pre>
+                <UiDataView v-if="briefIsData" :value="result" label="Result" compact :max-height="240" place="run-brief" data-testid="run-brief" />
+                <pre v-else-if="brief !== ''" class="value brief" data-testid="run-brief">{{ brief }}</pre>
                 <span v-else class="dim">{{ isSettled(run.status) ? 'Nothing.' : 'Still going.' }}</span>
               </dd>
             </dl>
