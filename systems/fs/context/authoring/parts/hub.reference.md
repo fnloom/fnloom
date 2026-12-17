@@ -607,6 +607,19 @@ proposals lapse (the hub's context history, `context-owners`).
 const ContextUndo: ObjType<{ run: string; }>;
 ```
 
+#### `PLAN_APPROVE_UNDO`
+
+const · `import { PLAN_APPROVE_UNDO } from '@fnloom/sdk'`
+
+How a run of `hub/ctx_plan_approve` is undone: its run (the context history puts each item back) and what it changed
+in the plan itself (staged items' states, plan links, the questions it answered, the approved mark).
+
+```ts
+const PLAN_APPROVE_UNDO = ginAs(PlanApproveUndo);
+```
+
+Refers to: [`PlanApproveUndo`](context:fs/authoring.core-types.plan-approve-ts#core-planapproveundo).
+
 #### `PLAN_AGENT_BASE`
 
 const · `import { PLAN_AGENT_BASE } from '@fnloom/sdk'`

@@ -6,13 +6,13 @@
  * fn in a chat, so its progress shows on a card there; the research form reads what it may offer first (`choices`).
  * Admins read and save the plan agent's settings (`agent`).
  */
-import type { ContextAnswerArgs, ContextAnswerResult, ContextPlansPage, ContextPlanView, PlanAgentDef, PlanAgentView, PlanAnswer, PlanReason, PlanResearchChoices, RunId } from '@fnloom/core';
+import type { ContextAnswerArgs, ContextAnswerResult, ContextPlansPage, FnSearchPage, ContextPlanView, PlanAgentDef, PlanAgentView, PlanAnswer, PlanReason, PlanResearchChoices, RunId } from '@fnloom/core';
 import { ref } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { ContextApi } from '../api/context.ts';
 
 /** The callers plans use. */
-export type PlansApi = Pick<ContextApi, 'plans' | 'plan' | 'answerPlan' | 'researchChoices' | 'planAgent' | 'setPlanAgent'>;
+export type PlansApi = Pick<ContextApi, 'plans' | 'plan' | 'answerPlan' | 'searchPlan' | 'researchChoices' | 'planAgent' | 'setPlanAgent'>;
 
 /** Plans. */
 export class ContextPlansStore {
@@ -93,6 +93,12 @@ export class ContextPlansStore {
     const outcome = await this.savingAgent.run(() => this.#api.setPlanAgent.call(change), "Couldn't save the plan agent's settings.");
     if (outcome.ok) this.agent.set(outcome.value);
     return outcome;
+  }
+
+  /** A search within a plan's context (`{ plan }`), by words or (none) every item by name. */
+  async search(run: RunId, text: string): Promise<FnSearchPage> {
+    const words = text.trim();
+    return this.#api.searchPlan.call({ items: ['context'], plan: run, ...(words === '' ? {} : { text: words }), limit: 50 });
   }
 
   /** A plan item changed somewhere: the list and the open plan again, quietly. */

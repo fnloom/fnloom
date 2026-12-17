@@ -7,19 +7,23 @@
  * the pick back). Graph: the same plan as boxes and edges. Answers save at once and the
  * plan redraws with what the hub answered (what they ruled out, what came back, where planning deeper would help).
  * "Plan deeper" (the whole plan, or "here" on one question), Research (the plan agent, `PlanResearchButton`) and the
- * markdown export are in the footer; what research found waits under the outline (`PlanStagedSummary`).
+ * markdown export are in the footer. Two more tabs beside the questions: Staged context (what the plan's research found,
+ * waiting for approval, with each item's choice and the approve buttons, and the research runs under it) and Context (a
+ * search within the plan's context).
  */
 import type { PlanAnswer, PlanReason, QualifiedName, RunId } from '@fnloom/core';
 import { computed, nextTick, ref, watch } from 'vue';
 import LoadState from '../../../admin/components/LoadState.vue';
 import { useStores } from '../../../state/stores.ts';
-import { copyText, UiButton, UiDialog, UiSegmented } from '../../../ui/index.ts';
-import { exportName, outlineItems, outlineRows, planLine } from '../../logic/plans.ts';
+import { copyText, UiButton, UiDialog, UiSegmented, UiTabs, type TabItem } from '../../../ui/index.ts';
+import { exportName, outlineItems, outlineRows, planLine, stagedWaiting } from '../../logic/plans.ts';
+import PlanContextList from './PlanContextList.vue';
 import PlanGraph from './PlanGraph.vue';
 import PlanQuestionRow from './PlanQuestionRow.vue';
 import PlanRuledOutGroup from './PlanRuledOutGroup.vue';
 import PlanResearchButton from './PlanResearchButton.vue';
-import PlanStagedSummary from './PlanStagedSummary.vue';
+import PlanStagedList from './PlanStagedList.vue';
+import PlanResearchRuns from './PlanResearchRuns.vue';
 
 const props = withDefaults(defineProps<{ run: RunId; canDeepen?: boolean }>(), { canDeepen: true });
 const open = defineModel<boolean>('open', { required: true });
@@ -29,6 +33,8 @@ const { context, toasts } = useStores();
 const plans = context.plans;
 const view = ref<'outline' | 'graph'>('outline');
 const VIEWS = [{ value: 'outline', label: 'Outline', icon: 'list' }, { value: 'graph', label: 'Graph', icon: 'graph' }] as const;
+type PlanTab = 'questions' | 'staged' | 'context';
+const tab = ref<PlanTab>('questions');
 
 watch([open, () => props.run], ([isOpen]) => { if (isOpen) void plans.show(props.run); }, { immediate: true });
 context.follow();
@@ -36,6 +42,11 @@ context.follow();
 const plan = computed(() => (plans.open.value.value?.run === props.run ? plans.open.value.value.plan : undefined));
 const items = computed(() => (plan.value === undefined ? [] : outlineItems(outlineRows(plan.value))));
 const deeper = computed(() => new Set(plans.deeper.value));
+const tabs = computed<readonly TabItem<PlanTab>[]>(() => [
+  { value: 'questions', label: 'Questions' },
+  { value: 'staged', label: 'Staged context', count: plan.value === undefined ? 0 : stagedWaiting(plan.value) },
+  { value: 'context', label: 'Context' },
+]);
 
 async function answer(change: { answer?: PlanAnswer; reason?: PlanReason }): Promise<void> {
   const outcome = await plans.answer(props.run, change);
@@ -46,6 +57,7 @@ async function answer(change: { answer?: PlanAnswer; reason?: PlanReason }): Pro
 
 /** Show a question in the outline (from the graph, or a "shown above" row). */
 async function jump(name: QualifiedName): Promise<void> {
+  tab.value = 'questions';
   view.value = 'outline';
   await nextTick();
   document.querySelector(`[data-testid="plan-question"][data-question="${CSS.escape(name)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -73,11 +85,17 @@ async function copy(): Promise<void> {
   <UiDialog v-model:open="open" title="Plan" :description="plan?.description ?? ''" width="min(920px, 100vw)" data-testid="plan-dialog">
     <LoadState :loading="plans.open.loading.value && plan === undefined" :problem="plans.open.problem.value" :ready="plan !== undefined" :empty="false" @retry="plans.show(run)">
       <div v-if="plan" class="plan">
-        <div class="top">
+        <UiTabs v-model="tab" :tabs="tabs" label="Plan" data-testid="plan-tabs" />
+        <template v-if="tab === 'staged'">
+          <PlanStagedList :run="run" :staged="plan.staged" />
+          <PlanResearchRuns :plan="plan" />
+        </template>
+        <PlanContextList v-else-if="tab === 'context'" :run="run" :revision="plan.revision" />
+        <div v-if="tab === 'questions'" class="top">
           <p class="line" data-testid="plan-dialog-counts">{{ planLine(plan) }}</p>
           <UiSegmented v-model="view" :options="VIEWS" label="Plan view" data-testid="plan-view" />
         </div>
-        <ul v-if="view === 'outline'" class="outline" data-testid="plan-outline">
+        <ul v-if="tab === 'questions' && view === 'outline'" class="outline" data-testid="plan-outline">
           <template v-for="(item, index) in items" :key="item.kind === 'row' ? `${item.row.question.name}-${index}` : `ruled-${item.by.name}`">
             <PlanQuestionRow
               v-if="item.kind === 'row'" :row="item.row" :busy="plans.busyQuestion.value === item.row.question.name"
@@ -90,11 +108,10 @@ async function copy(): Promise<void> {
             />
           </template>
         </ul>
-        <PlanGraph v-else :plan="plan" @pick="jump" />
-        <PlanStagedSummary :plan="plan" />
+        <PlanGraph v-else-if="tab === 'questions'" :plan="plan" @pick="jump" />
       </div>
     </LoadState>
-    <template #footer>
+    <template v-if="tab === 'questions'" #footer>
       <UiButton variant="ghost" icon="copy" data-testid="plan-copy" @click="copy">Copy markdown</UiButton>
       <UiButton variant="ghost" icon="download" data-testid="plan-export" @click="download">Export</UiButton>
       <PlanResearchButton v-if="plan" :run="run" :description="plan.description" :target="plan.target" />

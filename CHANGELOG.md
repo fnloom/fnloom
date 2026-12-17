@@ -9,10 +9,16 @@ same version.
   machine's files, any system's read fns), searches the context you choose, and stages what the plan needs and your
   context lacks, each piece citing its source, into a group you pick. Its card asks first and lets you change what it
   reads, where it stages and its limits; it only reads, keeps to the instances and per-source caps you set, and what
-  it found waits under the plan as New, Updates, Conflicts or Already known until the plan is approved. Admins set the
+  it found waits in the plan's Staged context tab (with its research runs) until you approve it. Admins set the
   plan agent's instructions, model, steps, limits and ceilings on its page (**Plan agent settings**, each change a
   new version), and Models has a **Plan agent** role (Chat's model until set). Web text it stages is fenced as
   untrusted wherever a model reads it ([Plan before you build](docs/using.md#plan-before-you-build)).
+- **Approve what a plan found**: a plan's new **Staged context** tab lists the context its research staged (new,
+  updates, conflicts, duplicates), each with its sources and the item it matched; keep the old item, use the new one or
+  keep both, then approve the ones you ticked, every new one, or all. Items staged over a week ago are checked again
+  first and wait for you when their source changed. Approving answers the questions the new context answers and writes
+  the plan's summary item linked to all of it; the **Context** tab searches within the plan, and agents can too
+  (`hub/ctx_plan_approve`, `hub/ctx_search { plan }`). Undoing the approval's turn puts everything back.
 - **A run you start in a chat waits for you**: a plan from the Context page, Plan deeper, Run again, a widget or page
   opened in a chat, or a `!` run no longer leaves the chat stuck "waiting for" its agent, and never calls the agent on its
   own (no cost). The chat rests with the run's card until you say something; the agent then reads the run as usual.

@@ -18,6 +18,7 @@ import {
   ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, type McpPresetInput, EVENTS_CATALOG_BUDGET_MIN,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
+import { PlanApproveArgs, PlanApproveResult, PlanApproveUndo } from '@fnloom/core';
 import { z } from 'zod';
 import { CHAT_BASE, CHAT_SMALL_BASE } from './chat-prompt.ts';
 import { fn, linear, type FnExampleOf } from './fn.ts';
@@ -315,6 +316,12 @@ function writeFn<E extends EndpointLike>(description: string, instructions: stri
  * proposals lapse (the hub's context history, `context-owners`).
  */
 export const ContextUndo = g.obj({ run: g.text() });
+
+/**
+ * How a run of `hub/ctx_plan_approve` is undone: its run (the context history puts each item back) and what it changed
+ * in the plan itself (staged items' states, plan links, the questions it answered, the approved mark).
+ */
+export const PLAN_APPROVE_UNDO = ginAs(PlanApproveUndo);
 
 /** A write fn on context whose runs can be undone through the context history: it asks unless a policy allows it. */
 function contextWriteFn<E extends EndpointLike>(description: string, instructions: string, endpoint: E, examples: EndpointExample<E>[], registry: readonly RegistryEffect[] = []) {
@@ -1536,6 +1543,15 @@ const CONTEXT_PLAN_EXPAND_GUIDE = [
   'It updates the same plan: its card in the chat shows the new questions as soon as it is done.',
 ].join(' ');
 
+/** How `hub/ctx_plan_approve` works, for the model. */
+const CONTEXT_PLAN_APPROVE_GUIDE = [
+  CONTEXT_PLAN_SHAPE,
+  'A plan\'s research may stage context: knowledge it found (on web pages, in files, in other reads), each item citing its sources, written into the plan\'s target group but kept out of every search and chat until the person approves it. The hub compared each with what context already holds and classed it `new`, `updates` (says the same as an existing item, newer or with more detail), `conflicts` (disagrees with one) or `duplicate` (already known); hub/ctx_plan_get lists them in `staged` with their class, the items they matched and their `state`.',
+  'Use it only when the person says what becomes of the staged items: give the plan\'s `run` and, per item, a `choice`: `add` (into context), `keep_old` (the existing item stays, the staged one is dropped), `use_new` (added, and the existing item it matched is hidden, or hiding it is proposed to whoever decides for it), `keep_both` (added beside it, the two linked) or `discard`. Left out, an item gets its default: new → add, updates or conflicts → keep_old, duplicate → discard. `all: "new"` approves every new item; `all: "all"` decides every staged item with its default.',
+  'An item staged long ago (a week by default) has its web pages and files read again first and is checked against context again; one whose source or class changed is not applied but listed in `rechecked` with the diff: tell the person, and approve it again with its name in `confirm` only when they accept it as it is now.',
+  'Approving also answers the research questions the added items inform, links everything to the plan, and writes the plan\'s summary item (`planItem`, named like `hub/plan.p-1a2b3c4d`): what was decided and ruled out, the context found and relied on, and the sources, linking to all of it. To carry the plan out later, load that item or search within the plan with hub/ctx_search `{ plan }`, so a retry reads the same context. In a group the person only proposes to, added items wait for a manager (`pending`). The whole approval is undone with the turn.',
+].join(' ');
+
 /** How the plan agent's own tools work, for the model, once. */
 const PLAN_AGENT_TOOLS_GUIDE = [
   'You are researching one plan: a decision tree of questions a request needs answered (each question with its options, and the questions each option raises), made by hub/ctx_plan. This tool works on that plan only; you never name the plan.',
@@ -1969,6 +1985,21 @@ const hubContract = system('hub', {
         limits: { timeout: CONTEXT_PLAN_RESEARCH_TIMEOUT },
         // the plan agent's model; the uniqueness check's (decisions or an LLM, by its settings) refuses staging with why when missing
         roles: ['plan_agent'],
+      }),
+      ctx_plan_approve: fn({
+        description: 'Approve what a plan\'s research staged: per item, add it to context, keep the existing item it matches, use it instead of that item, keep both, or discard it; then the plan is linked to all its context and gets a summary item.',
+        instructions: CONTEXT_PLAN_APPROVE_GUIDE,
+        examples: [
+          { args: { run: 'run_01HZX3', all: 'new' }, note: 'Add every new item.' },
+          { args: { run: 'run_01HZX3', items: [{ name: 'hub/plan.s-1a2b3c4d', choice: 'use_new' }, { name: 'hub/plan.s-5e6f7a8b', choice: 'keep_both' }] }, note: 'One item replaces the existing one; another is kept beside it.' },
+          { args: { run: 'run_01HZX3', items: [{ name: 'hub/plan.s-1a2b3c4d' }], confirm: ['hub/plan.s-1a2b3c4d'] }, note: 'Approve an item a re-check flagged, as it is now.' },
+        ],
+        args: ginAs(PlanApproveArgs),
+        returns: ginAs(PlanApproveResult),
+        undo: PLAN_APPROVE_UNDO,
+        // the uniqueness check of items staged long ago uses the decision model when one is set (else their class stays)
+        display: 'hidden',
+        effects: { mode: 'write', registry: [{ thing: 'context', action: 'create' }, { thing: 'context', action: 'update' }] },
       }),
       // ─── The plan agent's own tools: only a plan's research calls them, on its own plan ───
       plan_read: fn({

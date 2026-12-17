@@ -210,18 +210,20 @@ export class ContextOwnership {
 
   /**
    * Hide an item at once (its owner or a manager; a model only in its person's own groups), or propose hiding it to
-   * whoever decides (anyone else who may add in its group).
+   * whoever decides (anyone else who may add in its group). `options.run` files the change (or the proposal) under a run
+   * when the rights are a person's own (`who` without a run: a person's own call, still undone with its run).
    */
-  async hideOrPropose(record: ContextRecord, who: Asking, reason: string): Promise<{ readonly proposal?: ContextProposalId }> {
+  async hideOrPropose(record: ContextRecord, who: Asking, reason: string, options: { readonly run?: RunId | undefined } = {}): Promise<{ readonly proposal?: ContextProposalId }> {
     const asker = await this.asker(who);
     const mode = changeMode(record, asker);
     if (mode.mode === 'refused') throw reject(403, 'NO_EDIT', mode.why);
     const patch: ContextPatch = { status: 'hidden' };
+    const run = options.run ?? who.run;
     if (mode.mode === 'propose') {
-      const proposal = await this.propose({ kind: 'edit', about: [record], changes: [{ name: record.name, patch, before: beforeOf(record, patch, this.#deps.hubActor) }], by: who.actor, ...(who.run === undefined ? {} : { run: who.run }), reason });
+      const proposal = await this.propose({ kind: 'edit', about: [record], changes: [{ name: record.name, patch, before: beforeOf(record, patch, this.#deps.hubActor) }], by: who.actor, ...(run === undefined ? {} : { run }), reason });
       return { proposal: proposal.id };
     }
-    await this.#applyFields(record, patch, ['status'], { by: who.actor, run: who.run, reason }, 'status');
+    await this.#applyFields(record, patch, ['status'], { by: who.actor, run, reason }, 'status');
     return {};
   }
 

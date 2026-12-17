@@ -45,6 +45,8 @@ import { ChatMessageIndex } from '../chat/message-index.ts';
 import { registerLlmFns } from './llm-fns.ts';
 import { llmFnDepsOf } from '../api/web/llm-fns.ts';
 import { registerPlanFns } from './plan-fns.ts';
+import { planApprovalOf, registerPlanApproveFns } from './plan-approve-fns.ts';
+import type { PlanApproval } from '../questions/approve.ts';
 import { HUB_INFO } from './info.ts';
 import { migrateOldVersions } from '../catalog/versions.ts';
 import { hubManifest } from './hub-manifest.ts';
@@ -371,6 +373,9 @@ export function registerHubContract(
   registerContextFns(module.hubFns, () => hub.resources);
   let tables: TableService | undefined;
   registerTableFns(module.hubFns, () => (tables ??= tableServiceOf(hub)));
+  // approving a plan's staged context: its stale sources are read again as the person (`hub/ctx_plan_approve`)
+  let approval: PlanApproval | undefined;
+  registerPlanApproveFns(module.hubFns, { approval: () => (approval ??= planApprovalOf(hub)), tables: () => (tables ??= tableServiceOf(hub)), services: () => hub });
   registerMcpFns(module.hubFns, { tokens: () => hub.mcp.tokens, settings: hub.settings.mcpEnv });
   registerResourceFns(module.hubFns, { resources: () => hub.resources, store: () => hub.store, llm: () => hub.execution.llm, mcpScope, access: (actor) => hub.access.scope(actor) });
   registerContextorFns(module.hubFns, {

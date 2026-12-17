@@ -14,10 +14,13 @@ import { createAppRouter } from '../app/router.ts';
 import { HUB_CLIENT } from '../chat/state/hub-client.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeStores } from '../test/fakes.ts';
-import { exportName, graphOpening, NODE_H, NODE_W, outlineItems, outlineRows, overlaps, planGraph, planLine, questionState, ruledOutLine, wrapLabel } from './logic/plans.ts';
+import {
+  approvedLine, approveSelected, asksChoice, exportName, graphOpening, NODE_H, NODE_W, outlineItems, outlineRows, overlaps, planGraph, planLine, provenanceChip, questionState, ruledOutLine, stagedSections, stagedWaiting,
+  wrapLabel,
+} from './logic/plans.ts';
 import PlanQuestionRow from './components/plans/PlanQuestionRow.vue';
 import { fakeContext, reviewGraph } from './test/fakes.ts';
-import { crowdedPlan, PLAN_Q, SAMPLE_PLAN_RUN, samplePlan, settled } from './test/plans.ts';
+import { crowdedPlan, EXISTING_Q, PLAN_Q, SAMPLE_PLAN_RUN, samplePlan, settled, STAGED_Q } from './test/plans.ts';
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 
@@ -136,6 +139,32 @@ describe('drawing a plan', () => {
   });
 });
 
+describe('a plan\'s staged context', () => {
+  it('lists what waits by class, offers a choice only for updates and conflicts, and approves the ticked items with their choices', () => {
+    const plan = samplePlan(1_000_000_000);
+    expect(stagedSections(plan).map((section) => [section.kind, section.items.map((item) => item.name)])).toEqual([
+      ['new', [STAGED_Q.schedule, STAGED_Q.limit]], ['updates', [STAGED_Q.owner]], ['conflicts', [STAGED_Q.format]], ['duplicate', [STAGED_Q.sheet]],
+    ]);
+    expect(stagedWaiting(plan)).toBe(5);
+    expect(plan.staged.filter(asksChoice).map((item) => item.name)).toEqual([STAGED_Q.owner, STAGED_Q.format]);
+    const ticked = new Set([STAGED_Q.schedule, STAGED_Q.owner, STAGED_Q.format, STAGED_Q.sheet, STAGED_Q.limit]);
+    expect(approveSelected(SAMPLE_PLAN_RUN, plan, ticked, new Map([[STAGED_Q.format, 'use_new' as const]]), [STAGED_Q.limit])).toEqual({
+      run: SAMPLE_PLAN_RUN, confirm: [STAGED_Q.limit],
+      items: [
+        { name: STAGED_Q.schedule, choice: 'add' }, { name: STAGED_Q.limit, choice: 'add' }, { name: STAGED_Q.owner, choice: 'keep_old' },
+        { name: STAGED_Q.format, choice: 'use_new' }, { name: STAGED_Q.sheet, choice: 'keep_both' },
+      ],
+    });
+    const [page, file] = [plan.staged[1]?.sources[0], plan.staged[0]?.sources[0]];
+    if (page === undefined || file === undefined) throw new Error('two sources');
+    expect(provenanceChip(page)).toMatchObject({ label: 'support.example.com', href: 'https://support.example.com/sheets/api-limits' });
+    expect(provenanceChip(file)).toMatchObject({ label: 'README.md:12-30', title: 'fs on laptop: reports/weekly/README.md:12-30' });
+    expect(EXISTING_Q.owner).toBe(plan.staged[2]?.matches[0]?.name);
+    expect(approvedLine({ applied: [{ name: STAGED_Q.schedule, title: 'a', choice: 'add', state: 'added' }, { name: STAGED_Q.owner, title: 'b', choice: 'keep_old', state: 'kept_old' }], pending: [], rechecked: [{ name: STAGED_Q.limit, changed: true, applied: false }] }))
+      .toBe('1 added · 1 not added · 1 changed since staged: check and approve again');
+  });
+});
+
 describe('the plan card in the chat', () => {
   it('is the hub\'s result renderer for hub/ctx_plan: the description, the counts, and Plan deeper running ctx_plan_expand in the chat', async () => {
     const invoked: Array<{ fn: string; args: Json }> = [];
@@ -187,6 +216,19 @@ describe('the plan modal and the Plans tab', () => {
   const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
   beforeEach(() => { document.body.innerHTML = ''; });
   afterEach(() => { for (const app of mounted.splice(0)) app.unmount(); });
+
+  it('opens the Staged context tab with each class and the Context tab searching within the plan', async () => {
+    const { context } = await start('/context?tab=plans');
+    await click('[data-testid="plan-row-open"]');
+    await click('[data-testid="tab-staged"]');
+    expect(all('[data-testid="plan-staged-item"]').map((row) => row.dataset['class'])).toEqual(['new', 'new', 'updates', 'conflicts', 'duplicate']);
+    expect(all('[data-testid="plan-staged-choice"]')).toHaveLength(2);
+    expect(all('[data-testid="plan-staged-recheck"]')).toHaveLength(0);
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="plan-approve-selected"]')?.disabled).toBe(true);
+    await click('[data-testid="tab-context"]');
+    expect(context.api.searchPlan.calls.at(-1)?.[0]).toMatchObject({ items: ['context'], plan: SAMPLE_PLAN_RUN });
+    expect(all('[data-testid="plan-context-hit"]').length).toBeGreaterThan(0);
+  });
 
   it('lists plans with their counts and opens one: options as chips, several picks, the person\'s words, ruled-out questions with why', async () => {
     const { context } = await start('/context?tab=plans');

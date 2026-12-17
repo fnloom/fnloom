@@ -1,9 +1,13 @@
 /**
  * How the app draws a plan (`hub/ctx_plan`): the outline (each question once, in the tree's order, indented under the
  * option that raised it first; later appearances point back to it), the graph (questions in layers by level, edges
- * from a question to the questions its options raise, labelled with the option), and the words a card and a row say.
+ * from a question to the questions its options raise, labelled with the option), the words a card and a row say, and
+ * the Staged tab's sections and the approval it sends (`hub/ctx_plan_approve`).
  */
-import { countsLine, PLAN_STOP_WORDS, planAnswered, settlePlan, type ContextPlan, type PlanCounts, type PlanQuestion, type QualifiedName } from '@fnloom/core';
+import {
+  countsLine, PLAN_STOP_WORDS, planAnswered, settlePlan, type ContextPlan, type PlanApproveArgs, type PlanApproveChoice, type PlanApproveResult, type PlanCounts, type PlanQuestion,
+  type PlanStaged, type PlanStagedState, type Provenance, type QualifiedName, type RunId, type StagedClass,
+} from '@fnloom/core';
 
 export { countsLine } from '@fnloom/core';
 
@@ -382,4 +386,90 @@ export function wrapLabel(text: string, width: number, lines: number): string[] 
   const kept = out.slice(0, lines);
   kept[lines - 1] = clipLabel(`${kept[lines - 1] ?? ''} ${out.slice(lines).join(' ')}`, width);
   return kept;
+}
+
+// ─── Staged context (a plan's research) and approving it ─────────────────────
+
+/** The staged classes in the order the Staged tab lists them, with each section's heading and what it means. */
+export const STAGED_SECTIONS: ReadonlyArray<{ readonly kind: StagedClass; readonly title: string; readonly hint: string }> = [
+  { kind: 'new', title: 'New', hint: 'Not in context yet.' },
+  { kind: 'updates', title: 'Updates', hint: 'Newer or more detailed than an item context has.' },
+  { kind: 'conflicts', title: 'Conflicts', hint: 'Disagrees with an item context has.' },
+  { kind: 'duplicate', title: 'Duplicates', hint: 'Context knows this already.' },
+];
+
+/** What a staged item turned into, in words. */
+export const STAGED_STATE_WORDS: Readonly<Record<PlanStagedState, string>> = {
+  staged: 'Waiting', added: 'Added', pending_group: 'Waits for a manager', kept_old: 'Kept the existing item', discarded: 'Discarded',
+  replaced_old: 'Replaced the existing item', kept_both: 'Added beside the existing item',
+};
+
+/** The staged items still waiting, by class (sections with none left out). */
+export function stagedSections(plan: { readonly staged: readonly PlanStaged[] }): Array<{ readonly kind: StagedClass; readonly title: string; readonly hint: string; readonly items: readonly PlanStaged[] }> {
+  return STAGED_SECTIONS.map((section) => ({ ...section, items: plan.staged.filter((item) => item.state === 'staged' && item.class === section.kind) }))
+    .filter((section) => section.items.length > 0);
+}
+
+/** The staged items already decided, newest decisions last. */
+export function decidedStaged(plan: { readonly staged: readonly PlanStaged[] }): PlanStaged[] {
+  return plan.staged.filter((item) => item.state !== 'staged');
+}
+
+/** How many staged items still wait. */
+export function stagedWaiting(plan: { readonly staged: readonly PlanStaged[] }): number {
+  return plan.staged.filter((item) => item.state === 'staged').length;
+}
+
+/** One source as a short chip: a page's host, a file's path and lines, a fn, an item, or a person. */
+export function provenanceChip(source: Provenance): { readonly label: string; readonly title: string; readonly href?: string } {
+  switch (source.type) {
+    case 'url': {
+      let host = source.url;
+      try { host = new URL(source.url).host; } catch { /* the URL as it is */ }
+      return { label: host, title: source.title ?? source.url, href: source.url };
+    }
+    case 'file': {
+      const lines = source.lines === undefined ? '' : `:${String(source.lines[0])}-${String(source.lines[1])}`;
+      const file = source.path.split('/').at(-1) ?? source.path;
+      return { label: `${file}${lines}`, title: `${source.system}${source.instance === undefined ? '' : ` on ${source.instance}`}: ${source.path}${lines}` };
+    }
+    case 'fn': return { label: source.fn, title: `${source.fn} (run ${source.run})` };
+    case 'context': return { label: source.name, title: `Context item ${source.name}` };
+    case 'person': return { label: 'A person', title: `Said by ${source.by}` };
+  }
+}
+
+/** The choices a staged item offers: for one that matched an existing item, keep old / use new / keep both. */
+export const STAGED_CHOICE_OPTIONS: ReadonlyArray<{ readonly value: 'keep_old' | 'use_new' | 'keep_both'; readonly label: string }> = [
+  { value: 'keep_old', label: 'Keep old' }, { value: 'use_new', label: 'Use new' }, { value: 'keep_both', label: 'Keep both' },
+];
+
+/** Whether an item asks for a choice about the existing item it matched (updates and conflicts). */
+export function asksChoice(item: Pick<PlanStaged, 'class' | 'matches'>): boolean {
+  return (item.class === 'updates' || item.class === 'conflicts') && item.matches.length > 0;
+}
+
+/**
+ * The approval of the items ticked, each with its choice: an item that matched an existing one with the choice the
+ * person made (keep old by default), a new one added, a duplicate ticked added beside what context has.
+ */
+export function approveSelected(run: RunId, plan: { readonly staged: readonly PlanStaged[] }, ticked: ReadonlySet<QualifiedName>, choices: ReadonlyMap<QualifiedName, PlanApproveChoice>, confirm: readonly QualifiedName[] = []): PlanApproveArgs {
+  const items = plan.staged.filter((item) => item.state === 'staged' && ticked.has(item.name)).map((item) => {
+    const choice = choices.get(item.name) ?? (asksChoice(item) ? 'keep_old' : item.class === 'duplicate' ? 'keep_both' : 'add');
+    return { name: item.name, choice };
+  });
+  const confirmed = confirm.filter((name) => ticked.has(name));
+  return { run, items, ...(confirmed.length === 0 ? {} : { confirm: confirmed }) };
+}
+
+/** The words of an approval's outcome, for a toast. */
+export function approvedLine(result: Pick<PlanApproveResult, 'applied' | 'pending' | 'rechecked'>): string {
+  const added = result.applied.filter((one) => one.state === 'added' || one.state === 'kept_both' || one.state === 'replaced_old').length;
+  const held = result.rechecked.filter((one) => !one.applied).length;
+  const parts = [`${String(added)} added`];
+  const dropped = result.applied.length - added - result.pending.length;
+  if (dropped > 0) parts.push(`${String(dropped)} not added`);
+  if (result.pending.length > 0) parts.push(`${String(result.pending.length)} waiting for a manager`);
+  if (held > 0) parts.push(`${String(held)} changed since staged: check and approve again`);
+  return parts.join(' · ');
 }

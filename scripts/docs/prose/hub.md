@@ -18,8 +18,9 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the text instead), returns items in use (`active` and `pending_removal`), and with `returnNotApplicable: true` also
   the questions a plan ruled out. A hit carries its question and, for an answered question, its answer in short.
   `groups` narrows to some context groups (and those under them); `plan` (a `hub/ctx_plan` run) to one plan's context:
-  its questions and the existing items it relies on. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search
-  a model makes returns `staged` items (context a plan's research found, waiting for approval).
+  its answered questions, the context its research found and added, the existing items it relies on and its summary
+  item, never what it discarded or replaced. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search a model
+  makes returns `staged` items (context a plan's research found, waiting for approval).
 - **Planning:** `hub/ctx_plan` turns a request (`description`, with optional `limits`: `openQuestions` 60, `depth` 6,
   `minutes` 10, `cost` 2 dollars by default) into a decision tree: the questions that must be answered before the work
   can be planned, each with options, and the questions each option raises. Every question is a context item (named
@@ -38,6 +39,18 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   by class (new, updates, conflicts, duplicate) and the questions it added. `hub/plan_agent_get` and
   `hub/plan_agent_set` (admins) read and change the plan agent's settings (instructions, model, steps, the limits'
   defaults and ceilings, per-source caps, how staged items are checked); each change is a new version of the agent.
+- **Approving a plan:** `hub/ctx_plan_approve` decides what a plan's research staged, per item (`items`, each with a
+  `choice`: `add`, `keep_old`, `use_new`, `keep_both` or `discard`; left out, new → add, updates or conflicts →
+  keep_old, duplicate → discard) or all at once (`all: 'new'` or `'all'`). An item staged longer ago than the plan
+  agent's re-check days (7) has its web pages and files read again as the person and is checked against context again;
+  one that changed waits in `rechecked` (with the diff) until the person approves it again with its name in `confirm`.
+  `use_new` hides the existing item it matched (or proposes hiding it to whoever decides for it); `keep_both` links the
+  two as related. A model's call adds outside the person's own groups as `pending_approval`, telling the group's
+  managers. Approving also answers the research questions the added items inform, links everything to the plan, and
+  writes the plan's summary item `hub/plan.p-<hash>` (what was decided and ruled out, the context found and relied on,
+  the sources), whose links and choices reach every item: load it, crawl from it (`hub/ctx_crawl`) or search
+  `hub/ctx_search { plan }` to carry the plan out, or to try again with the same context. The whole approval is
+  undone with its run's turn.
 - **Review (admins):** `hub/ctx_review` lists possible duplicates, contradictions, items waiting for approval and items
   waiting for their removal to be confirmed; `hub/ctx_status` approves, hides, restores or confirms the removal of up
   to 200 items; `hub/ctx_merge` keeps one of two duplicates and hides the other; `hub/ctx_not_duplicate` clears a

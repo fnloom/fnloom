@@ -66,7 +66,7 @@ export {
   type ConnectImpl, type EventHandlers, type ListenHandler, type OwnEvents, type ListenPatterns, type ListenPayload, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef, type QueryImpl,
 } from './system.ts';
 export {
-  hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
+  hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, PLAN_APPROVE_UNDO, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
   StoredFn, SaveFnArgs, SAVE_FN_TAKEN, RemovedFn, SavedFn, AllowedRuns, HUB_CONTEXT_KEYS, PLAN_AGENT_BASE,
   adminEndpointFn, mcpPreset, EVENTS_MCP, type McpPresetOptions, type EndpointLike, type EndpointExample, type EndpointResult,
   type HubContextKey, type HubContextRefs, type AdminFnName, type AdminReadFnName, type HubReadFnName, type HubWriteFnName, type HubPersonFnName, type HubExploreFnName, type HubContextFnName, type HubContract,

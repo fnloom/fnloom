@@ -1,6 +1,6 @@
 /**
- * A plan's research (`hub/ctx_plan_research`) against the mock hub: the plan with what a research found under it
- * (staged items of each class, with their sources), the Research form opened from the plan, the hub's own approval
+ * A plan's research (`hub/ctx_plan_research`) against the mock hub: the plan's research runs under its Staged context
+ * tab, the Research form opened from the plan, the hub's own approval
  * card of a research waiting in a chat (what it reads with and where it stages, its fields to change before it
  * starts), and the plan agent's settings on its fn page (Admin › Fns › hub/plan_agent › Plan agent settings).
  */
@@ -20,17 +20,19 @@ export default feature({
     const run = await api.hub.call('run', { run: listed.run });
     check(run.session !== undefined, 'the plan was made in a chat');
 
-    // the plan, with what its research found under the outline
+    // the plan's Staged context tab, its research runs under what they found
     await open(ctx, `/chat/${run.session ?? ''}`, tid('plan-card'));
     await page.click(tid('plan-card-open'));
-    await find(page, 'plan-staged');
-    check(await page.$$eval(tid('plan-staged-item'), (rows) => rows.length) === 4, 'every staged item waits under the plan');
-    await page.$eval(tid('plan-staged'), (el) => { el.scrollIntoView({ block: 'start' }); });
-    await noSideways('the plan with staged items');
+    await page.click(tid('tab-staged'));
+    await find(page, 'plan-research-runs');
+    await page.$eval(tid('plan-research-runs'), (el) => { el.scrollIntoView({ block: 'center' }); });
+    await noSideways('the research runs');
     await settle(page);
-    await shot('staged');
+    await shot('staged-runs');
 
-    // the Research form, from the plan's footer
+    // the Research form, from the Questions tab's footer
+    await page.click(tid('tab-questions'));
+    await find(page, 'plan-research');
     await page.click(tid('plan-research'));
     await find(page, 'plan-research-form');
     await page.click(`${tid('plan-research-systems')} [role="radio"]:nth-child(2)`);
