@@ -136,7 +136,7 @@ function reviewItem(record: ContextRecord): ContextReviewItem {
 
 /** The Review kinds a record is in (as the hub's `reviewKinds`). */
 function reviewKinds(record: ContextRecord): ContextReviewKind[] {
-  if (record.status === 'pending_plan') { return []; }
+  if (record.status === 'pending_plan' || record.status === 'staged') { return []; }
   const flagged = liveStatus(record.status) || record.status === 'pending_approval';
   return [
     ...(record.duplicate !== undefined && flagged ? ['duplicate' as const] : []), ...(record.contradiction !== undefined && flagged ? ['contradiction' as const] : []),
@@ -147,7 +147,7 @@ function reviewKinds(record: ContextRecord): ContextReviewKind[] {
 /** The statuses each action starts from, and the one it gives. */
 const ACTIONS: Readonly<Record<ContextStatusAction, { readonly from: readonly ContextRecord['status'][]; readonly to: ContextRecord['status'] | 'removed'; readonly not: string }>> = {
   approve: { from: ['pending_approval'], to: 'active', not: 'it is not waiting for approval' },
-  hide: { from: ['active', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan'], to: 'hidden', not: 'it is hidden already' },
+  hide: { from: ['active', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan', 'staged'], to: 'hidden', not: 'it is hidden already' },
   restore: { from: ['hidden', 'not_applicable', 'pending_removal'], to: 'active', not: 'it is not hidden, ruled out or waiting for removal' },
   confirm_removal: { from: ['pending_removal'], to: 'removed', not: 'it is not waiting for removal' },
 };

@@ -59,7 +59,8 @@ export class ContextFolders {
     const files: ContextExportResult['files'] = [];
     const used = new Set<string>();
     for (const record of await allRows(this.#store.table('context'), { where: { group: args.group } })) {
-      if (!maySee(record, asker) || record.status === 'pending_plan') continue;
+      // an open plan question and context a plan staged (not approved yet) belong to their plan, not to the group's files
+      if (!maySee(record, asker) || record.status === 'pending_plan' || record.status === 'staged') continue;
       let key = keyOf(record);
       while (used.has(key)) key = `${key}-2`;
       used.add(key);

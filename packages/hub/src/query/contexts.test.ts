@@ -30,6 +30,8 @@ async function rig() {
     { ...catalog.addContext('hub', { name: 'memory-mine', description: 'I like latin1 tables' }), origin: { type: 'memory', scope: { to: 'user', user: ME }, author: ME }, updatedAt: 1 },
     // another person's own memory: never listed to me, by any path
     { ...catalog.addContext('hub', { name: 'memory-theirs', description: 'They like latin1 too' }), origin: { type: 'memory', scope: { to: 'user', user: THEM }, author: THEM }, updatedAt: 4 },
+    // context a plan staged: listed only when the status filter asks for it
+    { ...catalog.addContext('hub', { name: 'plan.s-1a2b3c4d', description: 'Staged latin1 finding' }), status: 'staged', updatedAt: 0 },
   ];
   for (const record of records) { catalog.contexts.set(record.name, record); await store.table('context').put(record); }
   await wordsIndex(store, records.map(contextItem));
@@ -58,11 +60,12 @@ describe('the context list', () => {
     expect(await names({ filters: [{ field: 'tags', op: 'empty' }] })).toEqual(['fs/style', 'hub/memory-mine']);
     expect(await names({ filters: [{ field: 'status', op: 'is', value: 'hidden' }] })).toEqual(['fs/style']);
     expect(await names({ filters: [{ field: 'status', op: 'is', value: 'active' }] })).toEqual(['fs/guide', 'hub/memory-mine']);
+    expect(await names({ filters: [{ field: 'status', op: 'is', value: 'staged' }] })).toEqual(['hub/plan.s-1a2b3c4d']);
     expect(await names({ filters: [{ field: 'tokens', op: 'gt', value: 100 }] })).toEqual(['fs/guide']);
     expect(await names({ filters: [{ field: 'name', op: 'contains', value: 'MEMORY' }] })).toEqual(['hub/memory-mine']);
     expect(await names({ sort: [{ field: 'name', dir: 'desc' }] })).toEqual(['hub/memory-mine', 'fs/style', 'fs/guide']);
     // every filter went to the database as it was asked
-    expect(sql).toHaveBeenCalledWith(expect.objectContaining({ table: 'context', filters: [{ field: 'tags', op: 'is', value: 'howto' }] }));
+    expect(sql).toHaveBeenCalledWith(expect.objectContaining({ table: 'context', filters: [{ field: 'tags', op: 'is', value: 'howto' }, { field: 'status', op: 'notIn', values: ['staged'] }] }));
     // pages past a row the viewer can't see without losing or repeating one
     const first = await page({ limit: 1, sort: [{ field: 'updatedAt', dir: 'desc' }] });
     expect(first.items.map((c) => c.name)).toEqual(['fs/guide']);

@@ -159,6 +159,9 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   // a scope's votes, through the items each used (the key is the vote's)
   contextFeedbackItems: [['item']],
   contextTests: [['group']],
+  // a plan's items, an item's plans; the notes of a plan's items
+  planLinks: [['plan', 'role'], ['item']],
+  contextNotes: [['plan']],
   // a chat's and a period's spend by fn, a run's own share, the largest results
   toolCostShares: [['at'], ['session', 'fn'], ['run', 'toolCall'], ['fn', 'at'], ['modelCall'], ['part', 'estimate']],
   // hub events: the log in seq order (all, one event's, a subject's, a person's own), a run's, by time for retention, and

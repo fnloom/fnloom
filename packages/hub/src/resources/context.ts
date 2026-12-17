@@ -41,6 +41,7 @@ import type { HubStore } from '../store/index.ts';
 import type { ResourcesEnv } from './env.ts';
 import type { Asking, ContextLibrary, ContextPlace, FormService, ResourceReader } from './index.ts';
 import { CHARS_PER_TOKEN, estimateTokens } from './rules.ts';
+import { removePlanRows } from '../questions/plan-rows.ts';
 
 /** The name prefixes of memory and of context made from resources (both reserved system names). */
 export const MEMORY = 'memory';
@@ -459,6 +460,7 @@ export class StoreContextLibrary implements ContextLibrary {
     await graph().replaceResourceLinks(name, []);
     for (const edge of await graph().links(name)) { await graph().remove(edge); }
     await store.table('context').remove(name);
+    await removePlanRows(store, name);
     await indexer().remove('context', [name]);
   }
 

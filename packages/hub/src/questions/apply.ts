@@ -28,6 +28,7 @@ import { estimateTokens } from '../resources/rules.ts';
 import type { HubStore } from '../store/index.ts';
 import type { Extraction, ExtractedQuestion } from './metadata.ts';
 import { metadataHash, SPLIT_REASON } from './pending.ts';
+import { removePlanRows } from './plan-rows.ts';
 
 export { SPLIT_REASON };
 
@@ -175,7 +176,7 @@ export class ExtractionWriter {
     const { store } = this.#deps;
     const gone = await store.table('context').get(name);
     if (gone?.split?.from === undefined) return;
-    await store.tx(async (tx) => { await tx.table('context').remove(name); await removeLinksFrom(tx, name); });
+    await store.tx(async (tx) => { await tx.table('context').remove(name); await removeLinksFrom(tx, name); await removePlanRows(tx, name); });
     await this.#deps.indexer().remove('context', [name]);
     this.#deps.onContext?.(name);
   }

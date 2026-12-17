@@ -78,7 +78,7 @@ describe('the status filter', () => {
     const counts = new Map([['active', 7], ['hidden', 2], ['pending_approval', 3]]);
     const wrapper = mount(StatusFilter, { props: { modelValue: {}, statusCounts: counts, askerCounts: new Map([['person', 4]]) } });
     const chips = wrapper.findAll('[data-testid="status-chip"]');
-    expect(chips.map((chip) => chip.text())).toEqual(['All12', 'Active7', 'Hidden2', 'Not applicable0', 'Waiting for approval3', 'Waiting for removal0']);
+    expect(chips.map((chip) => chip.text())).toEqual(['All12', 'Active7', 'Hidden2', 'Not applicable0', 'Waiting for approval3', 'Waiting for removal0', 'Staged by a plan0']);
     expect(chips[0]?.attributes('aria-pressed')).toBe('true');
     await chips[4]?.trigger('click');
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toEqual({ filters: [{ field: 'status', op: 'is', value: 'pending_approval' }] });

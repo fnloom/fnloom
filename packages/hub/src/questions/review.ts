@@ -21,7 +21,8 @@ import type { Indexer } from '../index/index.ts';
 import type { Asking } from '../resources/index.ts';
 import { rows } from '../store/rows.ts';
 import type { HubStore } from '../store/index.ts';
-import { metadataHash, reviewKinds } from './pending.ts';
+import { metadataHash, reviewKinds, stagedByPlan } from './pending.ts';
+import { removePlanRows } from './plan-rows.ts';
 import { readNewContextStatus, writeNewContextStatus } from './setting.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import { manages, maySee, owns } from '../context-owners/rights.ts';
@@ -54,7 +55,8 @@ export interface ContextReviewDeps {
 /** The statuses each action starts from, and the one it gives (`removed`: the item goes). */
 const ACTIONS: Readonly<Record<ContextStatusAction, { readonly from: readonly ContextRecord['status'][]; readonly to: ContextRecord['status'] | 'removed'; readonly not: string }>> = {
   approve: { from: ['pending_approval'], to: 'active', not: 'it is not waiting for approval' },
-  hide: { from: ['active', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan'], to: 'hidden', not: 'it is hidden already' },
+  hide: { from: ['active', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan', 'staged'], to: 'hidden', not: 'it is hidden already' },
+  // never a staged item, nor one a plan staged and then hid: only approving the plan puts staged context in use
   restore: { from: ['hidden', 'not_applicable', 'pending_removal'], to: 'active', not: 'it is not hidden, ruled out or waiting for removal' },
   confirm_removal: { from: ['pending_removal'], to: 'removed', not: 'it is not waiting for removal' },
 };
@@ -99,6 +101,7 @@ export class ContextReview {
         continue;
       }
       if (!rule.from.includes(record.status)) { result.skipped.push({ name, reason: rule.not }); continue; }
+      if (args.action === 'restore' && stagedByPlan(record)) { result.skipped.push({ name, reason: 'it was staged by a plan: approve it in the plan instead' }); continue; }
       if (rule.to === 'removed') {
         await this.#removeItem(record);
         result.changed.push({ name, status: 'removed' });
@@ -291,7 +294,7 @@ export class ContextReview {
   async #removeItem(record: ContextRecord): Promise<void> {
     const { store } = this.#deps;
     await this.#deps.graph().replaceResourceLinks(record.name, []);
-    await store.tx(async (tx) => { await tx.table('context').remove(record.name); await removeLinksFrom(tx, record.name); });
+    await store.tx(async (tx) => { await tx.table('context').remove(record.name); await removeLinksFrom(tx, record.name); await removePlanRows(tx, record.name); });
     await this.#deps.indexer().remove('context', [record.name]);
     this.#deps.onContext?.(record.name);
   }
