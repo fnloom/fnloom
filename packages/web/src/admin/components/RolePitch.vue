@@ -1,16 +1,20 @@
 <script setup lang="ts">
-/** What a model role gets you (`ROLE_PITCH`): what it powers, with it, without it, and a good pick. */
+/**
+ * What a model role gets you (`ROLE_PITCH`): what it powers, when its model is called and how often, with it, without
+ * it, and a good pick. `brief` leaves out what it powers (the roles list already says it, above).
+ */
 import type { ModelRole } from '@fnloom/core';
 import { computed } from 'vue';
 import { ROLE_PITCH } from '../logic/roles.ts';
 
-const props = defineProps<{ role: ModelRole }>();
+const props = withDefaults(defineProps<{ role: ModelRole; brief?: boolean }>(), { brief: false });
 const pitch = computed(() => ROLE_PITCH[props.role]);
 </script>
 
 <template>
   <dl class="pitch" data-testid="role-pitch" :data-role="role">
-    <div><dt>Powers</dt><dd>{{ pitch.powers }}</dd></div>
+    <div v-if="!brief"><dt>Powers</dt><dd>{{ pitch.powers }}</dd></div>
+    <div><dt>When it’s called</dt><dd data-testid="role-calls">{{ pitch.calls }}</dd></div>
     <div><dt>With a model here</dt><dd>{{ pitch.withIt }}</dd></div>
     <div><dt>Without one</dt><dd>{{ pitch.without }}</dd></div>
     <div><dt>Good pick</dt><dd>{{ pitch.pick }}</dd></div>

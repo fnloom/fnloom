@@ -62,6 +62,12 @@ export default feature({
       await open(ctx, '/admin/models/roles', tid('rule-lead'));
       check(await count(page, 'rule-lead') >= 10, 'each role says what it powers');
       await shot('roles');
+      // each role's longer story is folded under its line: Planning's, opened, says when and how often it is called
+      const planMore = `[data-role="plan"] ${tid('role-more')}`;
+      await page.$eval(planMore, (el) => { el.setAttribute('open', ''); (el.closest('li') ?? el).scrollIntoView({ block: 'start' }); window.scrollBy(0, -140); });
+      check((await page.$eval(`${planMore} ${tid('role-calls')}`, (el) => el.textContent)).includes('one call per open question'), 'Planning says when its model is called');
+      await settle(page);
+      await shot('role-plan-more');
       await open(ctx, '/admin/models/roles?role=compact', tid('role-pitch'));
       await find(page, 'role-form');
       await shot('role-compact');
