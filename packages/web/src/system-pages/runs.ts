@@ -8,7 +8,7 @@
  * its own record until it settles with its outcome; Undo works on its turn, as on its run page. A page that ties runs
  * to an item's own chat (`attach`) runs them there instead, and answers that chat's approvals.
  */
-import type { Approval, InstanceName, Json, QualifiedName, Remember, Run, RunId, SessionId } from '@fnloom/core';
+import type { Approval, InstanceName, Json, QualifiedName, Remember, Run, RunId, SessionId, TurnId } from '@fnloom/core';
 import type { PageInbox, PageRuns, PageRunsOptions, RunOutcome } from '@fnloom/sdk';
 import { computed, ref, shallowRef, watch, type WatchStopHandle } from 'vue';
 import type { ChatApi } from '../chat/api.ts';
@@ -54,6 +54,8 @@ export class PersonRuns implements PageRuns {
   readonly #stopWatch: WatchStopHandle;
   /** An attached chat's thread once it is open. */
   readonly thread = shallowRef<ThreadStore | undefined>(undefined);
+  /** The last run started here outside a chat, with its turn (what Undo takes back). */
+  readonly lastStarted = shallowRef<{ readonly run: RunId; readonly turn: TurnId } | undefined>(undefined);
   /** The approvals the inbox holds for the runs started here, oldest first. */
   readonly #waiting = computed(() => {
     const byRun = this.#deps.desk.byRun.value;
@@ -89,7 +91,7 @@ export class PersonRuns implements PageRuns {
   async run(fn: QualifiedName, args: Json, options: { readonly on?: InstanceName; readonly waiting?: () => void } = {}): Promise<RunOutcome> {
     this.#problem.value = '';
     if (this.#opening !== undefined) { return this.#runInChat(this.#opening, fn, args, options); }
-    let started: { readonly run: RunId };
+    let started: { readonly run: RunId; readonly turn: TurnId };
     try {
       started = await this.#deps.api.startRun.call({ fn, args, ...(options.on === undefined ? {} : { on: options.on }) });
     } catch (error) {
@@ -98,6 +100,7 @@ export class PersonRuns implements PageRuns {
       return { ok: false, problem };
     }
     this.#mine.value = new Map([...this.#mine.value, [started.run, args]]);
+    this.lastStarted.value = { run: started.run, turn: started.turn };
     // the inbox hears this run's approval from now on (and reads one that came before it asked)
     void this.#deps.desk.load([started.run]);
     return this.#follow(started.run, options.waiting);

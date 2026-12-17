@@ -44,6 +44,8 @@ export { default as UiViews } from './UiViews.vue';
 export { default as UiVisibility } from './UiVisibility.vue';
 export { default as UiMarkdown } from './markdown/UiMarkdown.vue';
 export { default as UiImage } from './image/UiImage.vue';
+export { default as UiImageCompare } from './UiImageCompare.vue';
+export { clampPercent, compareAt, compareKey, COMPARE_PAGE, COMPARE_STEP } from './compare.ts';
 export { default as UiImageActionBar } from './image/UiImageActionBar.vue';
 export { default as UiImageMarkup } from './markup/UiImageMarkup.vue';
 export {

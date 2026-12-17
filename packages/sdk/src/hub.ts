@@ -12,7 +12,7 @@ import {
   ADMIN_TAG, adminSlice, AgentInjected, chatSlice, CONTENT_HASH_PATTERN, ChatModeConfig, contextorSlice, contextInsightSlice, contextOwnersSlice, contextReviewSlice, contextPlanSlice, contextSlice, ContextorConfig, type ModelRole, DETAIL_LEVELS, ERROR_CLASSES,
   graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
-  FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, PLAN_AGENT_TAG, PLAN_AGENT_DEFAULTS, PlanResearchArgs, PlanResearchResult, PlanReadArgs, PlanReadView, PlanQuestionsArgs, PlanQuestionsResult, PlanAnnotateArgs, PlanAnnotateResult, PlanStageArgs, PlanStageResult, PlanUnstageArgs, PlanUnstageResult, NameRefusal, ShareRule, type RegistryEffect,
+  FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, PLAN_AGENT_TAG, PLAN_AGENT_DEFAULTS, PlanResearchArgs, PlanResearchResult, PlanReadArgs, PlanReadView, PlanQuestionsArgs, PlanQuestionsResult, PlanAnnotateArgs, PlanAnnotateResult, PlanStageArgs, PlanStageResult, PlanUnstageArgs, PlanUnstageResult, PlanKnobArgs, PlanKnobResult, NameRefusal, ShareRule, type RegistryEffect,
   ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, ChatInstancesArgs, ChatInstancesResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
   NOTIFY_PLATFORMS, NOTIFIED_MESSAGE_TAG, NotifyMeArgs, NotifyMeResult, TELLS_PERSON_TAG,
   ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, type McpPresetInput, EVENTS_CATALOG_BUDGET_MIN,
@@ -1522,6 +1522,7 @@ const CONTEXT_PLAN_GUIDE = [
   'Each question is then matched against the context the hub already keeps, by search and the decision model: a question already answered there is reused with its answer, and one asked before (by another plan) is the same item, so nothing is asked twice.',
   'Then, for each open question, the plan model writes its options and, for each option, the questions that choosing it would raise; those join the plan one level deeper, and so on, breadth first.',
   `It stops at the first limit reached: \`openQuestions\` (default ${PLAN_LIMIT_DEFAULTS.openQuestions}), \`depth\` (default ${PLAN_LIMIT_DEFAULTS.depth} levels), \`minutes\` (default ${PLAN_LIMIT_DEFAULTS.minutes}) or \`cost\` in US dollars (default ${PLAN_LIMIT_DEFAULTS.cost}). Set smaller limits for a small request. It runs in the background after a short wait and its card shows how far it got.`,
+  'The Plan role\'s model writes the questions and options; give `model` (a model the person may use, by its id as the hub lists it, or a model category) only when the person asks for a particular one. A model the hub doesn\'t offer, or one zero data retention rules out, is refused with why.',
   CONTEXT_PLAN_SHAPE,
   'The plan shows as a card in the chat (answered · open · decisions to make now). The person opens it to pick options, write their own detail and plan deeper; you do not need to repeat the questions in your reply. Say in a sentence or two what the plan covers and which decisions come first, then wait for the person, and read it again with hub/ctx_plan_get before you act on it.',
 ].join(' ');
@@ -1540,7 +1541,14 @@ const CONTEXT_PLAN_EXPAND_GUIDE = [
   'Use it when the person wants more detail under part of a plan ("plan deeper here"), when a plan stopped at a limit and should go on, or after an answer changed and the questions under it should take the new answer into account.',
   'Give the plan\'s `run` and `under`, the question to plan under (leave it out to go on with the whole plan). It writes options for the open questions under it that have none yet, adds the questions a limit kept out (`later`), and goes on breadth first, within `limits` of its own (the same defaults as hub/ctx_plan). Its `depth` is counted from the question it plans under, not from the first questions: `depth: 1` under a question on the second level adds only the questions right under it (the third level), and `depth: 3` there may reach the fifth. Without `under`, `depth` is counted from the deepest level that already has options.',
   'With `replan: true` it first writes the options of the open questions under it again, given the answers above them now; questions that no longer come up drop out of the plan. Answered questions keep their answers.',
-  'It updates the same plan: its card in the chat shows the new questions as soon as it is done.',
+  'It updates the same plan: its card in the chat shows the new questions as soon as it is done. `model` picks the model for this time only, as with hub/ctx_plan.',
+].join(' ');
+
+/** How `hub/ctx_plan_knob` works (people run it from the plan viewer; no model is offered it). */
+const CONTEXT_PLAN_KNOB_GUIDE = [
+  CONTEXT_PLAN_SHAPE,
+  'The plan viewer\'s quick knobs, on one open question: `more_options` (the Plan role\'s model writes more options; what each would raise waits in `later` until it is picked), `condense` (shorter words and fewer options, alike ones merged), `break_up` (two to four plainer questions take its place, each matched with context and given its options; the question itself is ruled out while they stand), `reword` (simpler words; `options: true` rewords the options too), `research` (gives the args to research just this question with hub/ctx_plan_research, from the plan\'s last research), `park` (`not_now` or `dont_know`: it stays open but out of the decisions to make now; `none` takes it back) and `recommend` (which options suit best and why, from the answers above, its options\' pros and cons and the context the plan\'s research staged; it never picks).',
+  'Each knob but `research` keeps the question as it was in its people-only notes, so `undo` puts back the question before its last knob (an answered question must be cleared first). `text` says what the person wants from a knob; with `park` it is their note. A question that is answered, answered in context already, ruled out or broken up is refused.',
 ].join(' ');
 
 /** How `hub/ctx_plan_approve` works, for the model. */
@@ -2000,6 +2008,22 @@ const hubContract = system('hub', {
         // the uniqueness check of items staged long ago uses the decision model when one is set (else their class stays)
         display: 'hidden',
         effects: { mode: 'write', registry: [{ thing: 'context', action: 'create' }, { thing: 'context', action: 'update' }] },
+      }),
+      ctx_plan_knob: fn({
+        description: 'Use a quick knob of the plan viewer on one open question of a plan: more options, condense it, break it up, reword it simpler, research just it, park it (not now, or not known yet), ask for a recommendation with reasons, or undo the last knob.',
+        instructions: CONTEXT_PLAN_KNOB_GUIDE,
+        examples: [
+          { args: { run: 'run_01HZX3', question: 'hub/plan.q-1a2b3c4d', knob: 'more_options', text: 'Options that cost nothing.' }, note: 'More options, as the person asks.' },
+          { args: { run: 'run_01HZX3', question: 'hub/plan.q-1a2b3c4d', knob: 'park', park: 'dont_know' }, note: 'Put it aside: not known yet.' },
+          { args: { run: 'run_01HZX3', question: 'hub/plan.q-1a2b3c4d', knob: 'undo' }, note: 'Put back the question as it was before its last knob.' },
+        ],
+        args: ginAs(PlanKnobArgs),
+        returns: ginAs(PlanKnobResult),
+        // the person's own, from the plan viewer: it reads and writes the question's people-only notes
+        visibility: 'user',
+        display: 'hidden',
+        roles: ['plan'],
+        effects: { registry: [{ thing: 'context', action: 'update' }] },
       }),
       // ─── The plan agent's own tools: only a plan's research calls them, on its own plan ───
       plan_read: fn({

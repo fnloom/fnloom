@@ -9,10 +9,13 @@
  * its person, within its research's limits: `plan_stage` up to its `staged` items, `plan_questions` up to its
  * `questions`; with a focus, `plan_read` reads that question and `plan_stage` names it as what an item informs.
  *
+ * `hub/ctx_plan_knob` (`questions/knobs.ts`) uses one of the plan viewer's knobs on a question, as the run's person; a
+ * model asked for by `hub/ctx_plan` or `hub/ctx_plan_expand` (`model`) is checked before the run starts.
+ *
  * `hub/ctx_plan_research` (`questions/research.ts`) checks its args (again when the person edits them on its card),
  * shows its card, and runs the plan agent.
  */
-import { ContextAnswerArgs, ContextPlanArgs, ContextPlanExpandArgs, ContextPlanGetArgs, PlanAnnotateArgs, PlanQuestionsArgs, PlanReadArgs, PlanResearchArgs, PlanStageArgs, PlanUnstageArgs, type PlanQuestionsResult } from '@fnloom/core';
+import { ContextAnswerArgs, ContextPlanArgs, ContextPlanExpandArgs, ContextPlanGetArgs, PlanAnnotateArgs, PlanKnobArgs, PlanQuestionsArgs, PlanReadArgs, PlanResearchArgs, PlanStageArgs, PlanUnstageArgs, type PlanQuestionsResult } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import type { HubFnCtx, HubFns } from '../execution/executors.ts';
 import { fnError, RunRefused } from '../execution/errors.ts';
@@ -20,6 +23,7 @@ import { PlanNotReady, type ContextPlans } from '../questions/plans.ts';
 import { PlanFailed } from '../questions/planner.ts';
 import type { StagedContext } from '../questions/staging.ts';
 import type { PlanResearch } from '../questions/research.ts';
+import type { PlanKnobs } from '../questions/knobs.ts';
 import { InvalidArgs } from '../execution/executors.ts';
 import type { HubStore } from '../store/index.ts';
 import { UniquenessUnavailable } from '../questions/uniqueness.ts';
@@ -55,11 +59,16 @@ export interface ResearchFnDeps {
 }
 
 /** Register the plan fns, the plan agent's tools when staging is built (it needs context owners), and research. */
-export function registerPlanFns(fns: HubFns, plans: () => ContextPlans, staging?: () => StagedContext | undefined, research?: ResearchFnDeps): void {
-  fns.register(hub.fns.ctx_plan, (args, ctx) => refusing(() => plans().plan(ContextPlanArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))));
+export function registerPlanFns(fns: HubFns, plans: () => ContextPlans, staging?: () => StagedContext | undefined, research?: ResearchFnDeps, knobs?: () => PlanKnobs): void {
+  // a model asked for (`model`) is checked before the run starts: one the hub offers that may be used, or a category
+  fns.register(hub.fns.ctx_plan, (args, ctx) => refusing(() => plans().plan(ContextPlanArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))), (args) => plans().checkModel(ContextPlanArgs.parse(args).model));
   fns.register(hub.fns.ctx_plan_get, (args, ctx) => plans().get(ContextPlanGetArgs.parse(args), { actor: ctx.request.run.user.id }));
   fns.register(hub.fns.ctx_answer, (args, ctx) => plans().answer(ContextAnswerArgs.parse(args), { actor: ctx.request.run.user.id }));
-  fns.register(hub.fns.ctx_plan_expand, (args, ctx) => refusing(() => plans().expand(ContextPlanExpandArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))));
+  fns.register(hub.fns.ctx_plan_expand, (args, ctx) => refusing(() => plans().expand(ContextPlanExpandArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))), (args) => plans().checkModel(ContextPlanExpandArgs.parse(args).model));
+  if (knobs !== undefined) {
+    // the plan viewer's knobs: one question of the plan, as the run's person; the Plan role's model writes what changes
+    fns.register(hub.fns.ctx_plan_knob, (args, ctx) => refusing(() => knobs().use(PlanKnobArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))));
+  }
   if (staging === undefined) return;
   const staged = (): StagedContext => {
     const service = staging();

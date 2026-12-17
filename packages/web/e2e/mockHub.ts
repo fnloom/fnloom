@@ -29,7 +29,7 @@ import {
 } from '@fnloom/core';
 import { z } from 'zod';
 import { hub, wireType } from '@fnloom/sdk';
-import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, PlanApproveArgs, QualifiedName, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
+import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, PlanApproveArgs, PlanKnobArgs, QualifiedName, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -653,6 +653,8 @@ export function mockHub(options: MockHubOptions): MockHub {
       searchFns: ({ data }) => (data.plan === undefined ? build8.widgets(data) ?? fns.search(data) : plans.search(data)),
       // a person's own run: approving a plan's staged context is the plan double's; anything else is generated
       startRun: (io) => {
+        // the plan viewer's knobs too
+        if (io.data.fn === 'hub/ctx_plan_knob') return chat.personRun(io.data.fn, io.data.args, Json.parse(plans.knob(PlanKnobArgs.parse(io.data.args), owner())));
         if (io.data.fn !== 'hub/ctx_plan_approve') return generated.startRun(io);
         const result = plans.approve(PlanApproveArgs.parse(io.data.args), owner());
         return chat.personRun(io.data.fn, io.data.args, Json.parse(result));
@@ -888,6 +890,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       contextPlan: ({ data }) => plans.get(data),
       answerPlan: ({ data }) => plans.answer(data, owner()),
       planResearchChoices: () => plans.choices(),
+      planNotes: ({ data }) => plans.notesView(data.run),
       planAgent: () => plans.agent(),
       setPlanAgent: ({ data }) => plans.setAgent(data),
       contextGroups: () => ({ groups: owners.groups }),
@@ -1039,7 +1042,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
     'pick', 'calendarEntries', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource', 'connectionSources',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',
-    'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'planResearchChoices', 'planAgent', 'setPlanAgent', 'contextGroups', 'addContextGroup', 'switchContextGroup', 'deleteContextGroup', 'sourceChoices', 'contextProposals',
+    'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'planResearchChoices', 'planNotes', 'planAgent', 'setPlanAgent', 'contextGroups', 'addContextGroup', 'switchContextGroup', 'deleteContextGroup', 'sourceChoices', 'contextProposals',
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',
     'sourceKinds', 'contextSources', 'contextSource', 'addContextSource', 'updateContextSource', 'removeContextSource', 'syncContextSource', 'previewSourceList', 'sourceListPage', 'sourceWanted',
     'sourceFileReady', 'sourceFiles', 'decideSourceFiles', 'reevaluateSource', 'pauseContextSources', 'rollbackSource', 'releaseSourceFile', 'sourceSyncs', 'sourceAudit',

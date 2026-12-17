@@ -7,8 +7,13 @@
  * approved as it is now when ticked again. The footer approves the ticked items, every new one, or every one with its
  * default; the approval runs as the person's own run (`hub/ctx_plan_approve`, undone with its turn). Items already
  * decided are listed below, each with what became of it.
+ *
+ * From the plan's people-only notes (`notes`, read for the viewer): each item's quotes and attachments, and for an
+ * update or a conflict the item beside the one it matched, field by field (the proposal diff's rows: what context has
+ * now and what the plan found). A re-check's diff is kept in the notes, so it shows again after a reload. After an
+ * approval its toast offers Undo, which undoes the approval's turn (every item it added or hid goes back).
  */
-import { Json, PlanApproveResult, type PlanApproveArgs, type PlanApproveChoice, type PlanRechecked, type PlanStaged, type QualifiedName, type RunId } from '@fnloom/core';
+import { Json, PlanApproveResult, type PlanApproveArgs, type PlanApproveChoice, type PlanNotesStaged, type PlanRechecked, type PlanStaged, type QualifiedName, type RunId, type TurnId } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -19,8 +24,10 @@ import { UiBadge, UiBanner, UiButton, UiEmpty, UiSegmented } from '../../../ui/i
 import {
   approvedLine, approveSelected, asksChoice, decidedStaged, provenanceChip, STAGED_CHOICE_OPTIONS, STAGED_STATE_WORDS, stagedSections,
 } from '../../logic/plans.ts';
+import { fieldWords, stagedBeside } from '../../logic/plan-notes.ts';
+import PlanAttachments from './PlanAttachments.vue';
 
-const props = defineProps<{ run: RunId; staged: readonly PlanStaged[] }>();
+const props = withDefaults(defineProps<{ run: RunId; staged: readonly PlanStaged[]; notes?: ReadonlyMap<QualifiedName, PlanNotesStaged> }>(), { notes: () => new Map() });
 const emit = defineEmits<{ approved: [] }>();
 
 const { chat, context, toasts } = useStores();
@@ -51,11 +58,31 @@ function choose(name: QualifiedName, choice: 'keep_old' | 'use_new' | 'keep_both
   choices.value = new Map([...choices.value, [name, choice]]);
 }
 
-/** A flagged item: by the last approval (with its diff), or by the plan's own mark. */
+/** A flagged item: by the last approval (with its diff), or by the plan's own mark with the diff its notes keep. */
 function flagged(item: PlanStaged): PlanRechecked | undefined {
   const known = rechecked.value.get(item.name);
   if (known !== undefined) return known.applied ? undefined : known;
-  return item.recheck?.changed === true ? { name: item.name, changed: true, applied: false } : undefined;
+  if (item.recheck?.changed !== true) return undefined;
+  const diff = props.notes.get(item.name)?.notes?.recheck?.diff;
+  return { name: item.name, changed: true, applied: false, ...(diff === undefined ? {} : { diff }) };
+}
+
+/** An update or a conflict beside each item it matched that the person may see. */
+function beside(item: PlanStaged): Array<{ readonly name: QualifiedName; readonly title: string; readonly rows: ReturnType<typeof stagedBeside> }> {
+  if (item.class !== 'updates' && item.class !== 'conflicts') return [];
+  const said = props.notes.get(item.name);
+  return (said?.matched ?? []).map((match) => ({ name: match.name, title: match.title, rows: stagedBeside(item, said, match) })).filter((one) => one.rows.length > 0);
+}
+
+/** Undo an approval: its turn is undone (what it added goes back to staged, what it hid comes back). */
+async function undoApproval(turn: TurnId): Promise<void> {
+  try {
+    await chat.runs.undoTurn.call({ turn });
+    toasts.ok('Approval undone');
+  } catch (error) {
+    toasts.error("Couldn't undo the approval", error instanceof Error ? error.message : undefined);
+  }
+  await context.plans.show(props.run);
 }
 
 async function approve(kind: 'selected' | 'new' | 'all'): Promise<void> {
@@ -72,7 +99,8 @@ async function approve(kind: 'selected' | 'new' | 'all'): Promise<void> {
     if (!result.success) { toasts.error("Couldn't read what the approval did"); return; }
     rechecked.value = new Map(result.data.rechecked.map((one) => [one.name, one]));
     ticked.value = new Set([...ticked.value].filter((name) => result.data.rechecked.some((one) => one.name === name && !one.applied)));
-    toasts.ok('Plan approved', approvedLine(result.data));
+    const turn = runs.lastStarted.value?.turn;
+    toasts.push({ tone: 'ok', title: 'Plan approved', body: approvedLine(result.data), ...(turn === undefined ? {} : { action: { label: 'Undo', run: () => { void undoApproval(turn); } } }), duration: 10_000 });
     await context.plans.show(props.run);
     emit('approved');
   } finally {
@@ -98,6 +126,21 @@ async function approve(kind: 'selected' | 'new' | 'all'): Promise<void> {
               Re-checked: {{ flagged(item)?.class === undefined ? 'its source changed since it was staged' : `it now ${flagged(item)?.class === 'new' ? 'is new' : `reads as ${flagged(item)?.class}`}` }}. Tick it and approve again to add it as it is now.
               <pre v-if="flagged(item)?.diff" class="diff" data-testid="plan-staged-diff">{{ flagged(item)?.diff }}</pre>
             </UiBanner>
+            <p v-if="notes.get(item.name)?.text" class="said" data-testid="plan-staged-text">{{ notes.get(item.name)?.text }}</p>
+            <blockquote v-for="(quote, index) in notes.get(item.name)?.notes?.quotes ?? []" :key="`q-${index}`" class="quote" data-testid="plan-staged-quote">{{ quote }}</blockquote>
+            <PlanAttachments :attachments="notes.get(item.name)?.notes?.attachments ?? []" />
+            <div v-for="pair in beside(item)" :key="pair.name" class="beside" data-testid="plan-staged-beside">
+              <table>
+                <thead><tr><th scope="col" class="field-col"><span class="sr">Field</span></th><th scope="col">Context has now: {{ pair.title }}</th><th scope="col">The plan found</th></tr></thead>
+                <tbody>
+                  <tr v-for="row in pair.rows" :key="row.field" :data-field="row.field">
+                    <th scope="row" class="field-col">{{ fieldWords(row) }}</th>
+                    <td class="before">{{ row.before || '—' }}</td>
+                    <td class="after">{{ row.after || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <div class="chips">
               <template v-for="(source, index) in item.sources" :key="index">
                 <a v-if="provenanceChip(source).href" class="chip" :href="provenanceChip(source).href" :title="provenanceChip(source).title" target="_blank" rel="noopener noreferrer" data-testid="plan-staged-source">{{ provenanceChip(source).label }}</a>
@@ -153,6 +196,22 @@ async function approve(kind: 'selected' | 'new' | 'all'): Promise<void> {
 .chip.match { border-style: dashed; }
 a.chip:hover { color: var(--text); border-color: var(--text-dim); }
 .choice { justify-self: start; max-width: 100%; }
+.said { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.quote { margin: 0; padding: 2px var(--space-2); border-left: 3px solid var(--border-strong, var(--border)); color: var(--text-dim); font-size: var(--text-xs); font-style: italic; overflow-wrap: anywhere; }
+.beside { min-width: 0; overflow-x: auto; }
+.beside table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); table-layout: fixed; }
+.beside th, .beside td { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.beside thead th { color: var(--text-dim); font-weight: var(--weight-medium); background: var(--surface-2); }
+.beside .field-col { width: 5.5rem; color: var(--text-dim); font-weight: var(--weight-medium); }
+.beside .before { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.beside .after { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 480px) {
+  .beside table, .beside thead, .beside tbody, .beside tr, .beside th, .beside td { display: block; width: auto; }
+  .beside thead { display: none; }
+  .beside .before::before { content: 'Now: '; color: var(--text-dim); }
+  .beside .after::before { content: 'Found: '; color: var(--text-dim); }
+}
 .flag { min-width: 0; }
 .diff { max-height: 160px; margin: var(--space-2) 0 0; padding: var(--space-2); overflow: auto; border-radius: var(--radius); background: var(--surface-2, var(--bg)); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; padding-top: var(--space-2); }

@@ -4,7 +4,7 @@
  * that ruled out the question above, however far up; one under no question of the plan says so.
  */
 import { describe, expect, it } from 'vitest';
-import { PlanQuestion, settlePlan } from './context-plan.ts';
+import { countsLine, planCounts, planMarkdown, PlanQuestion, settlePlan, ContextPlan } from './context-plan.ts';
 import { QualifiedName } from './primitives.ts';
 
 const q = (name: string) => QualifiedName.parse(`plan/${name}`);
@@ -50,5 +50,35 @@ describe('settling a plan', () => {
     expect(settlePlan(plan).get(q('veg'))).toEqual({ live: true });
     const answered = { ...plan, questions: [question('why', 'What is the garden for?', [], ['veg'], ['o2']), ...plan.questions.slice(1)] };
     expect(settlePlan(answered).get(q('veg'))).toMatchObject({ live: false });
+  });
+});
+
+describe('knobs in the plan\'s rules', () => {
+  it('puts the parts of a broken-up question in its place: it and what only it raised are out, the parts in play', () => {
+    const plan = {
+      roots: [q('db'), q('host-a'), q('host-b')],
+      questions: [
+        { ...question('db', 'Which database and host?', [], ['backup']), brokenInto: [q('host-a'), q('host-b')] },
+        question('backup', 'How are backups taken?', [{ question: 'db', option: 'o1' }]),
+        question('host-a', 'Which database?', []),
+        question('host-b', 'Which host?', []),
+      ],
+    };
+    const settled = settlePlan(plan);
+    expect(settled.get(q('db'))).toEqual({ live: false, reason: 'Broken up into: \'Which database?\', \'Which host?\'' });
+    expect(settled.get(q('backup'))).toEqual({ live: false, reason: '\'Which database and host?\' no longer applies' });
+    expect(settled.get(q('host-a'))).toEqual({ live: true });
+    expect(planCounts(plan)).toEqual({ questions: 4, answered: 0, open: 2, ruledOut: 2, decide: 2 });
+    // its parts gone (undone), it stands again
+    expect(settlePlan({ ...plan, questions: plan.questions.slice(0, 2) }).get(q('db'))).toEqual({ live: true });
+  });
+
+  it('leaves a parked question open but out of the decisions to make now, and says so', () => {
+    const plan = { roots: [q('a'), q('b')], questions: [{ ...question('a', 'Which colour?', []), parked: 'dont_know' as const }, question('b', 'Which size?', [])] };
+    const counts = planCounts(plan);
+    expect(counts).toEqual({ questions: 2, answered: 0, open: 2, ruledOut: 0, decide: 1, parked: 1 });
+    expect(countsLine(counts)).toBe('0 answered · 2 open · 1 decision to make now · 1 parked');
+    const full = ContextPlan.parse({ description: 'Paint', limits: { openQuestions: 9, depth: 3, minutes: 1, cost: 1 }, stop: 'complete', cost: 0, time: 0, startedAt: 0, updatedAt: 0, ...plan, counts, revision: 0 });
+    expect(planMarkdown(full)).toContain('**Which colour?** — _open, parked (not known yet)_');
   });
 });

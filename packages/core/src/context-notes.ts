@@ -11,7 +11,7 @@
  * agent's tools read them (never chats or retrieval).
  */
 import { z } from 'zod';
-import { PlanOption, PlanOptionId } from './context-plan.ts';
+import { PlanEdge, PlanOption, PlanOptionId } from './context-plan.ts';
 import { PlanKnob, StagedCheck } from './plan-research.ts';
 import { ActorId, QualifiedName, RunId, Timestamp, Usd } from './primitives.ts';
 import { Provenance } from './provenance.ts';
@@ -85,7 +85,20 @@ export const QuestionNotesBase = z.object({
 });
 export type QuestionNotesBase = z.infer<typeof QuestionNotesBase>;
 
-/** One use of a knob on a question, with the question as it was before (for undo). */
+/**
+ * A question that breaking one up put in its place: its name, whether it was in the plan already, and the places it was
+ * put that it did not have before (the broken-up question's own: the options above it, and the first questions), so
+ * undoing takes back just those.
+ */
+export const KnobPart = z.object({
+  name: QualifiedName,
+  existed: z.boolean(),
+  edges: z.array(PlanEdge).max(50).default([]),
+  root: z.boolean().default(false),
+});
+export type KnobPart = z.infer<typeof KnobPart>;
+
+/** One use of a knob on a question, with the question as it was before (for undo), and what breaking it up added. */
 export const KnobUse = z.object({
   knob: PlanKnob,
   by: ActorId,
@@ -93,6 +106,8 @@ export const KnobUse = z.object({
   model: z.string().optional(),
   cost: Usd.min(0).default(0),
   before: z.object({ question: z.string(), options: z.array(PlanOption), notes: QuestionNotesBase.optional() }),
+  /** Break it up: the questions that took its place. */
+  parts: z.array(KnobPart).max(10).optional(),
 });
 export type KnobUse = z.infer<typeof KnobUse>;
 

@@ -19,17 +19,17 @@ const props = withDefaults(defineProps<{
   /** A line above the description (a deeper planning's card says what it did). */
   lead?: string;
 }>(), { lead: '' });
-const emit = defineEmits<{ deeper: [under: QualifiedName | undefined] }>();
+const emit = defineEmits<{ deeper: [under: QualifiedName | undefined, model?: string] }>();
 
 const stores = useStoresIfAny();
 const open = ref(false);
 const limited = computed(() => (props.plan.stop === 'complete' ? '' : PLAN_STOP_WORDS[props.plan.stop]));
 const deepening = ref(false);
 
-function deeper(under: QualifiedName | undefined): void {
+function deeper(under: QualifiedName | undefined, model?: string): void {
   open.value = false;
   deepening.value = true;
-  emit('deeper', under);
+  emit('deeper', under, model);
   setTimeout(() => { deepening.value = false; }, 1500);
 }
 </script>

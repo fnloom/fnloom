@@ -24,7 +24,7 @@ export const ROLE_WORDS = {
     label: 'Context metadata', about: 'Writes each context item as the question it answers, when it applies and who asked, and splits an item that answers several questions. When not set it uses the decision model if that model can chat, else the chat model.',
     can: 'chat',
   },
-  plan: { label: 'Planning', about: 'Turns a goal into a plan: the questions to settle, options for each, and what each option leads to. Called only while a plan is made or planned deeper.', can: 'chat' },
+  plan: { label: 'Planning', about: 'Turns a goal into a plan: the questions to settle, options for each, and what each option leads to. Called while a plan is made or planned deeper (unless the person picks another model there), and for the plan viewer’s quick knobs.', can: 'chat' },
   plan_agent: {
     label: 'Plan agent', about: 'Researches a plan with read fns (web pages, files, data) and stages the cited context it finds for you to approve with the plan. Its own settings (instructions, steps, research limits) are on its agent page. When not set it uses the Chat model.',
     can: 'chat',
@@ -124,8 +124,8 @@ export const ROLE_PITCH = {
     pick: 'A small, cheap chat model: it runs once for every new item.',
   },
   plan: {
-    powers: 'Writes a plan’s questions and each question’s options, breadth first: “plan …” in a chat, New plan on the Context page, and Plan deeper. It does not research; the Plan agent role does.',
-    calls: 'Only when someone makes a plan or presses Plan deeper. One call writes the first questions; then one call per open question writes its options and what each leads to, level by level, up to three at once, until the plan’s time, cost or size limit is reached. A plan is usually a few to a few dozen calls.',
+    powers: 'Writes a plan’s questions and each question’s options, breadth first: “plan …” in a chat, New plan on the Context page, and Plan deeper (unless a model is picked there). Also the quick knobs in the plan viewer: more options, condense, break up, simpler words, recommend. It does not research; the Plan agent role does.',
+    calls: 'When someone makes a plan or presses Plan deeper, and once for each knob pressed on a question. One call writes the first questions; then one call per open question writes its options and what each leads to, level by level, up to three at once, until the plan’s time, cost or size limit is reached. A plan is usually a few to a few dozen calls.',
     withIt: 'A plan lists every question to settle first, the options for each, and what each option leads to. Before a question joins the plan, search by meaning and the Decisions model check whether your context already asks or answers it, so it appears once and known answers are filled in.',
     without: 'No plans can be made: “plan …” in a chat and New plan don’t run, and no other model stands in. (Plans also need the Decisions model and search by meaning.)',
     pick: 'A strong reasoning model: it decides what the plan covers, so a better one asks sharper questions and more useful options. A cheaper one costs less per plan but its questions are more generic; the plan’s cost limit stops either.',

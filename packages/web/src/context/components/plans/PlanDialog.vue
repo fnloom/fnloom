@@ -10,13 +10,24 @@
  * markdown export are in the footer. Two more tabs beside the questions: Staged context (what the plan's research found,
  * waiting for approval, with each item's choice and the approve buttons, and the research runs under it) and Context (a
  * search within the plan's context).
+ *
+ * The plan's people-only notes are read beside it (`ContextPlansStore.notes`): each question shows its own (a
+ * recommendation, why it matters, pictures, files, a before/after slider, each option's pros and cons) and offers the
+ * knob menu; a knob runs as the person's own run (`hub/ctx_plan_knob`) with a spinner on that question, then a toast
+ * with Undo. "Research this more" opens the research form on that question, filled from the plan's last research. The
+ * Staged tab shows each item's quotes, attachments and the item it matched, side by side. "Plan deeper" uses the model
+ * picked above the outline (blank: the Plan role's).
  */
-import type { PlanAnswer, PlanReason, QualifiedName, RunId } from '@fnloom/core';
-import { computed, nextTick, ref, watch } from 'vue';
+import { Json, PlanKnobResult, type PlanAnswer, type PlanKnobArgs, type PlanReason, type PlanResearchArgs, type QualifiedName, type RunId } from '@fnloom/core';
+import { hub } from '@fnloom/sdk';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import LoadState from '../../../admin/components/LoadState.vue';
 import { useStores } from '../../../state/stores.ts';
+import { PersonRuns, runsDeps } from '../../../system-pages/runs.ts';
 import { copyText, UiButton, UiDialog, UiSegmented, UiTabs, type TabItem } from '../../../ui/index.ts';
 import { exportName, outlineItems, outlineRows, planLine, stagedWaiting } from '../../logic/plans.ts';
+import { KNOB_DOING, knobArgs, notesByQuestion, notesByStaged, type KnobMenuEntry } from '../../logic/plan-notes.ts';
+import PlanModelField from './PlanModelField.vue';
 import PlanContextList from './PlanContextList.vue';
 import PlanGraph from './PlanGraph.vue';
 import PlanQuestionRow from './PlanQuestionRow.vue';
@@ -27,9 +38,11 @@ import PlanResearchRuns from './PlanResearchRuns.vue';
 
 const props = withDefaults(defineProps<{ run: RunId; canDeepen?: boolean }>(), { canDeepen: true });
 const open = defineModel<boolean>('open', { required: true });
-const emit = defineEmits<{ deeper: [under: QualifiedName | undefined] }>();
+const emit = defineEmits<{ deeper: [under: QualifiedName | undefined, model?: string] }>();
 
-const { context, toasts } = useStores();
+const { chat, context, toasts } = useStores();
+const runs = new PersonRuns(runsDeps(chat));
+onBeforeUnmount(() => { runs.close(); });
 const plans = context.plans;
 const view = ref<'outline' | 'graph'>('outline');
 const VIEWS = [{ value: 'outline', label: 'Outline', icon: 'list' }, { value: 'graph', label: 'Graph', icon: 'graph' }] as const;
@@ -42,6 +55,55 @@ context.follow();
 const plan = computed(() => (plans.open.value.value?.run === props.run ? plans.open.value.value.plan : undefined));
 const items = computed(() => (plan.value === undefined ? [] : outlineItems(outlineRows(plan.value))));
 const deeper = computed(() => new Set(plans.deeper.value));
+const questionNotes = computed(() => notesByQuestion(plans.notes.value.value?.run === props.run ? plans.notes.value.value : undefined));
+const stagedNotes = computed(() => notesByStaged(plans.notes.value.value?.run === props.run ? plans.notes.value.value : undefined));
+/** The model planning deeper uses ('' for the Plan role's). */
+const deeperModel = ref('');
+/** The research form opened on one question (`PlanResearchButton` without its button). */
+const research = ref<{ show: () => Promise<void> } | null>(null);
+const researchFocus = ref<QualifiedName | undefined>(undefined);
+const researchPrefill = ref<PlanResearchArgs | undefined>(undefined);
+
+/** Plan deeper (here, or the whole plan), with the model picked. */
+function goDeeper(under: QualifiedName | undefined): void {
+  emit('deeper', under, deeperModel.value === '' ? undefined : deeperModel.value);
+}
+
+/** What a knob running on a question is doing, for its spinner. */
+function knobbingFor(name: QualifiedName): string | undefined {
+  const now = plans.knobbing.value;
+  return now?.question === name ? KNOB_DOING[now.knob] : undefined;
+}
+
+/** Run a knob (or undo) on a question as the person's own run, then show what it did, with Undo. */
+async function runKnob(args: PlanKnobArgs): Promise<void> {
+  if (plans.knobbing.value !== undefined) return;
+  plans.knobbing.value = { question: args.question, knob: args.knob };
+  try {
+    const outcome = await runs.run(hub.fns.ctx_plan_knob.name, Json.parse(args));
+    if (!outcome.ok) { toasts.error(args.knob === 'undo' ? "Couldn't undo that" : "Couldn't change the question", outcome.problem); return; }
+    const result = PlanKnobResult.safeParse(outcome.output);
+    if (!result.success) { toasts.error("Couldn't read what the knob did"); return; }
+    plans.knobbed(result.data);
+    if (args.knob === 'undo') { toasts.ok(result.data.message); return; }
+    toasts.push({ tone: 'ok', title: result.data.message, action: { label: 'Undo', run: () => { void runKnob({ run: props.run, question: args.question, knob: 'undo' }); } }, duration: 10_000 });
+  } finally {
+    plans.knobbing.value = undefined;
+  }
+}
+
+/** A knob from a question's menu: "Research this more" opens the research form on it; any other runs. */
+async function knob(name: QualifiedName, entry: KnobMenuEntry): Promise<void> {
+  if (entry.knob === 'research') {
+    const last = plans.notes.value.value?.research;
+    researchFocus.value = name;
+    researchPrefill.value = last === undefined ? undefined : { ...last, focus: name };
+    await nextTick();
+    await research.value?.show();
+    return;
+  }
+  await runKnob(knobArgs(props.run, name, entry));
+}
 const tabs = computed<readonly TabItem<PlanTab>[]>(() => [
   { value: 'questions', label: 'Questions' },
   { value: 'staged', label: 'Staged context', count: plan.value === undefined ? 0 : stagedWaiting(plan.value) },
@@ -87,7 +149,7 @@ async function copy(): Promise<void> {
       <div v-if="plan" class="plan">
         <UiTabs v-model="tab" :tabs="tabs" label="Plan" data-testid="plan-tabs" />
         <template v-if="tab === 'staged'">
-          <PlanStagedList :run="run" :staged="plan.staged" />
+          <PlanStagedList :run="run" :staged="plan.staged" :notes="stagedNotes" />
           <PlanResearchRuns :plan="plan" />
         </template>
         <PlanContextList v-else-if="tab === 'context'" :run="run" :revision="plan.revision" />
@@ -95,12 +157,14 @@ async function copy(): Promise<void> {
           <p class="line" data-testid="plan-dialog-counts">{{ planLine(plan) }}</p>
           <UiSegmented v-model="view" :options="VIEWS" label="Plan view" data-testid="plan-view" />
         </div>
+        <PlanModelField v-if="tab === 'questions' && canDeepen" v-model="deeperModel" label="Plans deeper with" fallback="The Plan role's model" testid="plan-deeper-model" />
         <ul v-if="tab === 'questions' && view === 'outline'" class="outline" data-testid="plan-outline">
           <template v-for="(item, index) in items" :key="item.kind === 'row' ? `${item.row.question.name}-${index}` : `ruled-${item.by.name}`">
             <PlanQuestionRow
               v-if="item.kind === 'row'" :row="item.row" :busy="plans.busyQuestion.value === item.row.question.name"
-              :deeper="deeper.has(item.row.question.name)" :can-deepen="canDeepen"
-              @answer="answer({ answer: $event })" @reason="answer({ reason: $event })" @deeper="emit('deeper', $event)" @jump="jump"
+              :deeper="deeper.has(item.row.question.name)" :can-deepen="canDeepen" :notes="questionNotes.get(item.row.question.name)" :knobbing="knobbingFor(item.row.question.name)"
+              @answer="answer({ answer: $event })" @reason="answer({ reason: $event })" @deeper="goDeeper($event)" @jump="jump"
+              @knob="knob(item.row.question.name, $event)" @undo="runKnob({ run, question: item.row.question.name, knob: 'undo' })"
             />
             <PlanRuledOutGroup
               v-else :group="item" :busy="plans.busyQuestion.value === item.by.name"
@@ -115,8 +179,11 @@ async function copy(): Promise<void> {
       <UiButton variant="ghost" icon="copy" data-testid="plan-copy" @click="copy">Copy markdown</UiButton>
       <UiButton variant="ghost" icon="download" data-testid="plan-export" @click="download">Export</UiButton>
       <PlanResearchButton v-if="plan" :run="run" :description="plan.description" :target="plan.target" />
-      <UiButton v-if="canDeepen" icon="tree" data-testid="plan-deeper" @click="emit('deeper', undefined)">Plan deeper</UiButton>
+      <UiButton v-if="canDeepen" icon="tree" data-testid="plan-deeper" @click="goDeeper(undefined)">Plan deeper</UiButton>
     </template>
+    <PlanResearchButton
+      v-if="plan" ref="research" :run="run" :description="plan.description" :target="plan.target" :focus="researchFocus" :prefill="researchPrefill" :button="false"
+    />
   </UiDialog>
 </template>
 

@@ -4,6 +4,7 @@
  * and context. As the hub starts it gives the indexer its reader (the hub's own resources, and every resource cut in
  * its primary form); forms and context changes reach browsers through the bus (`resource.forms`, `context.changed`).
  */
+import { offeredModelChoice } from '../models/offered.ts';
 import { PeopleRules } from '../access/people.ts';
 import { ApiError } from '@ayepi/core';
 import { ConnectionId, type QualifiedName, type ResolvedRole, type ResourceUri } from '@fnloom/core';
@@ -88,7 +89,15 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
   const questions = createContextQuestions({
     store, bus, log, clock, hubActor, graph: () => hub.contextor.graph, indexer: () => hub.index.indexer, search: () => hub.index.search,
     decider: () => hub.models.decider, llm: () => hub.execution.llm, metadataModel: () => hub.models.roles.resolve('metadata'),
-    planModel: () => hub.models.roles.resolve('plan'), embedderReady: () => hub.index.embedders.active() !== undefined, runs: () => hub.execution.runs,
+    planModel: () => hub.models.roles.resolve('plan'),
+    // a model a plan asks for by name: a category, or one the hub offers that zero data retention allows
+    pickPlanModel: async (name) => {
+      const found = await offeredModelChoice({ store, models: () => hub.execution.llm.models() }, name, 'the Plan role\'s');
+      if ('problem' in found) return found;
+      const resolved = await hub.models.roles.resolveModel('plan', { model: found.choice });
+      return 'model' in resolved ? resolved : { problem: resolved.problem };
+    },
+    embedderReady: () => hub.index.embedders.active() !== undefined, runs: () => hub.execution.runs,
     // the plan agent's check model, when an admin pinned one; saving its settings declares the agent again
     resolveModel: async (model) => {
       const resolved = await hub.models.roles.resolveModel('plan', { model });

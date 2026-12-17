@@ -5,12 +5,19 @@
  * words go in the text area and are saved with Save. A ruled-out question is drawn greyed with why, and its reason can
  * be written in the person's own words. A question shown in full further up only points back to it. A first question
  * that options further down also raise names those options in one small line, each a link to its question.
+ *
+ * Its people-only notes show under it (`PlanQuestionNotes`: a recommendation, why it matters, pictures and files, a
+ * before/after slider, each option's pros and cons). An open question offers the knob menu (more options, condense,
+ * break it up, simpler words, research this more, not now / I don't know, recommend), a spinner while one runs, and
+ * Undo for the last knob used on it; a parked question says so.
  */
-import { planAnswered, type PlanAnswer, type PlanQuestion, type PlanReason, type QualifiedName } from '@fnloom/core';
+import { planAnswered, type PlanAnswer, type PlanQuestion, type PlanReason, type QualifiedName, type QuestionNotes } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { links } from '../../../app/routes.ts';
-import { UiBadge, UiButton, UiIcon, UiTextarea } from '../../../ui/index.ts';
+import { UiBadge, UiButton, UiIcon, UiMenu, UiSpinner, UiTextarea, type MenuItem } from '../../../ui/index.ts';
+import { hasQuestionNotes, knobMenu, lastKnob, optionNotes, parkedWords, type KnobMenuEntry } from '../../logic/plan-notes.ts';
+import PlanQuestionNotes from './PlanQuestionNotes.vue';
 import { ASKED_BY_WORDS, questionState, type OutlineRow } from '../../logic/plans.ts';
 
 const props = withDefaults(defineProps<{
@@ -20,8 +27,14 @@ const props = withDefaults(defineProps<{
   deeper?: boolean;
   /** Whether planning deeper can be started from here. */
   canDeepen?: boolean;
-}>(), { busy: false, deeper: false, canDeepen: true });
-const emit = defineEmits<{ answer: [answer: PlanAnswer]; reason: [reason: PlanReason]; deeper: [under: QualifiedName]; jump: [name: QualifiedName] }>();
+  /** Its people-only notes, when it has any. */
+  notes?: QuestionNotes | undefined;
+  /** What a knob running on it is doing ("Condensing…"), while one runs. */
+  knobbing?: string | undefined;
+  /** Whether knobs are offered (the plan's own viewer). */
+  knobs?: boolean;
+}>(), { busy: false, deeper: false, canDeepen: true, notes: undefined, knobbing: undefined, knobs: true });
+const emit = defineEmits<{ answer: [answer: PlanAnswer]; reason: [reason: PlanReason]; deeper: [under: QualifiedName]; jump: [name: QualifiedName]; knob: [entry: KnobMenuEntry]; undo: [] }>();
 
 const question = computed<PlanQuestion>(() => props.row.question);
 const state = computed(() => questionState(question.value, props.row.live));
@@ -34,6 +47,17 @@ watch(() => question.value.text, (next) => { text.value = next ?? ''; });
 watch(() => question.value.statusReason, (next) => { reason.value = next ?? ''; });
 const textChanged = computed(() => text.value.trim() !== (question.value.text ?? '').trim());
 const unplanned = computed(() => !question.value.planned && !planAnswered(question.value));
+const parked = computed(() => parkedWords(question.value.parked));
+/** The knobs it offers: an open question of the plan's own, not answered yet. */
+const menu = computed(() => (props.knobs && !out.value && !known.value && !planAnswered(question.value) ? knobMenu(question.value) : []));
+const menuItems = computed<MenuItem<string>[]>(() => menu.value.map((entry) => ({ value: entry.id, label: entry.label, icon: entry.icon })));
+const undo = computed(() => (props.knobs ? lastKnob(props.notes) : undefined));
+const showNotes = computed(() => props.notes !== undefined && !out.value && (hasQuestionNotes(props.notes) || question.value.options.some((option) => optionNotes(props.notes, option.id) !== undefined)));
+
+function chooseKnob(id: string): void {
+  const entry = menu.value.find((one) => one.id === id);
+  if (entry !== undefined) emit('knob', entry);
+}
 
 function toggle(id: string): void {
   if (out.value || known.value) return;
@@ -83,9 +107,25 @@ function saveReason(): void {
       <div class="facts">
         <UiBadge :tone="state.tone" data-testid="plan-question-state">{{ state.label }}</UiBadge>
         <span v-if="question.askedBy" class="faint">{{ ASKED_BY_WORDS[question.askedBy] ?? question.askedBy }}</span>
+        <UiBadge v-if="parked" tone="warn" data-testid="plan-question-parked" :title="notes?.parked?.note">{{ parked }}</UiBadge>
         <RouterLink class="faint item-link" :to="links.contextItem(question.name)" data-testid="plan-question-item" :title="`Open ${question.name} on its context page to edit it`">
           <UiIcon name="edit" :size="12" /> Context item
         </RouterLink>
+        <span class="knob-bar">
+          <span v-if="knobbing" class="knobbing" role="status" data-testid="plan-knob-busy"><UiSpinner :size="12" /> {{ knobbing }}</span>
+          <template v-else>
+            <button v-if="undo" type="button" class="link small" data-testid="plan-knob-undo" :title="`Put the question back as it was before`" @click="emit('undo')">
+              <UiIcon name="undo" :size="12" /> {{ undo.label }}
+            </button>
+            <UiMenu v-if="menuItems.length > 0" :items="menuItems" :label="`Change “${question.question}”`" @select="chooseKnob">
+              <template #opener="{ toggle: openMenu, attrs }">
+                <button type="button" class="knob-open" v-bind="attrs" :disabled="busy" data-testid="plan-knob-menu" @click="openMenu">
+                  <UiIcon name="sparkles" :size="12" /> Change
+                </button>
+              </template>
+            </UiMenu>
+          </template>
+        </span>
       </div>
       <p v-if="out" class="reason" data-testid="plan-question-reason">
         <template v-if="!editingReason">
@@ -111,6 +151,7 @@ function saveReason(): void {
         </button>
       </div>
       <p v-else-if="unplanned" class="faint">No options yet: planning deeper writes them.</p>
+      <PlanQuestionNotes v-if="showNotes && notes" :question="question" :notes="notes" />
       <div v-if="!out && !known" class="own">
         <UiTextarea v-model="text" label="Your own detail" placeholder="Anything the options leave out" :rows="1" :max-rows="6" :disabled="busy" data-testid="plan-question-text" />
         <div class="row-actions">
@@ -136,6 +177,15 @@ function saveReason(): void {
 .words { margin: 0; font-size: var(--text-md); font-weight: var(--weight-medium); line-height: 1.35; overflow-wrap: anywhere; }
 .via { color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.knob-bar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; }
+.knobbing { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: var(--text-xs); }
+.knob-open {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 2px var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-full);
+  background: var(--surface); color: var(--text-dim); font-size: var(--text-xs); cursor: pointer;
+}
+.knob-open:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.knob-open:focus-visible { outline: none; box-shadow: var(--ring); }
+.link.small { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); }
 .faint { margin: 0; color: var(--text-faint); font-size: var(--text-xs); }
 .item-link { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
 .item-link:hover { color: var(--accent); }

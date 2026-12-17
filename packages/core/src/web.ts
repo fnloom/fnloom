@@ -52,8 +52,9 @@ import {
   ContextMergeArgs, ContextMergeResult, ContextMetadataView, ContextNotDuplicateArgs, ContextReextractArgs, ContextReextractResult, ContextReviewPage, ContextReviewQuery,
   ContextStatusArgs, ContextStatusResult, NewContextStatus, NewContextStatusView,
 } from './context-questions.ts';
-import { ContextAnswerArgs, ContextAnswerResult, ContextPlanGetArgs, ContextPlansPage, ContextPlansQuery, ContextPlanView } from './context-plan.ts';
+import { ContextAnswerArgs, ContextAnswerResult, ContextPlanGetArgs, ContextPlanRef, ContextPlansPage, ContextPlansQuery, ContextPlanView } from './context-plan.ts';
 import { PlanAgentView, PlanResearchChoices, SetPlanAgentArgs } from './plan-research.ts';
+import { PlanNotesView } from './plan-knobs.ts';
 import { ContextTrace, ContextTraceArgs, ContextTraceId, ContextTracesPage, ContextTracesQuery, TraceStep } from './context-trace.ts';
 import {
   ContextActivityQuery, ContextActivityView, ContextCostsQuery, ContextCostsView, ContextDatasetArgs, ContextDatasetResult, ContextFeedbackArgs, ContextFeedbackId, ContextFeedbackPage,
@@ -1064,6 +1065,8 @@ export const contextPlanSlice = mergeSpecs(
       answerPlan: { body: ContextAnswerArgs, response: ContextAnswerResult, ws: 'answerPlan' },
       /** The systems research may read with for the person (each with its read fns and instances), and the limits it gets. */
       planResearchChoices: { body: z.object({}), response: PlanResearchChoices, ws: 'planResearchChoices' },
+      /** A plan's people-only notes for its viewer: each question's, each staged item's with its matches, and its last research's args (never read by a model). */
+      planNotes: { body: ContextPlanRef, response: PlanNotesView, ws: 'planNotes' },
     }),
   }),
   spec({

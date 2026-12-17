@@ -55,6 +55,7 @@ export function contextApi(hub: Hub) {
     answerPlan: hub.caller('answerPlan'),
     // research (`hub/ctx_plan_research`): what its form may offer; the plan agent's settings (admins)
     researchChoices: hub.caller('planResearchChoices', { dedupe: true }),
+    planNotes: hub.caller('planNotes', { lastOnly: true }),
     planAgent: hub.caller('planAgent'),
     setPlanAgent: hub.caller('setPlanAgent'),
     /** A search within one plan's context (`{ plan }`: its questions, what it found and added, what it relies on, its summary). */

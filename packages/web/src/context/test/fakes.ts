@@ -69,6 +69,7 @@ export function fakeContextApi(graph = fixtureGraph(), who: ReviewWho = { actor:
       plan: fakeCaller<'contextPlan'>((body) => answer(() => plans.get(body))),
       answerPlan: fakeCaller<'answerPlan'>((args) => answer(() => plans.answer(args, who.actor))),
       researchChoices: fakeCaller<'planResearchChoices'>(() => answer(() => plans.choices())),
+      planNotes: fakeCaller<'planNotes'>((body) => answer(() => plans.notesView(body.run))),
       planAgent: fakeCaller<'planAgent'>(() => answer(() => plans.agent())),
       setPlanAgent: fakeCaller<'setPlanAgent'>((args) => answer(() => plans.setAgent(SetPlanAgentArgs.parse(args ?? {})))),
       searchPlan: fakeCaller<'searchFns'>((query) => answer(() => plans.search(FnSearchQuery.parse(query ?? {})))),

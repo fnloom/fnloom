@@ -2,13 +2,16 @@
  * A plan double for the web's tests and the mock hub: one sample plan (`samplePlan`, some questions answered, some
  * ruled out, one with no options yet, and context its research staged of every class) and the plan endpoints answered
  * the way the hub answers them (the rules are core's: `settlePlan`, `plannedStatus`, `planCounts`, `planMarkdown`),
- * with approving its staged context and a search within it, simply.
+ * with approving its staged context and a search within it, simply. Its people-only notes (why, pros and cons, pictures,
+ * a comparison, a recommendation, staged items' quotes) and the viewer's knobs are answered the same way, the knobs'
+ * model replaced by fixed words.
  */
 import {
   ActorId, ContextPlan, defaultApproveChoice, InstanceName, planAnswered, planCounts, planMarkdown, plannedStatus, PLAN_LIMIT_DEFAULTS, QualifiedName, RunId, settlePlan, SystemName,
   type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlanView, type FnSearchHit, type FnSearchPage, type FnSearchQuery,
   PlanAgentDef, PlanResearchArgs, PlanResearchChoices, type ApprovalPreview, type PlanAgentView, type SetPlanAgentArgs,
   type PlanApproveArgs, type PlanApproveChoice, type PlanApproveResult, type PlanQuestion, type PlanStaged, type PlanStagedState,
+  PlanKnobResult, QuestionNotes, type KnobUse, type PlanKnobArgs, type PlanNotesView, type StagedNotes,
 } from '@fnloom/core';
 
 /** The sample plan's run. */
@@ -193,6 +196,58 @@ export function settled(plan: ContextPlan): ContextPlan {
   return { ...next, counts: planCounts(next) };
 }
 
+/** The pictures the sample plan's notes compare (the mock hub's library holds them), and one it shows. */
+export const PLAN_PICTURES = { now: 'hub://resources/plans/report-now.svg', next: 'hub://resources/plans/report-next.svg', chart: 'fs://work/art/logo.png' } as const;
+
+/** The sample plan's notes: why its open questions matter, options' pros and cons, pictures, a comparison, a recommendation. */
+export function sampleNotes(now: number): Map<QualifiedName, QuestionNotes> {
+  const notes = new Map<QualifiedName, QuestionNotes>();
+  notes.set(PLAN_Q.ready, QuestionNotes.parse({
+    why: 'The day it is ready decides who can act on it the same week.',
+    repercussions: ['Monday needs the spreadsheet updated by 9 am, which the team does now.', 'Friday leaves the weekend for corrections nobody makes.'],
+    options: [
+      { option: 'o1', pros: ['Matches when the spreadsheet is updated', 'Fresh for the Monday meeting'], cons: ['Nothing on Friday to plan the next week with'], repercussions: ['The read must run before 9:30 am'] },
+      { option: 'o2', pros: ['The week is complete by then'], cons: ['Late changes on Friday are missed', 'Nobody reads it over the weekend'] },
+    ],
+    attachments: [
+      { kind: 'image', uri: PLAN_PICTURES.chart, title: 'This week\'s chart', caption: 'What the report shows today.' },
+      { kind: 'file', uri: 'fs://laptop/reports/weekly/README.md', title: 'README.md', source: { type: 'file', system: 'fs', instance: 'laptop', path: 'reports/weekly/README.md', lines: [12, 30], run: FILE_READ } },
+      { kind: 'link', uri: 'https://support.example.com/sheets/api-limits', title: 'Sheets API limits' },
+    ],
+    compares: [{ before: PLAN_PICTURES.now, after: PLAN_PICTURES.next, beforeLabel: 'Now', afterLabel: 'In the app', caption: 'The report as the team sees it, and as the app would show it.' }],
+    recommendation: { options: ['o1'], reasons: ['The spreadsheet is updated by 9 am on Mondays (staged from the team\'s README).', 'The team meets on Monday, so the numbers are read the day they are made.'], model: 'plan-model', at: now - 600_000 },
+  }));
+  notes.set(PLAN_Q.often, QuestionNotes.parse({ why: 'Reading too often uses the Sheets API\'s read quota; too rarely and the report is stale.', parked: undefined }));
+  return notes;
+}
+
+/** The sample plan's staged items' notes: their quotes and checks. */
+function sampleStagedNotes(now: number): Map<QualifiedName, StagedNotes> {
+  const check = (kind: PlanStaged['class'], matches: PlanStaged['matches']): StagedNotes['check'] => ({ class: kind, matches, by: 'decide', model: 'decide-model', at: now - 3_600_000, contentHash: 'h' });
+  return new Map<QualifiedName, StagedNotes>([
+    [STAGED_Q.schedule, { quotes: ['The sheet is filled in by 9 am every Monday.'], attachments: [], check: check('new', []) }],
+    [STAGED_Q.owner, { quotes: ['Dana took the weekly report over in October.'], attachments: [], check: check('updates', [{ name: EXISTING_Q.owner, class: 'updates', probability: 0.91 }]) }],
+    [STAGED_Q.format, { quotes: ['Send the report as a PDF attachment.'], attachments: [], check: check('conflicts', [{ name: EXISTING_Q.format, class: 'conflicts', probability: 0.87 }]) }],
+    [STAGED_Q.limit, { quotes: ['300 read requests per minute per project.'], attachments: [], check: check('new', []), recheck: { at: now - 60_000, changed: true, diff: '- 300 reads a minute per project\n+ 500 reads a minute per project' } }],
+  ]);
+}
+
+/** What the items the sample plan's staged context matched say now. */
+const MATCHED: Readonly<Record<string, { readonly title: string; readonly question: string; readonly text: string }>> = {
+  [EXISTING_Q.owner]: { title: 'Who owns the weekly report', question: 'Who owns the weekly report?', text: 'Sam owns the weekly report and sends it out.' },
+  [EXISTING_Q.format]: { title: 'How the report is shared', question: 'How is the weekly report shared?', text: 'The report is shared as a link to the spreadsheet.' },
+  [EXISTING_Q.sheet]: { title: 'The team sheet', question: 'What is the team sheet called?', text: 'The team sheet is called Weekly numbers.' },
+};
+
+/** What each staged item of the sample plan says. */
+const STAGED_TEXT: Readonly<Record<string, { readonly question: string; readonly text: string }>> = {
+  [STAGED_Q.schedule]: { question: 'When is the spreadsheet updated?', text: 'The spreadsheet is filled in by 9 am every Monday.' },
+  [STAGED_Q.limit]: { question: 'How many reads does the Sheets API allow?', text: 'The Sheets API allows 300 reads a minute per project.' },
+  [STAGED_Q.owner]: { question: 'Who owns the weekly report?', text: 'Dana owns the weekly report now; she took it over in October.' },
+  [STAGED_Q.format]: { question: 'How is the weekly report shared?', text: 'The report is sent as a PDF attachment, not a link.' },
+  [STAGED_Q.sheet]: { question: 'What is the team sheet called?', text: 'The team sheet is called “Weekly numbers”.' },
+};
+
 /** The sample plan's summary item, once it is approved. */
 export const SAMPLE_SUMMARY = QualifiedName.parse('hub/plan.p-5a1c0d99');
 
@@ -207,10 +262,128 @@ export class PlanDouble {
   agentVersions = 1;
 
   readonly by: ActorId;
+  /** Each question's notes, and each staged item's. */
+  readonly notes: Map<QualifiedName, QuestionNotes>;
+  readonly stagedNotes: Map<QualifiedName, StagedNotes>;
+  /** The knobs used, by run (for the tests). */
+  readonly knobs: PlanKnobArgs[] = [];
 
   constructor(by: ActorId, now = Date.now(), run: RunId = SAMPLE_PLAN_RUN) {
     this.by = by;
     this.plans.set(run, { plan: samplePlan(now, by), createdAt: now - 4_000_000 });
+    this.notes = sampleNotes(now);
+    this.stagedNotes = sampleStagedNotes(now);
+  }
+
+  /** The `planNotes` endpoint: the plan's questions' notes, its staged items' words and matches, its last research. */
+  notesView(run: RunId): PlanNotesView {
+    const plan = this.#plan(run);
+    return {
+      run,
+      questions: plan.questions.flatMap((one) => { const found = this.notes.get(one.name); return found === undefined ? [] : [{ question: one.name, notes: found }]; }),
+      staged: plan.staged.map((one) => {
+        const said = STAGED_TEXT[one.name];
+        const notes = this.stagedNotes.get(one.name);
+        return {
+          name: one.name, text: said?.text ?? one.title, ...(said === undefined ? {} : { question: said.question }), ...(notes === undefined ? {} : { notes }),
+          matched: one.matches.flatMap((match) => { const known = MATCHED[match.name]; return known === undefined ? [] : [{ name: match.name, ...known }]; }),
+        };
+      }),
+      research: RESEARCH_ARGS(run),
+    };
+  }
+
+  /**
+   * `hub/ctx_plan_knob` as the hub answers it, its model's words fixed: more options adds one, condense merges the last
+   * two, break it up makes two questions, simpler words prefix the question, a recommendation names the first option.
+   */
+  knob(args: PlanKnobArgs, by: ActorId): PlanKnobResult {
+    this.knobs.push(args);
+    const plan = structuredClone(this.#plan(args.run));
+    const one = plan.questions.find((each) => each.name === args.question);
+    if (one === undefined) throw new Error(`${args.question} is not a question of this plan`);
+    const notes = this.notes.get(one.name) ?? QuestionNotes.parse({});
+    const { knobs: used, ...base } = notes;
+    if (args.knob === 'research') {
+      return PlanKnobResult.parse({ run: args.run, question: one.name, knob: 'research', plan, notes, changed: [], cost: 0, message: 'Research this question.', research: { ...RESEARCH_ARGS(args.run), focus: one.name } });
+    }
+    if (args.knob === 'undo') {
+      const last = used.at(-1);
+      if (last === undefined) throw new Error('no knob was used on that question');
+      one.question = last.before.question;
+      one.options = last.before.options;
+      delete one.parked;
+      if (last.before.notes?.parked !== undefined) one.parked = last.before.notes.parked.kind;
+      if (last.knob === 'break_up') {
+        const parts = new Set(one.brokenInto ?? []);
+        delete one.brokenInto;
+        plan.questions = plan.questions.filter((each) => !parts.has(each.name));
+        plan.roots = plan.roots.filter((name) => !parts.has(name));
+      }
+      const back = QuestionNotes.parse({ ...(last.before.notes ?? {}), knobs: used.slice(0, -1) });
+      return this.#knobbed(args, plan, one.name, back, `Undid ${last.knob.replace('_', ' ')}.`, 0);
+    }
+    const use: KnobUse = { knob: args.knob, by, at: Date.now(), model: 'plan-model', cost: args.knob === 'park' ? 0 : 0.002, before: { question: one.question, options: structuredClone(one.options), notes: base } };
+    let next: QuestionNotes = { ...notes, knobs: [...used, use] };
+    let message = '';
+    const changed: QualifiedName[] = [one.name];
+    switch (args.knob) {
+      case 'more_options': {
+        const id = `o${String(one.options.length + 1)}`;
+        one.options = [...one.options, { id, label: 'When the numbers change', detail: 'Ready whenever the spreadsheet changes, any day.', raises: [], later: ['How quickly must a change show?'] }];
+        message = '1 more option: When the numbers change.';
+        break;
+      }
+      case 'condense': {
+        one.question = one.question.replace(/ each week\?$/, '?').replace(/^When should the report be ready\?$/, 'When is it ready?');
+        const [first, ...rest] = one.options;
+        if (first !== undefined) one.options = [first, { id: 'o2', label: rest.map((option) => option.label).join(' or ') || 'Later', raises: rest.flatMap((option) => option.raises) }];
+        message = `Condensed to ${String(one.options.length)} options.`;
+        break;
+      }
+      case 'break_up': {
+        const parts = [
+          question(QualifiedName.parse('hub/plan.q-5a1c0d21'), 'Which day should the report be ready?', one.depth, { parents: one.parents, options: [{ id: 'o1', label: 'Monday', raises: [] }, { id: 'o2', label: 'Friday', raises: [] }] }),
+          question(QualifiedName.parse('hub/plan.q-5a1c0d22'), 'By what time of day should it be ready?', one.depth, { parents: one.parents, options: [{ id: 'o1', label: 'Before 9 am', raises: [] }, { id: 'o2', label: 'By noon', raises: [] }] }),
+        ];
+        plan.questions.push(...parts);
+        if (plan.roots.includes(one.name)) plan.roots.push(...parts.map((part) => part.name));
+        one.brokenInto = parts.map((part) => part.name);
+        use.parts = parts.map((part) => ({ name: part.name, existed: false, edges: [], root: plan.roots.includes(part.name) }));
+        changed.push(...parts.map((part) => part.name));
+        message = `Broken up into ${parts.map((part) => `'${part.question}'`).join(', ')}.`;
+        break;
+      }
+      case 'reword': {
+        one.question = `In plain words: ${one.question.charAt(0).toLowerCase()}${one.question.slice(1)}`;
+        message = args.options === true ? 'Reworded, with its options.' : 'Reworded.';
+        break;
+      }
+      case 'park': {
+        const kind = args.park ?? 'not_now';
+        if (kind === 'none') { delete one.parked; const { parked: _gone, ...rest } = next; next = rest; message = 'Back among the decisions to make.'; break; }
+        one.parked = kind;
+        next = { ...next, parked: { kind, by, at: Date.now(), ...(args.text === undefined ? {} : { note: args.text }) } };
+        message = 'Parked: it stays open, out of the decisions to make now.';
+        break;
+      }
+      case 'recommend': {
+        const first = one.options[0];
+        next = { ...next, recommendation: { options: first === undefined ? [] : [first.id], reasons: ['It matches when the numbers are ready.', 'Nothing else in the plan depends on the other options.'], model: 'plan-model', at: Date.now() } };
+        message = `Recommended: ${first?.label ?? 'none'}.`;
+        break;
+      }
+    }
+    return this.#knobbed(args, plan, one.name, next, message, use.cost, changed);
+  }
+
+  /** Keep what a knob did: the plan settled, the question's notes. */
+  #knobbed(args: PlanKnobArgs, plan: ContextPlan, name: QualifiedName, notes: QuestionNotes, message: string, cost: number, changed: QualifiedName[] = [name]): PlanKnobResult {
+    const next = { ...settled(plan), revision: plan.revision + 1, updatedAt: Date.now() };
+    this.plans.set(args.run, { plan: next, createdAt: this.plans.get(args.run)?.createdAt ?? Date.now() });
+    this.notes.set(name, notes);
+    this.onChange(args.run, next);
+    return PlanKnobResult.parse({ run: args.run, question: name, knob: args.knob, plan: next, notes, changed, cost, message });
   }
 
   list(): ContextPlansPage {

@@ -7809,7 +7809,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/ctx_plan`: Turn a request into a decision tree of the questions that must be answered before it can be planned: each question with its options, and the questions each option raises if it is chosen. The person answers it on the plan's card. Tags: `read`.
 
   ```text
-  (obj{ description, limits? … }) => obj{ description, limits, stop, cost, time, startedAt, updatedAt, roots, questions, counts, revision, staged?, research?, target?, approved? … }
+  (obj{ description, limits?, model? … }) => obj{ description, limits, stop, cost, time, startedAt, updatedAt, roots, questions, counts, revision, staged?, research?, target?, approved? … }
   ```
 - `hub/ctx_plan_get`: A plan made by hub/ctx_plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. Tags: `read`.
 
@@ -7827,7 +7827,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/ctx_plan_expand`: Plan deeper: go on with a plan made by hub/ctx_plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. Tags: `read`.
 
   ```text
-  (obj{ run, under?, replan?, limits? … }) => obj{ run, plan, markdown? … }
+  (obj{ run, under?, replan?, limits?, model? … }) => obj{ run, plan, markdown? … }
   ```
 - `hub/ctx_plan_research`: Research a plan made by hub/ctx_plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan.
 
@@ -7838,6 +7838,11 @@ This is the hub contract as the SDK declares it now:
 
   ```text
   (obj{ run, items?, all?, confirm? … }) => obj{ run, applied, pending, rechecked, skipped, answered, planItem, links … }
+  ```
+- `hub/ctx_plan_knob`: Use a quick knob of the plan viewer on one open question of a plan: more options, condense it, break it up, reword it simpler, research just it, park it (not now, or not known yet), ask for a recommendation with reasons, or undo the last knob.
+
+  ```text
+  (obj{ run, question, knob, text?, park?, options? … }) => obj{ run, question, knob, plan, notes, changed, cost, message, research? … }
   ```
 - `hub/plan_read`: Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. Tags: `read`, `plan-agent`.
 
@@ -9560,6 +9565,9 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+  Both take `model` to plan with another model this time: a model the person may use, by its id as the hub lists it,
+  or a model category; one the hub doesn't offer, or one zero data retention rules out, is refused before the run
+  starts, with why.
 - **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`) on a plan, or on one question of it
   (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
   the context chosen (`sources`: all, some `groups`, or none), and stages what the plan needs that context lacks into
@@ -9584,6 +9592,17 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the sources), whose links and choices reach every item: load it, crawl from it (`hub/ctx_crawl`) or search
   `hub/ctx_search { plan }` to carry the plan out, or to try again with the same context. The whole approval is
   undone with its run's turn.
+- **The plan viewer's knobs:** `hub/ctx_plan_knob` (people only: no model is offered it) changes one open question
+  of a plan: `more_options` (the Plan role's model writes options it lacks; what each would raise waits in `later`),
+  `condense` (fewer words, alike options merged, the questions under them moved over), `break_up` (two to four plainer
+  questions take its place, each matched with context and given its options; it is ruled out while they stand),
+  `reword` (simpler words, `options: true` for its options too), `research` (answers with the args to research just
+  this question, from the plan's last research), `park` (`not_now` or `dont_know`: open, but out of the plan's
+  `decide` count, counted in `parked`; `none` takes it back) and `recommend` (which options and why, into the
+  question's notes; it never picks). Each but `research` keeps the question as it was, so `undo` puts back the last
+  one. A question that is answered, known before the plan, ruled out or broken up is refused. A question's notes (why
+  it matters, pros and cons, pictures, files, comparisons, the recommendation, the knobs used) are people-only: the
+  plan viewer reads them, and only the plan agent and the knobs pass any to a model.
 - **Review (admins):** `hub/ctx_review` lists possible duplicates, contradictions, items waiting for approval and items
   waiting for their removal to be confirmed; `hub/ctx_status` approves, hides, restores or confirms the removal of up
   to 200 items; `hub/ctx_merge` keeps one of two duplicates and hides the other; `hub/ctx_not_duplicate` clears a

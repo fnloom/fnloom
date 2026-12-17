@@ -720,7 +720,18 @@ The plan shows as a card in the chat: how many questions are answered, how many 
 now. Open it to see the questions as an outline or a graph, pick options (more than one if you like), and add your own
 detail. Questions only reachable through options you didn't pick are ruled out, each with the reason, so nothing you
 had to decide gets lost; change an answer and they come back. **Plan deeper** continues under any question, and
-**Export** gives the whole plan as markdown. A plan needs a decision model, a plan model and an embedder.
+**Export** gives the whole plan as markdown. A plan needs a decision model, a plan model and an embedder. New plan and
+Plan deeper use the Plan model unless you pick another under **Model** (your chat models; deprecated ones hidden).
+
+**Change a question.** Each open question has a **Change** menu: **More options**, **Condense** (fewer words and
+options), **Break it up** (two to four simpler questions take its place), **Simpler words**, **Research this more**
+(the research form for just that question, filled in from the plan's last research), **Not now** or **I don't know
+yet** (it stays open but leaves the decisions to make now, marked as parked), and **Recommend** (which options suit
+and why; it never picks for you). A spinner shows on the question while it works, and **Undo** (on the question, and
+on the note that pops up) puts it back as it was. Under a question you also see what its research and notes add: why
+it matters and what follows, each option's pros and cons, pictures (press one to see it large), files (they open on
+the Files page at the right line) and links, and before/after pictures with a slider you drag (or move with the arrow
+keys). These notes are for you: chats and search never read them.
 
 **Research a plan.** Press **Research** in the plan (or ask a chat to research it). Choose what it reads with (every
 system that can read, or some: the web, one machine's files), which context it searches (all you can see, some groups,
@@ -735,7 +746,8 @@ pick its model under Models › **Plan agent** (it uses the Chat model until one
 **Staged context.** When a plan's research finds something the context layer doesn't have yet, it stages it: the item
 waits, out of every search and chat, until you approve it. The plan's **Staged context** tab lists what waits as New,
 Updates (newer or more detail than an item you have), Conflicts (disagrees with one) and Duplicates (already known),
-each with where it came from (a web page, a file and its lines) and the item it matched. For an update or a conflict
+each with what it says, quotes from its sources, where it came from (a web page, a file and its lines) and the item it
+matched; an update or a conflict shows that item beside it, what it says now against what was found. For an update or a conflict
 choose **Keep old**, **Use new** (the old item is hidden, or hiding it is proposed to whoever owns it) or **Keep both**.
 Tick what you want and press **Approve selected**, or **Approve all new**, or **Approve all** (new items added,
 updates and conflicts keeping the old item, duplicates dropped). Something staged more than a week ago is checked
@@ -744,8 +756,8 @@ group where you can't add on your own, approved items wait for a manager.
 
 Approving also answers the research questions the new context answers, and writes the plan's own summary item (what
 was decided and ruled out, what was found and relied on, and the sources), linked to all of it, so whoever carries the
-plan out (or tries again) reads the same context. The plan's **Context** tab searches just that. Undo the approval's
-turn and everything goes back to waiting.
+plan out (or tries again) reads the same context. The plan's **Context** tab searches just that. **Undo** on the note
+after approving (or undoing the approval's turn) puts everything back to waiting.
 
 ## Watch your machines
 

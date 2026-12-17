@@ -23,6 +23,7 @@ export default feature({
     // the plan's Staged context tab, its research runs under what they found
     await open(ctx, `/chat/${run.session ?? ''}`, tid('plan-card'));
     await page.click(tid('plan-card-open'));
+    await find(page, 'tab-staged');
     await page.click(tid('tab-staged'));
     await find(page, 'plan-research-runs');
     await page.$eval(tid('plan-research-runs'), (el) => { el.scrollIntoView({ block: 'center' }); });
