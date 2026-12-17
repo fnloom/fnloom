@@ -4,7 +4,7 @@
  * branded types and a schema change breaks the fixtures), and the mock hub's data is made from the same builders.
  */
 import {
-  ContributionView, DURATION_BUCKETS, FnMetrics, HUB_MCP_PRESETS, InstanceRef, FnMetricsDay, HubMcpView, InstanceView, McpScopePreview, McpSessionSecretView, McpSessionView, MODEL_ROLES, ModelCall, ModelLimitsView, ModelRoleView, type ModelRole,
+  ActorId, ContributionView, DURATION_BUCKETS, FnMetrics, HUB_MCP_PRESETS, InstanceRef, FnMetricsDay, HubMcpView, InstanceView, McpScopePreview, McpSessionSecretView, McpSessionView, MODEL_ROLES, ModelCall, ModelLimitsView, ModelRoleView, type ModelRole,
 } from '@fnloom/core';
 import { fakeCaller } from '../../test/fakes.ts';
 import { T0 } from '../../chat/test/fakes.ts';
@@ -188,6 +188,11 @@ export function fakeBuild2Api() {
     contributions: fakeCaller<'contributions'>(({ registry }) => Promise.resolve(registry === HUB_MCP_PRESETS ? [mcpPresetEntry()] : [])),
     instances: fakeCaller<'instances'>(() => Promise.resolve(fleet())),
     describeInstance: fakeCaller<'describeInstance'>(({ system, instance, description }) => Promise.resolve({ ...(fleet().find((i) => i.system === system && i.instance === instance) ?? instanceView()), description })),
+    switchInstance: fakeCaller<'switchInstance'>(({ system, instance, on }) => {
+      const found = fleet().find((i) => i.system === system && i.instance === instance) ?? instanceView();
+      const { off: _was, ...rest } = found;
+      return Promise.resolve(on ? rest : { ...found, status: 'disconnected' as const, off: { by: found.pairedBy ?? ActorId.parse('act_ada'), at: T0 } });
+    }),
     installPackage: fakeCaller<'installPackage'>(({ instance }) => Promise.resolve(InstanceRef.parse({ system: 'fs', instance: instance ?? 'main' }))),
     removeInstance: fakeCaller<'removeInstance'>(() => Promise.resolve({ ok: true })),
     exportSystemData: fakeCaller<'exportSystemData'>(() => Promise.resolve({ hash: 'c'.repeat(64), size: 2_048, mime: 'application/zip', url: '/_files/export.zip' })),

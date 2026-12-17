@@ -791,6 +791,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       pairing: ({ data }) => build2.pairing(data.pairing),
       instances: ({ data }) => (build9.has(data.system) ? build9.instancesOf(data.system) : build2.instancesOf(data.system)),
       describeInstance: ({ data }) => build2.describe(data),
+      switchInstance: ({ data }) => build2.switchInstance(data, owner()),
       // build 9: MCP servers and API services added from the browser, and a server's status
       addInstance: ({ data }) => build9.add(data),
       readFn: ({ data }) => options.pages?.read(data) ?? eventsRead(data) ?? build9.read(data) ?? drillRead(data) ?? recordsQueryRead(data) ?? null,
@@ -997,7 +998,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'runs', 'llmCalls', 'resources', 'resource',
     'upload', 'uploaded', 'browseResources', 'resourceForms', 'readResource', 'convertResource', 'downloadResource', 'importResource', 'renameResource', 'deleteResource', 'contextFromResource',
     'previewSelection', 'modelLimits', 'setModelLimits', 'modelRoles', 'setModelRole', 'clearModelRole', 'modelCalls', 'modelCall', 'fnMetrics', 'fnMetricsDays',
-    'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'mcpSecrets', 'createMcpSecret', 'revokeMcpSecret', 'pairing', 'instances', 'describeInstance', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
+    'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'mcpSecrets', 'createMcpSecret', 'revokeMcpSecret', 'pairing', 'instances', 'describeInstance', 'switchInstance', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
     'pick', 'calendarEntries', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource', 'connectionSources',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',

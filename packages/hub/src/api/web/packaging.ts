@@ -9,7 +9,7 @@ import { plugin } from '@ayepi/plugin';
 import { InstanceView, packagingSlice } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { allRows } from '../../store/rows.ts';
-import { knownSystem, type AdminOperations } from '../admin-ops.ts';
+import { knownSystem, switchInstance, type AdminOperations } from '../admin-ops.ts';
 import { type FullHandlers } from './access.ts';
 import { maskedInstance, type systemsPlugin } from './systems.ts';
 
@@ -33,6 +33,10 @@ export function packagingPlugin(hub: HubServices, systems: ReturnType<typeof sys
         const saved = await store.table('instances').update(ref, { description: data.description.trim() });
         hub.log.info('system.instance.described', { system: data.system, instance: data.instance, by: user.id, blank: saved.description === '' });
         return InstanceView.parse(maskedInstance(saved));
+      },
+      switchInstance: async ({ data, user }) => {
+        await knownSystem(hub, data.system);
+        return InstanceView.parse(maskedInstance(await switchInstance(hub, data, user.id)));
       },
       installPackage: ({ data, user }) => ops.install_package(data, user.id),
       removeInstance: ({ data, user }) => ops.remove_instance(data, user.id),

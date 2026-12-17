@@ -81,29 +81,41 @@ export function turnedOff(system: SystemName, asked: InstanceName, on: readonly 
   return { source: 'validation', problems: [{ path: 'on', message }] };
 }
 
+/** The refusal for a call to an instance an admin turned off for the whole hub. */
+export function adminOff(system: SystemName, asked: InstanceName, on: readonly InstanceName[]): InvalidInput {
+  const say = on.length === 0 ? '' : ` Use ${on.map((c) => `on=${c}`).join(' or ')}.`;
+  const message = `${system} ${asked} is turned off by an admin, so nothing can use it until an admin turns it on (Admin › Systems).${say}`;
+  return { source: 'validation', problems: [{ path: 'on', message }] };
+}
+
 /** Routes calls across a fleet's connected instances. */
 export class FleetRouter implements InstanceRouter {
   readonly #links: LinkService;
   readonly #resources: Pick<ResourceRouter, 'route' | 'roots'>;
   readonly #store: HubStore;
-  readonly #instances: Pick<InstanceKeeper, 'defaultOf'>;
+  readonly #instances: Pick<InstanceKeeper, 'defaultOf'> & Partial<Pick<InstanceKeeper, 'isOff'>>;
   /** Each session's pinned instance per system. */
   readonly #pins = new Map<SessionId, Map<SystemName, InstanceName>>();
 
-  constructor(options: { links: LinkService; resources: Pick<ResourceRouter, 'route' | 'roots'>; store: HubStore; instances: Pick<InstanceKeeper, 'defaultOf'> }) {
+  constructor(options: { links: LinkService; resources: Pick<ResourceRouter, 'route' | 'roots'>; store: HubStore; instances: Pick<InstanceKeeper, 'defaultOf'> & Partial<Pick<InstanceKeeper, 'isOff'>> }) {
     this.#links = options.links;
     this.#resources = options.resources;
     this.#store = options.store;
     this.#instances = options.instances;
   }
 
+  /** The system's instances connected now, but those an admin turned off. */
   connected(system: SystemName): readonly InstanceName[] {
-    return this.#links.connections(system).filter((c) => c.role !== 'worker').map((c) => c.instance);
+    return this.#links.connections(system).filter((c) => c.role !== 'worker' && !this.#off(system, c.instance)).map((c) => c.instance);
   }
 
-  /** The system's worker replicas connected now. */
+  /** The system's worker replicas connected now (but those an admin turned off). */
   replicas(system: SystemName): readonly InstanceName[] {
-    return this.#links.connections(system).filter((c) => c.role === 'worker').map((c) => c.instance);
+    return this.#links.connections(system).filter((c) => c.role === 'worker' && !this.#off(system, c.instance)).map((c) => c.instance);
+  }
+
+  #off(system: SystemName, instance: InstanceName): boolean {
+    return this.#instances.isOff?.({ system, instance }) === true;
   }
 
   /** Calls picked for each replica and not yet settled (as far as the router can tell: `settled` ends one). */
@@ -123,6 +135,15 @@ export class FleetRouter implements InstanceRouter {
   }
 
   async route(input: RouteAsk): Promise<{ instance: InstanceRef } | { invalid: InvalidInput }> {
+    // a call naming an instance an admin turned off is told so, not that it isn't connected
+    if (input.on !== undefined && this.#off(input.system, input.on)) return { invalid: adminOff(input.system, input.on, this.connected(input.system)) };
+    const routed = await this.#route(input);
+    // an instance an admin turned off takes no call, whoever picked it (it would only wait for it)
+    if ('instance' in routed && this.#off(routed.instance.system, routed.instance.instance)) return { invalid: adminOff(routed.instance.system, routed.instance.instance, this.connected(routed.instance.system)) };
+    return routed;
+  }
+
+  async #route(input: RouteAsk): Promise<{ instance: InstanceRef } | { invalid: InvalidInput }> {
     const { system } = input;
     const choices = this.connected(system);
     const pick = (instance: InstanceName) => ({ instance: { system, instance } });

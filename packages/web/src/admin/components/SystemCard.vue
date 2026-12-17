@@ -12,7 +12,7 @@ import type { RouteLocationRaw } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import { UiBadge, UiIcon, fullTime, relativeTime } from '../../ui/index.ts';
 import { STAGE_LOOK } from '../logic/review.ts';
-import { countChips, hostText, INSTALLED_STATUS_LOOK, SYSTEM_STATUS_LOOK, type CountChip } from '../logic/systems.ts';
+import { countChips, hostText, INSTALLED_STATUS_LOOK, offInstances, systemLook, type CountChip } from '../logic/systems.ts';
 import StatusBadge from './StatusBadge.vue';
 
 const props = defineProps<{ system: SystemView; now: number; to: RouteLocationRaw; review: RouteLocationRaw }>();
@@ -32,7 +32,8 @@ const chipTo = (chip: CountChip): RouteLocationRaw => (chip.tab === undefined ? 
       </span>
       <span class="description">{{ system.description }}</span>
       <span class="chips">
-        <StatusBadge :look="SYSTEM_STATUS_LOOK[system.status]" />
+        <StatusBadge :look="systemLook(system)" />
+        <UiBadge v-if="offInstances(system).off > 0 && offInstances(system).off < offInstances(system).of" tone="warn" data-testid="system-instances-off">{{ offInstances(system).off }} off (by an admin)</UiBadge>
         <RouterLink v-if="system.stage === 'installed'" :to="review" class="review" title="Review it to go live" data-testid="system-card-installed">
           <StatusBadge :look="STAGE_LOOK.installed" />
         </RouterLink>

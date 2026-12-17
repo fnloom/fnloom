@@ -1,7 +1,7 @@
 /** Switching a system's functions, renderers and context (whole or per item), removing it (every instance), and importing its contract again. */
 import { reject as refuse } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { splitName, withStatus, type ActorId, type ImportReport, type InstanceRef, type SwitchItem, type SystemEnabled, type SystemName } from '@fnloom/core';
+import { splitName, withStatus, type ActorId, type ImportReport, type InstanceRecord, type InstanceRef, type SwitchItem, type SystemEnabled, type SystemName } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import { rows } from '../store/rows.ts';
 import { messageOf } from '../catalog/scope.ts';
@@ -31,8 +31,10 @@ export interface SystemAdminOptions {
   readonly instances: InstanceKeeper;
   /** Its auto-pair secrets are revoked when an instance is removed, so only a new pairing brings it back. */
   readonly autoPairs: AutoPairService;
-  /** How long a removed instance gets to stop. */
+  /** How long a removed instance (or one turned off) gets to stop. */
   readonly stopTimeout: number;
+  /** When an instance is turned off (default `Date.now`). */
+  readonly clock?: () => number;
   /** What happens to a removed instance's store: kept or deleted (looked up when used). */
   readonly storeBackups?: () => Pick<StoreBackups, 'release'>;
 }
@@ -113,6 +115,32 @@ export class StoreSystemAdmin implements SystemAdmin {
       }
     }
     log.info('instance.removed', { system: ref.system, instance: ref.instance, by });
+  }
+
+  async switchInstance(ref: InstanceRef, on: boolean, by: ActorId): Promise<{ record: InstanceRecord; changed: boolean }> {
+    const { links, instances, log, stopTimeout } = this.#options;
+    const clock = this.#options.clock ?? Date.now;
+    const current = await instances.get(ref);
+    if (current === undefined || current.status === 'removed') { throw refuse(404, 'INSTANCE_NOT_FOUND', `${ref.system} has no instance ${ref.instance}`); }
+    if ((current.off === undefined) === on) { return { record: current, changed: false }; }
+    const record = await instances.sync(ref, (row) => {
+      if (on) {
+        const { off: _gone, ...rest } = row;
+        return rest;
+      }
+      return { ...row, off: { by, at: clock() } };
+    });
+    log.info(on ? 'instance.turned_on' : 'instance.turned_off', { system: ref.system, instance: ref.instance, by });
+    // one that runs elsewhere (not the hub's process, not hosted by another system) is asked to stop over its link
+    const connection = on || current.installed !== undefined || current.host !== undefined ? undefined : links.connection(ref.system, ref.instance);
+    if (connection !== undefined) {
+      try {
+        await connection.peer.call('stop', { reason: 'shutdown', timeout: stopTimeout }, { signal: AbortSignal.timeout(stopTimeout) });
+      } catch (error) {
+        log.warn('instance.off.stop.failed', { system: ref.system, instance: ref.instance, error: messageOf(error) });
+      }
+    }
+    return { record, changed: true };
   }
 
   async reimport(system: SystemName): Promise<ImportReport> {

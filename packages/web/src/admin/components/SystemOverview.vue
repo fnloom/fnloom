@@ -3,15 +3,17 @@
  * A system’s overview: switching its functions, renderers and context on and off (separately, so old messages keep drawing),
  * the facts about it, its process when the hub runs it (start, stop, restart, upgrade, and how it last exited), who
  * hosts it when another system runs it ("hosted by fs/main at systems/random", with start, restart and stop through
- * that host), and reimporting or removing it. Its facts are its default instance's (`InstanceFacts`, as on an
+ * that host), and reimporting or removing it. A system that runs one instance has that instance's hub-wide On switch
+ * here too (its instance page sends here), "Off (by an admin)" while an admin has it off. Its facts are its default instance's (`InstanceFacts`, as on an
  * instance's page), so a system that runs one instance shows that instance here.
  */
 import AccessControl from '../../components/access/AccessControl.vue';
-import type { SystemEnabled, SystemView } from '@fnloom/core';
+import { MAIN_INSTANCE, type InstanceName, type SystemEnabled, type SystemView } from '@fnloom/core';
 import { computed, ref } from 'vue';
 import { copyText, UiBadge, UiButton, UiCard, UiCodeBlock, UiIconButton, UiInput, UiSwitch, fullTime, relativeTime, shortHash } from '../../ui/index.ts';
 import { hostText, INSTALLED_STATUS_LOOK, systemActions, type SystemAction } from '../logic/systems.ts';
 import InstanceFacts from './InstanceFacts.vue';
+import InstanceOnCard from './InstanceOnCard.vue';
 import StatusBadge from './StatusBadge.vue';
 
 const props = withDefaults(defineProps<{
@@ -20,8 +22,12 @@ const props = withDefaults(defineProps<{
   /** The action running now. */
   acting?: SystemAction | undefined;
   nameOf: (actor: SystemView['actor']) => string;
-}>(), { acting: undefined });
-const emit = defineEmits<{ enable: [part: keyof SystemEnabled, on: boolean]; act: [action: SystemAction, version?: string] }>();
+  /** Its one instance is being switched on or off now. */
+  switching?: boolean;
+}>(), { acting: undefined, switching: false });
+const emit = defineEmits<{ enable: [part: keyof SystemEnabled, on: boolean]; act: [action: SystemAction, version?: string]; switchInstance: [instance: InstanceName, on: boolean] }>();
+/** The one instance of a system that runs one (its On switch is here). */
+const only = computed(() => (props.system.instanceMode === 'one' ? props.system.instances.find((i) => i.instance === MAIN_INSTANCE) ?? props.system.instances[0] : undefined));
 
 const actions = computed(() => systemActions(props.system));
 const version = ref('');
@@ -48,6 +54,7 @@ const blocked = computed(() => props.acting !== undefined);
 <template>
   <div class="overview">
     <div class="col">
+      <InstanceOnCard v-if="only" :instance="only" :now="now" :name-of="nameOf" :busy="switching" @switch="emit('switchInstance', only.instance, $event)" />
       <UiCard title="Switches" subtitle="Turning functions off keeps renderers drawing old messages.">
         <div class="switches">
           <UiSwitch

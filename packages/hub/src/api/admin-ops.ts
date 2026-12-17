@@ -10,8 +10,8 @@ import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { reject } from '@ayepi/core';
 import {
-  compact, dataExportFileName, storePlacementProblems, PROXY_TRUST_OPTION, SIGN_IN_LIMITS_OPTION, MAIN_INSTANCE, mintId, qualify, slashedName, splitName, SystemName, type ActorId, type HostedBy, type InstanceName, type Json, type ActorMatch, type PolicyDecision, type ModelInfo, type ProviderConfig, type ProviderInput, type ProviderKind,
-  type InstallSource, type ProviderEdit, type ProviderRecord, type ProviderView, type SecretId, type SystemRecord,
+  compact, dataExportFileName, messageOf, storePlacementProblems, PROXY_TRUST_OPTION, SIGN_IN_LIMITS_OPTION, MAIN_INSTANCE, mintId, qualify, slashedName, splitName, SystemName, type ActorId, type HostedBy, type InstanceName, type Json, type ActorMatch, type PolicyDecision, type ModelInfo, type ProviderConfig, type ProviderInput, type ProviderKind,
+  type InstallSource, type InstanceRecord, type ProviderEdit, type ProviderRecord, type ProviderView, type SecretId, type SystemRecord,
 } from '@fnloom/core';
 import type { ADMIN_ENDPOINTS, AdminFnName } from '@fnloom/sdk';
 import type { z } from 'zod';
@@ -25,7 +25,7 @@ import { timeInfo } from '../execution/time.ts';
 import { bundledSystemsDir } from '../boot/info.ts';
 import { extensionSystems } from '../extensions/systems.ts';
 import type { Capabilities, InstallRequestSource } from '@fnloom/core';
-import type { Supervisor } from '../link/index.ts';
+import type { Supervisor, SystemAdmin } from '../link/index.ts';
 import type { PackagingEnv } from '../link/env.ts';
 import { secretRefsRefusal } from '../link/config-secrets.ts';
 import { injectionDeps, setInjection } from './injections.ts';
@@ -159,6 +159,48 @@ export async function viaHost(
   if (hosted === undefined) return undefined;
   const args = { system: target.system, ...(target.instance === undefined ? {} : { instance: target.instance }), ...(reason === undefined ? {} : { reason }) };
   return hostCall(hub, hosted, fn, args, by);
+}
+
+/**
+ * Refuse starting an instance an admin turned off: the one named, or, with none named, the system when every one of its
+ * instances is off (the supervisor skips the off ones of a fleet). It must be turned on first.
+ */
+async function refuseOff(hub: Pick<HubServices, 'store'>, system: SystemName, instance: InstanceName | undefined): Promise<void> {
+  const rows = (await allRows(hub.store.table('instances'), { where: { system } })).filter((row) => row.status !== 'removed' && (instance === undefined || row.instance === instance));
+  if (rows.length === 0 || rows.some((row) => row.off === undefined)) return;
+  const which = instance === undefined && rows.length > 1 ? `every instance of ${system} is` : `${system}@${rows[0]?.instance ?? MAIN_INSTANCE} is`;
+  throw reject(409, 'INSTANCE_OFF', `${which} turned off by an admin: turn it on first`);
+}
+
+/** What `switchInstance` uses of the hub. */
+export interface SwitchInstanceDeps extends HostCallDeps {
+  readonly link: { readonly admin: Pick<SystemAdmin, 'switchInstance'>; readonly supervisor: Pick<Supervisor, 'list' | 'start' | 'stop'> };
+  readonly log: Pick<HubServices['log'], 'warn'>;
+}
+
+/**
+ * Turn one instance off for the whole hub, or on again (`InstanceRecord.off`): the row first (`SystemAdmin.switchInstance`,
+ * which asks one running elsewhere to stop), then its process: the hub's own (and its worker replicas) stopped or
+ * started, a hosted one through its host's `stop_system` or `restart_system`. A process that won't start or stop is
+ * logged, not refused: the instance is off (or on) either way.
+ */
+export async function switchInstance(hub: SwitchInstanceDeps, data: { readonly system: SystemName; readonly instance: InstanceName; readonly on: boolean }, by: ActorId): Promise<InstanceRecord> {
+  const ref = { system: data.system, instance: data.instance };
+  const { record, changed } = await hub.link.admin.switchInstance(ref, data.on, by);
+  if (!changed) return record;
+  try {
+    if (record.host !== undefined) {
+      await hostCall(hub, record.host, data.on ? 'restart_system' : 'stop_system', { system: data.system, ...(data.instance === MAIN_INSTANCE ? {} : { instance: data.instance }), ...(data.on ? { reason: 'turned on by an admin' } : {}) }, by);
+    } else if (record.installed !== undefined) {
+      const replicas = (await hub.link.supervisor.list()).filter((one) => one.name === data.system && one.replicaOf === data.instance).map((one) => one.instance);
+      for (const instance of [data.instance, ...replicas]) {
+        if (data.on) await hub.link.supervisor.start(data.system, instance); else await hub.link.supervisor.stop(data.system, 'shutdown', instance);
+      }
+    }
+  } catch (error) {
+    hub.log.warn('instance.switch.process.failed', { system: data.system, instance: data.instance, on: data.on, error: messageOf(error) });
+  }
+  return record;
 }
 
 /**
@@ -371,6 +413,7 @@ export function adminOperations(hub: HubServices): AdminOperations {
     },
     // a hosted instance (installed from the chat) is started, stopped and restarted by its host's fns, as the admin
     start_system: async (data, by) => {
+      await refuseOff(hub, data.system, data.instance);
       const hosted = await viaHost(hub, data, 'restart_system', by, 'started from the Systems page');
       if (hosted !== undefined) return hosted;
       await link.supervisor.start(data.system, data.instance);
@@ -383,6 +426,7 @@ export function adminOperations(hub: HubServices): AdminOperations {
       return { ok: true };
     },
     restart_system: async (data, by) => {
+      await refuseOff(hub, data.system, data.instance);
       const hosted = await viaHost(hub, data, 'restart_system', by, data.reason);
       if (hosted !== undefined) return hosted;
       await link.supervisor.stop(data.system, 'restart', data.instance);

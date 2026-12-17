@@ -187,6 +187,13 @@ export interface SystemAdmin {
   remove(system: SystemName, by: ActorId, keepStore?: boolean): Promise<{ fnsUnavailable: number }>;
   /** Import its stored manifest again (see `Catalog.reimport`) and recompute availability. */
   reimport(system: SystemName): Promise<ImportReport>;
+  /**
+   * Turn one instance off for the whole hub, or on again (`InstanceRecord.off`). Off: written first (so nothing starts
+   * it again), then one the hub neither runs nor hosts elsewhere is asked over its link to stop; its link is refused
+   * from then on. Starting and stopping the hub's own processes and hosted instances is the caller's (the supervisor,
+   * the host). Answers the row as written, and whether it was already so (`changed` false).
+   */
+  switchInstance(ref: InstanceRef, on: boolean, by: ActorId): Promise<{ record: InstanceRecord; changed: boolean }>;
 }
 
 /** A resource root and the instance serving it. */

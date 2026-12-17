@@ -21,10 +21,10 @@ export interface InstanceFnDeps {
   readonly sessions: () => Pick<SessionService, 'chooseInstances'>;
 }
 
-/** The system's instances the card lists (not removed), in name order. */
+/** The system's instances the card lists (not removed, not turned off by an admin), in name order. */
 async function instancesOf(store: HubStore, system: SystemName): Promise<InstanceRecord[]> {
   return (await allRows(store.table('instances'), { where: { system } }))
-    .filter((row) => row.status !== 'removed')
+    .filter((row) => row.status !== 'removed' && row.off === undefined)
     .sort((a, b) => a.instance.localeCompare(b.instance));
 }
 

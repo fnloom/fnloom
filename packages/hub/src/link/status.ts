@@ -16,10 +16,10 @@ import { Serial } from '../catalog/serial.ts';
 import type { HubStore } from '../store/index.ts';
 import type { LinkService } from './index.ts';
 
-/** The status an instance's row and connection add up to. */
-export function liveStatus(record: Pick<InstanceRecord, 'status' | 'config'>, connected: boolean): SystemStatus {
+/** The status an instance's row and connection add up to (an instance an admin turned off reads as disconnected). */
+export function liveStatus(record: Pick<InstanceRecord, 'status' | 'config' | 'off'>, connected: boolean): SystemStatus {
   if (record.status === 'removed') { return 'removed'; }
-  if (!connected) { return 'disconnected'; }
+  if (!connected || record.off !== undefined) { return 'disconnected'; }
   return record.config === undefined ? 'needs-config' : 'connected';
 }
 
@@ -31,9 +31,12 @@ export function systemStatus(instances: readonly SystemStatus[]): SystemStatus {
   return SYSTEM_STATUS_ORDER.find((status) => instances.includes(status)) ?? 'removed';
 }
 
-/** The instance a system's calls go to when nothing else picks: its default, else `main`, else the first paired. */
-export function defaultInstanceOf(system: Pick<SystemRecord, 'defaultInstance'>, instances: readonly Pick<InstanceRecord, 'instance' | 'status' | 'pairedAt'>[]): InstanceName | undefined {
-  const live = instances.filter((i) => i.status !== 'removed');
+/**
+ * The instance a system's calls go to when nothing else picks: its default, else `main`, else the first paired. An
+ * instance an admin turned off is never it.
+ */
+export function defaultInstanceOf(system: Pick<SystemRecord, 'defaultInstance'>, instances: readonly (Pick<InstanceRecord, 'instance' | 'status' | 'pairedAt'> & { readonly off?: InstanceRecord['off'] })[]): InstanceName | undefined {
+  const live = instances.filter((i) => i.status !== 'removed' && i.off === undefined);
   const named = (name: InstanceName | undefined) => (name === undefined ? undefined : live.find((i) => i.instance === name)?.instance);
   return named(system.defaultInstance) ?? named(MAIN_INSTANCE) ?? [...live].sort((a, b) => (a.pairedAt ?? 0) - (b.pairedAt ?? 0))[0]?.instance;
 }
@@ -54,6 +57,8 @@ export class InstanceKeeper {
   readonly #catalog: Catalog;
   readonly #links: LinkService;
   readonly #writes = new Serial();
+  /** The instances an admin turned off (`InstanceRecord.off`), by `system@instance`: kept in step by every write here. */
+  readonly #off = new Set<string>();
 
   constructor(options: { store: HubStore; bus: EventBus; catalog: Catalog; links: LinkService }) {
     this.#store = options.store;
@@ -89,10 +94,21 @@ export class InstanceKeeper {
       const merged: InstanceRecord = typeof change === 'function' ? change(current) : { ...current, ...change };
       const status = liveStatus(merged, this.#links.connection(ref.system, ref.instance) !== undefined);
       const saved = await this.#store.table('instances').put({ ...merged, status });
+      this.#keepOff(saved);
       return { saved, system: await this.#syncSystem(ref.system) };
     });
     if (result.system !== undefined) { await this.#announced(result.system); }
     return result.saved;
+  }
+
+  /** Whether an admin turned the instance off for the whole hub (as of the last write, or the start's read). */
+  isOff(ref: InstanceRef): boolean {
+    return this.#off.has(instanceLabel(ref));
+  }
+
+  #keepOff(record: InstanceRecord): void {
+    const key = instanceLabel(record);
+    if (record.off === undefined) { this.#off.delete(key); } else { this.#off.add(key); }
   }
 
   /** Keep the roots an instance serves on its row (unchanged roots write nothing; an unknown instance is skipped). */
@@ -111,7 +127,10 @@ export class InstanceKeeper {
    * change (`system.status`, which sends their waiting runs). Returns the instances it changed.
    */
   async reconcile(): Promise<InstanceRef[]> {
-    const stale = (await allRows(this.#store.table('instances'))).filter((record) =>
+    const rows = await allRows(this.#store.table('instances'));
+    // which instances are off is read here, at the start, and kept by every write after
+    for (const record of rows) { this.#keepOff(record); }
+    const stale = rows.filter((record) =>
       (record.status === 'connected' || record.status === 'needs-config') && this.#links.connection(record.system, record.instance) === undefined);
     for (const record of stale) { await this.sync({ system: record.system, instance: record.instance }); }
     return stale.map((record) => ({ system: record.system, instance: record.instance }));

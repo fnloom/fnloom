@@ -40,7 +40,8 @@ const allows = (systems: readonly SystemName[] | 'all', system: SystemName): boo
  * whether it is connected and whether this chat uses it. None for a system with one instance.
  */
 export function chatInstancesOf(rows: readonly InstanceRecord[], system: SystemName, connectedNow: () => readonly string[], chat: Pick<Session, 'instances'> | undefined): ChatInstance[] | undefined {
-  const present = rows.filter((row) => row.system === system && row.status !== 'removed').sort((a, b) => a.instance.localeCompare(b.instance));
+  // an instance an admin turned off is no choice in any chat (`InstanceRecord.off`)
+  const present = rows.filter((row) => row.system === system && row.status !== 'removed' && row.off === undefined).sort((a, b) => a.instance.localeCompare(b.instance));
   if (present.length < 2) return undefined;
   const chosen = chat?.instances?.[system];
   const connected = connectedNow();

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One instance of a system (`/admin/systems/:name/instances/:instance`), its tab in the URL: the overview (its
- * description, which the admin edits and people and the agent read, blank meaning its machine and roots; what it said about itself, status, version, address, key, pairing and last sighting, its process when the hub runs it, and
+ * hub-wide On switch, "Off (by an admin)" in its badge while off; its description, which the admin edits and people and the agent read, blank meaning its machine and roots; what it said about itself, status, version, address, key, pairing and last sighting, its process when the hub runs it, and
  * removing it), its own config (checked against the system's config type; secret fields as password inputs), the types
  * and fns it owns (a database's tables and saved queries) with the changes its system proposed waiting above the
  * types, each with its diff to approve or decline, and its data (the folders the hub gives it and an export of its data
@@ -24,13 +24,14 @@ import FnList from '../components/FnList.vue';
 import InstanceData from '../components/InstanceData.vue';
 import StorageTab from '../components/StorageTab.vue';
 import InstanceFacts from '../components/InstanceFacts.vue';
+import InstanceOnCard from '../components/InstanceOnCard.vue';
 import InstanceTypes from '../components/InstanceTypes.vue';
 import LoadState from '../components/LoadState.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ConfigWithCustom from '../components/ConfigWithCustom.vue';
 import { configActionSender, configComponentsOf, configTarget } from '../state/config-component.ts';
-import { secretFields } from '../logic/instances.ts';
-import { INSTALLED_STATUS_LOOK, SYSTEM_STATUS_LOOK } from '../logic/systems.ts';
+import { instanceLook, secretFields } from '../logic/instances.ts';
+import { INSTALLED_STATUS_LOOK } from '../logic/systems.ts';
 import { InstanceTab } from '../sections.ts';
 
 const { admin, toasts, chat } = useStores();
@@ -102,6 +103,13 @@ async function saveDescription(): Promise<void> {
   if (result.ok) { toasts.ok('Description saved'); } else { toasts.error(result.problem); }
 }
 
+/** Turn it off for the whole hub, or on again. */
+async function switchOn(on: boolean): Promise<void> {
+  const result = await store.switchOn(on);
+  if (!result.ok) { toasts.error(result.problem); return; }
+  toasts.ok(on ? `${title.value} is on` : `${title.value} is off`, on ? '' : 'Nothing can use it until an admin turns it on.');
+}
+
 async function exportData(withSecrets: boolean): Promise<void> {
   const result = await store.exportData(withSecrets);
   if (result.ok) { exported.value = result.value; toasts.ok('Data exported', 'The zip is ready to download.'); } else { toasts.error(result.problem); }
@@ -126,7 +134,7 @@ async function remove(keepStore?: boolean): Promise<void> {
     <LoadState :loading="store.instances.loading.value" :problem="store.instances.problem.value" :ready="store.instances.value.value !== undefined" :empty="view === undefined" empty-icon="server" empty-title="No such instance" empty-body="It may have been removed." :lines="8" @retry="key && store.open(key)">
       <template v-if="view && key">
         <div class="status-row">
-          <StatusBadge :look="SYSTEM_STATUS_LOOK[view.status]" />
+          <StatusBadge :look="instanceLook(view)" />
           <span class="dim">v{{ view.version }}</span>
         </div>
         <UiTabs v-model="tab" :tabs="tabs" label="Instance" />
@@ -137,6 +145,7 @@ async function remove(keepStore?: boolean): Promise<void> {
           </div>
         </UiBanner>
         <div v-if="tab === 'overview'" class="overview" data-testid="instance-overview">
+          <InstanceOnCard :instance="view" :now="now" :name-of="admin.actors.nameOf" :busy="store.switching.busy.value" @switch="switchOn" />
           <UiCard title="Description" subtitle="What it is for. People see it in a chat’s settings and the agent reads it when it picks a machine." data-testid="instance-description">
             <UiTextarea v-model="description" label="Description" hide-label :rows="2" :max-rows="6" :placeholder="fallbackDescription" data-testid="instance-description-input" />
             <p v-if="description.trim() === ''" class="dim">Blank: they read “{{ fallbackDescription }}”</p>

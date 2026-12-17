@@ -273,6 +273,13 @@ export class LinkHandshake {
     if (hello.contractHash !== undefined) { await pairing.rehosted(ref, hello.contractHash); }
     const record = await instances.get(ref);
     if (record === undefined) { throw refuse(401, 'BAD_SIGNATURE', 'the signature does not match the paired key'); }
+    // an instance an admin turned off (or a worker replica of one) stays unlinked until it is turned on
+    const replicaOf = record.installed?.replicaOf;
+    const base = replicaOf === undefined ? record : await instances.get({ system: ref.system, instance: replicaOf });
+    if (record.off !== undefined || base?.off !== undefined) {
+      log.info('link.prove.off', { system: ref.system, instance: ref.instance });
+      throw refuse(403, 'INSTANCE_OFF', `${ref.system}@${ref.instance} is turned off by an admin; it can connect once an admin turns it on`);
+    }
     const first = record.lastSeenAt === undefined;
     const upgradedFrom = !first && record.version !== hello.version ? record.version : undefined;
     const manifest = await catalog.manifest(hello.name);

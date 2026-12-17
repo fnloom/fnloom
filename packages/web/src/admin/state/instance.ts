@@ -11,7 +11,7 @@ import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
 import type { ConfigResult } from './system.ts';
 
-type InstanceApi = Pick<AdminApi, 'instances' | 'system' | 'configureSystem' | 'removeInstance' | 'exportSystemData' | 'describeInstance'>;
+type InstanceApi = Pick<AdminApi, 'instances' | 'system' | 'configureSystem' | 'removeInstance' | 'exportSystemData' | 'describeInstance' | 'switchInstance'>;
 
 /** An instance's address: its system and its name. */
 export interface InstanceKey {
@@ -36,6 +36,9 @@ export class InstanceStore {
   readonly exporting = new Task();
   readonly removing = new Task();
   readonly describing = new Task();
+  /** Turning an instance off or on, and which one (a system's page switches its instances from the list). */
+  readonly switching = new Task();
+  readonly switchingWhich = shallowRef<InstanceKey | undefined>(undefined);
   /** The instance itself, once listed. */
   readonly view = computed(() => this.instances.value.value?.find((i) => i.instance === this.key.value?.instance));
 
@@ -86,6 +89,19 @@ export class InstanceStore {
     if (key === undefined) { return { ok: false, problem: 'No instance is open.' }; }
     const result = await this.describing.run(() => this.#api.describeInstance.call({ ...key, description }), "Couldn't save the description.");
     if (result.ok) { void this.#loadInstances(key.system, true); }
+    return result;
+  }
+
+  /**
+   * Turn an instance off for the whole hub, or on again ("Off (by an admin)"): this one, or the one named (a row of a
+   * system's instances). The open instance's list is read again; the answer is the instance as it is now.
+   */
+  async switchOn(on: boolean, key: InstanceKey | undefined = this.key.value): Promise<Outcome<InstanceView>> {
+    if (key === undefined) { return { ok: false, problem: 'No instance is open.' }; }
+    this.switchingWhich.value = key;
+    const result = await this.switching.run(() => this.#api.switchInstance.call({ ...key, on }), on ? `Couldn't turn ${key.system}@${key.instance} on.` : `Couldn't turn ${key.system}@${key.instance} off.`);
+    this.switchingWhich.value = undefined;
+    if (result.ok && this.key.value?.system === key.system) { void this.#loadInstances(key.system, true); }
     return result;
   }
 

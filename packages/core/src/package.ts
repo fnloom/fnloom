@@ -158,6 +158,10 @@ export const HostedBy = z.object({
 });
 export type HostedBy = z.infer<typeof HostedBy>;
 
+/** Who turned an instance off for the whole hub, and when (`InstanceRecord.off`). */
+export const InstanceOff = z.object({ by: ActorId, at: Timestamp });
+export type InstanceOff = z.infer<typeof InstanceOff>;
+
 export const InstanceRecord = z.object({
   system: SystemName,
   instance: InstanceName,
@@ -209,6 +213,13 @@ export const InstanceRecord = z.object({
    * Absent until the admin chose a placement or the system first reported on its store: it is with the system then.
    */
   store: InstanceStore.optional(),
+  /**
+   * Set while an admin has turned the instance off for the whole hub (Admin › Systems, `switchInstance`): who and when.
+   * An off instance's process is stopped (the hub's own, or asked to stop over its link), its link is refused when it
+   * says hello again, no call is routed to it and no chat lists it, until an admin turns it on. It stays off across
+   * restarts. A chat's own instance choice (`hub/chat_instances`) is per chat; this is hub-wide.
+   */
+  off: InstanceOff.optional(),
 });
 export type InstanceRecord = z.infer<typeof InstanceRecord>;
 

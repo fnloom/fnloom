@@ -364,6 +364,11 @@ export class ProcessSupervisor implements Supervisor {
     const key = instanceLabel(ref);
     this.#clearTimer(key);
     if (this.#running.has(key)) { return; }
+    // an instance an admin turned off (or a replica of one) is never started: not with the hub, not after a crash
+    if (await this.#off(ref, installed.replicaOf)) {
+      this.#options.log.info('supervisor.start.off', { system: ref.system, instance: ref.instance });
+      return;
+    }
     if (installed.status === 'disabled') { this.#crashes.forget(key); }
     const gate = this.#options.network.gate(await this.#allowed(ref), (refusal) => { this.#refusedHost(ref, refusal.host, `${refusal.host}:${String(refusal.port)}`); });
     const url = await gate.start();
@@ -381,6 +386,13 @@ export class ProcessSupervisor implements Supervisor {
     launched();
     await this.#update(ref, { status: 'starting', ...(process.pid === undefined ? {} : { pid: process.pid }) });
     this.#options.log.info('supervisor.started', { system: ref.system, instance: ref.instance, version: installed.version, pid: process.pid });
+  }
+
+  /** Whether an admin turned the instance off, or the instance it is a replica of. */
+  async #off(ref: InstanceRef, replicaOf: InstanceName | undefined): Promise<boolean> {
+    const { instances } = this.#options;
+    if ((await instances.get(ref))?.off !== undefined) { return true; }
+    return replicaOf !== undefined && (await instances.get({ system: ref.system, instance: replicaOf }))?.off !== undefined;
   }
 
   async #stop(ref: InstanceRef, reason: StopReason): Promise<void> {

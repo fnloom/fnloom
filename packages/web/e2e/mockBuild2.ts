@@ -9,7 +9,7 @@ import { fixture } from './fixture.ts';
 import {
   HubMcpView, InstanceRef, McpScopePreview, McpSessionSecretView, ModelCall, QualifiedName, mintId, type ChatCapabilities, type FnMatch, type HubMcpId, type HubMcpInput, type InstanceName, type InstanceView,
   type LlmInteraction, type McpRules, type ModelLimits, type ModelLimitsView, type ModelRole, type ModelRoleView, type PairingId, type PairingRequest,
-  type RoleChoice, type SystemName, type FnMetricsQuery,
+  type ActorId, type RoleChoice, type SystemName, type FnMetricsQuery,
 } from '@fnloom/core';
 import {
   fleet, fnDays, fnMetrics, instanceView, limitsView, mcpSecret, mcpSession, mcpView, modelCallsOfEach, roleView, roleViews,
@@ -251,6 +251,28 @@ export class MockBuild2 {
     const described = { ...found, description: input.description.trim() };
     this.instances.set(input.system, list.map((i) => (i.instance === input.instance ? described : i)));
     return described;
+  }
+
+  /** The status each instance had before an admin turned it off, given back when it is turned on. */
+  readonly #beforeOff = new Map<string, InstanceView['status']>();
+
+  /** An admin turns an instance off for the whole hub (it reads as disconnected, "Off (by an admin)"), or on again. */
+  switchInstance(input: InstanceRef & { on: boolean }, by: ActorId): InstanceView {
+    const list = this.instancesOf(input.system);
+    const found = list.find((i) => i.instance === input.instance);
+    if (found === undefined) { throw new Error(`no instance ${input.system}@${input.instance}`); }
+    const key = `${input.system}@${input.instance}`;
+    const { off: _was, ...rest } = found;
+    let switched: InstanceView;
+    if (input.on) {
+      switched = { ...rest, status: this.#beforeOff.get(key) ?? rest.status };
+      this.#beforeOff.delete(key);
+    } else {
+      if (found.off === undefined) { this.#beforeOff.set(key, found.status); }
+      switched = { ...found, status: 'disconnected', off: found.off ?? { by, at: this.#now() } };
+    }
+    this.instances.set(input.system, list.map((i) => (i.instance === input.instance ? switched : i)));
+    return switched;
   }
 
   removeInstance(ref: InstanceRef): { ok: boolean } {

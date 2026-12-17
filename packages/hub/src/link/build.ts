@@ -155,7 +155,7 @@ export function buildSystems(options: SystemsOptions) {
     if (instance === undefined) return;
     instances.rememberRoots({ system, instance }, roots).catch((error: unknown) => { log.warn('link.roots.keep.failed', { system, instance }, error); });
   });
-  const admin = new StoreSystemAdmin({ store, log, catalog, links: connections, instances, autoPairs, stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, storeBackups: () => storeBackups });
+  const admin = new StoreSystemAdmin({ store, log, catalog, links: connections, instances, autoPairs, stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, clock, storeBackups: () => storeBackups });
   const grants = new SystemGrantGuard({ store, catalog, bus, log, clock, admin: () => admin, settings: settings.review });
   const router = new FleetRouter({ links: connections, resources, store, instances });
   const npmInstaller = new NodeInstaller({

@@ -33,22 +33,41 @@ export const INSTALLED_STATUS_LOOK = {
   disabled: { tone: 'neutral', word: 'Disabled', live: false },
 } as const satisfies Record<InstalledStatus, StatusLook>;
 
+/** How an instance an admin turned off for the whole hub reads: its own badge, in place of its status. */
+export const OFF_LOOK: StatusLook = { tone: 'warn', word: 'Off (by an admin)', live: false };
+
+/** How many of a system's instances (not removed) an admin turned off, and of how many. */
+export function offInstances(system: { readonly instances?: SystemView['instances'] }): { readonly off: number; readonly of: number } {
+  const present = (system.instances ?? []).filter((i) => i.status !== 'removed');
+  return { off: present.filter((i) => i.off !== undefined).length, of: present.length };
+}
+
+/** A system's badge: "Off (by an admin)" when an admin turned every instance of it off, else its status. */
+export function systemLook(system: Pick<SystemView, 'status'> & { readonly instances?: SystemView['instances'] }): StatusLook {
+  const { off, of } = offInstances(system);
+  return of > 0 && off === of ? OFF_LOOK : SYSTEM_STATUS_LOOK[system.status];
+}
+
 /** The lifecycle actions on a system. */
 export const SYSTEM_ACTIONS = ['start', 'stop', 'restart', 'upgrade', 'reimport', 'remove'] as const;
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
 
 /**
  * Which actions apply to a system now. Installed systems start, stop and upgrade; hosted ones (run by another system,
- * such as fs) start, stop and restart through their host; only connected ones reimport.
+ * such as fs) start, stop and restart through their host; only connected ones reimport. None starts while every instance
+ * of it is turned off by an admin (its On switch turns it on first).
  */
-export function systemActions(system: Pick<SystemView, 'status' | 'installed' | 'host'>): ReadonlySet<SystemAction> {
+export function systemActions(system: Pick<SystemView, 'status' | 'installed' | 'host'> & { readonly instances?: SystemView['instances'] }): ReadonlySet<SystemAction> {
   const actions = new Set<SystemAction>();
+  // its only instance turned off by an admin: nothing starts it until it is turned on (its On switch)
+  const counted = offInstances(system);
+  const off = counted.of > 0 && counted.off === counted.of;
   if (system.host !== undefined) {
-    if (system.status === 'connected' || system.status === 'needs-config') { actions.add('stop'); actions.add('restart'); } else if (system.status === 'disconnected') { actions.add('start'); }
+    if (system.status === 'connected' || system.status === 'needs-config') { actions.add('stop'); actions.add('restart'); } else if (system.status === 'disconnected' && !off) { actions.add('start'); }
   }
   const process = system.installed?.status;
   if (process !== undefined) {
-    if (process === 'stopped' || process === 'crashed' || process === 'disabled') { actions.add('start'); }
+    if ((process === 'stopped' || process === 'crashed' || process === 'disabled') && !off) { actions.add('start'); }
     if (process === 'running' || process === 'starting') { actions.add('stop'); actions.add('restart'); }
     if (process !== 'installing') { actions.add('upgrade'); }
   }

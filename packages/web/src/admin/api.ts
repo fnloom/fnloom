@@ -130,6 +130,8 @@ function hubCallers(hub: Hub) {
     pairing: hub.caller('pairing', { dedupe: true }),
     instances: hub.caller('instances', { dedupe: true }),
     describeInstance: hub.caller('describeInstance'),
+    /** Turn one instance off for the whole hub, or on again ("Off (by an admin)"). */
+    switchInstance: hub.caller('switchInstance'),
     installPackage: hub.caller('installPackage'),
     removeInstance: hub.caller('removeInstance'),
     /** Build 9: a new instance of a bundled fleet system (an MCP server, an API service). */

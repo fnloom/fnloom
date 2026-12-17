@@ -1131,6 +1131,13 @@ export const packagingSlice = spec({
     /** Describe an instance for people and the agent (Admin › Systems › instance); blank goes back to its machine and roots. */
     describeInstance: { body: z.object({ system: SystemName, instance: InstanceName, description: z.string().max(INSTANCE_DESCRIPTION_MAX) }), response: InstanceView, ws: 'describeInstance' },
     /**
+     * Turn one instance off for the whole hub, or on again (`InstanceRecord.off`, "Off (by an admin)"). Off stops its
+     * process (the hub's own, through its host, or asked over its link), refuses its link until it is on again, routes
+     * no call to it and lists it in no chat; it stays off across restarts. On starts the hub's own (or a hosted one)
+     * again; one that runs elsewhere connects once it is started there. A chat's own choice of instances is separate.
+     */
+    switchInstance: { body: InstanceRef.extend({ on: z.boolean() }), response: InstanceView, ws: 'switchInstance' },
+    /**
      * Install a package zip (`harness system pack`) uploaded with `upload`: checked (format, protocol, file hashes, no
      * path leaving the folder), placed under `systems/<name>/versions/<version>`, paired, configured and started. A
      * name already installed adds an instance (for a fleet); the same instance takes a newer version as an upgrade and

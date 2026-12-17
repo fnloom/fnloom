@@ -41,7 +41,7 @@ import PartsByKind from '../components/PartsByKind.vue';
 import SystemGraph from '../../graph/components/SystemGraph.vue';
 import RefusalList from '../components/RefusalList.vue';
 import SystemOverview from '../components/SystemOverview.vue';
-import { partGroups, SYSTEM_STATUS_LOOK, type SystemAction } from '../logic/systems.ts';
+import { partGroups, systemLook, type SystemAction } from '../logic/systems.ts';
 import { contextLabel } from '../../context/logic/context.ts';
 import { secretFields } from '../logic/instances.ts';
 import { PartTab, SystemTab } from '../sections.ts';
@@ -183,6 +183,18 @@ const connectPage = computed(() => (name.value === undefined ? undefined : chat.
 /** Where the provider sends people back to: this hub's `/connect/callback`, as the hub builds it (not this page's address). */
 const redirect = computed(() => connectPage.value?.redirect ?? `${window.location.origin}/connect/callback`);
 
+/** Turn one of its instances off for the whole hub, or on again; the system is read again after. */
+async function switchInstance(instance: InstanceName, on: boolean): Promise<void> {
+  const system = name.value;
+  if (system === undefined) { return; }
+  const result = await admin.instance.switchOn(on, { system, instance });
+  if (!result.ok) { toasts.error(result.problem); return; }
+  toasts.ok(on ? `${system}@${instance} is on` : `${system}@${instance} is off`, on ? '' : 'Nothing can use it until an admin turns it on.');
+  void store.open(system);
+}
+/** Which of its instances is being switched now. */
+const switching = computed(() => (admin.instance.switchingWhich.value?.system === name.value ? admin.instance.switchingWhich.value?.instance : undefined));
+
 async function enable(part: keyof SystemEnabled, on: boolean): Promise<void> {
   if (!await store.enable(part, on)) { toasts.error(store.enabling.problem.value); }
 }
@@ -239,7 +251,7 @@ async function act(action: SystemAction, version?: string, keepStore?: boolean):
       <RouterLink v-if="name !== undefined && stage === 'live' && review?.pending === undefined" :to="links.review(name)" class="waiting" title="Review" data-testid="system-review">
         <UiIcon name="eye" :size="14" /><span class="word">Review</span>
       </RouterLink>
-      <StatusBadge :look="SYSTEM_STATUS_LOOK[view.status]" />
+      <StatusBadge :look="systemLook(view)" />
     </template>
     <LoadState :loading="store.view.loading.value" :problem="store.view.problem.value" :ready="view !== undefined" :empty="false" :lines="8" @retry="name && store.open(name)">
       <template v-if="view">
@@ -252,13 +264,16 @@ async function act(action: SystemAction, version?: string, keepStore?: boolean):
           <template #actions><RouterLink v-if="name !== undefined" :to="links.review(name, 'pending')">Review changes</RouterLink></template>
         </UiBanner>
         <UiTabs v-model="tab" :tabs="tabs" label="System" />
-        <SystemOverview v-if="tab === 'overview'" :system="view" :now="now" :acting="store.acting.value" :name-of="admin.actors.nameOf" @enable="enable" @act="act" />
+        <SystemOverview
+          v-if="tab === 'overview'" :system="view" :now="now" :acting="store.acting.value" :name-of="admin.actors.nameOf" :switching="switching !== undefined"
+          @enable="enable" @act="act" @switch-instance="switchInstance"
+        />
         <div v-else-if="tab === 'instances'" class="instances">
           <div class="bar">
             <p class="dim">Each attached copy of {{ view.name }} is an instance with its own key, config and folders. Runs pick one by its resources, the chat’s pin, or the default.</p>
             <UiButton icon="plus" data-testid="add-instance" @click="installOpen = true">Install another</UiButton>
           </div>
-          <InstanceList :instances="view.instances" :now="now" :default-instance="view.defaultInstance" :page-of="instancePage" />
+          <InstanceList :instances="view.instances" :now="now" :default-instance="view.defaultInstance" :page-of="instancePage" :switching="switching" @switch="switchInstance" />
           <template v-if="(autoPairs.secrets.value.value?.length ?? 0) > 0">
             <h3 class="sub">Auto pair secrets</h3>
             <AutoPairList :secrets="autoPairs.secrets.value.value ?? []" :now="now" :busy="autoPairs.revoking.busy.value" @revoke="revoking = $event" />

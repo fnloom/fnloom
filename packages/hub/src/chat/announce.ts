@@ -45,7 +45,8 @@ function instanceText(row: Pick<InstanceRecord, 'description' | 'machine'>): str
 
 /** A fleet's instances as the model is told them, in name order; none for a system with one instance (or none). */
 export function announcedInstances(rows: readonly InstanceRecord[], system: SystemName, session: Pick<Session, 'instances'>): AnnouncedInstance[] | undefined {
-  const present = rows.filter((row) => row.system === system && row.status !== 'removed').sort((a, b) => a.instance.localeCompare(b.instance));
+  // an instance an admin turned off is no choice in any chat (`InstanceRecord.off`)
+  const present = rows.filter((row) => row.system === system && row.status !== 'removed' && row.off === undefined).sort((a, b) => a.instance.localeCompare(b.instance));
   if (present.length < 2) return undefined;
   const chosen = session.instances?.[system];
   return present.map((row) => ({ name: row.instance, description: instanceText(row), roots: row.roots ?? [], on: chosen === undefined || chosen.includes(row.instance) }));
