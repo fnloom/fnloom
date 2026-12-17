@@ -7,7 +7,7 @@ summary: "Declaring the hub events a system emits (event(), kits, syncEvents), c
 question: "How does a system emit hub events and listen to them?"
 when: "When a system declares events it emits (ctx.emit), shares a kit's event set, or listens to hub events with on handlers."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.owner-runs"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -98,7 +98,11 @@ any event's ref, its payload typed by that ref, and no names; the SDK checks eve
 Inside a run, the hub stamps the run, its person and its chat; outside one, the system itself. `ctx.events.on` says
 whether an event is on now (an admin may turn it off), so a costly payload is built only when it will be kept. An emit
 of an event that is off, or on a hub from before events, is a quiet no-op (`{ stored: false }`); a payload that doesn't
-fit, or an event the contract doesn't declare, throws. `dedupe` drops a second emit with the same key within a day (a
+fit, or an event the contract doesn't declare, throws. So is one while the `events` grant isn't live yet: a new
+contract that adds it waits for an admin's review, and until then the hub says none of its events are on. An emit the
+hub refuses anyway (an older hub) comes back `{ stored: false, why: 'not-granted' }`, logged once, and no more are sent
+until the hub says which are on again. In tests, `kit.hub.eventsGranted = false` refuses emits that way
+(`kit.hub.refusedEmits` counts them). `dedupe` drops a second emit with the same key within a day (a
 sync loop that may see an item again); `cause` names the event this one follows from.
 
 ### Listening

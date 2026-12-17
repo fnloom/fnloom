@@ -403,11 +403,11 @@ export interface EmitOptions {
   readonly dedupe?: string;
 }
 
-/** What became of an emit: stored with its id, or not (off, a hub without events, dropped, and why). */
+/** What became of an emit: stored with its id, or not (off, a hub without events, its events grant not live yet, dropped, and why). */
 export interface EmitOutcome {
   readonly stored: boolean;
   readonly id?: EventId;
-  readonly why?: EmitResult['why'] | 'no-events';
+  readonly why?: EmitResult['why'] | 'no-events' | 'not-granted';
 }
 
 /**
