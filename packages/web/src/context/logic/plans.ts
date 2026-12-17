@@ -55,6 +55,71 @@ export function outlineRows(plan: Pick<ContextPlan, 'roots' | 'questions'>): Out
   return rows;
 }
 
+/**
+ * What the outline draws: a question's row, or one collapsed row for the questions a pick ruled out under a question
+ * (every question under its options that weren't picked, with the ones under those). Grouped, a long answered plan
+ * doesn't keep showing questions that no longer apply in full.
+ */
+export type OutlineItem =
+  | { readonly kind: 'row'; readonly row: OutlineRow }
+  | {
+    readonly kind: 'ruled-out';
+    /** The question whose pick ruled them out. */
+    readonly by: PlanQuestion;
+    /** The labels of its picked options. */
+    readonly picks: readonly string[];
+    /** How far the group is indented: under the question that ruled them out. */
+    readonly indent: number;
+    /** The ruled-out rows, in the tree's order (their indents as in the outline). */
+    readonly rows: readonly OutlineRow[];
+    /** How many questions it holds (each once; a row that only points back isn't counted). */
+    readonly count: number;
+  };
+
+/**
+ * The outline's rows with the questions a pick ruled out gathered: under each answered question, the subtrees of the
+ * options it didn't pick become one ruled-out group, drawn after the questions its picks keep in play. Everything else
+ * keeps the tree's order. A question ruled out some other way (marked as not applying, or a first question) stays a row.
+ */
+export function outlineItems(rows: readonly OutlineRow[]): OutlineItem[] {
+  const items: OutlineItem[] = [];
+  /** The row at `start` and everything under it, into `into`; the index after its subtree. */
+  const take = (start: number, into: OutlineItem[]): number => {
+    const row = rows[start];
+    if (row === undefined) return start + 1;
+    into.push({ kind: 'row', row });
+    const groups = row.live && !row.repeat && row.question.picked.length > 0;
+    const ruled: OutlineRow[] = [];
+    let at = start + 1;
+    while (at < rows.length && (rows[at]?.indent ?? 0) > row.indent) {
+      const child = rows[at];
+      if (groups && child !== undefined && !child.live) {
+        // the child and everything under it go to the group
+        let end = at + 1;
+        while (end < rows.length && (rows[end]?.indent ?? 0) > child.indent) end += 1;
+        ruled.push(...rows.slice(at, end));
+        at = end;
+      } else at = take(at, into);
+    }
+    if (ruled.length > 0) {
+      const picks = row.question.options.filter((option) => row.question.picked.includes(option.id)).map((option) => option.label);
+      into.push({ kind: 'ruled-out', by: row.question, picks, indent: row.indent + 1, rows: ruled, count: ruled.filter((one) => !one.repeat).length });
+    }
+    return at;
+  };
+  for (let at = 0; at < rows.length;) at = take(at, items);
+  return items;
+}
+
+/** A ruled-out group's line: "4 questions ruled out by your pick “Mixed”". */
+export function ruledOutLine(count: number, picks: readonly string[]): string {
+  const questions = count === 1 ? '1 question' : `${count} questions`;
+  if (picks.length === 0) return `${questions} ruled out by your answer`;
+  const quoted = picks.map((pick) => `“${pick}”`);
+  const named = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+  return `${questions} ruled out by your ${picks.length === 1 ? 'pick' : 'picks'} ${named}`;
+}
+
 /** What a question's status says on its row. */
 export function questionState(question: PlanQuestion, live: boolean): { readonly label: string; readonly tone: 'ok' | 'accent' | 'neutral' | 'warn' } {
   if (!live || question.status === 'not_applicable') return { label: 'Ruled out', tone: 'neutral' };

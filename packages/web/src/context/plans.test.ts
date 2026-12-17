@@ -14,10 +14,10 @@ import { createAppRouter } from '../app/router.ts';
 import { HUB_CLIENT } from '../chat/state/hub-client.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeStores } from '../test/fakes.ts';
-import { exportName, graphOpening, NODE_H, NODE_W, outlineRows, overlaps, planGraph, planLine, questionState, wrapLabel } from './logic/plans.ts';
+import { exportName, graphOpening, NODE_H, NODE_W, outlineItems, outlineRows, overlaps, planGraph, planLine, questionState, ruledOutLine, wrapLabel } from './logic/plans.ts';
 import PlanQuestionRow from './components/plans/PlanQuestionRow.vue';
 import { fakeContext, reviewGraph } from './test/fakes.ts';
-import { crowdedPlan, PLAN_Q, SAMPLE_PLAN_RUN, samplePlan } from './test/plans.ts';
+import { crowdedPlan, PLAN_Q, SAMPLE_PLAN_RUN, samplePlan, settled } from './test/plans.ts';
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 
@@ -55,6 +55,26 @@ describe('drawing a plan', () => {
     expect(ready?.via).toBeUndefined();
     expect(ready?.alsoRaisedBy?.map((raiser) => [raiser.question.name, raiser.via])).toEqual([[PLAN_Q.tools, 'Not known yet']]);
     expect(ready === undefined ? '' : questionState(ready.question, ready.live).label).toBe('Open');
+  });
+
+  it('gathers the questions a pick ruled out into one group under the question, after the ones it keeps in play', () => {
+    const draw = (plan: ContextPlan) => outlineItems(outlineRows(plan)).map((item) => (item.kind === 'row'
+      ? `${'  '.repeat(item.row.indent)}${item.row.question.name.slice(-2)}${item.row.repeat ? ' (again)' : ''}`
+      : `${'  '.repeat(item.indent)}[${item.rows.map((row) => row.question.name.slice(-2)).join(' ')}] by ${item.by.name.slice(-2)}`));
+    expect(draw(samplePlan(NOW))).toEqual(['01', '  04', '    07', '    07 (again)', '  [05] by 01', '02', '  [06] by 02', '03']);
+    const group = outlineItems(outlineRows(samplePlan(NOW))).find((item) => item.kind === 'ruled-out');
+    expect(group?.kind === 'ruled-out' ? ruledOutLine(group.count, group.picks) : '').toBe('1 question ruled out by your pick “The spreadsheet as it is”');
+    // a picked option in the middle: the unpicked options on both sides of it make one group, after the kept questions
+    const base = crowdedPlan(NOW);
+    const picked = settled({ ...base, questions: base.questions.map((one) => (one.name === base.roots[0] ? { ...one, picked: ['o3'] } : one)) });
+    const items = outlineItems(outlineRows(picked));
+    const ruled = items.filter((item) => item.kind === 'ruled-out');
+    expect(ruled).toHaveLength(1);
+    expect(ruled[0]?.kind === 'ruled-out' && ruled[0].rows.every((row) => !row.live) && ruled[0].picks.join() === 'A hosted document store').toBe(true);
+    expect(items.findIndex((item) => item.kind === 'ruled-out')).toBeGreaterThan(items.findIndex((item) => item.kind === 'row' && item.row.indent === 1 && item.row.live));
+    // the plain words
+    expect(ruledOutLine(4, ['Mixed or multiple game types'])).toBe('4 questions ruled out by your pick “Mixed or multiple game types”');
+    expect(ruledOutLine(2, ['A', 'B', 'C'])).toBe('2 questions ruled out by your picks “A”, “B” and “C”');
   });
 
   it('says each question\'s state, and the plan\'s line', () => {
@@ -173,11 +193,15 @@ describe('the plan modal and the Plans tab', () => {
     expect(all('[data-testid="plan-row"]').map((row) => row.textContent)).toEqual([expect.stringContaining('2 answered')]);
     await click('[data-testid="plan-row-open"]');
     expect(document.querySelector('[data-testid="plan-dialog-counts"]')?.textContent).toBe('2 answered · 3 open · 2 decisions to make now');
-    expect(all('[data-testid="plan-question"]')).toHaveLength(8);
-    // ruled out: greyed, with why, its chips not pressable
-    const tools = document.querySelector(question(PLAN_Q.tools));
-    expect(tools?.classList.contains('out')).toBe(true);
-    expect(tools?.querySelector('[data-testid="plan-question-reason"]')?.textContent).toContain('You chose "The spreadsheet as it is" for \'Where should the report\'s numbers come from?\'');
+    expect(all('[data-testid="plan-question"]')).toHaveLength(6);
+    // ruled out by a pick: one collapsed row under the question, opened to list them compactly (no option chips)
+    const group = `[data-testid="plan-ruled-out"][data-by="${PLAN_Q.source}"]`;
+    expect(document.querySelector(`${group} [data-testid="plan-ruled-out-toggle"]`)?.textContent.trim()).toBe('1 question ruled out by your pick “The spreadsheet as it is”');
+    expect(document.querySelector(`${group} [data-testid="plan-ruled-out-question"]`)).toBeNull();
+    await click(`${group} [data-testid="plan-ruled-out-toggle"]`);
+    expect(all(`${group} [data-testid="plan-ruled-out-question"]`).map((one) => one.dataset['question'])).toEqual([PLAN_Q.tools]);
+    expect(document.querySelector(`${group} [data-testid="plan-option"]`)).toBeNull();
+    expect(document.querySelector(question(PLAN_Q.tools))).toBeNull();
     // picking: one, then a second option of the same question (several allowed)
     await click(`${question(PLAN_Q.often)} [data-option="o1"]`);
     expect(context.api.answerPlan.calls.at(-1)?.[0]).toEqual({ run: SAMPLE_PLAN_RUN, answers: [{ question: PLAN_Q.often, picked: ['o1'] }] });
@@ -188,6 +212,12 @@ describe('the plan modal and the Plans tab', () => {
     // taking a pick back that rules something out: the source question's other option brings its question back
     await click(`${question(PLAN_Q.source)} [data-option="o2"]`);
     expect(document.querySelector(question(PLAN_Q.tools))?.classList.contains('out')).toBe(false);
+    // and from a group: taking the pick back clears the question's picks
+    const readers = `[data-testid="plan-ruled-out"][data-by="${PLAN_Q.readers}"]`;
+    await click(`${readers} [data-testid="plan-ruled-out-toggle"]`);
+    await click(`${readers} [data-testid="plan-ruled-out-undo"]`);
+    expect(context.api.answerPlan.calls.at(-1)?.[0]).toEqual({ run: SAMPLE_PLAN_RUN, answers: [{ question: PLAN_Q.readers, picked: [] }] });
+    expect(document.querySelector(question(PLAN_Q.layout))?.classList.contains('out')).toBe(false);
   });
 
   it('saves the person\'s own words, and their reason for a ruled-out question', async () => {
@@ -200,15 +230,18 @@ describe('the plan modal and the Plans tab', () => {
     await flushPromises();
     await click(`${question(PLAN_Q.ready)} [data-testid="plan-question-save"]`);
     expect(context.api.answerPlan.calls.at(-1)?.[0]).toEqual({ run: SAMPLE_PLAN_RUN, answers: [{ question: PLAN_Q.ready, picked: [], text: 'Before the Monday stand-up.' }] });
-    await click(`${question(PLAN_Q.layout)} [data-testid="plan-reason-edit"]`);
-    const reason = document.querySelector<HTMLTextAreaElement>(`${question(PLAN_Q.layout)} [data-testid="plan-reason-text"] textarea`);
+    const layout = `[data-testid="plan-ruled-out-question"][data-question="${PLAN_Q.layout}"]`;
+    await click(`[data-testid="plan-ruled-out"][data-by="${PLAN_Q.readers}"] [data-testid="plan-ruled-out-toggle"]`);
+    await click(`${layout} [data-testid="plan-reason-edit"]`);
+    const reason = document.querySelector<HTMLTextAreaElement>(`${layout} [data-testid="plan-reason-text"] textarea`);
     if (reason === null) throw new Error('reason');
     reason.value = 'Only the team reads it.';
     reason.dispatchEvent(new Event('input'));
     await flushPromises();
-    await click(`${question(PLAN_Q.layout)} [data-testid="plan-reason-save"]`);
+    await click(`${layout} [data-testid="plan-reason-save"]`);
     expect(context.api.answerPlan.calls.at(-1)?.[0]).toEqual({ run: SAMPLE_PLAN_RUN, reasons: [{ question: PLAN_Q.layout, reason: 'Only the team reads it.' }] });
-    expect(document.querySelector(`${question(PLAN_Q.layout)} [data-testid="plan-question-reason"]`)?.textContent).toContain('Only the team reads it.');
+    // the group stays open as the plan redraws, with the person's own reason under the question
+    expect(document.querySelector(`${layout} [data-testid="plan-question-reason"]`)?.textContent).toContain('Only the team reads it.');
   });
 
   it('draws the graph, and a press on a question shows it in the outline', async () => {

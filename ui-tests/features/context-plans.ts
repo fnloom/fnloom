@@ -1,6 +1,7 @@
 /**
  * Plans (`hub/ctx_plan`) against the mock hub's sample plan: its card in
- * the chat (answered · open · decisions to make now), the plan modal's outline with answered and ruled-out questions,
+ * the chat (answered · open · decisions to make now), the plan modal's outline with answered questions and the ones a
+ * pick ruled out gathered into collapsed rows (one opened),
  * its graph, and the Context page's Plans tab with New plan. The desktop shots are at 1280px wide; every shot in light
  * and dark, and no page ever scrolls sideways.
  */
@@ -29,13 +30,20 @@ export default feature({
 
       await page.click(tid('plan-card-open'));
       await find(page, 'plan-outline');
-      check(await page.$$eval(`${tid('plan-question')}.out`, (rows) => rows.length) >= 2, 'ruled-out questions show, greyed');
+      // the questions a pick ruled out: one collapsed row per question that ruled them out, opened to list them
+      check(await page.$$eval(tid('plan-ruled-out'), (rows) => rows.length) >= 2, 'ruled-out questions are gathered, one row per pick');
+      check(await page.$$eval(`${tid('plan-question')}.out`, (rows) => rows.length) === 0, 'no ruled-out question shows in full');
       await noSideways('the outline');
       await settle(page);
       await shot('outline');
-      await page.$eval(`${tid('plan-question')}.out`, (el) => { el.scrollIntoView({ block: 'center' }); });
+      await page.$eval(tid('plan-ruled-out'), (el) => { el.scrollIntoView({ block: 'center' }); });
       await settle(page);
       await shot('outline-ruled-out');
+      await page.click(`${tid('plan-ruled-out')} ${tid('plan-ruled-out-toggle')}`);
+      await find(page, 'plan-ruled-out-question');
+      await noSideways('an opened ruled-out group');
+      await settle(page);
+      await shot('outline-ruled-out-open');
 
       await page.click(`${tid('plan-view')} [role="radio"]:nth-child(2)`);
       await find(page, 'plan-graph');

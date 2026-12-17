@@ -2,8 +2,9 @@
 /**
  * A plan, opened from its chat card or the Context page's Plans tab (`v-model:open`): what it is for and its counts,
  * then two views. Outline: every question indented under the option that raised it, its options as chips to pick (one
- * or more), a text area for the person's own detail, ruled-out questions greyed with why (the reason can be edited),
- * and a link to each question's context item. Graph: the same plan as boxes and edges. Answers save at once and the
+ * or more), a text area for the person's own detail, a link to each question's context item, and the questions a pick
+ * ruled out gathered into one collapsed row under it (opened: each compactly, its reason editable, and a way to take
+ * the pick back). Graph: the same plan as boxes and edges. Answers save at once and the
  * plan redraws with what the hub answered (what they ruled out, what came back, where planning deeper would help).
  * "Plan deeper" (the whole plan, or "here" on one question) and the markdown export are in the footer.
  */
@@ -12,9 +13,10 @@ import { computed, nextTick, ref, watch } from 'vue';
 import LoadState from '../../../admin/components/LoadState.vue';
 import { useStores } from '../../../state/stores.ts';
 import { copyText, UiButton, UiDialog, UiSegmented } from '../../../ui/index.ts';
-import { exportName, outlineRows, planLine } from '../../logic/plans.ts';
+import { exportName, outlineItems, outlineRows, planLine } from '../../logic/plans.ts';
 import PlanGraph from './PlanGraph.vue';
 import PlanQuestionRow from './PlanQuestionRow.vue';
+import PlanRuledOutGroup from './PlanRuledOutGroup.vue';
 
 const props = withDefaults(defineProps<{ run: RunId; canDeepen?: boolean }>(), { canDeepen: true });
 const open = defineModel<boolean>('open', { required: true });
@@ -29,7 +31,7 @@ watch([open, () => props.run], ([isOpen]) => { if (isOpen) void plans.show(props
 context.follow();
 
 const plan = computed(() => (plans.open.value.value?.run === props.run ? plans.open.value.value.plan : undefined));
-const rows = computed(() => (plan.value === undefined ? [] : outlineRows(plan.value)));
+const items = computed(() => (plan.value === undefined ? [] : outlineItems(outlineRows(plan.value))));
 const deeper = computed(() => new Set(plans.deeper.value));
 
 async function answer(change: { answer?: PlanAnswer; reason?: PlanReason }): Promise<void> {
@@ -73,11 +75,17 @@ async function copy(): Promise<void> {
           <UiSegmented v-model="view" :options="VIEWS" label="Plan view" data-testid="plan-view" />
         </div>
         <ul v-if="view === 'outline'" class="outline" data-testid="plan-outline">
-          <PlanQuestionRow
-            v-for="(row, index) in rows" :key="`${row.question.name}-${index}`" :row="row" :busy="plans.busyQuestion.value === row.question.name"
-            :deeper="deeper.has(row.question.name)" :can-deepen="canDeepen"
-            @answer="answer({ answer: $event })" @reason="answer({ reason: $event })" @deeper="emit('deeper', $event)" @jump="jump"
-          />
+          <template v-for="(item, index) in items" :key="item.kind === 'row' ? `${item.row.question.name}-${index}` : `ruled-${item.by.name}`">
+            <PlanQuestionRow
+              v-if="item.kind === 'row'" :row="item.row" :busy="plans.busyQuestion.value === item.row.question.name"
+              :deeper="deeper.has(item.row.question.name)" :can-deepen="canDeepen"
+              @answer="answer({ answer: $event })" @reason="answer({ reason: $event })" @deeper="emit('deeper', $event)" @jump="jump"
+            />
+            <PlanRuledOutGroup
+              v-else :group="item" :busy="plans.busyQuestion.value === item.by.name"
+              @answer="answer({ answer: $event })" @reason="answer({ reason: $event })" @jump="jump"
+            />
+          </template>
         </ul>
         <PlanGraph v-else :plan="plan" @pick="jump" />
       </div>
