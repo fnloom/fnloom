@@ -182,6 +182,7 @@ void serve(fs, {
     files_search: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
     files_zip: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
     files_versions: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
+    files_locate: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
     git_status: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
     git_diff: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
     git_log: { async run(_args, ctx) { return ctx.fail('fatal', 'not in a typetest'); } },
