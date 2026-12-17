@@ -58,7 +58,8 @@ describe('adding a source', () => {
     const kinds = r.sources.kindsList();
     expect(kinds.map((kind) => kind.kind)).toEqual(['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'github', 'gitlab', 'dropbox', 'fs']);
     // folders on a machine come with the fs system
-    expect(kinds.find((kind) => kind.kind === 'fs')).toMatchObject({ available: false, unavailable: expect.stringMatching(/fs system/) });
+    const needsFs: unknown = expect.stringMatching(/fs system/);
+    expect(kinds.find((kind) => kind.kind === 'fs')).toMatchObject({ available: false, unavailable: needsFs });
     expect(kinds.filter((kind) => kind.available).map((kind) => kind.kind)).toEqual(['zip', 'files', 'local-folder']);
     expect(kinds.find((kind) => kind.kind === 'sharepoint')?.unavailable).toMatch(/Enterprise/);
     // GitHub and GitLab are separate kinds, each coming with Enterprise

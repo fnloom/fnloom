@@ -166,10 +166,12 @@ describe('the context sources endpoints', () => {
     withSystems = true;
 
     expect(await ask()).toEqual([choice]);
-    expect(asked.at(-1)).toEqual(['google-drive', 'folder', {}, undefined, undefined]);
+    // the asker comes last: who asks, and whether they're an admin (a source kind may limit its choices to what they can see)
+    const asker: unknown = expect.objectContaining({ admin: false });
+    expect(asked.at(-1)).toEqual(['google-drive', 'folder', {}, undefined, undefined, asker]);
     expect(await ask({ connection, parent: 'root' })).toEqual([choice]);
     expect(tokens.at(-1)).toEqual([connection, memberId]);
-    expect(asked.at(-1)).toEqual(['google-drive', 'folder', {}, token, 'root']);
+    expect(asked.at(-1)).toEqual(['google-drive', 'folder', {}, token, 'root', asker]);
 
     // a sign-in that is gone, from the connections or the system, asks for a new one
     tokenFails = new ConnectionNeeded('sign in to Google again');
