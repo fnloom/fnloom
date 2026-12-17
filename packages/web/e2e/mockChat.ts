@@ -1263,6 +1263,19 @@ export class MockChat {
     return { chat: chat.id, run: run.id };
   }
 
+  /** A person's own run outside any chat (`startRun`), finished at once with its result. */
+  personRun(fn: QualifiedName, args: Json, result: Json): { turn: TurnId; run: RunId } {
+    const now = this.#now();
+    const id = mintId('run');
+    const turn = mintId('turn');
+    this.runs.set(id, fixture(Run, {
+      id, fn, fnVersion: '1', kind: 'native', system: splitName(fn).system, root: id, turn, key: id, actor: this.#owner(), caller: this.#owner(), args, status: 'done',
+      allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: 0, priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [],
+      createdAt: now, startedAt: now, endedAt: now, outcome: { status: 'done', result },
+    }));
+    return { turn, run: id };
+  }
+
   /** A finished run's saved result changed (a plan answered): keep it and tell the chat, as the hub does. */
   updateResult(run: RunId, result: Json): void {
     const current = this.runs.get(run);

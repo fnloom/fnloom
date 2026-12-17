@@ -1,11 +1,13 @@
 /**
  * A plan double for the web's tests and the mock hub: one sample plan (`samplePlan`, some questions answered, some
- * ruled out, one with no options yet) and the plan endpoints answered the way the hub answers them (the rules are
- * core's: `settlePlan`, `plannedStatus`, `planCounts`, `planMarkdown`).
+ * ruled out, one with no options yet, and context its research staged of every class) and the plan endpoints answered
+ * the way the hub answers them (the rules are core's: `settlePlan`, `plannedStatus`, `planCounts`, `planMarkdown`),
+ * with approving its staged context and a search within it, simply.
  */
 import {
-  ActorId, ContextPlan, planAnswered, planCounts, planMarkdown, plannedStatus, PLAN_LIMIT_DEFAULTS, QualifiedName, RunId, settlePlan,
-  type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlanView, type PlanQuestion,
+  ActorId, ContextPlan, defaultApproveChoice, InstanceName, planAnswered, planCounts, planMarkdown, plannedStatus, PLAN_LIMIT_DEFAULTS, QualifiedName, RunId, settlePlan, SystemName,
+  type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlanView, type FnSearchHit, type FnSearchPage, type FnSearchQuery,
+  type PlanApproveArgs, type PlanApproveChoice, type PlanApproveResult, type PlanQuestion, type PlanStaged, type PlanStagedState,
 } from '@fnloom/core';
 
 /** The sample plan's run. */
@@ -65,9 +67,40 @@ export function samplePlan(now: number, by = ActorId.parse('act_ada')): ContextP
   const plan: ContextPlan = {
     description: 'Move the team\'s weekly report from a shared spreadsheet into an app that fills itself in.',
     limits: { ...PLAN_LIMIT_DEFAULTS }, stop: 'complete', cost: 0.084, time: 94_000, startedAt: now - 4_000_000, updatedAt: now - 3_000_000,
-    roots: [PLAN_Q.source, PLAN_Q.readers, PLAN_Q.ready], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 2, staged: [], research: [],
+    roots: [PLAN_Q.source, PLAN_Q.readers, PLAN_Q.ready], questions, counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 2,
+    staged: sampleStaged(now), research: [], target: 'shared',
   };
   return settled(plan);
+}
+
+/** The sample plan's research run and the web page and file it read. */
+const RESEARCH = RunId.parse('run_01JPLANRESEARCH000000000000');
+const PAGE_READ = RunId.parse('run_01JPLANPAGEREAD000000000000');
+const FILE_READ = RunId.parse('run_01JPLANFILEREAD000000000000');
+
+/** The context the sample plan's research staged, one or two of each class, one staged long ago (its page changed since). */
+export const STAGED_Q = {
+  schedule: QualifiedName.parse('hub/plan.s-5a1c5e01'), limit: QualifiedName.parse('hub/plan.s-5a1c5e02'), owner: QualifiedName.parse('hub/plan.s-5a1c5e03'),
+  format: QualifiedName.parse('hub/plan.s-5a1c5e04'), sheet: QualifiedName.parse('hub/plan.s-5a1c5e05'),
+} as const;
+
+/** The existing items the sample plan's staged context matched. */
+export const EXISTING_Q = { owner: QualifiedName.parse('memory/report-owner-1f2e'), format: QualifiedName.parse('memory/report-format-3c4d'), sheet: QualifiedName.parse('resource/team-sheet-5e6f') } as const;
+
+function sampleStaged(now: number): PlanStaged[] {
+  const page = { type: 'url' as const, url: 'https://support.example.com/sheets/api-limits', title: 'Sheets API limits', fetchedAt: now - 9_000_000, run: PAGE_READ };
+  const lines: [number, number] = [12, 30];
+  const file = { type: 'file' as const, system: SystemName.parse('fs'), instance: InstanceName.parse('laptop'), path: 'reports/weekly/README.md', lines, run: FILE_READ };
+  const one = (name: QualifiedName, title: string, kind: PlanStaged['class'], fields: Partial<PlanStaged> = {}): PlanStaged => ({
+    name, title, class: kind, matches: [], informs: [], state: 'staged', stagedAt: now - 3_600_000, research: RESEARCH, sources: [page], ...fields,
+  });
+  return [
+    one(STAGED_Q.schedule, 'The spreadsheet is updated by 9 am on Mondays', 'new', { sources: [file], informs: [PLAN_Q.ready] }),
+    one(STAGED_Q.limit, 'The Sheets API allows 300 reads a minute per project', 'new', { stagedAt: now - 9 * 86_400_000 }),
+    one(STAGED_Q.owner, 'Dana owns the weekly report now', 'updates', { sources: [file], matches: [{ name: EXISTING_Q.owner, class: 'updates', probability: 0.91 }] }),
+    one(STAGED_Q.format, 'The report is sent as a PDF, not a link', 'conflicts', { matches: [{ name: EXISTING_Q.format, class: 'conflicts', probability: 0.87 }] }),
+    one(STAGED_Q.sheet, 'The team sheet is called “Weekly numbers”', 'duplicate', { sources: [file], matches: [{ name: EXISTING_Q.sheet, class: 'duplicate', probability: 0.95 }] }),
+  ];
 }
 
 /** The crowded plan's run (the mock hub lists it under the sample plan). */
@@ -130,6 +163,9 @@ export function settled(plan: ContextPlan): ContextPlan {
   return { ...next, counts: planCounts(next) };
 }
 
+/** The sample plan's summary item, once it is approved. */
+export const SAMPLE_SUMMARY = QualifiedName.parse('hub/plan.p-5a1c0d99');
+
 /** The plan endpoints over plans kept in memory. */
 export class PlanDouble {
   readonly plans = new Map<RunId, { readonly plan: ContextPlan; readonly createdAt: number }>();
@@ -182,6 +218,54 @@ export class PlanDouble {
       return one !== undefined && unplanned === true ? [one.name] : [];
     });
     return { run: args.run, plan: next, changed, deeper, skipped };
+  }
+
+  /**
+   * `hub/ctx_plan_approve` as the hub answers it, simply: each item decided by its choice (its default when none), the
+   * summary item named; an item staged over a week ago and not confirmed waits, flagged as changed.
+   */
+  approve(args: PlanApproveArgs, by: ActorId): PlanApproveResult {
+    const plan = structuredClone(this.#plan(args.run));
+    const wanted = new Map<QualifiedName, PlanApproveChoice | undefined>();
+    if (args.all !== undefined) for (const item of plan.staged) if (item.state === 'staged' && (args.all === 'all' || item.class === 'new')) wanted.set(item.name, undefined);
+    for (const item of args.items ?? []) wanted.set(item.name, item.choice);
+    const result: PlanApproveResult = { run: args.run, applied: [], pending: [], rechecked: [], skipped: [], answered: [], planItem: SAMPLE_SUMMARY, links: [] };
+    const confirm = new Set(args.confirm ?? []);
+    for (const item of plan.staged) {
+      if (!wanted.has(item.name) || item.state !== 'staged') continue;
+      // staged over a week ago: its page reads differently now, so it waits for the person to confirm it
+      if (Date.now() - item.stagedAt > 7 * 86_400_000 && !confirm.has(item.name)) {
+        result.rechecked.push({ name: item.name, changed: true, diff: '- 300 reads a minute per project\n+ 500 reads a minute per project', applied: false });
+        item.recheck = { at: Date.now(), changed: true };
+        continue;
+      }
+      const choice = wanted.get(item.name) ?? defaultApproveChoice(item.class);
+      const state: PlanStagedState = choice === 'add' ? 'added' : choice === 'keep_both' ? 'kept_both' : choice === 'use_new' ? 'replaced_old' : choice === 'keep_old' ? 'kept_old' : 'discarded';
+      item.state = state;
+      result.applied.push({ name: item.name, title: item.title, choice, state });
+    }
+    const next = { ...settled(plan), approved: { at: Date.now(), by, item: SAMPLE_SUMMARY }, revision: plan.revision + 1, updatedAt: Date.now() };
+    this.plans.set(args.run, { plan: next, createdAt: this.plans.get(args.run)?.createdAt ?? Date.now() });
+    this.onChange(args.run, next);
+    return result;
+  }
+
+  /** A search within a plan (`{ plan }`): its answered questions, its staged and added items, what it relies on and its summary. */
+  search(query: FnSearchQuery): FnSearchPage {
+    if (query.plan === undefined) return { items: [] };
+    const plan = this.#plan(query.plan);
+    const hit = (name: QualifiedName, question: string, answer: string | undefined, status?: FnSearchHit['status']): FnSearchHit => ({
+      item: 'context', name, system: SystemName.parse(name.split('/')[0] ?? 'hub'), description: question, question, available: true, ...(answer === undefined ? {} : { answer }), ...(status === undefined ? {} : { status }),
+    });
+    const hits: FnSearchHit[] = [
+      ...plan.questions.filter((one) => one.status === 'active').map((one) => hit(one.name, one.question, one.options.filter((option) => one.picked.includes(option.id)).map((option) => option.label).join('; ') || one.text)),
+      ...plan.staged.filter((one) => one.state !== 'discarded' && one.state !== 'kept_old').map((one) => hit(one.name, one.title, undefined, one.state === 'staged' ? 'staged' : undefined)),
+      ...plan.staged.flatMap((one) => one.matches.filter(() => one.state !== 'replaced_old').map((match) => hit(match.name, `What context had before: ${match.name}`, undefined))),
+      ...(plan.approved === undefined ? [] : [hit(plan.approved.item, `What was decided and found for ${plan.description}`, undefined)]),
+    ];
+    const words = (query.text ?? '').trim().toLowerCase();
+    const found = words === '' ? hits : hits.filter((one) => `${one.question ?? ''} ${one.answer ?? ''}`.toLowerCase().includes(words));
+    return { items: found.slice(0, query.limit ?? 50) };
   }
 
   #plan(run: RunId): ContextPlan {

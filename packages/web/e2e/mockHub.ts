@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, QualifiedName, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
+import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, PlanApproveArgs, QualifiedName, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -646,7 +646,14 @@ export function mockHub(options: MockHubOptions): MockHub {
       approvals: ({ data }) => chat.approvalsOf(data.runs),
       // the widgets system's charts, when its client is built (the bundle's contract declares their shapes)
       contributions: ({ data }) => (data.registry === HUB_VISUALS && existsSync(WIDGETS_CLIENT) ? [{ registry: HUB_VISUALS, name: 'category', label: 'Bars', system: SystemName.parse('widgets') }] : []),
-      searchFns: ({ data }) => build8.widgets(data) ?? fns.search(data),
+      // a search within a plan (its Context tab) is the plan double's
+      searchFns: ({ data }) => (data.plan === undefined ? build8.widgets(data) ?? fns.search(data) : plans.search(data)),
+      // a person's own run: approving a plan's staged context is the plan double's; anything else is generated
+      startRun: (io) => {
+        if (io.data.fn !== 'hub/ctx_plan_approve') return generated.startRun(io);
+        const result = plans.approve(PlanApproveArgs.parse(io.data.args), owner());
+        return chat.personRun(io.data.fn, io.data.args, Json.parse(result));
+      },
       // build 8: stored data, widgets' row actions and version history
       dataSets: ({ data }) => build8.sets(data),
       records: ({ data }) => build9.records(data) ?? { items: [] },
@@ -1013,7 +1020,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   const realNames = [
     'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
-    'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
+    'tree', 'run', 'startRun', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall', 'guideFacts', 'myGuide', 'setMyGuide', 'modelList', 'chatgptPlan', 'startChatgptSignIn', 'chatgptSignIn', 'finishChatgptSignIn', 'cancelChatgptSignIn', 'disconnectChatgptPlan',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
     'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'signInApps', 'setSignInApp', 'clearSignInApp', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
