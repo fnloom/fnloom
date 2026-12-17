@@ -7,8 +7,8 @@ same version.
 
 - **Research a plan**: **Research** in a plan runs the plan agent, which reads with the systems you choose (the web, one
   machine's files, any system's read fns), searches the context you choose, and stages what the plan needs and your
-  context lacks, each piece citing its source, into a group you pick. Its card asks first and lets you change what it
-  reads, where it stages and its limits; it only reads, keeps to the instances and per-source caps you set, and what
+  context lacks, each piece citing its source, into a group you pick, on the model you pick (else its own). Its card
+  asks first and lets you change what it reads, where it stages, the model and its limits; it only reads, keeps to the instances and per-source caps you set, and what
   it found waits in the plan's Staged context tab (with its research runs) until you approve it. Admins set the
   plan agent's instructions, model, steps, limits and ceilings on its page (**Plan agent settings**, each change a
   new version), and Models has a **Plan agent** role (Chat's model until set). Web text it stages is fenced as

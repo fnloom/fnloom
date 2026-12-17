@@ -3,7 +3,7 @@
  * scripted model, and the fs system paired over a real WebSocket link with a fixture folder. An admin's plan agent
  * settings are laid over `hub/plan_agent` (a new version, and back with Reset). `hub/ctx_plan_research` waits on its
  * card; edits that change a locked arg or name a group the person can't add to are refused, and one narrowing it to
- * one fs instance with more minutes than the admin allows is taken (checked again, the minutes lowered). The scripted
+ * one fs instance, picking the model, with more minutes than the admin allows is taken (a model the hub doesn't offer is refused) (checked again, the minutes lowered). The scripted
  * plan agent then loads fs's fns, tries a write (refused: research only reads), reads the fixture file, reads again past
  * fs's one-call cap (refused), reaches for a fn outside its scope (refused), and stages what it read citing the file,
  * its lines and the read's run; the item waits as staged, with the plan's research recorded.
@@ -164,6 +164,8 @@ describe('a plan\'s research on a running hub', () => {
     // an edit may not change the plan, nor stage where the person can't add
     await expect(execution.policies.answer(card.id, { by: ADA, approve: true, remember: 'once', args: Json.parse({ ...args, run: await planRun() }) })).rejects.toMatchObject({ status: 422 });
     await expect(execution.policies.answer(card.id, { by: ADA, approve: true, remember: 'once', args: Json.parse({ ...args, target: 'nowhere/at-all' }) })).rejects.toThrow();
+    // nor pick a model the hub doesn't offer
+    await expect(execution.policies.answer(card.id, { by: ADA, approve: true, remember: 'once', args: Json.parse({ ...args, model: 'no-such-model' }) })).rejects.toThrow(/no model or model category no-such-model/);
     expect((await store.table('approvals').get(card.id))?.status).toBe('pending');
 
     // the plan agent: load fs's fns, try a write, read the file, read again past the cap and reach outside its scope, stage
@@ -187,10 +189,12 @@ describe('a plan\'s research on a running hub', () => {
     );
     // narrowed to fs's one instance, with more minutes than the ceiling: checked again, and taken
     const answered = await execution.policies.answer(card.id, {
-      by: ADA, approve: true, remember: 'once', args: Json.parse({ ...args, systems: [{ system: 'fs', instances: ['main'] }], limits: { minutes: 90, perSource: { fs: { calls: 1 } } } }),
+      by: ADA, approve: true, remember: 'once', args: Json.parse({ ...args, model: TEST_MODEL.id, systems: [{ system: 'fs', instances: ['main'] }], limits: { minutes: 90, perSource: { fs: { calls: 1 } } } }),
     });
     expect(answered).toMatchObject({ status: 'approved', edited: { before: Json.parse(args) } });
-    expect(answered.preview?.parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n')).toContain('on main');
+    const card2 = answered.preview?.parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n') ?? '';
+    expect(card2).toContain('on main');
+    expect(card2).toContain(`Model: ${TEST_MODEL.id}.`);
 
     await until(async () => (await store.table('runs').get(started.run))?.status === 'done', 'the research to finish', 60_000);
     const research = await store.table('runs').get(started.run);
@@ -220,6 +224,6 @@ describe('a plan\'s research on a running hub', () => {
     expect(after.staged).toEqual([expect.objectContaining({ class: 'new', informs: [QUESTION], state: 'staged' })]);
     // the agent ran in a chat of its own that only reads, holding its plan
     const agent = (await store.table('sessions').find({ where: { subagentOf: started.run }, limit: 1 })).items[0];
-    expect(agent).toMatchObject({ agent: PLAN_AGENT_FN, fnMode: 'read', plan: { plan, research: started.run, target, instances: { fs: ['main'] }, perSource: { fs: { calls: 1 } } } });
+    expect(agent).toMatchObject({ agent: PLAN_AGENT_FN, fnMode: 'read', model: { model: TEST_MODEL.id }, plan: { plan, research: started.run, target, instances: { fs: ['main'] }, perSource: { fs: { calls: 1 } } } });
   }, 120_000);
 });

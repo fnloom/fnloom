@@ -2,17 +2,32 @@
 /**
  * The fields of a plan's research (`hub/ctx_plan_research`), shared by the plan's Research form and the research's
  * approval card: what the person wants looked at, which context it searches (all, some groups, none), what it reads
- * with (every system with read fns, or chosen ones, each on all its instances or some), the group it stages into, and
+ * with (every system with read fns, or chosen ones, each on all its instances or some), the group it stages into, the
+ * model the plan agent uses (the app's model picker: the person's models, deprecated ones hidden; or the agent's own), and
  * its limits (blank: the plan agent's defaults, each shown with the most it may ask). Edits the draft in place
  * (`logic/research.ts` turns it into args).
  */
 import type { ContextGroupView, PlanResearchChoices } from '@fnloom/core';
-import { computed } from 'vue';
-import { UiInput, UiSegmented, UiSelect, UiTextarea } from '../../../ui/index.ts';
+import { computed, onMounted, ref } from 'vue';
+import ModelPicker from '../../../chat/components/ModelPicker.vue';
+import type { ModelPick } from '../../../chat/logic/session.ts';
+import { useStores } from '../../../state/stores.ts';
+import { UiButton, UiInput, UiSegmented, UiSelect, UiTextarea } from '../../../ui/index.ts';
 import { RESEARCH_LIMITS, type ResearchDraft } from '../../logic/research.ts';
 
 const props = defineProps<{ choices: PlanResearchChoices; groups: readonly ContextGroupView[] }>();
 const draft = defineModel<ResearchDraft>({ required: true });
+
+const { chat } = useStores();
+/** The person's chat models (with zero data retention's blocks), as the chat's own picker has them. */
+const models = computed(() => chat.capabilities.value.value?.models ?? []);
+const picking = ref(false);
+const modelName = computed(() => models.value.find((one) => one.id === draft.value.model || `${one.provider}/${one.id}` === draft.value.model)?.name ?? draft.value.model);
+onMounted(() => { if (chat.capabilities.value.value === undefined) void chat.prepareRenderers(); });
+function pickModel(pick: ModelPick): void {
+  draft.value.model = pick === 'default' ? '' : pick.slice('model:'.length);
+  picking.value = false;
+}
 
 const SOURCES = [{ value: 'all', label: 'All context' }, { value: 'groups', label: 'These groups' }, { value: 'none', label: 'None' }] as const;
 const SYSTEMS = [{ value: 'all', label: 'Every system with reads' }, { value: 'chosen', label: 'Chosen ones' }] as const;
@@ -69,6 +84,17 @@ function limitHint(key: (typeof RESEARCH_LIMITS)[number]['key']): string {
         </li>
       </ul>
     </fieldset>
+    <fieldset class="group">
+      <legend>Model</legend>
+      <div class="model-line" data-testid="plan-research-model">
+        <span v-if="draft.model === ''" class="dim">The plan agent's own (its settings, else the Plan agent role)</span>
+        <code v-else>{{ modelName }}</code>
+        <UiButton size="sm" variant="ghost" data-testid="plan-research-model-pick" @click="picking = !picking">{{ picking ? 'Close' : 'Change' }}</UiButton>
+      </div>
+      <ModelPicker
+        v-if="picking" :models="models" :current="draft.model === '' ? 'default' : `model:${draft.model}`" :limit="100" list-height="min(300px, 40vh)" @pick="pickModel"
+      />
+    </fieldset>
     <UiSelect v-model="draft.target" :options="targets.length > 0 ? targets : [{ value: draft.target, label: draft.target }]" label="Stages into" hint="What it finds waits here until you approve the plan." data-testid="plan-research-target" />
     <fieldset class="group">
       <legend>Limits</legend>
@@ -89,5 +115,6 @@ legend { margin-bottom: var(--space-1); padding: 0; font-size: var(--text-sm); f
 .checks label.off { color: var(--text-faint); }
 .dim, .note { color: var(--text-dim); font-size: var(--text-xs); }
 .note { margin: 0; }
+.model-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-2); }
 </style>

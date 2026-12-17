@@ -724,7 +724,8 @@ had to decide gets lost; change an answer and they come back. **Plan deeper** co
 
 **Research a plan.** Press **Research** in the plan (or ask a chat to research it). Choose what it reads with (every
 system that can read, or some: the web, one machine's files), which context it searches (all you can see, some groups,
-or none), the group what it finds goes into, and its limits (minutes, dollars, how many items and new questions). A
+or none), the group what it finds goes into, the model the plan agent uses (the plan agent's own unless you pick one),
+and its limits (minutes, dollars, how many items and new questions). A
 card asks you first, with the same choices, so you can change them before it starts. The plan agent then reads, never
 changes anything, and stages what the plan needs that your context doesn't hold yet, each piece citing where it came
 from (a web page, a file and its lines). What it found waits in the plan's **Staged context** tab, marked **New**, **Updates**,

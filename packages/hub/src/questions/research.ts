@@ -52,6 +52,8 @@ export interface PlanResearchDeps {
   readonly runs: () => { get(run: Run['id']): Promise<Run | undefined>; cancel(run: Run['id'], by: ActorId): Promise<unknown> };
   /** The Plan agent role's own model, when an admin set one (else the agent's settings' model, else the chat's). */
   readonly roleModel: () => Promise<ModelChoice | undefined>;
+  /** A model a research asks for by name (`args.model`): a category the hub has, or a model it offers that may be used. */
+  readonly model: (name: string) => Promise<{ readonly choice: ModelChoice } | { readonly problem: string }>;
 }
 
 /** A research call checked: everything it was asked, worked out against what the person may use. */
@@ -64,6 +66,8 @@ export interface ResolvedResearch {
   readonly searches: readonly string[] | undefined;
   readonly target: { readonly id: string; readonly path: string; readonly pending: boolean };
   readonly limits: ResolvedResearchLimits;
+  /** The model the person asked for this research, when they did. */
+  readonly model?: ModelChoice | undefined;
 }
 
 /** The research run's own context. */
@@ -150,9 +154,16 @@ export class PlanResearch {
         systems.push({ system: one.system, title: one.title, reads: one.reads, ...(chosen.instances === undefined ? {} : { instances: chosen.instances }) });
       }
     }
+    // a model asked for: one the hub offers and the person may use (never one zero data retention rules out)
+    let model: ModelChoice | undefined;
+    if (args.model !== undefined) {
+      const found = await this.#deps.model(args.model);
+      if ('problem' in found) problems.push({ path: 'model', message: found.problem });
+      else model = found.choice;
+    }
     if (problems.length > 0) return { problems };
     const limits = researchLimits(args.limits, await this.#deps.def());
-    return { args, plan, ...(question === undefined ? {} : { focus: { name: question.name, question: question.question } }), systems, searches, target, limits };
+    return { args, plan, ...(question === undefined ? {} : { focus: { name: question.name, question: question.question } }), systems, searches, target, limits, ...(model === undefined ? {} : { model }) };
   }
 
   /** The approval card: what it reads with, what it searches, where it stages, and its limits. */
@@ -168,6 +179,7 @@ export class PlanResearch {
       ...(resolved.args.guidance === undefined ? [] : [`Looking at: ${clipText(resolved.args.guidance, 400)}`]),
       `Reads with: ${reads.join('; ')}. It only reads: nothing outside the plan changes.`,
       `Searches: ${searches}.`,
+      ...(resolved.args.model === undefined ? [] : [`Model: ${resolved.args.model}.`]),
       `Stages into: ${resolved.target.path}${resolved.target.pending ? ' (when the plan is approved, the items wait for a manager of this group)' : ''}.`,
       `Up to ${String(limits.minutes)} min, ${formatCost(limits.cost)}, ${String(limits.staged)} staged items, ${String(limits.questions)} new questions${caps.length === 0 ? '' : `; ${caps.join('; ')}`}.`,
       ...resolved.limits.notes,
@@ -196,7 +208,9 @@ export class PlanResearch {
     const turnLimits: ResolvedLimits = { ...ctx.turn.limits, turn: { cost: limits.limits.cost, time } };
     const def = await this.#deps.def();
     // the model: the agent's settings' own (on its payload), else the Plan agent role's when an admin set it, else the chat role's
-    const model = def.model === undefined ? await this.#deps.roleModel() : undefined;
+    // the model: the one asked for this research, else the agent's settings' own (on its payload), else the Plan agent
+    // role's when an admin set it, else the chat role's
+    const model = resolved.model ?? (def.model === undefined ? await this.#deps.roleModel() : undefined);
     let agent: StartedSubagent;
     try {
       agent = await this.#deps.agents().startPlanAgent({

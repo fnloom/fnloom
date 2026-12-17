@@ -167,7 +167,7 @@ niche: "developer"
 - `hub/ctx_plan_research`: Research a plan made by hub/ctx_plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan.
 
   ```text
-  (obj{ run, focus?, guidance?, sources, systems, target, limits? … }) => obj{ research, agent?, staged, questions, cost, time, stop, summary, notes … }
+  (obj{ run, focus?, guidance?, model?, sources, systems, target, limits? … }) => obj{ research, agent?, staged, questions, cost, time, stop, summary, notes … }
   ```
 - `hub/ctx_plan_approve`: Approve what a plan's research staged: per item, add it to context, keep the existing item it matches, use it instead of that item, keep both, or discard it; then the plan is linked to all its context and gets a summary item.
 

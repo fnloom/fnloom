@@ -56,6 +56,7 @@ export const PlanResearchArgs = z.object({
   run: RunId.describe('The plan: the id of the hub/ctx_plan run that made it.'),
   focus: QualifiedName.optional().describe('One question of the plan to research, by its context name; leave out to research the whole plan.'),
   guidance: z.string().trim().max(4000).optional().describe('What the person wants looked at, in their words.'),
+  model: z.string().trim().min(1).max(200).optional().describe('The model the plan agent uses for this research: a model the person may use (its id as the hub lists it) or a model category. Leave it out for the plan agent\'s settings, else the Plan agent role\'s model.'),
   sources: PlanSources,
   systems: PlanSystems,
   target: ContextGroupId.describe('The context group what is found is staged into (and added to when the plan is approved).'),

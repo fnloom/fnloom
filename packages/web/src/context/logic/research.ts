@@ -1,7 +1,8 @@
 /**
  * A plan's research (`hub/ctx_plan_research`) as its form and its approval card edit it: which context it searches (all,
  * some groups, none), what it reads with (every system with read fns, or chosen ones, each on all its instances or
- * some), the group it stages into, the person's guidance, and its limits (blank: the plan agent's defaults). Read from
+ * some), the group it stages into, the model the plan agent uses (blank: its settings', else the Plan agent role's), the
+ * person's guidance, and its limits (blank: the plan agent's defaults). Read from
  * a call's args, and written back as args, with the first problem in words. Pure, so it is tested alone.
  */
 import { PlanResearchArgs, type ContextGroupId, type PlanResearchChoices, type PlanResearchLimits, type QualifiedName, type RunId } from '@fnloom/core';
@@ -19,6 +20,8 @@ export interface ResearchDraft {
   systems: 'all' | 'chosen';
   chosen: Record<string, SystemDraft>;
   target: string;
+  /** The model's name as the hub lists it (`pickedName`), or '' for the plan agent's own. */
+  model: string;
   guidance: string;
   minutes: string;
   cost: string;
@@ -47,7 +50,7 @@ export function researchDraft(choices: Pick<PlanResearchChoices, 'systems'>, arg
   return {
     sources, groups: args !== undefined && 'groups' in args.sources ? [...args.sources.groups] : [],
     systems: args === undefined || args.systems === 'all' ? 'all' : 'chosen', chosen,
-    target: args?.target ?? target, guidance: args?.guidance ?? '',
+    target: args?.target ?? target, model: args?.model ?? '', guidance: args?.guidance ?? '',
     minutes: text(args?.limits?.minutes), cost: text(args?.limits?.cost), staged: text(args?.limits?.staged), questions: text(args?.limits?.questions),
   };
 }
@@ -68,8 +71,9 @@ export function researchArgs(draft: ResearchDraft, at: { readonly run: RunId; re
     limits[field.key] = value;
   }
   const guidance = draft.guidance.trim();
+  const model = draft.model.trim();
   const parsed = PlanResearchArgs.safeParse({
-    run: at.run, ...(at.focus === undefined ? {} : { focus: at.focus }), ...(guidance === '' ? {} : { guidance }),
+    run: at.run, ...(at.focus === undefined ? {} : { focus: at.focus }), ...(guidance === '' ? {} : { guidance }), ...(model === '' ? {} : { model }),
     sources: draft.sources === 'groups' ? { groups: draft.groups } : { context: draft.sources },
     systems: draft.systems === 'all' ? 'all' : systems, target: draft.target.trim(),
     ...(Object.keys(limits).length === 0 ? {} : { limits }),

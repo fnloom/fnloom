@@ -14,7 +14,7 @@ const RUN = RunId.parse('run_01JPLANSAMPLE00000000000000');
 describe('the research form', () => {
   it('starts a new research with every system and all context, into the given group', () => {
     const draft = researchDraft(sampleChoices(), undefined, 'people/act_ada');
-    expect(draft).toMatchObject({ sources: 'all', systems: 'all', target: 'people/act_ada', minutes: '' });
+    expect(draft).toMatchObject({ sources: 'all', systems: 'all', target: 'people/act_ada', model: '', minutes: '' });
     expect(researchArgs(draft, { run: RUN })).toEqual({ ok: true, args: { run: RUN, sources: { context: 'all' }, systems: 'all', target: 'people/act_ada' } });
   });
 
@@ -32,8 +32,9 @@ describe('the research form', () => {
     draft.sources = 'groups';
     draft.groups = ['shared'];
     draft.cost = '0.5';
+    draft.model = 'openai/gpt-4o';
     const read = researchArgs(draft, { run: RUN, focus: 'hub/plan.q-5a1c0d03' });
-    expect(read.ok && read.args).toMatchObject({ focus: 'hub/plan.q-5a1c0d03', sources: { groups: ['shared'] }, systems: [{ system: 'fs', instances: ['laptop'] }], limits: { cost: 0.5 } });
+    expect(read.ok && read.args).toMatchObject({ model: 'openai/gpt-4o', focus: 'hub/plan.q-5a1c0d03', sources: { groups: ['shared'] }, systems: [{ system: 'fs', instances: ['laptop'] }], limits: { cost: 0.5 } });
   });
 
   it('says what is missing', () => {
