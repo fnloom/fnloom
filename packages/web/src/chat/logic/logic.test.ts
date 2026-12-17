@@ -404,6 +404,19 @@ describe('composer rules', () => {
     expect(draftParts('  just words  ', [], caps.commands)).toEqual([{ type: 'text', text: 'just words' }]);
   });
 
+  it('sends the words after a command that takes no args as the message, with the command', () => {
+    const context = { name: 'context', context: QualifiedName.parse('hub/context'), args: [], description: 'What the chat knows' };
+    const commands = [...caps.commands, context];
+    expect(draftParts('/context etc etc', [], commands)).toEqual([{ type: 'command', context: 'hub/context', args: {} }, { type: 'text', text: 'etc etc' }]);
+    // the next lines too, and chips on the command's line
+    expect(draftParts('/context about @harness.md\nand more', [mention], commands)).toEqual([
+      { type: 'command', context: 'hub/context', args: {} }, { type: 'text', text: 'about ' }, mention, { type: 'text', text: '\nand more' },
+    ]);
+    // the command alone still sends only the command; a name that only starts like it is plain text
+    expect(draftParts('/context', [], commands)).toEqual([{ type: 'command', context: 'hub/context', args: {} }]);
+    expect(draftParts('/contexts etc', [], commands)).toEqual([{ type: 'text', text: '/contexts etc' }]);
+  });
+
   it('names only the powers on offer, and sends on Enter only with a keyboard', () => {
     expect(placeholderFor(caps, false)).toBe('Message · @ to mention, / for commands, ! to run a fn');
     expect(placeholderFor(capabilities({ mentions: [], commands: [], invocations: [] }), false)).toBe('Message');
