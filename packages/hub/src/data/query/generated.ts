@@ -117,7 +117,8 @@ export function specsOf(types: readonly GeneratingType[]): SpecSet {
       // only a relation that holds one id, onto a type of this source with a single key, is a foreign key
       if (relation.count !== 1 || target === undefined || targetKey === undefined || key.length !== 1) { continue; }
       const holder = relationOf.get(def.name);
-      if (holder !== undefined) {
+      // (a system's relation field is its own holder: it holds the key, so it is the column, below)
+      if (holder !== undefined && holder !== def.name) {
         // the hub's ref: the field holding the id is a column already
         if (field(holder) === undefined) { continue; }
         foreignKeys.push({ columns: [holder], table: target.name, references: [targetKey] });

@@ -93,13 +93,14 @@ describe('a saved query', () => {
 
 describe('approval', () => {
   it('runs a write once approved, and reports who declined it and why', async () => {
-    // a write the person must approve: open orders become paid (the orders table's generated updateWhere)
-    expect((await invoke(me, session, GENERATE, { type: 'orders', source: 'database/shop', names: ['updateWhere'] })).status).toBe('done');
-    const markPaid = { setStatus: 'paid', status: 'open' };
-    const asked = await started('hub/database_shop.orders_updateWhere', markPaid);
+    // a write the person must approve: an open order becomes paid (the orders table's generated update; the hub
+    // generates no writes by conditions)
+    expect((await invoke(me, session, GENERATE, { type: 'orders', source: 'database/shop', names: ['update'] })).status).toBe('done');
+    const markPaid = { id: 2, setStatus: 'paid' };
+    const asked = await started('hub/database_shop.orders_update', markPaid);
     expect(asked.status).toBe('awaiting-approval');
-    expect((await decide(asked.id, true)).outcome).toMatchObject({ status: 'done', result: { affected: 2 } });
-    const again = await started('hub/database_shop.orders_updateWhere', markPaid);
+    expect((await decide(asked.id, true)).outcome).toMatchObject({ status: 'done', result: { affected: 1 } });
+    const again = await started('hub/database_shop.orders_update', markPaid);
     expect((await decide(again.id, false)).outcome).toMatchObject({ status: 'cancelled', error: { message: 'Declined by e2e: Not now', code: 'denied' } });
   });
 
