@@ -18,6 +18,7 @@ import scrollStrip from './scroll-strip.ts';
 import contextPlans from './context-plans.ts';
 import planResearch from './plan-research.ts';
 import planStaged from './plan-staged.ts';
+import planKnobs from './plan-knobs.ts';
 import approvals from './approvals.ts';
 import attachments from './attachments.ts';
 import budget from './budget.ts';
@@ -133,5 +134,5 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, sourceInstances, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, recordsQuery, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill, saveWidget,
-  schedulePages, ollamaPage, tasksPages, eventsPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, planResearch, planStaged, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
+  schedulePages, ollamaPage, tasksPages, eventsPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, planResearch, planStaged, planKnobs, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
 ];

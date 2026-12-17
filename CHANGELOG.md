@@ -5,6 +5,18 @@ same version.
 
 ## Unreleased
 
+- **Change a plan's questions in place**: each open question of a plan has a **Change** menu: more options, condense,
+  break it up, simpler words, research just this question, not now / I don't know yet (parked: open, but out of the
+  decisions to make now), and a recommendation with reasons (it never picks). A spinner shows while it works, and
+  **Undo** puts the question back as it was (`hub/ctx_plan_knob`, people only). Under each question: why it matters,
+  what follows, each option's pros and cons, pictures, files (opened on the Files page at their lines), links and a
+  before/after slider (drag it or use the arrow keys), from notes chats and search never read
+  ([Plan before you build](docs/using.md#plan-before-you-build)).
+- **Staged context, side by side**: an update or a conflict shows the item it matched beside it, what context says now
+  against what was found, with quotes from its sources; a re-check's diff stays after a reload; approving offers
+  **Undo**.
+- **Pick the plan model**: New plan and Plan deeper take a model of your own (`model` on `hub/ctx_plan` and
+  `hub/ctx_plan_expand`; a model you may use or a category, checked before the run starts), else the Plan role's.
 - **Research a plan**: **Research** in a plan runs the plan agent, which reads with the systems you choose (the web, one
   machine's files, any system's read fns), searches the context you choose, and stages what the plan needs and your
   context lacks, each piece citing its source, into a group you pick, on the model you pick (else its own). Its card

@@ -28,6 +28,9 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+  Both take `model` to plan with another model this time: a model the person may use, by its id as the hub lists it,
+  or a model category; one the hub doesn't offer, or one zero data retention rules out, is refused before the run
+  starts, with why.
 - **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`) on a plan, or on one question of it
   (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
   the context chosen (`sources`: all, some `groups`, or none), and stages what the plan needs that context lacks into
@@ -52,6 +55,17 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the sources), whose links and choices reach every item: load it, crawl from it (`hub/ctx_crawl`) or search
   `hub/ctx_search { plan }` to carry the plan out, or to try again with the same context. The whole approval is
   undone with its run's turn.
+- **The plan viewer's knobs:** `hub/ctx_plan_knob` (people only: no model is offered it) changes one open question
+  of a plan: `more_options` (the Plan role's model writes options it lacks; what each would raise waits in `later`),
+  `condense` (fewer words, alike options merged, the questions under them moved over), `break_up` (two to four plainer
+  questions take its place, each matched with context and given its options; it is ruled out while they stand),
+  `reword` (simpler words, `options: true` for its options too), `research` (answers with the args to research just
+  this question, from the plan's last research), `park` (`not_now` or `dont_know`: open, but out of the plan's
+  `decide` count, counted in `parked`; `none` takes it back) and `recommend` (which options and why, into the
+  question's notes; it never picks). Each but `research` keeps the question as it was, so `undo` puts back the last
+  one. A question that is answered, known before the plan, ruled out or broken up is refused. A question's notes (why
+  it matters, pros and cons, pictures, files, comparisons, the recommendation, the knobs used) are people-only: the
+  plan viewer reads them, and only the plan agent and the knobs pass any to a model.
 - **Review (admins):** `hub/ctx_review` lists possible duplicates, contradictions, items waiting for approval and items
   waiting for their removal to be confirmed; `hub/ctx_status` approves, hides, restores or confirms the removal of up
   to 200 items; `hub/ctx_merge` keeps one of two duplicates and hides the other; `hub/ctx_not_duplicate` clears a
