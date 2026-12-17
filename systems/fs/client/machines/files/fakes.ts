@@ -290,7 +290,7 @@ Image.props = ['src', 'alt', 'name', 'mime', 'uri', 'contentRef', 'where', 'sess
 /** The app's components as stand-ins, for mounting the tab's parts in a test. */
 export const STAND_INS: SharedComponents = {
   Frame: standIn('Frame'), Input: standIn('Input', 'input'), Markdown: standIn('Markdown'), Icon: standIn('Icon', 'span'), Empty: standIn('Empty'), LoadState,
-  Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'),
+  Reasoning: standIn('Reasoning'), Typing: standIn('Typing'), ResourceViewer: standIn('ResourceViewer'), ValueEditor: standIn('ValueEditor'), DataView: standIn('DataView'),
   Button, Select: standIn('Select'), Textarea, Dialog: standIn('Dialog'), Popover: standIn('Popover'), Form: standIn('Form'), Banner: standIn('Banner'), Badge: standIn('Badge', 'span'), Skeleton: standIn('Skeleton'),
   FnPill: standIn('FnPill'), Approval: standIn('Approval'), Conversation: standIn('Conversation'), Composer: standIn('Composer'), Image, ImageMarkup, RecordPicker: standIn('RecordPicker'), Events: standIn('Events'), Sharing: standIn('Sharing'),
 };

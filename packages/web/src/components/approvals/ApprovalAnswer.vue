@@ -46,7 +46,7 @@ function decide(approve: boolean): void {
   <div class="answer">
     <UiInput v-if="denying" v-model="reason" label="Why not? (optional)" placeholder="Tell the agent what to do instead" size="sm" autofocus @enter="decide(false)" />
     <div class="row">
-      <UiSegmented v-if="rememberable" v-model="remember" :options="REMEMBER" label="Remember this answer" />
+      <UiSegmented v-if="rememberable" v-model="remember" :options="REMEMBER" label="Remember this answer" data-testid="approval-remember" />
       <div class="buttons">
         <slot name="buttons" :remember="remember" />
         <UiButton v-if="!denying" size="sm" variant="secondary" data-testid="deny" @click="denying = true">{{ denyLabel }}</UiButton>

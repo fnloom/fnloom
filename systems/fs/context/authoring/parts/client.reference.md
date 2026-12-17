@@ -15,17 +15,20 @@ niche: "developer"
 choices:
   - to: "fs/authoring.client.reference.client"
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
-  - to: "fs/authoring.client.reference.visualoption"
-    when: "Pick this for VisualOption, VisualSource, VISUALS, ApprovalView, ApprovalViewOf, ApprovalOutcome, ApprovalAnswerOptions, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps,…"
-  - to: "fs/authoring.client.reference.imageaction"
-    when: "Pick this for imageAction, ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset, McpPresetOptions, EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation,…"
-  - to: "fs/authoring.client.reference.sharingprops"
-    when: "Pick this for SharingProps, PageRuns, PageRunsOptions, PageInbox, PageNotify, PageFormat, PartTone, ButtonProps, SelectChoice, SelectProps, TextareaProps, DialogProps, PopoverProps, FormProps,…"
+  - to: "fs/authoring.client.reference.wireviews"
+    when: "Pick this for WireViews, Mount, InputMount, VisualOption, VisualSource, VISUALS, ApprovalView, ApprovalViewOf, ApprovalOutcome, ApprovalAnswerOptions, ResultView, ResultViewOf, RESULT_VIEW,…"
+  - to: "fs/authoring.client.reference.imageprops"
+    when: "Pick this for ImageProps, ImageMarkupProps, HUB_IMAGE_ACTIONS, imageAction, ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset, McpPresetOptions, EVENTS_MCP, PageView,…"
+  - to: "fs/authoring.client.reference.markdownprops"
+    when: "Pick this for MarkdownProps, IconProps, EmptyProps, LoadStateProps, ReasoningProps, TypingProps, RecordPickerProps, EventsProps, SharingProps, PageRuns, PageRunsOptions, PageInbox, PageNotify,…"
+  - to: "fs/authoring.client.reference.factitem"
+    when: "Pick this for FactItem, FactsProps, ConfirmProps, SignInAppProps, safeHref, RESOURCE_LINK, APP_PATH."
 ---
 
-This part is in 4 pieces; load the one you need:
+This part is in 5 pieces; load the one you need:
 
-- [client … InputMount](context:fs/authoring.client.reference.client)
-- [VisualOption … HUB_IMAGE_ACTIONS](context:fs/authoring.client.reference.visualoption)
-- [imageAction … EventsProps](context:fs/authoring.client.reference.imageaction)
-- [SharingProps … APP_PATH](context:fs/authoring.client.reference.sharingprops)
+- [client … AnyViews](context:fs/authoring.client.reference.client)
+- [WireViews … ImageActionEntry](context:fs/authoring.client.reference.wireviews)
+- [ImageProps … InputProps](context:fs/authoring.client.reference.imageprops)
+- [MarkdownProps … FnListProps](context:fs/authoring.client.reference.markdownprops)
+- [FactItem … APP_PATH](context:fs/authoring.client.reference.factitem)

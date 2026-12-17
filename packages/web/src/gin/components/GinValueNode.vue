@@ -8,7 +8,7 @@
  */
 import type { Json } from '@fnloom/core';
 import { computed, inject, ref } from 'vue';
-import { UiBadge, UiCodeBlock, UiIconButton } from '../../ui/index.ts';
+import { UiBadge, UiDataView, UiIconButton } from '../../ui/index.ts';
 import {
   colorText, dateText, durationText, enumText, isComposite, optionOf, presentFields, shapeOf, summary, timestampText,
 } from '../logic/display.ts';
@@ -60,7 +60,7 @@ const systemValue = computed(() => (drawer.value.kind === 'system' ? drawer.valu
 
     <template v-else-if="drawer.kind === 'json'">
       <code v-if="jsonText.length <= 60 && !jsonText.includes('\n')" class="inline">{{ jsonText }}</code>
-      <UiCodeBlock v-else :code="jsonText" language="json" :filename="drawer.name || 'JSON'" :max-height="320" />
+      <UiDataView v-else :value="value" :label="drawer.name || 'Value'" compact :max-height="320" />
     </template>
 
     <template v-else-if="shape.kind === 'text'">

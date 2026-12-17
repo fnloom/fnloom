@@ -482,7 +482,7 @@ describe('ApprovalTray', () => {
     expect(tray.findAll('[data-testid=approval-other-fn]').map((name) => name.attributes('title'))).toEqual(['fs/delete', 'database/run_query']);
     // the whole of the args, so a long command is read in full before approving (Phase 1 item 1)
     expect(tray.text()).toContain('x'.repeat(400));
-    await tray.findAll('[role=radio]')[1]?.trigger('click');
+    await tray.findAll('[data-testid=approval-remember] [role=radio]')[1]?.trigger('click');
     await tray.get('[data-testid=approve]').trigger('click');
     expect(tray.emitted('decide')?.[0]).toEqual(['apr_1', true, 'session', '', undefined]);
     await tray.get('[data-testid=deny]').trigger('click');

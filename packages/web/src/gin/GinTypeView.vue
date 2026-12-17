@@ -9,7 +9,7 @@
 import type { GinTypeDef } from '@fnloom/core';
 import { g } from '@fnloom/sdk';
 import { computed, inject, ref, watch } from 'vue';
-import { UiBanner, UiCodeBlock, UiSegmented, type SegmentOption } from '../ui/index.ts';
+import { UiBanner, UiDataView, UiSegmented, type SegmentOption } from '../ui/index.ts';
 import GinTypeNode from './components/GinTypeNode.vue';
 import type { TypeShape } from './logic/typedef.ts';
 import { TypeEditor } from './state.ts';
@@ -39,7 +39,7 @@ watch(() => props.modelValue, (def) => { editor.accept(def); void load(def); });
 const checked = computed(() => editor.checked.value);
 const problems = computed(() => (checked.value?.ok === false ? checked.value.problems : []));
 const code = computed(() => (checked.value?.ok === true ? checked.value.code : ''));
-const json = computed(() => JSON.stringify(checked.value?.ok === true ? checked.value.def : props.modelValue ?? null, null, 2));
+const definition = computed(() => (checked.value?.ok === true ? checked.value.def : props.modelValue ?? null));
 /** A problem not tied to one node (gin refusing the whole type). */
 const whole = computed(() => problems.value.filter((p) => p.path === '').map((p) => p.message));
 
@@ -63,7 +63,7 @@ function update(shape: TypeShape): void {
       />
       <p v-else class="dim">{{ editor.unreadable.value || 'No type.' }}</p>
     </template>
-    <UiCodeBlock v-else :code="json" language="json" :filename="`${label} definition`" :max-height="420" />
+    <UiDataView v-else :value="definition" :label="`${label} definition`" place="type-definition" :max-height="420" />
   </div>
 </template>
 

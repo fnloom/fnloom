@@ -128,6 +128,7 @@ function openLlm(call: LlmInteractionId): void {
         <ApprovalCard
           v-if="store.approval.value" :ident="store.approval.value.id" :fn="store.approval.value.fn" description="" :args="record.args" :preview="store.approval.value.preview"
           :ask="store.approval.value.ask" :rememberable="false" :notice="noticeOf(store.approval.value.fn)" :record="store.approval.value" data-testid="run-approval"
+          :data-approval="store.approval.value.id" :asker="store.approval.value.subagent?.title ?? ''" :raised-at="store.approval.value.createdAt" :time-left="store.approval.value.timeLeft"
           @decide="(approve, _remember, reason, answer) => decide(approve, reason, answer)" @answered="store.answered($event)"
         />
         <EditedArgs v-if="record.edited" :edited="record.edited" :after="record.args" />
@@ -152,7 +153,7 @@ function openLlm(call: LlmInteractionId): void {
 
         <UiCard id="run-details" title="Details" class="part">
           <RunDetails
-            v-model:tab="tab" :run="record" :record="record" :loading="false" :now="now" :args-type="argsType" :can-see-calls="admin" :undoable="false" :approve="false"
+            v-model:tab="tab" :run="record" :record="record" :loading="false" place="run-page" :now="now" :args-type="argsType" :can-see-calls="admin" :undoable="false" :approve="false"
             @background="background" @tree="show('run-tree')" @llm="openLlm" @run="router.push(links.run($event))" @calls="router.push(links.modelCalls({ run: $event }))"
             @fn="fnModal?.open($event)" @retry="store.open(record.id)"
           />

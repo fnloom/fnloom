@@ -39,7 +39,7 @@ const Input: Component = defineComponent({
 });
 const components: SharedComponents = {
   Frame: slot('main'), LoadState: slot('section'), Icon: slot('i'), Badge: slot('em'), Input,
-  Markdown, Empty: slot('div'), Reasoning: slot('div'), Typing: slot('div'), ResourceViewer: defineComponent((props: ResourceViewerProps) => () => h('img', { 'data-uri': props.uri }), { props: ['uri', 'section', 'compact'] }), ValueEditor: slot('div'),
+  Markdown, Empty: slot('div'), Reasoning: slot('div'), Typing: slot('div'), ResourceViewer: defineComponent((props: ResourceViewerProps) => () => h('img', { 'data-uri': props.uri }), { props: ['uri', 'section', 'compact'] }), ValueEditor: slot('div'), DataView: slot('div'),
   Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'), Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: defineComponent((props: ImageProps) => () => h('img', { 'data-uri': props.uri, 'data-where': props.where }), { props: ['src', 'uri', 'where', 'size', 'mime', 'name', 'alt'] }), ImageMarkup: slot('div'), RecordPicker: slot('div'), Events: slot('div'), Sharing: slot('div'),
   Button: defineComponent({ props: ['disabled', 'loading', 'icon', 'size', 'variant'], emits: ['click'], setup(props, { slots, emit }) { return () => h('button', { disabled: props['disabled'] === true, onClick: () => { emit('click'); } }, slots['default']?.()); } }),
   FnPill: slot('span'),

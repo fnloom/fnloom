@@ -12,6 +12,7 @@ import { fnOfStoredToolName, type LlmMessage, type LlmToolCall, type QualifiedNa
 import { computed, watchEffect } from 'vue';
 import { useStoresIfAny } from '../../state/stores.ts';
 import FnPill from '../../fns/components/FnPill.vue';
+import { UiDataView } from '../../ui/index.ts';
 import { messageContent, taggedBlocks, toolCallFn as callFn, toolCallSlip } from '../logic/inspect.ts';
 
 const props = withDefaults(defineProps<{
@@ -49,7 +50,7 @@ const shown = computed(() => props.messages.flatMap((m, i) => {
       <div v-for="tool in m.toolCalls" :key="tool.id" class="tool-call" data-testid="llm-tool-call">
         <code v-if="fnOfToolName(tool.name) === undefined" class="tool-name">{{ tool.name }}</code><FnPill v-if="toolCallFn(tool)" :name="toolCallFn(tool) ?? ''" />
         <p v-if="toolCallSlip(tool, offered) !== ''" class="slip" data-testid="llm-tool-slip">{{ toolCallSlip(tool, offered) }}</p>
-        <pre class="args">{{ tool.arguments }}</pre>
+        <UiDataView class="args" :text="tool.arguments" label="Args" compact :max-height="240" place="llm-tool-args" />
         <slot name="call" :tool="tool" />
       </div>
     </li>
@@ -66,9 +67,9 @@ const shown = computed(() => props.messages.flatMap((m, i) => {
 .tags { display: grid; gap: 2px; }
 .tag { font-size: var(--text-xs); color: var(--text-dim); overflow-wrap: anywhere; }
 .tag-name { font-family: var(--mono); color: var(--accent); }
-.text, .args { margin: 0; font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
+.text { margin: 0; font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
 .tool-call { display: grid; justify-items: start; gap: 4px; min-width: 0; }
-.args { justify-self: stretch; color: var(--warn); }
+.args { justify-self: stretch; min-width: 0; }
 .tool-name { color: var(--text-faint); font-size: var(--text-xs); }
 /* the model's slip, sent back to it: a quiet note, never red */
 .slip { margin: 0; color: var(--text-faint); font-size: var(--text-xs); font-style: italic; }

@@ -13,6 +13,21 @@ same version.
   plan agent's instructions, model, steps, limits and ceilings on its page (**Plan agent settings**, each change a
   new version), and Models has a **Plan agent** role (Chat's model until set). Web text it stages is fenced as
   untrusted wherever a model reads it ([Plan before you build](docs/using.md#plan-before-you-build)).
+- **The same approval card everywhere**: a call waiting for you shows its system's own approval card (or the standard
+  card with **Edit**) wherever it shows: the chat's tray, a phone's Dense sheet (which used to hide the tray), a run's
+  details, the inbox, the run's page, the runs browser, an A/B compare column and a system page. Outside a chat the
+  systems' cards load on their own.
+- **Every way to see a call**: a run's details offer each view that applies to its args and result: **Card** (its
+  system's own card, a result card, rows with their visuals, or a read file as code), **Form** (the args by their type,
+  with systems' own inputs), **Viewer** and **Source**. An approval card's args switch between Fields, Form, Viewer and
+  Source. Your last choice is remembered for each place.
+- **Data you can read**: JSON anywhere in the app (a run, a model call and its tool args, a transcript, an
+  attachment, a cited value, an event's nested fields, a declaration, a type's definition, a hook's test args, a
+  schedule's args, JSON resources) shows in one data viewer: a tree that opens and closes, long text folded, links,
+  dates and ids that read as such, arrays of like objects as a small table, a search that narrows to its matches,
+  copying a value or its path, big data a page at a time, and the JSON itself under **Source**. With a known type, its
+  fields read by their labels and docs. Pages get it as `components.DataView` (`DataViewProps`).
+
 - **Approve what a plan found**: a plan's new **Staged context** tab lists the context its research staged (new,
   updates, conflicts, duplicates), each with its sources and the item it matched; keep the old item, use the new one or
   keep both, then approve the ones you ticked, every new one, or all. Items staged over a week ago are checked again

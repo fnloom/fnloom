@@ -6,7 +6,7 @@
  */
 import { inject, ref, watch } from 'vue';
 import { DECLARED_WORDS } from '../../context/logic/context.ts';
-import { UiButton, UiCodeBlock, UiIcon, fullTime, relativeTime } from '../../ui/index.ts';
+import { UiButton, UiDataView, UiIcon, fullTime, relativeTime } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import { ITEM_CHANGE_WORDS, ITEM_VERSIONS, ItemHistory, type ItemKey } from './versions.ts';
 
@@ -49,7 +49,7 @@ watch(() => JSON.stringify(props.item), () => {
               <time :datetime="new Date(version.savedAt).toISOString()" :title="fullTime(version.savedAt)">{{ relativeTime(version.savedAt, now) }}</time>
             </span>
           </button>
-          <UiCodeBlock v-if="shown === version.id" :code="JSON.stringify(version.decl, null, 2)" language="json" :max-height="320" wrap />
+          <UiDataView v-if="shown === version.id" :value="version.decl" label="Declaration" place="version" :max-height="320" />
         </li>
       </ol>
       <UiButton v-if="history.next.value !== undefined" size="sm" variant="ghost" :loading="history.loading.value" @click="history.more()">Older versions</UiButton>

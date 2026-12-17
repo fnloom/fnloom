@@ -6,7 +6,7 @@
  * status, approval and who gave it, cost, result or error; its run opens with `run`); fn calls no message names yet
  * (while it runs) after them; and its answer or error. Read-only.
  */
-import { isSettled, type Json, type LlmToolCall, type RunId, type RunTranscript, type TranscriptCall } from '@fnloom/core';
+import { isSettled, type LlmToolCall, type RunId, type RunTranscript, type TranscriptCall } from '@fnloom/core';
 import { computed } from 'vue';
 import { usePickerSources } from '../../components/pickers/sources.ts';
 import { useActorNames } from '../../state/actor-names.ts';
@@ -16,6 +16,7 @@ import LlmMessageList from './LlmMessageList.vue';
 import RunDot from './RunDot.vue';
 import TranscriptCallOutcome from './TranscriptCallOutcome.vue';
 import ModelName from './ModelName.vue';
+import { UiDataView } from '../../ui/index.ts';
 
 const props = defineProps<{ transcript: RunTranscript }>();
 const emit = defineEmits<{ run: [id: RunId] }>();
@@ -36,10 +37,6 @@ const talked = computed(() => t.value.messages.some((m) => m.role !== 'system'))
 
 const { nameOf } = useActorNames(usePickerSources().source('person'), () => t.value.calls.flatMap((call) => (call.approval === undefined ? [] : [call.approval.approver])));
 
-/** A value as text: a string as it is, anything else as JSON. */
-function text(value: Json | undefined): string {
-  return typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
-}
 </script>
 
 <template>
@@ -77,7 +74,8 @@ function text(value: Json | undefined): string {
     </section>
     <section v-else-if="t.answer !== undefined" class="section answer" data-testid="transcript-answer">
       <h4 class="label">Answer</h4>
-      <pre class="text">{{ text(t.answer) }}</pre>
+      <pre v-if="typeof t.answer === 'string'" class="text">{{ t.answer }}</pre>
+      <UiDataView v-else :value="t.answer" label="Answer" place="transcript-answer" :max-height="360" />
     </section>
   </div>
 </template>

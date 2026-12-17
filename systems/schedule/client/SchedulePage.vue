@@ -23,7 +23,7 @@ import { FiringStatus } from '../shared/index.ts';
 
 const props = defineProps<PageViewOf<ScheduleContract>>();
 const host = props.host;
-const { Frame, Button, Select, Badge, FnPill, Banner, Empty, Skeleton, Dialog, Approval, ValueEditor, LoadState } = host.components;
+const { Frame, Button, Select, Badge, FnPill, Banner, Empty, Skeleton, Dialog, Approval, ValueEditor, LoadState, DataView } = host.components;
 
 const zone = computed(() => viewerZone(host.user.timeZone));
 const now = ref(Date.now());
@@ -218,7 +218,7 @@ const busy = computed(() => store.value?.busy.value ?? false);
           <h3 class="card-title">Args</h3>
           <p v-if="payload.argsAsked" class="words" data-testid="schedule-args-words">{{ payload.argsAsked }}</p>
           <ValueEditor v-else-if="fixed !== undefined && argsType !== undefined" :type="argsType" :model-value="fixed" readonly />
-          <pre v-else-if="fixed !== undefined" class="json">{{ JSON.stringify(fixed, null, 2) }}</pre>
+          <DataView v-else-if="fixed !== undefined" :value="fixed" label="Args" place="schedule-args" compact :max-height="320" />
           <p v-else class="note">Worked out for each run.</p>
           <p v-if="store.view.value?.firstArgs !== undefined" class="note">The next run gets: <code>{{ JSON.stringify(store.view.value.firstArgs) }}</code></p>
         </section>
@@ -260,7 +260,7 @@ const busy = computed(() => store.value?.busy.value ?? false);
         <template v-if="opened">
           <p v-if="opened.value.summary" class="summary-box">{{ opened.value.summary }}</p>
           <p v-if="opened.value.manual" class="note">Run by hand.</p>
-          <pre v-if="opened.value.args !== undefined" class="json">{{ JSON.stringify(opened.value.args, null, 2) }}</pre>
+          <DataView v-if="opened.value.args !== undefined" :value="opened.value.args" label="Args" place="schedule-run-args" compact :max-height="320" />
         </template>
         <template v-else-if="openedComing">
           <p class="note">{{ paused ? 'Planned, but the schedule is paused.' : 'Planned. Skip it if it shouldn’t run.' }}</p>

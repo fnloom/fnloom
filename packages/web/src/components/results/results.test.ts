@@ -314,7 +314,7 @@ describe('RunApproval (Phase 1 item 4)', () => {
     const said: string[] = [];
     // no system draws this fn's approvals, so the app's own card shows
     const renderers = { approvalView: () => undefined, drawsApproval: () => false };
-    const stores = { chat: { approvals: desk, renderers }, toasts: { ok: (text: string) => { said.push(text); }, error: (text: string) => { said.push(text); } } };
+    const stores = { chat: { approvals: desk, renderers, capabilities: { invocation: () => undefined }, prepareRenderers: () => Promise.resolve() }, toasts: { ok: (text: string) => { said.push(text); }, error: (text: string) => { said.push(text); } } };
     const view = mount(RunApproval, { props: { run, status: 'awaiting-approval', args: undefined }, global: { provide: { [STORES]: stores } } });
     await flushPromises();
     expect(view.get('[data-testid=run-approval]').text()).toContain('git add README.md');

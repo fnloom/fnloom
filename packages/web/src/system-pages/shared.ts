@@ -25,6 +25,7 @@ import {
   fullTime, relativeTime, UiBadge, UiBanner, UiButton, UiCard, UiChipInput, UiDialog, UiEmpty, UiIcon, UiImage, UiImageMarkup, UiInput, UiMarkdown, UiPopover, UiSegmented, UiSelect, UiSkeleton, UiSwitch, UiTabs, UiTextarea,
 } from '../ui/index.ts';
 import PageApproval from './PageApproval.vue';
+import PageDataView from './PageDataView.vue';
 import PageComposer from './PageComposer.vue';
 import PageConversation from './PageConversation.vue';
 import PageFnList from './PageFnList.vue';
@@ -46,6 +47,7 @@ export const SHARED_COMPONENTS: SharedComponents = Object.freeze({
   Typing: markRaw(TypingDots),
   ResourceViewer: markRaw(ResourceViewer),
   ValueEditor: markRaw(GinValueView),
+  DataView: markRaw(PageDataView),
   Button: markRaw(UiButton),
   Select: markRaw(UiSelect),
   Textarea: markRaw(UiTextarea),

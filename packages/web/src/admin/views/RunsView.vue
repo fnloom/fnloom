@@ -5,7 +5,7 @@
  * approval" narrows it to the runs waiting for one; such a run opens with its approval card (what it will do, Approve
  * or Deny) above its record.
  */
-import { RunId } from '@fnloom/core';
+import { RunId, type Approval, type Json } from '@fnloom/core';
 import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
@@ -63,12 +63,19 @@ watch(opened, (id) => {
 watch(() => (record.value?.status === 'awaiting-approval' ? record.value.id : undefined), (run) => { if (run !== undefined) { void desk.load([run]); } }, { immediate: true });
 useLive(() => { void runs.list.refresh(); if (record.value !== undefined && runs.openedId.value !== undefined && record.value.endedAt === undefined) { void runs.open(runs.openedId.value); } }, BROWSER_REFRESH);
 
-async function decide(approve: boolean, reason: string): Promise<void> {
+async function decide(approve: boolean, reason: string, answer: Json | undefined): Promise<void> {
   const waiting = approval.value;
   if (waiting === undefined) { return; }
-  if (!(await desk.decide(waiting, approve, reason))) { toasts.error(desk.problem.value); return; }
+  if (!(await desk.decide(waiting, approve, reason, answer))) { toasts.error(desk.problem.value); return; }
   toasts.ok(approve ? 'Approved' : 'Denied');
   void runs.open(waiting.run);
+  void runs.list.refresh();
+}
+
+/** An answer the card sent itself (its system's view, Edit): the card here follows it, and the run shows how it went on. */
+function answered(next: Approval): void {
+  desk.heard(next);
+  void runs.open(next.run);
   void runs.list.refresh();
 }
 
@@ -130,11 +137,12 @@ function openTree(): void {
       </BrowserRow>
       <template #panel>
         <ApprovalCard
-          v-if="approval" class="panel-approval" :ident="approval.id" :fn="approval.fn" description="" :args="record?.args" :preview="approval.preview"
-          :rememberable="false" :notice="noticeOf(approval.fn)" @decide="(approve, _remember, reason) => decide(approve, reason)"
+          v-if="approval" class="panel-approval" :ident="approval.id" :data-approval="approval.id" :fn="approval.fn" description="" :args="approval.args ?? record?.args" :preview="approval.preview"
+          :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" :asker="approval.subagent?.title ?? ''" :raised-at="approval.createdAt" :time-left="approval.timeLeft" :record="approval"
+          @decide="(approve, _remember, reason, answer) => decide(approve, reason, answer)" @answered="answered"
         />
         <RunDetails
-          v-model:tab="runTab" :run="record" :record="record" :approve="false" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="now"
+          v-model:tab="runTab" :run="record" :record="record" :approve="false" place="runs-browser" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="now"
           @llm="router.push(links.llmCalls({ call: $event }))" @run="opened = $event" @tree="openTree" @background="background" @undo="undo" @retry="runs.openedId.value && runs.open(runs.openedId.value)"
           @fn="fnModal?.open($event)"
         />

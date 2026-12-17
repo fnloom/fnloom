@@ -10,6 +10,8 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { h } from 'vue';
 import RunCard from './components/RunCard.vue';
+import RunValueViews from './components/RunValueViews.vue';
+import { forgetViews } from '../ui/remembered.ts';
 import { emptyRun, type RunView } from './logic/runs.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeStores } from '../test/fakes.ts';
@@ -67,3 +69,29 @@ describe('result renderers in the run card', () => {
   });
 });
 
+
+describe('a run’s result in its details, every way that applies', () => {
+  const details = (run: RunView, fakes = storesWithBoards()) => mount(RunValueViews, { props: { run, part: 'result', place: 'test' }, global: { provide: { [STORES]: fakes.stores } }, attachTo: document.body });
+  const views = (wrapper: ReturnType<typeof details>): string[] => wrapper.findAll('[data-testid=views-switch] [role=radio]').map((radio) => radio.text());
+
+  it('starts on the system’s own card when it has one, then offers the viewer and the JSON', async () => {
+    localStorage.clear();
+    forgetViews();
+    const wrapper = details(doneRun('boards/pin', { note: 'milk' }, { pinned: 'milk' }));
+    expect(views(wrapper)).toEqual(['Card', 'Viewer', 'Source']);
+    expect(wrapper.get('[data-testid=pinned]').text()).toBe('Pin: milk');
+    await wrapper.findAll('[data-testid=views-switch] [role=radio]')[1]?.trigger('click');
+    expect(wrapper.find('[data-testid=pinned]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid=data-view]').text()).toContain('milk');
+    // remembered for the place: the next result there opens in the viewer too
+    expect(details(doneRun('boards/pin', { note: 'eggs' }, { pinned: 'eggs' })).find('[data-testid=data-view]').exists()).toBe(true);
+  });
+
+  it('uses rows for a table and no card for a plain value', () => {
+    localStorage.clear();
+    forgetViews();
+    expect(details(doneRun('other/rows', {}, Json.parse(SAMPLE_TABLE))).find('[data-testid=widget-view]').exists()).toBe(true);
+    const plain = details(doneRun('other/shelf', { a: 1 }, { total: 3 }));
+    expect(views(plain)).toEqual(['Viewer', 'Source']);
+  });
+});

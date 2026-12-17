@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One run in full, in a side panel whose header names the fn (its name and id, so neither repeats here): its status and timing, cost (its own and with everything it called), progress,
- * args (by their gin type when it is known, so system components draw named types) and result (readable, and as JSON), why its call went back to the model (calmly: the model's slip, with no bearing on the result; so is a field the hub repaired), the error of every failed attempt, where it came from (the LLM call that
+ * args and result, each every way that applies (`RunValueViews`: its system's card, the args by their gin type, the data viewer, the JSON), the whole run in the data viewer, why its call went back to the model (calmly: the model's slip, with no bearing on the result; so is a field the hub repaired), the error of every failed attempt, where it came from (the LLM call that
  * asked for it, its parent) and what may be done with it now (look into its fn, move to the background, open the turn's tree, undo
  * the turn; for admins, its model calls). An agent run that isn't a chat's own agent (a saved llm fn: kind `hub/llm`, with a
  * parent or no session) has a Transcript tab: its prompt, model turns, fn calls with their approvals, and answer, like
@@ -9,20 +9,19 @@
  * its own run and its chat to open. Live while the run is going. A run waiting for approval is answered here, its card
  * pinned to the bottom (`RunApproval`), unless the page shows its own card (`approve`).
  */
-import { LLM_FN_KIND, type GinTypeDef, type Json, type LlmInteractionId, type QualifiedName, type Run, type RunId } from '@fnloom/core';
+import { LLM_FN_KIND, type GinTypeDef, type LlmInteractionId, type QualifiedName, type Run, type RunId } from '@fnloom/core';
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import { subagentFacts } from '../logic/subagent.ts';
 import SubagentPanel from './limits/SubagentPanel.vue';
-import { UiBanner, UiButton, UiCodeBlock, UiIcon, UiSkeleton, UiTabs, fullTime, type TabItem } from '../../ui/index.ts';
+import { UiBanner, UiButton, UiCodeBlock, UiDataView, UiIcon, UiSkeleton, UiTabs, fullTime, type TabItem } from '../../ui/index.ts';
 import { formatCost, formatDuration } from '../logic/format.ts';
 import { runCostFacts } from '../logic/costs.ts';
-import { humanize } from '../logic/labels.ts';
 import { isSettled, SUBAGENT_FN } from '@fnloom/core';
 import { argSummary, invalidAfter, invalidWhat, repairedNote, resultBrief, runElapsed, runError, runInvalid, runResult, statusDetail, STATUS_LOOK, type RunView } from '../logic/runs.ts';
 import type { RunTab as Tab } from '../logic/inspect.ts';
-import GinValueView from '../../gin/GinValueView.vue';
+import RunValueViews from './RunValueViews.vue';
 import ChangeSetView from '../../components/changes/ChangeSetView.vue';
 import { changeSetOf } from '../../components/changes/changes.ts';
 import RunDot from './RunDot.vue';
@@ -46,7 +45,9 @@ const props = withDefaults(defineProps<{
   undoable?: boolean;
   /** Whether a run waiting for approval is answered here, pinned at the bottom (a page with its own card turns it off). */
   approve?: boolean;
-}>(), { record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true, approve: true });
+  /** Where the details show (the chat's panel, the run page, the runs browser): how args and results show is remembered per place. */
+  place?: string;
+}>(), { place: 'run-details', record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true, approve: true });
 const emit = defineEmits<{ background: []; tree: []; undo: []; llm: [id: LlmInteractionId]; run: [id: RunId]; retry: []; calls: [id: RunId]; fn: [fn: QualifiedName] }>();
 
 /** The tab shown; a parent binds it to the URL so a refresh keeps it. */
@@ -84,16 +85,10 @@ const worked = computed(() => (props.run === undefined ? undefined : workedFor(p
 /** The args and result in brief, for the overview. */
 const about = computed(() => argSummary(props.run?.args, 200));
 const brief = computed(() => resultBrief(result.value));
+/** A result with no words to give in brief (an object or a list): read in the data viewer. */
+const briefIsData = computed(() => result.value !== null && typeof result.value === 'object' && brief.value === JSON.stringify(result.value, null, 2));
 const detail = computed(() => (props.run === undefined ? '' : statusDetail(props.run, about.value)));
 
-/** A value's fields as label and text, for the readable views. */
-function readable(value: Json | undefined): { key: string; label: string; text: string }[] {
-  if (value === undefined) { return []; }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) { return [{ key: 'value', label: 'Value', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]; }
-  return Object.entries(value).map(([key, v]) => ({ key, label: humanize(key), text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }));
-}
-
-const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, null, 2));
 </script>
 
 <template>
@@ -158,22 +153,16 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
               <template v-if="about !== ''"><dt>Asked</dt><dd><code class="value">{{ about }}</code></dd></template>
               <dt>{{ isSettled(run.status) ? 'Returned' : 'So far' }}</dt>
               <dd>
-                <pre v-if="brief !== ''" class="value brief" data-testid="run-brief">{{ brief }}</pre>
+                <UiDataView v-if="briefIsData" :value="result" label="Result" compact :max-height="240" place="run-brief" data-testid="run-brief" />
+                <pre v-else-if="brief !== ''" class="value brief" data-testid="run-brief">{{ brief }}</pre>
                 <span v-else class="dim">{{ isSettled(run.status) ? 'Nothing.' : 'Still going.' }}</span>
               </dd>
             </dl>
           </div>
           <div v-else-if="value === 'transcript'" class="pane" data-testid="run-transcript-tab"><RunTranscriptPane :run="run.id" @run="emit('run', $event)" /></div>
-          <div v-else-if="value === 'args' && argsType !== undefined && run.args !== undefined" class="pane" data-testid="run-args-typed">
-            <GinValueView :type="argsType" :model-value="run.args" readonly label="Args" />
+          <div v-else-if="value === 'args' || value === 'result'" class="pane">
+            <RunValueViews :run="run" :part="value" :place="place" :args-type="argsType" />
           </div>
-          <dl v-else-if="value === 'args' || value === 'result'" class="fields pane">
-            <template v-for="field in readable(value === 'args' ? run.args : result)" :key="field.key">
-              <dt>{{ field.label }}</dt>
-              <dd><pre class="value">{{ field.text }}</pre></dd>
-            </template>
-            <p v-if="readable(value === 'args' ? run.args : result).length === 0" class="dim">{{ value === 'args' ? 'No args.' : 'No result yet.' }}</p>
-          </dl>
           <div v-else-if="value === 'changes' && changes !== undefined" class="pane"><ChangeSetView :changes="changes" /></div>
           <ol v-else-if="value === 'errors'" class="errors pane" data-testid="run-errors">
             <li v-for="entry in run.errors" :key="entry.attempt">
@@ -181,7 +170,7 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
               <p class="error">{{ entry.error.message }}</p>
             </li>
           </ol>
-          <UiCodeBlock v-else :code="json" language="json" :max-height="480" data-testid="run-json" />
+          <div v-else class="pane"><UiDataView :value="record ?? run" label="The run" :place="`${place}.json`" :max-height="560" data-testid="run-json" /></div>
         </template>
       </UiTabs>
       <RunApproval v-if="approve" :run="run.id" :status="run.status" :args="run.args" />

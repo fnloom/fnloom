@@ -64,8 +64,8 @@ function toggle(at: number, open: boolean): void {
     </dl>
     <div class="answer">
       <ApprovalCard
-        v-for="approval in variant.approvals" :key="approval.id" class="approval" :ident="approval.id" :fn="approval.fn" :description="approval.preview?.title ?? ''" :args="undefined"
-        :preview="approval.preview" :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" @decide="(approve, remember, reason, answer) => emit('decide', approval.id, approve, remember, reason, answer)"
+        v-for="approval in variant.approvals" :key="approval.id" class="approval" :ident="approval.id" :fn="approval.fn" :description="approval.preview?.title ?? ''" :args="approval.args"
+        :preview="approval.preview" :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" :asker="approval.subagent?.title ?? ''" :raised-at="approval.createdAt" :record="approval" @decide="(approve, remember, reason, answer) => emit('decide', approval.id, approve, remember, reason, answer)"
       >
         <template #badge><UiBadge tone="warn">Variant {{ letter }} asks</UiBadge></template>
       </ApprovalCard>

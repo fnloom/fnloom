@@ -27,7 +27,7 @@ const VIEW_WORDS: Record<CalendarView, string> = { month: 'Month', week: 'Week',
 
 const props = defineProps<PageViewOf<ScheduleContract>>();
 const host = props.host;
-const { Frame, Button, Select, LoadState, Empty, Dialog, Badge, FnPill, Banner } = host.components;
+const { Frame, Button, Select, LoadState, Empty, Dialog, Badge, FnPill, Banner, DataView } = host.components;
 
 const width = ref(typeof window === 'undefined' ? 1024 : window.innerWidth);
 const onResize = (): void => { width.value = window.innerWidth; };
@@ -113,7 +113,6 @@ const otherWhen = (entry: CalendarEntry): string => {
 function toSchedule(event: MouseEvent, entry: CalendarEntry): void {
   if (plainClick(event)) { host.go(scheduleTo(entry)); }
 }
-const argsText = (entry: CalendarEntry): string => JSON.stringify(entry.args, null, 2);
 </script>
 
 <template>
@@ -191,7 +190,7 @@ const argsText = (entry: CalendarEntry): string => JSON.stringify(entry.args, nu
         <p v-else-if="open.status === 'coming'" class="note">{{ open.paused ? 'Its schedule is paused, so this run won’t happen unless it is resumed.' : 'Planned. Skip it or change the schedule on its page.' }}</p>
         <details v-if="open.args !== undefined" class="args">
           <summary>The args it ran with</summary>
-          <pre>{{ argsText(open) }}</pre>
+          <DataView :value="open.args" label="Args" place="schedule-args" compact :max-height="280" />
         </details>
       </div>
       <template #footer>

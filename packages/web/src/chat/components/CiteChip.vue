@@ -8,7 +8,7 @@
  */
 import type { RunId } from '@fnloom/core';
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { UiButton, UiCodeBlock, UiIcon, UiPopover } from '../../ui/index.ts';
+import { UiButton, UiDataView, UiIcon, UiPopover } from '../../ui/index.ts';
 import FnPill from '../../fns/components/FnPill.vue';
 import { citeAria, citeLabel, citeState, isSettledCite, pathLabel, readableValue, type ChatCite } from '../logic/cites.ts';
 import type { RunView } from '../logic/runs.ts';
@@ -31,7 +31,6 @@ const pressed = ref(false);
 const raw = ref(false);
 const state = computed(() => citeState(props.cite, props.run));
 const readable = computed(() => (state.value.kind === 'value' ? readableValue(state.value.value) : undefined));
-const json = computed(() => (state.value.kind === 'value' ? JSON.stringify(state.value.value, null, 2) : ''));
 const settled = computed(() => (isSettledCite(props.cite) ? props.cite : undefined));
 const citedRun = computed(() => settled.value?.run);
 const missing = computed(() => state.value.kind === 'problem');
@@ -82,7 +81,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
       <p v-else-if="state.kind === 'pending'" class="dim">Checking the source once the answer is done.</p>
       <p v-else-if="state.kind === 'unloaded'" class="dim">The value is large: it is in the run’s result.</p>
       <div v-else-if="readable" class="value" data-testid="cite-value">
-        <template v-if="raw"><UiCodeBlock :code="json" language="json" :max-height="240" /></template>
+        <template v-if="raw && state.kind === 'value'"><UiDataView :value="state.value" label="Cited value" mode="source" :toggle="false" :max-height="240" /></template>
         <p v-else-if="readable.kind === 'text'" class="text">{{ readable.text }}</p>
         <ul v-else-if="readable.kind === 'items'" class="items"><li v-for="(item, i) in readable.items" :key="i">{{ item }}</li></ul>
         <dl v-else-if="readable.kind === 'fields'" class="fields">
@@ -91,7 +90,7 @@ onBeforeUnmount(() => { clearTimeout(timer); });
             <dd><pre v-if="field.long" class="long">{{ field.text }}</pre><template v-else>{{ field.text }}</template></dd>
           </template>
         </dl>
-        <UiCodeBlock v-else :code="readable.json" language="json" :max-height="240" />
+        <UiDataView v-else-if="state.kind === 'value'" :value="state.value" label="Cited value" compact :toggle="false" :max-height="240" />
       </div>
       <footer v-if="citedRun !== undefined || state.kind === 'value'" class="foot">
         <button v-if="state.kind === 'value' && readable?.kind !== 'json'" type="button" class="raw" data-testid="cite-raw" @click="raw = !raw">{{ raw ? 'Readable' : 'JSON' }}</button>

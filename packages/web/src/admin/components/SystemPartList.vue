@@ -12,7 +12,7 @@ import { ref } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 import { AUDIENCE_WORDS, DECLARED_WORDS } from '../../context/logic/context.ts';
 import ItemHistory from '../../components/versions/ItemHistory.vue';
-import { UiBadge, UiCodeBlock, UiIcon, UiSwitch } from '../../ui/index.ts';
+import { UiBadge, UiDataView, UiIcon, UiSwitch } from '../../ui/index.ts';
 import { PART_SECTION_WORDS, shortVersion, type PartGroup } from '../logic/systems.ts';
 
 const props = withDefaults(defineProps<{
@@ -90,7 +90,7 @@ const toggle = (part: SystemPart): void => { open.value = open.value === keyOf(p
             <RouterLink v-if="part.owner !== undefined" :to="ownerPage(part.section, part.owner)" class="owner" data-testid="system-part-owner">
               Open {{ part.owner }}
             </RouterLink>
-            <UiCodeBlock :code="JSON.stringify(part.decl, null, 2)" language="json" :max-height="320" wrap />
+            <UiDataView :value="part.decl" label="Declaration" place="system-part" :max-height="320" />
             <ItemHistory v-if="system" :item="{ system, section: part.section, name: part.name }" />
           </div>
         </li>
