@@ -3,11 +3,13 @@
  * Runs moved to the background, as a thin strip above the composer: each one chip with its live status dot, its fn's
  * name and its time. Tapping a chip goes to that call in the chat (or opens its run when the call isn't on screen),
  * never the fn's window. It scrolls sideways rather than grow; on a phone, more than one collapses to "2 running", which
- * opens the chips in a few rows.
+ * opens the chips in a few rows. Each chip has a small menu beside it with the run's own Stop, Pause and Resume
+ * (`RunControlsBar`: what Stop also stops, "Stopping…" until it has) and Go to it.
  */
-import type { RunId } from '@fnloom/core';
+import { isSettled, type RunId } from '@fnloom/core';
 import { computed, ref } from 'vue';
-import { UiIcon } from '../../ui/index.ts';
+import { UiButton, UiIcon, UiPopover } from '../../ui/index.ts';
+import RunControlsBar from './RunControlsBar.vue';
 import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { runElapsed, runText, shownStatus, type RunView } from '../logic/runs.ts';
@@ -24,6 +26,25 @@ const emit = defineEmits<{ open: [run: RunId] }>();
 
 const expanded = ref(false);
 const folded = computed(() => props.compact && props.runs.length > 1 && !expanded.value);
+
+/** The chip whose menu is open, and each chip's place to anchor it. */
+const menu = ref<RunId | undefined>(undefined);
+const anchors = new Map<RunId, HTMLElement>();
+const menuRun = computed(() => props.runs.find((run) => run.id === menu.value));
+const menuOpen = computed({ get: () => menuRun.value !== undefined, set: (open) => { if (!open) { menu.value = undefined; } } });
+
+function anchor(run: RunId, el: unknown): void {
+  if (el instanceof HTMLElement) { anchors.set(run, el); } else { anchors.delete(run); }
+}
+
+function toggleMenu(run: RunId): void {
+  menu.value = menu.value === run ? undefined : run;
+}
+
+function goTo(run: RunId): void {
+  menu.value = undefined;
+  emit('open', run);
+}
 </script>
 
 <template>
@@ -35,7 +56,7 @@ const folded = computed(() => props.compact && props.runs.length > 1 && !expande
       <UiIcon name="chevron-up" :size="12" />
     </button>
     <ul v-else class="runs">
-      <li v-for="run in runs" :key="run.id">
+      <li v-for="run in runs" :key="run.id" :ref="(el) => anchor(run.id, el)" class="item">
         <button type="button" class="chip" :data-run="run.id" :title="`${fnLabel(run.fn)}: ${runText(run)}`" :aria-label="`Go to ${fnLabel(run.fn)}: ${runText(run)}`" @click="emit('open', run.id)">
           <RunDot :status="shownStatus(run)" />
           <span class="name">{{ fnLabel(run.fn) }}</span>
@@ -43,11 +64,25 @@ const folded = computed(() => props.compact && props.runs.length > 1 && !expande
         </button>
         <!-- a subagent's chip opens its chat too -->
         <SubagentOpenLink :run="run.id" :fn="run.fn" />
+        <button
+          v-if="!isSettled(run.status)" type="button" class="more" :aria-label="`Stop or pause ${fnLabel(run.fn)}`" :title="`Stop or pause ${fnLabel(run.fn)}`"
+          aria-haspopup="dialog" :aria-expanded="menu === run.id ? 'true' : 'false'" data-testid="background-menu" :data-menu-run="run.id" @click="toggleMenu(run.id)"
+        >
+          <UiIcon name="more" :size="14" />
+        </button>
       </li>
       <li v-if="compact && expanded && runs.length > 1">
         <button type="button" class="chip less" aria-label="Fold the background runs" @click="expanded = false"><UiIcon name="chevron-down" :size="12" /></button>
       </li>
     </ul>
+    <UiPopover v-model:open="menuOpen" :anchor="menu === undefined ? undefined : anchors.get(menu)" side="top" align="start" :label="menuRun ? fnLabel(menuRun.fn) : 'Background run'">
+      <div v-if="menuRun" class="menu" data-testid="background-run-menu" :data-menu-run="menuRun.id">
+        <p class="menu-title"><RunDot :status="shownStatus(menuRun)" /><span>{{ fnLabel(menuRun.fn) }}</span></p>
+        <p class="menu-status">{{ runText(menuRun) }}</p>
+        <RunControlsBar :run="menuRun.id" :status="menuRun.status" :stopped="menuRun.stopped" compact explain />
+        <UiButton size="sm" variant="ghost" icon="arrow-right" data-testid="background-go" @click="goTo(menuRun.id)">Go to it</UiButton>
+      </div>
+    </UiPopover>
   </div>
 </template>
 
@@ -65,4 +100,15 @@ const folded = computed(() => props.compact && props.runs.length > 1 && !expande
 .chip.less { padding: 0 var(--space-2); color: var(--text-dim); }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .time { color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.item { display: flex; align-items: center; }
+.more {
+  display: grid; place-items: center; width: 26px; height: 26px; margin-left: 2px; border: 0; border-radius: var(--radius-full);
+  background: transparent; color: var(--text-dim); cursor: pointer;
+}
+.more:hover { background: var(--surface-2); color: var(--text); }
+.more:focus-visible { outline: none; box-shadow: var(--ring); }
+.menu { display: grid; gap: var(--space-2); width: min(300px, calc(100vw - 32px)); padding: var(--space-3); }
+.menu-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: var(--weight-medium); }
+.menu-status { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+.menu > :deep(.ui-button) { justify-self: start; }
 </style>

@@ -5,17 +5,18 @@
  * row opens the item; the opened one stays marked. Figures and time sit in fixed columns, right-aligned, so they line up
  * from row to row in every browser; in a narrow list (a phone, or beside a docked sidebar) the figures move under the
  * title and wrap, so long figures never run over the title, and the title wraps (a model id, a path) rather than be cut
- * short, with its line under it kept to two lines. Each says itself whole in its tooltip.
+ * short, with its line under it kept to two lines. Each says itself whole in its tooltip. A row may end with actions of its
+ * own (`actions`: a running run's Stop), beside the row rather than inside it, so pressing one never opens the item.
  */
 import { fullTime, relativeTime } from '../../ui/index.ts';
 
 withDefaults(defineProps<{ title: string; detail?: string; at?: number | undefined; now: number; selected?: boolean; testid?: string }>(), { detail: '', at: undefined, selected: false, testid: '' });
 const emit = defineEmits<{ open: [] }>();
-const slots = defineSlots<{ mark?: () => unknown; badges?: () => unknown; figures?: () => unknown }>();
+const slots = defineSlots<{ mark?: () => unknown; badges?: () => unknown; figures?: () => unknown; actions?: () => unknown }>();
 </script>
 
 <template>
-  <li class="browser-row" :class="{ selected }">
+  <li class="browser-row" :class="{ selected, acted: slots.actions !== undefined }">
     <button type="button" class="open" :aria-current="selected ? 'true' : undefined" :data-testid="testid || undefined" @click="emit('open')">
       <span v-if="slots.mark" class="mark"><slot name="mark" /></span>
       <span class="main">
@@ -28,6 +29,7 @@ const slots = defineSlots<{ mark?: () => unknown; badges?: () => unknown; figure
       <span v-if="slots.figures" class="figures"><slot name="figures" /></span>
       <time v-if="at !== undefined" class="at" :datetime="new Date(at).toISOString()" :title="fullTime(at)">{{ relativeTime(at, now) }}</time>
     </button>
+    <span v-if="slots.actions" class="actions"><slot name="actions" /></span>
   </li>
 </template>
 
@@ -42,6 +44,10 @@ const slots = defineSlots<{ mark?: () => unknown; badges?: () => unknown; figure
 .open:hover { background: var(--surface-2); }
 .open:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .selected .open { background: var(--accent-soft); }
+.acted { display: flex; align-items: center; }
+.acted .open { flex: 1; min-width: 0; }
+.selected.acted { background: var(--accent-soft); }
+.actions { display: flex; flex: none; gap: var(--space-1); padding-right: var(--space-3); }
 .mark { grid-column: 1; display: grid; place-items: center; width: 20px; }
 .main { grid-column: 2; display: grid; gap: 2px; min-width: 0; }
 .top { display: flex; align-items: center; gap: 2px var(--space-2); min-width: 0; }

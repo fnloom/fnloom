@@ -7,7 +7,7 @@
  * notification's second link, its chat, the run that called it), its details (args, result, changes, errors, JSON; the
  * tab in the URL) and what it called, as a tree whose runs open their own pages. Undo takes back a run outside a chat
  * (it and everything it called) for the person it ran for. The hub checks who may see it: anyone else reads it as
- * missing. Live while it is going. A run a hook started (its firing, or what the firing called) says so: "Started by
+ * missing. Live while it is going, with its own Stop, Pause and Resume up top for its person or an admin. A run a hook started (its firing, or what the firing called) says so: "Started by
  * hook X on event Y", each a link (the hook's page when the hooks system is live, the event's own page).
  */
 import { RunId, splitName, type Json, type LlmInteractionId } from '@fnloom/core';
@@ -23,6 +23,7 @@ import ApprovalCard from '../components/approvals/ApprovalCard.vue';
 import EditedArgs from '../components/approvals/EditedArgs.vue';
 import RunCard from '../chat/components/RunCard.vue';
 import RunDetails from '../chat/components/RunDetails.vue';
+import RunControlsBar from '../chat/components/RunControlsBar.vue';
 import TurnTree from '../chat/components/TurnTree.vue';
 import { fnLabel } from '../chat/logic/labels.ts';
 import { RunTab, TAB_KEYS } from '../chat/logic/inspect.ts';
@@ -145,7 +146,9 @@ function openLlm(call: LlmInteractionId): void {
           </span>
         </p>
 
-        <RunCard :run="record" :now="now" :collapsed="collapsed" :view="view" :notice="noticeOf(record.fn)" @toggle="collapsed = $event" @open="tab = 'overview'; show('run-details')" @background="background" />
+        <RunCard :run="record" :now="now" :collapsed="collapsed" :view="view" :notice="noticeOf(record.fn)" :controls="false" @toggle="collapsed = $event" @open="tab = 'overview'; show('run-details')" @background="background" />
+        <!-- its own Stop, Pause and Resume, up top while it is going (the details below leave theirs out) -->
+        <RunControlsBar :run="record.id" :status="record.status" :stopped="record.stopped" explain @acted="store.refresh()" />
 
         <nav v-if="related.length > 0" class="related" aria-label="Related pages" data-testid="run-related">
           <UiButton v-for="link in related" :key="link.key" size="sm" variant="ghost" :icon="link.icon" :data-testid="`run-related-${link.key}`" @click="router.push(link.to)">{{ link.label }}</UiButton>
@@ -153,7 +156,7 @@ function openLlm(call: LlmInteractionId): void {
 
         <UiCard id="run-details" title="Details" class="part">
           <RunDetails
-            v-model:tab="tab" :run="record" :record="record" :loading="false" place="run-page" :now="now" :args-type="argsType" :can-see-calls="admin" :undoable="false" :approve="false"
+            v-model:tab="tab" :run="record" :record="record" :loading="false" place="run-page" :now="now" :args-type="argsType" :can-see-calls="admin" :undoable="false" :approve="false" :controls="false"
             @background="background" @tree="show('run-tree')" @llm="openLlm" @run="router.push(links.run($event))" @calls="router.push(links.modelCalls({ run: $event }))"
             @fn="fnModal?.open($event)" @retry="store.open(record.id)"
           />

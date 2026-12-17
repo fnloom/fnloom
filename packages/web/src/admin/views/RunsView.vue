@@ -3,9 +3,10 @@
  * The runs browser: every run, searched, filtered and sorted by the hub (the query in the URL), kept live while it is
  * open. A run opens beside the list with its full record (`?run=`), linking on to its LLM call and its tree. "Needs
  * approval" narrows it to the runs waiting for one; such a run opens with its approval card (what it will do, Approve
- * or Deny) above its record.
+ * or Deny) above its record. A run that is going can be stopped from its row (with what it started), and stopped, paused
+ * or resumed from its record (`RunControlsBar`).
  */
-import { RunId, type Approval, type Json } from '@fnloom/core';
+import { RunId, isSettled, type Approval, type Json } from '@fnloom/core';
 import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
@@ -15,6 +16,7 @@ import { useRouteQuery } from '../../app/url.ts';
 import { RunTab, TAB_KEYS } from '../../chat/logic/inspect.ts';
 import RunDetails from '../../chat/components/RunDetails.vue';
 import RunDot from '../../chat/components/RunDot.vue';
+import RunStopButton from '../../chat/components/RunStopButton.vue';
 import { formatCost, formatDuration } from '../../chat/logic/format.ts';
 import { fnLabel } from '../../chat/logic/labels.ts';
 import { STATUS_LOOK, argSummary, runElapsed } from '../../chat/logic/runs.ts';
@@ -95,6 +97,12 @@ async function undo(): Promise<void> {
   toasts.push({ tone: failed.length > 0 ? 'warn' : 'ok', title: 'Turn undone', body: `${undone.length} undone, ${failed.length} failed, ${notUndoable.length} can't be undone.` });
 }
 
+/** A run was stopped, paused or resumed here: the list and the opened run follow at once. */
+function controlled(): void {
+  void runs.list.refresh();
+  if (runs.openedId.value !== undefined) { void runs.open(runs.openedId.value); }
+}
+
 function openTree(): void {
   const run = record.value;
   if (run?.session !== undefined) { void router.push(links.turnTree(run.session, run.turn)); }
@@ -134,6 +142,9 @@ function openTree(): void {
           <span>{{ formatCost(run.totalCost) }}</span>
           <span v-if="runElapsed(run, now) !== undefined">{{ formatDuration(runElapsed(run, now) ?? 0) }}</span>
         </template>
+        <template v-if="!isSettled(run.status) && run.allowed.cancel" #actions>
+          <RunStopButton :run="run.id" :status="run.status" :allowed="run.allowed" :label="fnLabel(run.fn)" @stopped="controlled" />
+        </template>
       </BrowserRow>
       <template #panel>
         <ApprovalCard
@@ -144,7 +155,7 @@ function openTree(): void {
         <RunDetails
           v-model:tab="runTab" :run="record" :record="record" :approve="false" place="runs-browser" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="now"
           @llm="router.push(links.llmCalls({ call: $event }))" @run="opened = $event" @tree="openTree" @background="background" @undo="undo" @retry="runs.openedId.value && runs.open(runs.openedId.value)"
-          @fn="fnModal?.open($event)"
+          @fn="fnModal?.open($event)" @controlled="controlled"
         />
       </template>
     </BrowserFrame>

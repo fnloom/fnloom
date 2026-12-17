@@ -64,6 +64,9 @@ export function chatApi(hub: Hub) {
     /** A live turn's tree asked again as its runs change: once changes pause, only the latest answer counts. */
     treeRefresh: hub.caller('tree', { debounce: TREE_REFRESH, lastOnly: true }),
     run: hub.caller('run', { dedupe: true }),
+    /** What the person may do to one run now (stop, pause, resume), and doing it, wherever the run shows. */
+    runControls: hub.caller('runControls', { dedupe: true }),
+    controlRun: hub.caller('controlRun'),
     /** Run a fn as the person outside any chat (a system page's `host.runs`, the Data page's actions). */
     startRun: hub.caller('startRun'),
     llmCall: hub.caller('llmCall', { cache: { ttl: 300_000 }, dedupe: true }),

@@ -46,6 +46,7 @@ import { GuideStore } from '../guide/state/guide.ts';
 import { LimitsStore } from '../state/limits.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
+import { RunControlsStore } from '../runs/controls.ts';
 import { DataStore } from '../data/state/data.ts';
 import { VaultStore } from '../vault/state.ts';
 import { SystemPagesStore } from '../system-pages/store.ts';
@@ -148,6 +149,7 @@ export function createStores(win: Window): Stores {
     llmFns: new LlmFnsStore(api.fns),
     graph: () => new GraphStore(api.graph),
     runPage: () => new RunPageStore(api.chat),
+    runControls: new RunControlsStore(api.chat),
     data: new DataStore(api.data),
     vault: new VaultStore(api.vault),
     pages,

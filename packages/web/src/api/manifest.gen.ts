@@ -777,6 +777,47 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "runControls": {
+      "method": "POST",
+      "path": "/runControls",
+      "ws": "runControls",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "run"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "controlRun": {
+      "method": "POST",
+      "path": "/controlRun",
+      "ws": "controlRun",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "run",
+        "action"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "startRun": {
       "method": "POST",
       "path": "/startRun",

@@ -4,7 +4,7 @@
  * event channel a test pushes into, a file sender, a recorder, and the chat store built on them.
  */
 import {
-  ActorId, Approval, ChatCapabilities, Compaction, CompactionsView, CompareView, SelectionReport, ChatMessage, DeliveryId, HandlerCall, LlmInteraction, Run, RunId, Session, SessionSummary, SystemName, TreeNode, TurnId, UndoReport,
+  ActorId, Approval, ChatCapabilities, Compaction, CompactionsView, CompareView, SelectionReport, ChatMessage, DeliveryId, HandlerCall, LlmInteraction, Run, RunControls, RunId, Session, SessionSummary, SystemName, TreeNode, TurnId, UndoReport,
   resolveChatPolicy, type ChatSettingsPolicyView, type ChatViewPrefs, type SessionEvent, type SessionId,
 } from '@fnloom/core';
 import { fakeCaller, memoryStore } from '../../test/fakes.ts';
@@ -74,6 +74,11 @@ export function message(overrides: Loose<ChatMessage> = {}): ChatMessage {
     id: `msg_${n}`, session: 'ses_1', turn: `trn_${n}`, author: ME, role: 'user', parts: [{ type: 'text', text: `Message ${n}` }], runs: [],
     status: 'done', replyAll: false, answerers: [], createdAt: T0 + n * 1_000, ...overrides,
   });
+}
+
+/** What the person may do to a run (`runControls`): by default theirs, running, Stop alone, nothing under it. */
+export function runControls(overrides: Loose<RunControls> = {}): RunControls {
+  return RunControls.parse({ run: 'run_1', status: 'running', may: true, cancel: true, pause: false, resume: false, children: { runs: 0, subagents: 0 }, ...overrides });
 }
 
 /** A run. */
@@ -206,6 +211,8 @@ export function fakeChatApi() {
     tree: fakeCaller<'tree'>(() => Promise.resolve(tree())),
     treeRefresh: fakeCaller<'tree'>(() => Promise.resolve(tree())),
     run: fakeCaller<'run'>(({ run: id }) => Promise.resolve(run({ id }))),
+    runControls: fakeCaller<'runControls'>(({ run: id }) => Promise.resolve(runControls({ run: id }))),
+    controlRun: fakeCaller<'controlRun'>(({ run: id, action }) => Promise.resolve({ accepted: true, stoppedChildren: 0, controls: runControls({ run: id, status: action === 'pause' ? 'paused' : action === 'cancel' ? 'cancelled' : 'running', cancel: action === 'resume', pause: false, resume: false }) })),
     startRun: fakeCaller<'startRun'>(() => Promise.resolve(({ turn: TurnId.parse('trn_page'), run: RunId.parse('run_page') }))),
     llmCall: fakeCaller<'llmCall'>(({ id }) => Promise.resolve(llmCall({ id }))),
     suggest: fakeCaller<'suggest'>(() => Promise.resolve([])),
