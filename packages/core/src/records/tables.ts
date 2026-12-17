@@ -42,6 +42,7 @@ import { ToolCostShare } from '../tool-costs.ts';
 import { ContextTrace } from '../context-trace.ts';
 import { ContextFeedbackItem, ContextFeedbackRecord, ContextTestRecord, ContextUsageDay } from '../context-insight.ts';
 import { ContextSourceRecord, SourceAuditRecord, SourceFileRecord, SourceSyncRecord } from '../context-sources.ts';
+import { ContextNotesRecord, PlanLinkRecord } from '../context-notes.ts';
 import { ActionTemplatesRecord } from '../action-messages.ts';
 import { EventConsumerRecord, EventCountRecord, EventDedupeRecord, EventRecord, EventTypeRecord } from '../events.ts';
 
@@ -217,6 +218,10 @@ export const HUB_TABLES = {
   // the items each vote's answer used, a row each, so a scope's votes are picked through the items' groups in the database
   contextFeedbackItems: byFields(ContextFeedbackItem, 'feedback', 'item'),
   contextTests: byField(ContextTestRecord, 'id'),
+  // plans and their context (`context-notes.ts`): each item's role in a plan, and people-only notes on items (never
+  // indexed, never in a record view)
+  planLinks: byFields(PlanLinkRecord, 'plan', 'item'),
+  contextNotes: byField(ContextNotesRecord, 'name'),
   // cost and tokens by tool (`tool-costs.ts`): each model call's parts with their share of its cost
   toolCostShares: byField(ToolCostShare, 'id'),
   // hub events (`events.ts`): the log (ordered by its hub-wide seq), the catalog with the admin's switches, durable

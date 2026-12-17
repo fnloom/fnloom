@@ -1,7 +1,7 @@
 /** The hub's records of systems: what is paired, installed and configured, and what each contributes. */
 import { z } from 'zod';
 import { ContextDecl, FnDecl, KindDecl, Manifest, TypeDecl } from '../manifest.ts';
-import { ContextOrigin, ContextTokens } from '../context-graph.ts';
+import { CONTEXT_ORIGIN_TYPES, ContextOrigin, ContextTokens } from '../context-graph.ts';
 import { ContextGroupId } from '../context-owners.ts';
 import { ContextAskedBy, ContextFlag, ContextMetadata, ContextSplit, ContextStatus, ContextStatusChange, liveStatus, STATUS_HISTORY_MAX } from '../context-questions.ts';
 import { GinTypeDef } from '../gin.ts';
@@ -310,7 +310,7 @@ export const ContextRecord = z.object({
   tokens: ContextTokens.optional(),
   /**
    * Whether it is in use (`ContextStatus`, `context-questions.ts`): `active`, `hidden` (switched off by a person;
-   * `hub/forget` hides a memory), `not_applicable`, `pending_approval`, `pending_removal` or `pending_plan`. Rows
+   * `hub/forget` hides a memory), `not_applicable`, `pending_approval`, `pending_removal`, `pending_plan` or `staged`. Rows
    * stored before statuses read as `active`; the store migration turns the old `disabled` into `hidden`.
    */
   status: ContextStatus.default('active'),
@@ -368,7 +368,7 @@ export const ContextRecord = z.object({
    * none) and, for a memory, its author, who it is for (`scope.to`) and the person or chat that is (`scope.user`,
    * `scope.session`). Columns so who sees an item is worked out without reading its JSON (`store/visibility.ts`).
    */
-  originType: z.enum(['system', 'memory', 'resource']).optional(),
+  originType: z.enum(CONTEXT_ORIGIN_TYPES).optional(),
   memoryAuthor: z.string().optional(),
   memoryTo: z.enum(['session', 'user', 'everyone']).optional(),
   memoryFor: z.string().optional(),
@@ -397,7 +397,7 @@ export function contextAnswered(record: Pick<ContextRecord, 'decl' | 'status'>):
 
 /**
  * Whether a model may see an item at all (by name, or when a search asks for not-applicable items): live ones, and a
- * `not_applicable` one that has an answer. Never a hidden, pending-approval or pending-plan item, nor a not-applicable
+ * `not_applicable` one that has an answer. Never a hidden, pending-approval, pending-plan or staged item, nor a not-applicable
  * one with no answer.
  */
 export function modelSeesContext(record: Pick<ContextRecord, 'status' | 'systemOff' | 'groupOff' | 'decl'>): boolean {

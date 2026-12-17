@@ -1,6 +1,6 @@
 /**
  * Context as a graph. A context item can come from a system's manifest (skills, guides), be written as memory, or be
- * made from a resource; whatever its origin, it links to other context, fns, types and resources with weighted
+ * made from a resource, or found by a plan's research (`plan`, cited); whatever its origin, it links to other context, fns, types and resources with weighted
  * edges. The graph contextor walks the edges; loading an item brings what it hard-links (`imports`, `brings`).
  */
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { ResourceUri, SectionKey } from './resources.ts';
 import { InjectDecl } from './inject.ts';
 import { forModels, peopleOnly, peopleOnlyKeys } from './people-only.ts';
 import { FnNameValue } from './model-names.ts';
+import { Provenance } from './provenance.ts';
 
 // ─── Where context comes from ─────────────────────────────────────────────────
 
@@ -40,11 +41,17 @@ export const ContextOrigin = z.discriminatedUnion('type', [
     /** The context source that imported the resource (`context-sources.ts`), when one did. */
     source: z.string().regex(/^csr_.+$/).optional(),
   }),
+  /**
+   * Found by a plan's research (`hub/ctx_plan_research`) and staged into the plan's target group: the plan (its
+   * `hub/ctx_plan` run), the research run that staged it, and the sources it cites (at least one; quotes and
+   * screenshots of them are people-only notes, `context-notes.ts`). Named `hub/plan.s-<hash>`.
+   */
+  z.object({ type: z.literal('plan'), plan: RunId, research: RunId, sources: z.array(Provenance).min(1).max(20) }),
 ]);
 export type ContextOrigin = z.infer<typeof ContextOrigin>;
 export type ContextOriginType = ContextOrigin['type'];
 /** Every kind of origin, for filters: exactly `ContextOrigin`'s (a new one fails to compile here until listed). */
-export const CONTEXT_ORIGIN_TYPES = ['system', 'memory', 'resource'] as const;
+export const CONTEXT_ORIGIN_TYPES = ['system', 'memory', 'resource', 'plan'] as const;
 true satisfies Same<(typeof CONTEXT_ORIGIN_TYPES)[number], ContextOriginType>;
 
 /** Who is asking to see a context item: the person, and the session they ask from (if any). */

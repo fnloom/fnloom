@@ -17,6 +17,11 @@
  * - `pending_removal`: its system dropped it in a new contract, or its resource section went away; it keeps working
  *   until an admin confirms the removal (which removes it) or rejects it (which restores it).
  * - `pending_plan`: an open question a plan made, with no answer yet; only the plan's own matching sees it.
+ * - `staged`: context a plan's research found and cited (origin `plan`), written into its target group and waiting for
+ *   the person to approve the plan's items; only the plan (its views, `{ plan }` search) and the uniqueness check of
+ *   other staged items see it. Approving the plan makes it `active` (or `pending_approval` when the group's rules say a
+ *   manager decides). Named `staged`, not `planning`: `pending_plan` already means an open plan question and the Plan
+ *   model role is already "Planning", so the status names the item's own state (written, cited, waiting for a yes).
  *
  * This module holds the shapes and the rules every reader applies; the hub does the work.
  */
@@ -26,11 +31,14 @@ import { ActorId, QualifiedName, Timestamp } from './primitives.ts';
 // ─── Statuses ─────────────────────────────────────────────────────────────────
 
 /** Every status a context item can have (see the module). */
-export const CONTEXT_STATUSES = ['active', 'hidden', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan'] as const;
+export const CONTEXT_STATUSES = ['active', 'hidden', 'not_applicable', 'pending_approval', 'pending_removal', 'pending_plan', 'staged'] as const;
 export const ContextStatus = z.enum(CONTEXT_STATUSES);
 export type ContextStatus = z.infer<typeof ContextStatus>;
 
-/** The statuses a search may ask for: every one but `pending_plan`, which only a plan's own matching sees. */
+/**
+ * The statuses a search may ask for: every one but `pending_plan`, which only a plan's own matching sees, and `staged`,
+ * which only a search within its plan (`plan`) and the uniqueness check of staged items see.
+ */
 export const SEARCHABLE_STATUSES = ['active', 'hidden', 'not_applicable', 'pending_approval', 'pending_removal'] as const satisfies readonly ContextStatus[];
 export const SearchableStatus = z.enum(SEARCHABLE_STATUSES);
 export type SearchableStatus = z.infer<typeof SearchableStatus>;
@@ -135,7 +143,7 @@ export type SemanticOver = z.infer<typeof SemanticOver>;
 
 /** The status filters a search takes: which statuses (default active + pending removal), and not-applicable answers too. */
 export const ContextStatusFilters = z.object({
-  /** Only items with these statuses; `active` and `pending_removal` when absent. `pending_plan` is never searched. */
+  /** Only items with these statuses; `active` and `pending_removal` when absent. `pending_plan` and `staged` are never searched this way. */
   statuses: z.array(SearchableStatus).min(1).optional(),
   /** Also return `not_applicable` items (a question a plan ruled out), with the reason in `statusReason`. */
   returnNotApplicable: z.boolean().optional(),
@@ -289,11 +297,11 @@ const PLAN_ANSWER_PREFIX = 'Picked: ';
  * whole item: the first line of its content, cut to `HIT_ANSWER_MAX`. A question a plan answered (`hub/ctx_answer`)
  * shows the option picked, with the person's own words after it when they wrote some ("Postgres — it needs JSON
  * columns"). Undefined for an item with no question, no content, or no answer yet (an open plan question's options are
- * not an answer).
+ * not an answer), nor for a staged item (no one has approved it yet).
  */
 export function hitAnswer(item: { readonly decl: { readonly question?: string | undefined; readonly content?: string | undefined }; readonly status?: ContextStatus }): string | undefined {
   const { question, content } = item.decl;
-  if (question === undefined || content === undefined || item.status === 'pending_plan') return undefined;
+  if (question === undefined || content === undefined || item.status === 'pending_plan' || item.status === 'staged') return undefined;
   const lines = content.split('\n').map((part) => part.trim()).filter((part) => part !== '');
   const [first, second] = lines;
   if (first === undefined) return undefined;
