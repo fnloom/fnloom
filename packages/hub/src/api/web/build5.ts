@@ -15,9 +15,10 @@ import { seesTypeNamed } from '../../access/scope.ts';
 import { pageInstancesFor, systemPagesFor } from './pages.ts';
 import { allRows } from '../../store/rows.ts';
 import { unavailableBlock } from '../../contextor/views.ts';
+import { withEditOffer } from '../../execution/edits.ts';
 
 /** What the approvals read uses. */
-export type ApprovalsHub = Pick<HubServices, 'chat' | 'execution' | 'store'>;
+export type ApprovalsHub = Pick<HubServices, 'chat' | 'execution' | 'store' | 'catalog'>;
 
 /**
  * The approvals of the named runs, oldest first per run: those of runs the person may see, and those the person is
@@ -30,8 +31,10 @@ export async function approvalsOf(hub: ApprovalsHub, runs: readonly RunId[], use
     if (run === undefined) { continue; }
     const page = await hub.store.table('approvals').find({ where: { run: id }, order: [['createdAt', 'asc']], limit: 50 });
     if (page.items.length === 0) { continue; }
-    // each with its run's args, so a card away from the chat (the inbox) shows what the call would do
-    const withArgs = (approval: Approval): Approval => ({ ...approval, args: run.args });
+    // each with its run's args, so a card away from the chat (the inbox) shows what the call would do, and a pending
+    // one with what its card may offer to edit
+    const fn = await hub.catalog.fn(run.fn);
+    const withArgs = (approval: Approval): Approval => withEditOffer({ ...approval, args: run.args }, fn, run.args);
     if (await mayView(hub, user, run)) { out.push(...page.items.map(withArgs)); continue; }
     const turnUser = (await hub.store.table('turns').get(run.turn))?.user.id ?? run.actor;
     for (const approval of page.items) {

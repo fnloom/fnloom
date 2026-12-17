@@ -82,6 +82,7 @@ export function fnDecl(name: string, def: AnyFnDef): FnDecl {
     }),
     ...withValidation(validationOf(def.validate)),
     ...(def.approval === undefined ? {} : { approval: { ...def.approval } }),
+    ...(def.editable === undefined ? {} : { editable: def.editable === false ? false : { lock: [...def.editable.lock] } }),
     ...(def.routing === undefined ? {} : { routing: def.routing }),
     ...(def.connectKey === undefined ? {} : { connectKey: def.connectKey }),
     ...(def.connectAccount === undefined ? {} : { connectAccount: { ...def.connectAccount } }),

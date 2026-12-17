@@ -152,6 +152,8 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
   });
   const runs: HubRunService = new HubRunService({ ...input, policies, ledger, queues, limits });
   policies.decideWith(new RunDeciders({ store: input.store, runs, ledger }));
+  // an approval answered with edited args is checked again as a new call by the run service
+  policies.editWith(runs);
   const hooks = new HubAiHooks({
     ...input, ledger, recorder, costs: runs, calls: input.calls, modelLimit: modelLimiter(input.settings, input.ports.rate), hubActor: input.hubActor,
     hooks: input.modelHooks, bus: input.bus,

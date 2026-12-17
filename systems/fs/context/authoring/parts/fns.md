@@ -7,7 +7,7 @@ summary: "Declaring a native fn: description, instructions, args, returns, examp
 question: "How do I declare a native fn and its options?"
 when: "When declaring a fn: its description, instructions, args, result, examples, effects and the other options."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.handlers-progress"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -204,6 +204,23 @@ input. A preview gets a `PreviewCtx` (the system context, the waiting run and it
 anything. `remember: false` (the default) means the person can't say "don't ask again". A kind does the same from
 `describe` (`approval`) and `preview(payload, args, ctx)`. Serving a fn that asks for a preview without implementing
 one throws.
+
+**Editing a call before approving it.** Whoever answers a run's approval card (the fn's own `approval`, a policy's
+ask, sensitive files) may change the call's args first: the card's **Edit** opens them in the app's args form, the one
+running a fn by hand uses, and a system may draw its own card that does the same (`client({ approvals })`, **Client**).
+That is the default; `editable: false` says a fn's args are never changed on a card (args that bind something, as an
+install's hashes do), and `editable: { lock: ['path'] }` lets every arg but those change. The hub then treats the
+edited args as a new call before the run goes ahead: it parses them against the args type, refuses a change to a
+locked arg, seals secrets as for any call, runs `check`, the executor's own checks, `flags` (sensitive files), the
+chat's fn mode, a fresh `preview` and the policies. Anything that refuses the changed call refuses the answer (the card
+stays as it was, with the hub's words). The changed call goes ahead on this answer unless it needs a fresh look: when
+someone else decides it now (a policy, the account's owner, admins), others had approved it as it was, it touches
+sensitive files the card didn't list, what the approval binds (its `subject`) changed, or it can't be undone any more,
+the card comes back pending, with what changed and why. The run keeps the args as sent (`Run.edited.before`) beside
+the args that ran, the approval is marked `edited` and is never remembered, and the model reads, with the result, that
+the person changed the call and the args it ran with. A proposed run, a card that asks its own question (`ask`), a
+call whose args hold sealed secrets and a call a judge or the hub decides can't be edited. The run keeps its instance
+and the account it acts as: an edit that would switch the account is refused.
 
 **Checking args before approval.** A card's preview can't call fns, so a call whose args are wrong in a way only
 another fn can tell (args for a fn it runs later, a name that must exist) would wait on the person and fail after.

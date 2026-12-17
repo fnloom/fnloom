@@ -3461,6 +3461,23 @@ anything. `remember: false` (the default) means the person can't say "don't ask 
 `describe` (`approval`) and `preview(payload, args, ctx)`. Serving a fn that asks for a preview without implementing
 one throws.
 
+**Editing a call before approving it.** Whoever answers a run's approval card (the fn's own `approval`, a policy's
+ask, sensitive files) may change the call's args first: the card's **Edit** opens them in the app's args form, the one
+running a fn by hand uses, and a system may draw its own card that does the same (`client({ approvals })`, **Client**).
+That is the default; `editable: false` says a fn's args are never changed on a card (args that bind something, as an
+install's hashes do), and `editable: { lock: ['path'] }` lets every arg but those change. The hub then treats the
+edited args as a new call before the run goes ahead: it parses them against the args type, refuses a change to a
+locked arg, seals secrets as for any call, runs `check`, the executor's own checks, `flags` (sensitive files), the
+chat's fn mode, a fresh `preview` and the policies. Anything that refuses the changed call refuses the answer (the card
+stays as it was, with the hub's words). The changed call goes ahead on this answer unless it needs a fresh look: when
+someone else decides it now (a policy, the account's owner, admins), others had approved it as it was, it touches
+sensitive files the card didn't list, what the approval binds (its `subject`) changed, or it can't be undone any more,
+the card comes back pending, with what changed and why. The run keeps the args as sent (`Run.edited.before`) beside
+the args that ran, the approval is marked `edited` and is never remembered, and the model reads, with the result, that
+the person changed the call and the args it ran with. A proposed run, a card that asks its own question (`ask`), a
+call whose args hold sealed secrets and a call a judge or the hub decides can't be edited. The run keeps its instance
+and the account it acts as: an edit that would switch the account is refused.
+
 **Checking args before approval.** A card's preview can't call fns, so a call whose args are wrong in a way only
 another fn can tell (args for a fn it runs later, a name that must exist) would wait on the person and fail after.
 Declare `check` and implement `check(args, ctx)`: the hub asks it once the args parse, before the policies, the
@@ -3624,6 +3641,14 @@ interface FnInput<
    * the person's own (`FnApproval.standing`).
    */
   approval?: { preview?: boolean; remember?: boolean; approver?: ProposalApprover; standing?: boolean };
+  /**
+   * Whether the person answering a run's approval (the fn's own, or a policy's or sensitive files' ask) may change the
+   * call's args first: the card's Edit, or this system's approval component (`client({ approvals })`). Default: they
+   * may, and the hub checks the edited call again as a new one before it goes ahead (its args type, `check`, `flags`,
+   * the policies and a fresh `preview`). `false`: never (args that bind something); `{ lock: ['subject'] }`: any arg but
+   * these.
+   */
+  editable?: false | { lock: readonly (keyof NoInfer<A> & string)[] };
   /** For a fleet: always one instance, or whichever is first available (never refused as ambiguous). */
   routing?: FnRouting;
   /**
@@ -3741,6 +3766,8 @@ interface FnDef<T extends FnTypes> {
   readonly validate: FnValidators<T['args'], T['result'], T['state']> | undefined;
   /** Every run waits for approval; with `preview`, its implementation's `preview` says what the run would do. */
   readonly approval: FnApproval | undefined;
+  /** Whether a person answering its approval may change the args first (`FnInput.editable`); undefined: they may. */
+  readonly editable: FnEditable | undefined;
   /** Which instance of a fleet runs it: always one (`{ to: 'instance', instance }`), or the first available (`{ to: 'any' }`). */
   readonly routing: FnRouting | undefined;
   /** For a key-scoped `connect` system: the key it acts through, fixed or read from an arg (`FnDecl.connectKey`). */
@@ -3768,7 +3795,7 @@ interface FnDef<T extends FnTypes> {
 }
 ```
 
-Refers to: [`Audience`](#core-audience), [`Display`](#core-display), [`FnApproval`](#core-fnapproval), [`FnConnectAccount`](#core-fnconnectaccount), [`FnConnectKey`](#core-fnconnectkey), [`FnEffects`](#core-fneffects), [`FnLimits`](#core-fnlimits), [`FnRouting`](#core-fnrouting), [`ModelRole`](#core-modelrole), [`Operations`](#core-operations).
+Refers to: [`Audience`](#core-audience), [`Display`](#core-display), [`FnApproval`](#core-fnapproval), [`FnConnectAccount`](#core-fnconnectaccount), [`FnConnectKey`](#core-fnconnectkey), [`FnEditable`](#core-fneditable), [`FnEffects`](#core-fneffects), [`FnLimits`](#core-fnlimits), [`FnRouting`](#core-fnrouting), [`ModelRole`](#core-modelrole), [`Operations`](#core-operations).
 
 #### `AnyFnDef`
 
@@ -7921,7 +7948,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/run_get`: One run: its fn, args, status, result or error, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, via?, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
+  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, via?, connection?, llmCall?, toolCallId?, args, edited?, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
   ```
 - `hub/run_tree`: The tree of runs a turn made: each run with the runs it called. Tags: `read`.
 
@@ -14030,6 +14057,7 @@ Everything is optional; without a renderer the chat draws a sensible default.
 |---|---|---|
 | `fns` | fn | `FnViewOf<typeof contract, '<fn>'>`: `run`, `status`, `args`, `result?`, `error?`, `progress?`, `state`, `submit` (fns with a `form`), and `system` |
 | `kinds` | kind (used for its fns without their own renderer) | `FnView<UntypedFn> & WithSystem<…>` |
+| `approvals` | `{ fns }`: a run of one of its fns waiting for approval | `ApprovalViewOf<typeof contract, '<fn>'>`: `approval`, `run`, `fn`, `args`, `preview`, `argsType`, `editable`, `locked`, `rememberable`, `irreversible`, `asker`, `approve({ args?, remember? })`, `decline(reason?)`, `system` |
 | `results` | `{ fns, kinds }`: a finished run's result, by fn or kind | `ResultViewOf<typeof contract, '<fn>'>` (a kind's: `ResultView<UntypedFn> & WithSystem<…>`): `run`, `fn`, `args`, `result`, `title`, `system` |
 | `attachments` | attachment | `AttachmentViewOf<typeof contract, '<attachment>'>`: `data`, `title`, `system` |
 | `inputs` | named type | `InputViewOf<typeof contract, '<Type>'>`: `modelValue`, `problems`, `readonly`, `system`; works with `v-model` |
@@ -14129,6 +14157,18 @@ the chat's agent is not woken for it (no model call, no cost); it reads the run 
 next says something. To have the agent take it up now, ask it on purpose (`CHAT_HOST`'s `ask(text, true)`). A fn with a `form` gets
 `view.submit(value)` (the notes `review` form, `client/ReviewForm.vue` in **Worked examples**, calls
 `view.submit({ approved, note })` and shows the answer once the run is done).
+
+**Approvals.** An approval component draws a run of one of the system's fns that waits for the person's approval, in
+the chat's tray, the inbox and the run's page. It sits inside the app's own frame, which keeps the fn's name, the
+subagent that asks and how long it has waited, and offers **Standard card** (the app's card, with its own **Edit**), so
+a system's card can show more but never hide what the app would. It shows the call its own way (`args` decoded with
+the fn's types; `preview` is what the app's card would show: the system's preview, the sensitive files, the chat mode's
+words) and answers with `approve()` or `decline(reason)`. With `editable` it may let the person change the args and
+send them with `approve({ args })` (never the `locked` ones): the hub checks the changed call again as a new call
+(**Fns**: Editing a call before approving it). `approve` resolves `{ status: 'approved' }`, or `{ status: 'asked-again',
+why }` when the change needs a fresh look (the frame then shows the fresh card), and rejects with the hub's words when
+it refuses the change; show them. fs draws its `edit` and `write` cards this way: the change as a diff that follows the
+new text as the person types it, and "Approve with changes".
 
 **Results.** A result renderer draws only what a finished run gave, under the chat's own run line (its status, cost and
 args stay the chat's); a fn renderer, which draws the whole run as it goes, wins over it. It may draw with the app's
@@ -14343,6 +14383,14 @@ interface ClientRenderers<C extends ContractShape> {
   results?: {
     readonly fns?: { readonly [K in keyof C['fns']]?: Renderer<ResultView<FnTypesOf<C, K>> & WithSystem<C>> };
     readonly kinds?: { readonly [K in keyof C['kinds']]?: Renderer<ResultView<UntypedFn> & WithSystem<C>> };
+  };
+  /**
+   * How a run of one of its fns waiting for approval is drawn (`ApprovalView`), by fn: inside the app's approval frame,
+   * in the chat, the inbox and the run's page. It may answer with the args changed (unless the fn says `editable:
+   * false`); the hub checks those as a new call. Without one, the app's own card shows (with its Edit).
+   */
+  approvals?: {
+    readonly fns?: { readonly [K in keyof C['fns']]?: Renderer<ApprovalView<FnTypesOf<C, K>> & WithSystem<C>> };
   };
   /** How a fn of a kind is drawn when the fn has no renderer of its own. */
   kinds?: { readonly [K in keyof C['kinds']]?: Renderer<FnView<UntypedFn> & WithSystem<C>> };
@@ -14848,6 +14896,8 @@ interface AnyViews {
   page: PageView & WithSystem<ContractShape>;
   /** A result renderer: a fn's own gets its run decoded; a kind's gets the JSON as it is. */
   result: ResultView<DecodedFn> & WithSystem<ContractShape>;
+  /** A fn's approval component, its args decoded. */
+  approval: ApprovalView<DecodedFn> & WithSystem<ContractShape>;
 }
 ```
 
@@ -14864,10 +14914,18 @@ interface WireViews {
   attachment: AttachmentView<Json> & { attachment: QualifiedName };
   mention: Omit<MentionView<Json>, 'type'> & { provider: QualifiedName };
   result: ResultView<UntypedFn> & { kind: QualifiedName | undefined };
+  /**
+   * A waiting run's approval, its args as JSON, answered through `answer` (the app's own path, the same as its card's);
+   * the runtime encodes edited args with the fn's types before they go.
+   */
+  approval: Omit<ApprovalView<UntypedFn>, 'approve' | 'decline' | 'args'> & {
+    args: Json;
+    readonly answer: (input: { readonly approve: boolean; readonly args?: Json; readonly remember?: Remember; readonly reason?: string }) => Promise<ApprovalOutcome>;
+  };
 }
 ```
 
-Refers to: [`Json`](#core-json), [`QualifiedName`](#core-qualifiedname).
+Refers to: [`Json`](#core-json), [`QualifiedName`](#core-qualifiedname), [`Remember`](#core-remember).
 
 #### `Mount`
 
@@ -14947,6 +15005,89 @@ visuals other systems contribute. Without it, a view falls back on its own syste
 ```ts
 const VISUALS: InjectionKey<VisualSource>;
 ```
+
+#### `ApprovalView`
+
+interface · `import { ApprovalView } from '@fnloom/sdk'`
+
+The props of a system's approval component (`client({ approvals })`): one run of one of its fns waiting for the
+person's approval, drawn inside the app's approval frame (which keeps the fn's name, who asks and how long it has
+waited, and offers the app's own card instead). The component shows what the call would do its own way and answers
+with `approve` or `decline`; with `editable` it may let the person change the args first (`approve({ args })`), which
+the hub checks again as a new call before the run goes ahead.
+
+```ts
+interface ApprovalView<T extends FnTypes> {
+  approval: ApprovalId;
+  run: RunId;
+  fn: QualifiedName;
+  /** The call's args, as the caller (most often the model) sent them, decoded with the fn's types. */
+  args: T['args'];
+  /** What the hub's card would show: the system's preview, the sensitive files it touches, the chat mode's words. */
+  preview: ApprovalPreview | undefined;
+  /** The fn's declared args type (its gin definition), served with a card that may be edited; undefined otherwise. */
+  argsType: GinTypeDef | undefined;
+  /** Whether the person may change the args here (the fn allows it, and this card offers it). */
+  editable: boolean;
+  /** The top-level args the person may not change (`FnInput.editable`'s `lock`). */
+  locked: readonly string[];
+  /** Whether the answer may be remembered past this run (`approve({ remember })`). */
+  rememberable: boolean;
+  /** Whether the call can't be undone (the preview says so). */
+  irreversible: boolean;
+  /** The subagent whose call asks, by what it was asked to do; undefined for the chat's own call. */
+  asker: string | undefined;
+  /** Approve, optionally with the args changed. Rejects with the hub's words when it refuses the answer. */
+  approve(options?: ApprovalAnswerOptions<T['args']>): Promise<ApprovalOutcome>;
+  /** Decline, with a reason the caller hears. */
+  decline(reason?: string): Promise<ApprovalOutcome>;
+}
+```
+
+Refers to: [`ApprovalId`](#core-approvalid), [`ApprovalPreview`](#core-approvalpreview), [`GinTypeDef`](#core-gintypedef), [`QualifiedName`](#core-qualifiedname), [`RunId`](#core-runid).
+
+#### `ApprovalViewOf`
+
+type · `import { ApprovalViewOf } from '@fnloom/sdk'`
+
+The props of the approval component for one of a contract's fns: `defineProps<ApprovalViewOf<typeof fs, 'edit'>>()`.
+
+```ts
+type ApprovalViewOf<S extends AnyContract, K extends keyof S['defs']['fns']> = ApprovalView<TypesOf<S['defs']['fns'][K]>> & WithSystem<S['defs']>;
+```
+
+#### `ApprovalOutcome`
+
+type · `import { ApprovalOutcome } from '@fnloom/sdk'`
+
+How an approval answered from a system's approval component came out: `approved` (the run goes ahead, with the
+edited args when there were any), `denied`, or `asked-again`: the edited call needs a fresh look (it touches more
+sensitive files, someone else decides it now, it binds something else or it can't be undone), so the hub raised a
+fresh card, with `why`. A refused answer (edited args that don't fit, a policy that refuses the edited call) rejects
+with the hub's words, and the card stays as it was.
+
+```ts
+type ApprovalOutcome =
+| { readonly status: 'approved' | 'denied' }
+| { readonly status: 'asked-again'; readonly why: string };
+```
+
+#### `ApprovalAnswerOptions`
+
+interface · `import { ApprovalAnswerOptions } from '@fnloom/sdk'`
+
+What a system's approval component answers with: approve (with the call's args changed, and how long to remember), or decline.
+
+```ts
+interface ApprovalAnswerOptions<A> {
+  /** The call's args as the person changed them; the hub checks them again as a new call (`FnInput.editable`). */
+  readonly args?: A;
+  /** How long the answer lasts (default `once`); `once` whenever the args were changed or `rememberable` is false. */
+  readonly remember?: Remember;
+}
+```
+
+Refers to: [`Remember`](#core-remember).
 
 #### `ResultView`
 
@@ -21510,7 +21651,7 @@ export const fs = system('fs', {
         flags: true,
 ```
 
-#### `systems/fs/shared/index.ts`, lines 334-509
+#### `systems/fs/shared/index.ts`, lines 334-499
 
 ```ts
         args: g.obj({ path: path(), depth: g.optional(g.num({ min: 1, max: 5, whole: true })) }),
@@ -21667,6 +21808,8 @@ export const fs = system('fs', {
         returns: InstallResult,
         // what runs is new code: an admin looks at every install, and the chat must be in write mode or higher
         approval: { preview: true, remember: false, approver: 'admins' },
+        // the card binds the built bundle's hashes (`InstallSubject`): an install is changed by asking for another one
+        editable: false,
         effects: { mode: 'write', free: true },
         operations: { cancel: false, background: false },
         status: {
@@ -21677,6 +21820,11 @@ export const fs = system('fs', {
         },
         tags: ['admin', 'systems'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 500-686
+
+```ts
       system_status: fn({
         group: 'systems',
         description: 'The systems this machine hosts: each one\'s state, version, process, restarts in the last hour and the end of its output.',
@@ -21689,11 +21837,6 @@ export const fs = system('fs', {
           { args: {}, note: 'Every hosted system.' },
         ],
         args: StatusArgs,
-```
-
-#### `systems/fs/shared/index.ts`, lines 510-691
-
-```ts
         returns: g.list(HostedStatus),
         effects: { mode: 'read', free: true },
         display: 'message',
@@ -21869,6 +22012,11 @@ export const fs = system('fs', {
         fns: [fns.read, fns.list, fns.glob, fns.grep, fns.edit, fns.write, fns.bash, fns.cd, fns.remove],
       }),
       // what every chat agent is told about files, in its system prompt
+```
+
+#### `systems/fs/shared/index.ts`, lines 687-793
+
+```ts
       basics: context({
         title: 'Files',
         description: 'Where the files system works (its roots), how paths are written, what can be undone, and that an attached file is not one of its files.',
@@ -21876,11 +22024,6 @@ export const fs = system('fs', {
         // it sits in every chat agent's prompt, so its one question is the least a model must know about files
         question: 'What must every chat agent know before it touches the person\'s files?',
         when: 'Always, in every chat: it is in each chat agent\'s system prompt, so a model knows where the files system works before any request about files.',
-```
-
-#### `systems/fs/shared/index.ts`, lines 692-791
-
-```ts
         lastModified: Date.parse('2026-11-28'),
         askedBy: 'system',
         content: [
@@ -24160,6 +24303,21 @@ type FnApproval = {
 };
 ```
 
+#### <a id="core-fneditable"></a>`FnEditable`
+
+const, type · declared in `packages/core/src/approvals.ts`
+
+Whether a person answering a run's approval may change the call's args first (`FnDecl.editable`). Absent: they may
+(the card's Edit, or the system's own approval component, `client({ approvals })`); `false`: never (args that bind
+something, such as an install's hashes); `{ lock }`: they may change any arg but these top-level ones. An edited call
+is checked again as a new call before it goes ahead (`ApprovalEdit`).
+
+```ts
+type FnEditable = false | {
+  lock: string[];
+};
+```
+
 #### <a id="core-pairinggrant"></a>`PairingGrant`
 
 const, type · declared in `packages/core/src/approvals.ts`
@@ -25942,6 +26100,9 @@ type PreviewAnswer = {
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
       } | undefined;
+      editable?: false | {
+        lock: string[];
+      } | undefined;
       routing?: {
         to: "instance";
         instance: InstanceName;
@@ -27400,6 +27561,9 @@ type FnDecl = {
     approver?: "person" | "admins" | undefined;
     standing?: boolean | undefined;
   } | undefined;
+  editable?: false | {
+    lock: string[];
+  } | undefined;
   routing?: {
     to: "instance";
     instance: InstanceName;
@@ -27929,6 +28093,9 @@ type Manifest = {
       remember: boolean;
       approver?: "person" | "admins" | undefined;
       standing?: boolean | undefined;
+    } | undefined;
+    editable?: false | {
+      lock: string[];
     } | undefined;
     routing?: {
       to: "instance";
@@ -28612,6 +28779,9 @@ type ManifestPatch = {
         remember: boolean;
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
+      } | undefined;
+      editable?: false | {
+        lock: string[];
       } | undefined;
       routing?: {
         to: "instance";
@@ -29719,6 +29889,14 @@ What kind of thing an actor is.
 type ActorKind = "user" | "mcp" | "group" | "system" | "agent";
 ```
 
+#### <a id="core-approvalid"></a>`ApprovalId`
+
+const, type · declared in `packages/core/src/primitives.ts`
+
+```ts
+type ApprovalId = IdOf<'approval'>;
+```
+
 #### <a id="core-audience"></a>`Audience`
 
 const, type · declared in `packages/core/src/primitives.ts`
@@ -30236,6 +30414,16 @@ type Approval = {
     run: string;
   } | undefined;
   timeLeft?: number | undefined;
+  edited?: {
+    by: string;
+    at: number;
+    before: z.core.util.JSONType;
+    asked?: string | undefined;
+  } | undefined;
+  edit?: {
+    args: TypeDef$1<any>;
+    locked?: string[] | undefined;
+  } | undefined;
 };
 ```
 
@@ -30767,6 +30955,9 @@ type FnRecord = {
       remember: boolean;
       approver?: "person" | "admins" | undefined;
       standing?: boolean | undefined;
+    } | undefined;
+    editable?: false | {
+      lock: string[];
     } | undefined;
     routing?: {
       to: "instance";

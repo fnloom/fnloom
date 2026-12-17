@@ -12,12 +12,25 @@
  *
  * A proposal that asks for something (`ask`, build 9: a question Claude waits on) shows its form under the body, never
  * cut; Approve waits until the form's value fits, and the value goes with the answer.
+ *
+ * Given its `record` (the approval as the hub serves it), the card goes further. When the fn's system draws its own
+ * approvals (`client({ approvals })`), that component fills the card between the app's head (the fn, who asks, the wait)
+ * and a foot that offers the standard card instead; it answers through the same path. When the hub offers editing
+ * (`Approval.edit`), Edit opens the call's args in the app's args form (as running a fn by hand does) and "Approve with
+ * changes" sends them: the hub checks the changed call again, refuses it with words shown here, or asks again on a
+ * fresh card, which then says what changed and why it is asked again (`EditedArgs`).
  */
-import type { ApprovalPreview as Preview, Json, ProposalAsk, QualifiedName, Remember } from '@fnloom/core';
+import type { Approval, ApprovalPreview as Preview, Json, ProposalAsk, QualifiedName, Remember } from '@fnloom/core';
+import type { ApprovalOutcome } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ArgList from '../../chat/components/ArgList.vue';
+import RendererHost from '../../chat/components/RendererHost.vue';
 import { fnLabel } from '../../chat/logic/labels.ts';
-import { UiIcon } from '../../ui/index.ts';
+import GinForm from '../../gin/GinForm.vue';
+import { problemText } from '../../state/problems.ts';
+import { useStoresIfAny } from '../../state/stores.ts';
+import { UiButton, UiIcon } from '../../ui/index.ts';
+import EditedArgs from './EditedArgs.vue';
 import ApprovalAnswer from './ApprovalAnswer.vue';
 import ApprovalAsk from './ApprovalAsk.vue';
 import ApprovalPreview from './ApprovalPreview.vue';
@@ -45,9 +58,12 @@ const props = withDefaults(defineProps<{
   raisedAt?: number | undefined;
   /** The time the waiting chat or subagent has left, paused while it waits. */
   timeLeft?: number | undefined;
-}>(), { preview: undefined, rememberable: true, ident: '', bounded: false, notice: '', ask: undefined, asker: '', raisedAt: undefined, timeLeft: undefined });
+  /** The approval as the hub serves it: with it the card offers Edit (`edit`) and the fn's system's own approval view. */
+  record?: Approval | undefined;
+}>(), { preview: undefined, rememberable: true, ident: '', bounded: false, notice: '', ask: undefined, asker: '', raisedAt: undefined, timeLeft: undefined, record: undefined });
 /** `answer` is the filled form when the card asks for one (undefined otherwise, and on Deny). */
-const emit = defineEmits<{ decide: [approve: boolean, remember: Remember, reason: string, answer: Json | undefined] }>();
+/** `answered`: an answer sent from the card itself (Edit, the system's view) was taken, with the hub's approval. */
+const emit = defineEmits<{ decide: [approve: boolean, remember: Remember, reason: string, answer: Json | undefined]; answered: [approval: Approval] }>();
 defineSlots<{ badge?: () => unknown; after?: () => unknown; buttons?: (scope: { remember: Remember }) => unknown }>();
 
 const remember = ref<Remember>('once');
@@ -76,7 +92,65 @@ const canRemember = computed(() => props.rememberable && props.preview?.parts.so
 /** The args show unless the preview already shows what runs (its code, or the chats and the message); with no preview they are all there is. */
 const showArgs = computed(() => props.args !== undefined && props.preview?.parts.some((part) => part.type === 'code' || part.type === 'chats') !== true);
 
-watch(() => props.ident, () => { remember.value = 'once'; });
+watch(() => props.ident, () => { remember.value = 'once'; editing.value = false; standard.value = false; problem.value = ''; });
+
+const stores = useStoresIfAny();
+/** What the hub offers to edit on this card (the fn's args type, its locked args); undefined when it can't be edited. */
+const edit = computed(() => (props.ask === undefined ? props.record?.edit : undefined));
+/** The args form is open. */
+const editing = ref(false);
+/** The person asked for the app's own card over the system's. */
+const standard = ref(false);
+const busy = ref(false);
+/** Why the hub refused the last answer sent from here (edited args that don't fit, a change a policy refuses). */
+const problem = ref('');
+/** The edit that brought this card back for a fresh look, and why. */
+const askedAgain = computed(() => (props.record?.edited?.asked === undefined ? undefined : props.record.edited));
+
+/** Send an answer from this card (Edit, or the system's component) and say how it came out; a refusal shows here and rejects. */
+async function sendAnswer(input: { readonly approve: boolean; readonly args?: Json; readonly remember?: Remember; readonly reason?: string }): Promise<ApprovalOutcome> {
+  const record = props.record;
+  const desk = stores?.chat.approvals;
+  if (record === undefined || desk === undefined) { throw new Error("This card can't be answered here."); }
+  busy.value = true;
+  problem.value = '';
+  try {
+    const answered = await desk.answer(record, { ...input, remember: canRemember.value && input.args === undefined ? input.remember ?? 'once' : 'once' });
+    emit('answered', answered);
+    if (answered.status === 'pending') {
+      editing.value = false;
+      const why = answered.edited?.asked ?? 'It is asked about again.';
+      stores?.toasts.ok('Asked again', why);
+      return { status: 'asked-again', why };
+    }
+    stores?.toasts.ok(answered.status === 'approved' ? (input.args === undefined ? 'Approved' : 'Approved with your changes') : 'Denied');
+    return { status: answered.status === 'approved' ? 'approved' : 'denied' };
+  } catch (error) {
+    problem.value = problemText(error, error instanceof Error && error.message !== '' ? error.message : "Couldn't send your answer.");
+    throw new Error(problem.value, { cause: error });
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** The args form's value, sent as the approval with changes. */
+function approveEdited(args: Json): void {
+  void sendAnswer({ approve: true, args }).catch(() => undefined);
+}
+
+/** The fn's system's own approval view, when a loaded build has one and the person hasn't asked for the standard card. */
+const custom = computed(() => {
+  const record = props.record;
+  if (record === undefined || standard.value) { return undefined; }
+  return stores?.chat.renderers.approvalView({
+    approval: record.id, run: record.run, fn: record.fn, args: props.args ?? record.args ?? null, preview: props.preview, argsType: edit.value?.args,
+    editable: edit.value !== undefined, locked: edit.value?.locked ?? [], rememberable: canRemember.value, irreversible: irreversible.value,
+    asker: props.asker === '' ? undefined : props.asker, answer: sendAnswer,
+  });
+});
+/** Whether the fn's system draws this card (so its view is offered back once the standard card shows). */
+const drawn = computed(() => props.record !== undefined && stores?.chat.renderers.drawsApproval(props.record.fn) === true);
+const system = computed(() => props.fn.split('/')[0] ?? '');
 
 /**
  * Which ends of the scrolling middle have more beyond them ('' none, 'top', 'bottom', 'both'): those ends fade, so a
@@ -124,17 +198,38 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
       <slot name="badge" />
     </header>
     <div ref="scroller" class="scroll" :data-more="more || undefined" data-testid="approval-scroll" @scroll.passive="measure">
-      <div class="body" data-testid="approval-body">
+      <div v-if="askedAgain" class="asked-again" data-testid="approval-asked-again">
+        <p class="asked-why"><UiIcon name="warning" :size="13" /><span>{{ askedAgain.asked }} Look again before approving.</span></p>
+        <EditedArgs :edited="askedAgain" :after="args" compact />
+      </div>
+      <RendererHost v-if="custom" :view="custom" :label="fnLabel(fn)" data-testid="approval-custom" />
+      <div v-else-if="editing && edit" class="editing" data-testid="approval-edit-form">
+        <p class="edit-note">Change what it runs with. The hub checks the changed call again before it goes ahead<template v-if="edit.locked?.length">; {{ edit.locked.join(', ') }} can't be changed</template>.</p>
+        <GinForm :type="edit.args" :initial="args" label="Arguments" submit-label="Approve with changes" :busy="busy" @submit="approveEdited" @cancel="editing = false; problem = ''" />
+      </div>
+      <div v-else class="body" data-testid="approval-body">
         <ArgList v-if="showArgs" :args="args" :max="4000" data-testid="approval-args" />
         <ChatTargets v-if="chatPick" :chats="chatPick" pickable :ident="ident" @change="answer = $event" />
         <ApprovalPreview v-if="preview" :preview="preview" :omit-chats="chatPick !== undefined" />
       </div>
-      <ApprovalAsk v-if="ask && !chatPick" :type="ask.type" :label="ask.label" :ident="ident" @change="answer = $event" />
+      <ApprovalAsk v-if="ask && !chatPick && !custom" :type="ask.type" :label="ask.label" :ident="ident" @change="answer = $event" />
+      <p v-if="problem !== ''" class="problem" role="alert" data-testid="approval-problem">{{ problem }}</p>
       <slot name="after" />
     </div>
-    <footer class="foot">
+    <footer v-if="custom" class="foot custom-foot">
+      <span class="drawn-by">Shown by {{ system }}</span>
+      <div class="custom-buttons">
+        <slot name="buttons" remember="once" />
+        <UiButton size="sm" variant="ghost" data-testid="approval-standard" @click="standard = true">Standard card</UiButton>
+      </div>
+    </footer>
+    <footer v-else-if="!editing" class="foot">
       <ApprovalAnswer v-model:remember="remember" :rememberable="canRemember" :irreversible="irreversible" :ident="ident" :blocked="blocked" :approve-label="approveLabel" :deny-label="denyLabel" @decide="decide">
-        <template #buttons="scope"><slot name="buttons" :remember="scope.remember" /></template>
+        <template #buttons="scope">
+          <slot name="buttons" :remember="scope.remember" />
+          <UiButton v-if="drawn && standard" size="sm" variant="ghost" data-testid="approval-system-view" @click="standard = false">{{ system }}'s view</UiButton>
+          <UiButton v-if="edit" size="sm" variant="ghost" icon="edit" data-testid="approval-edit" @click="editing = true">Edit</UiButton>
+        </template>
       </ApprovalAnswer>
     </footer>
   </section>
@@ -167,4 +262,12 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
 .asker { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; margin: 0; color: var(--accent, var(--text)); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .waited { margin: 0; }
 .notice { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
+.editing { display: grid; gap: var(--space-2); min-width: 0; }
+.edit-note { margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
+.problem { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.asked-again { display: grid; gap: var(--space-2); min-width: 0; }
+.asked-why { display: flex; align-items: flex-start; gap: var(--space-1); margin: 0; color: var(--warn); font-size: var(--text-sm); }
+.custom-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.drawn-by { color: var(--text-faint); font-size: var(--text-xs); }
+.custom-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
 </style>

@@ -13,7 +13,7 @@ import {
 import type { InputMount } from '@fnloom/sdk';
 import type { ResultFacts, Run } from '@fnloom/core';
 import { ClientRuntime, type ClientBridge, type LoadedImageAction, type PageWire, type VisualOption } from '@fnloom/sdk/client';
-import type { ImageActionView, ResultItemEntry, ResultItemView } from '@fnloom/sdk';
+import type { ImageActionView, ResultItemEntry, ResultItemView, WireViews } from '@fnloom/sdk';
 import { shallowRef } from 'vue';
 import type { RenderView } from '../components/types.ts';
 import { runError, runResult, shownStatus, type RunView } from '../logic/runs.ts';
@@ -158,6 +158,21 @@ export class RendererHub {
     return this.runtime.resultView({
       fn: run.fn, kind: run.kind === undefined || run.kind === 'native' ? undefined : run.kind, run: run.id, args: run.args, result, title,
     });
+  }
+
+  /**
+   * A waiting run's approval drawn by its fn's system (`client({ approvals })`), answered through `answer` (the app's
+   * own path). Undefined when no loaded build has one for the fn, or the args don't fit its types (the app's card shows).
+   */
+  approvalView(wire: WireViews['approval']): RenderView<'approval'> | undefined {
+    this.#track();
+    return this.runtime.approvalView(wire);
+  }
+
+  /** Whether a loaded build draws a fn's approvals (`client({ approvals })`). */
+  drawsApproval(fn: QualifiedName): boolean {
+    this.#track();
+    return this.runtime.drawsApproval(fn);
   }
 
   /** Whether a loaded build draws the results of a fn kind (a saved widget's kind): the fn page shows its latest run so. */

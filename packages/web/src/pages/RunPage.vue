@@ -20,6 +20,7 @@ import { useRouteQuery } from '../app/url.ts';
 import LoadState from '../admin/components/LoadState.vue';
 import { BROWSER_REFRESH } from '../admin/logic/browsers.ts';
 import ApprovalCard from '../components/approvals/ApprovalCard.vue';
+import EditedArgs from '../components/approvals/EditedArgs.vue';
 import RunCard from '../chat/components/RunCard.vue';
 import RunDetails from '../chat/components/RunDetails.vue';
 import TurnTree from '../chat/components/TurnTree.vue';
@@ -126,9 +127,10 @@ function openLlm(call: LlmInteractionId): void {
         <UiBanner v-if="record.status === 'undone'" icon="undo" data-testid="run-undone">Undone: what it changed was taken back.</UiBanner>
         <ApprovalCard
           v-if="store.approval.value" :ident="store.approval.value.id" :fn="store.approval.value.fn" description="" :args="record.args" :preview="store.approval.value.preview"
-          :ask="store.approval.value.ask" :rememberable="false" :notice="noticeOf(store.approval.value.fn)" data-testid="run-approval"
-          @decide="(approve, _remember, reason, answer) => decide(approve, reason, answer)"
+          :ask="store.approval.value.ask" :rememberable="false" :notice="noticeOf(store.approval.value.fn)" :record="store.approval.value" data-testid="run-approval"
+          @decide="(approve, _remember, reason, answer) => decide(approve, reason, answer)" @answered="store.answered($event)"
         />
+        <EditedArgs v-if="record.edited" :edited="record.edited" :after="record.args" />
         <UiBanner v-else-if="record.status === 'awaiting-approval'" tone="warn" icon="shield" data-testid="run-waits">
           It waits for an approval.
           <template #actions><UiButton size="sm" variant="ghost" @click="router.push(links.inbox())">Inbox</UiButton></template>

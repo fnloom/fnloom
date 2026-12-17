@@ -15,8 +15,11 @@ import {
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
   type Session, type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type UserConnection, type QualifiedName, qualify,
-  SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal, limitHit, type LimitHit,
+  SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal, limitHit, type LimitHit, type Approval,
 } from '@fnloom/core';
+import { reject as refuseAnswer } from '@ayepi/core';
+import { askAgain, editOffer, lockedChanged } from './edits.ts';
+import type { ApprovalEditor, EditRecheck } from './policies.ts';
 import { HUB_SYSTEM, systemAvailability } from '../catalog/availability.ts';
 import { installCard } from '../link/install.ts';
 import { agentNames } from '../catalog/injections.ts';
@@ -237,7 +240,7 @@ export interface RunServiceDeps extends ExecutionDeps {
 
 
 /** The run service on the hub store and the run queue. */
-export class HubRunService implements RunService, RunSettler, RunEvents, RunCosts {
+export class HubRunService implements RunService, RunSettler, RunEvents, RunCosts, ApprovalEditor {
   readonly #deps: RunServiceDeps;
   readonly #executors = new Map<ExecutorKind, RunExecutor>();
   readonly #waiters = new Map<RunId, Waiter>();
@@ -712,6 +715,96 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       ? 'Run again of an earlier call that you didn\'t approve on a card, so it asks you now.'
       : `Run again: the same as the call you approved before, except that ${changed.join(' and ')}.`;
     return { approved: false, note };
+  }
+
+  /**
+   * An approval answered with the call's args edited, checked again as a new call (`ApprovalEditor`, `edits.ts`): the
+   * args against the fn's type and the args it locks; sealed secrets (a `{ $secret }` the person wrote is refused); the
+   * account it acts as (an edit may not switch it); the executor's and the fn's own checks; the sensitive files it
+   * touches; the chat's fn mode; a fresh preview from its system; and the policies, worked out without making an
+   * approval. Anything that refuses the changed call refuses the answer (422, the card stays); otherwise the args to store
+   * and the card the changed call has, with `asked` when it needs a fresh look (`askAgain`). The run keeps its instance.
+   */
+  async recheckEdit(at: { readonly approval: Approval; readonly run: Run }, sent: Json): Promise<EditRecheck> {
+    const { approval, run } = at;
+    const { catalog, store } = this.#deps;
+    const refused = (code: string, message: string): never => { throw refuseAnswer(422, code, message); };
+    const fn = await catalog.fn(run.fn);
+    const offer = fn === undefined ? undefined : editOffer(fn, approval, run.args);
+    if (fn === undefined || offer === undefined) throw refuseAnswer(409, 'EDIT_NOT_ALLOWED', 'This call can\'t be changed before it runs: approve or decline it as it is.');
+    const turn = await store.table('turns').get(run.turn);
+    if (turn === undefined) throw refuseAnswer(409, 'EDIT_NOT_ALLOWED', `There is no turn ${run.turn}.`);
+    const checked = (await catalog.signature(fn.name)).check(sent);
+    const invalid = invalidArgs(checked);
+    if (!checked.ok || invalid !== undefined) return refused('ARGS_INVALID', (invalid?.problems ?? []).map(problemLine).join('; ') || 'The changed args don\'t fit.');
+    let args: Json = checked.value;
+    const locked = lockedChanged(run.args, args, offer.locked ?? []);
+    if (locked.length > 0) refused('ARGS_LOCKED', `${fn.name} doesn't let ${locked.join(', ')} be changed.`);
+    if (stableJson(args) === stableJson(run.args)) return { same: true };
+    // a secret value the person typed is kept only as its placeholder, as a caller's is
+    const vault = this.#deps.vault;
+    if (vault !== undefined) {
+      const masked = vault.guard.maskValue(args, 'run');
+      if (masked.hits.length > 0) args = masked.value;
+      const problem = executorKind(fn) === 'system' ? await vault.callProblem(args, turn.user.id, fn.name) : undefined;
+      if (problem !== undefined) refused('EDIT_REFUSED', problem);
+    }
+    if (this.#argSecrets !== undefined) {
+      const sealing = await this.#argSecrets.seal({ run: run.id, fn: fn.name, args, owner: run.actor });
+      if (sealing.invalid !== undefined) refused('ARGS_INVALID', sealing.invalid.problems.map(problemLine).join('; '));
+      args = sealing.args;
+    }
+    // the run acts as the account it was given; a change that would pick another is a different call
+    const access = await this.#deps.access.scope(turn.user.id);
+    const connection = access.connection(fn, args);
+    if ((connection?.state === 'ready' ? connection.connection.id : undefined) !== run.connection) refused('EDIT_MOVES', 'The changed call would act as another account: ask for that call instead.');
+    const edited: Run = { ...run, args };
+    const early = await this.#executors.get(executorKind(fn))?.check?.({ id: run.id, fn: fn.name, args }, turn.user.id) ?? await this.#argsCheck(edited, fn, turn.user);
+    if (early !== undefined) refused('ARGS_INVALID', early.problems.map(problemLine).join('; '));
+    const refusal = await this.#executors.get(executorKind(fn))?.refusal?.({ fn: fn.name, args }, turn.user);
+    if (refusal !== undefined) refused('EDIT_REFUSED', refusal.message);
+    const flagged = fn.decl.flags === true ? await this.#flags(edited, fn, turn.user) : { flags: [] };
+    if ('refused' in flagged) return refused('EDIT_REFUSED', outcomeWords(flagged.refused));
+    const sensitive = flagsVerdict(flagged.flags);
+    if (sensitive.effect === 'refuse') refused('EDIT_REFUSED', sensitive.reason);
+    const parent = run.parent === undefined ? undefined : await store.table('runs').get(run.parent);
+    const mode = await this.#mode(edited, fn, parent, flagged.flags);
+    if (mode.effect === 'refuse') refused('EDIT_REFUSED', mode.reason);
+    const asksSensitive = sensitive.effect === 'ask' && mode.effect !== 'allow';
+    const flagParts: PreviewPart[] = asksSensitive ? [{ type: 'flags', flags: flagged.flags }] : [];
+    const modeParts: PreviewPart[] = mode.effect === 'ask' ? [{ type: 'text', text: mode.reason }] : mode.effect === 'pass' && mode.note !== undefined ? [{ type: 'text', text: mode.note }] : [];
+    let preview: ApprovalPreview | undefined;
+    if (fn.decl.approval?.preview === true) {
+      const answer = await this.#preview(edited, fn, turn.user, run.connection === undefined || connection?.state !== 'ready' ? undefined : connection.connection, chatOwn(run, parent));
+      if (!('preview' in answer)) return refused('EDIT_REFUSED', outcomeWords(answer.refused));
+      // a card that asks its own question takes no other change
+      if (answer.ask !== undefined) throw refuseAnswer(409, 'EDIT_NOT_ALLOWED', 'The changed call asks its own question: decline it and ask for that call instead.');
+      preview = { ...answer.preview, parts: [...flagParts, ...modeParts, ...answer.preview.parts] };
+    } else if (flagParts.length > 0) {
+      preview = { title: `${fn.name} touches sensitive files`, parts: [...flagParts, ...modeParts], irreversible: false };
+    } else if (mode.effect === 'ask') {
+      preview = { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false };
+    }
+    const asks = this.#executors.get(executorKind(fn))?.asks?.({ fn: fn.name, args });
+    const decision = await this.#deps.policies.decide({
+      fn: fn.name, actor: run.actor, turnUser: turn.user.id, args, run: run.id, caller: run.caller, ...(await this.#approvalSession(run.session)),
+      ...(asks === 'allow' ? { autoAllowed: true } : asks === undefined ? {} : { ask: asks }),
+      ...(preview === undefined ? {} : { preview: () => Promise.resolve(preview) }),
+      ...(asksSensitive ? { sensitive: true } : {}),
+      ...(mode.effect === 'ask' ? { ask: { by: 'turn-user' } } : {}),
+      ...(mode.effect === 'allow' ? { autoAllowed: true } : {}),
+      ...(await this.#withinParent(fn, parent) ? { withinParent: true } : {}),
+      ...(await this.#variantOf(run.session)),
+      ...(parent === undefined ? {} : { via: await this.#via(parent) }),
+      ...(connection?.state === 'ready' && connection.option.ask ? { ask: connection.connection.owner === turn.user.id ? { by: 'turn-user' } : { by: 'actor', actor: connection.connection.owner } } : {}),
+      probe: true,
+    });
+    if (decision.effect === 'deny') refused('EDIT_REFUSED', `Not allowed as changed: ${decision.reason}`);
+    // allowed outright: the approver who answered stays the one who decided it
+    const after = decision.effect === 'ask' ? { approver: decision.approval.approver, preview: decision.approval.preview } : { approver: approval.approver, preview };
+    const asked = askAgain(approval, after);
+    this.#deps.log.info('run.edit-checked', { run: run.id, fn: fn.name, asked: asked ?? null });
+    return { args, approver: after.approver, preview: after.preview, ...(asked === undefined ? {} : { asked }) };
   }
 
   /** The fns of a run and the runs above it, nearest first (what a policy's `via` is matched against). */
@@ -2014,6 +2107,12 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   #publish(run: Run, update: RunUpdate): void {
     this.#deps.bus.publish('run.update', { run: run.id, fn: run.fn, update, ...(run.session === undefined ? {} : { session: run.session }) });
   }
+}
+
+/** A refused outcome's words, for an answer refused with them. */
+function outcomeWords(outcome: OutcomeWire): string {
+  if (outcome.status === 'invalid-input') return outcome.invalid.problems.map(problemLine).join('; ');
+  return 'error' in outcome && outcome.error !== undefined ? outcome.error.message : `It was ${outcome.status}.`;
 }
 
 /** JSON with object keys in order, so two args that differ only in key order read the same. */

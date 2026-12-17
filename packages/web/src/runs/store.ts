@@ -60,6 +60,12 @@ export class RunPageStore {
     return result.ok;
   }
 
+  /** Its approval was answered from the card itself (Edit, the system's view): one asked again stays, with its fresh card. */
+  answered(approval: Approval): void {
+    this.approval.value = approval.status === 'pending' ? approval : undefined;
+    void this.refresh();
+  }
+
   /** Undo its turn: it and everything it called. */
   async undo(): Promise<Outcome<UndoReport>> {
     const run = this.run.value.value;

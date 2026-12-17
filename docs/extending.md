@@ -641,6 +641,10 @@ interface HubFnCall { user: UserInfo; run: RunId; session?: SessionId; signal: A
   runs are the hub's runs: the same policies (a fn tagged `read` runs without asking; any other waits for the person's
   approval unless a policy allows it), budgets, run records, metrics, MCP rules and audit events (whatever its
   implementation publishes on the bus, such as `permission.changed`).
+- **Edited approvals:** a person answering a hub fn's approval card may change its args first (the card's Edit), and
+  the hub checks the changed call again as a new one (args type, checks, sensitive files, the policies, a fresh
+  preview) before it goes ahead; declare `editable: false` on a fn whose args must never change on a card, or
+  `editable: { lock: [...] }` for args that mustn't (the authoring guide's **Fns**, "Editing a call before approving it").
 - **Admins only:** a fn tagged `admin` runs only for an admin (the person whose turn it is); anyone else's run fails
   with "only an admin can change this", as a built-in admin fn's does.
 - **Capabilities:** name every capability the fn's work needs (a fn that adds a group needs `people.manage` and

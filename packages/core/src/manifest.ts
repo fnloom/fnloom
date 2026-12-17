@@ -16,7 +16,7 @@ import { CapabilityName } from './capabilities.ts';
 import { SourceKindDecls } from './source-kinds.ts';
 import { SystemProviderDecl } from './system-providers.ts';
 import { FnValidation } from './validation.ts';
-import { FnApproval } from './approvals.ts';
+import { FnApproval, FnEditable } from './approvals.ts';
 import { ConfigSecrets } from './config-secrets.ts';
 import { ContributionDecl, RegistryDecl } from './registries.ts';
 import { ShareRule } from './access.ts';
@@ -314,6 +314,11 @@ export const FnDecl = z.object({
   validate: FnValidation.optional(),
   /** Every run waits for approval first, with the system's preview of what it would do (`approvals.ts`). */
   approval: FnApproval.optional(),
+  /**
+   * Whether the person answering a run's approval may change its args first (`FnEditable`): absent they may, `false`
+   * never, `{ lock }` all but those args.
+   */
+  editable: FnEditable.optional(),
   /** Which fleet instance runs it. */
   routing: FnRouting.optional(),
   /**

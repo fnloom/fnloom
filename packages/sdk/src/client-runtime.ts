@@ -17,6 +17,8 @@
  *   Each send is a `Delivery` whose `status` is reactive.
  * - **Results.** `resultView(wire)` finds the renderer for a finished run's result (`client({ results })`): the fn's
  *   own, decoded with its gin types, else its kind's, given the JSON.
+ * - **Approvals.** `approvalView(wire)` finds a fn's approval component (`client({ approvals })`), its args decoded and
+ *   edited args encoded with the fn's gin types on the way back.
  * - **Pages.** `pageView(system, page, wire)` mounts a system's page (`system({ pages })`, `client({ pages })`) with
  *   the host the app hands it (`PageHost`) and its system's client.
  *
@@ -93,8 +95,8 @@ function isViewerEntry(value: AnyRenderer | ResourceViewerEntry<AnyRenderer>): v
   return typeof value === 'object' && 'component' in value && 'mode' in value;
 }
 
-/** The renderer sections looked up by qualified name (`resultFns` and `resultKinds` are `client({ results })`). */
-type Section = 'fns' | 'kinds' | 'attachments' | 'inputs' | 'mentions' | 'resultFns' | 'resultKinds';
+/** The renderer sections looked up by qualified name (`resultFns` and `resultKinds` are `client({ results })`, `approvalFns` `client({ approvals })`). */
+type Section = 'fns' | 'kinds' | 'attachments' | 'inputs' | 'mentions' | 'resultFns' | 'resultKinds' | 'approvalFns';
 
 /** A registered module with its contract types erased: renderers by section and local name, and its actions. */
 interface Registered {
@@ -189,7 +191,7 @@ function erase<C extends ContractShape>(module: ClientModule<C>): Registered {
   return {
     renderers: {
       fns: r.fns ?? {}, kinds: r.kinds ?? {}, attachments: r.attachments ?? {}, inputs: r.inputs ?? {}, mentions: r.mentions ?? {},
-      resultFns: r.results?.fns ?? {}, resultKinds: r.results?.kinds ?? {},
+      resultFns: r.results?.fns ?? {}, resultKinds: r.results?.kinds ?? {}, approvalFns: r.approvals?.fns ?? {},
     },
     config: configOf(module),
     pages: pagesOf(module),
@@ -489,6 +491,38 @@ export class ClientRuntime {
     const byKind = kind === undefined ? undefined : this.#lookup(kind, 'resultKinds');
     if (kind === undefined || byKind === undefined) { return undefined; }
     return { component: byKind, props: { ...rest, args, result, system: this.systemClient(split(kind).system, wire.run) } };
+  }
+
+  /** Whether a loaded module draws a fn's approvals (`client({ approvals })`). */
+  drawsApproval(fn: QualifiedName): boolean {
+    return this.#lookup(fn, 'approvalFns') !== undefined;
+  }
+
+  /**
+   * A fn's approval component and its props (`client({ approvals })`): the args decoded with the fn's gin types, and
+   * `approve` / `decline` on the app's answer path, edited args encoded with the same types (a value that doesn't fit
+   * rejects before anything is sent). Undefined when none is loaded, or the args don't fit the fn's types.
+   */
+  approvalView(wire: WireViews['approval']): Mount<'approval'> | undefined {
+    const { args, answer, ...rest } = wire;
+    const component = this.#lookup(wire.fn, 'approvalFns');
+    const { system, local } = split(wire.fn);
+    const def = this.#modules.get(system)?.fns[local];
+    if (component === undefined || def === undefined) { return undefined; }
+    const decoded = this.#decode(wire.fn, () => parseValue(def.args, args));
+    if (decoded === undefined) { return undefined; }
+    const props: AnyViews['approval'] = {
+      ...rest,
+      args: decoded,
+      approve: (options) => Promise.resolve().then(() => answer({
+        approve: true,
+        ...(options?.args === undefined ? {} : { args: encodeValue(def.args, options.args) }),
+        ...(options?.remember === undefined ? {} : { remember: options.remember }),
+      })),
+      decline: (reason) => answer({ approve: false, ...(reason === undefined || reason === '' ? {} : { reason }) }),
+      system: this.systemClient(system, wire.run),
+    };
+    return { component, props };
   }
 
   /** An attachment's renderer, with its data decoded with the attachment's gin type. */

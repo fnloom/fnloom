@@ -7,7 +7,7 @@ summary: "Signatures and options for the client: renderers, inputs, resource vie
 question: "What are the exact signatures and options in the API of the client: renderers, inputs, resource views and pages?"
 when: "When writing code for the client: renderers, inputs, resource views and pages and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.client"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -15,17 +15,17 @@ niche: "developer"
 choices:
   - to: "fs/authoring.client.reference.client"
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
-  - to: "fs/authoring.client.reference.visualsource"
-    when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
-  - to: "fs/authoring.client.reference.events-mcp"
-    when: "Pick this for EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery, QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind,…"
-  - to: "fs/authoring.client.reference.selectprops"
-    when: "Pick this for SelectProps, TextareaProps, DialogProps, PopoverProps, FormProps, BannerProps, BadgeProps, SkeletonProps, FnPillProps, ApprovalProps, ConversationCall, ConversationPiece,…"
+  - to: "fs/authoring.client.reference.visualoption"
+    when: "Pick this for VisualOption, VisualSource, VISUALS, ApprovalView, ApprovalViewOf, ApprovalOutcome, ApprovalAnswerOptions, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps,…"
+  - to: "fs/authoring.client.reference.imageactioninput"
+    when: "Pick this for ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset, McpPresetOptions, EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery,…"
+  - to: "fs/authoring.client.reference.pageruns"
+    when: "Pick this for PageRuns, PageRunsOptions, PageInbox, PageNotify, PageFormat, PartTone, ButtonProps, SelectChoice, SelectProps, TextareaProps, DialogProps, PopoverProps, FormProps, BannerProps,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
-- [client … VisualOption](context:fs/authoring.client.reference.client)
-- [VisualSource … McpPresetOptions](context:fs/authoring.client.reference.visualsource)
-- [EVENTS_MCP … SelectChoice](context:fs/authoring.client.reference.events-mcp)
-- [SelectProps … APP_PATH](context:fs/authoring.client.reference.selectprops)
+- [client … InputMount](context:fs/authoring.client.reference.client)
+- [VisualOption … imageAction](context:fs/authoring.client.reference.visualoption)
+- [ImageActionInput … SharingProps](context:fs/authoring.client.reference.imageactioninput)
+- [PageRuns … APP_PATH](context:fs/authoring.client.reference.pageruns)

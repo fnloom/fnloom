@@ -485,6 +485,8 @@ export const fs = system('fs', {
         returns: InstallResult,
         // what runs is new code: an admin looks at every install, and the chat must be in write mode or higher
         approval: { preview: true, remember: false, approver: 'admins' },
+        // the card binds the built bundle's hashes (`InstallSubject`): an install is changed by asking for another one
+        editable: false,
         effects: { mode: 'write', free: true },
         operations: { cancel: false, background: false },
         status: {

@@ -8,6 +8,12 @@ same version.
 - **A run you start in a chat waits for you**: a plan from the Context page, Plan deeper, Run again, a widget or page
   opened in a chat, or a `!` run no longer leaves the chat stuck "waiting for" its agent, and never calls the agent on its
   own (no cost). The chat rests with the run's card until you say something; the agent then reads the run as usual.
+- **Change a call before you approve it**: an approval card has **Edit**, which opens the call's args in a form; your
+  changed call is checked again as a new one (its args, the sensitive files it touches, the rules, what it would do)
+  before it runs, and comes back as a fresh card when it needs another look. The chat, the run's page and the agent all
+  see what you changed. A system can draw its own approval card (`client({ approvals })`) that lets you change the call
+  its way: fs shows a file edit or write as a diff whose new text you can change before approving. A fn opts out with
+  `editable: false` (an install never changes on its card), or locks some args with `editable: { lock }`.
 - **Files page**: browse the files on your machines from Files in the main menu (the fs system), and open one to read
   it. In a chat, a file an agent edited, wrote or read has **Open in files**, which opens it there with the changed lines
   marked; an edit's card names its file once, with its added and removed lines.

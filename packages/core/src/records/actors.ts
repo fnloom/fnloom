@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   ActorId, ActorKind, ApprovalId, AuthSessionId, HubMcpId, Json, PolicyId, QualifiedName, RunId, SessionId, SystemName, Timestamp,
 } from '../primitives.ts';
-import { ApprovalPreview, ProposalAsk } from '../approvals.ts';
+import { ApprovalEdit, ApprovalEditOffer, ApprovalPreview, ProposalAsk } from '../approvals.ts';
 import { CompareFork } from './compare.ts';
 import { FnMatch } from './fn-match.ts';
 import { HourCycle, WeekStart } from '../run.ts';
@@ -221,5 +221,12 @@ export const Approval = z.object({
    * clock is paused while it waits, so this is what it still has.
    */
   timeLeft: z.number().int().optional(),
+  /**
+   * Its approver changed the call's args (`approve` with `args`): who, when and the args as first asked about. An
+   * edited approval is never remembered past its run.
+   */
+  edited: ApprovalEdit.optional(),
+  /** What the card may offer to edit (the fn's args type, the args it may not change): served with it, not stored. */
+  edit: ApprovalEditOffer.optional(),
 });
 export type Approval = z.infer<typeof Approval>;

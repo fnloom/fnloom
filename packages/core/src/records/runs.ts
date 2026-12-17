@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { GinTypeDef } from '../gin.ts';
 import { LlmChunk, LlmRequest, LlmUsage } from '../llm.ts';
 import {
-  ActorId, ConnectionId, DeliveryId, FnKindName, HandlerCallId, InstanceName, Json, LlmInteractionId, MessageId, ModelCallId, Priority, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, Usd,
+  ActorId, ApprovalId, ConnectionId, DeliveryId, FnKindName, HandlerCallId, InstanceName, Json, LlmInteractionId, MessageId, ModelCallId, Priority, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, Usd,
 } from '../primitives.ts';
 import { AllowedOperations, ArgRepair, ClientInfo, FnError, OutcomeWire, ProgressWire, RunStatus, TimeInfo, UserInfo } from '../run.ts';
 import { RunText } from '../status.ts';
@@ -52,6 +52,11 @@ export const Run = z.object({
   llmCall: LlmInteractionId.optional(),
   toolCallId: z.string().optional(),
   args: Json,
+  /**
+   * The person who approved it changed its args first (`Approval.edited`): who, when, on which approval, and the args
+   * as the caller sent them (`args` holds what ran). The caller (the model) is told what changed with the result.
+   */
+  edited: z.object({ by: ActorId, at: Timestamp, approval: ApprovalId, before: Json }).optional(),
   /** What the hub read other than as sent so the args fit (a list sent as a string holding its JSON); absent when nothing. */
   repairs: z.array(ArgRepair).optional(),
   /**

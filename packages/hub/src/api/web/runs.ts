@@ -16,6 +16,7 @@ import { causeOf, noAccount, RunRefused } from '../../execution/errors.ts';
 import { allRows, someRows } from '../../store/rows.ts';
 import type { authPlugin } from './auth.ts';
 import type { HubReads } from '../reads.ts';
+import { withEditOffer } from '../../execution/edits.ts';
 
 
 /** A turn's fn tree from its runs and LLM calls: children under their parent, each in the order it started. */
@@ -169,8 +170,13 @@ export function runsPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
           allRows(store.table('approvals'), { where: { status: 'pending', run }, order: [['createdAt', 'asc']] }),
           allRows(store.table('handlerCalls'), { where: { status: 'pending', run } }),
         ]);
+        // each with what its card may offer to edit (the fn's args type, its locked args)
+        const offered = await Promise.all(approvals.map(async (approval) => {
+          const run = await store.table('runs').get(approval.run);
+          return withEditOffer(approval, run === undefined ? undefined : await hub.catalog.fn(run.fn), run?.args);
+        }));
         return {
-          approvals,
+          approvals: offered,
           handlers: calls.filter((c) => 'user' in c.answerer && c.answerer.user === user.id),
         };
       },

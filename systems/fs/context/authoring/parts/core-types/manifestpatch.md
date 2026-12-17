@@ -7,7 +7,7 @@ summary: "Core types: ManifestPatch, ManifestSection, MentionHover, SectionDecl,
 question: "What fields do the core types ManifestPatch, ManifestSection, MentionHover, SectionDecl, SettingEditor, SettingMerge and 2 more have?"
 when: "When code uses the core types ManifestPatch, ManifestSection, MentionHover, SectionDecl, SettingEditor, SettingMerge and 2 more."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.markup-ts"
 suggest: "none"
@@ -200,6 +200,9 @@ type ManifestPatch = {
         remember: boolean;
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
+      } | undefined;
+      editable?: false | {
+        lock: string[];
       } | undefined;
       routing?: {
         to: "instance";

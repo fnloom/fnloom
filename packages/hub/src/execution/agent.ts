@@ -36,6 +36,7 @@ import { HubCompactor } from './compaction.ts';
 import { inlineDeferred, spelled } from '../contextor/examples.ts';
 import { AUTO_MODEL } from '../contextor/limits.ts';
 import { suggestedExamples } from '../chat/enrich.ts';
+import { editedReply } from './edits.ts';
 import { parseRunBlocks, problemLines, resultText, RunBlockFilter, splitThinking, ThinkingFilter } from '../contextor/render.ts';
 import { BudgetRefused, causeOf, fnError, messageOf, RunRefused } from './errors.ts';
 import { TURN_CAP } from './ledger.ts';
@@ -1687,7 +1688,9 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       const reading = child === undefined ? { rows: this.#deps.settings.execution.FNLOOM_HEADLESS_RESULT_ROWS, watched: false } : await this.#reading(child);
       const examples = settled.status === 'done' && prompt !== undefined && encode !== undefined ? await this.#examplesPage(settled.result, prompt, encode) : undefined;
       const text = examples ?? settledReply(settled, reading, encode);
-      const content = exposed === '' ? text : `${text}\n\n${exposed}`;
+      // a call its approver edited: the model learns the args that actually ran
+      const edited = child?.edited === undefined ? text : `${editedReply(child.edited.before, child.args)}\n\n${text}`;
+      const content = exposed === '' ? edited : `${edited}\n\n${exposed}`;
       // with citations on, the model reads each result's id first: what its cites name
       return reply(settled.status, prompt?.session?.citations === true ? withCiteId(call.run, content) : content);
     }));
