@@ -358,7 +358,7 @@ export function registerHubContract(
   registerPersonFns(module.hubFns, {
     person: () => (person ??= personOperations(hub)), explore: () => (explore ??= exploreOperations(hub)), adminReads: () => (adminReads ??= adminReadOperations(hub)),
   });
-  registerPlanFns(module.hubFns, () => hub.resources.questions.plans, () => hub.resources.questions.staging, { research: () => planResearchOf(hub), store: () => hub.store });
+  registerPlanFns(module.hubFns, () => hub.resources.questions.plans, () => hub.resources.questions.staging, { research: () => planResearchOf(hub), store: () => hub.store }, () => hub.resources.questions.knobs);
   registerDataFns(module.hubFns, { data: () => hub.data, access: (actor) => hub.access.scope(actor) });
   // the hub data query (`hub/records_*`): types, queries written in words and saved as `hub/data.<name>`, their runs
   registerDataQueryFns(module.hubFns, {

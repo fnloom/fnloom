@@ -197,6 +197,9 @@ export const HUB_ACTOR = ActorId.parse('act_hub');
 /** A session. */
 export const SESSION = SessionId.parse('ses_one');
 
+/** The model a plan in the tests may ask for by name (any other name is refused). */
+export const PICKED_PLAN_MODEL = { model: 'picked-model', provider: 'test' } as const;
+
 /** The resources module's real services over the test doubles. */
 /** `sectionShape`: how the reader shapes sections (the env defaults when absent). */
 export async function resourcesRig(options: { pieceTokens?: number; maxRows?: number; owners?: boolean; sectionShape?: SectionShape; capabilities?: { has(name: string): boolean }; inChat?: ChatInstanceReads } = {}) {
@@ -256,6 +259,8 @@ export async function resourcesRig(options: { pieceTokens?: number; maxRows?: nu
     store, bus, log, clock, hubActor: HUB_ACTOR, graph: () => graph, indexer: () => indexer, search: () => storeSearch(store), decider: () => decisions.decider,
     llm: () => chat, metadataModel: () => Promise.resolve(metadataModel.model),
     planModel: () => Promise.resolve(planModel.model), embedderReady: () => planModel.embedder, runs: () => planRuns,
+    // a plan may ask for `picked-model` by name; any other name is one the hub doesn't offer
+    pickPlanModel: (name) => Promise.resolve(name === PICKED_PLAN_MODEL.model ? PICKED_PLAN_MODEL : { problem: `the hub has no model or model category ${name}` }),
     settings: { batch: settings.FNLOOM_CONTEXT_METADATA_BATCH, interval: settings.FNLOOM_CONTEXT_METADATA_INTERVAL, maxSplit: settings.FNLOOM_CONTEXT_SPLIT_MAX, nearest: settings.FNLOOM_CONTEXT_DUPLICATE_NEAREST },
     ...withOwners,
   });

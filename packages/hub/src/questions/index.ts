@@ -41,6 +41,7 @@ import { StagedContext } from './staging.ts';
 import { PlanAgentSettings } from './plan-agent-def.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { StagedUniqueness } from './uniqueness.ts';
+import { PlanKnobs } from './knobs.ts';
 
 /** The services of context as questions (`ResourceServices.questions`). */
 export interface ContextQuestions {
@@ -57,6 +58,8 @@ export interface ContextQuestions {
   readonly staging?: StagedContext;
   /** The plan agent's settings (an admin's, laid over `hub/plan_agent`). */
   readonly planAgent: PlanAgentSettings;
+  /** The plan viewer's quick knobs (`hub/ctx_plan_knob`) and what it reads of a plan's notes. */
+  readonly knobs: PlanKnobs;
   /**
    * For `hub/ctx_plan`: each question matched to the existing item that asks the same, if any (open plan questions
    * included, which nothing else searches). Needs a decision model: undefined while none is set.
@@ -80,6 +83,8 @@ export interface ContextQuestionsDeps {
   readonly metadataModel: () => Promise<ResolvedRole | undefined>;
   /** The plan role's model now (`ModelRoles.resolve('plan')`). */
   readonly planModel: () => Promise<ResolvedRole | undefined>;
+  /** A model a planning call asks for by name (`model` of `hub/ctx_plan`, `hub/ctx_plan_expand`), resolved; else why not. */
+  readonly pickPlanModel?: (name: string) => Promise<ResolvedRole | { readonly problem: string }>;
   /** A model an admin pinned (the plan agent's check model), against what providers offer now; undefined when it can't be used. */
   readonly resolveModel?: (model: ModelChoice) => Promise<ResolvedRole | undefined>;
   /** The catalog, so saving the plan agent's settings declares the agent again with them; absent in tests of this module alone. */
@@ -139,19 +144,22 @@ export function createContextQuestions(deps: ContextQuestionsDeps): ContextQuest
   };
   const planner = new ContextPlanner({ store, llm: deps.llm, clock, log, hubActor, match, write });
   const plans = new ContextPlans({
-    store, clock, log, planner, planModel: deps.planModel, decideReady: async () => (await checker.model()) !== undefined, embedderReady: deps.embedderReady, runs: deps.runs, write,
+    store, clock, log, planner, planModel: deps.planModel, ...(deps.pickPlanModel === undefined ? {} : { pickModel: deps.pickPlanModel }), decideReady: async () => (await checker.model()) !== undefined, embedderReady: deps.embedderReady, runs: deps.runs, write,
   });
   const planAgent = new PlanAgentSettings({ store, clock, log, ...(deps.catalog === undefined ? {} : { catalog: deps.catalog }) });
+  // who may see an item: by its owners and groups when they run, else by its origin alone
+  const sees = async (record: ContextRecord, who: { readonly actor: ActorId }): Promise<boolean> => (owners === undefined ? seesOrigin(record.origin, who) : owners().sees(record, who));
+  const knobs = new PlanKnobs({ store, clock, log, plans: () => plans, llm: deps.llm, runs: deps.runs, sees });
   const uniqueness = new StagedUniqueness({
     store, search: deps.search, decider: deps.decider, llm: deps.llm, clock,
     // an LLM check uses the model the admin pinned in the plan agent's settings, else the plan role's
     llmModel: (check) => (check.model === undefined || deps.resolveModel === undefined ? deps.planModel() : deps.resolveModel(check.model)),
-    sees: async (record, who) => (owners === undefined ? seesOrigin(record.origin, who) : owners().sees(record, who)),
+    sees,
   });
   const staging = owners === undefined ? undefined : new StagedContext({
     store, clock, log, owners, plans: () => plans, uniqueness: () => uniqueness,
     // the admin's stored settings (with their defaults)
     def: () => planAgent.def(),
   });
-  return { review, worker, extractor, writer, checker, plans, uniqueness, planAgent, ...(staging === undefined ? {} : { staging }), matchPlanQuestions: match };
+  return { review, worker, extractor, writer, checker, plans, uniqueness, planAgent, knobs, ...(staging === undefined ? {} : { staging }), matchPlanQuestions: match };
 }

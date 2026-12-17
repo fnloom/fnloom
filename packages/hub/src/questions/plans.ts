@@ -17,7 +17,7 @@ import type { Logger } from '@ayepi/log';
 import {
   answerContent, ContextPlan, optionsContent, planAnswered, planCounts, planLimits, plannedStatus, planMarkdown, settlePlan, withStatus,
   type ActorId, type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanArgs, type ContextPlanExpandArgs, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlansQuery,
-  type ContextPlanRef, type ContextPlanSummary, type ContextPlanView, type ContextRecord, type ContextStatus, Json, type PlanEdge, type PlanQuestion, type PlanQuestionsArgs, type PlanQuestionsResult, type ProgressReport, type QualifiedName,
+  type ContextPlanRef, type ContextPlanSummary, type ContextPlanView, type ContextRecord, type ContextStatus, type InputProblem, Json, type PlanEdge, type PlanQuestion, type PlanQuestionsArgs, type PlanQuestionsResult, type ProgressReport, type QualifiedName,
   type ResolvedRole, type Run, type RunId,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
@@ -26,7 +26,7 @@ import { estimateTokens } from '../resources/rules.ts';
 import type { HubStore } from '../store/index.ts';
 import { metadataHash } from './metadata.ts';
 import { PLAN_PURPOSE, type WrittenQuestion } from './plan-prompts.ts';
-import { planMade, type ContextPlanner } from './planner.ts';
+import { PlanFailed, planMade, type ContextPlanner } from './planner.ts';
 
 /** The fn whose runs are plans. */
 export const PLAN_FN: QualifiedName = hub.fns.ctx_plan.name;
@@ -54,6 +54,8 @@ export interface ContextPlansDeps {
   readonly planner: ContextPlanner;
   /** The plan role's model now, or undefined while it has none. */
   readonly planModel: () => Promise<ResolvedRole | undefined>;
+  /** A model a planning call asks for by name (`model`): a category or an offered model zero data retention allows, resolved; else why not. */
+  readonly pickModel?: (name: string) => Promise<ResolvedRole | { readonly problem: string }>;
   /** Whether a decision model can be used now (the matching needs one). */
   readonly decideReady: () => Promise<boolean>;
   /** Whether an embedder is up (the matching searches by meaning). */
@@ -80,20 +82,42 @@ export class ContextPlans {
     this.#deps = deps;
   }
 
-  /** The plan model, or why planning can't run: it needs an embedder, a decision model and a plan model. */
-  async model(): Promise<ResolvedRole> {
+  /**
+   * The plan model, or why planning can't run: it needs an embedder, a decision model and a plan model. `name` is a
+   * model the call asked for (`model`), used instead of the Plan role's.
+   */
+  async model(name?: string): Promise<ResolvedRole> {
     const missing: string[] = [];
     if (!this.#deps.embedderReady()) missing.push(EMBEDDER_MISSING);
     if (!(await this.#deps.decideReady())) missing.push('a decision model (the Decisions role)');
+    if (name !== undefined) {
+      const picked = await this.#pick(name);
+      if ('problem' in picked) throw new PlanFailed(`The model asked for can't plan: ${picked.problem}.`);
+      if (missing.length > 0) throw new PlanNotReady(`Planning needs ${missing.join(', ')}; ask an admin to set ${missing.length === 1 ? 'it' : 'them'} up.`);
+      return picked;
+    }
     const model = await this.#deps.planModel();
     if (model === undefined) missing.push('a plan model (the Context plans role)');
     if (missing.length > 0 || model === undefined) throw new PlanNotReady(`Planning needs ${missing.join(', ')}; ask an admin to set ${missing.length === 1 ? 'it' : 'them'} up.`);
     return model;
   }
 
+  /** A planning call's problems with the model it asked for (none when it asked none, or one that can plan). */
+  async checkModel(name: string | undefined): Promise<InputProblem[]> {
+    if (name === undefined) return [];
+    const picked = await this.#pick(name);
+    return 'problem' in picked ? [{ path: 'model', message: picked.problem }] : [];
+  }
+
+  /** A model asked for by name, resolved, or why it can't be used. */
+  async #pick(name: string): Promise<ResolvedRole | { readonly problem: string }> {
+    if (this.#deps.pickModel === undefined) return { problem: 'this hub can\'t pick a model for planning; leave it out for the Plan role\'s' };
+    return this.#deps.pickModel(name);
+  }
+
   /** `hub/ctx_plan`: a new plan within its limits (the run's result). */
   async plan(args: ContextPlanArgs, who: PlanAsker, ctx: PlanRunCtx): Promise<ContextPlan> {
-    const model = await this.model();
+    const model = await this.model(args.model);
     const limits = planLimits(args.limits);
     const started = this.#deps.clock();
     const grown = await this.#deps.planner.create(args.description, { model, limits, maxDepth: limits.depth, run: ctx.run, signal: ctx.signal, ...(ctx.progress === undefined ? {} : { progress: ctx.progress }) });
@@ -185,7 +209,7 @@ export class ContextPlans {
    * the plan as it is by then, so answers given meanwhile are kept.
    */
   async expand(args: ContextPlanExpandArgs, who: PlanAsker, ctx: PlanRunCtx): Promise<ContextPlanView> {
-    const model = await this.model();
+    const model = await this.model(args.model);
     const { plan: start } = await this.#read(args.run);
     const plan = structuredClone(start);
     const byName = new Map(plan.questions.map((question) => [question.name, question]));
@@ -279,6 +303,28 @@ export class ContextPlans {
       const next = await change(plan);
       return { ...next, counts: planCounts(next) };
     });
+  }
+
+  /**
+   * Change a plan's questions (a knob): `change` gets the plan as it is now and gives the new one; then, as after an
+   * answer, every question's status, reason and options are written to its item, and the counts worked out again.
+   */
+  async change(id: RunId, by: ActorId, change: (plan: ContextPlan) => ContextPlan | Promise<ContextPlan>): Promise<ContextPlan> {
+    return this.#update(id, by, async (plan) => (await this.#settle(await change(plan), by)).plan);
+  }
+
+  /**
+   * New words for an open question's item (a knob condensed or reworded it): its question, title and when. The item
+   * keeps its name (the name is its identity); its content (the options) is written when the plan settles.
+   */
+  async reword(name: QualifiedName, words: string): Promise<void> {
+    if (!planMade(name)) return;
+    const record = await this.#deps.store.table('context').get(name);
+    if (record === undefined) return;
+    const text = words.trim().slice(0, 500);
+    if (record.decl.question === text) return;
+    const decl = { ...record.decl, title: text, description: text, question: text, when: `When deciding: ${text}`.slice(0, 500) };
+    await this.#deps.write({ ...record, decl, tokens: { full: record.tokens?.full ?? 0, summary: estimateTokens(text) }, lastModified: this.#deps.clock(), updatedAt: this.#deps.clock() });
   }
 
   /** The plan run, and its plan; refused for a run that isn't a finished plan. */
@@ -407,8 +453,10 @@ export function mergeGrown(current: ContextPlan, grown: readonly PlanQuestion[],
   const questions = grown.map((question): PlanQuestion => {
     const answered = now.get(question.name);
     if (answered === undefined) return question;
+    // a knob used meanwhile (parked, broken up) stands, as the plan has it now
+    const { parked: _parked, brokenInto: _broken, ...grownQuestion } = question;
     return {
-      ...question, picked: answered.picked.filter((id) => question.options.some((option) => option.id === id)),
+      ...grownQuestion, ...(answered.parked === undefined ? {} : { parked: answered.parked }), ...(answered.brokenInto === undefined ? {} : { brokenInto: answered.brokenInto }), picked: answered.picked.filter((id) => question.options.some((option) => option.id === id)),
       ...(answered.text === undefined ? {} : { text: answered.text }), ...(answered.answeredBy === undefined ? {} : { answeredBy: answered.answeredBy }),
       ...(answered.answeredAt === undefined ? {} : { answeredAt: answered.answeredAt }), status: answered.status,
       ...(answered.statusReason === undefined ? {} : { statusReason: answered.statusReason }), ...(answered.reasonEdited === undefined ? {} : { reasonEdited: answered.reasonEdited }),
