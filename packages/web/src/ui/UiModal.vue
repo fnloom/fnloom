@@ -27,7 +27,7 @@ withDefaults(defineProps<{
 const open = defineModel<boolean>('open', { required: true });
 const panel = ref<HTMLElement | null>(null);
 
-useOverlay(open, panel, { onClose: () => { open.value = false; }, modal: true, dismissOnOutside: true, takeFocus: true });
+const { level } = useOverlay(open, panel, { onClose: () => { open.value = false; }, modal: true, dismissOnOutside: true, takeFocus: true });
 
 defineSlots<{ default: () => unknown }>();
 </script>
@@ -35,7 +35,7 @@ defineSlots<{ default: () => unknown }>();
 <template>
   <Teleport to="body">
     <Transition name="ui-modal">
-      <div v-if="open" class="ui-modal" :class="placement" data-layer>
+      <div v-if="open" class="ui-modal" :class="placement" data-layer :style="{ '--layer-level': level }">
         <div class="backdrop" aria-hidden="true" />
         <div
           ref="panel" class="panel" :role="role" aria-modal="true" :aria-label="label" :aria-labelledby="labelledBy"
@@ -49,7 +49,8 @@ defineSlots<{ default: () => unknown }>();
 </template>
 
 <style scoped>
-.ui-modal { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; }
+/* over every overlay opened before it (the layer stack's level), not by where its element sits on the page */
+.ui-modal { position: fixed; inset: 0; z-index: calc(var(--z-layer) + var(--layer-level, 0)); display: grid; }
 .backdrop { position: absolute; inset: 0; background: var(--overlay); backdrop-filter: blur(2px); }
 .panel {
   position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;

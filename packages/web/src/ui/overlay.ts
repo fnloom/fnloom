@@ -4,7 +4,7 @@
  */
 import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { focusFirst, focusables, trapTab } from './focus.ts';
-import { layers } from './layers.ts';
+import { layers, type Layer } from './layers.ts';
 
 /** How an overlay behaves. */
 export interface OverlayOptions {
@@ -31,25 +31,40 @@ function lockScroll(doc: Document): () => void {
   };
 }
 
+/** What an open overlay knows of its place in the stack. */
+export interface OverlayState {
+  /**
+   * Its level in the layer stack (`layers.level`) while open, 0 while closed: bind it as `--layer-level`, so its
+   * `z-index` (`calc(var(--z-layer) + var(--layer-level, 0))`) puts it over every overlay opened before it.
+   */
+  readonly level: Readonly<Ref<number>>;
+}
+
 /** Run an overlay's shared behaviour while `open` is true. */
-export function useOverlay(open: Ref<boolean>, panel: Ref<HTMLElement | null | undefined>, options: OverlayOptions): void {
+export function useOverlay(open: Ref<boolean>, panel: Ref<HTMLElement | null | undefined>, options: OverlayOptions): OverlayState {
+  const level = ref(0);
+  let layer: Layer | undefined;
   let release: (() => void) | undefined;
   let unlock: (() => void) | undefined;
   let returnTo: HTMLElement | null = null;
 
   const onKey = (event: KeyboardEvent): void => {
     const root = panel.value;
-    if (options.modal && root) { trapTab(event, root); }
+    // only the top overlay keeps Tab: a dialog opened over a sheet has it, not the sheet
+    if (options.modal && root && layer !== undefined && layers.top === layer) { trapTab(event, root); }
   };
 
   async function start(): Promise<void> {
     const doc = document;
     returnTo = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
-    release = layers.push({
+    const mine: Layer = {
       close: options.onClose,
       dismissOnOutside: options.dismissOnOutside,
       contains: (target) => (panel.value?.contains(target) ?? false) || (options.anchor?.value?.contains(target) ?? false),
-    });
+    };
+    layer = mine;
+    release = layers.push(mine);
+    level.value = layers.level(mine);
     if (options.modal) { unlock = lockScroll(doc); }
     doc.addEventListener('keydown', onKey);
     await nextTick();
@@ -60,6 +75,7 @@ export function useOverlay(open: Ref<boolean>, panel: Ref<HTMLElement | null | u
     if (release === undefined) { return; }
     release();
     release = undefined;
+    layer = undefined;
     unlock?.();
     unlock = undefined;
     document.removeEventListener('keydown', onKey);
@@ -75,6 +91,7 @@ export function useOverlay(open: Ref<boolean>, panel: Ref<HTMLElement | null | u
   watch(open, (now) => { if (now) { void start(); } else { stop(); } });
   onMounted(() => { if (open.value) { void start(); } });
   onBeforeUnmount(stop);
+  return { level };
 }
 
 /** Whether a media query matches, kept up to date. */

@@ -82,7 +82,7 @@ watch(open, async (now) => {
 }, { immediate: true });
 onBeforeUnmount(unfollow);
 
-useOverlay(open, panel, { onClose: () => { open.value = false; }, modal: false, dismissOnOutside: true, takeFocus: props.takeFocus, anchor: toRef(props, 'anchor') });
+const { level } = useOverlay(open, panel, { onClose: () => { open.value = false; }, modal: false, dismissOnOutside: true, takeFocus: props.takeFocus, anchor: toRef(props, 'anchor') });
 
 defineSlots<{ default: () => unknown }>();
 defineExpose({ reposition });
@@ -93,7 +93,7 @@ defineExpose({ reposition });
     <Transition name="ui-popover">
       <div
         v-if="open" ref="panel" class="ui-popover" data-layer :class="`from-${placed.side}`" :role="role" :aria-label="label" tabindex="-1"
-        :style="style"
+        :style="[style, { '--layer-level': level }]"
       >
         <slot />
       </div>
@@ -103,7 +103,7 @@ defineExpose({ reposition });
 
 <style scoped>
 .ui-popover {
-  position: fixed; z-index: var(--z-popover); width: max-content; overflow: auto; overscroll-behavior: contain;
+  position: fixed; z-index: calc(var(--z-layer) + var(--layer-level, 0)); width: max-content; overflow: auto; overscroll-behavior: contain;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
 }
 .ui-popover:focus-visible { outline: none; }

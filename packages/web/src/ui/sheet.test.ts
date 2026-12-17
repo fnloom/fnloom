@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
+import UiModal from './UiModal.vue';
 import UiSheet from './UiSheet.vue';
 import { sheetAfterDrag, sheetThreshold, watchBack } from './sheet.ts';
 
@@ -94,6 +95,28 @@ describe('UiSheet', () => {
     panel()?.querySelector<HTMLButtonElement>('[data-testid=sheet-close]')?.click();
     await flushPromises();
     expect(open.value).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('draws a dialog opened from inside it on top, even one placed earlier on the page, and Escape goes back to it', async () => {
+    const sheetOpen = ref(true);
+    const dialogOpen = ref(false);
+    // the dialog comes first on the page (a details panel the app mounted before the sheet)
+    const Host = defineComponent(() => () => [
+      h(UiModal, { open: dialogOpen.value, 'onUpdate:open': (value: boolean) => { dialogOpen.value = value; }, label: 'Details', 'data-testid': 'details' }, () => h('button', 'ok')),
+      h(UiSheet, { open: sheetOpen.value, 'onUpdate:open': (value: boolean) => { sheetOpen.value = value; }, title: 'Calls', 'data-testid': 'sheet' }, () => h('button', { onClick: () => { dialogOpen.value = true; } }, 'a call')),
+    ]);
+    const wrapper = mount(Host, { attachTo: document.body });
+    await flushPromises();
+    const levelOf = (testid: string): string | undefined => document.querySelector<HTMLElement>(`[data-testid=${testid}]`)?.closest<HTMLElement>('.ui-modal')?.style.getPropertyValue('--layer-level');
+    expect(levelOf('sheet')).toBe('0');
+    panel()?.querySelector<HTMLButtonElement>('.body button')?.click();
+    await flushPromises();
+    expect(levelOf('details')).toBe('1');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(dialogOpen.value).toBe(false);
+    expect(sheetOpen.value).toBe(true);
     wrapper.unmount();
   });
 });

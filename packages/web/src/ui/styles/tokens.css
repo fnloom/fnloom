@@ -117,8 +117,9 @@
   /* Layers. */
   --z-sticky: 10;
   --z-drawer: 40;
-  --z-popover: 65; /* above dialogs: a picker or menu opened inside a dialog shows over it */
+  --z-popover: 65; /* in-place lists over the page (the composer's suggestions); stack overlays use --z-layer */
   --z-dialog: 60;
+  --z-layer: 61; /* overlays in the layer stack (dialogs, sheets, popovers), each over the ones opened before it: + --layer-level */
   --z-toast: 70;
 
   /* Layout. */

@@ -102,6 +102,33 @@ describe('LayerStack', () => {
     expect(new LayerStack().escape()).toBe(false);
   });
 
+  it('draws each overlay a level above the one on top when it opened', () => {
+    const stack = new LayerStack();
+    const sheet = layer(true);
+    const dialog = layer(true);
+    const menu = layer(true);
+    const removeSheet = stack.push(sheet.layer);
+    const removeDialog = stack.push(dialog.layer);
+    expect(stack.level(sheet.layer)).toBe(0);
+    expect(stack.level(dialog.layer)).toBe(1);
+    // closing the one below keeps the newer above the next one opened over it
+    removeSheet();
+    stack.push(menu.layer);
+    expect(stack.level(menu.layer)).toBe(2);
+    expect(stack.level(sheet.layer)).toBe(-1);
+    removeDialog();
+    expect(stack.level(dialog.layer)).toBe(-1);
+  });
+
+  it('starts again from 0 once every overlay has closed', () => {
+    const stack = new LayerStack();
+    const one = layer(true);
+    const two = layer(true);
+    stack.push(one.layer)();
+    stack.push(two.layer);
+    expect(stack.level(two.layer)).toBe(0);
+  });
+
   it('listens for Escape on a document and stops the event', () => {
     const stack = new LayerStack();
     const top = layer(true);
