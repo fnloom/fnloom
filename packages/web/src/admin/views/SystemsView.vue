@@ -2,6 +2,8 @@
 /**
  * The systems page: pairing requests waiting for an answer at the top (a notification's `?pairing=` lights one up),
  * then every system (searched, filtered and sorted by the hub, the query in the URL), those needing the admin first. Pairing tokens and installing a system open as dialogs.
+ * On a phone the top is one row: the page's line goes, and the search bar is the compact one (Install, how many
+ * systems, search, filter and sort icons, then Browse systems and Pairing token in a More menu, and the tour's ?).
  */
 import type { AutoPairChoice, InstallSource, PairingRequest, StorePlacementInput, SystemName } from '@fnloom/core';
 import type { PackageOptions } from '../state/packages.ts';
@@ -13,7 +15,9 @@ import AppPage from '../../app/AppPage.vue';
 import { ROUTES, links } from '../../app/routes.ts';
 import { useRouteQuery } from '../../app/url.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiButton, UiEmpty } from '../../ui/index.ts';
+import { UiButton, UiEmpty, UiIconButton, UiMenu, useMediaQuery, type MenuItem } from '../../ui/index.ts';
+import { COMPACT_QUERY } from '../../state/layout.ts';
+import GuideHelp from '../../guide/components/GuideHelp.vue';
 import { useNow } from '../../ui/now.ts';
 import InstallDialog from '../components/InstallDialog.vue';
 import LoadState from '../components/LoadState.vue';
@@ -33,6 +37,14 @@ const pending = computed(() => pendingPairings(systems.pairings.value.value ?? [
 const tokenOpen = ref(false);
 const installOpen = ref(false);
 const token = shallowRef<PairingToken | undefined>(undefined);
+
+const phone = useMediaQuery(COMPACT_QUERY);
+/** On a phone, what the header's buttons were, in the bar's More menu. */
+const MORE: readonly MenuItem<'browse' | 'token'>[] = [{ value: 'browse', label: 'Browse systems', icon: 'search' }, { value: 'token', label: 'Pairing token', icon: 'key' }];
+function more(action: 'browse' | 'token'): void {
+  if (action === 'browse') { void router.push(links.marketplace()); } else { openToken(); }
+}
+const caption = computed(() => { const n = systems.sorted.value.length; return n === 1 ? '1 system' : `${n.toLocaleString()} systems`; });
 
 const search = useListQuery('systems');
 const filter = computed(() => hubListQuery(search.value));
@@ -75,8 +87,8 @@ async function install(source: InstallSource, autoStart: boolean, store: StorePl
 </script>
 
 <template>
-  <AppPage title="Systems" guide="systems" description="What your hub is connected to, and what each one adds.">
-    <template #actions>
+  <AppPage title="Systems" :guide="phone ? undefined : 'systems'" :description="phone ? '' : 'What your hub is connected to, and what each one adds.'">
+    <template v-if="!phone" #actions>
       <UiButton icon="search" data-testid="browse-systems" @click="router.push(links.marketplace())">Browse systems</UiButton>
       <UiButton icon="key" data-testid="open-token" @click="openToken">Pairing token</UiButton>
       <UiButton variant="primary" icon="plus" data-testid="open-install" @click="installOpen = true">Install</UiButton>
@@ -92,7 +104,14 @@ async function install(source: InstallSource, autoStart: boolean, store: StorePl
       </div>
     </section>
 
-    <ListSearch v-model="search" list="systems" label="systems" :count="systems.sorted.value.length" />
+    <ListSearch v-if="phone" v-model="search" list="systems" label="systems" compact :placeholder="caption">
+      <template #before><UiButton variant="primary" icon="plus" aria-label="Install a system" title="Install a system" data-testid="open-install" @click="installOpen = true" /></template>
+      <UiMenu :items="MORE" label="More" @select="more">
+        <template #opener="{ toggle, attrs }"><UiIconButton icon="more" label="More" v-bind="attrs" data-testid="systems-more" @click="toggle" /></template>
+      </UiMenu>
+      <GuideHelp tour="systems" />
+    </ListSearch>
+    <ListSearch v-else v-model="search" list="systems" label="systems" :count="systems.sorted.value.length" />
     <LoadState
       :loading="systems.list.loading.value" :problem="systems.list.problem.value" :ready="systems.list.value.value !== undefined"
       :empty="systems.sorted.value.length === 0" :lines="6" @retry="systems.load()"

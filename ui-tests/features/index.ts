@@ -119,6 +119,7 @@ import marketplaceDetails from './marketplace-details.ts';
 import setupGuide from './setup-guide.ts';
 import modelLists from './model-lists.ts';
 import phoneOverflow from './phone-overflow.ts';
+import adminBatch1216 from './admin-batch-1216.ts';
 
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
@@ -128,5 +129,5 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, recordsQuery, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill, saveWidget,
-  schedulePages, ollamaPage, tasksPages, eventsPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow,
+  schedulePages, ollamaPage, tasksPages, eventsPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
 ];

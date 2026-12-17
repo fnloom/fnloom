@@ -1,4 +1,4 @@
-import { ActorId, InstanceView } from '@fnloom/core';
+import { ActorId, type InstanceView } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { installed, systemView, T0 } from '../test/fakes.ts';
 import { instanceView } from '../test/build2.ts';
