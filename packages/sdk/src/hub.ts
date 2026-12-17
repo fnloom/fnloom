@@ -12,7 +12,7 @@ import {
   ADMIN_TAG, adminSlice, AgentInjected, chatSlice, CONTENT_HASH_PATTERN, ChatModeConfig, contextorSlice, contextInsightSlice, contextOwnersSlice, contextReviewSlice, contextSlice, ContextorConfig, type ModelRole, DETAIL_LEVELS, ERROR_CLASSES,
   graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
-  FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
+  FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, PLAN_AGENT_TAG, PlanReadArgs, PlanReadView, PlanQuestionsArgs, PlanQuestionsResult, PlanAnnotateArgs, PlanAnnotateResult, PlanStageArgs, PlanStageResult, PlanUnstageArgs, PlanUnstageResult, NameRefusal, ShareRule, type RegistryEffect,
   ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, ChatInstancesArgs, ChatInstancesResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
   NOTIFY_PLATFORMS, NOTIFIED_MESSAGE_TAG, NotifyMeArgs, NotifyMeResult, TELLS_PERSON_TAG,
   ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, type McpPresetInput, EVENTS_CATALOG_BUDGET_MIN,
@@ -361,7 +361,7 @@ export function adminEndpointFn<E extends EndpointLike>(description: string, ins
  * What the context Review fns tell the model about context as questions, once, so each fn's instructions can be short
  * where they would otherwise repeat it.
  */
-const CONTEXT_QUESTIONS_GUIDE = 'Context items are what the hub keeps for agents to read: guides that systems ship, memories people and agents saved, and pieces of documents. Each item is treated as the answer to one question (its `question`), with `when` saying when it is worth reading. Each has a status: `active` (in use), `hidden` (switched off by a person or merged away), `not_applicable` (a question a plan ruled out), `pending_approval` (new context waiting for a manager of its group: from a system or a document when the setting asks for approval, or written by a model into a group its person shares), `pending_removal` (its system or document dropped it; it keeps working until a manager confirms) or `pending_plan` (an open question of a plan). Only active and pending-removal items are searched and given to agents.';
+const CONTEXT_QUESTIONS_GUIDE = 'Context items are what the hub keeps for agents to read: guides that systems ship, memories people and agents saved, and pieces of documents. Each item is treated as the answer to one question (its `question`), with `when` saying when it is worth reading. Each has a status: `active` (in use), `hidden` (switched off by a person or merged away), `not_applicable` (a question a plan ruled out), `pending_approval` (new context waiting for a manager of its group: from a system or a document when the setting asks for approval, or written by a model into a group its person shares), `pending_removal` (its system or document dropped it; it keeps working until a manager confirms), `pending_plan` (an open question of a plan) or `staged` (context a plan\'s research found and cited, waiting for the person to approve the plan; its origin is `plan`, with its sources). Only active and pending-removal items are searched and given to agents.';
 
 /** The hub's read fns (`HUB_READ_ENDPOINTS`), each described for the agent that offers them. */
 const readFns = {
@@ -1519,6 +1519,12 @@ const CONTEXT_PLAN_EXPAND_GUIDE = [
   'It updates the same plan: its card in the chat shows the new questions as soon as it is done.',
 ].join(' ');
 
+/** How the plan agent's own tools work, for the model, once. */
+const PLAN_AGENT_TOOLS_GUIDE = [
+  'You are researching one plan: a decision tree of questions a request needs answered (each question with its options, and the questions each option raises), made by hub/ctx_plan. This tool works on that plan only; you never name the plan.',
+  'Your research reads with read fns (web pages, files, data) and stages what it finds that the context layer (the hub\'s store of knowledge the agents search) does not have yet. Staged context is written into the plan\'s target group but stays out of every search and chat until the person approves the plan; then it is added, so the agents that carry out the plan can find it.',
+].join(' ');
+
 /**
  * Marks on a picture (core's `Markup`), as gin types them: every point a pair of fractions of the picture, so the same
  * marks fit it at any size. Written out field by field (rather than `ginAs(Markup)`) so each field tells a model what it
@@ -1906,6 +1912,68 @@ const hubContract = system('hub', {
         display: 'card',
         limits: { timeout: CONTEXT_PLAN_TIMEOUT },
         roles: ['plan', 'decide'],
+      }),
+      // ─── The plan agent's own tools: only a plan's research calls them, on its own plan ───
+      plan_read: fn({
+        description: 'Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds.',
+        instructions: `${PLAN_AGENT_TOOLS_GUIDE} Read it first, and again after staging or adding questions. Give \`focus\` (a question's context name) to read just that question, the questions above it and the staged items that inform it.`,
+        examples: [{ args: {}, note: 'The whole plan.' }, { args: { focus: 'hub/plan.q-1a2b3c4d' }, note: 'One question and what sits around it.' }],
+        args: ginAs(PlanReadArgs),
+        returns: ginAs(PlanReadView),
+        tags: [READ_TAG, PLAN_AGENT_TAG],
+        visibility: 'none',
+        display: 'hidden',
+      }),
+      plan_questions: fn({
+        description: 'Add questions to the plan you are researching (each matched with context the way the planner matches its own, and given its options), or plan deeper under a question.',
+        instructions: `${PLAN_AGENT_TOOLS_GUIDE} Add a question when your research shows something must be decided or found out that the plan does not ask yet. Say who would answer it (\`askedBy\`: \`person\` for the person's own choices, \`system\` for how software should be set up, \`research\` for facts that can be looked up) and, unless it is a first question of the plan, the option it sits under (\`under: { question, option }\`). The hub writes each new question's options. \`deepen\` writes options for questions under one that have none yet. Questions a limit kept out come back in \`kept\`; ones that could not be placed in \`skipped\`, with why.`,
+        examples: [
+          { args: { add: [{ question: 'Which regions must the service run in?', askedBy: 'person', under: { question: 'hub/plan.q-1a2b3c4d', option: 'o2' } }] }, note: 'One question under the second option of a question.' },
+          { args: { deepen: { under: 'hub/plan.q-1a2b3c4d' } }, note: 'Write options one level deeper under a question.' },
+        ],
+        args: ginAs(PlanQuestionsArgs),
+        returns: ginAs(PlanQuestionsResult),
+        tags: [PLAN_AGENT_TAG],
+        visibility: 'none',
+        display: 'hidden',
+        roles: ['plan', 'decide'],
+        effects: { registry: [{ thing: 'context', action: 'create' }] },
+      }),
+      plan_annotate: fn({
+        description: 'Write notes on one question of the plan you are researching, for the person who decides it: why it matters, what follows from it, each option\'s pros, cons and repercussions, and pictures, files or links.',
+        instructions: `${PLAN_AGENT_TOOLS_GUIDE} Notes are for the person only: no other chat or search ever reads them, so put what the agents need in staged context instead. Each field you give replaces the one there; leave out what stays. Options are named by their id (\`o1\`, \`o2\`). A picture, file or link must be a hub resource (\`hub://resources/...\`) or a web page that context you staged cites; a comparison takes two hub pictures.`,
+        examples: [{ args: { question: 'hub/plan.q-1a2b3c4d', notes: { why: 'It decides what the team pays each month.', options: [{ option: 'o1', pros: ['No servers to run'], cons: ['Costs grow with use'] }] } }, note: 'Why the question matters, and one option\'s pros and cons.' }],
+        args: ginAs(PlanAnnotateArgs),
+        returns: ginAs(PlanAnnotateResult),
+        tags: [PLAN_AGENT_TAG],
+        visibility: 'none',
+        display: 'hidden',
+      }),
+      plan_stage: fn({
+        description: 'Stage context your research found that the context layer does not have yet: each item a short piece of knowledge answering one question, citing where it came from. Staged items wait for the person to approve the plan; the hub checks each against what context already holds and says whether it is new, updates an existing item, conflicts with one, or is already known.',
+        instructions: `${PLAN_AGENT_TOOLS_GUIDE} Stage only what is needed to carry out the plan and is missing from context: search context first. Each item answers one question (\`question\`, in plain words), says when it is worth reading (\`when\`), and holds only what its sources say (\`text\`, written to be read on its own later). Cite every source in \`sources\`: a web page (\`{ type: "url", url, title, fetchedAt, run }\`), a file (\`{ type: "file", system, instance, path, lines: [from, to], run }\`), another read (\`{ type: "fn", fn, run }\`), an item already in context (\`{ type: "context", name }\`) or the person (\`{ type: "person", by, at }\`); \`run\` is the id of the read that found it in this research. An item whose sources the hub can't verify is refused with the reason: cite again. Name the plan questions it helps answer in \`informs\`. Short quotes for the person go in \`quotes\`. Each result says the item's class (\`new\`, \`updates\`, \`conflicts\`, \`duplicate\`) and the existing items it matched: withdraw a duplicate with hub/plan_unstage unless it adds something.`,
+        examples: [{
+          args: { items: [{ title: 'Export limit of the reports API', question: 'How many rows can the reports API export at once?', when: 'When exporting reports in bulk.', text: 'The reports API exports at most 10,000 rows per request; larger exports must be paged.', sources: [{ type: 'url', url: 'https://example.com/docs/reports', title: 'Reports API', fetchedAt: 1765000000000, run: 'run_01HZX4' }], informs: ['hub/plan.q-1a2b3c4d'] }] },
+          note: 'One item from a web page, informing one question.',
+        }],
+        args: ginAs(PlanStageArgs),
+        returns: ginAs(PlanStageResult),
+        tags: [PLAN_AGENT_TAG],
+        visibility: 'none',
+        display: 'hidden',
+        roles: ['decide'],
+        effects: { registry: [{ thing: 'context', action: 'create' }] },
+      }),
+      plan_unstage: fn({
+        description: 'Withdraw context you staged in the plan you are researching (a duplicate, or something you found to be wrong); it is hidden and the plan marks it discarded.',
+        instructions: `${PLAN_AGENT_TOOLS_GUIDE} Give the staged items' names as hub/plan_stage gave them, and a short reason for the person.`,
+        examples: [{ args: { names: ['hub/plan.s-1a2b3c4d'], reason: 'Already known: the existing item says the same.' } }],
+        args: ginAs(PlanUnstageArgs),
+        returns: ginAs(PlanUnstageResult),
+        tags: [PLAN_AGENT_TAG],
+        visibility: 'none',
+        display: 'hidden',
+        effects: { registry: [{ thing: 'context', action: 'update' }] },
       }),
       search_resources: fn({
         description: 'Search files and other resources by meaning and words.',

@@ -17,7 +17,7 @@ import type { Logger } from '@ayepi/log';
 import {
   answerContent, ContextPlan, optionsContent, planAnswered, planCounts, planLimits, plannedStatus, planMarkdown, settlePlan, withStatus,
   type ActorId, type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanArgs, type ContextPlanExpandArgs, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlansQuery,
-  type ContextPlanSummary, type ContextPlanView, type ContextRecord, type ContextStatus, Json, type PlanEdge, type PlanQuestion, type ProgressReport, type QualifiedName,
+  type ContextPlanRef, type ContextPlanSummary, type ContextPlanView, type ContextRecord, type ContextStatus, Json, type PlanEdge, type PlanQuestion, type PlanQuestionsArgs, type PlanQuestionsResult, type ProgressReport, type QualifiedName,
   type ResolvedRole, type Run, type RunId,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
@@ -25,7 +25,7 @@ import type { RunService } from '../execution/index.ts';
 import { estimateTokens } from '../resources/rules.ts';
 import type { HubStore } from '../store/index.ts';
 import { metadataHash } from './metadata.ts';
-import { PLAN_PURPOSE } from './plan-prompts.ts';
+import { PLAN_PURPOSE, type WrittenQuestion } from './plan-prompts.ts';
 import { planMade, type ContextPlanner } from './planner.ts';
 
 /** The fn whose runs are plans. */
@@ -99,7 +99,7 @@ export class ContextPlans {
     const grown = await this.#deps.planner.create(args.description, { model, limits, maxDepth: limits.depth, run: ctx.run, signal: ctx.signal, ...(ctx.progress === undefined ? {} : { progress: ctx.progress }) });
     const plan: ContextPlan = {
       description: args.description, limits, stop: grown.stop, cost: grown.cost, time: this.#deps.clock() - started, startedAt: started, updatedAt: this.#deps.clock(),
-      roots: grown.roots, questions: grown.questions, counts: planCounts(grown), revision: 0,
+      roots: grown.roots, questions: grown.questions, counts: planCounts(grown), revision: 0, staged: [], research: [],
     };
     const settled = await this.#settle(plan, who.actor);
     this.#deps.log.info('context.plan.made', { run: ctx.run, questions: plan.questions.length, stop: plan.stop, cost: plan.cost, by: who.actor });
@@ -212,6 +212,73 @@ export class ContextPlans {
     });
     this.#deps.log.info('context.plan.expanded', { run: args.run, under: args.under, replan: args.replan === true, questions: merged.questions.length, stop: grown.stop, by: who.actor });
     return { run: args.run, plan: merged };
+  }
+
+  /**
+   * The plan agent's `hub/plan_questions`: add its questions to the plan (matched with context like the planner's own,
+   * each with its options written), then plan deeper where it asks (`deepen`, as `hub/ctx_plan_expand`). The new
+   * questions are merged into the plan as it is by then, so answers given meanwhile are kept.
+   */
+  async addQuestions(args: PlanQuestionsArgs & ContextPlanRef, who: PlanAsker, ctx: PlanRunCtx): Promise<PlanQuestionsResult> {
+    const model = await this.model();
+    const { plan: start } = await this.#read(args.run);
+    const byName = new Map(start.questions.map((question) => [question.name, question]));
+    const added: QualifiedName[] = [];
+    const kept: string[] = [];
+    const skipped: PlanQuestionsResult['skipped'] = [];
+    // by the option each sits under (none: first questions), in the order given
+    const groups = new Map<string, { readonly edge: PlanEdge | undefined; readonly written: WrittenQuestion[] }>();
+    for (const one of args.add ?? []) {
+      if (one.under !== undefined && byName.get(one.under.question)?.options.some((option) => option.id === one.under?.option) !== true) {
+        skipped.push({ question: one.question, reason: `${one.under.question} has no option ${one.under.option} in this plan` });
+        continue;
+      }
+      const key = one.under === undefined ? '' : `${one.under.question}#${one.under.option}`;
+      const group = groups.get(key) ?? { edge: one.under, written: [] };
+      group.written.push({ question: one.question, askedBy: one.askedBy });
+      groups.set(key, group);
+    }
+    let grownPlan = structuredClone(start);
+    let cost = 0;
+    const started = this.#deps.clock();
+    for (const { edge, written } of groups.values()) {
+      const open = grownPlan.questions.filter((question) => !planAnswered(question) && question.status !== 'not_applicable').length;
+      // the agent's questions are not held back by the plan's own open-question limit; its research limits count them
+      const limits = { ...grownPlan.limits, openQuestions: Math.max(grownPlan.limits.openQuestions, open + written.length) };
+      const depth = edge === undefined ? 1 : (grownPlan.questions.find((question) => question.name === edge.question)?.depth ?? 0) + 1;
+      const grown = await this.#deps.planner.addQuestions(grownPlan, written, edge, { model, limits, maxDepth: depth, run: ctx.run, signal: ctx.signal, ...(ctx.progress === undefined ? {} : { progress: ctx.progress }) });
+      cost += grown.cost;
+      added.push(...grown.added.filter((name) => !added.includes(name)));
+      kept.push(...grown.kept);
+      grownPlan = { ...grownPlan, roots: grown.roots, questions: grown.questions };
+    }
+    let plan = start;
+    if (groups.size > 0) {
+      const spent = { cost, time: this.#deps.clock() - started };
+      plan = await this.#update(args.run, who.actor, async (current) => (await this.#settle(mergeGrown(current, grownPlan.questions, grownPlan.roots, spent, current.stop), who.actor)).plan);
+    }
+    if (args.deepen !== undefined) {
+      plan = (await this.expand({ run: args.run, ...(args.deepen.under === undefined ? {} : { under: args.deepen.under }), limits: { depth: args.deepen.depth ?? 1 } }, who, ctx)).plan;
+    }
+    this.#deps.log.info('context.plan.agent-questions', { run: args.run, added: added.length, kept: kept.length, skipped: skipped.length, by: who.actor });
+    return { added, kept, skipped, plan };
+  }
+
+  /** A finished plan and its run (for the plan's research: staging, notes, the agent's reads). */
+  async read(id: RunId): Promise<{ readonly run: Run; readonly plan: ContextPlan }> {
+    const read = await this.#read(id);
+    return { run: read.run, plan: await this.#withItems(read.plan) };
+  }
+
+  /**
+   * Change a plan (its research: staged items, research runs, the target group): `change` gets the plan as it is now and
+   * gives the new one; its counts are worked out again and its revision bumped, one change of the run at a time.
+   */
+  async updatePlan(id: RunId, by: ActorId, change: (plan: ContextPlan) => ContextPlan | Promise<ContextPlan>): Promise<ContextPlan> {
+    return this.#update(id, by, async (plan) => {
+      const next = await change(plan);
+      return { ...next, counts: planCounts(next) };
+    });
   }
 
   /** The plan run, and its plan; refused for a run that isn't a finished plan. */
