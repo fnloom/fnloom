@@ -112,6 +112,13 @@ export const PlanQuestion = z.object({
   statusReason: z.string().optional(),
   /** A person wrote the reason it was ruled out, so the automatic one doesn't replace it. */
   reasonEdited: z.boolean().optional(),
+  /**
+   * The person put it aside (the Not now / I don't know knob): it stays open but out of the decisions to make now. Who
+   * parked it and their note are in its people-only notes.
+   */
+  parked: z.enum(['not_now', 'dont_know']).optional(),
+  /** It was broken up (the Break it up knob) into these questions, which took its place: it is ruled out while they stand. */
+  brokenInto: z.array(QualifiedName).min(1).optional(),
 });
 export type PlanQuestion = z.infer<typeof PlanQuestion>;
 
@@ -121,8 +128,10 @@ export const PlanCounts = z.object({
   answered: z.number().int().min(0),
   open: z.number().int().min(0),
   ruledOut: z.number().int().min(0),
-  /** Open questions nothing undecided sits above: a first question, or one under an option that was picked. */
+  /** Open questions nothing undecided sits above (a first question, or one under an option that was picked), parked ones left out. */
   decide: z.number().int().min(0),
+  /** Open questions the person parked (Not now / I don't know): still open, not among the decisions to make now; absent when none. */
+  parked: z.number().int().min(0).optional(),
   /** Staged context still waiting, by class (absent on plans that never researched). */
   staged: z.record(StagedClass, z.number().int().min(0)).optional(),
 });
@@ -209,9 +218,13 @@ export type ContextPlanInput = z.input<typeof ContextPlan>;
 // ─── Fns and endpoints ────────────────────────────────────────────────────────
 
 /** `hub/ctx_plan`: a plan for a request, within limits. */
+/** The model a planning call may ask for instead of the Plan role's (`hub/ctx_plan`, `hub/ctx_plan_expand`). */
+export const PlanModelArg = z.string().trim().min(1).max(200).describe('The model that writes the questions and options this time: a model the person may use (its id as the hub lists it) or a model category. Leave it out for the Plan role\'s model.');
+
 export const ContextPlanArgs = z.object({
   description: z.string().trim().min(1).max(4000).describe('What is to be planned, in the person\'s words with whatever they said about it: the more it says, the better the questions.'),
   limits: PlanLimitsArgs.optional(),
+  model: PlanModelArg.optional(),
 });
 export type ContextPlanArgs = z.infer<typeof ContextPlanArgs>;
 
@@ -265,6 +278,7 @@ export const ContextPlanExpandArgs = ContextPlanRef.extend({
   under: QualifiedName.optional().describe('The question to plan deeper under, by its context name; leave out to go on with the whole plan.'),
   replan: z.boolean().optional().describe('Write the options of the open questions under it again, taking the answers given since into account (after an answer changed).'),
   limits: PlanLimitsArgs.optional().describe('Limits of its own. Its `depth` is counted from the question it plans under (1: only the questions right under it), or, without `under`, from the deepest level that already has options.'),
+  model: PlanModelArg.optional(),
 });
 export type ContextPlanExpandArgs = z.infer<typeof ContextPlanExpandArgs>;
 
@@ -404,7 +418,9 @@ function answeredWithout(question: Pick<PlanQuestion, 'picked'>, option: string)
  * that ruled it out.
  */
 export function settlePlan(plan: Pick<ContextPlan, 'roots' | 'questions'>): ReadonlyMap<QualifiedName, SettledQuestion> {
-  const byName = new Map(plan.questions.map((question) => [question.name, question]));
+  const all = new Map(plan.questions.map((question) => [question.name, question]));
+  // a question broken up into others is out of play while they stand: nothing is reached through it
+  const byName = new Map([...all].filter(([, question]) => !brokenUp(question, all)));
   const seeds = plan.roots.filter((name) => {
     const edges = (byName.get(name)?.parents ?? []).filter((edge) => edge.question !== name && byName.has(edge.question));
     if (edges.length === 0) return byName.has(name);
@@ -416,7 +432,7 @@ export function settlePlan(plan: Pick<ContextPlan, 'roots' | 'questions'>): Read
   const live = reach(byName, seeds);
   /** The questions raising one (its own question left out). */
   const raisers = (question: PlanQuestion): Array<{ readonly edge: PlanEdge; readonly parent: PlanQuestion }> => question.parents
-    .flatMap((edge) => { const parent = byName.get(edge.question); return parent === undefined || edge.question === question.name ? [] : [{ edge, parent }]; });
+    .flatMap((edge) => { const parent = all.get(edge.question); return parent === undefined || edge.question === question.name ? [] : [{ edge, parent }]; });
   /** A question answered without the option raising this one (one in play first), if any was. */
   const answeredBy = (question: PlanQuestion): PlanQuestion | undefined => {
     const answered = raisers(question).filter((one) => answeredWithout(one.parent, one.edge.option)).map((one) => one.parent);
@@ -437,6 +453,7 @@ export function settlePlan(plan: Pick<ContextPlan, 'roots' | 'questions'>): Read
   const out = new Map<QualifiedName, SettledQuestion>();
   for (const question of plan.questions) {
     if (live.has(question.name)) { out.set(question.name, { live: true }); continue; }
+    if (brokenUp(question, all)) { out.set(question.name, { live: false, reason: brokenUpReason(question, all) }); continue; }
     const direct = answeredBy(question);
     if (direct !== undefined) { out.set(question.name, { live: false, reason: ruledOutReason(direct) }); continue; }
     const raiser = raisers(question)[0]?.parent;
@@ -444,6 +461,17 @@ export function settlePlan(plan: Pick<ContextPlan, 'roots' | 'questions'>): Read
     out.set(question.name, { live: false, reason: noLongerAppliesReason(raiser, cause(raiser, new Set([question.name]))) });
   }
   return out;
+}
+
+/** Whether a question was broken up into others that are still in the plan (then they stand in its place). */
+function brokenUp(question: Pick<PlanQuestion, 'brokenInto'>, byName: ReadonlyMap<QualifiedName, PlanQuestion>): boolean {
+  return (question.brokenInto ?? []).some((name) => byName.has(name));
+}
+
+/** The reason a broken-up question is out: "Broken up into: 'Which host?', 'Which region?'". */
+export function brokenUpReason(question: Pick<PlanQuestion, 'brokenInto'>, byName: ReadonlyMap<QualifiedName, Pick<PlanQuestion, 'question'>>): string {
+  const parts = (question.brokenInto ?? []).flatMap((name) => { const part = byName.get(name); return part === undefined ? [] : [`'${part.question}'`]; });
+  return `Broken up into: ${parts.join(', ')}`;
 }
 
 /** The counts a card shows (`PlanCounts`). */
@@ -454,10 +482,12 @@ export function planCounts(plan: Pick<ContextPlan, 'roots' | 'questions'> & { re
   let open = 0;
   let ruledOut = 0;
   let decide = 0;
+  let parked = 0;
   for (const question of plan.questions) {
     if (settled.get(question.name)?.live !== true) { ruledOut += 1; continue; }
     if (planAnswered(question)) { answered += 1; continue; }
     open += 1;
+    if (question.parked !== undefined) { parked += 1; continue; }
     const free = plan.roots.includes(question.name) || question.parents.some((edge) => {
       const parent = byName.get(edge.question);
       return parent !== undefined && settled.get(parent.name)?.live === true && parent.picked.includes(edge.option);
@@ -465,7 +495,7 @@ export function planCounts(plan: Pick<ContextPlan, 'roots' | 'questions'> & { re
     if (free) decide += 1;
   }
   const staged = stagedCounts(plan.staged ?? []);
-  return { questions: plan.questions.length, answered, open, ruledOut, decide, ...(staged === undefined ? {} : { staged }) };
+  return { questions: plan.questions.length, answered, open, ruledOut, decide, ...(parked === 0 ? {} : { parked }), ...(staged === undefined ? {} : { staged }) };
 }
 
 /** How many staged items still wait, by class (`undefined` when the plan staged none). */
@@ -478,7 +508,8 @@ export function stagedCounts(staged: readonly Pick<PlanStaged, 'class' | 'state'
 
 /** The card's line: "3 answered · 5 open · 2 decisions to make now". */
 export function countsLine(counts: PlanCounts): string {
-  return `${counts.answered} answered · ${counts.open} open · ${counts.decide} ${counts.decide === 1 ? 'decision' : 'decisions'} to make now`;
+  const parked = (counts.parked ?? 0) > 0 ? ` · ${String(counts.parked)} parked` : '';
+  return `${counts.answered} answered · ${counts.open} open · ${counts.decide} ${counts.decide === 1 ? 'decision' : 'decisions'} to make now${parked}`;
 }
 
 /** The status a question's item should have now: ruled out, answered (active), or open (pending_plan); an item known before keeps its own. */
@@ -503,7 +534,7 @@ export function planMarkdown(plan: ContextPlan): string {
     if (question === undefined || settled.get(name)?.live !== true) return;
     if (seen.has(name)) { lines.push(`${indent}- ${question.question} _(see above)_`); return; }
     seen.add(name);
-    const answer = planAnswered(question) ? (question.known === true ? ' — answered in context' : ` — **${pickedLabels(question).join('; ') || 'answered'}**`) : ' — _open_';
+    const answer = planAnswered(question) ? (question.known === true ? ' — answered in context' : ` — **${pickedLabels(question).join('; ') || 'answered'}**`) : question.parked === undefined ? ' — _open_' : ` — _open, parked (${question.parked === 'not_now' ? 'not now' : 'not known yet'})_`;
     lines.push(`${indent}- **${question.question}**${answer}`);
     if ((question.text ?? '').trim() !== '') lines.push(`${indent}  > ${(question.text ?? '').trim().split('\n').join(`\n${indent}  > `)}`);
     for (const option of question.options) {
