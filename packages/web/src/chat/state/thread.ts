@@ -1151,6 +1151,8 @@ export class ThreadStore {
         // decided (here, in the Inbox, by someone else): its run moves on; read it, in case its own event is missed
         if (event.approval.status !== 'pending' && this.runs.value.get(event.approval.run)?.status === 'awaiting-approval') { void this.#fetchRuns([event.approval.run], true); }
         if (event.approval.status === 'pending') { this.#raisedFor(event.approval); }
+        // edited by its approver: the run's args changed, so its card reads them again
+        if (event.approval.edited !== undefined) { void this.#fetchRuns([event.approval.run], true); }
         return;
       }
       case 'handler': {

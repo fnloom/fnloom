@@ -58,6 +58,20 @@ export class ApprovalDesk {
   }
 
   /**
+   * Answer an approval and give the hub's answer, throwing its refusal (edited args that don't fit, a change a policy
+   * refuses): what an approval card's Edit and a system's approval component use. Nothing is taken off the list first:
+   * the approval's own event moves it on (an edit the hub asks about again comes back as a fresh card).
+   */
+  async answer(approval: Approval, input: { readonly approve: boolean; readonly remember?: Remember; readonly reason?: string; readonly args?: Json }): Promise<Approval> {
+    const answered = await this.#api.approve.call({
+      approval: approval.id, approve: input.approve, remember: input.remember ?? 'once',
+      ...(input.reason === undefined || input.reason === '' ? {} : { reason: input.reason }), ...(input.args === undefined ? {} : { args: input.args }),
+    });
+    this.heard(answered);
+    return answered;
+  }
+
+  /**
    * Approve (with the filled form of one that asks, `answer`) or decline, once unless `remember` says for longer; false
    * (with `problem` set) when the hub refused.
    */

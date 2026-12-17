@@ -12,7 +12,8 @@
  * collapses to its one line; a tap anywhere on the line opens or closes it. Opened, its foot holds "Details" (the run's
  * details) and "About this fn" (the fn's window), so the fn is one tap further, never in the way of the line. A finished outside action (an MCP
  * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
- * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details.
+ * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details. A call
+ * its approver edited before it ran says so on its line ("edited") and, opened, what changed (`EditedArgs`).
  */
 import { computed, ref, useId } from 'vue';
 import { UiCodeBlock, UiIcon, UiIconButton } from '../../ui/index.ts';
@@ -32,6 +33,7 @@ import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import SubagentPanel from './limits/SubagentPanel.vue';
 import ApprovalWait from '../../components/approvals/ApprovalWait.vue';
+import EditedArgs from '../../components/approvals/EditedArgs.vue';
 import type { RenderView } from './types.ts';
 
 const props = withDefaults(defineProps<{
@@ -142,6 +144,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <span v-if="run.background" class="tag" data-testid="background-tag" title="Running in the background"><UiIcon name="to-background" :size="12" /> background</span>
         <span v-if="instance" class="instance" data-testid="run-instance" :title="`Ran on ${run.system ?? 'its system'}@${instance}`">@{{ instance }}</span>
         <span v-if="run.attempt > 1" class="attempt" :title="`Attempt ${run.attempt}`">×{{ run.attempt }}</span>
+        <span v-if="run.edited" class="tag edited-tag" data-testid="run-edited-tag" title="Its args were changed when it was approved"><UiIcon name="edit" :size="12" /> edited</span>
         <ApprovalWait v-if="run.status === 'awaiting-approval' && (run.raisedAt ?? run.createdAt) !== undefined" compact :since="run.raisedAt ?? run.createdAt ?? 0" :left="run.timeLeft" />
         <span v-if="elapsed !== undefined" class="elapsed" :class="{ ticking: active }">{{ formatDuration(elapsed) }}</span>
         <RunCostTag class="cost" :run="run" />
@@ -153,6 +156,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
     </header>
     <div v-if="!collapsed" class="body">
       <p v-if="showInput" class="input" data-testid="run-input">{{ inputHint }}</p>
+      <EditedArgs v-if="run.edited" :edited="run.edited" :after="run.args" compact />
       <p v-if="showStatus" class="status" data-testid="run-status"><span :class="{ shimmer: active }">{{ words }}</span></p>
       <p v-if="showNotice" class="notice" data-testid="run-notice"><UiIcon name="clock" :size="13" /><span>{{ notice }}</span></p>
       <div v-if="streamed.length > 0" class="streamed" data-testid="run-streamed" aria-live="polite">
@@ -222,6 +226,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 .retried-text { color: var(--text-faint); font-family: var(--font); font-style: italic; }
 .metrics { display: flex; align-items: center; gap: var(--space-2); flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .attempt { color: var(--warn); }
+.edited-tag { color: var(--accent); }
 .instance { padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-dim); font-family: var(--mono); max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ticking { color: var(--accent); }
 .body { display: grid; gap: var(--space-2); min-width: 0; padding: 0 var(--space-3) var(--space-3); }
