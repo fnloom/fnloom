@@ -233,8 +233,10 @@ export type ImageForwardEvent = z.infer<typeof ImageForwardEvent>;
  * `metadata`: fills context items' metadata (their question, when they apply, who asked) and splits an item that
  * answers several questions; without a model of its own (a setting, or `FNLOOM_METADATA_MODEL`) it uses the decide
  * role's model when that model can chat, else the chat role's. `plan`: `hub/ctx_plan`'s model, which lists the
- * questions a plan needs answered and the options for each; it has no default. `sweep_check`: the context sweep's
- * checks (a decision model: same, contradicts, related, should split, misfiled); without a model of its own it uses the
+ * questions a plan needs answered and the options for each; it has no default.
+ * `plan_agent`: the plan agent (`hub/plan_agent`), which researches a plan with read fns and stages cited context into
+ * it (a model that uses tools); without a model of its own (or one pinned in its settings) it uses the chat role's.
+ * `sweep_check`: the context sweep's checks (a decision model: same, contradicts, related, should split, misfiled); without a model of its own it uses the
  * decide role's. `sweep_write`: the context sweep's merged and split texts; without one it uses the metadata role's.
  * `compact`: chat compaction's summaries when a set model should write them instead of the chat's own (always, or only
  * when the chat's prompt cache is likely cold: `records/compaction.ts`); it has no default. `image`: making and editing
@@ -245,7 +247,7 @@ export type ImageForwardEvent = z.infer<typeof ImageForwardEvent>;
  * model of its own it uses the chat role's. `action_messages`: writes the status words of actions that don't come from
  * fns (an MCP server's tools: `action-messages.ts`); without a model of its own it uses the metadata role's.
  */
-export const MODEL_ROLES = ['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'chat_suggest', 'action_messages'] as const;
+export const MODEL_ROLES = ['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'plan_agent', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'chat_suggest', 'action_messages'] as const;
 export const ModelRole = z.enum(MODEL_ROLES);
 export type ModelRole = z.infer<typeof ModelRole>;
 
@@ -254,7 +256,7 @@ export type ModelRole = z.infer<typeof ModelRole>;
  * aeye's `ModelCapability` at compile time; the admin's role editor offers the able models first.
  */
 export const ROLE_CAPABILITY = {
-  chat: 'chat', transcribe: 'hearing', dictate: 'hearing', speak: 'audio', describe: 'vision', ocr: 'vision', decide: 'decision', metadata: 'chat', plan: 'chat',
+  chat: 'chat', transcribe: 'hearing', dictate: 'hearing', speak: 'audio', describe: 'vision', ocr: 'vision', decide: 'decision', metadata: 'chat', plan: 'chat', plan_agent: 'chat',
   sweep_check: 'decision', sweep_write: 'chat', compact: 'chat', image: 'image', source_pick: 'decision', chat_suggest: 'chat', action_messages: 'chat',
 } as const satisfies Record<ModelRole, string>;
 

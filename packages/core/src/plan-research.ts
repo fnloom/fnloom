@@ -63,6 +63,100 @@ export const PlanResearchArgs = z.object({
 });
 export type PlanResearchArgs = z.infer<typeof PlanResearchArgs>;
 
+/** How a research run ended: it finished, stopped at a limit, failed, or was cancelled. */
+export const PLAN_RESEARCH_STOPS = ['done', 'limit', 'failed', 'cancelled'] as const;
+export const PlanResearchStop = z.enum(PLAN_RESEARCH_STOPS);
+export type PlanResearchStop = z.infer<typeof PlanResearchStop>;
+
+/** What a research run did: what it staged (by class), the questions it added, what it cost and took, how it ended. */
+export const PlanResearchResult = z.object({
+  research: RunId.describe('The research run (this run): the staged items cite reads under it.'),
+  agent: RunId.optional().describe('The plan agent\'s own run, under this one.'),
+  staged: z.object({ new: z.number().int().min(0), updates: z.number().int().min(0), conflicts: z.number().int().min(0), duplicate: z.number().int().min(0) })
+    .describe('The context it staged that is still staged, by how each compares with context: new, updates an existing item, conflicts with one, duplicate.'),
+  questions: z.number().int().min(0).describe('How many questions it added to the plan.'),
+  cost: Usd.describe('What it spent in US dollars, its reads and model calls together.'),
+  time: z.number().min(0).describe('How long it took (ms).'),
+  stop: PlanResearchStop.describe('`done`: it finished. `limit`: a limit stopped it. `failed`: it failed. `cancelled`: someone stopped it.'),
+  summary: z.string().max(4000).describe('The plan agent\'s own summary of what it found and what is still open.'),
+  notes: z.array(z.string().max(1000)).max(20).describe('What to know about how it ran: limits lowered to the admin\'s ceilings, and the like.'),
+});
+export type PlanResearchResult = z.infer<typeof PlanResearchResult>;
+
+/**
+ * What makes a chat the plan agent's (`Session.plan`): the plan it researches, its research run, the group it stages
+ * into, which context it may search, the caps of each source, the question it focuses on, and how many items and
+ * questions it may add. The plan agent's own tools read their plan from here, and the hub's gate holds its calls to it.
+ */
+export const PlanScope = z.object({
+  plan: RunId,
+  research: RunId,
+  target: ContextGroupId,
+  sources: PlanSources,
+  /** Each source's caps, by system (`web`) or system and instance (`fs/laptop`). */
+  perSource: z.record(z.string().min(1), PlanSourceCap).default({}),
+  /** The instances it may read with, per system (none listed: any of the system's the person may use). */
+  instances: z.record(SystemName, z.array(InstanceName).min(1)).default({}),
+  focus: QualifiedName.optional(),
+  /** The most items it may stage and questions it may add. */
+  staged: z.number().int().min(0).optional(),
+  questions: z.number().int().min(0).optional(),
+});
+export type PlanScope = z.infer<typeof PlanScope>;
+
+/** The research limits a run gets: what was asked (else the settings' defaults), each lowered to its ceiling, with why. */
+export interface ResolvedResearchLimits {
+  readonly limits: { readonly minutes: number; readonly cost: number; readonly staged: number; readonly questions: number; readonly perSource: NonNullable<PlanResearchLimits['perSource']> };
+  /** Each limit lowered to a ceiling, in words for the person and the caller. */
+  readonly notes: readonly string[];
+}
+
+/** A number limit with its default and ceiling: asked, else the default, never over the ceiling. */
+function held(asked: number | undefined, fallback: number | undefined, ceiling: number | undefined, last: number): { value: number; lowered?: number } {
+  const wanted = asked ?? fallback ?? ceiling ?? last;
+  return ceiling !== undefined && wanted > ceiling ? { value: ceiling, lowered: wanted } : { value: wanted };
+}
+
+/**
+ * The limits a research run keeps to: each one asked for, else the plan agent's default, lowered to its ceiling when
+ * over it (and said so in `notes`). A source's caps are lowered to the ceiling's caps of that source when it has some.
+ */
+export function researchLimits(asked: PlanResearchLimits | undefined, def: Pick<PlanAgentDef, 'defaults' | 'ceilings'>): ResolvedResearchLimits {
+  const notes: string[] = [];
+  const words = { minutes: (n: number) => `${n} minutes`, cost: (n: number) => `$${n.toFixed(2)}`, staged: (n: number) => `${n} staged items`, questions: (n: number) => `${n} questions` } as const;
+  const out = { minutes: 0, cost: 0, staged: 0, questions: 0 };
+  for (const field of ['minutes', 'cost', 'staged', 'questions'] as const) {
+    const last = PLAN_AGENT_DEFAULTS.defaults[field];
+    const one = held(asked?.[field], def.defaults[field], def.ceilings[field], last);
+    out[field] = one.value;
+    if (one.lowered !== undefined) notes.push(`You asked for ${words[field](one.lowered)}; the admin's ceiling for research is ${words[field](one.value)}, so it runs with that.`);
+  }
+  const perSource: Record<string, PlanSourceCap> = { ...def.defaults.perSource };
+  for (const [source, cap] of Object.entries(asked?.perSource ?? {})) perSource[source] = { ...perSource[source], ...cap };
+  for (const [source, ceiling] of Object.entries(def.ceilings.perSource ?? {})) {
+    const cap = perSource[source] ?? {};
+    const next: PlanSourceCap = { ...cap };
+    if (ceiling.calls !== undefined && (cap.calls === undefined || cap.calls > ceiling.calls)) {
+      if (cap.calls !== undefined) notes.push(`You asked for ${cap.calls} calls of ${source}; the admin's ceiling is ${ceiling.calls}, so it runs with that.`);
+      next.calls = ceiling.calls;
+    }
+    if (ceiling.cost !== undefined && (cap.cost === undefined || cap.cost > ceiling.cost)) {
+      if (cap.cost !== undefined) notes.push(`You asked for $${cap.cost.toFixed(2)} of ${source}; the admin's ceiling is $${ceiling.cost.toFixed(2)}, so it runs with that.`);
+      next.cost = ceiling.cost;
+    }
+    perSource[source] = next;
+  }
+  return { limits: { ...out, perSource }, notes };
+}
+
+/** The source a call counts against: its system and instance (`fs/laptop`) when it has a cap, else its system. */
+export function sourceCapOf(perSource: Readonly<Record<string, PlanSourceCap>>, system: string, instance: string | undefined): { readonly key: string; readonly cap: PlanSourceCap } | undefined {
+  const exact = instance === undefined ? undefined : perSource[`${system}/${instance}`];
+  if (exact !== undefined && instance !== undefined) return { key: `${system}/${instance}`, cap: exact };
+  const whole = perSource[system];
+  return whole === undefined ? undefined : { key: system, cap: whole };
+}
+
 // ─── Staged items and the uniqueness check ────────────────────────────────────
 
 /**
@@ -195,6 +289,54 @@ export const PlanAgentDef = z.object({
   maxStagedPerCall: z.number().int().min(1).max(50).default(PLAN_AGENT_DEFAULTS.maxStagedPerCall),
 });
 export type PlanAgentDef = z.infer<typeof PlanAgentDef>;
+
+/** The hub option an admin's plan agent settings are stored in. */
+export const PLAN_AGENT_OPTION = 'planAgent';
+
+/** The plan agent: the hub's agent a plan's research runs (`hub/ctx_plan_research`), its settings laid over its payload. */
+export const PLAN_AGENT_FN = 'hub/plan_agent';
+
+/**
+ * The plan agent's settings as the admin page shows them: the settings in force (the stored ones over the defaults),
+ * whether an admin stored any and who, the built-in instructions they replace, and the agent's versions so far.
+ */
+export const PlanAgentView = z.object({
+  def: PlanAgentDef,
+  stored: z.boolean(),
+  setBy: z.string().optional(),
+  updatedAt: Timestamp.optional(),
+  /** The agent's built-in instructions (what `instructions` replaces when set). */
+  base: z.string(),
+  /** The defaults every setting falls back to. */
+  defaults: PlanAgentDef,
+  /** The plan agent's versions, newest first: one for each change of its settings. */
+  versions: z.array(z.object({ version: z.string(), at: Timestamp, by: z.string().optional() })),
+});
+export type PlanAgentView = z.infer<typeof PlanAgentView>;
+
+/** Save the plan agent's settings (`def`), or reset them to the defaults (`reset`). */
+export const SetPlanAgentArgs = z.object({
+  def: PlanAgentDef.optional().describe('The settings to save: instructions, model, steps, research limits, the uniqueness check. Leave out with `reset`.'),
+  reset: z.boolean().optional().describe('True puts every setting back to its default.'),
+});
+export type SetPlanAgentArgs = z.infer<typeof SetPlanAgentArgs>;
+
+/** One system research may read with, as the research form offers it: its read fns and its instances. */
+export const PlanResearchSystem = z.object({
+  system: SystemName,
+  title: z.string(),
+  reads: z.number().int().min(0),
+  instances: z.array(z.object({ name: InstanceName, title: z.string(), connected: z.boolean() })),
+});
+export type PlanResearchSystem = z.infer<typeof PlanResearchSystem>;
+
+/** What the research form and its approval card offer: the systems with read fns, and the limits' defaults and ceilings. */
+export const PlanResearchChoices = z.object({
+  systems: z.array(PlanResearchSystem),
+  defaults: PlanResearchLimits,
+  ceilings: PlanResearchLimits,
+});
+export type PlanResearchChoices = z.infer<typeof PlanResearchChoices>;
 
 // ─── The agent's staging tool ─────────────────────────────────────────────────
 

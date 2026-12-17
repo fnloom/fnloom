@@ -66,6 +66,7 @@ export function registerPersonFns(fns: HubFns, ops: PersonFnOps): void {
     search_decision_get: run(ADMIN_READ_ENDPOINTS.search_decision_get, () => ops.adminReads().search_decision_get),
     ctx_injections_list: run(ADMIN_READ_ENDPOINTS.ctx_injections_list, () => ops.adminReads().ctx_injections_list),
     ctx_new_status_get: run(ADMIN_READ_ENDPOINTS.ctx_new_status_get, () => ops.adminReads().ctx_new_status_get),
+    plan_agent_get: run(ADMIN_READ_ENDPOINTS.plan_agent_get, () => ops.adminReads().plan_agent_get),
     system_store: run(ADMIN_READ_ENDPOINTS.system_store, () => ops.adminReads().system_store),
     system_store_move_state: run(ADMIN_READ_ENDPOINTS.system_store_move_state, () => ops.adminReads().system_store_move_state),
     system_store_backups: run(ADMIN_READ_ENDPOINTS.system_store_backups, () => ops.adminReads().system_store_backups),

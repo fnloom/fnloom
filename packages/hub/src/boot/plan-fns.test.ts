@@ -3,7 +3,7 @@
  * planning refused because a model isn't set, or because the model gave nothing, fails the run with the reason the
  * agent passes on; anything else fails it as it is.
  */
-import { ActorId, mintId, QualifiedName, type ContextPlan, type Json, type OutcomeWire, type RunId } from '@fnloom/core';
+import { ActorId, mintId, QualifiedName, type ContextPlan, type Json, type OutcomeWire, type RunId, type SessionId } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { HubFns } from '../execution/executors.ts';
 import type { ExecutionJob } from '../execution/ports.ts';
@@ -83,28 +83,30 @@ describe('the plan fns', () => {
 });
 
 describe('the plan agent\'s tools', () => {
-  it('work on the plan of the research run they are called in, as its person, and refuse outside one', async () => {
+  it('work on the plan of the chat they are called in, as its person, within its limits, and refuse outside one', async () => {
     const research = mintId('run');
-    const scope = { plan: PLAN_RUN, research, target: 'people/act_ada' };
-    const seen: Array<{ readonly op: string; readonly scope: unknown; readonly args: unknown; readonly actor?: ActorId }> = [];
-    const inside = mintId('run');
+    const scope = { plan: PLAN_RUN, research, target: 'people/act_ada', staged: 7 };
+    const seen: Array<{ readonly op: string; readonly scope: unknown; readonly args: unknown; readonly actor?: ActorId; readonly most?: number | undefined }> = [];
+    const inside = mintId('session');
     const staging = {
-      scopeOf: (run: RunId) => (run === inside ? Promise.resolve(scope) : Promise.reject(new RunRefused(fnError('caller', 'the plan agent\'s tools work only inside a plan\'s research', 'not-research')))),
+      scopeOf: (session: SessionId | undefined) => (session === inside ? Promise.resolve(scope) : Promise.reject(new RunRefused(fnError('caller', 'the plan agent\'s tools work only inside a plan\'s research', 'not-research')))),
       read: (on: unknown, args: unknown) => { seen.push({ op: 'read', scope: on, args }); return Promise.resolve({ run: PLAN_RUN, plan: PLAN, notes: [], staged: [] }); },
-      stage: (on: unknown, items: unknown, who: { actor: ActorId }) => { seen.push({ op: 'stage', scope: on, args: items, actor: who.actor }); return Promise.resolve({ staged: [], refused: [] }); },
+      stage: (on: unknown, items: unknown, who: { actor: ActorId }, options: { most?: number }) => { seen.push({ op: 'stage', scope: on, args: items, actor: who.actor, most: options.most }); return Promise.resolve({ staged: [], refused: [] }); },
     };
     const fns = new HubFns();
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the fakes answer only what the tools call
     registerPlanFns(fns, () => ({}) as ContextPlans, () => staging as unknown as StagedContext);
-    const call = (run: RunId, fn: string, args: Json): Promise<OutcomeWire> => fns.execute(
+    const call = (session: SessionId | undefined, fn: string, args: Json): Promise<OutcomeWire> => fns.execute(
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the fns read only the run and its request
-      { run: { id: run, fn: QualifiedName.parse(`hub/${fn}`) }, request: { args, run: { id: run, user: { id: ADA } } } } as unknown as ExecutionJob,
+      { run: { id: research, fn: QualifiedName.parse(`hub/${fn}`) }, request: { args, run: { id: research, user: { id: ADA }, session } } } as unknown as ExecutionJob,
       new AbortController().signal,
     );
     expect(await call(inside, 'plan_read', {})).toMatchObject({ status: 'done', result: { run: PLAN_RUN } });
     const item = { title: 'Limit', question: 'What is the limit?', when: 'When exporting.', text: 'Ten thousand rows.', sources: [{ type: 'person', by: 'act_ada', at: 1 }] };
     expect(await call(inside, 'plan_stage', { items: [item] })).toMatchObject({ status: 'done', result: { staged: [], refused: [] } });
-    expect(seen).toEqual([{ op: 'read', scope, args: {} }, { op: 'stage', scope, args: [item], actor: ADA }]);
-    expect(await call(mintId('run'), 'plan_read', {})).toMatchObject({ status: 'failed', error: { message: containing('only inside a plan\'s research') } });
+    // the research's `staged` limit goes with each stage call
+    expect(seen).toEqual([{ op: 'read', scope, args: {} }, { op: 'stage', scope, args: [item], actor: ADA, most: 7 }]);
+    expect(await call(mintId('session'), 'plan_read', {})).toMatchObject({ status: 'failed', error: { message: containing('only inside a plan\'s research') } });
+    expect(await call(undefined, 'plan_read', {})).toMatchObject({ status: 'failed', error: { message: containing('only inside a plan\'s research') } });
   });
 });

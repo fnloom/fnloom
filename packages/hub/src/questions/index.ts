@@ -12,6 +12,7 @@
  * - `plan-match.ts`: the plan's own matching of questions to existing items (the seam `hub/ctx_plan` builds on).
  * - `plan-prompts.ts`, `planner.ts`, `plans.ts`: `hub/ctx_plan`'s planner, and plans read, listed, answered and grown
  *   (each plan is its run's saved result, changed with `RunService.updateResult`).
+ * - `plan-agent-def.ts`: the plan agent's settings (an admin's, laid over `hub/plan_agent`); `research.ts`: a research run.
  * - `staging.ts`, `uniqueness.ts`: context a plan's research stages (status `staged`, cited, verified) and the hub's
  *   own check of it against context (new, updates, conflicts, duplicate); `plan-rows.ts`: an item's notes and plan links,
  *   removed with it.
@@ -19,7 +20,7 @@
  * The resources module builds it (`createContextQuestions`), beside the context library.
  */
 import type { Logger } from '@ayepi/log';
-import { seesOrigin, type ActorId, type ContextRecord, type QualifiedName, type ResolvedRole, type RunId } from '@fnloom/core';
+import { seesOrigin, type ActorId, type ContextRecord, type ModelChoice, type QualifiedName, type ResolvedRole, type RunId } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import type { ContextGraph } from '../contextor/index.ts';
 import type { LlmGateway, RunService } from '../execution/index.ts';
@@ -36,7 +37,9 @@ import { contextIndexItems } from '../index/indexer.ts';
 import { ContextReview } from './review.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import { QuestionsWorker } from './worker.ts';
-import { defaultPlanAgentDef, StagedContext } from './staging.ts';
+import { StagedContext } from './staging.ts';
+import { PlanAgentSettings } from './plan-agent-def.ts';
+import type { Catalog } from '../catalog/index.ts';
 import { StagedUniqueness } from './uniqueness.ts';
 
 /** The services of context as questions (`ResourceServices.questions`). */
@@ -52,6 +55,8 @@ export interface ContextQuestions {
   readonly uniqueness: StagedUniqueness;
   /** Staged context and the plan agent's tools over its plan; absent without context owners (tests of this module alone). */
   readonly staging?: StagedContext;
+  /** The plan agent's settings (an admin's, laid over `hub/plan_agent`). */
+  readonly planAgent: PlanAgentSettings;
   /**
    * For `hub/ctx_plan`: each question matched to the existing item that asks the same, if any (open plan questions
    * included, which nothing else searches). Needs a decision model: undefined while none is set.
@@ -75,6 +80,10 @@ export interface ContextQuestionsDeps {
   readonly metadataModel: () => Promise<ResolvedRole | undefined>;
   /** The plan role's model now (`ModelRoles.resolve('plan')`). */
   readonly planModel: () => Promise<ResolvedRole | undefined>;
+  /** A model an admin pinned (the plan agent's check model), against what providers offer now; undefined when it can't be used. */
+  readonly resolveModel?: (model: ModelChoice) => Promise<ResolvedRole | undefined>;
+  /** The catalog, so saving the plan agent's settings declares the agent again with them; absent in tests of this module alone. */
+  readonly catalog?: () => Pick<Catalog, 'manifest' | 'importManifest'>;
   /** Whether an embedder is up now. */
   readonly embedderReady: () => boolean;
   /** Runs, whose saved results are plans. */
@@ -132,16 +141,17 @@ export function createContextQuestions(deps: ContextQuestionsDeps): ContextQuest
   const plans = new ContextPlans({
     store, clock, log, planner, planModel: deps.planModel, decideReady: async () => (await checker.model()) !== undefined, embedderReady: deps.embedderReady, runs: deps.runs, write,
   });
+  const planAgent = new PlanAgentSettings({ store, clock, log, ...(deps.catalog === undefined ? {} : { catalog: deps.catalog }) });
   const uniqueness = new StagedUniqueness({
     store, search: deps.search, decider: deps.decider, llm: deps.llm, clock,
-    // an LLM check uses the plan role's model (a model the admin pins in the plan agent's settings comes with them)
-    llmModel: () => deps.planModel(),
+    // an LLM check uses the model the admin pinned in the plan agent's settings, else the plan role's
+    llmModel: (check) => (check.model === undefined || deps.resolveModel === undefined ? deps.planModel() : deps.resolveModel(check.model)),
     sees: async (record, who) => (owners === undefined ? seesOrigin(record.origin, who) : owners().sees(record, who)),
   });
   const staging = owners === undefined ? undefined : new StagedContext({
     store, clock, log, owners, plans: () => plans, uniqueness: () => uniqueness,
-    // the admin's stored settings come with the plan agent; until then, the defaults
-    def: () => Promise.resolve(defaultPlanAgentDef()),
+    // the admin's stored settings (with their defaults)
+    def: () => planAgent.def(),
   });
-  return { review, worker, extractor, writer, checker, plans, uniqueness, ...(staging === undefined ? {} : { staging }), matchPlanQuestions: match };
+  return { review, worker, extractor, writer, checker, plans, uniqueness, planAgent, ...(staging === undefined ? {} : { staging }), matchPlanQuestions: match };
 }

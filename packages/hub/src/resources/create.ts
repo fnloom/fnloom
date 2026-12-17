@@ -89,6 +89,12 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     store, bus, log, clock, hubActor, graph: () => hub.contextor.graph, indexer: () => hub.index.indexer, search: () => hub.index.search,
     decider: () => hub.models.decider, llm: () => hub.execution.llm, metadataModel: () => hub.models.roles.resolve('metadata'),
     planModel: () => hub.models.roles.resolve('plan'), embedderReady: () => hub.index.embedders.active() !== undefined, runs: () => hub.execution.runs,
+    // the plan agent's check model, when an admin pinned one; saving its settings declares the agent again
+    resolveModel: async (model) => {
+      const resolved = await hub.models.roles.resolveModel('plan', { model });
+      return 'model' in resolved ? resolved : undefined;
+    },
+    catalog: () => hub.catalog,
     settings: {
       batch: settings.FNLOOM_CONTEXT_METADATA_BATCH, interval: settings.FNLOOM_CONTEXT_METADATA_INTERVAL,
       maxSplit: settings.FNLOOM_CONTEXT_SPLIT_MAX, nearest: settings.FNLOOM_CONTEXT_DUPLICATE_NEAREST, minChars: settings.FNLOOM_CONTEXT_MIN_CHARS,

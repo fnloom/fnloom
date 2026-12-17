@@ -63,7 +63,7 @@ export function defaultChoice(role: ModelRole, defaults: RoleDefaults): RoleChoi
     // pictures are made and edited only once an admin picks a model: image fns are unavailable, with why, until then
     // the source file picker borrows the decide role's model, chat suggestions the chat role's, and action messages the
     // metadata role's, when they have none of their own (`StoreModelRoles.get`)
-    case 'speak': case 'describe': case 'ocr': case 'sweep_check': case 'sweep_write': case 'compact': case 'image': case 'source_pick': case 'chat_suggest': case 'action_messages': return undefined;
+    case 'speak': case 'describe': case 'ocr': case 'sweep_check': case 'sweep_write': case 'compact': case 'image': case 'source_pick': case 'chat_suggest': case 'action_messages': case 'plan_agent': return undefined;
   }
 }
 
@@ -74,7 +74,7 @@ export const SWEEP_BORROWS = { sweep_check: 'decide', sweep_write: 'metadata' } 
  * Decisions role's), chat suggestions (the Chat role's) and action messages (the Context metadata role's: a small chat
  * model).
  */
-export const ROLE_BORROWS = { ...SWEEP_BORROWS, source_pick: 'decide', chat_suggest: 'chat', action_messages: 'metadata' } as const satisfies Partial<Record<ModelRole, ModelRole>>;
+export const ROLE_BORROWS = { ...SWEEP_BORROWS, source_pick: 'decide', chat_suggest: 'chat', action_messages: 'metadata', plan_agent: 'chat' } as const satisfies Partial<Record<ModelRole, ModelRole>>;
 /** A role that borrows another's model. */
 type BorrowingRole = keyof typeof ROLE_BORROWS;
 const borrows = (role: ModelRole): role is BorrowingRole => Object.hasOwn(ROLE_BORROWS, role);

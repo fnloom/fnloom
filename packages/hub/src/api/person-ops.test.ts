@@ -32,6 +32,7 @@ describe('adminReadOperations', () => {
       search_decision_get: () => ops.search_decision_get({}, member),
       ctx_injections_list: () => ops.ctx_injections_list({}, member),
       ctx_new_status_get: () => ops.ctx_new_status_get({}, member),
+      plan_agent_get: () => ops.plan_agent_get({}, member),
       system_store: () => ops.system_store({ system: fs }, member),
       system_store_move_state: () => ops.system_store_move_state({ system: fs }, member),
       system_store_backups: () => ops.system_store_backups({ system: fs }, member),

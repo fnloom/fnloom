@@ -166,6 +166,8 @@ export const PlanResearchRun = z.object({
   time: z.number().min(0),
   stop: z.string().max(200).optional(),
   summary: z.string().max(4000).optional(),
+  /** The questions it added to the plan (its research limits count them). */
+  questions: z.array(QualifiedName).default([]),
 });
 export type PlanResearchRun = z.infer<typeof PlanResearchRun>;
 

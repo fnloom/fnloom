@@ -82,6 +82,9 @@ import { fnsModule } from '../fns/create.ts';
 import { workersModule } from '../workers/create.ts';
 import { taskZips } from '../workers/zips.ts';
 import { eventsModule } from '../events/index.ts';
+import { readPlanAgentDef, withPlanAgentDef } from '../questions/plan-agent-def.ts';
+import { planResearchOf } from './plan-research.ts';
+import type { HubStore } from '../store/index.ts';
 
 /** What the production modules can be given instead of their defaults (tests, the e2e hub). */
 export interface ModuleSeams {
@@ -97,10 +100,11 @@ export interface ModuleSeams {
  * Import the hub's own contract, with the hub fns extensions add, so its agent and fns resolve like any system's.
  * Refused entries fail the start.
  */
-async function importHubContract(catalog: Catalog, log: Logger, added: readonly FnDecl[]): Promise<void> {
+async function importHubContract(catalog: Catalog, log: Logger, added: readonly FnDecl[], store: HubStore): Promise<void> {
   // its fns in their API groups, so the catalog writes the hub's API index like any system's; its context files
-  // (packages/hub/context/: the hub's features, injected into the chat agents) join its context
-  const report = await catalog.importManifest(await hubManifest(added));
+  // (packages/hub/context/: the hub's features, injected into the chat agents) join its context; the plan agent with
+  // an admin's settings laid over it (`questions/plan-agent-def.ts`), so a restart keeps them and makes no new version
+  const report = await catalog.importManifest(withPlanAgentDef(await hubManifest(added), await readPlanAgentDef(store)));
   if (report.refused.length > 0) {
     throw new Error(`the hub's own contract was refused: ${report.refused.map((r) => `${r.name}: ${r.problems.join('; ')}`).join(' | ')}`);
   }
@@ -185,7 +189,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           dataStep(HUB_DATA_STEPS.defaultAccounts, () => markDefaultAccounts(store)),
         ], { version: HUB_INFO.version, clock });
         await catalog.indexStoredFns();
-        await importHubContract(catalog, context.hub.log, context.extensionFns?.decls() ?? []);
+        await importHubContract(catalog, context.hub.log, context.extensionFns?.decls() ?? [], context.hub.store);
         // a role set or cleared turns the fns that need it on or off
         context.hub.bus.subscribe('model.role.changed', ({ role }) => {
           catalog.refreshRoles([role]).catch((error: unknown) => { context.hub.log.error('catalog.roles.refresh.failed', { role }, error); });
@@ -352,7 +356,7 @@ export function registerHubContract(
   registerPersonFns(module.hubFns, {
     person: () => (person ??= personOperations(hub)), explore: () => (explore ??= exploreOperations(hub)), adminReads: () => (adminReads ??= adminReadOperations(hub)),
   });
-  registerPlanFns(module.hubFns, () => hub.resources.questions.plans, () => hub.resources.questions.staging);
+  registerPlanFns(module.hubFns, () => hub.resources.questions.plans, () => hub.resources.questions.staging, { research: () => planResearchOf(hub), store: () => hub.store });
   registerDataFns(module.hubFns, { data: () => hub.data, access: (actor) => hub.access.scope(actor) });
   // the hub data query (`hub/records_*`): types, queries written in words and saved as `hub/data.<name>`, their runs
   registerDataQueryFns(module.hubFns, {

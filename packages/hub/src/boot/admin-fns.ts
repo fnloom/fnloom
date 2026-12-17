@@ -74,6 +74,7 @@ export function registerAdminFns(fns: HubFns, ops: () => AdminOperations): void 
     ctx_injection_set: run(ADMIN_ENDPOINTS.ctx_injection_set, (o) => o.ctx_injection_set),
     ctx_reextract: run(ADMIN_ENDPOINTS.ctx_reextract, (o) => o.ctx_reextract),
     ctx_new_status_set: run(ADMIN_ENDPOINTS.ctx_new_status_set, (o) => o.ctx_new_status_set),
+    plan_agent_set: run(ADMIN_ENDPOINTS.plan_agent_set, (o) => o.plan_agent_set),
   };
   for (const name of ADMIN_FN_NAMES) { fns.register(hub.fns[name], impls[name]); }
 }

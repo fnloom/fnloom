@@ -21,18 +21,21 @@ import { contiguousTail, shortenResults, summarise, type Exchange } from './hist
 import type {
   ChosenContext, ChosenFn, Contextor, ContextorDeps, ContextorFactories, ContextorInput, DynamicAsk, ExchangeSummary, FnView, Selection,
 } from './index.ts';
-import { contextBlock, earlierBlock, listedContextElement, listedLine } from './render.ts';
+import { contextBlock, earlierBlock, fencedContext, listedContextElement, listedLine } from './render.ts';
 import { broughtFns, sizedChoices, withImports } from './brought.ts';
 import { baseScore, metricSettings, spread, wordShare, words, type Edge, type Signals } from './score.ts';
 import { metricDefaults } from './env.ts';
 import { forModel, usable } from './views.ts';
 
-/** The text of a context item at a detail. Dynamic context not yet written by its system (`DynamicContext`) shows its summary at `full`. */
+/**
+ * The text of a context item at a detail. Dynamic context not yet written by its system (`DynamicContext`) shows its
+ * summary at `full`. Text a plan's research found on the web is fenced as untrusted (`fencedContext`).
+ */
 export function contextText(record: ContextRecord, detail: Detail): string {
   switch (detail) {
     case 'listed': return listedLine(record.name, record.decl.description);
-    case 'signature': return record.decl.summary ?? record.decl.description;
-    case 'full': return record.decl.content ?? record.decl.summary ?? record.decl.description;
+    case 'signature': return fencedContext(record, record.decl.summary ?? record.decl.description);
+    case 'full': return fencedContext(record, record.decl.content ?? record.decl.summary ?? record.decl.description);
   }
 }
 

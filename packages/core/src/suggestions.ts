@@ -30,6 +30,7 @@ import { NOTIFY_ME_OPTION, NotifyMeSettings } from './notify-me.ts';
 import { EVENTS_OPTION, EventsHubSettings } from './events.ts';
 import { CHATGPT_HOST_OPTION } from './chatgpt-plan.ts';
 import { CHAT_SETTINGS_POLICY_OPTION, ChatSettingsPolicy } from './chat-policy.ts';
+import { PLAN_AGENT_OPTION, PlanAgentDef } from './plan-research.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
 export const SUGGESTION_DECIDERS = ['score', 'decision', 'graph'] as const;
@@ -290,5 +291,7 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(CHAT_SETTINGS_POLICY_OPTION), value: ChatSettingsPolicy, setBy: ActorId, updatedAt: Timestamp }),
   /** This hub's id for OpenAI, for people's ChatGPT plans (`chatgpt-plan.ts`). */
   z.object({ key: z.literal(CHATGPT_HOST_OPTION), value: z.string(), setBy: ActorId, updatedAt: Timestamp }),
+  /** The plan agent's settings (`plan-research.ts`): its instructions, model, steps, research limits and the uniqueness check. */
+  z.object({ key: z.literal(PLAN_AGENT_OPTION), value: PlanAgentDef, setBy: ActorId, updatedAt: Timestamp }),
 ]);
 export type HubOption = z.infer<typeof HubOption>;

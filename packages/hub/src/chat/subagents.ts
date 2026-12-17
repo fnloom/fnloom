@@ -15,7 +15,7 @@
  * and a long transcript would cost each of its steps.
  */
 import {
-  isSettled, Json, mintId, SUBAGENT_FN, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ReceivedFrom, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
+  isSettled, Json, mintId, PLAN_AGENT_FN, SUBAGENT_FN, type PlanScope, type SessionInstances, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ReceivedFrom, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
   type SubagentResolvedLimits, type SubagentScope, type Turn, type TurnId,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -70,6 +70,27 @@ export interface SubagentStart {
   readonly command: string;
 }
 
+/**
+ * What starting the plan agent takes (`hub/ctx_plan_research`): the research run, its turn and chat, the plan scope,
+ * the fns it may use (patterns), the instances it reads with, its limits and model, and its command.
+ */
+export interface PlanAgentStart {
+  /** The research run (`hub/ctx_plan_research`): the agent's run is its child. */
+  readonly run: Pick<Run, 'id' | 'caller' | 'priority'>;
+  readonly turn: Turn;
+  /** The chat the research run is in, if any: the agent's approvals show there and its spend counts in its budgets. */
+  readonly session: Session | undefined;
+  readonly plan: PlanScope;
+  /** The fns it may use: the chosen systems' fns as patterns, and its own tools. */
+  readonly fns: readonly string[];
+  readonly instances?: SessionInstances | undefined;
+  readonly limits: ResolvedLimits;
+  readonly scopeLimits: SubagentResolvedLimits;
+  readonly model?: ModelChoice | undefined;
+  readonly command: string;
+  readonly title: string;
+}
+
 /** A subagent that started: its chat, its turn and its agent run, and when that settles. */
 export interface StartedSubagent {
   readonly session: SessionId;
@@ -115,7 +136,7 @@ export class StoreSubagentService {
 
   /** Make the subagent's chat, send its command there and start its agent under the `hub/subagent` run. */
   async start(input: SubagentStart): Promise<StartedSubagent> {
-    const { store, clock, random, log } = this.#deps;
+    const { clock, random, log } = this.#deps;
     const from = input.session;
     const fn = from?.agent ?? DEFAULT_AGENT;
     const agent = await this.#people.agent(fn);
@@ -150,6 +171,65 @@ export class StoreSubagentService {
       archived: false,
     };
     // no state of its own: its fns read and write the calling chat's (`SubagentScope.state`, `TableStateService`)
+    const started = await this.#begin(session, input, agent.id);
+    log.info('chat.subagent.started', { run: input.run.id, session: session.id, turn: started.turn.id, agent: started.run, level: input.scope.level });
+    return started;
+  }
+
+  /**
+   * Start the plan agent for a plan's research (`hub/ctx_plan_research`): a subagent's chat of its own, hidden, for the
+   * same person, with the agent `hub/plan_agent`, fn mode `read` (the hub's gate lets only its own tools through
+   * beyond reads: `fns/gate.ts`), the chosen systems' fns and its tools as its only fns (`SubagentScope.fns`), the
+   * chosen instances, no subagents of its own, and the plan it researches (`Session.plan`). Its chat's ledger is the
+   * calling chat's, as a subagent's is; its turn sits under the research run's.
+   */
+  async startPlanAgent(input: PlanAgentStart): Promise<StartedSubagent> {
+    const { random, clock, log } = this.#deps;
+    const from = input.session;
+    const agent = await this.#people.agent(PLAN_AGENT_FN);
+    const person = input.turn.user.id;
+    const now = clock();
+    const above = from?.subagent;
+    const scope: SubagentScope = {
+      run: input.run.id, turn: input.turn.id, ...(from === undefined ? {} : { chat: above?.chat ?? from.id }),
+      ...(from === undefined ? {} : { state: above?.state ?? from.id }),
+      level: (above?.level ?? 0) + 1, depthLeft: 0, fns: [[...input.fns]],
+      ...(input.scopeLimits.maxSteps === undefined ? {} : { maxSteps: input.scopeLimits.maxSteps }), limits: input.scopeLimits,
+    };
+    const session: Session = {
+      id: mintId('session', random),
+      title: clip(input.title, this.#deps.settings.chat.FNLOOM_TITLE_LENGTH),
+      owner: person,
+      agent: PLAN_AGENT_FN,
+      fnMode: 'read',
+      ...modelOf(input.model),
+      // every system's context may be searched (`plan.sources` narrows it); its fns are held to the chosen systems by `scope.fns`
+      systems: 'all',
+      ...(input.instances === undefined || Object.keys(input.instances).length === 0 ? {} : { instances: input.instances }),
+      participants: [
+        { actor: person, role: 'owner', notify: 'none', joinedAt: now },
+        { actor: agent.id, role: 'agent', notify: 'none', joinedAt: now },
+      ],
+      ...(from === undefined ? {} : { forkOf: from.forkOf ?? from.id }),
+      subagentOf: input.run.id,
+      subagent: scope,
+      plan: input.plan,
+      tools: [],
+      context: [],
+      status: 'running',
+      transcript: [],
+      createdAt: now,
+      updatedAt: now,
+      archived: false,
+    };
+    const started = await this.#begin(session, { run: input.run, turn: input.turn, limits: input.limits, command: input.command }, agent.id);
+    log.info('chat.plan-agent.started', { run: input.run.id, session: session.id, turn: started.turn.id, agent: started.run, plan: input.plan.plan });
+    return started;
+  }
+
+  /** Store a subagent's chat, send its command there and start its agent under the run that asked for it. */
+  async #begin(session: Session, input: Pick<SubagentStart, 'run' | 'turn' | 'limits' | 'command'>, caller: ActorId): Promise<StartedSubagent> {
+    const { store } = this.#deps;
     await store.table('sessions').insert(session);
     const turn = await this.#turns.subagentTurn({
       session, author: input.run.caller, text: input.command, user: input.turn.user, actor: input.turn.actor, client: input.turn.client, limits: input.limits, parentTurn: input.turn.id,
@@ -157,7 +237,7 @@ export class StoreSubagentService {
     let started: Awaited<ReturnType<ChatDeps['runs']['start']>>;
     try {
       started = await this.#deps.runs.start({
-        fn, args: {}, turn: turn.id, session: session.id, parent: input.run.id, key: SUBAGENT_KEY, actor: input.turn.actor, caller: agent.id,
+        fn: session.agent, args: {}, turn: turn.id, session: session.id, parent: input.run.id, key: SUBAGENT_KEY, actor: input.turn.actor, caller,
         priority: input.run.priority, background: false, handlers: [], budget: { cost: input.limits.turn.cost, time: input.limits.turn.time },
       });
     } catch (error) {
@@ -165,7 +245,6 @@ export class StoreSubagentService {
       throw error;
     }
     await store.table('turns').update(turn.id, { root: started.run });
-    log.info('chat.subagent.started', { run: input.run.id, session: session.id, turn: turn.id, agent: started.run, level: input.scope.level });
     return { session: session.id, turn: { ...turn, root: started.run }, run: started.run, settled: started.settled };
   }
 

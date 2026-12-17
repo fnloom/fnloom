@@ -164,6 +164,7 @@ export function adminReadOperations(hub: HubServices): AdminReadOperations {
     search_decision_get: (_data, user) => { needAdmin(user); return hub.fns.decisions.settings(); },
     ctx_injections_list: async (data, user) => { needAdmin(user); return injectionsPage(injectionDeps(hub), data, user.id); },
     ctx_new_status_get: (_data, user) => { needAdmin(user); return hub.resources.questions.review.newContextStatus(); },
+    plan_agent_get: (_data, user) => { needAdmin(user); return hub.resources.questions.planAgent.view(); },
     system_store: (data, user) => { needAdmin(user); return storeOps(hub).view(data); },
     system_store_move_state: (data, user) => { needAdmin(user); return storeOps(hub).moveState(data); },
     system_store_backups: (data, user) => { needAdmin(user); return storeOps(hub).backups(data); },

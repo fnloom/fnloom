@@ -53,6 +53,7 @@ import {
   ContextStatusArgs, ContextStatusResult, NewContextStatus, NewContextStatusView,
 } from './context-questions.ts';
 import { ContextAnswerArgs, ContextAnswerResult, ContextPlanGetArgs, ContextPlansPage, ContextPlansQuery, ContextPlanView } from './context-plan.ts';
+import { PlanAgentView, PlanResearchChoices, SetPlanAgentArgs } from './plan-research.ts';
 import { ContextTrace, ContextTraceArgs, ContextTraceId, ContextTracesPage, ContextTracesQuery, TraceStep } from './context-trace.ts';
 import {
   ContextActivityQuery, ContextActivityView, ContextCostsQuery, ContextCostsView, ContextDatasetArgs, ContextDatasetResult, ContextFeedbackArgs, ContextFeedbackId, ContextFeedbackPage,
@@ -1051,15 +1052,29 @@ export const contextSourcesSlice = spec({
 /**
  * Context plans (`hub/ctx_plan`): the Context page's list, one plan as it is now (or as markdown), and answering one.
  * Everyone who can see context may; each runs the operation its hub fn runs (`hub/ctx_plan_get`, `hub/ctx_answer`).
- * A plan is made, and planned deeper, by running its fn in a chat, so its progress shows on its card.
+ * A plan is made, planned deeper and researched by running its fn in a chat, so its progress shows on its card; the
+ * research form reads what it may offer first (`planResearchChoices`). Admins read and change the plan agent's settings
+ * (`planAgent`, `setPlanAgent`: what `hub/plan_agent_get` and `hub/plan_agent_set` run).
  */
-export const contextPlanSlice = spec({
-  endpoints: use(tel, hubAuth).group({
-    contextPlans: { body: ContextPlansQuery, response: ContextPlansPage, ws: 'contextPlans' },
-    contextPlan: { body: ContextPlanGetArgs, response: ContextPlanView, ws: 'contextPlan' },
-    answerPlan: { body: ContextAnswerArgs, response: ContextAnswerResult, ws: 'answerPlan' },
+export const contextPlanSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      contextPlans: { body: ContextPlansQuery, response: ContextPlansPage, ws: 'contextPlans' },
+      contextPlan: { body: ContextPlanGetArgs, response: ContextPlanView, ws: 'contextPlan' },
+      answerPlan: { body: ContextAnswerArgs, response: ContextAnswerResult, ws: 'answerPlan' },
+      /** The systems research may read with for the person (each with its read fns and instances), and the limits it gets. */
+      planResearchChoices: { body: z.object({}), response: PlanResearchChoices, ws: 'planResearchChoices' },
+    }),
   }),
-});
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** The plan agent's settings, its built-in instructions and defaults, and its versions. */
+      planAgent: { body: z.object({}), response: PlanAgentView, ws: 'planAgent' },
+      /** Save the plan agent's settings, or put them back to the defaults: the agent gets a new version either way. */
+      setPlanAgent: { body: SetPlanAgentArgs, response: PlanAgentView, ws: 'setPlanAgent' },
+    }),
+  }),
+);
 
 /** Chat modes and contextors: model limits, and a dry run of what a message's prompt would hold. */
 export const contextorSlice = mergeSpecs(

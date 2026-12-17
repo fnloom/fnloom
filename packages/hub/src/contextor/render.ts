@@ -5,7 +5,7 @@
  * same. Fn and context cards are the one XML of `xml.ts`.
  */
 import {
-  fnLabel, problemLine, RESULT_TABLE_INSTRUCTION, type ChatModeType, type ContextCrawlResult, type ContextRecord, type CrawledContext, type CrawlSkip, type CrawlStopReason, type Detail, type FnBlock, type FnExample, type FnMode, type FnRefusal, type FnRecord, type InputProblem, type QualifiedName,
+  fenceUntrusted, fnLabel, isFenced, problemLine, RESULT_TABLE_INSTRUCTION, type ChatModeType, type ContextCrawlResult, type ContextRecord, type CrawledContext, type CrawlSkip, type CrawlStopReason, type Detail, type FnBlock, type FnExample, type FnMode, type FnRefusal, type FnRecord, type InputProblem, type QualifiedName,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import { fnMode } from '../link/review-summary.ts';
@@ -221,6 +221,24 @@ export function contextBlock(chosen: Pick<ChosenContext, 'detail' | 'text' | 'ch
     key: chosen.name, title: chosen.title, detail: chosen.detail === 'full' ? undefined : 'summary', text: chosen.text,
     parts: [...broughtParts(chosen.fns), choicesPart(chosen.choices)],
   }).toString();
+}
+
+/** The tag of context whose text came from outside (a plan's research cited a web page for it). */
+export const UNTRUSTED_SOURCE_TAG = 'untrusted-source';
+
+/**
+ * Whether a context item's text came from outside the hub: a plan's research found it on a web page (its origin cites a
+ * URL, or it is tagged `untrusted-source`). Such text is fenced wherever the prompt shows it (`fencedContext`).
+ */
+export function untrustedContext(record: Pick<ContextRecord, 'origin' | 'decl'>): boolean {
+  return record.decl.tags.includes(UNTRUSTED_SOURCE_TAG) || (record.origin?.type === 'plan' && record.origin.sources.some((source) => source.type === 'url'));
+}
+
+/** A context item's text as the prompt shows it: fenced as untrusted when it came from outside (`untrustedContext`). */
+export function fencedContext(record: Pick<ContextRecord, 'name' | 'origin' | 'decl'>, text: string): string {
+  if (!untrustedContext(record) || isFenced(text)) return text;
+  const pages = record.origin?.type === 'plan' ? record.origin.sources.flatMap((source) => (source.type === 'url' ? [source.url] : [])) : [];
+  return fenceUntrusted(text, { what: 'context found on the web by a plan\'s research', ...(pages.length === 0 ? {} : { from: pages.slice(0, 3).join(', ') }), id: record.name });
 }
 
 /** A context item's listed card: its first line. */

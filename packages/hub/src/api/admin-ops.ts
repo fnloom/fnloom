@@ -500,6 +500,8 @@ export function adminOperations(hub: HubServices): AdminOperations {
     // context as questions: the same operations the Context page's Review runs
     ctx_reextract: (data, by) => hub.resources.questions.review.reextract(data, { actor: by, admin: true }, AbortSignal.timeout(REEXTRACT_WAIT)),
     ctx_new_status_set: (data, by) => hub.resources.questions.review.setNewContextStatus(data.value, { actor: by, admin: true }),
+    // the plan agent's settings: saved (or reset), and the agent declared again with them (a new version)
+    plan_agent_set: (data, by) => hub.resources.questions.planAgent.set(data, by),
 
   };
 }

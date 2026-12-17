@@ -81,7 +81,16 @@ describe('model roles', () => {
     expect(await service.resolve('transcribe')).toEqual({ model: 'gpt-4o', provider: 'openai' });
     expect(await service.clear('transcribe', ADMIN)).toMatchObject({ from: 'env', resolved: { model: 'whisper-1' } });
     expect(changed()).toBe(2);
-    expect((await service.list()).map((r) => r.role)).toEqual(['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'chat_suggest', 'action_messages']);
+    expect((await service.list()).map((r) => r.role)).toEqual(['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'plan_agent', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'chat_suggest', 'action_messages']);
+  });
+
+  it('give the plan agent the Chat model until one of its own is set', async () => {
+    const { service } = await roles({ FNLOOM_DEFAULT_MODEL: 'openai/gpt-4o-mini', FNLOOM_TRANSCRIBE_MODEL: '' });
+    const borrowed = await service.get('plan_agent');
+    expect(borrowed).toMatchObject({ role: 'plan_agent', from: 'env', resolved: { model: 'openai/gpt-4o-mini' } });
+    expect(borrowed.fallback).toEqual({ role: 'chat', reason: 'No model is set for this role, so it uses the Chat model (openai/gpt-4o-mini).' });
+    await service.set({ role: 'plan_agent', model: { model: 'gpt-4o' } }, ADMIN);
+    expect(await service.get('plan_agent')).toMatchObject({ from: 'setting', resolved: { model: 'gpt-4o' } });
   });
 
   it('give chat suggestions the Chat model until one of their own is set, and follow a change of it', async () => {

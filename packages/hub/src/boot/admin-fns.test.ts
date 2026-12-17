@@ -23,7 +23,7 @@ function recordingOps(asked: Array<{ op: string; data: unknown; by: string }>): 
     install_system: unused, start_system: unused, stop_system: unused, restart_system: unused, upgrade_system: unused, set_model_role: unused, clear_model_role: unused,
     set_model_limits: unused, create_mcp: unused, update_mcp: unused, rotate_mcp_secret: unused, delete_mcp: unused, preview_mcp: unused,
     install_package: unused, add_instance: unused, remove_instance: unused, export_system_data: unused, suggest_decision_set: unused, search_decision_set: unused, auto_pair_revoke: unused, system_reimport: unused, ctx_injection_set: unused,
-    ctx_reextract: unused, ctx_new_status_set: unused,
+    ctx_reextract: unused, ctx_new_status_set: unused, plan_agent_set: unused,
     system_store_move: unused, system_store_move_answer: unused, system_store_backup_delete: unused,
   };
 }
@@ -147,6 +147,7 @@ const ADMIN_EXAMPLES: { readonly [N in AdminFnName]: ArgsOf<(typeof hub.fns)[N]>
   ctx_injection_set: { agent: 'hub/chat', context: 'input/asking', on: false },
   ctx_reextract: { names: ['fs/guide'] },
   ctx_new_status_set: { value: 'pending_approval' },
+  plan_agent_set: { reset: true },
   system_store_move: { system: 'schedule', to: { placement: 'hub' } },
   system_store_move_answer: { system: 'schedule', answer: 'wait' },
   system_store_backup_delete: { system: 'schedule', backup: 'old.db' },
@@ -170,7 +171,7 @@ describe('every admin fn', () => {
       rotate_mcp_secret: reached('rotate_mcp_secret'), delete_mcp: reached('delete_mcp'), preview_mcp: reached('preview_mcp'),
       suggest_decision_set: reached('suggest_decision_set'), search_decision_set: reached('search_decision_set'), auto_pair_revoke: reached('auto_pair_revoke'), system_reimport: reached('system_reimport'),
       install_package: reached('install_package'), add_instance: reached('add_instance'), remove_instance: reached('remove_instance'), export_system_data: reached('export_system_data'), ctx_injection_set: reached('ctx_injection_set'),
-      ctx_reextract: reached('ctx_reextract'), ctx_new_status_set: reached('ctx_new_status_set'),
+      ctx_reextract: reached('ctx_reextract'), ctx_new_status_set: reached('ctx_new_status_set'), plan_agent_set: reached('plan_agent_set'),
       system_store_move: reached('system_store_move'), system_store_move_answer: reached('system_store_move_answer'), system_store_backup_delete: reached('system_store_backup_delete'),
     };
     registerAdminFns(r.module.hubFns, () => ops);

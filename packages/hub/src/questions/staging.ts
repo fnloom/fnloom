@@ -24,12 +24,13 @@
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  ContextDecl, ContextNotes, contextAnswered, HUB_RESOURCE_ROOT, PLAN_AGENT_DEFAULTS, PLAN_RESEARCH_FN, PlanResearchArgs, provenanceRun, QuestionNotes, splitName, withStatus,
-  type ActorId, type Json, type QualifiedName, type ContextGroupId, type ContextPlan, type ContextRecord, type PlanAgentDef, type PlanAnnotateArgs, type PlanAnnotateResult, type PlanReadArgs,
+  ContextDecl, ContextNotes, contextAnswered, HUB_RESOURCE_ROOT, provenanceRun, QuestionNotes, splitName, withStatus,
+  type ActorId, type Json, type PlanScope, type SessionId, type QualifiedName, type ContextGroupId, type ContextPlan, type ContextRecord, type PlanAgentDef, type PlanAnnotateArgs, type PlanAnnotateResult, type PlanReadArgs,
   type PlanReadView, type PlanStaged, type PlanStageResult, type PlanUnstageArgs, type PlanUnstageResult, type Provenance, type Run, type RunId, type StageItem, type StagedCheck,
   type StagedNotes,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
+import { UNTRUSTED_SOURCE_TAG } from '../contextor/render.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import type { Asking } from '../resources/index.ts';
 import { estimateTokens } from '../resources/rules.ts';
@@ -41,7 +42,7 @@ import type { StagedUniqueness } from './uniqueness.ts';
 import { newStatusReason } from './setting.ts';
 
 /** The tag staged context carries when a source is a web page (its text came from outside: fenced when rendered). */
-export const UNTRUSTED_SOURCE_TAG = 'untrusted-source';
+export { UNTRUSTED_SOURCE_TAG };
 
 /** The tag every staged item carries, beside the plans' own. */
 export const STAGED_TAG = 'staged';
@@ -52,12 +53,8 @@ const MAX_DEPTH = 32;
 /** The reason a withdrawn item is hidden with. */
 export const WITHDRAWN_REASON = 'Withdrawn by the plan agent';
 
-/** The plan a stage works on: the plan run, the research run that stages, and the group it stages into. */
-export interface PlanScope {
-  readonly plan: RunId;
-  readonly research: RunId;
-  readonly target: ContextGroupId;
-}
+/** The plan a stage works on: the plan run, the research run that stages, and the group it stages into (`Session.plan`). */
+export type StagingScope = Pick<PlanScope, 'plan' | 'research' | 'target'>;
 
 /** What staging needs. */
 export interface StagedContextDeps {
@@ -86,11 +83,6 @@ function holds(value: Json | undefined, text: string): boolean {
   return value !== undefined && JSON.stringify(value).includes(text);
 }
 
-/** The plan agent's settings with every default (used when none are stored). */
-export function defaultPlanAgentDef(): PlanAgentDef {
-  return { ...PLAN_AGENT_DEFAULTS, defaults: { ...PLAN_AGENT_DEFAULTS.defaults }, ceilings: { ...PLAN_AGENT_DEFAULTS.ceilings }, check: { ...PLAN_AGENT_DEFAULTS.check } };
-}
-
 /** A staged item's notes as stored, with what was there before kept (a question's notes, the person's choice). */
 function notesWith(before: ContextNotes | undefined, staged: StagedNotes, by: ActorId, at: number): ContextNotes {
   return ContextNotes.parse({ ...(before ?? {}), v: 1, staged: { ...staged, ...(before?.staged?.choice === undefined ? {} : { choice: before.staged.choice }) }, updatedAt: at, by });
@@ -105,24 +97,38 @@ export class StagedContext {
   }
 
   /**
-   * The plan a plan agent's tool works on, from the run it is called in: the nearest research run above it
-   * (`hub/ctx_plan_research`, up its parents) names the plan and the target group. Refused outside a plan's research.
+   * The plan a plan agent's tool works on, from the chat it is called in: the plan agent's own chat names it
+   * (`Session.plan`, set when its research started it). Refused anywhere else, a chat that only names a research run
+   * included: the scope is the hub's, never the model's.
    */
-  async scopeOf(run: RunId): Promise<PlanScope> {
-    let at = await this.#deps.store.table('runs').get(run);
-    for (let depth = 0; at !== undefined && depth < MAX_DEPTH; depth += 1) {
-      if (at.fn === PLAN_RESEARCH_FN) {
-        const args = PlanResearchArgs.safeParse(at.args);
-        if (!args.success) break;
-        return { plan: args.data.run, research: at.id, target: args.data.target };
-      }
-      at = at.parent === undefined ? undefined : await this.#deps.store.table('runs').get(at.parent);
-    }
-    throw reject(403, 'NOT_RESEARCH', 'the plan agent\'s tools work only inside a plan\'s research (hub/ctx_plan_research)');
+  async scopeOf(session: SessionId | undefined): Promise<PlanScope> {
+    const plan = session === undefined ? undefined : (await this.#deps.store.table('sessions').get(session))?.plan;
+    if (plan === undefined) throw reject(403, 'NOT_RESEARCH', 'the plan agent\'s tools work only inside a plan\'s research (hub/ctx_plan_research)');
+    return plan;
+  }
+
+  /**
+   * How many questions the research may still add (its `questions` limit less those it added), or undefined with no
+   * limit; and the record of the ones added, kept on its research entry in the plan.
+   */
+  async questionsLeft(scope: Pick<PlanScope, 'plan' | 'research' | 'questions'>): Promise<number | undefined> {
+    if (scope.questions === undefined) return undefined;
+    const { plan } = await this.#deps.plans().read(scope.plan);
+    const added = plan.research.find((entry) => entry.run === scope.research)?.questions.length ?? 0;
+    return Math.max(0, scope.questions - added);
+  }
+
+  /** Record the questions a research added on its entry in the plan (what its `questions` limit counts). */
+  async addedQuestions(scope: Pick<PlanScope, 'plan' | 'research'>, names: readonly QualifiedName[], by: ActorId): Promise<void> {
+    if (names.length === 0) return;
+    await this.#deps.plans().updatePlan(scope.plan, by, (current) => ({
+      ...current,
+      research: current.research.map((entry) => (entry.run === scope.research ? { ...entry, questions: [...new Set([...entry.questions, ...names])] } : entry)),
+    }));
   }
 
   /** Stage items into the plan: each verified, written, checked against context and recorded, or refused with why. */
-  async stage(scope: PlanScope, items: readonly StageItem[], who: Asking, options: StageOptions): Promise<PlanStageResult> {
+  async stage(scope: StagingScope, items: readonly StageItem[], who: Asking, options: StageOptions): Promise<PlanStageResult> {
     const def = await this.#deps.def();
     if (items.length > def.maxStagedPerCall) throw reject(422, 'TOO_MANY', `stage at most ${def.maxStagedPerCall} items in one call`);
     const { plan } = await this.#deps.plans().read(scope.plan);
@@ -179,7 +185,7 @@ export class StagedContext {
   }
 
   /** Withdraw staged items of the plan: each hidden ("Withdrawn by the plan agent") and marked discarded. */
-  async unstage(scope: PlanScope, args: PlanUnstageArgs, who: Asking): Promise<PlanUnstageResult> {
+  async unstage(scope: StagingScope, args: PlanUnstageArgs, who: Asking): Promise<PlanUnstageResult> {
     const result: PlanUnstageResult = { withdrawn: [], skipped: [] };
     const at = this.#deps.clock();
     const reason = args.reason === undefined ? WITHDRAWN_REASON : `${WITHDRAWN_REASON}: ${args.reason}`;
@@ -199,7 +205,7 @@ export class StagedContext {
   }
 
   /** `hub/plan_read`: the plan with its questions' notes and its staged items (with their words, sources and checks). */
-  async read(scope: Pick<PlanScope, 'plan'>, args: PlanReadArgs): Promise<PlanReadView> {
+  async read(scope: Pick<StagingScope, 'plan'>, args: PlanReadArgs): Promise<PlanReadView> {
     const { run, plan } = await this.#deps.plans().read(scope.plan);
     const focused = args.focus === undefined ? plan : focusOn(plan, args.focus);
     const notes: PlanReadView['notes'] = [];
@@ -224,7 +230,7 @@ export class StagedContext {
    * `hub/plan_annotate`: write notes on a question of the plan; each field given replaces the one there. Options must be
    * the question's own; every picture, file or link must be a hub resource or a web page a staged item of this plan cites.
    */
-  async annotate(scope: Pick<PlanScope, 'plan'>, args: PlanAnnotateArgs, who: Asking): Promise<PlanAnnotateResult> {
+  async annotate(scope: Pick<StagingScope, 'plan'>, args: PlanAnnotateArgs, who: Asking): Promise<PlanAnnotateResult> {
     const { plan } = await this.#deps.plans().read(scope.plan);
     const question = plan.questions.find((one) => one.name === args.question);
     if (question === undefined) throw reject(404, 'NO_QUESTION', `${args.question} is not a question of this plan`);
@@ -252,7 +258,7 @@ export class StagedContext {
   }
 
   /** One staged item's record (new, or the same item staged again), as the person's, not written yet. */
-  #build(scope: PlanScope, item: StageItem, name: QualifiedName, existing: ContextRecord | undefined, place: { readonly group: ContextGroupId; readonly owner: ActorId }, who: Asking): ContextRecord {
+  #build(scope: StagingScope, item: StageItem, name: QualifiedName, existing: ContextRecord | undefined, place: { readonly group: ContextGroupId; readonly owner: ActorId }, who: Asking): ContextRecord {
     const at = this.#deps.clock();
     const tags = [PLAN_TAG, STAGED_TAG, ...(item.sources.some((source) => source.type === 'url') ? [UNTRUSTED_SOURCE_TAG] : [])];
     const decl = ContextDecl.parse({
@@ -279,7 +285,7 @@ export class StagedContext {
   }
 
   /** Check one source: a cited run is a finished read under this research and fits the source; else refused with why. */
-  async #verify(source: Provenance, scope: PlanScope, who: Asking): Promise<void> {
+  async #verify(source: Provenance, scope: StagingScope, who: Asking): Promise<void> {
     const { store } = this.#deps;
     if (source.type === 'context') {
       const record = await store.table('context').get(source.name);

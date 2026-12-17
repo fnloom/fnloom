@@ -858,8 +858,9 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     if (own === undefined) return { effect: 'pass' };
     const from = own.subagent?.chat === undefined ? undefined : await this.#deps.store.table('sessions').get(own.subagent.chat);
     const { fnMode: _own, ...rest } = own;
-    const session: Session = from === undefined ? own : { ...rest, ...(from.fnMode === undefined ? {} : { fnMode: from.fnMode }) };
-    const verdict = await this.#gate.check({ session, ...(from === undefined ? {} : { chat: from }), fn, args: run.args, run: run.id, flags });
+    // the plan agent's chat keeps its own mode (it may only read): the chat it came from never widens it
+    const session: Session = from === undefined || own.plan !== undefined ? own : { ...rest, ...(from.fnMode === undefined ? {} : { fnMode: from.fnMode }) };
+    const verdict = await this.#gate.check({ session, ...(from === undefined ? {} : { chat: from }), fn, args: run.args, run: run.id, flags, instance: run.instance });
     if (verdict.effect !== 'pass') this.#deps.log.info('run.chat-mode', { run: run.id, fn: fn.name, mode: session.fnMode ?? null, effect: verdict.effect, ...(from === undefined ? {} : { chat: from.id }) });
     return verdict;
   }

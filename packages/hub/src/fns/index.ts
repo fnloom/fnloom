@@ -15,7 +15,7 @@
  */
 import type {
   ActorId, AutoClassifier, AutoClassifierView, ClientLogBatch, ClientLogReceipt, CostEstimate, FnExample, FnExamplesPage, FnExamplesQuery, FnFacts, FnMode,
-  FnRecord, FnSearchPage, FnSearchQuery, FnMetricsDay, FnExamplesPatch, Json, QualifiedName, RegistryEffect, RunId, SearchItemKind, SensitivityFlag, Session, SessionId, SystemName,
+  FnRecord, FnSearchPage, InstanceName, FnSearchQuery, FnMetricsDay, FnExamplesPatch, Json, QualifiedName, RegistryEffect, RunId, SearchItemKind, SensitivityFlag, Session, SessionId, SystemName,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
 import type { SearchDecisions } from './decided.ts';
@@ -109,7 +109,7 @@ export interface FnModeGate {
    * `session` is the chat the call is made in, with the mode that rules it (a subagent's chat carries the mode of the
    * chat it was started from, `chat`, whose messages the classifier reads).
    */
-  check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[] }): Promise<ModeVerdict>;
+  check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[]; readonly instance?: InstanceName | undefined }): Promise<ModeVerdict>;
 }
 
 /** One call the auto mode classifier is asked about. */

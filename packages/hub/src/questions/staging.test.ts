@@ -2,10 +2,10 @@
  * Staged context and the uniqueness check (a plan's research, without the agent): staging writes cited items with
  * status `staged` into the target group, verifies every cited run, names items so staging again is the same item,
  * checks each against context (by the decision model or an LLM) and records it in the plan, its links and its notes;
- * withdrawing hides it. The plan agent's tools find their plan through the research run they are called in.
+ * withdrawing hides it. The plan agent's tools find their plan through the chat they are called in (`Session.plan`).
  */
 import {
-  ContextPlan, InstanceName, Json, mintId, personGroupId, QualifiedName, SystemName, type ActorId, type ContextRecord, type Provenance, type Run, type RunId, type StageItem,
+  ContextPlan, InstanceName, Json, mintId, personGroupId, PlanScope, QualifiedName, SessionId, SystemName, type ActorId, type ContextRecord, type Provenance, type Run, type RunId, type StageItem,
 } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { ALICE, BOB, resourcesRig } from '../resources/testing.ts';
@@ -78,14 +78,21 @@ async function rig(ratings: Ratings = {}) {
   }
   const staging = r.questions.staging;
   if (staging === undefined) throw new Error('staging needs context owners');
-  const scope = await staging.scopeOf(tool.id);
+  // the plan agent's own chat names its plan (`Session.plan`)
+  const agentChat = mintId('session');
+  await r.store.table('sessions').insert({
+    id: agentChat, title: 'Research', owner: ALICE, agent: q('hub/plan_agent'), participants: [{ actor: ALICE, role: 'owner', notify: 'none', joinedAt: 1 }], fnMode: 'read',
+    systems: 'all', tools: [], context: [], status: 'running', transcript: [], createdAt: 1, updatedAt: 1, archived: false,
+    plan: PlanScope.parse({ plan: planRun.id, research: research.id, target, sources: { context: 'all' } }),
+  });
+  const scope = await staging.scopeOf(agentChat);
   const who = { actor: ALICE, run: tool.id };
   const fromWeb = (title: string, text: string, extra: Partial<StageItem> = {}): StageItem => ({
     title, question: `${title}?`, when: `When ${title.toLowerCase()}.`, text, sources: [{ type: 'url', url: DOCS, title: 'Reports API', fetchedAt: 1, run: web.id }], ...extra,
   });
   const stage = (items: readonly StageItem[]) => staging.stage(scope, items, who, { signal: signal() });
   const planNow = async () => (await r.questions.plans.read(planRun.id)).plan;
-  return { ...r, ratings: ratingsNow, plan: planRun.id, research, web, file, tool, staging, scope, who, fromWeb, stage, planNow, target };
+  return { ...r, ratings: ratingsNow, plan: planRun.id, research, web, file, tool, staging, scope, who, fromWeb, stage, planNow, target, agentChat };
 }
 
 describe('staging', () => {
@@ -247,12 +254,12 @@ describe('withdrawing and the agent\'s tools', () => {
     expect((await r.store.table('contextNotes').get(QUESTION))?.notes.question).toMatchObject({ why: 'It decides who can open the file.', repercussions: ['Old exports stay CSV.'] });
   });
 
-  it('finds its plan only inside a research run', async () => {
+  it('finds its plan only in the plan agent\'s own chat', async () => {
     const r = await rig();
-    expect(r.scope).toEqual({ plan: r.plan, research: r.research.id, target: r.target });
-    const loose = runRow({ fn: 'hub/plan_stage' });
-    await r.store.table('runs').put(loose);
-    await expect(r.staging.scopeOf(loose.id)).rejects.toThrow('only inside a plan\'s research');
+    expect(r.scope).toMatchObject({ plan: r.plan, research: r.research.id, target: r.target });
+    // any other chat, or none, is refused: the plan is the hub's to say, never the model's
+    await expect(r.staging.scopeOf(undefined)).rejects.toThrow('only inside a plan\'s research');
+    await expect(r.staging.scopeOf(SessionId.parse('ses_elsewhere'))).rejects.toThrow('only inside a plan\'s research');
   });
 });
 

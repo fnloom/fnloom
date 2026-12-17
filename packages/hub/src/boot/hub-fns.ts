@@ -427,7 +427,20 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
   });
 
   // context only (guides, memories, pieces of files), by origin, a memory's scope and tags
-  fns.register(hub.fns.ctx_search, (args, ctx) => searchForModel(ctxSearchQuery(CtxSearchArgs.parse(args)), ctx));
+  // the plan agent's chat searches only the context its research may (`Session.plan.sources`): these groups and those
+  // under them, or none
+  fns.register(hub.fns.ctx_search, async (args, ctx) => {
+    const query = ctxSearchQuery(CtxSearchArgs.parse(args));
+    const id = ctx.request.run.session;
+    const sources = id === undefined ? undefined : (await deps.store().table('sessions').get(id))?.plan?.sources;
+    if (sources !== undefined && 'context' in sources && sources.context === 'none') {
+      throw new RunRefused(fnError('caller', 'Context search is off for this research: read with your read fns and stage what you find.', 'plan-research-sources'));
+    }
+    if (sources === undefined || !('groups' in sources)) return searchForModel(query, ctx);
+    const within = (group: string): boolean => sources.groups.some((allowed) => group === allowed || group.startsWith(`${allowed}/`));
+    const asked = (query.groups ?? []).filter(within);
+    return searchForModel({ ...query, groups: asked.length > 0 ? asked : [...sources.groups] }, ctx);
+  });
 
   fns.register(hub.fns.fns_examples, async (args, ctx) => {
     const actor = ctx.request.run.user.id;

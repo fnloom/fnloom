@@ -22,6 +22,7 @@ import { CompactionSettings, SessionCompacted } from './compaction.ts';
 import { ReceivedFrom } from '../chat-messages.ts';
 import { NotifiedVia } from '../notify-me.ts';
 import { SubagentScope } from '../subagent.ts';
+import { PlanScope } from '../plan-research.ts';
 import { ChatSuggestions } from '../chat-suggestions.ts';
 
 export * from './announced.ts';
@@ -103,6 +104,11 @@ export const Session = z.object({
    */
   subagentOf: RunId.optional(),
   subagent: SubagentScope.optional(),
+  /**
+   * The plan agent's own chat (`hub/ctx_plan_research`): the plan it researches and what its research may do. Set with
+   * `subagent` (it is a subagent of the research run); its own tools find their plan here, and the hub holds it to reads.
+   */
+  plan: PlanScope.optional(),
   /** The agent's loaded fns and context so far. */
   tools: z.array(QualifiedName),
   context: z.array(QualifiedName),

@@ -62,6 +62,7 @@ describe('the person fns', () => {
       search_decision_get: op('search_decision_get'),
       ctx_injections_list: op('ctx_injections_list'),
       ctx_new_status_get: op('ctx_new_status_get'),
+      plan_agent_get: op('plan_agent_get'),
       system_store: op('system_store'), system_store_move_state: op('system_store_move_state'), system_store_backups: op('system_store_backups'),
     };
     registerPersonFns(r.module.hubFns, { person: () => person, explore: () => explore, adminReads: () => adminReads });

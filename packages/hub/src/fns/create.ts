@@ -59,7 +59,17 @@ export function fnsServices(hub: HubServices): FnsServices {
     ],
   });
   const classifier = new LlmAutoClassifier({ store, llm: () => hub.execution.llm, clock: () => hub.clock(), log: hub.log, tuning });
-  const gate = new SessionModeGate(() => facts, () => classifier);
+  // a plan agent's calls of one source in its chat (`Session.plan`'s caps): counted, and their spend added up
+  const gate = new SessionModeGate(() => facts, () => classifier, async ({ session, system, instance, except }) => {
+    let calls = 0;
+    let cost = 0;
+    for await (const run of rows(store().table('runs'), { where: { session, system } })) {
+      if (run.id === except || (instance !== undefined && run.instance !== instance)) continue;
+      calls += 1;
+      cost += run.totalCost;
+    }
+    return { calls, cost };
+  });
   const clientLogs = new ResourceClientLogs({
     content: () => hub.api.content, library: () => hub.resources.library, access: () => hub.access, clock: () => hub.clock(), log: hub.log, tuning,
   });

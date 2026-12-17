@@ -6,8 +6,14 @@
  * without asking, sensitive files included. A fn that always asks (an install, a schema change) still asks in every
  * mode. A session with no fn mode set leaves it all to the policies, as before. Where the mode lets a call through to
  * a card anyway, the verdict's `note` says why on the card.
+ *
+ * The plan agent's chat (`Session.plan`, a plan's research) is held to `read` whatever the chat it came from allows,
+ * with one exemption: the plan agent's own hub tools (`PLAN_AGENT_TAG`), which write only staged context and
+ * people-only notes that nothing outside the plan sees. Its calls also keep to the research's instances (a system's
+ * call on an instance it didn't choose is refused) and to each source's caps (calls and US dollars of one system, or of
+ * one system on one instance, within this research), refused in words the model reads once a cap is used up.
  */
-import { effectsLine, flagsVerdict, TELLS_PERSON_TAG, type FnRecord, type Json, type RunId, type SensitivityFlag, type Session } from '@fnloom/core';
+import { effectsLine, flagsVerdict, formatCost, PLAN_AGENT_TAG, sourceCapOf, TELLS_PERSON_TAG, type FnRecord, type InstanceName, type Json, type RunId, type SensitivityFlag, type Session, type SessionId, type SystemName } from '@fnloom/core';
 import { MODE_RANK, type AutoModeClassifier, type FnFactsService, type FnModeGate, type ModeVerdict } from './index.ts';
 
 /** The words for what each mode allows. */
@@ -21,18 +27,34 @@ export function tellsPerson(fn: Pick<FnRecord, 'system' | 'decl'>): boolean {
   return fn.system === 'hub' && fn.decl.tags.includes(TELLS_PERSON_TAG);
 }
 
-/** The gate over the facts and the classifier. */
+/** Whether a fn is one of the plan agent's own hub tools (`PLAN_AGENT_TAG`). */
+export function planAgentTool(fn: Pick<FnRecord, 'system' | 'decl'>): boolean {
+  return fn.system === 'hub' && fn.decl.tags.includes(PLAN_AGENT_TAG);
+}
+
+/** What a plan agent's calls of one source have used so far in its chat: how many, and what they cost. */
+export type SourceUse = (input: { readonly session: SessionId; readonly system: SystemName; readonly instance?: InstanceName | undefined; readonly except: RunId }) => Promise<{ readonly calls: number; readonly cost: number }>;
+
+/** The gate over the facts and the classifier (and, for the plan agent's caps, what its calls have used). */
 export class SessionModeGate implements FnModeGate {
   readonly #facts: () => Pick<FnFactsService, 'modes' | 'registry'>;
   readonly #classifier: () => Pick<AutoModeClassifier, 'classify'>;
+  readonly #used: SourceUse | undefined;
 
-  constructor(facts: () => Pick<FnFactsService, 'modes' | 'registry'>, classifier: () => Pick<AutoModeClassifier, 'classify'>) {
+  constructor(facts: () => Pick<FnFactsService, 'modes' | 'registry'>, classifier: () => Pick<AutoModeClassifier, 'classify'>, used?: SourceUse) {
     this.#facts = facts;
     this.#classifier = classifier;
+    this.#used = used;
   }
 
-  async check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[] }): Promise<ModeVerdict> {
-    const chat = input.session.fnMode;
+  async check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[]; readonly instance?: InstanceName | undefined }): Promise<ModeVerdict> {
+    if (input.session.plan !== undefined) {
+      // its own tools write only what nothing outside the plan sees: through the read ceiling
+      if (planAgentTool(input.fn)) return { effect: 'pass' };
+      const held = await this.#research(input.session, input);
+      if (held !== undefined) return held;
+    }
+    const chat = input.session.plan === undefined ? input.session.fnMode : 'read';
     if (chat === undefined) return { effect: 'pass' };
     if (chat === 'none') return { effect: 'refuse', reason: 'This chat is set to use no fns. Answer without them, or ask the person to change the chat\'s mode.' };
     // a fn that always asks (an install, a schema change) is never let through by a mode: its approver answers
@@ -63,6 +85,28 @@ export class SessionModeGate implements FnModeGate {
     if (MODE_RANK[mode] <= MODE_RANK[chat]) {
       return { effect: 'pass', note: `This chat is set to ${CEILING[chat]}: a limit on what the agent may run, not an approval. With Full access calls like this go ahead without asking.` };
     }
+    if (input.session.plan !== undefined) return { effect: 'refuse', reason: `Plan research may only read, and ${input.fn.name} ${mode === 'delete' ? 'deletes' : 'writes'}. Read with read fns; stage what you find with hub/plan_stage.` };
     return { effect: 'refuse', reason: `This chat is set to ${chat} mode, which allows ${ALLOWS[chat]}; ${input.fn.name} ${mode === 'delete' ? 'deletes' : 'writes'}. Tell the person what you would do, or ask them to change the chat's mode.` };
+  }
+
+  /** A plan agent's call held to its research: the instances it chose, and each source's caps. */
+  async #research(session: Session, input: { readonly fn: FnRecord; readonly run: RunId; readonly instance?: InstanceName | undefined }): Promise<ModeVerdict | undefined> {
+    const plan = session.plan;
+    if (plan === undefined || input.fn.system === 'hub') return undefined;
+    const system = input.fn.system;
+    const chosen = plan.instances[system];
+    if (chosen !== undefined && input.instance !== undefined && !chosen.includes(input.instance)) {
+      return { effect: 'refuse', reason: `This research reads ${system} only on ${chosen.join(', ')}, not on ${input.instance}.` };
+    }
+    const capped = sourceCapOf(plan.perSource, system, input.instance);
+    if (capped === undefined || this.#used === undefined) return undefined;
+    const used = await this.#used({ session: session.id, system, ...(capped.key === system ? {} : { instance: input.instance }), except: input.run });
+    if (capped.cap.calls !== undefined && used.calls >= capped.cap.calls) {
+      return { effect: 'refuse', reason: `${capped.key}'s ${String(capped.cap.calls)}-call cap for this research is used up; stage what you have.` };
+    }
+    if (capped.cap.cost !== undefined && used.cost >= capped.cap.cost) {
+      return { effect: 'refuse', reason: `${capped.key}'s ${formatCost(capped.cap.cost)} cap for this research is used up; stage what you have.` };
+    }
+    return undefined;
   }
 }
