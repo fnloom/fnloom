@@ -27,7 +27,8 @@ describe.skipIf(key === undefined)('Tavily search (TAVILY_API_KEY)', () => {
     expect(results.results.length).toBeLessThanOrEqual(3);
     for (const hit of results.results) {
       expect(URL.canParse(hit.url)).toBe(true);
-      expect(hit.snippet.length).toBeLessThanOrEqual(301);
+      // at most 300 characters of the page, and when cut, the marker saying how much more and where it is
+      expect(hit.snippet.replace(/…\[[^\]]*\]$/u, '').length).toBeLessThanOrEqual(300);
     }
     const scores = results.results.map((hit) => hit.score);
     expect([...scores].sort((a, b) => b - a)).toEqual(scores);

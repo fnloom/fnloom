@@ -14,7 +14,7 @@ import { memoryLog, RecordingBus, testStore } from '../../testing.ts';
 import { dataEnv } from '../env.ts';
 import type { DataAsker } from '../index.ts';
 import { StoreDataService } from '../service.ts';
-import { generatedPayload, offeredFns, rebuiltFn, setPath, specsOf, typeHash, writeOf } from './generated.ts';
+import { generatedPayload, offeredFns, rebuiltFn, setPath, specsOf, typeHash, writeOf, type GeneratingType } from './generated.ts';
 import { DataQueryService, type QuerySource } from './service.ts';
 
 const NOTE = QualifiedName.parse('shop/Note');
@@ -84,6 +84,22 @@ describe('generated fns over the hub\'s records', () => {
     expect(note?.columns.find((column) => column.name === 'id')).toMatchObject({ generated: true });
     expect(note?.columns.find((column) => column.name === 'estimate.time')).toMatchObject({ type: { kind: 'decimal' } });
     expect(set.joins.get('shop.Note')?.get('board')).toBe('board_record');
+  });
+
+  it('reads a system\'s relation field, which holds the key itself, as its own column and foreign key', () => {
+    // a database's projects.owner_id read as the relation owner (`owner` → `owner`)
+    const owners: GeneratingType = { name: 'owners', def: { name: 'owners', identity: 'id', fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'name', type: { kind: 'text' } }] }, filled: new Set<string>(), joins: new Map<string, string>() };
+    const projects: GeneratingType = {
+      name: 'projects', filled: new Set<string>(), joins: new Map([['owner', 'owner']]),
+      def: { name: 'projects', identity: 'id', fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'owner', type: { kind: 'relation', to: 'owners', count: 1 } }] },
+    };
+    const set = specsOf([owners, projects]);
+    const spec = set.specs.find((one) => one.name === 'projects');
+    expect(spec?.columns.find((column) => column.name === 'owner')).toMatchObject({ type: { kind: 'integer' } });
+    expect(spec?.foreignKeys).toEqual([{ columns: ['owner'], table: 'owners', references: ['id'] }]);
+    expect(set.joins.get('projects')?.get('owner')).toBe('owner');
+    const names = offeredFns('owners', set, { page: 20, max: 100 }).fns.map((fn) => fn.name);
+    expect(names).toContain('projectCount');
   });
 
   it('offers the hub\'s ops, capped, and never a write by conditions', async () => {

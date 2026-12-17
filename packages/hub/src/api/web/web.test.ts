@@ -421,7 +421,12 @@ describe('runs', () => {
   });
 
   it('lists what waits on the person in a session: its pending approvals and the questions asked of them', async () => {
-    const { r, web, as, me } = await signedIn({ chat: { sessions: { get: (id, viewer) => Promise.resolve(id === sessionId ? session(viewer) : undefined) } } });
+    // the fn each run calls, so a pending approval is served with what its card may offer to edit
+    const read = new TestCatalog().add('fs', 'read', fn({ description: 'Read', args: g.obj({ path: g.text() }), returns: g.text(), tags: ['read'] }));
+    const { r, web, as, me } = await signedIn({
+      chat: { sessions: { get: (id, viewer) => Promise.resolve(id === sessionId ? session(viewer) : undefined) } },
+      catalog: { fn: (name) => Promise.resolve(name === read.name ? read : undefined) },
+    });
     await r.store.table('runs').insert(runRow('run_here', { status: 'awaiting-approval' }));
     await r.store.table('runs').insert(runRow('run_away', { status: 'awaiting-approval', session: SessionId.parse('ses_other') }));
     const approval = (id: string, run: string, status: 'pending' | 'approved') => ({
@@ -436,6 +441,7 @@ describe('runs', () => {
     await r.store.table('handlerCalls').insert({ ...asked, id: mintId('handlerCall'), answerer: { user: ActorId.parse('act_someone') } });
     const waiting = await web.client.call('waiting', { session: sessionId }, as);
     expect(waiting.approvals.map((a) => a.id)).toEqual([here.id]);
+    expect(waiting.approvals[0]?.edit).toEqual({ args: read.decl.args });
     expect(waiting.handlers.map((h) => h.id)).toEqual([asked.id]);
     await expect(web.client.call('waiting', { session: SessionId.parse('ses_nope') }, as)).rejects.toMatchObject({ status: 404 });
   });
