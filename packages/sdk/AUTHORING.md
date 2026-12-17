@@ -12428,7 +12428,11 @@ any event's ref, its payload typed by that ref, and no names; the SDK checks eve
 Inside a run, the hub stamps the run, its person and its chat; outside one, the system itself. `ctx.events.on` says
 whether an event is on now (an admin may turn it off), so a costly payload is built only when it will be kept. An emit
 of an event that is off, or on a hub from before events, is a quiet no-op (`{ stored: false }`); a payload that doesn't
-fit, or an event the contract doesn't declare, throws. `dedupe` drops a second emit with the same key within a day (a
+fit, or an event the contract doesn't declare, throws. So is one while the `events` grant isn't live yet: a new
+contract that adds it waits for an admin's review, and until then the hub says none of its events are on. An emit the
+hub refuses anyway (an older hub) comes back `{ stored: false, why: 'not-granted' }`, logged once, and no more are sent
+until the hub says which are on again. In tests, `kit.hub.eventsGranted = false` refuses emits that way
+(`kit.hub.refusedEmits` counts them). `dedupe` drops a second emit with the same key within a day (a
 sync loop that may see an item again); `cause` names the event this one follows from.
 
 ### Listening
@@ -12735,13 +12739,13 @@ Refers to: [`EventId`](#core-eventid).
 
 interface · `import { EmitOutcome } from '@fnloom/sdk'`
 
-What became of an emit: stored with its id, or not (off, a hub without events, dropped, and why).
+What became of an emit: stored with its id, or not (off, a hub without events, its events grant not live yet, dropped, and why).
 
 ```ts
 interface EmitOutcome {
   readonly stored: boolean;
   readonly id?: EventId;
-  readonly why?: EmitResult['why'] | 'no-events';
+  readonly why?: EmitResult['why'] | 'no-events' | 'not-granted';
 }
 ```
 
@@ -17929,6 +17933,13 @@ class FakeHub {
   readonly emits: FakeEmit[];
   /** The local names of the system's events turned off (as an admin would); `setEventsOn` tells the system. */
   readonly eventsOff: Set<string>;
+  /**
+  * Whether the system's `events` grant is live. False refuses every `emitEvents` as the hub does while a new contract
+  * that adds the grant waits for an admin's review (403 `NOT_GRANTED`), each counted in `refusedEmits`.
+  */
+  eventsGranted: boolean;
+  /** How many `emitEvents` calls were refused for want of the grant (`eventsGranted: false`). */
+  refusedEmits: number;
   /**
   * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
   * settled key proposes afresh, as on the real hub). Settle one with `approveProposal` or `declineProposal`.

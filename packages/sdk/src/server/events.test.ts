@@ -105,6 +105,24 @@ describe('emitting', () => {
     expect(served.hub.emits).toEqual([]);
   });
 
+  it('stops sending emits the hub refuses for want of the events grant, logged once, until the hub says what is on', async () => {
+    const { kit: served, ctx } = await serve();
+    // a new contract adding the grant waits for review: the hub refuses each emit, and enough refusals pause the system
+    served.hub.eventsGranted = false;
+    expect(await ctx().emit('task.moved', { task: 't1', to: 'done' })).toEqual({ stored: false, why: 'not-granted' });
+    expect((await served.call('move', { task: 't2' })).result).toEqual({ stored: false, why: 'not-granted' });
+    expect(await ctx().emit('task.moved', { task: 't3', to: 'done' })).toEqual({ stored: false, why: 'not-granted' });
+    expect(served.hub.refusedEmits).toBe(1);
+    expect(ctx().events.on('task.moved')).toBe(false);
+    expect(served.hub.logs.filter((line) => line.key === 'events.not-granted')).toHaveLength(1);
+    // approved: the hub says which are on, and emits go again
+    served.hub.eventsGranted = true;
+    await served.hub.setEventsOn({});
+    expect(ctx().events.on('task.moved')).toBe(true);
+    expect(await ctx().emit('task.moved', { task: 't4', to: 'done' })).toMatchObject({ stored: true });
+    expect(served.hub.refusedEmits).toBe(1);
+  });
+
   it('is a quiet no-op on a hub from before events, which gets a manifest without them', async () => {
     const { kit: served, ctx } = await serve({ events: false });
     expect((await served.call('move', { task: 't1' })).result).toEqual({ stored: false, why: 'no-events' });

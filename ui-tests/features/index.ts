@@ -64,6 +64,7 @@ import instances from './instances.ts';
 import connectAccounts from './connect-accounts.ts';
 import connectCode from './connect-code.ts';
 import sourceAccounts from './source-accounts.ts';
+import sourceInstances from './source-instances.ts';
 import disconnectWarning from './disconnect-warning.ts';
 import invalidInput from './invalid-input.ts';
 import ginEditors from './gin-editors.ts';
@@ -128,7 +129,7 @@ export const FEATURES: readonly Feature[] = [
   inbox, chatNotices, timeZones, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
-  modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, disconnectWarning, qrPairing,
+  modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, sourceInstances, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, recordsQuery, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill, saveWidget,
   schedulePages, ollamaPage, tasksPages, eventsPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
 ];

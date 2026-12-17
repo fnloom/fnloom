@@ -13,7 +13,8 @@ import { failingCaller, fakeCaller, fakeStores } from '../../test/fakes.ts';
 import SourceDetail from './components/SourceDetail.vue';
 import SourceWizard from './components/SourceWizard.vue';
 import { addArgs, asksWhere, blankDraft, draftOf, KIND_ICONS, KIND_WORDS, listedByHub, updateArgs, whereProblem, withLocationField } from './logic/sources.ts';
-import { fakeSources, GITHUB_KIND, githubConnection, SAMPLE_KINDS, SourcesDouble, sourceRecord } from './test/fakes.ts';
+import SourceWhere from './components/SourceWhere.vue';
+import { fakeSources, FS_KIND, GITHUB_KIND, githubConnection, SAMPLE_KINDS, SourcesDouble, sourceRecord } from './test/fakes.ts';
 
 const KINDS = [...SAMPLE_KINDS.filter((one) => one.kind !== 'github'), GITHUB_KIND];
 const RETURN_TO = '/context?tab=sources&signedIn=1';
@@ -265,6 +266,78 @@ describe('the wizard\'s sign-in and location step', () => {
     expect(q('[data-testid="source-signin-again"]')?.textContent).toContain('Sign in again');
     expect(q('[data-testid="source-choices-problem"]')?.textContent).toContain('made again');
     expect(q('[data-testid="source-signin-fnloom"]')).not.toBeNull();
+    wrapper.unmount();
+  });
+});
+
+describe('choosing from a list of values', () => {
+  /** The step alone for fs, its location kept as the wizard keeps it. */
+  async function fsWhere() {
+    const fakes = fakeSources();
+    let location: Record<string, string> = {};
+    let follow = (_next: Record<string, string>): void => undefined;
+    const wrapper = mount(SourceWhere, {
+      props: { store: fakes.sources, info: FS_KIND, location, connection: '', 'onUpdate:location': (next: Record<string, string>) => { follow(next); } },
+      attachTo: document.body,
+    });
+    follow = (next) => { location = next; void wrapper.setProps({ location }); };
+    await flushPromises();
+    return { ...fakes, wrapper, location: () => location };
+  }
+  const cards = (): HTMLLabelElement[] => [...document.querySelectorAll<HTMLLabelElement>('[data-testid="source-choice"]')];
+
+  it('shows the instances as radio cards at once, a name and what it is on each, the chosen one marked', async () => {
+    const { api, wrapper, location } = await fsWhere();
+    // nothing to type: the instance list opens by itself
+    expect(api.choices.calls.at(-1)?.[0]).toMatchObject({ kind: 'fs', field: 'instance' });
+    const list = q('[data-testid="source-where-instance"] [data-testid="source-choice-list"]');
+    expect(list?.getAttribute('role')).toBe('radiogroup');
+    expect(list?.getAttribute('aria-label')).toBe('Choose the instance');
+    expect(cards().map((one) => one.querySelector('.name')?.textContent)).toEqual(['main', 'sandbox']);
+    expect(cards()[0]?.querySelector('.about')?.textContent).toBe('On BagEnd, roots: "GitHub" E:/GitHub (writable).');
+    expect(cards().every((one) => one.querySelector('input')?.type === 'radio')).toBe(true);
+    expect(q('[data-testid="source-where-instance"] [data-testid="source-where-chosen"]')).toBeNull();
+    // choosing one marks it and keeps the list open (arrow keys move through it); Done closes it
+    const sandbox = cards()[1]?.querySelector('input');
+    if (sandbox) { sandbox.checked = true; sandbox.dispatchEvent(new Event('change')); }
+    await flushPromises();
+    expect(location()).toEqual({ instance: 'sandbox' });
+    expect(cards()[1]?.classList.contains('on')).toBe(true);
+    expect(cards()[0]?.classList.contains('on')).toBe(false);
+    expect(q<HTMLInputElement>('[data-choice="sandbox"] input')?.checked).toBe(true);
+    expect(q('[data-testid="source-choices-done"]')?.textContent.trim()).toBe('Done');
+    await click('[data-testid="source-choices-done"]');
+    expect(q('[data-testid="source-choice-list"]')).toBeNull();
+    expect(q('[data-testid="source-where-instance"] [data-testid="source-where-chosen"]')?.textContent).toBe('sandbox');
+    expect(q('[data-testid="source-where-instance"] [data-testid="source-browse"]')?.textContent.trim()).toBe('Change…');
+    wrapper.unmount();
+  });
+
+  it('ticks and unticks values of a field that takes several, as checkboxes', async () => {
+    const { wrapper, location } = await fsWhere();
+    const main = cards()[0]?.querySelector('input');
+    if (main) { main.checked = true; main.dispatchEvent(new Event('change')); }
+    await flushPromises();
+    await click('[data-testid="source-where-folders"] [data-testid="source-browse"]');
+    // the instance list closed when the folders opened
+    expect(q('[data-testid="source-where-instance"] [data-testid="source-choice-list"]')).toBeNull();
+    const list = q('[data-testid="source-where-folders"] [data-testid="source-choice-list"]');
+    expect(list?.getAttribute('role')).toBe('group');
+    const tick = (value: string): void => {
+      const box = q<HTMLInputElement>(`[data-choice="${value}"] input`);
+      if (box) { box.checked = !box.checked; box.dispatchEvent(new Event('change')); }
+    };
+    expect(q<HTMLInputElement>('[data-choice="Notes"] input')?.type).toBe('checkbox');
+    tick('Notes');
+    await flushPromises();
+    tick('GitHub');
+    await flushPromises();
+    expect(location()).toEqual({ instance: 'main', folders: 'Notes\nGitHub' });
+    expect(q('[data-choice="Notes"] .card')?.classList.contains('on')).toBe(true);
+    tick('Notes');
+    await flushPromises();
+    expect(location()).toEqual({ instance: 'main', folders: 'GitHub' });
+    expect(q('[data-choice="GitHub"] [data-testid="source-choice-open"]')).not.toBeNull();
     wrapper.unmount();
   });
 });

@@ -3,7 +3,7 @@
  * A marketplace package's review before it installs (`useMarketplaceInstall`): what it is and where it came from, its
  * contract, what it asks for, the scan of its code and a paired instance it would replace. Install installs exactly
  * the package reviewed. For a system the hub has it says so (Installed · its version, and how many instances), and the
- * button is Install upgrade (vX → vY): an upgrade moves the installed system, every instance of it, to the version
+ * button is Update (vX → vY): an upgrade moves the installed system, every instance of it, to the version
  * reviewed.
  */
 import type { MarketplaceListingView, MarketplaceReview } from '@fnloom/core';
@@ -24,10 +24,10 @@ const installed = computed(() => (props.listing === undefined ? undefined : inst
 const upgrade = computed(() => props.listing?.installed !== undefined && props.review !== undefined && props.review.replaces === undefined);
 const label = computed(() => {
   if (props.review?.replaces !== undefined) return 'Replace and install';
-  if (upgrade.value && props.listing?.installed !== undefined && props.review !== undefined) return `Install upgrade (${vOf(props.listing.installed)} → ${vOf(props.review.version)})`;
+  if (upgrade.value && props.listing?.installed !== undefined && props.review !== undefined) return `Update (${vOf(props.listing.installed)} → ${vOf(props.review.version)})`;
   return 'Install';
 });
-const every = computed(() => (upgrade.value && (props.listing?.instances ?? 0) > 1 ? `It upgrades all ${String(props.listing?.instances ?? 0)} instances.` : ''));
+const every = computed(() => (upgrade.value && (props.listing?.instances ?? 0) > 1 ? `It updates all ${String(props.listing?.instances ?? 0)} instances.` : ''));
 </script>
 
 <template>

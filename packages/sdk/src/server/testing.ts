@@ -368,6 +368,13 @@ export class FakeHub {
   readonly emits: FakeEmit[] = [];
   /** The local names of the system's events turned off (as an admin would); `setEventsOn` tells the system. */
   readonly eventsOff = new Set<string>();
+  /**
+   * Whether the system's `events` grant is live. False refuses every `emitEvents` as the hub does while a new contract
+   * that adds the grant waits for an admin's review (403 `NOT_GRANTED`), each counted in `refusedEmits`.
+   */
+  eventsGranted = true;
+  /** How many `emitEvents` calls were refused for want of the grant (`eventsGranted: false`). */
+  refusedEmits = 0;
   #eventSeq = 0;
   /**
    * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
@@ -1123,7 +1130,13 @@ export class FakeHub {
           this.audits.push(data);
           return { recorded: this.capabilities.includes('audit.systems') };
         },
-        emitEvents: ({ data, link }) => ({ results: data.events.map((emit) => this.#emitted(link.system, emit)) }),
+        emitEvents: ({ data, link }) => {
+          if (!this.eventsGranted) {
+            this.refusedEmits += 1;
+            throw reject(403, 'NOT_GRANTED', 'it didn\'t declare the events capability, which emitEvents needs');
+          }
+          return { results: data.events.map((emit) => this.#emitted(link.system, emit)) };
+        },
         reportRefusal: ({ data }) => { this.hostRefusals.push(data); },
         mentionResources: async ({ data }) => {
           this.mentionSearches.push(data);

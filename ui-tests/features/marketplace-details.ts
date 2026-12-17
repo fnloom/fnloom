@@ -20,7 +20,7 @@ export default feature({
   async run(ctx) {
     const { page } = ctx;
     // from the list: the card's Details leads to the page
-    await open(ctx, '/admin/browse-systems', tid('listings'));
+    await open(ctx, '/admin/browse-systems?show=all', tid('listings'));
     await show(page, tid('open-details-web'));
     await page.click(tid('open-details-web'));
     await find(page, 'marketplace-details');

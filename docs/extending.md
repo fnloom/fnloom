@@ -778,7 +778,8 @@ wrong, missing or extra field, an undeclared name or another system's event is a
 its declared type, stamps the run, its person and chat (never the caller's word), keeps it in its ordered log with a
 hub-wide sequence, and hands it to whoever may see it, judged with the hub's rules when it is read or delivered. Admins
 turn each event on or off and cap its rate; one that is off is a quiet no-op (`{ stored: false }`), and so is every
-emit on a hub from before events (its welcome has no `events` feature). Kits share one set across systems with
+emit on a hub from before events (its welcome has no `events` feature) and every emit while its `events` grant waits
+for an admin's review (the hub says none are on until it is approved). Kits share one set across systems with
 `kitEvents` (a family: `*/mail.received`); sync systems spread `syncEvents` (`@fnloom/sdk/sync`) and the SDK's sync
 engine emits them. A system hears hub events by naming them in `listens` and handling them in `on`, keyed by pattern;
 a `listens` entry that is another system's event ref or a kit's event types its handler's `event.payload`. Delivery

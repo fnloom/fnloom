@@ -23,6 +23,7 @@ import { REPLY_KEY, REPLY_PATH } from '../state/notice-push.ts';
 import { NEEDS_APPROVAL, queryParam } from '../state/query.ts';
 import { alsoParam } from '../runs/logic.ts';
 import { CatalogFilterChoice } from '../components/events/logic.ts';
+import { ListingFilter } from '../admin/state/marketplace.ts';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -170,7 +171,8 @@ export const QUERIES = {
   /** The notice to answer (a push's Reply, or a tap on an answerable notice). */
   [ROUTES.reply]: z.object({ [REPLY_KEY]: NotificationId }).partial(),
   [ROUTES.systems]: z.object({ pairing: PairingId, q: z.string() }).partial(),
-  [ROUTES.marketplace]: z.object({ q: z.string() }).partial(),
+  /** The search, and which listings show (`ListingFilter`: not installed when absent). */
+  [ROUTES.marketplace]: z.object({ q: z.string(), show: ListingFilter }).partial(),
   /** The section the Parts tab shows, and the Graph tab's filters. */
   [ROUTES.system]: GraphUrl.extend({ part: PartTab.optional() }),
   [ROUTES.review]: GraphUrl.extend({ part: PartTab.optional() }),

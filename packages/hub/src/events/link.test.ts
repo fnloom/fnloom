@@ -5,7 +5,7 @@
  */
 import { createPluginHost } from '@ayepi/plugin';
 import { server, spec } from '@ayepi/core';
-import { harnessRegistry, LINK_PROTOCOL, MAIN_INSTANCE, RunId, SystemName, type EventDecl, type Manifest } from '@fnloom/core';
+import { harnessRegistry, IDS, LINK_PROTOCOL, MAIN_INSTANCE, RunId, SystemName, type EventDecl, type Manifest } from '@fnloom/core';
 import { event, g, system } from '@fnloom/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { manifestFor } from '../catalog/fixtures.ts';
@@ -43,7 +43,7 @@ beforeEach(async () => {
   await catalog.syncNative();
   service = new EventService({ store: rig.store, bus: rig.bus, clock: () => rig.time.now, log, catalog, boot: 'hub_a' });
   consumers = new EventConsumers({ store: rig.store, clock: () => rig.time.now, log, behind: () => Promise.resolve() });
-  listeners = new SystemListeners({ links: () => rig.links, catalog: () => rig.catalog, events: () => catalog, consumers: () => consumers, log });
+  listeners = new SystemListeners({ links: () => rig.links, catalog: () => rig.catalog, events: () => catalog, consumers: () => consumers, grants: () => rig.grants, log });
   rig.bus.subscribe('system.contract', ({ system: name }) => listeners.contractChanged(name));
   rig.links.onChange((change) => { void listeners.connected(change.system, change.connected); });
   await host.install(eventsLinkPlugin({ store: () => rig.store, service: () => service, grants: () => rig.grants }));
@@ -82,6 +82,25 @@ describe('hub events on the link', () => {
   it('refuses emits from a system without the events grant, as any call past its grants', async () => {
     const fake = await started(quiet);
     await expect(fake.sdk.call('emitEvents', { events: [{ name: 'thing.done', payload: { id: '1' } }] })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('tells a system whose live grants lack events that none are on, and tells it again once they have it', async () => {
+    const fake = await started(quiet);
+    // its emits would only be refused (one refusal each): it is told nothing is on, so it doesn't send them
+    expect(fake.eventsOn.at(-1)).toEqual([]);
+    const told = fake.eventsOn.length;
+    // nothing changed for it: not told again
+    await listeners.regranted();
+    expect(fake.eventsOn).toHaveLength(told);
+    // its new contract's events grant is approved (the live grants now have it): it is told what is on
+    const name = SystemName.parse('quiet');
+    const review = await rig.store.table('systemReviews').get(name);
+    const manifest = await rig.catalog.manifest(name);
+    const live = review?.live ?? { version: manifest?.version ?? '0.0.0', hash: manifest?.hash ?? '', grants: { hub: [] }, runtime: [], by: IDS.actor.parse('act_admin'), at: rig.time.now };
+    await rig.store.table('systemReviews').put({ ...(review ?? {}), system: name, live: { ...live, grants: { hub: ['events'] } }, updatedAt: rig.time.now });
+    await listeners.regranted();
+    await settle(20);
+    expect(fake.eventsOn.at(-1)).toEqual(['thing.done']);
   });
 
   it('records an emit of an undeclared event or another system\'s run as a refusal', async () => {

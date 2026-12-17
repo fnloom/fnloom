@@ -10,6 +10,14 @@ same version.
   ([First steps › Connect a model](docs/using.md#connect-a-model)).
 - aeye 0.17: recordings in chats go to a model in their real audio format, and Amazon Bedrock transcribes
   recordings (Voxtral) and live speech (Nova Sonic).
+- The marketplace (Install a system, and Browse systems) lists the systems you don't have yet; **Updates** shows the
+  ones with a newer version, with how many on its corner, beside **Installed** and **All**. An installed system's
+  newer version says **Update (vX → vY)**.
+- Adding a source: the instances and folders to choose from are cards with a radio button (or a checkbox, where you
+  can choose several), the name on one line and what it is below; the instance list opens by itself.
+- A system whose new contract adds the events grant no longer has each emit refused while the change waits for review:
+  the hub says none of its events are on until it is approved, and the SDK stops sending emits a hub refuses for that
+  reason (logged once).
 
 ## 0.13.1 (2026-12-13)
 

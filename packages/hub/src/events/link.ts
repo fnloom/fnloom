@@ -10,7 +10,10 @@
  *   that isn't connected pauses its consumer, keeping its cursor; it catches up when it connects, up to the retention.
  * - **`eventsOn`** (hub → system): which of its declared events are on, sent after its contract is imported, when it
  *   connects, and whenever an admin changes one. Only a system whose contract declares events is sent it (only an SDK
- *   that knows events declares any).
+ *   that knows events declares any). None are on while its live (reviewed) grants lack `events`: a new contract that
+ *   adds the grant waits for an admin's review, and until then its emits would only be refused, one refusal each
+ *   (enough of them pause the system). When the grants change (`capabilities.changed`: a review approved), the systems
+ *   told are told again where it differs.
  */
 import { spec } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
@@ -81,6 +84,8 @@ export interface SystemListenersDeps {
   readonly catalog: () => Pick<Catalog, 'manifest'>;
   readonly events: () => EventCatalog;
   readonly consumers: () => EventConsumers;
+  /** The system's live (reviewed) grants: none of its events are on without `events`. Absent: every system has it. */
+  readonly grants?: () => Pick<SystemGrantGuard, 'grants'>;
   readonly log: { warn(key: string, fields?: Record<string, unknown>): void };
 }
 
@@ -93,6 +98,8 @@ function listenerOf(connections: readonly SystemConnection[]): SystemConnection 
 export class SystemListeners {
   readonly #deps: SystemListenersDeps;
   readonly #consumers = new Map<string, { handle: ConsumerHandle; filter: string }>();
+  /** What each system that declares events was last told is on (`eventsOn`), to tell again when its grants change. */
+  readonly #told = new Map<SystemName, string>();
 
   constructor(deps: SystemListenersDeps) {
     this.#deps = deps;
@@ -117,11 +124,27 @@ export class SystemListeners {
     await this.tellOn(system, manifest);
   }
 
+  /** Which of a system's declared events are on for it: none while its live grants lack `events`. */
+  async #onFor(system: SystemName): Promise<string[]> {
+    const grants = this.#deps.grants === undefined ? undefined : await this.#deps.grants().grants(system);
+    if (grants !== undefined && !grants.hub.includes('events')) return [];
+    return [...await this.#deps.events().onNames(system)];
+  }
+
+  /** The hub's grants changed (a review approved, declined or dropped): tell each system told before, where it differs. */
+  async regranted(): Promise<void> {
+    for (const [system, before] of [...this.#told]) {
+      const on = await this.#onFor(system);
+      if (JSON.stringify(on) !== before) await this.tellOn(system);
+    }
+  }
+
   /** Tell a system's connected instances which of its declared events are on. */
   async tellOn(system: SystemName, known?: Manifest): Promise<void> {
     const manifest = known ?? await this.#deps.catalog().manifest(system);
-    if ((manifest?.emits ?? []).length === 0) return;
-    const on = await this.#deps.events().onNames(system);
+    if ((manifest?.emits ?? []).length === 0) { this.#told.delete(system); return; }
+    const on = await this.#onFor(system);
+    this.#told.set(system, JSON.stringify(on));
     for (const connection of this.#deps.links().connections(system)) {
       if ((connection.protocol ?? LINK_TOLERANT_PROTOCOL) < LINK_TOLERANT_PROTOCOL) continue;
       try {

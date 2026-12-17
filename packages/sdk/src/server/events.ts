@@ -8,12 +8,17 @@
  *   `emits` and `listens`, which an older hub would refuse or drop.
  * - **Which are on.** Each declared event starts as its declaration's default; the hub says which are on after it takes
  *   the manifest and on every change (`eventsOn`).
+ * - **Not granted yet.** A hub that refuses an emit because the system's live grants lack `events` (a new contract that
+ *   adds it waits for an admin's review) is sent no more: emits are quiet no-ops (`why: 'not-granted'`), logged once,
+ *   until the hub next says which events are on or welcomes the system again. A hub that knows grants says none are on
+ *   until then, so this only catches a hub that doesn't.
  * - **Other consumers.** A batch from a consumer the implementation handles itself (`consumers`, the hook engine's
  *   `hooks`) goes to that handler whole.
  * - **Hearing.** Each batch the hub pushes goes to the `on` handlers whose patterns match, in order. An event id
  *   already handled in this process (the last 1,000 per consumer) is skipped, so a re-delivery after a lost answer
  *   doesn't run twice here; a handler that throws makes the whole batch fail, and the hub sends it again (at least once).
  */
+import { ApiError } from '@ayepi/core';
 import { EVENTS_FEATURE, EVENT_BATCH_MAX, matchesEventPattern, qualify, type EmitEvent, type EventId, type EventView, type HubEventsBatch, type RunId } from '@fnloom/core';
 import type { EmitOptions, EmitOutcome, EventEmits, SystemCtx } from '../ctx.ts';
 import { listenPattern, listenType, type AnyEventDef, type EventRef, type ListenEntry, type ListenEvent } from '../event.ts';
@@ -49,6 +54,8 @@ export class SystemEvents {
   /** Each pattern listened to, with the type its handler's payload is read with (none: handed as it came). */
   readonly #listens: ReadonlyArray<{ readonly pattern: string; readonly type: GinType | undefined }>;
   #warned = false;
+  /** The hub refused an emit for want of the `events` grant: none are sent until it says which are on again. */
+  #refused = false;
 
   constructor(options: SystemEventsOptions) {
     this.#o = options;
@@ -63,6 +70,7 @@ export class SystemEvents {
   /** The hub welcomed the system: whether it keeps events. */
   welcomed(features: readonly string[] | undefined): void {
     this.#features = new Set(features ?? []);
+    this.#refused = false;
     if (!this.hubHasEvents() && Object.keys(this.#o.declared).length + this.#o.listens.length > 0 && !this.#warned) {
       this.#warned = true;
       this.#o.log.info('events.hub-has-none', { hint: 'this hub has no events: emits are no-ops and on handlers are never called until it is updated' });
@@ -76,6 +84,7 @@ export class SystemEvents {
 
   /** The hub said which declared events are on. */
   setOn(on: readonly string[]): void {
+    this.#refused = false;
     this.#on.clear();
     for (const name of on) if (Object.hasOwn(this.#o.declared, name)) this.#on.add(name);
   }
@@ -94,7 +103,7 @@ export class SystemEvents {
     const name = typeof event === 'string' ? event : event.name;
     const prefix = `${this.#o.system}/`;
     const local = name.startsWith(prefix) ? name.slice(prefix.length) : name;
-    return Object.hasOwn(this.#o.declared, local) && this.hubHasEvents() && this.#on.has(local);
+    return Object.hasOwn(this.#o.declared, local) && this.hubHasEvents() && !this.#refused && this.#on.has(local);
   }
 
   /** Emit one event, from a run (`run`) or the system itself. */
@@ -107,6 +116,7 @@ export class SystemEvents {
     if (typeof wire !== 'object' || wire === null || Array.isArray(wire)) throw new Error(`${qualify(this.#o.system, local)}: the payload must be an object`);
     if (!this.hubHasEvents()) return { stored: false, why: 'no-events' };
     if (!this.#on.has(local)) return { stored: false, why: 'off' };
+    if (this.#refused) return { stored: false, why: 'not-granted' };
     const body: EmitEvent = {
       name: local, payload: wire,
       ...(run === undefined ? {} : { run }),
@@ -115,10 +125,27 @@ export class SystemEvents {
       ...(options.dedupe === undefined ? {} : { dedupe: options.dedupe }),
     };
     const link = await this.#o.hub.ready(signal);
-    const answer = await link.call('emitEvents', { events: [body] }, signal === undefined ? {} : { signal });
+    let answer;
+    try {
+      answer = await link.call('emitEvents', { events: [body] }, signal === undefined ? {} : { signal });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === 'NOT_GRANTED')) throw error;
+      this.#notGranted(local);
+      return { stored: false, why: 'not-granted' };
+    }
     const result = answer.results[0];
     if (result === undefined) return { stored: false };
     return { stored: result.stored, ...(result.id === undefined ? {} : { id: result.id }), ...(result.why === undefined ? {} : { why: result.why }) };
+  }
+
+  /**
+   * The hub refused an emit for want of the `events` grant (its new contract waits for review): every emit would be one
+   * more refusal, so none are sent until the hub says which are on again; said once (emits already on their way when it
+   * came don't say it again).
+   */
+  #notGranted(local: string): void {
+    if (!this.#refused) this.#o.log.warn('events.not-granted', { event: qualify(this.#o.system, local), hint: 'the hub has not granted this system events yet (a new contract may be waiting for review by an admin): emits are skipped until the hub says which are on again' });
+    this.#refused = true;
   }
 
   /** `ctx.emit` and `ctx.events` for the system's context, or a run's. */

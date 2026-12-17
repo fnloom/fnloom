@@ -7,7 +7,7 @@ summary: "Signatures and options for hub events: emitting and listening."
 question: "What are the exact signatures and options in the API of hub events: emitting and listening?"
 when: "When writing code for hub events: emitting and listening and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.events"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -207,13 +207,13 @@ Refers to: [`EventId`](context:fs/authoring.core-types.events-ts#core-eventid).
 
 interface · `import { EmitOutcome } from '@fnloom/sdk'`
 
-What became of an emit: stored with its id, or not (off, a hub without events, dropped, and why).
+What became of an emit: stored with its id, or not (off, a hub without events, its events grant not live yet, dropped, and why).
 
 ```ts
 interface EmitOutcome {
   readonly stored: boolean;
   readonly id?: EventId;
-  readonly why?: EmitResult['why'] | 'no-events';
+  readonly why?: EmitResult['why'] | 'no-events' | 'not-granted';
 }
 ```
 

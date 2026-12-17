@@ -7,7 +7,7 @@ summary: "Testing: reference: FakeHub."
 question: "What are the exact signatures and options of FakeHub?"
 when: "When code uses FakeHub and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.testing.reference"
 next: "fs/authoring.testing.reference.fakehuboptions"
 suggest: "none"
@@ -107,6 +107,13 @@ class FakeHub {
   readonly emits: FakeEmit[];
   /** The local names of the system's events turned off (as an admin would); `setEventsOn` tells the system. */
   readonly eventsOff: Set<string>;
+  /**
+  * Whether the system's `events` grant is live. False refuses every `emitEvents` as the hub does while a new contract
+  * that adds the grant waits for an admin's review (403 `NOT_GRANTED`), each counted in `refusedEmits`.
+  */
+  eventsGranted: boolean;
+  /** How many `emitEvents` calls were refused for want of the grant (`eventsGranted: false`). */
+  refusedEmits: number;
   /**
   * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
   * settled key proposes afresh, as on the real hub). Settle one with `approveProposal` or `declineProposal`.

@@ -111,7 +111,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     behind: (report) => emitHub('consumer.behind', { ...report }),
   });
   const systems = new SystemListeners({
-    links: () => hub.link.connections, catalog: () => hub.catalog, events: () => catalog, consumers: () => consumers, log: hub.log,
+    links: () => hub.link.connections, catalog: () => hub.catalog, events: () => catalog, consumers: () => consumers, grants: () => hub.link.grants, log: hub.log,
   });
   const hooks = new HookListeners({
     store: () => hub.store, links: () => hub.link.connections, events: () => catalog, consumers: () => consumers, log: hub.log,
@@ -208,6 +208,8 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
             void syncRecordEvents(system).catch((error: unknown) => { hub.log.warn('events.records.sync-failed', { system, error: error instanceof Error ? error.message : String(error) }); });
             return systems.contractChanged(system);
           }));
+          // a review approved (or declined): a system whose events grant went live (or away) is told what is on now
+          stops.push(hub.bus.subscribe('capabilities.changed', () => systems.regranted().catch((error: unknown) => { hub.log.warn('events.on.regrant-failed', { error: error instanceof Error ? error.message : String(error) }); })));
           // the hooks: read now, and again whenever one of the hooks system's fns comes, goes or changes
           stops.push(hub.bus.subscribe('catalog.changed', ({ added, removed, updated }) => { hooks.catalogChanged([...added, ...removed, ...(updated ?? [])]); }));
           await hooks.refresh();
