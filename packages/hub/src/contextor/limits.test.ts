@@ -2,7 +2,7 @@ import { OllamaProvider, type OllamaShow } from '@aeye/ollama';
 import { ActorId, mintId } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { buildProvider } from '../execution/providers.ts';
-import { AUTO_MODEL, defaultProbes, limitsOf } from './limits.ts';
+import { AUTO_MODEL, defaultProbes, limitsFor, limitsOf } from './limits.ts';
 import { chatModel, contextorRig } from './testing.ts';
 import { CALIBRATION } from './tokens.ts';
 
@@ -90,6 +90,15 @@ describe('model limits', () => {
     await r.limits.resolve(AUTO_MODEL);
     expect(r.records.filter((rec) => rec.msg === 'model.limits.guessed')).toHaveLength(1);
     expect((await r.limits.list()).map((v) => v.model)).toEqual(['deepseek-r1:7b', 'big']);
+  });
+
+  it('lists deprecated models\' limits only when asked, but always answers one named', async () => {
+    const r = await contextorRig({ models: [chatModel('fresh'), chatModel('stale', { deprecated: true }), chatModel('both', { deprecated: true }), chatModel('both', { provider: 'openai' })] });
+    expect((await r.limits.list()).map((v) => v.model)).toEqual(['fresh', 'both']);
+    expect((await r.limits.list({ includeDeprecated: true })).map((v) => v.model)).toEqual(['fresh', 'stale', 'both']);
+    expect((await limitsFor(r.limits, undefined)).map((v) => v.model)).toEqual(['fresh', 'both']);
+    expect((await limitsFor(r.limits, undefined, true)).map((v) => v.model)).toEqual(['fresh', 'stale', 'both']);
+    expect((await limitsFor(r.limits, 'stale')).map((v) => v.model)).toEqual(['stale']);
   });
 
   it('cache probes, and treat a failing probe as nothing known', async () => {

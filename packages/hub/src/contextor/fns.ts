@@ -162,7 +162,7 @@ export function registerContextorFns(fns: HubFns, deps: ContextorFnDeps): void {
   });
 
   fns.register(hub.fns.model_limits, async (args) => {
-    const { model } = HUB_READ_ENDPOINTS.model_limits.cfg.body.parse(args);
-    return limitsFor(deps.contextor().limits, model);
+    const { model, includeDeprecated } = HUB_READ_ENDPOINTS.model_limits.cfg.body.parse(args);
+    return limitsFor(deps.contextor().limits, model, includeDeprecated);
   });
 }

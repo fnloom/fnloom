@@ -75,8 +75,8 @@ export interface TokenEstimates {
 /** Where every model's limits come from: an admin's record, then the provider's probe, then aeye, then defaults. */
 export interface ModelLimitsService {
   resolve(model: string): Promise<ModelLimitsView>;
-  /** All chat models the hub can call, resolved. */
-  list(): Promise<ModelLimitsView[]>;
+  /** The chat models the hub can call, resolved: deprecated ones only with `includeDeprecated`. */
+  list(options?: { readonly includeDeprecated?: boolean | undefined }): Promise<ModelLimitsView[]>;
   /** Set an admin's limits for a model; a record with every field absent is removed. */
   set(model: string, limits: ModelLimits, by: ActorId): Promise<ModelLimitsView>;
 }

@@ -28,7 +28,7 @@ async function world(scope: Partial<AccessScope> = {}): Promise<PickerDeps> {
       },
     },
     store,
-    llm: { models: () => Promise.resolve([{ id: 'qwen2.5:3b', provider: 'ollama', name: 'Qwen 2.5 3B', capabilities: ['chat'] }]) },
+    llm: { models: () => Promise.resolve([{ id: 'qwen2.5:3b', provider: 'ollama', name: 'Qwen 2.5 3B', capabilities: ['chat'] }, { id: 'qwen-old', provider: 'openrouter', name: 'Qwen Old', capabilities: ['chat'], deprecated: true }]) },
     settings: queryEnv.parse(),
   };
 }
@@ -50,6 +50,13 @@ describe('pick', () => {
     expect(await pick(deps, ADA, { source: 'fn', text: 'grep' })).toEqual([{ value: 'fs/grep', label: 'fs/grep', hint: 'Search files for text.', icon: 'fn' }]);
     expect(await pick(deps, ADA, { source: 'person', text: 'be' })).toEqual([{ value: 'act_ben', label: 'Ben', hint: 'Ben@x', icon: 'person' }]);
     expect(await pick(deps, ADA, { source: 'model', text: 'qwen' })).toEqual([{ value: 'qwen2.5:3b', label: 'Qwen 2.5 3B', hint: 'ollama' }]);
+  });
+
+  it('leaves deprecated models out of a model search unless asked, but labels a chosen one', async () => {
+    const deps = await world({});
+    expect((await pick(deps, ADA, { source: 'model', text: 'qwen' })).map((o) => o.value)).toEqual(['qwen2.5:3b']);
+    expect((await pick(deps, ADA, { source: 'model', text: 'qwen', includeDeprecated: true })).map((o) => o.value)).toEqual(['qwen2.5:3b', 'qwen-old']);
+    expect(await pick(deps, ADA, { source: 'model', values: ['qwen-old'] })).toEqual([{ value: 'qwen-old', label: 'Qwen Old', hint: 'openrouter' }]);
   });
 
   it('labels chips by value, marking values that are gone or hidden as missing', async () => {

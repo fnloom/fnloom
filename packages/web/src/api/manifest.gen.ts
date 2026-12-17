@@ -4398,7 +4398,8 @@ export const manifest = {
       "p": [],
       "q": [],
       "b": [
-        "model"
+        "model",
+        "includeDeprecated"
       ],
       "f": [],
       "hasBody": true,
@@ -5083,7 +5084,8 @@ export const manifest = {
         "limit",
         "text",
         "filters",
-        "sort"
+        "sort",
+        "includeDeprecated"
       ],
       "f": [],
       "hasBody": true,
@@ -5107,7 +5109,8 @@ export const manifest = {
         "limit",
         "text",
         "filters",
-        "sort"
+        "sort",
+        "includeDeprecated"
       ],
       "f": [],
       "hasBody": true,
@@ -6257,7 +6260,8 @@ export const manifest = {
         "text",
         "values",
         "limit",
-        "type"
+        "type",
+        "includeDeprecated"
       ],
       "f": [],
       "hasBody": true,

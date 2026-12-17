@@ -8,7 +8,7 @@
  */
 import { reject } from '@ayepi/core';
 import { PeopleRules } from '../access/people.ts';
-import { isLiveModel, offeredInChat, onChatGPTPlan, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
+import { isLiveModel, offeredInChat, wantsDeprecated, withoutDeprecated, onChatGPTPlan, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
 import {
   familyOf, promptTokenCount, type Actor, SessionSummary, runCount, type ContextListItem, type FieldValueOption, type FnRecord,
   type GraphNode, type ListField, type ListName, type ListQuery, type LlmInteraction, type LlmSummary, type ModelCall, type Notification, type Page, type ResourceRecord, type Run, type SystemView, type TypeRecord,
@@ -262,12 +262,14 @@ export function listSources(
       allow: (viewer) => { adminOnly(viewer, 'groups'); }, own: () => [{ field: 'kind', op: 'is', value: 'group' }], ...shownActors,
       fields: { name: (a) => a.name, createdAt: (a) => a.createdAt },
     }),
-    // every model the providers offer (admins), one row per provider and id, with the roles each fills now
+    // every model the providers offer (admins), one row per provider and id, with the roles each fills now; deprecated
+    // ones only when the query asks (`includeDeprecated`, or a filter on `deprecated`), so nobody picks one by mistake
     models: new RowsSource({
       list: 'models', page,
-      load: async (viewer) => {
+      load: async (viewer, query) => {
         adminOnly(viewer, 'models');
-        return { rows: await modelRows(hub), partial: false };
+        const rows = await modelRows(hub);
+        return { rows: withoutDeprecated(rows, { includeDeprecated: wantsDeprecated(query) }), partial: false };
       },
       search: (m) => `${m.name} ${m.id} ${m.provider} ${m.capabilities.join(' ')}`,
       fields: {
