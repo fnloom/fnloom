@@ -24,7 +24,7 @@ export const ROLE_WORDS = {
     label: 'Context metadata', about: 'Writes each context item as the question it answers, when it applies and who asked, and splits an item that answers several questions. When not set it uses the decision model if that model can chat, else the chat model.',
     can: 'chat',
   },
-  plan: { label: 'Planning', about: 'Lists the questions a plan needs answered and the options for each (Plan in context).', can: 'chat' },
+  plan: { label: 'Planning', about: 'Turns a goal into a plan: the questions to settle, options for each, and what each option leads to. Called only while a plan is made or planned deeper.', can: 'chat' },
   sweep_check: {
     label: 'Context sweep checks', about: 'A decision model the context sweep asks about pairs of items: the same question, answers that contradict, related, one that should be split, one in the wrong group. When not set it uses the Decisions model.',
     can: 'decide',
@@ -56,108 +56,126 @@ export const ROLE_WORDS = {
 } as const satisfies Record<ModelRole, { label: string; about: string; can: string }>;
 
 /**
- * What each role's model gets you, for the roles list and the role editor: the features that use it (`powers`), what
- * you get with a good model there (`withIt`), what happens without one of its own (`without`, from the hub's fallbacks
- * in `models/roles.ts` and where each role is resolved), and what kind of model to pick (`pick`).
+ * What each role's model gets you, for the roles list and the role editor: the features that use it (`powers`, the
+ * line under the role's name), when the hub calls its model and roughly how often (`calls`), what you get with a good
+ * model there (`withIt`), what happens without one of its own (`without`, from the hub's fallbacks in
+ * `models/roles.ts` and where each role is resolved), and what kind of model to pick (`pick`, with what a better or
+ * a cheaper one changes).
  */
 export const ROLE_PITCH = {
   chat: {
     powers: 'Every chat answer, subagents, and llm fns that name no model of their own.',
+    calls: 'Every time an agent answers: one call to read the message and choose what to do, then one more after each round of tools it uses, so a busy answer can take several.',
     withIt: 'The model people talk to: it reads the request, picks the fns, and writes the answer. A stronger model plans better and calls tools more reliably.',
     without: 'Chats use the hub’s default, an automatic router that picks a model per call: it works, but you don’t choose the quality or the price.',
     pick: 'A strong model that is good with tools. This is where quality matters most.',
   },
   transcribe: {
     powers: 'Transcripts of audio files and recordings in Resources.',
+    calls: 'Once for each audio file or recording added to Resources.',
     withIt: 'Recordings become text agents can read, quote and search, and meetings or voice notes become context.',
     without: 'Audio stays a file agents can’t read.',
     pick: 'A fast, cheap transcription model.',
   },
   dictate: {
     powers: 'The mic in the message box.',
+    calls: 'Each time someone talks into the mic: the recording goes to the model, live as they speak when it streams.',
     withIt: 'Dictation works in every browser, with the model’s accuracy; a model that streams shows the words as people speak.',
     without: 'The browser’s own speech recognition: free and private, but missing in some browsers (Firefox shows no mic).',
     pick: 'A transcription model that streams live.',
   },
   speak: {
     powers: 'Spoken audio when a system asks the hub for speech.',
+    calls: 'Only when a system asks the hub to read something aloud: once per request.',
     withIt: 'Systems can turn text into speech through the hub, under its budgets.',
     without: 'Speech requests from systems are refused.',
     pick: 'Any text-to-speech model.',
   },
   describe: {
     powers: 'Descriptions of pictures in Resources, and questions about a picture from a chat whose model can’t see images.',
+    calls: 'Once for each picture added to Resources, and once each time a chat whose model can’t see asks about a picture.',
     withIt: 'Pictures are searchable by what is in them, and every chat model can work with images.',
     without: 'Pictures are only file names to agents, and a chat model that can’t see can’t use them.',
     pick: 'A cheap model that can see images.',
   },
   ocr: {
     powers: 'Text read out of pictures and scanned pages in Resources.',
+    calls: 'Once for each picture or scanned page added to Resources.',
     withIt: 'Scanned PDFs, screenshots and photos of documents become text to search and quote.',
     without: 'Their text stays locked in the picture.',
     pick: 'A model that can see images and reads small print well.',
   },
   decide: {
-    powers: 'Quick yes-or-no questions: which linked context to load (crawls), suggestions when set to a decision model, systems’ reuse questions, and the roles below that borrow it.',
+    powers: 'Quick yes-or-no questions: which linked context to load (crawls), suggestions when set to a decision model, matching a plan’s questions to your context, systems’ reuse questions, and the roles below that borrow it.',
+    calls: 'The most often of any role: a few short calls for many messages (which context and fns fit), more while context is crawled or a plan is checked, and whenever a role that borrows it runs. Each call is tiny.',
     withIt: 'The agent gets the right context and fns without a big model deciding, so answers are better and cheaper.',
-    without: 'The jobs that ask it do less or don’t run: crawls stop at the first hits, and the roles that borrow it have nothing to borrow.',
+    without: 'The jobs that ask it do less or don’t run: crawls stop at the first hits, plans can’t start, and the roles that borrow it have nothing to borrow.',
     pick: 'A small, fast decision model. It runs often, so cheap matters.',
   },
   metadata: {
     powers: 'Each context item written as the question it answers, when it applies and who it’s for, and splitting items that answer several questions.',
+    calls: 'Once for each context item that is added or changed, a few items at a time in the background (and every few minutes it looks for any it missed).',
     withIt: 'Context is found and picked for the right messages, because each item says what it is for.',
     without: 'It borrows the Decisions model when that model can chat, else the Chat model, which costs more per item.',
     pick: 'A small, cheap chat model: it runs once for every new item.',
   },
   plan: {
-    powers: 'Plans: “plan …” in a chat, and New plan on the Context page.',
-    withIt: 'A plan lists every question to settle first, the options for each, and what each option leads to.',
-    without: 'Planning is off. (Plans also need a decision model and search by meaning.)',
-    pick: 'A strong reasoning model: a plan is worth the extra thought.',
+    powers: 'Turns a goal into a plan: the questions to settle, a few options for each, and the questions each option leads to. Used by “plan …” in a chat and New plan on the Context page.',
+    calls: 'Only when someone makes a plan or presses Plan deeper. One call writes the first questions; then one call per open question writes its options and what each leads to, level by level, up to three at once, until the plan’s time, cost or size limit is reached. A plan is usually a few to a few dozen calls.',
+    withIt: 'A plan lists every question to settle first, the options for each, and what each option leads to. Before a question joins the plan, search by meaning and the Decisions model check whether your context already asks or answers it, so it appears once and known answers are filled in.',
+    without: 'No plans can be made: “plan …” in a chat and New plan don’t run, and no other model stands in. (Plans also need the Decisions model and search by meaning.)',
+    pick: 'A strong reasoning model: it decides what the plan covers, so a better one asks sharper questions and more useful options. A cheaper one costs less per plan but its questions are more generic; the plan’s cost limit stops either.',
   },
   sweep_check: {
     powers: 'The context sweep’s checks: duplicates, answers that contradict, items to merge, split or move.',
+    calls: 'Only when a sweep runs (started by hand, or on a group’s schedule): several short yes-or-no calls for each changed item and its nearest neighbours.',
     withIt: 'Context stays tidy as it grows, with every change proposed for someone to accept.',
     without: 'It borrows the Decisions model.',
     pick: 'A small decision model.',
   },
   sweep_write: {
     powers: 'The texts the sweep proposes: a merged item, or the parts of a split.',
+    calls: 'Only when a sweep proposes a merge or a split: once per proposal.',
     withIt: 'Proposals come with ready-to-accept text.',
     without: 'It borrows the Context metadata model.',
     pick: 'A cheap chat model that writes clearly.',
   },
   compact: {
     powers: 'Summaries of long chats when they are compacted, when it is the cheapest way (or always, if you say so).',
+    calls: 'Once each time a long chat is compacted, when it is the cheapest way to write the summary.',
     withIt: 'Long chats keep going for less: a cheap model with a big window writes the summary instead of an expensive chat model.',
     without: 'The chat’s own model writes every summary.',
     pick: 'A cheap model with a large context window.',
   },
   image: {
     powers: 'Making and editing pictures: the Images system’s make, edit, variations and background removal, and systems that ask for pictures.',
+    calls: 'Once for each picture someone asks to make or edit.',
     withIt: 'Ask for a picture in any chat, or change one by marking it up.',
     without: 'Fns that make or edit pictures are unavailable; only crop, resize, convert and marks work.',
     pick: 'An image model; better ones follow instructions and draw text more reliably.',
   },
   source_pick: {
     powers: 'Which files a context source imports, file name by file name, when the source has decision instructions.',
+    calls: 'When a source with decision instructions brings in new files: one short question per new file or folder, many asked in one call.',
     withIt: 'Sources bring in only what fits their instructions, from names alone, never the content.',
     without: 'It borrows the Decisions model.',
     pick: 'A small decision model.',
   },
   chat_suggest: {
     powers: 'Suggested replies after each answer (switched on in Settings › Hub).',
+    calls: 'Once after each agent answer, while suggested replies are switched on.',
     withIt: 'People carry a chat on with one tap.',
     without: 'It borrows the Chat model, which is slower and costs more for a few short lines.',
     pick: 'A small, fast chat model.',
   },
   action_messages: {
     powers: 'Clear running and result messages for MCP actions, instead of “Calling …”.',
+    calls: 'Once for each MCP action the first time it runs (then remembered), or once per call when live messages are on.',
     withIt: 'People see what each outside tool is doing in plain words.',
     without: 'It borrows the Context metadata model.',
     pick: 'A small, fast chat model is enough.',
   },
-} as const satisfies Record<ModelRole, { powers: string; withIt: string; without: string; pick: string }>;
+} as const satisfies Record<ModelRole, { powers: string; calls: string; withIt: string; without: string; pick: string }>;
 
 /** Where a role's setting came from, in words. */
 export const ROLE_FROM_WORDS = { setting: 'Set here', env: 'Hub default', none: 'Off' } as const satisfies Record<ModelRoleView['from'], string>;

@@ -40,6 +40,7 @@ import ModelPools from '../components/ModelPools.vue';
 import ProviderDialog from '../components/ProviderDialog.vue';
 import RuleList from '../components/RuleList.vue';
 import RuleRow from '../components/RuleRow.vue';
+import RolePitch from '../components/RolePitch.vue';
 import type { ModelInfo, ModelRoleView } from '@fnloom/core';
 import { modelProviderName, PROVIDER_NAME, type CategoryBody } from '../logic/forms.ts';
 import { CHOOSER_WORDS, decisionModelText, SEARCH_ITEM_WORDS, SEARCH_JUDGE_WORDS, searchDecisionText } from '../logic/suggestions.ts';
@@ -392,6 +393,12 @@ async function confirmRemove(): Promise<void> {
             :detail="roleUnset(row) ? '' : roleDetail(row)" :warning="roleUnset(row) ? unsetText(row.role) : ''"
             :label="ROLE_WORDS[row.role].label" :removable="false" :data-role="row.role" :data-unset="roleUnset(row) ? 'true' : undefined" @edit="roleParam = row.role"
           >
+            <template #more>
+              <details class="role-more" data-testid="role-more">
+                <summary>When it’s used, and what to pick</summary>
+                <RolePitch :role="row.role" brief />
+              </details>
+            </template>
             <template v-if="roleUnset(row)" #action>
               <UiButton size="sm" variant="primary" icon="plus" data-testid="role-choose" @click="roleParam = row.role">Choose a model</UiButton>
             </template>
@@ -537,4 +544,9 @@ async function confirmRemove(): Promise<void> {
 .limits-bar > :first-child { flex: 1 1 16rem; min-width: 0; }
 .limits-count { color: var(--text-dim); font-size: var(--text-sm); }
 .limits-more { display: flex; justify-content: center; margin-top: var(--space-3); }
+/* a role's longer story, folded under its line so the list stays short on a phone */
+.role-more { margin: 2px 0; font-size: var(--text-sm); }
+.role-more summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.role-more summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm, 4px); }
+.role-more[open] summary { margin-bottom: var(--space-2); }
 </style>

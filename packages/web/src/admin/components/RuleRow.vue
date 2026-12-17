@@ -3,6 +3,7 @@
  * One rule in a list (a provider, a category, a budget, a priority rule, a policy): an icon, what it is, a line of
  * detail, badges, room for a measure (a budget's meter), and Edit and Remove when offered. A `warning` (a role with
  * no model) draws the row in the warning tone with the warning in words, and the `action` slot under it (its one-click fix).
+ * The `more` slot goes on a line of its own under the row, as wide as the row (a role's fold with its longer story).
  */
 import { UiIcon, UiIconButton, type IconName } from '../../ui/index.ts';
 
@@ -20,7 +21,7 @@ withDefaults(defineProps<{
   warning?: string;
 }>(), { detail: '', lead: '', editable: true, removable: true, label: '', warning: '' });
 const emit = defineEmits<{ edit: []; remove: [] }>();
-const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown; action?: () => unknown }>();
+const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown; action?: () => unknown; more?: () => unknown }>();
 </script>
 
 <template>
@@ -39,6 +40,7 @@ const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown; act
       <UiIconButton v-if="editable" icon="edit" :label="`Edit ${label || title}`" data-testid="edit" @click="emit('edit')" />
       <UiIconButton v-if="removable" icon="trash" :label="`Remove ${label || title}`" data-testid="remove" @click="emit('remove')" />
     </div>
+    <div v-if="slots.more" class="more"><slot name="more" /></div>
   </li>
 </template>
 
@@ -60,9 +62,11 @@ const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown; act
 .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0 0; }
 .measure { min-width: 0; }
 .tools { display: flex; gap: 2px; }
+.more { grid-column: 2 / -1; min-width: 0; margin-top: calc(var(--space-2) * -1); }
 .rule-row:not(:has(.measure)) { grid-template-columns: auto minmax(0, 1fr) auto; }
 @media (max-width: 559.98px) {
   .rule-row, .rule-row:not(:has(.measure)) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .measure { grid-row: 2; grid-column: 2 / -1; }
+  .more { grid-column: 1 / -1; }
 }
 </style>

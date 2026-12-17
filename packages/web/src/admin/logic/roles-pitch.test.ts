@@ -4,11 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { LIMITS_PAGE, pageOfLimits, ROLE_PITCH } from './roles.ts';
 
 describe('the roles’ pitch', () => {
-  it('says, for every role, what it powers, with it, without it, and a good pick', () => {
+  it('says, for every role, what it powers, when it is called, with it, without it, and a good pick', () => {
     for (const role of MODEL_ROLES) {
       const pitch = ROLE_PITCH[role];
-      for (const words of [pitch.powers, pitch.withIt, pitch.without, pitch.pick]) { expect(words.length, role).toBeGreaterThan(10); }
+      for (const words of [pitch.powers, pitch.calls, pitch.withIt, pitch.without, pitch.pick]) { expect(words.length, role).toBeGreaterThan(10); }
     }
+  });
+
+  it('says what the Planning model is called for, how often, what it leans on, and what is used without it', () => {
+    const plan = ROLE_PITCH.plan;
+    expect(plan.calls).toMatch(/one call per open question/i);
+    expect(plan.calls).toMatch(/three at once/);
+    expect(plan.withIt).toMatch(/Decisions model/);
+    expect(plan.withIt).toMatch(/search by meaning/);
+    expect(plan.without).toMatch(/no other model stands in/);
+    expect(plan.pick).toMatch(/cheaper/);
   });
 });
 

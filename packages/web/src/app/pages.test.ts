@@ -46,6 +46,19 @@ describe('the models page', () => {
     });
   }
 
+  it('folds each role’s longer story (when its model is called, with and without it, a good pick) under its line', async () => {
+    const { app } = await visit('/admin/models/roles');
+    await flushPromises();
+    const plan = document.body.querySelector<HTMLDetailsElement>('[data-role="plan"] [data-testid=role-more]');
+    expect(plan?.open).toBe(false);
+    expect(plan?.querySelector('summary')?.textContent).toBe('When it’s used, and what to pick');
+    expect(plan?.querySelector('[data-testid=role-calls]')?.textContent).toContain('one call per open question');
+    // the line under the name already says what it powers, so the fold doesn't repeat it
+    expect(plan?.textContent).not.toContain('Powers');
+    expect(all('[data-testid=role-more]').length).toBeGreaterThan(10);
+    app.unmount();
+  });
+
   it('shows the search model among the roles and opens its dialog from the URL, with the way to set up local search', async () => {
     const { app } = await visit('/admin/models/roles?embedder=1');
     await flushPromises();
