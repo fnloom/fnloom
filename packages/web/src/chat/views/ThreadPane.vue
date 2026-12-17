@@ -204,7 +204,8 @@ function dismissHeld(system: SystemName): void {
   void chat.viewPrefs.dismissHeld(system, caps.value.value?.systems.find((one) => one.name === system)?.heldKey ?? '');
 }
 
-const liveTurn = computed(() => (thread.running.value ? (thread.awaiting.value ?? thread.lastTurn.value) : undefined));
+// the turn an agent is answering: a fn the person ran in the chat waits on no answer (its card shows it), so no pending answer
+const liveTurn = computed(() => thread.answering.value);
 const liveLine = computed(() => (liveTurn.value === undefined ? undefined : statusLine(runsOfTurn(liveTurn.value), now.value, STATUS_LINE, record.value?.agent)));
 const hasAnswer = computed(() => liveTurn.value !== undefined && thread.messages.value.some((m) => m.turn === liveTurn.value && m.role === 'assistant'));
 
@@ -710,7 +711,7 @@ const systems = computed(() => {
   const used = record.value?.systems === 'all' || record.value === undefined ? all : all.filter((s) => record.value?.systems.includes(s.name) === true);
   return { total: used.length, offline: used.filter((s) => s.status !== 'connected').length };
 });
-const turnSpent = computed(() => (liveTurn.value === undefined ? 0 : runsOfTurn(liveTurn.value).reduce((sum, run) => sum + run.cost, 0)));
+const turnSpent = computed(() => (thread.liveTurn.value === undefined ? 0 : runsOfTurn(thread.liveTurn.value).reduce((sum, run) => sum + run.cost, 0)));
 const meter = computed(() => budgetMeter(thread.limits.value, thread.spent.value, thread.spentSince.value, turnSpent.value));
 
 function header(action: HeaderAction): void {
@@ -783,12 +784,12 @@ const inSubagent = computed(() => record.value?.subagent !== undefined && record
 const SUBAGENT_KINDS = { 'turn-time': 'subagent-time', 'turn-cost': 'subagent-cost', 'turn-steps': 'subagent-steps' } as const;
 /** The steps the turn going now has taken: the model calls its fn calls came from. */
 const turnSteps = computed(() => {
-  const turn = liveTurn.value;
+  const turn = thread.liveTurn.value;
   return new Set([...thread.runs.value.values()].flatMap((run) => (run.turn === turn && run.llmCall !== undefined ? [run.llmCall] : []))).size;
 });
 /** When the turn going now started: its message's time. */
 const turnStarted = computed(() => {
-  const turn = liveTurn.value;
+  const turn = thread.liveTurn.value;
   return turn === undefined ? undefined : thread.messages.value.find((m) => m.turn === turn)?.createdAt;
 });
 

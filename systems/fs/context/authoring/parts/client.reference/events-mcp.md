@@ -7,7 +7,7 @@ summary: "The client: renderers, inputs, resource views and pages: reference: EV
 question: "What are the exact signatures and options of EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation and 27 more?"
 when: "When code uses EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation and 27 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.client.reference"
 next: "fs/authoring.client.reference.selectprops"
 suggest: "none"
@@ -100,7 +100,9 @@ interface PageHost {
   go(to: PageLocation, options?: { readonly replace?: boolean }): void;
   /**
    * Start a new chat as the person, run a fn there first when `run` is given (as the person's own run, so its approvals,
-   * row actions and undo work), and go to it. Rejects with the reason when the chat couldn't be made.
+   * row actions and undo work), and go to it. The chat's agent is not woken (no model call): the chat rests with the
+   * run's card until the person says something, and the agent then reads the run in its history. Rejects with the reason
+   * when the chat couldn't be made.
    */
   openChat(start: ChatStart): Promise<void>;
   readonly components: SharedComponents;

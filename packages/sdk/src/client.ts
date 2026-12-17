@@ -65,7 +65,10 @@ export type RunOutcome = { readonly ok: true; readonly output: Json } | { readon
  * renderer started with `system.run`) to end. Absent outside a chat.
  */
 export interface ChatHost {
-  /** Ask the agent: send the request now (`send`), or put it in the composer for the person to finish. False when it couldn't. */
+  /**
+   * Ask the agent: send the request now (`send`), or put it in the composer for the person to finish. False when it
+   * couldn't. The one way a renderer wakes the agent: a run it starts (`system.run`) never does.
+   */
   ask(text: string, send: boolean): Promise<boolean>;
   /** Wait for a run in the chat to end, and give how; `waiting` is called once if it stops for the person's approval. */
   settled(run: RunId, waiting?: () => void): Promise<RunOutcome>;
@@ -324,7 +327,9 @@ export interface PageHost {
   go(to: PageLocation, options?: { readonly replace?: boolean }): void;
   /**
    * Start a new chat as the person, run a fn there first when `run` is given (as the person's own run, so its approvals,
-   * row actions and undo work), and go to it. Rejects with the reason when the chat couldn't be made.
+   * row actions and undo work), and go to it. The chat's agent is not woken (no model call): the chat rests with the
+   * run's card until the person says something, and the agent then reads the run in its history. Rejects with the reason
+   * when the chat couldn't be made.
    */
   openChat(start: ChatStart): Promise<void>;
   readonly components: SharedComponents;

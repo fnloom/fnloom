@@ -420,6 +420,34 @@ describe('ThreadStore', () => {
     expect(t.store.controls.value).toBeUndefined();
   });
 
+  it('waits on no agent for a fn the person ran: no pending answer while it runs, nothing running once it ends, missed events or not', async () => {
+    const t = thread();
+    await t.store.open();
+    const turn = TurnId.parse('trn_inv');
+    const ran = RunId.parse('run_inv');
+    const invocation = message({ id: 'msg_inv', turn, parts: [{ type: 'invocation', run: ran, fn: 'hub/ctx_plan' }], runs: [ran] });
+    expect(await t.store.invoke(QualifiedName.parse('hub/ctx_plan'), { description: 'a game system' })).toBe(ran);
+    expect(t.store.awaiting.value).toBeUndefined();
+    t.push({ type: 'message', message: invocation });
+    t.push({ type: 'session', session: session({ status: 'running' }) });
+    // the run goes on (Stop can still stop it), but no agent answers it: no pending answer, no status line
+    expect(t.store.running.value).toBe(true);
+    expect(t.store.liveTurn.value).toBe(turn);
+    expect(t.store.answering.value).toBeUndefined();
+    // the run ended while this browser heard nothing (a hidden tab, a dropped socket): catching up leaves nothing running
+    t.api.session = fakeCaller<'session'>(() => Promise.resolve(session({ status: 'idle' })));
+    t.api.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [invocation] }));
+    await t.store.refresh();
+    expect(t.store.running.value).toBe(false);
+    expect(t.store.answering.value).toBeUndefined();
+    // the person speaks: the agent's turn shows its pending answer as usual
+    const sent = message({ id: 'msg_ask', turn: TurnId.parse('trn_ask'), parts: [{ type: 'text', text: 'What did it plan?' }] });
+    t.api.send = fakeCaller<'send'>(() => Promise.resolve({ turn: sent.turn, message: sent }));
+    await t.store.send({ parts: [{ type: 'text', text: 'What did it plan?' }] });
+    t.push({ type: 'message', message: sent });
+    expect(t.store.answering.value).toBe(sent.turn);
+  });
+
   it('shows a run moved to the background by the hub live, until it settles', async () => {
     const t = thread();
     await t.store.open();

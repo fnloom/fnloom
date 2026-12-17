@@ -5,6 +5,9 @@ same version.
 
 ## Unreleased
 
+- **A run you start in a chat waits for you**: a plan from the Context page, Plan deeper, Run again, a widget or page
+  opened in a chat, or a `!` run no longer leaves the chat stuck "waiting for" its agent, and never calls the agent on its
+  own (no cost). The chat rests with the run's card until you say something; the agent then reads the run as usual.
 - **Files page**: browse the files on your machines from Files in the main menu (the fs system), and open one to read
   it. In a chat, a file an agent edited, wrote or read has **Open in files**, which opens it there with the changed lines
   marked; an edit's card names its file once, with its added and removed lines.

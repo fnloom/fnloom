@@ -1,7 +1,8 @@
 /**
  * Starting a chat from outside one (a system page's `host.openChat`, the fn page's "Open in chat"): the chat is made as
  * the person, a fn runs there first when given (as the person's own run, so its approvals, row actions and undo work
- * where the chat shows them), and the app moves to it.
+ * where the chat shows them), and the app moves to it. No agent is woken for that run: the chat rests with its card
+ * until the person says something (`ThreadStore.answering` shows no pending answer for it).
  */
 import type { ChatStart } from '@fnloom/sdk';
 import type { SessionId } from '@fnloom/core';

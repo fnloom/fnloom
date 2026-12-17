@@ -1,3 +1,4 @@
+import type { MessagePart } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
@@ -5,7 +6,8 @@ import App from '../../app/App.vue';
 import { createAppRouter } from '../../app/router.ts';
 import { STORES } from '../../state/stores.ts';
 import { fakeStores } from '../../test/fakes.ts';
-import { message } from '../test/fakes.ts';
+import { fakeCaller } from '../../test/fakes.ts';
+import { message, session } from '../test/fakes.ts';
 import { hashMessage } from '../url.ts';
 
 function screen(width: number): void {
@@ -17,9 +19,10 @@ function screen(width: number): void {
 
 const mounted: { unmount: () => void }[] = [];
 
-async function start(path: string, width = 1440) {
+async function start(path: string, width = 1440, setup?: (fakes: ReturnType<typeof fakeStores>) => void) {
   screen(width);
   const fakes = fakeStores({ signedIn: true });
+  setup?.(fakes);
   const router = createAppRouter(fakes.stores.session, createMemoryHistory());
   await router.push(path);
   await router.isReady();
@@ -128,6 +131,17 @@ describe('ChatView', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }));
     await flushPromises();
     expect(document.body.querySelector('[data-testid=shortcuts]')).not.toBeNull();
+  });
+
+  it('waits on no Chat agent for a fn the person ran in the chat (a plan opened from the Context page): only a message the agent answers shows the pending answer', async () => {
+    const ran = (fakes: ReturnType<typeof fakeStores>, parts: MessagePart[]) => {
+      fakes.chat.api.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({ id, status: 'running' })));
+      fakes.chat.api.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [message({ turn: 'trn_plan', parts, runs: ['run_plan'] })] }));
+    };
+    const planning = await start('/chat/ses_1', 1440, (fakes) => { ran(fakes, [{ type: 'invocation', run: 'run_plan', fn: 'hub/ctx_plan' }]); });
+    expect(planning.app.find('[data-testid=pending-answer]').exists()).toBe(false);
+    const asked = await start('/chat/ses_1', 1440, (fakes) => { ran(fakes, [{ type: 'text', text: 'Plan a game system' }]); });
+    expect(asked.app.find('[data-testid=pending-answer]').exists()).toBe(true);
   });
 
   it('reads a deep link to a message', () => {
