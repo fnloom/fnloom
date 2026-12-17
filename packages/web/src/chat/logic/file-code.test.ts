@@ -1,4 +1,4 @@
-import { Json, QualifiedName, RunId } from '@fnloom/core';
+import { QualifiedName, RunId, type Json } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import RunCard from '../components/RunCard.vue';
