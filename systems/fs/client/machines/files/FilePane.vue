@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One open file: its name, size and git state, a download, and its tabs: Preview (drawn by its kind), Source (for a
+ * One open file: the folders it is in (each a link back), its name, size and git state, a download, and its tabs: Preview (drawn by its kind), Source (for a
  * kind whose preview isn't its text), Changes (its diff against the last commit) or Compare (a changed picture's
  * before and after), and History. Comments sit with what they are on: under their lines in code, as pins on a picture,
  * and those on the whole file below it, with a box to add one.
@@ -15,7 +15,7 @@ import ComparePane from './ComparePane.vue';
 import FileHistory from './FileHistory.vue';
 import ImageView from './ImageView.vue';
 import PatchView from './PatchView.vue';
-import { commentsByLine, formatSize, MARK_WORDS, placeOf, TAB_LABELS, tabsFor, viewerFor, type FileTab } from './logic.ts';
+import { commentsByLine, crumbsOf, formatSize, MARK_WORDS, placeOf, TAB_LABELS, tabsFor, viewerFor, type FileTab } from './logic.ts';
 import { useFiles } from './state.ts';
 import CsvView from './viewers/CsvView.vue';
 import HexView from './viewers/HexView.vue';
@@ -25,7 +25,11 @@ import JsonView from './viewers/JsonView.vue';
 const { api, ui, host, state } = useFiles();
 const file = computed(() => state.file.value.value);
 const tabs = computed(() => (file.value === undefined ? [] : tabsFor(file.value)));
-const tab = computed<FileTab>(() => (state.pane.value !== '' && tabs.value.includes(state.pane.value) ? state.pane.value : 'preview'));
+/** The tab shown: the one asked for, else Source when lines were asked for and the preview isn't the text, else Preview. */
+const tab = computed<FileTab>(() => (state.pane.value !== '' && tabs.value.includes(state.pane.value) ? state.pane.value
+  : state.lines.value !== undefined && tabs.value.includes('source') ? 'source' : 'preview'));
+/** The folders the file is in, for its trail. */
+const crumbs = computed(() => crumbsOf(file.value?.path.slice(0, Math.max(0, file.value.path.lastIndexOf('/'))) ?? ''));
 const viewer = computed(() => (file.value === undefined ? undefined : viewerFor(file.value.kind)));
 
 /** The bytes' URL, for a kind drawn from them (a picture, a recording, a pdf). */
@@ -102,8 +106,14 @@ async function download(): Promise<void> {
   <section class="file" aria-label="File">
     <component :is="ui.LoadState" :loading="state.file.loading.value && !file" :problem="state.file.problem.value" :ready="file !== undefined" :empty="false" @retry="state.loadFile()">
       <template v-if="file">
+        <nav class="crumbs" aria-label="Where">
+          <button type="button" class="crumb" @click="state.goFolder('')">Roots</button>
+          <template v-for="crumb in crumbs" :key="crumb.path">
+            <span class="sep" aria-hidden="true">/</span>
+            <button type="button" class="crumb" @click="state.goFolder(crumb.path)">{{ crumb.name }}</button>
+          </template>
+        </nav>
         <header class="head">
-          <component :is="ui.Button" variant="ghost" size="sm" icon="chevron-left" @click="state.closeFile()">{{ state.dir.value.split('/').at(-1) || 'Back' }}</component>
           <h2 class="name">{{ file.name }}</h2>
           <span v-if="file.git" class="mark" :class="file.git">{{ MARK_WORDS[file.git].word }}</span>
           <span class="meta">{{ formatSize(file.size) }}</span>
@@ -117,7 +127,7 @@ async function download(): Promise<void> {
 
         <div class="view">
           <template v-if="tab === 'preview'">
-            <CodeView v-if="viewer === 'code'" :text="file.text ?? ''" :language="file.language" :diff="diff?.diff" :marked="marked" commentable @comment="draft = $event">
+            <CodeView v-if="viewer === 'code'" :text="file.text ?? ''" :language="file.language" :diff="diff?.diff" :marked="marked" :goto="state.lines.value" commentable @comment="draft = $event">
               <template #after="{ line }">
                 <div v-if="grouped.byLine.has(line) || draft?.endLine === line" class="thread-row">
                   <CommentThread v-for="c in grouped.byLine.get(line) ?? []" :key="c.id" :comment="c" :uri="file.uri" @changed="changed" @removed="removed" />
@@ -140,7 +150,7 @@ async function download(): Promise<void> {
             <p v-else-if="urlProblem" class="bad">{{ urlProblem }}</p>
             <component :is="ui.Skeleton" v-else shape="block" :size="200" />
           </template>
-          <CodeView v-else-if="tab === 'source'" :text="file.text ?? ''" :language="file.language" :diff="diff?.diff" :marked="marked" commentable @comment="draft = $event">
+          <CodeView v-else-if="tab === 'source'" :text="file.text ?? ''" :language="file.language" :diff="diff?.diff" :marked="marked" :goto="state.lines.value" commentable @comment="draft = $event">
             <template #after="{ line }">
               <div v-if="grouped.byLine.has(line) || draft?.endLine === line" class="thread-row">
                 <CommentThread v-for="c in grouped.byLine.get(line) ?? []" :key="c.id" :comment="c" :uri="file.uri" @changed="changed" @removed="removed" />
@@ -173,6 +183,10 @@ async function download(): Promise<void> {
 
 <style scoped>
 .file { display: grid; gap: var(--space-3); min-width: 0; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; margin-bottom: calc(-1 * var(--space-2)); font-size: var(--text-sm); }
+.crumb { padding: 2px 6px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; color: var(--accent); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.crumb:hover { background: var(--surface-2); }
+.sep { color: var(--text-dim); }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .name { margin: 0; min-width: 0; font-size: var(--text-lg, 1.1rem); overflow-wrap: anywhere; }
 .meta { color: var(--text-dim); font-size: var(--text-xs); }

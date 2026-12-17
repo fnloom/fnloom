@@ -47,7 +47,19 @@ export type FilesView = 'browse' | 'changes' | 'history' | 'search';
 export const FILES_VIEWS: readonly FilesView[] = ['browse', 'changes', 'history', 'search'];
 
 /** The URL query keys the tab keeps its place in (prefixed, so they never clash with the page's own). */
-export const QUERY = { dir: 'dir', open: 'open', pane: 'pane', view: 'fview', commit: 'rev', search: 'fq' } as const;
+export const QUERY = { dir: 'dir', open: 'open', pane: 'pane', view: 'fview', commit: 'rev', search: 'fq', find: 'find', line: 'line' } as const;
+
+/** Lines of the open file to show first and mark (`line=12` or `line=12-18`). */
+export interface LineRange { readonly start: number; readonly end: number }
+
+/** The lines a `line` query value names, or undefined when it names none. */
+export function linesOf(value: string | undefined): LineRange | undefined {
+  const match = /^(\d+)(?:-(\d+))?$/.exec(value ?? '');
+  if (match === null) { return undefined; }
+  const start = Number(match[1]);
+  const end = match[2] === undefined ? start : Number(match[2]);
+  return start < 1 ? undefined : { start: Math.min(start, end), end: Math.max(start, end) };
+}
 
 /** What the tab's parts share. */
 export interface FilesContext {
@@ -82,6 +94,11 @@ export class FilesState {
   readonly open: ComputedRef<string>;
   readonly pane: ComputedRef<FileTab | ''>;
   readonly view: ComputedRef<FilesView>;
+  /** The lines asked for with the open file (`line`), shown first and marked. */
+  readonly lines: ComputedRef<LineRange | undefined>;
+  /** Looking up a path asked for with `find` ("Open in files" from a chat card), and why that failed. */
+  readonly finding = shallowRef(false);
+  readonly findProblem = shallowRef('');
 
   constructor(api: FilesApi, host: PageHost) {
     this.#api = api;
@@ -96,21 +113,46 @@ export class FilesState {
       const view = host.query.get(QUERY.view);
       return view === 'changes' || view === 'history' || view === 'search' ? view : 'browse';
     });
+    this.lines = computed(() => (this.open.value === '' ? undefined : linesOf(host.query.get(QUERY.line))));
+  }
+
+  /**
+   * Go to the path asked for with `find` (named as fs's fns name it: `src/a.ts`, or absolute inside a root), in place
+   * of the `find` in the URL, keeping `line`. The machine says where it is on the page, under the same rules as every
+   * read: a path outside the roots, missing or sensitive is refused, and the refusal is shown.
+   */
+  async find(): Promise<void> {
+    const asked = this.#host.query.get(QUERY.find) ?? '';
+    if (asked === '') { return; }
+    this.finding.value = true;
+    this.findProblem.value = '';
+    try {
+      const place = await this.#api.locate(asked);
+      const parent = place.path.includes('/') ? place.path.slice(0, place.path.lastIndexOf('/')) : place.path;
+      this.#host.query.set(place.type === 'folder'
+        ? { [QUERY.find]: undefined, [QUERY.dir]: place.path, [QUERY.open]: undefined, [QUERY.line]: undefined, [QUERY.pane]: undefined, [QUERY.view]: undefined }
+        : { [QUERY.find]: undefined, [QUERY.dir]: parent, [QUERY.open]: place.path, [QUERY.pane]: undefined, [QUERY.view]: undefined });
+    } catch (error) {
+      this.findProblem.value = `Couldn't open ${asked}: ${error instanceof Error ? error.message : String(error)}`;
+      this.#host.query.set({ [QUERY.find]: undefined, [QUERY.line]: undefined });
+    } finally {
+      this.finding.value = false;
+    }
   }
 
   /** Go to a folder (closing any file), as a new history entry. */
   goFolder(path: string): void {
-    this.#host.query.set({ [QUERY.dir]: path, [QUERY.open]: undefined, [QUERY.pane]: undefined, [QUERY.view]: undefined }, { push: true });
+    this.#host.query.set({ [QUERY.dir]: path, [QUERY.open]: undefined, [QUERY.pane]: undefined, [QUERY.view]: undefined, [QUERY.line]: undefined }, { push: true });
   }
 
   /** Open a file (its folder shown beside it), on a tab when given. */
   openFile(path: string, pane?: FileTab): void {
     const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : path;
-    this.#host.query.set({ [QUERY.dir]: parent, [QUERY.open]: path, [QUERY.pane]: pane, [QUERY.view]: undefined }, { push: true });
+    this.#host.query.set({ [QUERY.dir]: parent, [QUERY.open]: path, [QUERY.pane]: pane, [QUERY.view]: undefined, [QUERY.line]: undefined }, { push: true });
   }
 
   closeFile(): void {
-    this.#host.query.set({ [QUERY.open]: undefined, [QUERY.pane]: undefined }, { push: true });
+    this.#host.query.set({ [QUERY.open]: undefined, [QUERY.pane]: undefined, [QUERY.line]: undefined }, { push: true });
   }
 
   setPane(pane: FileTab): void {

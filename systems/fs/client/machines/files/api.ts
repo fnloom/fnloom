@@ -9,7 +9,7 @@ import { InstanceName, QualifiedName, ResourceUri, jsonOf, type Json } from '@fn
 import type { PageHost, PageRuns } from '@fnloom/sdk';
 import type { z } from 'zod';
 import {
-  Blob, Comment, CommentList, CommentedFiles, CommitView, Deleted, FileDiff, FileLog, FileView, FolderView, GitStatusView,
+  Blob, Comment, CommentList, CommentedFiles, CommitView, Deleted, FileDiff, FileLog, FilePlace, FileView, FolderView, GitStatusView,
   PathList, PhotoAdded, RepoHistory, SearchHits, Versions, ZipFile, type Area, type CommentStatus, type Strokes,
 } from '../../../shared/files-page.ts';
 
@@ -45,6 +45,8 @@ export interface FilesApi {
   folder(path: string): Promise<FolderView>;
   file(path: string): Promise<FileView>;
   paths(root?: string): Promise<PathList>;
+  /** Where a path named as fs's other fns name it (`src/a.ts`, or absolute inside a root) is on the page. */
+  locate(path: string): Promise<FilePlace>;
   search(query: SearchQuery): Promise<SearchHits>;
   zip(path: string): Promise<ZipFile>;
   versions(paths: readonly string[]): Promise<Versions>;
@@ -90,6 +92,7 @@ export function hubFilesApi(host: PageHost, instance: string): FilesApi {
     folder: (path) => read('files_folder', { path }, FolderView),
     file: (path) => read('files_file', { path }, FileView),
     paths: (root) => read('files_paths', { root }, PathList),
+    locate: (path) => read('files_locate', { path }, FilePlace),
     search: (query) => read('files_search', { ...query }, SearchHits),
     zip: (path) => read('files_zip', { path }, ZipFile),
     versions: (paths) => read('files_versions', { paths: [...paths] }, Versions),

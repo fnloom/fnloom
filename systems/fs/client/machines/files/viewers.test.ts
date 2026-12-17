@@ -21,7 +21,7 @@ import FilePane from './FilePane.vue';
 import ImageView from './ImageView.vue';
 import { INK, drawStrokes, markedCopy, markupStrokes, shrinkPhoto } from './ink.ts';
 import { chatText, formatSize, fromBase64, fuzzyScore, hexRows, parseCsv, placeOf, quickMatches, rangeOf, splitPath, tabsFor } from './logic.ts';
-import { FILES_CONTEXT, FilesState, Load, QUERY, useFiles, type FilesContext } from './state.ts';
+import { FILES_CONTEXT, FilesState, Load, QUERY, linesOf, useFiles, type FilesContext } from './state.ts';
 import TreeNode from './TreeNode.vue';
 import JsonView from './viewers/JsonView.vue';
 
@@ -205,6 +205,39 @@ describe('the Files tab state', () => {
     expect([host.query.get(QUERY.view), host.query.get(QUERY.commit)]).toEqual([undefined, undefined]);
     state.goFolder('app/docs');
     expect({ ...host.query.values }).toEqual({ [QUERY.dir]: 'app/docs' });
+  });
+
+  it('goes to a path asked for with find (as fs/read names it), keeping the lines asked for, and says why it can\'t', async () => {
+    const api = new Machine();
+    const { state, host } = context(api, { [QUERY.find]: '/work/app/src/main.ts', [QUERY.line]: '6-7' });
+    const finding = state.find();
+    expect(state.finding.value).toBe(true);
+    await finding;
+    expect(state.finding.value).toBe(false);
+    expect({ ...host.query.values }).toEqual({ [QUERY.dir]: 'app/src', [QUERY.open]: 'app/src/main.ts', [QUERY.line]: '6-7' });
+    expect(state.lines.value).toEqual({ start: 6, end: 7 });
+    expect(api.calls.filter((c) => c.fn === 'locate')).toEqual([{ fn: 'locate', args: '/work/app/src/main.ts' }]);
+    // moving on drops the lines
+    state.goFolder('app');
+    expect(state.lines.value).toBeUndefined();
+
+    const folder = context(undefined, { [QUERY.find]: 'src', [QUERY.open]: 'app/README.md' });
+    await folder.state.find();
+    expect({ ...folder.host.query.values }).toEqual({ [QUERY.dir]: 'app/src' });
+
+    const missing = context(undefined, { [QUERY.find]: 'src/gone.ts', [QUERY.line]: '3' });
+    await missing.state.find();
+    expect(missing.state.findProblem.value).toBe("Couldn't open src/gone.ts: src/gone.ts doesn't exist.");
+    expect({ ...missing.host.query.values }).toEqual({});
+
+    const none = context();
+    await none.state.find();
+    expect([none.state.finding.value, none.state.findProblem.value]).toEqual([false, '']);
+  });
+
+  it('reads the lines asked for as one line or a range, either way round, and nothing else', () => {
+    expect([linesOf('12'), linesOf('12-18'), linesOf('18-12')]).toEqual([{ start: 12, end: 12 }, { start: 12, end: 18 }, { start: 12, end: 18 }]);
+    expect([linesOf(undefined), linesOf(''), linesOf('0'), linesOf('a-3'), linesOf('3-')]).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 
   it('loads the open file with only its own comments, and clears both when nothing is open', async () => {
@@ -786,12 +819,25 @@ describe('the file pane', () => {
     expect(code.wrapper.findAll('.code .bar.modified').length).toBeGreaterThan(0);
   });
 
-  it('goes back to its folder, named for it, or plainly Back at the roots', async () => {
+  it('marks the lines asked for and scrolls to them, on the Source tab of a kind whose preview isn\'t its text', async () => {
+    const scrolled: string[] = [];
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) { scrolled.push(this.dataset['line'] ?? ''); });
+    const code = await pane('app/src/main.ts', undefined, { [QUERY.line]: '6-7' });
+    expect(code.wrapper.findAll('.line.goto').map((l) => l.attributes('data-line'))).toEqual(['6', '7']);
+    expect(scrolled).toEqual(['6']);
+    const doc = await pane('app/README.md', undefined, { [QUERY.line]: '3' });
+    expect(doc.wrapper.find('.tab[aria-selected="true"]').text()).toBe('Source');
+    expect(doc.wrapper.findAll('.line.goto').map((l) => l.attributes('data-line'))).toEqual(['3']);
+  });
+
+  it('shows the folders it is in as a trail, each going back there', async () => {
     const { wrapper, host } = await pane('app/src/main.ts');
+    expect(wrapper.findAll('.crumbs .crumb').map((c) => c.text())).toEqual(['Roots', 'app', 'src']);
     await button(wrapper, 'src').trigger('click');
     expect([host.query.get(QUERY.open), host.query.get(QUERY.dir)]).toEqual([undefined, 'app/src']);
     const top = await pane('app/src/cart.ts', undefined, { [QUERY.dir]: '' });
-    expect(top.wrapper.find('.head button').text()).toBe('Back');
+    await button(top.wrapper, 'Roots').trigger('click');
+    expect([top.host.query.get(QUERY.open), top.host.query.get(QUERY.dir)]).toEqual([undefined, undefined]);
   });
 
   it('downloads the file under its own name, and says when it can\'t', async () => {

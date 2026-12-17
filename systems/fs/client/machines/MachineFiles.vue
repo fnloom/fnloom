@@ -6,7 +6,9 @@
  * Folders and the open file are looked at again every few seconds while the page is in view, and reload when they
  * changed on the machine; Refresh loads everything again.
  *
- * Its place (folder, file, tab, view) is in the URL query, so a refresh or a shared link comes back to it.
+ * Its place (folder, file, tab, view, marked lines) is in the URL query, so a refresh or a shared link comes back to it.
+ * A `find` in the query (a path as fs's fns take it, from a chat card's "Open in files") is looked up on the machine
+ * first and replaced by the folder and file it is.
  */
 import type { PageHost } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, onMounted, provide, ref, toRaw, watch } from 'vue';
@@ -48,8 +50,10 @@ const VIEW_ICONS: Readonly<Record<FilesView, string>> = { browse: 'folder', chan
 /** Bumped by Refresh, so the Changes view is drawn (and loaded) afresh. */
 const changesKey = ref(0);
 
-watch(state.dir, () => { void state.loadFolder(); }, { immediate: true });
-watch(state.open, () => { void state.loadFile(); }, { immediate: true });
+// a path asked for with `find` ("Open in files" from a chat card) is looked up first, and nothing loads until it is
+void state.find();
+watch([state.dir, state.finding], ([, finding]) => { if (!finding) { void state.loadFolder(); } }, { immediate: true });
+watch([state.open, state.finding], ([, finding]) => { if (!finding) { void state.loadFile(); } }, { immediate: true });
 host.live(() => { if (state.view.value === 'browse') { void state.refreshIfChanged(); } }, LIVE_EVERY);
 
 function keys(event: KeyboardEvent): void {
@@ -90,18 +94,22 @@ const showTree = computed(() => wide.value && state.view.value === 'browse');
       <component :is="ui.Button" variant="ghost" size="sm" icon="refresh" aria-label="Refresh" @click="refresh">{{ wide ? 'Refresh' : '' }}</component>
     </div>
     <component :is="ui.Banner" v-if="!online" tone="warn" icon="offline">{{ instance }} isn't connected now, so its files can't be read. They show again once it is back.</component>
-    <div v-else class="body" :class="{ 'with-tree': showTree }">
-      <aside v-if="showTree" class="side"><FileTree /></aside>
-      <main class="main">
-        <template v-if="state.view.value === 'browse'">
-          <FilePane v-if="state.open.value !== ''" />
-          <FolderPane v-else />
-        </template>
-        <ChangesPane v-else-if="state.view.value === 'changes'" :key="changesKey" />
-        <HistoryPane v-else-if="state.view.value === 'history'" />
-        <SearchPane v-else />
-      </main>
-    </div>
+    <template v-else>
+      <component :is="ui.Banner" v-if="state.findProblem.value" tone="warn" icon="warning" data-testid="files-find-problem">{{ state.findProblem.value }}</component>
+      <component :is="ui.LoadState" v-if="state.finding.value" loading :ready="false" :empty="false" problem="" />
+      <div v-else class="body" :class="{ 'with-tree': showTree }">
+        <aside v-if="showTree" class="side"><FileTree /></aside>
+        <main class="main">
+          <template v-if="state.view.value === 'browse'">
+            <FilePane v-if="state.open.value !== ''" />
+            <FolderPane v-else />
+          </template>
+          <ChangesPane v-else-if="state.view.value === 'changes'" :key="changesKey" />
+          <HistoryPane v-else-if="state.view.value === 'history'" />
+          <SearchPane v-else />
+        </main>
+      </div>
+    </template>
     <QuickOpen v-model:open="quick" />
   </div>
 </template>

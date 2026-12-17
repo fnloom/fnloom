@@ -1,5 +1,5 @@
 /**
- * The Files tab of the Machines page: what its fns take and give, as zod schemas (the page parses every answer with
+ * The Files page (`/s/fs/files`, also the Files tab of the Machines page): what its fns take and give, as zod schemas (the page parses every answer with
  * them) and as the fns themselves. Browsing, viewing and git are page-only reads (`visibility: 'user'`); comments are
  * kept in fs's own store, and the chat agent reads and answers them through `fs/comments`, `fs/comment`,
  * `fs/commented_files`, `fs/comment_reply` and `fs/comment_resolve`.
@@ -9,6 +9,9 @@
  */
 import { fn, g, ginAs } from '@fnloom/sdk';
 import { z } from 'zod';
+
+/** The Files page's segment (`/s/fs/files`): the machines' files, where a chat card's "Open in files" goes. */
+export const FILES_PAGE = 'files';
 
 // ─── limits the server and the page share ────────────────────────────────────
 
@@ -113,6 +116,10 @@ export type SearchHits = z.infer<typeof SearchHits>;
 /** A folder zipped, base64. */
 export const ZipFile = z.object({ name: z.string(), data: z.string(), size: z.number().int().min(0) });
 export type ZipFile = z.infer<typeof ZipFile>;
+
+/** Where a path as fs's other fns take it is on the page: its page path, and whether it is a file or a folder. */
+export const FilePlace = z.object({ path: z.string(), type: z.enum(['file', 'folder']) });
+export type FilePlace = z.infer<typeof FilePlace>;
 
 /** The versions of some paths now (`null`: gone or hidden), for live reload. */
 export const Versions = z.object({ versions: z.array(z.object({ path: z.string(), version: z.string().nullable() })) });
@@ -346,6 +353,14 @@ export const FILES_PAGE_FNS = {
     args: g.obj({ paths: g.list(g.text(), { maxLength: 50 }) }),
     returns: ginAs(Versions),
     examples: [{ args: { paths: ['app/src', 'app/src/main.ts'] } }],
+  }),
+  files_locate: fn({
+    ...page(),
+    description: 'Where a file or folder named the way fs\'s other fns name it (relative to the first root, starting with a root\'s name, or absolute inside a root) is on the Files page: its page path and whether it is a file or a folder.',
+    instructions: 'The Files page asks it to open a file a chat card points at ("Open in files"); people see it, the model doesn\'t. A path outside the roots, missing or sensitive is refused, as fs/read refuses it.',
+    args: g.obj({ path: g.field(g.text({ minLength: 1 }), { docs: 'A path as fs/read takes it: relative to the first root, starting with a root\'s name, or absolute inside a root.' }) }),
+    returns: ginAs(FilePlace),
+    examples: [{ args: { path: 'src/main.ts' }, note: 'Under the first root.' }, { args: { path: '/home/me/app/src/main.ts' }, note: 'Absolute, inside a root.' }],
   }),
   git_status: fn({
     ...page(),

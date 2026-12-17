@@ -6,7 +6,7 @@
  */
 import { ChangeSet, LimitHit, SensitivityRule, type SourceKindDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, action, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
-import { FILES_PAGE_FNS } from './files-page.ts';
+import { FILES_PAGE, FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
 import { MACHINES_PAGE, MachineNow, MachineNowArgs, MetricsConfig, MetricsList, MetricsRead, MetricsReadArgs, TopProcesses } from './metrics.ts';
 import { fsEvents } from './events.ts';
@@ -160,7 +160,11 @@ export const fs = system('fs', {
   // the Machines page: pick one of the connected fs machines, then its metrics or its files (client/MachinesPage.vue)
   // its config page (client/FsConfig.vue): roots picked with a folder browser on this machine, checked as they are typed
   configComponent: { component: 'FsConfig', mode: 'replace', actions: ['folders', 'check_folder'] },
-  pages: [{ segment: MACHINES_PAGE, title: 'Machines', description: 'Each connected machine: its CPU, memory, drives, network, disk and GPU over time, and its files.', icon: 'monitor', nav: 'main', component: 'MachinesPage' }],
+  // the Files page: the machines' files to browse and read, where a chat card's "Open in files" goes (client/machines/FilesPage.vue)
+  pages: [
+    { segment: FILES_PAGE, title: 'Files', description: 'Browse the files on your machines, and open one to read it.', icon: 'folder', nav: 'main', component: 'FilesPage' },
+    { segment: MACHINES_PAGE, title: 'Machines', description: 'Each connected machine: its CPU, memory, drives, network, disk and GPU over time, and its files.', icon: 'monitor', nav: 'main', component: 'MachinesPage' },
+  ],
 })
   .with({
     // the undo snapshots' index; the copies themselves stay files in its data folder
@@ -749,7 +753,7 @@ export const fs = system('fs', {
       }),
     },
   }))
-  // the Machines page's Files tab: browsing, git and comments (`files-page.ts`)
+  // the Files page (and the Machines page's Files tab): browsing, git, comments and Open in files (`files-page.ts`)
   .with({ fns: FILES_PAGE_FNS })
   // what it tells the hub (`events.ts`): files, commands, commits, comments, hosted systems and the machine
   .with({ events: fsEvents })

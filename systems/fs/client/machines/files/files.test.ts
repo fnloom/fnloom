@@ -101,6 +101,18 @@ async function tab(query: Record<string, string> = {}) {
 }
 
 describe('the Files tab', () => {
+  it('opens a file a chat card points at (find), with its lines marked, and says when it can\'t', async () => {
+    const { wrapper, host, api } = await tab({ [QUERY.find]: '/work/app/src/main.ts', [QUERY.line]: '6-7' });
+    expect([host.query.get(QUERY.find), host.query.get(QUERY.dir), host.query.get(QUERY.open)]).toEqual([undefined, 'app/src', 'app/src/main.ts']);
+    expect(wrapper.findAll('.code .line.goto').map((l) => l.attributes('data-line'))).toEqual(['6', '7']);
+    expect(wrapper.findAll('.crumbs .crumb').map((c) => c.text())).toEqual(['Roots', 'app', 'src']);
+    // nothing was read before the machine said where the file is
+    expect(api.calls.map((c) => c.fn).indexOf('locate')).toBe(0);
+    const missing = await tab({ [QUERY.find]: 'src/gone.ts' });
+    expect(missing.wrapper.get('[data-ui="Banner"]').text()).toBe("Couldn't open src/gone.ts: src/gone.ts doesn't exist.");
+    expect(missing.wrapper.find('.folder').exists()).toBe(true);
+  });
+
   it('shows the roots in the tree and a folder with its entries, marks, comment counts and README', async () => {
     const { wrapper, host } = await tab({ [QUERY.dir]: 'app' });
     expect(wrapper.findAll('.tree .row .name').map((n) => n.text())).toEqual(expect.arrayContaining(['app', 'src', 'README.md']));
