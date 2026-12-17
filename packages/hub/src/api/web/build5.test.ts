@@ -28,11 +28,18 @@ const run: Run = {
   priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 0,
 };
 
+/** The fn the run calls. */
+const addOrder = new TestCatalog().add('database', 'main.add_order', fn({ description: 'Add an order', args: g.obj({}), returns: g.text(), tags: ['write'] }));
+
 describe('build 5 endpoints', () => {
   it('list the contributions to a registry from connected systems the person may see, and the approvals of runs with previews', async () => {
     const r = await rig({
       link: { connections: { connected: () => [connected(DB), connected(CHARTS), connected(HIDDEN), connected(DB)] } },
-      catalog: { manifest: (system) => Promise.resolve(contributing(system, system === DB ? ['table', 'bar'] : ['pie'])) },
+      // the run's fn too, which serves a pending approval with what its card may offer to edit (nothing, for a proposed one)
+      catalog: {
+        manifest: (system) => Promise.resolve(contributing(system, system === DB ? ['table', 'bar'] : ['pie'])),
+        fn: (name) => Promise.resolve(name === addOrder.name ? addOrder : undefined),
+      },
       access: { scope: (actor) => Promise.resolve({ ...openScope(actor), seesSystem: (system) => system !== HIDDEN }) },
       execution: { runs: { get: (id) => Promise.resolve(id === RUN ? run : undefined) } },
     });
