@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ActorId, SystemName,
   classifyStaged, classOfMatches, ContextNotes, ContextOrigin, ContextPlan, ContextRecord, CONTEXT_NOTES_MAX_BYTES, CONTEXT_ORIGIN_TYPES, CONTEXT_STATUSES, CtxSearchArgs, FnSearchArgs,
-  hitAnswer, PlanAgentDef, PLAN_AGENT_DEFAULTS, planCounts, PlanLinkRecord, planMarkdown, type Provenance, provenanceLine, QualifiedName, RunId, SEARCHABLE_STATUSES, stagedCounts, StageItem,
+  hitAnswer, PlanAgentDef, PLAN_AGENT_DEFAULTS, planCounts, researchLimits, sourceCapOf, PlanLinkRecord, planMarkdown, type Provenance, provenanceLine, QualifiedName, RunId, SEARCHABLE_STATUSES, stagedCounts, StageItem,
   type StagedPair,
 } from './index.ts';
 
@@ -142,5 +142,30 @@ describe('the search filters', () => {
 describe('the plan agent\'s settings', () => {
   it('fill every default from nothing', () => {
     expect(PlanAgentDef.parse({})).toEqual({ ...PLAN_AGENT_DEFAULTS });
+  });
+});
+
+describe('a research run\'s limits', () => {
+  const def = PlanAgentDef.parse({ ceilings: { minutes: 30, cost: 5, staged: 100, questions: 40, perSource: { web: { calls: 50, cost: 1 } } } });
+
+  it('take the defaults when none are asked', () => {
+    expect(researchLimits(undefined, def)).toEqual({ limits: { minutes: 10, cost: 1.5, staged: 30, questions: 20, perSource: { web: { calls: 50, cost: 1 } } }, notes: [] });
+  });
+
+  it('lower what is asked over a ceiling to it, and say so', () => {
+    const { limits, notes } = researchLimits({ minutes: 90, cost: 2, staged: 500, perSource: { web: { calls: 80 }, 'fs/laptop': { calls: 5 } } }, def);
+    expect(limits).toEqual({ minutes: 30, cost: 2, staged: 100, questions: 20, perSource: { web: { calls: 50, cost: 1 }, 'fs/laptop': { calls: 5 } } });
+    expect(notes).toEqual([
+      'You asked for 90 minutes; the admin\'s ceiling for research is 30 minutes, so it runs with that.',
+      'You asked for 500 staged items; the admin\'s ceiling for research is 100 staged items, so it runs with that.',
+      'You asked for 80 calls of web; the admin\'s ceiling is 50, so it runs with that.',
+    ]);
+  });
+
+  it('find the cap a call counts against: its instance\'s, else its system\'s', () => {
+    const caps = { fs: { calls: 10 }, 'fs/laptop': { calls: 2 } };
+    expect(sourceCapOf(caps, 'fs', 'laptop')).toEqual({ key: 'fs/laptop', cap: { calls: 2 } });
+    expect(sourceCapOf(caps, 'fs', 'nas')).toEqual({ key: 'fs', cap: { calls: 10 } });
+    expect(sourceCapOf(caps, 'web', undefined)).toBeUndefined();
   });
 });

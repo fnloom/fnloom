@@ -299,7 +299,8 @@ export class ContextPlans {
       if (!parsed.success) throw reject(409, 'PLAN_UNREADABLE', `plan ${id} could not be read`);
       const next = await change(structuredClone(parsed.data));
       out = { ...next, revision: parsed.data.revision + 1, updatedAt: this.#deps.clock() };
-      return Json.parse(ContextPlan.parse(out));
+      // as JSON: a field a decoded call left undefined (a source without its optional hash) is dropped, not refused
+      return Json.parse(JSON.parse(JSON.stringify(ContextPlan.parse(out))));
     }, by);
     if (out === undefined) throw reject(409, 'PLAN_UNREADABLE', `plan ${id} could not be updated`);
     return out;

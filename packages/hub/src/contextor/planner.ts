@@ -29,6 +29,7 @@ import type { ModelResolver } from '../execution/models.ts';
 import { systemsNow, systemsPrompt } from '../chat/announce.ts';
 import { citationsPrompt } from '../chat/cite-rule.ts';
 import { MODE_RANK } from '../fns/index.ts';
+import { planAgentTool } from '../fns/gate.ts';
 import type { HubStore } from '../store/index.ts';
 import { budgetPlan } from './budget.ts';
 import { CONTEXTORS } from './contextors.ts';
@@ -416,7 +417,7 @@ export class HubPromptPlanner implements PromptPlanner {
 
   /**
    * A selection as this turn shows it: only the fns the chat's fn mode allows (none at all in `none`; in `auto` all,
-   * since each call is asked about), each card with the examples most relevant to the turn that first showed it in the
+   * since each call is asked about; the plan agent's own tools in its chat, which the gate lets through its read ceiling), each card with the examples most relevant to the turn that first showed it in the
    * session (`#sessionExamples`), so a fn's tool reads the same in every later turn and the prompt's start caches.
    */
   async #forTurn(selection: Selection, session: Session | undefined, query: string): Promise<Selection> {
@@ -426,7 +427,7 @@ export class HubPromptPlanner implements PromptPlanner {
     let chosen = mode === 'none' ? [] : selection.fns;
     if (mode === 'read' || mode === 'write' || mode === 'delete') {
       const modes = await fns.modes(chosen.map((fn) => fn.view.record.name));
-      chosen = chosen.filter((fn) => MODE_RANK[modes.get(fn.view.record.name) ?? 'write'] <= MODE_RANK[mode]);
+      chosen = chosen.filter((fn) => MODE_RANK[modes.get(fn.view.record.name) ?? 'write'] <= MODE_RANK[mode] || (session?.plan !== undefined && planAgentTool(fn.view.record)));
     }
     const kept = this.#sessionExamples(session?.id);
     const withExamples = await Promise.all(chosen.map(async (fn): Promise<ChosenFn> => {

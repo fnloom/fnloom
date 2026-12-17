@@ -233,7 +233,7 @@ export class PlanResearch {
   /** Its progress: what it has staged and added so far, against its time. */
   async #report(resolved: ResolvedResearch, ctx: ResearchRunCtx, started: number, time: number): Promise<void> {
     const { plan } = await this.#deps.plans().read(resolved.args.run);
-    const counts = stagedCounts(plan, ctx.run.id);
+    const counts = researchStaged(plan, ctx.run.id);
     const added = plan.research.find((entry) => entry.run === ctx.run.id)?.questions.length ?? 0;
     const staged = counts.new + counts.updates + counts.conflicts + counts.duplicate;
     ctx.progress({
@@ -254,7 +254,7 @@ export class PlanResearch {
         : entry)),
     }));
     return PlanResearchResult.parse({
-      research: ctx.run.id, ...(end.agent === undefined ? {} : { agent: end.agent }), staged: stagedCounts(plan, ctx.run.id),
+      research: ctx.run.id, ...(end.agent === undefined ? {} : { agent: end.agent }), staged: researchStaged(plan, ctx.run.id),
       questions: plan.research.find((entry) => entry.run === ctx.run.id)?.questions.length ?? 0,
       cost: end.cost, time: end.time, stop: end.stop, summary: clipText(end.summary, 4000), notes: [...resolved.limits.notes],
     });
@@ -267,7 +267,7 @@ function clipText(text: string, chars: number): string {
 }
 
 /** The items a research staged that are still staged, by class. */
-export function stagedCounts(plan: Pick<ContextPlan, 'staged'>, research: Run['id']): Record<StagedClass, number> {
+export function researchStaged(plan: Pick<ContextPlan, 'staged'>, research: Run['id']): Record<StagedClass, number> {
   const counts: Record<StagedClass, number> = { new: 0, updates: 0, conflicts: 0, duplicate: 0 };
   for (const entry of plan.staged) if (entry.research === research && entry.state === 'staged') counts[entry.class] += 1;
   return counts;

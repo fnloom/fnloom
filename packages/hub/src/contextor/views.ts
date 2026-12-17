@@ -4,7 +4,7 @@
  * once per fn version. Whether a session may use a fn (switched on, available, a system the session uses) is
  * answered here too, so every mode and contextor asks the same question the same way.
  */
-import { effectsLine, RESULT_TABLE_ROUTING, subagentRefusal, type Audience, type FnBlock, type FnRefusal, type FnRecord, type QualifiedName, type RegistryEffect, type Session, type TypeRecord } from '@fnloom/core';
+import { effectsLine, PLAN_AGENT_TAG, RESULT_TABLE_ROUTING, subagentRefusal, type Audience, type FnBlock, type FnRefusal, type FnRecord, type QualifiedName, type RegistryEffect, type Session, type TypeRecord } from '@fnloom/core';
 import { returnsTable } from '@fnloom/sdk';
 import type { AccessScope } from '../access/index.ts';
 import type { Catalog } from '../catalog/index.ts';
@@ -24,10 +24,22 @@ export function forModel(audience: Audience): boolean {
 
 /**
  * Whether the model may run a fn by name (static `run`, `load`, `inspect`): usable here, and meant for the model. A fn
- * of visibility `none` (the hub's own, such as `web/fetch_raw`) or `user` is never run for the model, whatever it names.
+ * of visibility `none` (the hub's own, such as `web/fetch_raw`) or `user` is never run for the model, whatever it names
+ * (but the plan agent's own tools in its chat: `forSessionModel`).
  */
-export function modelMayUse(record: FnRecord, session: Pick<Session, 'systems' | 'subagent'> | undefined, access: AccessScope): boolean {
-  return usable(record, session, access) && forModel(record.decl.visibility);
+export function modelMayUse(record: FnRecord, session: FnSession | undefined, access: AccessScope): boolean {
+  return usable(record, session, access) && forSessionModel(record, session);
+}
+
+/** A session as the fn checks read it: its systems, a subagent's fn lists, and a plan agent's plan. */
+type FnSession = Pick<Session, 'systems' | 'subagent'> & Partial<Pick<Session, 'plan'>>;
+
+/**
+ * Whether a fn is meant for this session's model: its visibility includes the model, or it is one of the plan agent's
+ * own tools (`PLAN_AGENT_TAG`, never for any other model) in the plan agent's chat (`Session.plan`).
+ */
+export function forSessionModel(record: Pick<FnRecord, 'system' | 'decl'>, session: Partial<Pick<Session, 'plan'>> | undefined): boolean {
+  return forModel(record.decl.visibility) || (session?.plan !== undefined && record.system === 'hub' && record.decl.tags.includes(PLAN_AGENT_TAG));
 }
 
 /**
@@ -36,14 +48,14 @@ export function modelMayUse(record: FnRecord, session: Pick<Session, 'systems' |
  * An unavailable fn says why in the hub's own words (its availability's `detail`, "database/create_table changed and
  * waits for an admin to approve it"), never a bare "unavailable". A fn the person can't see reads as missing.
  */
-export function fnRefusal(record: FnRecord | undefined, session: Pick<Session, 'systems' | 'subagent'> | undefined, access: AccessScope): FnBlock | undefined {
+export function fnRefusal(record: FnRecord | undefined, session: FnSession | undefined, access: AccessScope): FnBlock | undefined {
   if (record === undefined || !access.seesFn(record)) return { code: 'no-such-fn', reason: 'no such fn' };
   if (modelMayUse(record, session, access)) return undefined;
   const { system } = record;
   if (record.disabled) return { code: 'disabled', reason: `${record.name} is switched off`, system };
   if (session !== undefined && !allowsSystem(session, system)) return { code: 'other-system', reason: `this session does not use ${system}`, system };
   if (session?.subagent !== undefined && !allowsFn(session, record.name)) return { code: 'outside-subagent', reason: subagentRefusal(session.subagent, record.name), system };
-  if (!forModel(record.decl.visibility)) return { code: 'not-for-model', reason: 'not for the model', system };
+  if (!forSessionModel(record, session)) return { code: 'not-for-model', reason: 'not for the model', system };
   // every other check passed above, so one of these two is what blocks it
   return unavailableBlock(record, access) ?? { code: 'connect-account', reason: 'connect your account to use this fn', system };
 }

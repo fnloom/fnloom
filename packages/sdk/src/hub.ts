@@ -1967,7 +1967,8 @@ const hubContract = system('hub', {
         // it writes staged context only (nothing outside the plan sees it until the plan is approved)
         effects: { mode: 'write', registry: [{ thing: 'context', action: 'create' }] },
         limits: { timeout: CONTEXT_PLAN_RESEARCH_TIMEOUT },
-        roles: ['plan_agent', 'decide'],
+        // the plan agent's model; the uniqueness check's (decisions or an LLM, by its settings) refuses staging with why when missing
+        roles: ['plan_agent'],
       }),
       // ─── The plan agent's own tools: only a plan's research calls them, on its own plan ───
       plan_read: fn({
@@ -2017,7 +2018,7 @@ const hubContract = system('hub', {
         tags: [PLAN_AGENT_TAG],
         visibility: 'none',
         display: 'hidden',
-        roles: ['decide'],
+        // no model role: the check uses the decision model or an LLM, as the plan agent's settings say, and says which is missing
         effects: { registry: [{ thing: 'context', action: 'create' }] },
       }),
       plan_unstage: fn({

@@ -65,6 +65,8 @@ export function fnsServices(hub: HubServices): FnsServices {
     let cost = 0;
     for await (const run of rows(store().table('runs'), { where: { session, system } })) {
       if (run.id === except || (instance !== undefined && run.instance !== instance)) continue;
+      // a call refused before it ran (its input, the read ceiling, a cap) never reached its source
+      if (run.status === 'invalid-input' || (run.outcome?.status === 'failed' && run.outcome.error.code === 'chat-mode')) continue;
       calls += 1;
       cost += run.totalCost;
     }

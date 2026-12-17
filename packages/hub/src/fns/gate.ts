@@ -9,7 +9,7 @@
  *
  * The plan agent's chat (`Session.plan`, a plan's research) is held to `read` whatever the chat it came from allows,
  * with one exemption: the plan agent's own hub tools (`PLAN_AGENT_TAG`), which write only staged context and
- * people-only notes that nothing outside the plan sees. Its calls also keep to the research's instances (a system's
+ * people-only notes that nothing outside the plan sees; they go ahead without asking (the research was approved). Its calls also keep to the research's instances (a system's
  * call on an instance it didn't choose is refused) and to each source's caps (calls and US dollars of one system, or of
  * one system on one instance, within this research), refused in words the model reads once a cap is used up.
  */
@@ -26,6 +26,9 @@ const CEILING = { read: 'Read only', write: 'Up to write', delete: 'Up to delete
 export function tellsPerson(fn: Pick<FnRecord, 'system' | 'decl'>): boolean {
   return fn.system === 'hub' && fn.decl.tags.includes(TELLS_PERSON_TAG);
 }
+
+/** Why the plan agent's own tools go ahead without asking in its chat. */
+export const PLAN_TOOL_ALLOWED = 'The plan agent\'s own tools change only what its plan holds (staged context waits for your approval of the plan), so they go ahead in its research.';
 
 /** Whether a fn is one of the plan agent's own hub tools (`PLAN_AGENT_TAG`). */
 export function planAgentTool(fn: Pick<FnRecord, 'system' | 'decl'>): boolean {
@@ -49,8 +52,9 @@ export class SessionModeGate implements FnModeGate {
 
   async check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[]; readonly instance?: InstanceName | undefined }): Promise<ModeVerdict> {
     if (input.session.plan !== undefined) {
-      // its own tools write only what nothing outside the plan sees: through the read ceiling
-      if (planAgentTool(input.fn)) return { effect: 'pass' };
+      // its own tools write only what nothing outside the plan sees (staged items, people-only notes, the plan's own
+      // questions), so they go ahead without asking, through the read ceiling: the research itself was approved
+      if (planAgentTool(input.fn)) return { effect: 'allow', reason: PLAN_TOOL_ALLOWED };
       const held = await this.#research(input.session, input);
       if (held !== undefined) return held;
     }
