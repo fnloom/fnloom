@@ -31,6 +31,8 @@ const DESK = InstanceName.parse('desk');
 const ADMIN = { email: 'package-e2e@harness.local', password: 'package-e2e-password' };
 /** A packed fs starts quickly, but the first start pairs and imports its contract. */
 const START = 120_000;
+/** The zip fs packs to, named by its version. */
+const FS_ZIP = `fs-${z.object({ version: z.string() }).parse(JSON.parse(readFileSync(join(ROOT, 'systems', 'fs', 'system.json'), 'utf8'))).version}.zip`;
 
 let stack: Stack;
 let data: string;
@@ -75,8 +77,8 @@ describe('a packed fs fleet', () => {
     expect(await cli('system', 'install', 'fs.zip', '--instance', 'desk', '--wait', String(START))).toBe(0);
     const both = await instances();
     expect(both.map((i) => [i.instance, i.installed?.source !== undefined && 'zip' in i.installed.source ? i.installed.source.file : undefined])).toEqual([
-      ['desk', 'fs-0.2.0.zip'],
-      ['laptop', 'fs-0.2.0.zip'],
+      ['desk', FS_ZIP],
+      ['laptop', FS_ZIP],
     ]);
     // installed, it offers nothing until the admin reviews it and goes live
     await goLive(stack.admin, FS);
