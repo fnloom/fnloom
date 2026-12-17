@@ -3,11 +3,13 @@
  * Code (or any text) with line numbers, highlighted by the app's Shiki (`CODE_HIGHLIGHTER`, plain until a grammar
  * loads), change bars from the file's diff against the last commit, and choosing what to comment on: click a line
  * number for one line, shift-click another for a range, or select text. What goes under a line (its comment threads,
- * the comment box) comes from the `after` slot. Long files draw their first lines until asked for all.
+ * the comment box) comes from the `after` slot. Long files draw their first lines until asked for all. Lines asked
+ * for (`goto`: "Open in files" from a chat card) are marked and scrolled into view.
  */
 import { CODE_HIGHLIGHTER, type CodeToken } from '@fnloom/sdk';
-import { computed, inject, ref, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { lineMarks, rangeOf } from './logic.ts';
+import type { LineRange } from './state.ts';
 
 const props = defineProps<{
   text: string;
@@ -18,6 +20,8 @@ const props = defineProps<{
   marked?: ReadonlySet<number>;
   /** Whether lines and text can be chosen to comment on. */
   commentable?: boolean;
+  /** Lines to mark and scroll into view. */
+  goto?: LineRange | undefined;
 }>();
 const emit = defineEmits<{ comment: [{ line: number; endLine: number; quote: string; selected: boolean }] }>();
 defineSlots<{ after(props: { line: number }): unknown }>();
@@ -48,6 +52,17 @@ const lines = computed<CodeToken[][]>(() => {
 });
 const all = ref(false);
 const shown = computed(() => (all.value ? lines.value.length : Math.min(lines.value.length, FIRST_LINES)));
+
+const root = useTemplateRef<HTMLElement>('root');
+/** The lines asked for: drawn even past the first lines, marked, and the first of them scrolled to the middle. */
+watch(() => props.goto, async (goto) => {
+  if (goto === undefined) { return; }
+  if (goto.end > FIRST_LINES) { all.value = true; }
+  await nextTick();
+  const first = Math.min(goto.start, lines.value.length);
+  root.value?.querySelector(`[data-line="${String(first)}"]`)?.scrollIntoView({ block: 'center' });
+}, { immediate: true, flush: 'post' });
+const asked = (line: number) => props.goto !== undefined && line >= props.goto.start && line <= props.goto.end;
 const bars = computed(() => (props.diff === undefined || props.diff === '' ? undefined : lineMarks(props.diff)));
 
 /** The chosen lines: where the choice started and where it ends now. */
@@ -115,9 +130,9 @@ const shownLines = computed(() => {
 </script>
 
 <template>
-  <div class="code" role="table" aria-label="Code" @mouseup="selected">
+  <div ref="root" class="code" role="table" aria-label="Code" @mouseup="selected">
     <template v-for="n in shownLines" :key="n">
-      <div class="line" :class="{ chosen: chosen(n) }" role="row" :data-line="n">
+      <div class="line" :class="{ chosen: chosen(n), goto: asked(n) }" role="row" :data-line="n">
         <span class="bar" :class="bars?.marks.get(n) ?? (bars?.removedAbove.has(n) ? 'removed' : '')" aria-hidden="true" />
         <button v-if="commentable" type="button" class="num" role="cell" :aria-label="`Line ${n}`" :aria-pressed="chosen(n)" @click="pick(n, $event)">{{ n }}</button>
         <span v-else class="num" role="cell">{{ n }}</span>
@@ -151,6 +166,8 @@ button.num:hover { color: var(--accent); opacity: 1; }
 .text { padding: 0 var(--space-3) 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .chosen > .num, .chosen > .text { background: var(--accent-soft); }
 .chosen > .num { color: var(--accent); opacity: 1; }
+.goto > .num, .goto > .text { background: var(--warn-soft, var(--accent-soft)); }
+.goto > .num { color: var(--text); opacity: 1; }
 .ask { grid-column: 1 / -1; padding: 4px var(--space-3); background: var(--accent-soft); }
 .ask-button { padding: 3px 10px; border: 1px solid var(--accent); border-radius: var(--radius-full); background: var(--surface); color: var(--accent); font: 500 var(--text-xs) var(--font, inherit); cursor: pointer; }
 .all { display: block; width: 100%; margin-top: var(--space-2); padding: 6px; border: 1px dashed var(--border); border-radius: var(--radius); background: transparent; color: var(--accent); font: inherit; font-size: var(--text-sm); cursor: pointer; }

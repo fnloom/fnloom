@@ -126,6 +126,17 @@ export class FakeFilesApi implements FilesApi {
     });
   }
 
+  /** Paths under the first root (`src/main.ts`), root-named (`app/src`) or absolute under `/work` (`/work/app/src/main.ts`). */
+  locate(path: string): Promise<{ path: string; type: 'file' | 'folder' }> {
+    this.calls.push({ fn: 'locate', args: path });
+    const clean = path.replace(/^\/work\//, '').replace(/\/+$/, '');
+    const page = clean === 'app' || clean.startsWith('app/') ? clean : `app/${clean}`;
+    if (TREE[page] !== undefined) { return Promise.resolve({ path: page, type: 'folder' }); }
+    const parent = page.slice(0, page.lastIndexOf('/'));
+    if (TREE[parent]?.some((e) => `${parent}/${e.name}` === page) === true) { return Promise.resolve({ path: page, type: 'file' }); }
+    return Promise.reject(new Error(`${path} doesn't exist.`));
+  }
+
   paths(): Promise<{ paths: string[]; truncated: boolean }> {
     return Promise.resolve({ paths: Object.entries(TREE).flatMap(([folder, list]) => list.filter((e) => e.type === 'file').map((e) => `${folder}/${e.name}`)), truncated: false });
   }

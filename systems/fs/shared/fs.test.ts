@@ -8,7 +8,7 @@ describe('the fs contract', () => {
   it('makes a manifest the hub accepts', async () => {
     const manifest = await manifestOf(fs, { version: '0.0.0', resources: true, events: ['resources'] });
     expect(Manifest.safeParse(manifest).success).toBe(true);
-    expect(manifest.fns.map((f) => f.name).sort()).toEqual(['Entry.reveal', 'bash', 'cd', 'comment', 'comment_add', 'comment_delete', 'comment_photo', 'comment_photo_add', 'comment_reply', 'comment_resolve', 'commented_files', 'comments', 'edit', 'explore', 'files_file', 'files_folder', 'files_paths', 'files_search', 'files_versions', 'files_zip', 'git_blob', 'git_commit', 'git_diff', 'git_history', 'git_log', 'git_status', 'glob', 'grep', 'install_system', 'list', 'machine_now', 'metrics_list', 'metrics_read', 'processes', 'read', 'remove', 'restart', 'restart_system', 'save_resource', 'send_file', 'stop_system', 'system_status', 'write']);
+    expect(manifest.fns.map((f) => f.name).sort()).toEqual(['Entry.reveal', 'bash', 'cd', 'comment', 'comment_add', 'comment_delete', 'comment_photo', 'comment_photo_add', 'comment_reply', 'comment_resolve', 'commented_files', 'comments', 'edit', 'explore', 'files_file', 'files_folder', 'files_locate', 'files_paths', 'files_search', 'files_versions', 'files_zip', 'git_blob', 'git_commit', 'git_diff', 'git_history', 'git_log', 'git_status', 'glob', 'grep', 'install_system', 'list', 'machine_now', 'metrics_list', 'metrics_read', 'processes', 'read', 'remove', 'restart', 'restart_system', 'save_resource', 'send_file', 'stop_system', 'system_status', 'write']);
     expect(manifest.requires).toEqual(['hub']);
     expect(manifest.mentions[0]?.of).toBe('fs/Entry');
   });

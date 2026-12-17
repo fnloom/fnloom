@@ -90,6 +90,7 @@ export function filesPageFns(deps: FilesPageDeps): FilesPageImpl {
     files_folder: { run: (args, ctx) => attempt(ctx, async () => ctx.done(await page.folder(call(ctx), args.path))) },
     files_file: { run: (args, ctx) => attempt(ctx, async () => ctx.done(await page.file(call(ctx), args.path))) },
     files_paths: { run: (args, ctx) => attempt(ctx, async () => ctx.done(await page.paths(call(ctx), args.root))) },
+    files_locate: { run: (args, ctx) => attempt(ctx, async () => ctx.done(await page.place(call(ctx), args.path))) },
     files_search: {
       run: (args, ctx) => attempt(ctx, async () => ctx.done(await page.search(call(ctx), {
         query: args.query, path: args.path, include: args.include, limit: args.limit ?? SEARCH_LIMIT,

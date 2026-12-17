@@ -90,6 +90,17 @@ describe('the Files tab over a git repository', () => {
     expect((await page.versions(call, ['app/.env', 'app/README.md'])).versions.map((v) => v.version === null)).toEqual([true, false]);
   });
 
+  it('places a path named as fs/read names it, refusing one outside the roots, missing or sensitive', async () => {
+    expect(await page.place(call, 'src/main.ts')).toEqual({ path: 'app/src/main.ts', type: 'file' });
+    expect(await page.place(call, 'app/src')).toEqual({ path: 'app/src', type: 'folder' });
+    expect(await page.place(call, `${root}/src/main.ts`)).toEqual({ path: 'app/src/main.ts', type: 'file' });
+    expect(await page.place(call, root)).toEqual({ path: 'app', type: 'folder' });
+    await expect(page.place(call, `${tmp.path}/elsewhere.txt`)).rejects.toThrow('outside the folders');
+    await expect(page.place(call, 'src/gone.ts')).rejects.toThrow("doesn't exist");
+    await expect(page.place(call, '.env')).rejects.toThrow('is sensitive');
+    await expect(page.place(call, 'dist/out.js')).rejects.toThrow('is sensitive');
+  });
+
   it('opens files by kind', async () => {
     const readme = await page.file(call, 'app/README.md');
     expect(readme).toMatchObject({ kind: 'markdown', text: '# App\n\nHello.\n', truncated: false });

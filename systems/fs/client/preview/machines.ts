@@ -10,7 +10,10 @@
  *
  * The Files tab is shot too, over the fake machine of its tests (`machines/files/fakes.ts`): a folder, code with a
  * comment thread, a picture being marked up, the Changes view and History. `FS_PREVIEW_ONLY=files` (or `metrics`)
- * shoots one tab.
+ * shoots one tab. `FS_PREVIEW_ONLY=open` shoots "Open in files": the Files page (`/s/fs/files`), a file opened from a
+ * path the way fs/read names it with its lines marked, and the mock chat's edit card with its link, followed (fs's
+ * client is built into `systems/fs/dist/client` too, where the mock hub serves the chat's renderers from).
+ * `FS_PREVIEW_SHOTS` writes the shots somewhere else.
  */
 import { mkdir, rm } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
@@ -28,6 +31,7 @@ import { createServer } from 'vite';
 import { z } from 'zod';
 import type * as MockHubModule from '../../../../packages/web/e2e/mockHub.ts';
 import { layoutProblems } from '../../../../packages/web/e2e/harness.ts';
+import { FILES_PAGE } from '../../shared/files-page.ts';
 import { MACHINES_PAGE, MachineNow, MetricsList, MetricsRead, TopProcesses, type MachineSampleValue } from '../../shared/metrics.ts';
 import { metricValues } from '../../server/metrics/collector.ts';
 import { MachineMetrics, metricMeta } from '../../server/metrics/index.ts';
@@ -42,10 +46,12 @@ const settings = env({
   FS_PREVIEW_HEADLESS: z.boolean().default(true),
   FS_PREVIEW_KEEP: z.boolean().default(false),
   /** Shoot only one tab's scenes. */
-  FS_PREVIEW_ONLY: z.enum(['all', 'metrics', 'files']).default('all'),
+  FS_PREVIEW_ONLY: z.enum(['all', 'metrics', 'files', 'open']).default('all'),
+  /** Where the shots go (`client/preview/shots` when empty). */
+  FS_PREVIEW_SHOTS: z.string().default(''),
 }).parse();
 const here = fileURLToPath(new URL('.', import.meta.url));
-const shots = join(here, 'shots');
+const shots = settings.FS_PREVIEW_SHOTS === '' ? join(here, 'shots') : settings.FS_PREVIEW_SHOTS;
 const cache = join(tmpdir(), 'harness-fs-preview-machines');
 const web = fileURLToPath(new URL('../../../../packages/web/', import.meta.url));
 const NOW = Date.now();
@@ -163,6 +169,10 @@ async function seedFiles(): Promise<void> {
   // the picture as an SVG drawn from its text, since the mock hub has no download of a machine's file
   const logo = await files.file('app/assets/logo.png');
   await put('files_file', { path: 'app/assets/logo.png' }, Promise.resolve({ ...logo, kind: 'svg', mime: 'image/svg+xml', text: decodeURIComponent(LOGO_URL.slice(LOGO_URL.indexOf(',') + 1)) }));
+  // "Open in files": a path as fs/read names it, absolute inside the root; the mock chat's edit (a file this machine
+  // doesn't have) stands in as main.ts
+  await put('files_locate', { path: '/work/app/src/main.ts' }, files.locate('/work/app/src/main.ts'));
+  await put('files_locate', { path: 'packages/web/src/app/routes.ts' }, files.locate('src/main.ts'));
   await put('git_status', {}, files.status());
   const history = await files.history();
   await put('git_history', { root: 'app', skip: 0, limit: 50 }, Promise.resolve(history));
@@ -174,8 +184,16 @@ await seedFiles();
 const bundle = join(cache, 'client');
 await buildClient({ entry: fileURLToPath(new URL('../index.ts', import.meta.url)), outDir: bundle });
 const clients = Object.fromEntries(readdirSync(bundle).map((name) => [`fs-machines/${name}`, join(bundle, name)]));
+// the chat's renderers (the edit card's diff) come from the build the mock hub serves for chats
+if (settings.FS_PREVIEW_ONLY === 'open' || settings.FS_PREVIEW_ONLY === 'all') {
+  await buildClient({ entry: fileURLToPath(new URL('../index.ts', import.meta.url)), outDir: fileURLToPath(new URL('../../dist/client/', import.meta.url)) });
+}
 const page = SystemPageView.parse({
   segment: MACHINES_PAGE, title: 'Machines', icon: 'monitor', nav: 'main', access: 'everyone', component: 'MachinesPage', system: 'fs',
+  client: { url: '/api/mock-clients/fs-machines/index.js', hash: 'preview-machines' },
+});
+const filesPage = SystemPageView.parse({
+  segment: FILES_PAGE, title: 'Files', icon: 'folder', nav: 'main', access: 'everyone', component: 'FilesPage', system: 'fs',
   client: { url: '/api/mock-clients/fs-machines/index.js', hash: 'preview-machines' },
 });
 const instances: PageInstance[] = [
@@ -201,7 +219,7 @@ for (const on of ['nas', 'studio']) {
 const hub = serveMockHub(settings.FS_PREVIEW_HUB_PORT, {
   needsAdmin: false, notifyEvery: 0, logEvery: 0,
   pages: {
-    pages: [page], instances: { fs: instances }, clients,
+    pages: [filesPage, page], instances: { fs: instances }, clients,
     // machine_now's `since` changes each poll: it is answered as the first one was
     read: (args) => answers.get(keyOf(args)) ?? fileAnswers.get(canon(args.fn, args.args)) ?? (args.fn === 'fs/machine_now' ? answers.get(keyOf({ ...args, args: { watch: true } })) : undefined),
   },
@@ -268,6 +286,33 @@ const FILE_SCENES: ReadonlyArray<{ name: string; path: string; ready: string; ac
   },
 ];
 
+/** "Open in files": the Files page, a file opened from a path as fs/read names it, and the chat's edit card and its link. */
+const openChat = async (tab: Page): Promise<void> => {
+  for (const row of await tab.$$('[data-testid="session-row"] .open')) {
+    if ((await row.evaluate((el) => el.textContent)).includes('Refactor the router')) { await row.click(); break; }
+  }
+  await tab.waitForSelector('[data-attachment="fs/diff"] [data-testid="open-in-files"]', { timeout: 30_000 });
+  // the card opened, so its diff shows under the one header
+  if (await tab.$('[data-attachment="fs/diff"][data-fold="collapsed"]') !== null) {
+    await tab.click('[data-attachment="fs/diff"] [data-testid="attachment-toggle"]');
+    await tab.waitForSelector('[data-attachment="fs/diff"] .body', { timeout: 10_000 });
+  }
+  await tab.$eval('[data-attachment="fs/diff"]', (el) => { el.scrollIntoView({ block: 'center' }); });
+};
+const OPEN_SCENES: ReadonlyArray<{ name: string; path: string; ready: string; act?: (tab: Page) => Promise<void> }> = [
+  { name: 'open-files-page', path: `/s/fs/${FILES_PAGE}?on=studio&dir=app`, ready: '.folder .entry' },
+  { name: 'open-files-jump', path: `/s/fs/${FILES_PAGE}?on=studio&find=${encodeURIComponent('/work/app/src/main.ts')}&line=6-7`, ready: '.code .line.goto' },
+  { name: 'open-chat-card', path: '/chat', ready: '[data-testid="session-row"] .open', act: openChat },
+  {
+    name: 'open-chat-jump', path: '/chat', ready: '[data-testid="session-row"] .open',
+    act: async (tab) => {
+      await openChat(tab);
+      await tab.click('[data-attachment="fs/diff"] [data-testid="open-in-files"]');
+      await tab.waitForSelector('.code .line.goto', { timeout: 30_000 });
+    },
+  },
+];
+
 const browser = await puppeteer.launch({ headless: settings.FS_PREVIEW_HEADLESS });
 let failed = 0;
 const written: string[] = [];
@@ -277,9 +322,11 @@ try {
   for (const view of views) {
     for (const theme of ['light', 'dark'] as const) {
       const metricScenes = [['day', '/s/fs/machines?on=studio'], ['hour', '/s/fs/machines?on=studio&range=1h'], ['off', '/s/fs/machines?on=nas']] as const;
+      const only = settings.FS_PREVIEW_ONLY;
       const scenes = [
-        ...(settings.FS_PREVIEW_ONLY === 'files' ? [] : metricScenes.map(([name, path]) => ({ name, path, ready: undefined, act: undefined }))),
-        ...(settings.FS_PREVIEW_ONLY === 'metrics' ? [] : FILE_SCENES),
+        ...(only === 'all' || only === 'metrics' ? metricScenes.map(([name, path]) => ({ name, path, ready: undefined, act: undefined })) : []),
+        ...(only === 'all' || only === 'files' ? FILE_SCENES : []),
+        ...(only === 'all' || only === 'open' ? OPEN_SCENES : []),
       ];
       for (const { name, path, ready, act } of scenes) {
         const tab = await browser.newPage();
@@ -300,7 +347,7 @@ try {
         const tall = await tab.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('*')].map((el) => (el.scrollHeight > el.clientHeight + 4 ? el.scrollHeight + el.getBoundingClientRect().top : 0))));
         await tab.setViewport({ width: view.width, height: Math.ceil(tall), deviceScaleFactor: view.deviceScaleFactor, isMobile: view.isMobile, hasTouch: view.hasTouch });
         await new Promise((resolve) => { setTimeout(resolve, 1_500); });
-        const file = join(shots, `${name.startsWith('files-') ? name : `machines-${name}`}-${view.name}-${theme}.png`);
+        const file = join(shots, `${name.startsWith('files-') || name.startsWith('open-') ? name : `machines-${name}`}-${view.name}-${theme}.png`);
         await tab.screenshot({ path: file, fullPage: true });
         written.push(file);
         if (problems.length > 0) { failed += 1; }

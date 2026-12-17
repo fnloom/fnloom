@@ -12,7 +12,7 @@ import { stat } from 'node:fs/promises';
 import JSZip from 'jszip';
 import {
   BLOB_BYTES_MAX, FILE_TEXT_MAX, HEX_BYTES, ZIP_BYTES_MAX,
-  type Blob, type CommitView, type FileDiff, type FileLog, type FileView, type FolderEntry, type FolderView, type GitMark, type GitStatusView,
+  type Blob, type CommitView, type FileDiff, type FileLog, type FilePlace, type FileView, type FolderEntry, type FolderView, type GitMark, type GitStatusView,
   type PathList, type RepoHistory, type SearchHits, type Versions, type ZipFile,
 } from '../../shared/files-page.ts';
 import type { FileService } from '../files.ts';
@@ -125,6 +125,20 @@ export class FilesPage {
     if (self === undefined) { throw new FsProblem('not-found', `${path} doesn't exist.`); }
     await this.#visible(call, at, self.type === 'file');
     return at;
+  }
+
+  /**
+   * Where a path named the way fs's other fns name it (relative to the first root, starting with a root's name, or
+   * absolute inside one) is on the page, for "Open in files": resolved by the same guard as fs/read, and refused when
+   * it is missing or the rules hide it, so it tells no more than opening it would.
+   */
+  async place(call: PageCall, path: string): Promise<FilePlace> {
+    const at = call.guard.resolve(path, { write: false });
+    const self = await this.#files.target(at.path);
+    if (self === undefined) { throw new FsProblem('not-found', `${path} doesn't exist.`); }
+    const type = self.type === 'folder' ? 'folder' : 'file';
+    await this.#visible(call, at, type === 'file');
+    return { path: pagePathOf(at.root.name, at.relative), type };
   }
 
   /** The short hash of the commit a root's repository is at, if it is in one with commits. */

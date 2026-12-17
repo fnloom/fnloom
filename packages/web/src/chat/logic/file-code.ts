@@ -2,7 +2,7 @@
  * A run that read a file and gave back its text (fs/read, and any fn shaped like it: a path in its args, the text in
  * its result) draws that text as code, coloured by the file's language. Pure, so it is tested alone.
  */
-import type { Json } from '@fnloom/core';
+import { systemPagePath, type Json } from '@fnloom/core';
 
 /** A file's text, read by a run, to draw as code. */
 export interface FileCode {
@@ -53,4 +53,33 @@ export function fileCodeOf(args: Json | undefined, result: Json | undefined): Fi
       : undefined;
   if (code === undefined || code === '') { return undefined; }
   return { path, code, language: code.length > MAX_HIGHLIGHTED ? 'text' : fileLanguage(path) };
+}
+
+/** The fs system's Files page (`/s/fs/files`), where "Open in files" goes; the chat offers it only when the hub lists it. */
+export const FILES_PAGE = { system: 'fs', segment: 'files' } as const;
+
+/** A file to open on the Files page: the machine (fs instance) it is on, its path as the fn named it, and lines to mark. */
+export interface FileSpot {
+  readonly instance?: string | undefined;
+  readonly path: string;
+  readonly lines?: { readonly start: number; readonly end: number } | undefined;
+}
+
+/**
+ * The link that opens a file on the Files page: the machine (`on`), the path as the fn took it (`find`: the page asks
+ * the machine where that is, under the same rules as every read) and the lines to mark (`line=12` or `line=12-18`).
+ */
+export function filesPageLink(spot: FileSpot): string {
+  const query = new URLSearchParams();
+  if (spot.instance !== undefined) { query.set('on', spot.instance); }
+  query.set('find', spot.path);
+  if (spot.lines !== undefined) { query.set('line', spot.lines.start === spot.lines.end ? String(spot.lines.start) : `${String(spot.lines.start)}-${String(spot.lines.end)}`); }
+  return `${systemPagePath(FILES_PAGE.system, FILES_PAGE.segment)}?${query.toString()}`;
+}
+
+/** The line a read started at, when it read a window further in (`offset`, counted from 0). */
+export function readLine(args: Json | undefined): number | undefined {
+  if (args === undefined || args === null || typeof args !== 'object' || Array.isArray(args)) { return undefined; }
+  const offset = args['offset'];
+  return typeof offset === 'number' && Number.isInteger(offset) && offset > 0 ? offset + 1 : undefined;
 }

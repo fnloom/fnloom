@@ -169,12 +169,13 @@ describe('the changes strip', () => {
 });
 
 describe('DiffView', () => {
-  it('draws the change with stats and opens a fold when clicked', async () => {
+  it('draws only the change (the card around it names the file and counts the lines) and opens a fold when clicked', async () => {
     const before = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n');
     const after = before.replace('line 12', 'line twelve');
     const diff = mount(DiffView, { props: { data: { path: 'C:/work/a.txt', before, after }, title: 'Edited a.txt', system: fakeSystem().system } });
-    expect(diff.find('.plus').text()).toBe('+1');
-    expect(diff.find('.minus').text()).toBe('−1');
+    expect(diff.text()).not.toContain('Edited a.txt');
+    expect(diff.text()).not.toContain('C:/work/a.txt');
+    expect(diff.find('[role=table]').attributes('aria-label')).toBe('Changes to a.txt');
     expect(diff.find('.fold').text()).toBe('⋯ 8 unchanged lines');
     expect(diff.findAll('.line')).toHaveLength(5);
     await diff.find('.fold').trigger('click');
@@ -183,9 +184,9 @@ describe('DiffView', () => {
     expect(diff.find('.added .text').text()).toBe('line twelve');
   });
 
-  it('labels new files', () => {
-    const diff = mount(DiffView, { props: { data: { path: 'n.md', before: '', after: '# n' }, title: 'Created n.md', system: fakeSystem().system } });
-    expect(diff.find('.kind').text()).toBe('New file');
+  it('says when a file is empty', () => {
+    const diff = mount(DiffView, { props: { data: { path: 'n.md', before: '', after: '' }, title: 'Created n.md', system: fakeSystem().system } });
+    expect(diff.find('.empty').text()).toBe('The file is empty.');
   });
 });
 

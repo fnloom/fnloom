@@ -12,6 +12,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import fsClient from '../index.ts';
+import { FILES_PAGE } from '../../shared/files-page.ts';
 import { MACHINES_PAGE } from '../../shared/metrics.ts';
 import { fakeHost, fakeHub, type HubAnswer } from './fakes.ts';
 import { adaptersOf, fmt, heatCells, keepLive, MetricsReadJson, pointsOf, rangeOf, sortedProcesses, withLive, type SampleJson } from './metrics.ts';
@@ -66,9 +67,9 @@ const runtime = new ClientRuntime({
 });
 runtime.register(fsClient);
 
-function mountPage(made: ReturnType<typeof fakeHost>) {
-  const found = runtime.pageView('fs', MACHINES_PAGE, { path: [], host: made.host });
-  if (found === undefined) { throw new Error('the fs build has no Machines page'); }
+function mountPage(made: ReturnType<typeof fakeHost>, segment = MACHINES_PAGE) {
+  const found = runtime.pageView('fs', segment, { path: [], host: made.host });
+  if (found === undefined) { throw new Error(`the fs build has no ${segment} page`); }
   return mount(found.component, { props: found.props, global: { provide: { [PAGE_HOST]: made.host }, stubs: { TimeChart: true, CoreHeatmap: true } }, attachTo: document.body });
 }
 
@@ -187,5 +188,20 @@ describe('the metrics logic', () => {
     expect(fmt.pct(4.25)).toBe('4.3%');
     expect(fmt.rate(2048)).toBe('2.0 KB/s');
     expect(fmt.uptime(90_000)).toBe('1d 1h');
+  });
+});
+
+describe('the Files page', () => {
+  it('shows the files of the machine asked for, with a picker when there are several', async () => {
+    const { hub, calls } = fakeHub({ ...answers(), readFn: (body) => { const asked = ReadAsked.parse(body); return asked.fn === 'fs/files_folder' ? { path: '', root: '', entries: [{ name: 'work', path: 'work', uri: 'file:///work', type: 'folder', size: 0, modifiedAt: NOW, comments: 0 }], hidden: 0, truncated: false, repo: false } : new Error(`no ${asked.fn}`); } });
+    const made = fakeHost({ hub, query: { on: 'studio' } });
+    const view = mountPage(made, FILES_PAGE);
+    await flushPromises();
+    await flushPromises();
+    expect(view.get('[data-testid="files-machine-select"]').attributes('data-value')).toBe('"studio"');
+    expect(view.find('[data-testid="machine-files"]').exists()).toBe(true);
+    const reads = calls.filter((call) => call.name === 'readFn').map((call) => ReadAsked.parse(call.body));
+    expect(reads.find((read) => read.fn === 'fs/files_folder')).toEqual({ fn: 'fs/files_folder', args: { path: '' }, on: 'studio' });
+    view.unmount();
   });
 });
