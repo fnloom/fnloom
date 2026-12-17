@@ -26,7 +26,7 @@ import { groupPieces, mergeReasoning, needsPerson, splitAlone, type GroupedPiece
 import { denseLatest, denseSummary } from '../logic/dense.ts';
 import DenseLine from './DenseLine.vue';
 import type { HeldSystem } from '../logic/held.ts';
-import { lineHasNews, runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
+import { runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
 import { answerPieces, type AnswerPiece, type AnswerSegment } from '../logic/thread.ts';
 import AttachmentCard from './AttachmentCard.vue';
@@ -38,7 +38,7 @@ import MessageActions from './MessageActions.vue';
 import ReasoningBlock from './ReasoningBlock.vue';
 import RunGroup from './RunGroup.vue';
 import RunList from './RunList.vue';
-import StatusLine from './StatusLine.vue';
+import LiveSlot from './LiveSlot.vue';
 import TypingDots from './TypingDots.vue';
 import type { GroupStep, MessageAction, RenderView } from './types.ts';
 
@@ -61,7 +61,7 @@ const props = withDefaults(defineProps<{
   ungroupedOf?: (run: RunView) => boolean;
   attachmentView: (part: Attachment) => RenderView<'attachment'> | undefined;
   actions: readonly MessageAction[];
-  /** The line under an answer in flight. */
+  /** The live turn's line, given only to the answer of the turn in flight: its place (`LiveSlot`) is kept until the turn ends. */
   statusLine?: Line | undefined;
   /** Nothing has arrived yet: show the typing indicator. */
   waiting?: boolean;
@@ -336,7 +336,8 @@ function setReasoning(id: string, open: boolean): void {
         </template>
         <ReasoningBlock v-if="reasoningSlot" class="reasoning-slot" :text="''" :thinking="false" :open="false" aria-hidden="true" inert data-testid="reasoning-slot" />
         <HeldBanner v-for="system in held" :key="system.system" :held="system" :can-review="canReview" @dismiss="emit('dismissHeld', system.system)" />
-        <StatusLine v-if="statusLine && lineHasNews(statusLine) && !denseClosed" :line="statusLine" @tree="emit('tree')" />
+        <!-- the live turn's place for what is happening now: kept, at one height, until the turn ends (a closed dense line shows it instead) -->
+        <LiveSlot v-if="statusLine && !denseClosed" :line="statusLine" :label="`${authorName} is working`" @tree="emit('tree')" />
         <TypingDots v-else-if="pending && !denseShows" :label="`${authorName} is working`" data-testid="answer-typing" />
         <p v-if="uncited" class="uncited" data-testid="answer-uncited"><UiIcon name="info" :size="14" /><span>No citations: this answer doesn’t point to any tool result.</span></p>
       </div>
