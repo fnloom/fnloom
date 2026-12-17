@@ -43,6 +43,7 @@ import eventsPages from './events-pages.ts';
 import chatList from './chat-list.ts';
 import chatSteady from './chat-steady.ts';
 import chatDetail from './chat-detail.ts';
+import chatPending from './chat-pending.ts';
 import chatPolish from './chat-polish.ts';
 import compactionCost from './compaction-cost.ts';
 import composerFit from './composer-fit.ts';
@@ -123,7 +124,7 @@ import phoneOverflow from './phone-overflow.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
   runCards, runDrawer, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, chatNotices, timeZones, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
+  inbox, chatNotices, timeZones, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, disconnectWarning, qrPairing,

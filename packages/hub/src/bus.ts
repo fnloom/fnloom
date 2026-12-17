@@ -15,7 +15,8 @@ import type {
 
 /** Every internal event, by name. */
 export interface HubEvents {
-  'message': { message: ChatMessage };
+  /** `clientId`: the sending browser's id for a person's message (`send`), so it can match its echo. */
+  'message': { message: ChatMessage; clientId?: string | undefined };
   'message.token': { session: SessionId; message: MessageId; text: string };
   'message.reasoning': { session: SessionId; message: MessageId; text: string };
   /** A whole cite of an assistant message streaming in (citations on); the token after it carries its marker. */

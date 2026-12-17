@@ -70,6 +70,15 @@ describe('ROUTES', () => {
     ]);
   });
 
+  it('carry the sending browser\'s id on its own message\'s event, and none on others', () => {
+    const sent: unknown[] = [];
+    const audience = { ...recording().audience, session: (_id: SessionId, event: unknown) => { sent.push(event); } };
+    const message = { session, id: 'msg_1' };
+    route('message', { message, clientId: 'tab-1' }, audience);
+    route('message', { message }, audience);
+    expect(sent).toEqual([{ type: 'message', message, clientId: 'tab-1' }, { type: 'message', message }]);
+  });
+
   it('send an approval to its chat, a subagent’s own chat and whoever may answer it', () => {
     const { audience, heard } = recording();
     route('approval', { session, also: other, approval: {}, approvers: [bo], turnUser: ann }, audience);

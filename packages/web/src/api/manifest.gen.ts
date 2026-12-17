@@ -514,7 +514,8 @@ export const manifest = {
         "parts",
         "replyTo",
         "replyAll",
-        "client"
+        "client",
+        "clientId"
       ],
       "f": [],
       "hasBody": true,

@@ -7,14 +7,15 @@
  * shows the last two lines it has written while it runs. A failed run says why in place of its
  * summary; a call that went back to the model (its args didn't fit) reads "Thinking harder · no bearing on the result", quietly, as a dashed card, never red. The body is the fn's own renderer when its system has one,
  * else, once it is done, its system's result renderer (`client({ results })`, by fn or kind: a widget proposal is the
- * widgets system's), else rows in the result view, else the result in brief. The card
+ * widgets system's), else rows in the result view, else a read file's text as highlighted code (`fileCodeOf`), else the result in brief. The card
  * collapses to its one line; a tap anywhere on the line opens or closes it. Opened, its foot holds "Details" (the run's
  * details) and "About this fn" (the fn's window), so the fn is one tap further, never in the way of the line. A finished outside action (an MCP
  * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
  * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details.
  */
 import { computed, ref, useId } from 'vue';
-import { UiIcon, UiIconButton } from '../../ui/index.ts';
+import { UiCodeBlock, UiIcon, UiIconButton } from '../../ui/index.ts';
+import { fileCodeOf } from '../logic/file-code.ts';
 import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { MAIN_INSTANCE, SUBAGENT_FN, isSettled } from '@fnloom/core';
@@ -81,6 +82,8 @@ const showStatus = computed(() => !isSettled(props.run.status) && !repeatsArgs(w
 /** A finished result that is rows (a shown result, or a result table): drawn as such rather than in brief. */
 const rows = computed(() => props.view === undefined && resultView.value === undefined && props.run.status === 'done' && showsRows(result.value));
 const showResult = computed(() => props.view === undefined && resultView.value === undefined && !rows.value && brief.value !== '' && props.run.status === 'done');
+/** A finished read of a file (fs/read, or a fn shaped like it): its text drawn as code in the file's language. */
+const fileCode = computed(() => (showResult.value ? fileCodeOf(props.run.args, result.value) : undefined));
 const showNotice = computed(() => props.notice !== '' && !isSettled(props.run.status));
 /** The last two lines an agent run (a saved llm fn) has written so far, while it runs. */
 const streamed = computed(() => (isSettled(props.run.status) ? [] : lastLines(props.run.streamed, 2)));
@@ -152,6 +155,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
       <RendererHost v-if="view" :view="view" :label="label" @inspect="emit('open')" />
       <RendererHost v-else-if="resultView" :view="resultView" :label="label" @inspect="emit('open')" />
       <TableResult v-else-if="rows" :value="result ?? null" :fn="run.fn" :args="run.args" :title="label" :view-key="run.id" />
+      <UiCodeBlock v-else-if="fileCode" class="file-code" :code="fileCode.code" :language="fileCode.language" :filename="fileCode.path" :max-height="320" data-testid="run-file-code" />
       <pre v-else-if="showResult" class="brief">{{ brief }}</pre>
       <footer class="foot">
         <button type="button" class="foot-link" data-testid="run-card-details" @click="emit('open')"><UiIcon name="info" :size="13" />Details</button>

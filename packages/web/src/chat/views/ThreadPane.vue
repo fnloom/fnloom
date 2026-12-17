@@ -15,7 +15,8 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, s
 import { useRouter } from 'vue-router';
 import { useStores } from '../../state/stores.ts';
 import { links } from '../../app/routes.ts';
-import { copyText, UiButton, UiEmpty, UiIcon, UiPopover, UiSkeleton } from '../../ui/index.ts';
+import { copyText, UiButton, UiEmpty, UiIcon, UiPopover, UiSkeleton, useMediaQuery } from '../../ui/index.ts';
+import { COMPACT_QUERY } from '../../state/layout.ts';
 import { useTicker } from '../clock.ts';
 import { isRememberable } from '../../components/approvals/rules.ts';
 import { RESULTS_HOST } from '../../components/results/builtin.ts';
@@ -115,6 +116,8 @@ const touch = isTouch();
 
 const scroller = ref<ScrollerHandle | null>(null);
 const composerBox = ref<ComposerHandle | null>(null);
+/** A phone's screen (the compact shell's): Dense answers open their calls in a bottom sheet, not under their line. */
+const phone = useMediaQuery(COMPACT_QUERY);
 const now = useTicker(() => thread.running.value || voice?.state.value === 'recording' || thread.background.value.length > 0);
 const note = ref('');
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
@@ -928,7 +931,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
             :view-of="viewOf" :display-of="displayOf" :ungrouped-of="ungroupedOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
             :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="shape.grouped"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="!shape.reasoning" :dense="shape.dense"
+            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="!shape.reasoning" :dense="shape.dense" :dense-sheet="phone"
             :dense-open="chat.viewPrefs.denseOpen(item.key)" :model-tag="answerTag(item.messages)" @action="act($event, item.messages)"
             @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
             @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"

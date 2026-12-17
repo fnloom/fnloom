@@ -344,6 +344,30 @@ describe('AssistantAnswer', () => {
     expect(answer.find('.meta').exists()).toBe(true);
   });
 
+  it('keeps one place for what is happening now until the turn ends, whatever it shows in it', async () => {
+    const live = message({ role: 'assistant', author: 'act_agent', status: 'streaming', parts: [] });
+    const answer = mount(AssistantAnswer, {
+      props: {
+        messages: [live], authorName: 'Chat agent', now: T0, streaming: true, failed: false, runsOf: () => [],
+        collapsed: () => false, viewOf: () => undefined, attachmentView: () => undefined, actions: ['copy'], statusLine: statusLine([], T0),
+      },
+    });
+    const slot = answer.find('[data-testid=live-slot]').element;
+    expect(answer.find('[data-testid=live-typing]').exists()).toBe(true);
+    // words arrive, a run reports, the run ends: the dots and the line swap inside the same place, which never leaves
+    await answer.setProps({ messages: [{ ...live, parts: [{ type: 'text', text: 'Looking.' }] }] });
+    expect(answer.find('[data-testid=live-slot]').element).toBe(slot);
+    expect(answer.find('[data-testid=live-typing]').exists()).toBe(true);
+    await answer.setProps({ statusLine: statusLine([run({ id: 'run_1', status: 'running' })], T0) });
+    expect(answer.find('[data-testid=live-slot]').element).toBe(slot);
+    expect(answer.find('[data-testid=live-slot] [data-testid=status-line]').exists()).toBe(true);
+    await answer.setProps({ statusLine: statusLine([], T0) });
+    expect(answer.find('[data-testid=live-slot]').element).toBe(slot);
+    // the turn ends: the place goes
+    await answer.setProps({ streaming: false, statusLine: undefined, messages: [{ ...live, status: 'done', parts: [{ type: 'text', text: 'Done.' }] }] });
+    expect(answer.find('[data-testid=live-slot]').exists()).toBe(false);
+  });
+
   it('collapses every card at once and shows reasoning behind a toggle', async () => {
     const m = message({ role: 'assistant', author: 'act_agent', runs: ['run_1', 'run_2'] });
     const answer = mount(AssistantAnswer, {
