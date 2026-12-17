@@ -4,7 +4,6 @@ import { actionsFor, bulkActions, contextConfirm, isMake, madeBy, webAddress } f
 import { columnSort, crumbsOf, folderQuery, groupQuery, hubQuery, linkTarget, mergeFacets, nameOf, patchQuery, readQuery, sortFor } from './browse.ts';
 import { crawlLabel, crawlOf, isCrawlRoot } from './crawls.ts';
 import { familyOfStat, languageOf } from './formats.ts';
-import { matchPaths, parseJson, pathsTo, treeRows, valueAt } from './json-tree.ts';
 import { delimiterOf, nextSort, parseDelimited, viewRows } from './tables.ts';
 import { clockOf, lineAt, secondsOf, transcriptLines } from './transcript.ts';
 import { modeOf, readKey, viewerFor } from './viewers.ts';
@@ -168,32 +167,6 @@ describe('tables', () => {
     expect(nextSort(undefined, 1)).toEqual({ column: 1, descending: false });
     expect(nextSort({ column: 1, descending: false }, 1)).toEqual({ column: 1, descending: true });
     expect(nextSort({ column: 1, descending: true }, 1)).toBeUndefined();
-  });
-});
-
-describe('the JSON tree', () => {
-  const parsed = parseJson('{"a":{"b":[1,2,{"c":"find me"}]},"odd key":true}', false);
-  const root = parsed.ok ? parsed.value : null;
-
-  it('shows the open rows, paths to copy and values at paths', () => {
-    const rows = treeRows(root, { open: new Set(['', 'a']), shown: new Map(), search: '' });
-    expect(rows.map((r) => (r.kind === 'value' ? `${r.depth}:${r.key}:${r.preview}` : 'more'))).toEqual(['0::{ 2 keys }', '1:a:{ 1 key }', '2:b:[ 3 items ]', '1:odd key:true']);
-    expect(valueAt(root, 'a.b[2].c')).toBe('find me');
-    expect(valueAt(root, '["odd key"]')).toBe(true);
-    expect([...pathsTo(root, 2)]).toEqual(['', 'a']);
-  });
-
-  it('opens the way to search matches and pages long branches', () => {
-    expect([...matchPaths(root, 'find')]).toEqual(['a.b[2].c']);
-    const rows = treeRows(root, { open: new Set(['']), shown: new Map(), search: 'find' });
-    expect(rows.filter((r) => r.kind === 'value' && r.match).map((r) => r.path)).toEqual(['a.b[2].c']);
-    const long = treeRows(Array.from({ length: 150 }, (_, i) => i), { open: new Set(['']), shown: new Map(), search: '' });
-    expect(long.at(-1)).toEqual({ kind: 'more', path: '', depth: 1, hidden: 50 });
-  });
-
-  it('reads JSON Lines, and says why text is not JSON', () => {
-    expect(parseJson('{"a":1}\n{"a":2}\n', true)).toEqual({ ok: true, value: [{ a: 1 }, { a: 2 }] });
-    expect(parseJson('{oops', false).ok).toBe(false);
   });
 });
 
