@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * One rule in a list (a provider, a category, a budget, a priority rule, a policy): an icon, what it is, a line of
- * detail, badges, room for a measure (a budget's meter), and Edit and Remove when offered.
+ * detail, badges, room for a measure (a budget's meter), and Edit and Remove when offered. A `warning` (a role with
+ * no model) draws the row in the warning tone with the warning in words, and the `action` slot under it (its one-click fix).
  */
 import { UiIcon, UiIconButton, type IconName } from '../../ui/index.ts';
 
@@ -15,19 +16,23 @@ withDefaults(defineProps<{
   removable?: boolean;
   /** What the buttons' labels name: "Edit {label}". */
   label?: string;
-}>(), { detail: '', lead: '', editable: true, removable: true, label: '' });
+  /** What is wrong with it, said in the warning tone (empty: nothing). */
+  warning?: string;
+}>(), { detail: '', lead: '', editable: true, removable: true, label: '', warning: '' });
 const emit = defineEmits<{ edit: []; remove: [] }>();
-const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown }>();
+const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown; action?: () => unknown }>();
 </script>
 
 <template>
-  <li class="rule-row">
-    <span class="mark" aria-hidden="true"><UiIcon :name="icon" :size="16" /></span>
+  <li class="rule-row" :class="{ warn: warning !== '' }">
+    <span class="mark" aria-hidden="true"><UiIcon :name="warning !== '' ? 'warning' : icon" :size="16" /></span>
     <div class="main">
       <p class="title">{{ title }}</p>
       <p v-if="lead !== ''" class="lead" data-testid="rule-lead">{{ lead }}</p>
       <p v-if="detail !== ''" class="detail">{{ detail }}</p>
+      <p v-if="warning !== ''" class="warning" data-testid="rule-warning">{{ warning }}</p>
       <p v-if="slots.badges" class="badges"><slot name="badges" /></p>
+      <div v-if="slots.action" class="action"><slot name="action" /></div>
     </div>
     <div v-if="slots.measure" class="measure"><slot name="measure" /></div>
     <div v-if="editable || removable" class="tools">
@@ -43,6 +48,10 @@ const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown }>()
   padding: var(--space-3) var(--space-4); animation: ui-fade-in var(--medium) var(--ease);
 }
 .rule-row + .rule-row { border-top: 1px solid var(--border); }
+.rule-row.warn { background: var(--warn-soft); box-shadow: inset 3px 0 0 var(--warn); }
+.rule-row.warn .mark { background: var(--surface); color: var(--warn); }
+.warning { margin: 2px 0 0; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.action { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-dim); }
 .main { display: grid; gap: 2px; min-width: 0; }
 .title { margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }

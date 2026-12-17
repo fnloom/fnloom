@@ -43,7 +43,9 @@ import RuleRow from '../components/RuleRow.vue';
 import type { ModelInfo, ModelRoleView } from '@fnloom/core';
 import { modelProviderName, PROVIDER_NAME, type CategoryBody } from '../logic/forms.ts';
 import { CHOOSER_WORDS, decisionModelText, SEARCH_ITEM_WORDS, SEARCH_JUDGE_WORDS, searchDecisionText } from '../logic/suggestions.ts';
-import { LIMIT_FIELDS, LIMIT_SOURCE_WORDS, LIMIT_WORDS, resolvedText, ROLE_FROM_WORDS, ROLE_PITCH, ROLE_WORDS, roleLanguage, roleWorks, streamingText, pageOfLimits } from '../logic/roles.ts';
+import {
+  LIMIT_FIELDS, LIMIT_SOURCE_WORDS, LIMIT_WORDS, resolvedText, ROLE_FROM_WORDS, ROLE_PITCH, ROLE_WORDS, roleLanguage, roleUnset, rolesShown, roleWorks, streamingText, pageOfLimits, unsetSummary, unsetText,
+} from '../logic/roles.ts';
 import type { IconName } from '../../ui/index.ts';
 import { ModelsTab } from '../sections.ts';
 import SpendPanel from '../components/SpendPanel.vue';
@@ -105,6 +107,12 @@ const roles = admin.roles;
 /** The Limits tab's search, which models it shows (all, or those an admin changed), and how many pages of 50. */
 const limitText = ref('');
 const limitShow = ref<'all' | 'changed'>('all');
+/** Every role (those with no model first), or only those with no model. */
+const roleShow = ref<'all' | 'unset'>('all');
+const unsetCount = computed(() => (roles.roles.value.value ?? []).filter(roleUnset).length);
+const roleRows = computed(() => rolesShown(roles.roles.value.value ?? [], roleShow.value));
+const ROLE_SHOWS = computed(() => [{ value: 'all' as const, label: 'All roles' }, { value: 'unset' as const, label: unsetCount.value === 0 ? 'Not set' : `Not set (${unsetCount.value})` }]);
+watch(unsetCount, (count) => { if (count === 0) { roleShow.value = 'all'; } });
 const limitPages = ref(1);
 const LIMIT_SHOWS = [{ value: 'all', label: 'All' }, { value: 'changed', label: 'Changed here' }] as const;
 const limitRows = computed(() => pageOfLimits(roles.limits.value.value ?? [], { text: limitText.value, changed: limitShow.value === 'changed', pages: limitPages.value }));
@@ -370,13 +378,25 @@ async function confirmRemove(): Promise<void> {
         v-if="tab === 'roles'" :loading="roles.roles.loading.value" :problem="roles.roles.problem.value" :ready="roles.roles.value.value !== undefined" :empty="false"
         @retry="roles.loadRoles()"
       >
+        <UiBanner v-if="unsetCount > 0" tone="warn" data-testid="roles-unset">
+          <span><strong>{{ unsetSummary(unsetCount) }}</strong>: their jobs don’t run until you choose one. They’re listed first.</span>
+          <template #actions>
+            <UiButton size="sm" variant="ghost" data-testid="roles-unset-show" @click="roleShow = roleShow === 'unset' ? 'all' : 'unset'">{{ roleShow === 'unset' ? 'Show every role' : 'Show only these' }}</UiButton>
+          </template>
+        </UiBanner>
         <RuleList title="Roles" description="The model the hub uses for each of its own jobs. Agents choose their own." testid="roles">
+          <template v-if="unsetCount > 0" #tools><UiSegmented v-model="roleShow" :options="ROLE_SHOWS" label="Show roles" data-testid="roles-show" /></template>
           <RuleRow
-            v-for="row in roles.roles.value.value ?? []" :key="row.role" :icon="ROLE_ICON[row.role]" :title="ROLE_WORDS[row.role].label" :lead="ROLE_PITCH[row.role].powers" :detail="roleDetail(row)"
-            :label="ROLE_WORDS[row.role].label" :removable="false" :data-role="row.role" @edit="roleParam = row.role"
+            v-for="row in roleRows" :key="row.role" :icon="ROLE_ICON[row.role]" :title="ROLE_WORDS[row.role].label" :lead="ROLE_PITCH[row.role].powers"
+            :detail="roleUnset(row) ? '' : roleDetail(row)" :warning="roleUnset(row) ? unsetText(row.role) : ''"
+            :label="ROLE_WORDS[row.role].label" :removable="false" :data-role="row.role" :data-unset="roleUnset(row) ? 'true' : undefined" @edit="roleParam = row.role"
           >
+            <template v-if="roleUnset(row)" #action>
+              <UiButton size="sm" variant="primary" icon="plus" data-testid="role-choose" @click="roleParam = row.role">Choose a model</UiButton>
+            </template>
             <template #badges>
-              <UiBadge :tone="row.from === 'setting' ? 'accent' : 'neutral'">{{ ROLE_FROM_WORDS[row.from] }}</UiBadge>
+              <UiBadge v-if="roleUnset(row)" tone="warn" dot data-testid="role-unset">No model</UiBadge>
+              <UiBadge v-else :tone="row.from === 'setting' ? 'accent' : 'neutral'">{{ ROLE_FROM_WORDS[row.from] }}</UiBadge>
               <UiBadge v-if="row.from !== 'none'" :tone="roleWorks(row) ? 'ok' : 'warn'">{{ roleWorks(row) ? 'Works' : 'Needs attention' }}</UiBadge>
               <UiBadge v-if="deprecatedText(roleModel(row))" tone="warn" data-testid="role-deprecated" :title="deprecatedText(roleModel(row))">Deprecated model</UiBadge>
               <UiBadge v-if="row.fallback" data-testid="role-fallback">Uses the {{ ROLE_WORDS[row.fallback.role].label }} model</UiBadge>

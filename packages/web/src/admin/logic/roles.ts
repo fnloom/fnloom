@@ -257,6 +257,31 @@ export function roleWorks(view: ModelRoleView): boolean {
   return view.resolved !== undefined && !('problem' in view.resolved);
 }
 
+/**
+ * Whether a role has no model at all: not set here, no hub default, and borrowing no other role's. Its job doesn't run
+ * (or falls back to less). Dictation isn't counted: without a model the browser hears it.
+ */
+export function roleUnset(view: Pick<ModelRoleView, 'role' | 'from' | 'fallback'>): boolean {
+  return view.from === 'none' && view.fallback === undefined && view.role !== 'dictate';
+}
+
+/** The warning on a role with no model: "No model: Transcription won’t work.", then what happens without it. */
+export function unsetText(role: ModelRole): string {
+  return `No model: ${ROLE_WORDS[role].label} won’t work. ${ROLE_PITCH[role].without}`;
+}
+
+/** The count at the top of the roles: "3 roles have no model" (empty when every role has one). */
+export function unsetSummary(count: number): string {
+  if (count === 0) { return ''; }
+  return count === 1 ? '1 role has no model' : `${count} roles have no model`;
+}
+
+/** The roles as listed: those with no model first (in their own order), then the rest; or only those, for "Not set". */
+export function rolesShown<T extends Pick<ModelRoleView, 'role' | 'from' | 'fallback'>>(rows: readonly T[], show: 'all' | 'unset'): T[] {
+  const unset = rows.filter(roleUnset);
+  return show === 'unset' ? unset : [...unset, ...rows.filter((row) => !roleUnset(row))];
+}
+
 // ─── Limits ───────────────────────────────────────────────────────────────────
 
 /** Each limit's words. */
