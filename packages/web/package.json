@@ -17,7 +17,7 @@
     "e2e:mock": "tsx e2e/withMock.ts"
   },
   "dependencies": {
-    "@aeye/resources": "^0.17.0",
+    "@aeye/resources": "^0.17.2",
     "@ayepi/core": "^0.10.3",
     "@ayepi/env": "^0.10.3",
     "@fnloom/core": "*",

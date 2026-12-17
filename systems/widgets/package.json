@@ -13,8 +13,8 @@
     "./chart-visual": "./client/charts/ChartVisual.vue"
   },
   "dependencies": {
-    "@aeye/gin": "^0.17.0",
-    "@aeye/schema": "^0.17.0",
+    "@aeye/gin": "^0.17.2",
+    "@aeye/schema": "^0.17.2",
     "@ayepi/core": "^0.10.3",
     "@ayepi/env": "^0.10.3",
     "@fnloom/core": "*",
