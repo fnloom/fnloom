@@ -201,7 +201,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-201 fns: 63 for admins only, 97 tagged `read`, 10 never shown to the model.
+202 fns: 63 for admins only, 97 tagged `read`, 10 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -345,9 +345,9 @@ Make, check, save and remove llm fns: saved prompts with typed args and answers 
 }` |
 | `hub/make_llm` | Make (create) a new llm fn, or change one: judgement or language work the person will ask for again, written as a saved prompt with typed args, a typed answer and the fns it may call, checked and saved as hub/<name> they can call again; it gives back the new fn's name and signature. | anyone who sees it | not when a system calls it (`own`) | the model and people | `obj{request: text{minLength=1}, fn?: text}` |
 
-### Context and memory (`context`, 44)
+### Context and memory (`context`, 45)
 
-Find, read, load, drop and crawl context items, remember and forget, link context, see and switch what is injected into agents, review context (statuses, duplicates, contradictions, metadata), its groups, owners, proposals, history and sweeps, and plan: turn a request into a decision tree of questions, answer it and plan deeper, and the plan agent's own tools that stage cited context into a plan.
+Find, read, load, drop and crawl context items, remember and forget, link context, see and switch what is injected into agents, review context (statuses, duplicates, contradictions, metadata), its groups, owners, proposals, history and sweeps, and plan: turn a request into a decision tree of questions, answer it and plan deeper, approve what its research staged, and the plan agent's own tools that stage cited context into a plan.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -359,6 +359,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
 | `hub/ctx_plan_get` | A plan made by hub/ctx_plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. | anyone who sees it | no (`read`) | the model and people | `obj{ run, format? … }` |
 | `hub/ctx_answer` | Answer questions of a plan made by hub/ctx_plan: pick one or more options of each, with the person's own words. Questions under options not picked are ruled out, each with the reason. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ run, answers?, reasons? … }` |
 | `hub/ctx_plan_expand` | Plan deeper: go on with a plan made by hub/ctx_plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. | anyone who sees it | no (`read`) | the model and people | `obj{ run, under?, replan?, limits? … }` |
+| `hub/ctx_plan_approve` | Approve what a plan's research staged: per item, add it to context, keep the existing item it matches, use it instead of that item, keep both, or discard it; then the plan is linked to all its context and gets a summary item. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ run, items?, all?, confirm? … }` |
 | `hub/plan_read` | Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. | anyone who sees it | no (`read`) | code only | `obj{
   /* One question to read, by its context name, with the questions above it; leave out for the whole plan. */ focus?: text
 }` |

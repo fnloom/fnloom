@@ -7,7 +7,7 @@ summary: "Signatures and options for the hub contract."
 question: "What are the exact signatures and options in the API of the hub contract?"
 when: "When writing code for the hub contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.hub"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -605,3 +605,16 @@ proposals lapse (the hub's context history, `context-owners`).
 ```ts
 const ContextUndo: ObjType<{ run: string; }>;
 ```
+
+#### `PLAN_APPROVE_UNDO`
+
+const · `import { PLAN_APPROVE_UNDO } from '@fnloom/sdk'`
+
+How a run of `hub/ctx_plan_approve` is undone: its run (the context history puts each item back) and what it changed
+in the plan itself (staged items' states, plan links, the questions it answered, the approved mark).
+
+```ts
+const PLAN_APPROVE_UNDO = ginAs(PlanApproveUndo);
+```
+
+Refers to: [`PlanApproveUndo`](context:fs/authoring.core-types.plan-approve-ts#core-planapproveundo).

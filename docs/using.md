@@ -722,6 +722,21 @@ detail. Questions only reachable through options you didn't pick are ruled out, 
 had to decide gets lost; change an answer and they come back. **Plan deeper** continues under any question, and
 **Export** gives the whole plan as markdown. A plan needs a decision model, a plan model and an embedder.
 
+**Staged context.** When a plan's research finds something the context layer doesn't have yet, it stages it: the item
+waits, out of every search and chat, until you approve it. The plan's **Staged context** tab lists what waits as New,
+Updates (newer or more detail than an item you have), Conflicts (disagrees with one) and Duplicates (already known),
+each with where it came from (a web page, a file and its lines) and the item it matched. For an update or a conflict
+choose **Keep old**, **Use new** (the old item is hidden, or hiding it is proposed to whoever owns it) or **Keep both**.
+Tick what you want and press **Approve selected**, or **Approve all new**, or **Approve all** (new items added,
+updates and conflicts keeping the old item, duplicates dropped). Something staged more than a week ago is checked
+again first: if its page or file changed, it says so with what changed and waits until you approve it again. In a
+group where you can't add on your own, approved items wait for a manager.
+
+Approving also answers the research questions the new context answers, and writes the plan's own summary item (what
+was decided and ruled out, what was found and relied on, and the sources), linked to all of it, so whoever carries the
+plan out (or tries again) reads the same context. The plan's **Context** tab searches just that. Undo the approval's
+turn and everything goes back to waiting.
+
 ## Watch your machines
 
 Every computer running the **fs** system shows on the **Machines** page. Pick one to see:

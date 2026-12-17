@@ -7,7 +7,7 @@ summary: "Every core type the SDK refers to, with its fields."
 question: "What fields does a core type the SDK refers to have?"
 when: "When looking up one core type the SDK refers to by name."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.examples"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -89,6 +89,8 @@ choices:
     when: "Pick this for From packages/core/src/owner-runs.ts."
   - to: "fs/authoring.core-types.package-ts"
     when: "Pick this for From packages/core/src/package.ts."
+  - to: "fs/authoring.core-types.plan-approve-ts"
+    when: "Pick this for From packages/core/src/plan-approve.ts."
   - to: "fs/authoring.core-types.primitives-ts"
     when: "Pick this for From packages/core/src/primitives.ts."
   - to: "fs/authoring.core-types.query-source-ts"
@@ -144,7 +146,7 @@ choices:
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
 
-This part is in 62 pieces; load the one you need:
+This part is in 63 pieces; load the one you need:
 
 - [From packages/core/src/access.ts](context:fs/authoring.core-types.access-ts)
 - [From packages/core/src/admin.ts](context:fs/authoring.core-types.admin-ts)
@@ -184,6 +186,7 @@ This part is in 62 pieces; load the one you need:
 - [From packages/core/src/modes.ts](context:fs/authoring.core-types.modes-ts)
 - [From packages/core/src/owner-runs.ts](context:fs/authoring.core-types.owner-runs-ts)
 - [From packages/core/src/package.ts](context:fs/authoring.core-types.package-ts)
+- [From packages/core/src/plan-approve.ts](context:fs/authoring.core-types.plan-approve-ts)
 - [From packages/core/src/primitives.ts](context:fs/authoring.core-types.primitives-ts)
 - [From packages/core/src/query-source.ts](context:fs/authoring.core-types.query-source-ts)
 - [From packages/core/src/query.ts](context:fs/authoring.core-types.query-ts)

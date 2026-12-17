@@ -7817,6 +7817,11 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ run, under?, replan?, limits? … }) => obj{ run, plan, markdown? … }
   ```
+- `hub/ctx_plan_approve`: Approve what a plan's research staged: per item, add it to context, keep the existing item it matches, use it instead of that item, keep both, or discard it; then the plan is linked to all its context and gets a summary item.
+
+  ```text
+  (obj{ run, items?, all?, confirm? … }) => obj{ run, applied, pending, rechecked, skipped, answered, planItem, links … }
+  ```
 - `hub/plan_read`: Read the plan you are researching: its questions with their options and answers, the notes on each question (why it matters, pros and cons of options), and the context your research has staged so far with how each compares with what context already holds. Tags: `read`, `plan-agent`.
 
   ```text
@@ -9512,8 +9517,9 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the text instead), returns items in use (`active` and `pending_removal`), and with `returnNotApplicable: true` also
   the questions a plan ruled out. A hit carries its question and, for an answered question, its answer in short.
   `groups` narrows to some context groups (and those under them); `plan` (a `hub/ctx_plan` run) to one plan's context:
-  its questions and the existing items it relies on. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search
-  a model makes returns `staged` items (context a plan's research found, waiting for approval).
+  its answered questions, the context its research found and added, the existing items it relies on and its summary
+  item, never what it discarded or replaced. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search a model
+  makes returns `staged` items (context a plan's research found, waiting for approval).
 - **Planning:** `hub/ctx_plan` turns a request (`description`, with optional `limits`: `openQuestions` 60, `depth` 6,
   `minutes` 10, `cost` 2 dollars by default) into a decision tree: the questions that must be answered before the work
   can be planned, each with options, and the questions each option raises. Every question is a context item (named
@@ -9521,6 +9527,18 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
   (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
+- **Approving a plan:** `hub/ctx_plan_approve` decides what a plan's research staged, per item (`items`, each with a
+  `choice`: `add`, `keep_old`, `use_new`, `keep_both` or `discard`; left out, new → add, updates or conflicts →
+  keep_old, duplicate → discard) or all at once (`all: 'new'` or `'all'`). An item staged longer ago than the plan
+  agent's re-check days (7) has its web pages and files read again as the person and is checked against context again;
+  one that changed waits in `rechecked` (with the diff) until the person approves it again with its name in `confirm`.
+  `use_new` hides the existing item it matched (or proposes hiding it to whoever decides for it); `keep_both` links the
+  two as related. A model's call adds outside the person's own groups as `pending_approval`, telling the group's
+  managers. Approving also answers the research questions the added items inform, links everything to the plan, and
+  writes the plan's summary item `hub/plan.p-<hash>` (what was decided and ruled out, the context found and relied on,
+  the sources), whose links and choices reach every item: load it, crawl from it (`hub/ctx_crawl`) or search
+  `hub/ctx_search { plan }` to carry the plan out, or to try again with the same context. The whole approval is
+  undone with its run's turn.
 - **Review (admins):** `hub/ctx_review` lists possible duplicates, contradictions, items waiting for approval and items
   waiting for their removal to be confirmed; `hub/ctx_status` approves, hides, restores or confirms the removal of up
   to 200 items; `hub/ctx_merge` keeps one of two duplicates and hides the other; `hub/ctx_not_duplicate` clears a
@@ -10119,6 +10137,19 @@ proposals lapse (the hub's context history, `context-owners`).
 ```ts
 const ContextUndo: ObjType<{ run: string; }>;
 ```
+
+#### `PLAN_APPROVE_UNDO`
+
+const · `import { PLAN_APPROVE_UNDO } from '@fnloom/sdk'`
+
+How a run of `hub/ctx_plan_approve` is undone: its run (the context history puts each item back) and what it changed
+in the plan itself (staged items' states, plan links, the questions it answered, the approved mark).
+
+```ts
+const PLAN_APPROVE_UNDO = ginAs(PlanApproveUndo);
+```
+
+Refers to: [`PlanApproveUndo`](#core-planapproveundo).
 
 ## 22. The server: serve and the implementation
 
@@ -29921,6 +29952,36 @@ type SystemPackageManifest = {
     path: string;
     title: string;
   }[] | undefined;
+};
+```
+
+### From `packages/core/src/plan-approve.ts`
+
+#### <a id="core-planapproveundo"></a>`PlanApproveUndo`
+
+const, type · declared in `packages/core/src/plan-approve.ts`
+
+How an approval is undone: its run (the context history puts each item back), and what it changed in the plan itself
+(each staged item's state, each plan link's role, the questions it answered, the approved mark before it).
+
+```ts
+type PlanApproveUndo = {
+  run: string;
+  plan: string;
+  states: {
+    name: `${string}/${string}`;
+    state: "staged" | "added" | "pending_group" | "kept_old" | "discarded" | "replaced_old" | "kept_both";
+  }[];
+  links: {
+    item: `${string}/${string}`;
+    role?: "summary" | "staged" | "question" | "added" | "discarded" | "replaced" | "existing" | undefined;
+  }[];
+  answered: `${string}/${string}`[];
+  approved?: {
+    at: number;
+    by: string;
+    item: `${string}/${string}`;
+  } | undefined;
 };
 ```
 

@@ -5,6 +5,12 @@ same version.
 
 ## Unreleased
 
+- **Approve what a plan found**: a plan's new **Staged context** tab lists the context its research staged (new,
+  updates, conflicts, duplicates), each with its sources and the item it matched; keep the old item, use the new one or
+  keep both, then approve the ones you ticked, every new one, or all. Items staged over a week ago are checked again
+  first and wait for you when their source changed. Approving answers the questions the new context answers and writes
+  the plan's summary item linked to all of it; the **Context** tab searches within the plan, and agents can too
+  (`hub/ctx_plan_approve`, `hub/ctx_search { plan }`). Undoing the approval's turn puts everything back.
 - **A run you start in a chat waits for you**: a plan from the Context page, Plan deeper, Run again, a widget or page
   opened in a chat, or a `!` run no longer leaves the chat stuck "waiting for" its agent, and never calls the agent on its
   own (no cost). The chat rests with the run's card until you say something; the agent then reads the run as usual.
