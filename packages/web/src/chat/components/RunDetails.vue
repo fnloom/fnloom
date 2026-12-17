@@ -2,7 +2,8 @@
 /**
  * One run in full, in a side panel whose header names the fn (its name and id, so neither repeats here): its status and timing, cost (its own and with everything it called), progress,
  * args and result, each every way that applies (`RunValueViews`: its system's card, the args by their gin type, the data viewer, the JSON), the whole run in the data viewer, why its call went back to the model (calmly: the model's slip, with no bearing on the result; so is a field the hub repaired), the error of every failed attempt, where it came from (the LLM call that
- * asked for it, its parent) and what may be done with it now (look into its fn, move to the background, open the turn's tree, undo
+ * asked for it, its parent) and what may be done with it now (stop, pause or resume it while it is going, with what Stop
+ * also stops, for its own person or an admin, `RunControlsBar`; look into its fn, move to the background, open the turn's tree, undo
  * the turn; for admins, its model calls). An agent run that isn't a chat's own agent (a saved llm fn: kind `hub/llm`, with a
  * parent or no session) has a Transcript tab: its prompt, model turns, fn calls with their approvals, and answer, like
  * reviewing a chat. A `hub/subagent` run says how its subagent ended, the limits it ran under and what it called, with
@@ -25,8 +26,10 @@ import RunValueViews from './RunValueViews.vue';
 import ChangeSetView from '../../components/changes/ChangeSetView.vue';
 import { changeSetOf } from '../../components/changes/changes.ts';
 import RunDot from './RunDot.vue';
+import RunControlsBar from './RunControlsBar.vue';
 import RunProgress from './RunProgress.vue';
 import RunTranscriptPane from './RunTranscriptPane.vue';
+import type { RunControlVerb } from '../../runs/controls.ts';
 import RunApproval from '../../components/approvals/RunApproval.vue';
 import ApprovalWait from '../../components/approvals/ApprovalWait.vue';
 import { ranAndWaited, waitedFor, workedFor } from '../../components/approvals/waiting.ts';
@@ -47,8 +50,10 @@ const props = withDefaults(defineProps<{
   approve?: boolean;
   /** Where the details show (the chat's panel, the run page, the runs browser): how args and results show is remembered per place. */
   place?: string;
-}>(), { place: 'run-details', record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true, approve: true });
-const emit = defineEmits<{ background: []; tree: []; undo: []; llm: [id: LlmInteractionId]; run: [id: RunId]; retry: []; calls: [id: RunId]; fn: [fn: QualifiedName] }>();
+  /** Whether its own Stop, Pause and Resume show here (a page that shows them above the details turns them off). */
+  controls?: boolean;
+}>(), { controls: true, place: 'run-details', record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true, approve: true });
+const emit = defineEmits<{ background: []; tree: []; undo: []; llm: [id: LlmInteractionId]; run: [id: RunId]; retry: []; calls: [id: RunId]; fn: [fn: QualifiedName]; controlled: [verb: RunControlVerb] }>();
 
 /** The tab shown; a parent binds it to the URL so a refresh keeps it. */
 const tab = defineModel<Tab>('tab', { default: 'overview' });
@@ -117,6 +122,8 @@ const detail = computed(() => (props.run === undefined ? '' : statusDetail(props
         <template v-if="run.attempt > 1"><dt>Attempt</dt><dd>{{ run.attempt }}</dd></template>
       </dl>
       <RunProgress v-if="run.progress && !isSettled(run.status)" :progress="run.progress" />
+      <!-- its own Stop, Pause and Resume while it is going (the person's run, or an admin's view), and who stopped it after -->
+      <RunControlsBar v-if="controls" :run="run.id" :status="run.status" :stopped="run.stopped ?? record?.stopped" explain @acted="emit('controlled', $event)" />
       <div class="ops">
         <UiButton v-if="run.allowed?.background && !run.background && !isSettled(run.status)" size="sm" icon="arrow-right" @click="emit('background')">Move to background</UiButton>
         <UiButton size="sm" variant="ghost" icon="fn" data-testid="run-about-fn" @click="run && emit('fn', run.fn)">About this fn</UiButton>

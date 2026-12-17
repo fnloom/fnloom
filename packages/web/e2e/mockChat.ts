@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
   splitName, patchInstances, describeChanges, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
-  QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
+  QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type RunControlAnswer, type RunControls, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
@@ -63,6 +63,9 @@ function simpleCommands(command: string): string[] {
     rest = rest.slice(loop.index + whole.length);
   }
 }
+
+/** The chats whose runs are still going, for their own Stop and Pause: one per viewport a run stops them at. */
+export const CONTROLS_CHATS = ['Payment flow', 'Payment flow on the phone'] as const;
 
 /**
  * What an fs/bash command does in the mock, as a stand-in shell: `sleep N` takes N seconds, `echo` and `ls` print
@@ -483,6 +486,57 @@ export class MockChat {
       this.#idleWhenDone(session);
     }
     return this.controls(session);
+  }
+
+  /** The runs still going under a run, down its tree. */
+  #under(id: RunId): Run[] {
+    const found: Run[] = [];
+    let level = [id];
+    while (level.length > 0) {
+      const children = [...this.runs.values()].filter((run) => run.parent !== undefined && level.includes(run.parent) && run.id !== run.parent);
+      found.push(...children.filter((run) => !isSettled(run.status)));
+      level = children.map((run) => run.id);
+    }
+    return found;
+  }
+
+  /** What the person may do to one run (the mock's account owns every run): Stop while it goes, Pause when its fn can. */
+  runControls(id: RunId): RunControls {
+    const found = this.run(id);
+    const settled = isSettled(found.status);
+    const under = settled ? [] : this.#under(id);
+    return {
+      run: id, status: found.status, may: true, cancel: !settled && found.allowed.cancel,
+      pause: found.allowed.pause && (found.status === 'running' || found.status === 'queued' || found.status === 'waiting'), resume: found.status === 'paused',
+      children: { runs: under.length, subagents: under.filter((run) => run.fn === 'hub/subagent').length },
+      ...(settled ? { reason: 'It has already finished.' } : {}), ...(found.stopped === undefined ? {} : { stopped: found.stopped }),
+    };
+  }
+
+  /** Stop (with everything under it), pause or resume one run from its own controls, marking who did it. */
+  controlRun(id: RunId, action: SessionControlAction): RunControlAnswer {
+    const found = this.run(id);
+    const session = found.session;
+    const mark = { by: this.#owner(), at: this.#now(), action: action === 'pause' ? 'pause' as const : 'cancel' as const };
+    let stoppedChildren = 0;
+    if (session !== undefined && !isSettled(found.status)) {
+      if (action === 'cancel') {
+        const under = this.#under(id);
+        this.#settle(session, id, 'cancelled');
+        for (const child of under) { this.#settle(session, child.id, 'cancelled'); }
+        stoppedChildren = under.length;
+        this.runs.set(id, { ...this.run(id), stopped: mark });
+      } else if (action === 'pause' && found.allowed.pause && found.status !== 'paused') {
+        this.#update(session, id, { type: 'status', status: 'paused' });
+        this.runs.set(id, { ...this.run(id), stopped: mark });
+      } else if (action === 'resume' && found.status === 'paused') {
+        const { stopped: _stopped, ...rest } = this.run(id);
+        this.runs.set(id, rest);
+        this.#update(session, id, { type: 'status', status: 'running' });
+      }
+      this.#idleWhenDone(session);
+    }
+    return { accepted: true, stoppedChildren, controls: this.runControls(id) };
   }
 
   /** Move a run to the background: it leaves the turn, so the chat is idle once nothing else runs. */
@@ -1036,6 +1090,27 @@ export class MockChat {
   }
 
   /**
+   * A chat whose work is still going, for a run's own Stop and Pause: a saved llm fn digesting the payment docs (it can
+   * pause) with a subagent and its agent under it, and a context plan running in the background.
+   */
+  #seedControls(now: number, title: string): void {
+    const chat = this.create(title);
+    this.sessions.set(chat.id, { ...chat, updatedAt: now - 60_000, status: 'running' });
+    const turn = mintId('turn');
+    this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 110_000, parts: [{ type: 'text', text: 'Digest the payment docs and plan what context the refund flow needs.' }] });
+    const going = (phase: 'active', one: string) => ({ phase, one, many: one });
+    const digest = this.#run(chat.id, turn, QualifiedName.parse('notes/digest'), { topic: 'payments', depth: 'full' }, AGENT, undefined, 'running');
+    this.runs.set(digest.id, { ...digest, kind: 'hub/llm', allowed: { cancel: true, pause: true, background: true }, startedAt: now - 95_000, cost: 0.0142, totalCost: 0.0318, text: going('active', 'Reading the refunds guide…') });
+    const sub = this.#run(chat.id, turn, QualifiedName.parse('hub/subagent'), { task: 'Find how refunds are approved' }, AGENT, digest.id, 'running');
+    this.runs.set(sub.id, { ...this.run(sub.id), startedAt: now - 70_000 });
+    const agent = this.#run(chat.id, turn, QualifiedName.parse('hub/chat'), {}, AGENT, sub.id, 'running');
+    this.runs.set(agent.id, { ...this.run(agent.id), kind: 'hub/llm', startedAt: now - 69_000 });
+    const plan = this.#run(chat.id, turn, QualifiedName.parse('hub/ctx_plan'), { goal: 'The refund flow' }, AGENT, undefined, 'running');
+    this.runs.set(plan.id, { ...this.run(plan.id), background: true, startedAt: now - 108_000, text: going('active', 'Matching questions to context…') });
+    this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'streaming', createdAt: now - 100_000, runs: [digest.id, plan.id], parts: [{ type: 'text', text: 'Digesting the payment docs now; the context plan runs in the background.' }] });
+  }
+
+  /**
    * A chat told as a story (a screenshot script's: `npm run site:shots`): each turn's question, its runs (done with a
    * result and cost, or waiting for approval with a preview), the model calls behind it, and the answer, set `ago`
    * before now. Its runs and calls answer the run page, the tree and the inspectors as the mock's own do.
@@ -1341,6 +1416,7 @@ export class MockChat {
     this.#seedChanges(now);
     this.#seedRelease(now);
     this.#seedActions(now);
+    for (const title of CONTROLS_CHATS) { this.#seedControls(now, title); }
     this.#seedDetail(now);
     this.#seedRead(now);
     const turn = mintId('turn');

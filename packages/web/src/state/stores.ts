@@ -33,6 +33,7 @@ import type { ModelNamesStore } from '../fns/state/model-names.ts';
 import type { LlmFnsStore } from '../fns/state/llm-fns.ts';
 import type { GraphStore } from '../graph/state/graph.ts';
 import type { RunPageStore } from '../runs/store.ts';
+import type { RunControlsStore } from '../runs/controls.ts';
 import type { DataStore } from '../data/state/data.ts';
 import type { VaultStore } from '../vault/state.ts';
 import type { SystemPagesStore } from '../system-pages/store.ts';
@@ -108,6 +109,8 @@ export interface Stores {
   readonly graph: () => GraphStore;
   /** A new run page's store (`/run/:run`): one run for its own person, its tree, approval and undo. */
   readonly runPage: () => RunPageStore;
+  /** Each run's own Stop, Pause and Resume wherever it shows: what the person may do to it now, and doing it. */
+  readonly runControls: RunControlsStore;
   /** The Data pages (build 8): stored types, their records, saved widgets and the actions rows offer. */
   readonly data: DataStore;
   /** The Vault: entries, the set form, rules, the audit and the audited reveal. */

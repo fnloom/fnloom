@@ -74,6 +74,15 @@ export interface RunInput {
   rerunOf?: RunId;
 }
 
+/** How a stop or pause was asked for. */
+export interface StopOptions {
+  /** A person asked for it by hand: the run records who (`Run.stopped`). */
+  readonly person?: boolean;
+}
+
+/** The most runs under one run that `activeUnder` reads (and `cancelTree` stops). */
+export const RUN_TREE_MAX = 2_000;
+
 /** Runs: create (after the policy check), queue, execute on the right system, control, settle and undo. */
 export interface RunService {
   /** Build 5: check the calls a session's agent makes against the chat's fn mode with this gate from now on. */
@@ -97,13 +106,25 @@ export interface RunService {
   /** Be told each time a run settles on this hub (the workers module cancels a cancelled run's tasks); returns the stop. */
   onSettled(listener: (run: Run, settled: RunSettled) => void): () => void;
   get(run: RunId): Promise<Run | undefined>;
-  cancel(run: RunId, by: ActorId): Promise<{ accepted: boolean; reason?: string }>;
+  /**
+   * Cancel a run. `person`: a person asked for it by hand (the run's own controls, the chat's Stop), so the run
+   * records who (`Run.stopped`); a cancel the hub or a caller makes leaves no such mark.
+   */
+  cancel(run: RunId, by: ActorId, options?: StopOptions): Promise<{ accepted: boolean; reason?: string }>;
+  /**
+   * A person stopping a run from its own controls: the run, then every call still going under it (its subagents and
+   * their work, a system's child calls, a hub fn's), so nothing it started runs on unwatched. How many under it stopped.
+   */
+  cancelTree(run: RunId, by: ActorId): Promise<{ accepted: boolean; reason?: string; children: number }>;
+  /** The runs still going under a run (its calls, theirs, down the tree), at most `RUN_TREE_MAX`, nearest first. */
+  activeUnder(run: RunId): Promise<Run[]>;
   /**
    * Take a chat's queued work that may be cancelled off the queue on every hub (the chat is being deleted); its runs
    * are still cancelled one by one with `cancel`, which settles each. Resolves to how many queued items it cancelled.
    */
   cancelSessionWork(session: SessionId): Promise<number>;
-  pause(run: RunId, by: ActorId): Promise<{ accepted: boolean; reason?: string }>;
+  pause(run: RunId, by: ActorId, options?: StopOptions): Promise<{ accepted: boolean; reason?: string }>;
+  /** Resume a paused run; a person's pause mark (`Run.stopped`) goes. */
   resume(run: RunId, by: ActorId): Promise<void>;
   /** Stop the caller waiting: the run goes on and reports back when it finishes. */
   background(run: RunId): Promise<boolean>;

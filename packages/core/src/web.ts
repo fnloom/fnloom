@@ -43,7 +43,7 @@ import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, Acti
 import { ModelChoice } from './llm.ts';
 import { StreamedCite } from './records/citations.ts';
 import { Notification, PushSubscription, ResourceRecord } from './records/content.ts';
-import { DeliveryView, HandlerCall, LlmInteraction, Run, StateFieldValue, TreeNode, UndoReport } from './records/runs.ts';
+import { DeliveryView, HandlerCall, LlmInteraction, Run, RunControlAnswer, RunControls, StateFieldValue, TreeNode, UndoReport } from './records/runs.ts';
 import { BudgetRule, ModelCategory, PriorityRule, ProviderKind, providerVariants, ResolvedLimits } from './records/spend.ts';
 import { ContextRecord, FnRecord, FnStats, InstallRequestSource, InstanceMode, PairingRequest, SystemEnabled, SystemRecord, SystemStatus, TypeDefinitions } from './records/systems.ts';
 import { Policy } from './records/actors.ts';
@@ -495,6 +495,19 @@ export const runsSlice = spec({
     continueTurn: { body: z.object({ turn: TurnId }), response: z.object({ turn: TurnId, run: RunId }), ws: 'continueTurn' },
     tree: { body: z.object({ turn: TurnId }), response: TreeNode, ws: 'tree' },
     run: { body: z.object({ run: RunId }), response: Run, ws: 'run' },
+    /**
+     * What the signed-in person may do to one run now: stop, pause or resume it, and what stopping it also stops (its
+     * calls still going, its subagents). Only the run's own person or an admin may act; anyone else who can see the run
+     * reads `may: false` with the reason. 404 for a run they can't see.
+     */
+    runControls: { body: z.object({ run: RunId }), response: RunControls, ws: 'runControls' },
+    /**
+     * Stop (`cancel`), pause or resume one run from wherever it shows (its details, the run page, the runs browser, a
+     * chat card, a background chip). Only the run's own person or an admin (403 for anyone else who can see it, 404 for
+     * a run they can't). Stopping it also stops every call still going under it (its subagents and their work); a pause
+     * holds it where it is, and calls it already started finish. Records who stopped it (`Run.stopped`).
+     */
+    controlRun: { body: z.object({ run: RunId, action: SessionControlAction }), response: RunControlAnswer, ws: 'controlRun' },
     /**
      * Run a fn as the signed-in person outside any chat (a system page's `host.runs`, the Data page's actions), in a
      * turn of its own: its run and turn, followed with `run`. A run that stops for approval waits in the person's inbox

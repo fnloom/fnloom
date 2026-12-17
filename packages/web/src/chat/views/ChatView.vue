@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
           :problem="chat.inspector.run.problem.value" :now="now" :args-type="runView && chat.capabilities.invocation(runView.fn)?.args" :can-see-calls="auth.user.value?.role === 'admin'" @background="backgroundRun"
           @tree="runView?.turn && url.openTree(runView.turn)" @undo="undoRunTurn" @llm="url.open('llm', $event)"
           @run="url.open('run', $event)" @retry="url.run.value && chat.inspector.openRun(url.run.value)" @calls="router.push(links.modelCalls({ run: $event }))"
-          @fn="fnModal?.open($event)"
+          @fn="fnModal?.open($event)" @controlled="url.run.value && chat.inspector.openRun(url.run.value)"
         />
         <TurnTree
           v-else-if="url.top.value === 'tree'" :tree="chat.inspector.tree.value.value" :loading="chat.inspector.tree.loading.value" :problem="chat.inspector.tree.problem.value"

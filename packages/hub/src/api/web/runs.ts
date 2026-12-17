@@ -17,6 +17,7 @@ import { allRows, someRows } from '../../store/rows.ts';
 import type { authPlugin } from './auth.ts';
 import type { HubReads } from '../reads.ts';
 import { withEditOffer } from '../../execution/edits.ts';
+import { controlRun, runControlsOf } from './run-controls.ts';
 
 
 /** A turn's fn tree from its runs and LLM calls: children under their parent, each in the order it started. */
@@ -158,6 +159,8 @@ export function runsPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       },
       tree: ({ data, user }) => reads.run_tree(data, user),
       run: ({ data, user }) => reads.run_get(data, user),
+      runControls: async ({ data, user }) => runControlsOf(hub, await visibleRun(hub, data.run, user), user),
+      controlRun: ({ data, user }) => controlRun(hub, user, data),
       startRun: ({ data, user }) => startPersonRun(hub, user, data),
       llmCall: ({ data, user }) => reads.llm_call(data, user),
       waiting: async ({ data, user }) => {

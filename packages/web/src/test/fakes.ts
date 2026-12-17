@@ -51,6 +51,7 @@ import { ModelVisibilityStore } from '../state/model-visibility.ts';
 import { LimitsStore } from '../state/limits.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
+import { RunControlsStore } from '../runs/controls.ts';
 import { fakeGraphApi } from '../graph/test/fakes.ts';
 import { ClientLogs } from '../state/client-logs.ts';
 import { SystemPagesStore } from '../system-pages/store.ts';
@@ -417,6 +418,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     llmFns: new LlmFnsStore(fns),
     graph: () => new GraphStore(fakeGraphApi()),
     runPage: () => new RunPageStore(chat.api),
+    runControls: new RunControlsStore(chat.api),
     data: new DataStore(data),
     vault: new VaultStore(vault),
     pages: pages.pages,
