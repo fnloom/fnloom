@@ -59,7 +59,7 @@ describe('the plan agent\'s chat at the gate', () => {
   });
 
   it('refuses a system\'s call on an instance the research didn\'t choose', async () => {
-    const session = planChat({ instances: { fs: [InstanceName.parse('laptop')] } });
+    const session = planChat({ instances: { [SystemName.parse('fs')]: [InstanceName.parse('laptop')] } });
     expect(await check(gate(), session, fnRecord('fs/read'), 'laptop')).toMatchObject({ effect: 'pass' });
     expect(await check(gate(), session, fnRecord('fs/read'), 'nas')).toEqual({ effect: 'refuse', reason: 'This research reads fs only on laptop, not on nas.' });
   });
