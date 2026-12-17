@@ -1,5 +1,5 @@
 /**
- * The fs system's client, typed by the contract: the bash card, the install card, the diff attachment, the input for
+ * The fs system's client, typed by the contract: the bash card, the grep card (matches by file), the install card, the diff attachment, the input for
  * `fs/Entry`, the Machines page (`/s/fs/machines`: each machine's metrics and files), and its config page (`FsConfig`). The chat loads this module from the hub and provides the runtime behind each renderer's `system`.
  */
 // typescript-eslint can't see the types of .vue modules from .ts files (as for packages/web/src/main.ts); vue-tsc
@@ -11,11 +11,12 @@ import BashView from './BashView.vue';
 import DiffView from './DiffView.vue';
 import EntryInput from './EntryInput.vue';
 import FsConfig from './FsConfig.vue';
+import GrepView from './GrepView.vue';
 import InstallView from './InstallView.vue';
 import MachinesPage from './machines/MachinesPage.vue';
 
 export default client(fs, {
-  fns: { bash: BashView, install_system: InstallView },
+  fns: { bash: BashView, grep: GrepView, install_system: InstallView },
   attachments: { diff: DiffView },
   inputs: { Entry: EntryInput },
   pages: { MachinesPage },

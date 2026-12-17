@@ -9,6 +9,7 @@ import type { EntryValue } from '../../shared/index.ts';
 import BashView from '../BashView.vue';
 import DiffView from '../DiffView.vue';
 import EntryInput from '../EntryInput.vue';
+import GrepView from '../GrepView.vue';
 import { fakeFsSystem } from '../fakes.ts';
 
 const online = fakeFsSystem(true, true);
@@ -19,12 +20,23 @@ const before = Array.from({ length: 40 }, (_, i) => `export const value${i} = ${
 const after = before.replace('value3 = 3', 'value3 = 33').replace('value30 = 30;', 'value30 = 300;\nexport const added = true;');
 const entry = ref<EntryValue | undefined>({ path: 'C:/Users/ada/projects/fnloom/docs/harness.md', type: 'file', size: 28_430, modifiedAt: new Date(Date.UTC(2026, 10, 7, 9, 30)) });
 const blank = ref<EntryValue | undefined>();
+const longCommand = 'npx vitest run --project web --maxWorkers=2 packages/web/src/ui/sheet.test.ts packages/web/src/ui/logic.test.ts systems/fs/client/grep.test.ts systems/fs/client/renderers.test.ts --reporter=verbose && npx eslint packages/web/src/ui systems/fs/client && echo all-checks-passed';
+const base = 'C:/Users/ada/projects/fnloom';
+const grepMatches = [
+  { path: `${base}/packages/web/src/ui/overlay.ts`, line: 35, text: 'export function useOverlay(open: Ref<boolean>, panel: Ref<HTMLElement | null | undefined>, options: OverlayOptions): OverlayState {' },
+  { path: `${base}/packages/web/src/ui/overlay.ts`, line: 4, text: ' * moving focus in and giving it back, keeping Tab inside modal ones (useOverlay).' },
+  { path: `${base}/packages/web/src/ui/UiModal.vue`, line: 30, text: "const { level } = useOverlay(open, panel, { onClose: () => { open.value = false; }, modal: true });" },
+  { path: `${base}/packages/web/src/ui/UiPopover.vue`, line: 85, text: "const { level } = useOverlay(open, panel, { modal: false, dismissOnOutside: true });" },
+  { path: `${base}/packages/web/src/ui/index.ts`, line: 61, text: "export { useMediaQuery, useOverlay } from './overlay.ts';" },
+  ...Array.from({ length: 11 }, (_, i) => ({ path: `${base}/packages/web/src/ui/sheet.test.ts`, line: 40 + i * 6, text: `    const { wrapper } = host(); // useOverlay case ${String(i + 1)}` })),
+];
 
 const only = new URLSearchParams(location.search).get('only');
 const show = (name: string) => computed(() => only === null || only === name);
 const bash = show('bash');
 const diff = show('diff');
 const input = show('input');
+const grep = show('grep');
 </script>
 
 <template>
@@ -44,10 +56,21 @@ const input = show('input');
         :result="{ exitCode: 1, stdout: '', stderr: 'error: failed to push some refs to origin\nhint: Updates were rejected because the remote contains work' }" :submit="undefined" :system="offline.system"
       />
       <BashView
+        :run="run" status="done" :args="{ command: longCommand }" :state="{ cwd: 'C:/Users/ada/projects/fnloom' }"
+        :result="{ exitCode: 0, stdout: 'all-checks-passed\n', stderr: '' }" :submit="undefined" :system="online.system"
+      />
+      <BashView
         :run="run" status="failed" :args="{ command: 'npm run dev', cwd: 'C:/work' }" :state="{}"
         :error="{ class: 'caller', code: 'timeout', message: 'The command didn\'t finish within 120000 ms, so it was stopped.', data: { exitCode: 124, stdout: 'hub listening on 4300\n', stderr: '' } }"
         :submit="undefined" :system="online.system"
       />
+    </section>
+    <section v-if="grep" class="group" aria-label="Grep">
+      <h2>Grep</h2>
+      <GrepView :run="run" status="done" :args="{ pattern: 'useOverlay', glob: 'packages/web/src/ui/**' }" :state="{}" :result="{ matches: grepMatches, hidden: 2 }" :submit="undefined" :system="online.system" />
+      <GrepView :run="run" status="done" :args="{ pattern: 'useOverlay', limit: 3 }" :state="{}" :result="{ matches: grepMatches.slice(0, 3) }" :submit="undefined" :system="online.system" />
+      <GrepView :run="run" status="running" :args="{ pattern: 'createHub\\(', glob: '*.ts' }" :state="{}" :progress="{ fraction: 0.4, message: '3 matches, searching packages/hub/src/main.ts' }" :submit="undefined" :system="online.system" />
+      <GrepView :run="run" status="done" :args="{ pattern: 'nothing-here' }" :state="{}" :result="{ matches: [] }" :submit="undefined" :system="online.system" />
     </section>
     <section v-if="diff" class="group" aria-label="Diff">
       <h2>Diff</h2>

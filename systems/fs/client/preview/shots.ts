@@ -2,7 +2,7 @@
  * `npm run preview:shots -w @fnloom/system-fs`: serve the preview page with Vite, shoot each renderer section at
  * phone, tablet and desktop sizes in light and dark into `client/preview/shots/`, and check the web app's layout rules
  * (no page overflow, no overlapping or off-screen controls). Exits non-zero on any problem. Also clicks "Run again"
- * (shot once it says it started) and opens a diff fold, so those states are shot too.
+ * (shot once it says it started), opens a long command and a diff fold, so those states are shot too.
  */
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ const previewEnv = env({
 const settings = previewEnv.parse();
 const root = fileURLToPath(new URL('.', import.meta.url));
 const shots = fileURLToPath(new URL('./shots/', import.meta.url));
-const SECTIONS = ['bash', 'diff', 'input'] as const;
+const SECTIONS = ['bash', 'grep', 'diff', 'input'] as const;
 /** How long to let an entrance animation finish before a shot. */
 const SETTLE = 500;
 
@@ -52,6 +52,9 @@ try {
           // let the note finish fading in
           await new Promise((resolve) => setTimeout(resolve, SETTLE));
           await shoot('rerun');
+          // a command cut short opens to the whole command on a tap
+          await page.click('.bash [data-testid=bash-command][role=button]');
+          await shoot('command-open');
         }
         if (section === 'diff') {
           await page.click('.diff .fold');
