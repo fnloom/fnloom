@@ -129,7 +129,9 @@ describe('AttachmentCard folding (Phase 3 item 4)', () => {
     const { toggled, global } = withFolds('collapsed');
     const card = mount(AttachmentCard, { props: { title: 'Edited plan', attachment: 'fs/diff', data, run: 'run_e' }, global });
     expect(card.find('[data-testid=plain-diff]').exists()).toBe(false);
-    expect(card.get('[data-testid=attachment-stats]').text()).toBe('plan.md+5 −0');
+    expect(card.get('[data-testid=attachment-stats]').text()).toBe('+5 −0');
+    expect(card.get('[data-testid=attachment-title]').text()).toBe('Edited planplan.md');
+    expect(card.get('[data-testid=attachment-title]').attributes('title')).toBe('docs/plan.md');
     expect(card.get('[data-testid=attachment-toggle]').attributes('aria-expanded')).toBe('false');
     await card.get('[data-testid=attachment-toggle]').trigger('click');
     expect(toggled).toEqual([[{ key: 'run_e', kind: 'diff' }, false]]);

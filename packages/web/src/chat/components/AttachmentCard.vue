@@ -7,16 +7,22 @@
  *
  * Every card collapses from its header (the title or the chevron). How it starts comes from the thread (`CARD_FOLDS`):
  * the person's last choice for its kind, kept for them across chats and devices, and for a diff the chat settings'
- * "Show diffs" (open, collapsed, or summary only: one line with no card around it). A collapsed diff's header says
- * which file and how many lines were added and removed.
+ * "Show diffs" (open, collapsed, or summary only: one line with no card around it).
+ *
+ * A change's header is the only place its file is named: what was done and the file's path in its root (the start of a
+ * long path gives way, so the file's name always shows; the full path is its tooltip), how many lines were added and
+ * removed, and, for an fs change, "Open in files" (the fs Files page at the file on the machine the run used, with
+ * the changed lines marked). The diff under it is just the lines.
  */
 import { HUB_VISUALS, QualifiedName, ResultTable, type Json, type RunId } from '@fnloom/core';
 import { computed, inject, ref } from 'vue';
 import { UiIcon } from '../../ui/index.ts';
 import ResultBlock from '../../components/results/ResultBlock.vue';
 import { fnLabel } from '../logic/labels.ts';
-import { changeData, plainDiff, plainStats } from '../logic/plain-diff.ts';
+import { useStoresIfAny } from '../../state/stores.ts';
+import { changeData, changedLines, changeTitle, plainDiff, plainStats } from '../logic/plain-diff.ts';
 import { attachmentKind, CARD_FOLDS, type CardFoldState, type FoldCard } from '../state/card-folds.ts';
+import OpenInFiles from './OpenInFiles.vue';
 import PlainDiff from './PlainDiff.vue';
 import RendererHost from './RendererHost.vue';
 import type { RenderView } from './types.ts';
@@ -47,10 +53,22 @@ const peek = computed(() => JSON.stringify(props.data, null, 2));
 const table = computed(() => { const parsed = ResultTable.safeParse(props.data); return parsed.success ? parsed.data : undefined; });
 const changed = computed(() => changeData(props.data));
 const change = computed(() => (props.view === undefined && table.value === undefined ? changed.value : undefined));
-/** A diff's counts, for its collapsed header and summary line (worked out only when folded). */
-const stats = computed(() => (fold.value === 'open' || changed.value === undefined ? undefined : plainStats(plainDiff(changed.value.before, changed.value.after))));
-const file = computed(() => changed.value?.path?.split(/[\\/]/).pop());
+/** A change's counts, for its header and summary line. */
+const stats = computed(() => (changed.value === undefined || table.value !== undefined ? undefined : plainStats(plainDiff(changed.value.before, changed.value.after))));
+/** A change's title as what was done and the file, so the file's name can stay in view while a long path gives way. */
+const named = computed(() => (stats.value === undefined ? undefined : changeTitle(props.title, changed.value?.path)));
+/** The fs diff's file, to open in the Files page on the machine its run used. */
+const stores = useStoresIfAny();
+const spot = computed(() => {
+  const change = changed.value;
+  if (props.attachment !== FS_DIFF || change?.path === undefined) { return undefined; }
+  const session = stores?.chat.current.value;
+  const instance = props.run === undefined || session === undefined ? undefined : stores?.chat.thread(session).runs.value.get(props.run)?.instance;
+  return { path: change.path, instance, lines: changedLines(change.before, change.after) };
+});
 const registry = QualifiedName.parse(HUB_VISUALS);
+/** The fs system's diff attachment (an edit's or a write's change). */
+const FS_DIFF = 'fs/diff';
 const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.replace(/[^\w-]/g, '-'));
 </script>
 
@@ -65,13 +83,19 @@ const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.
     <UiIcon class="chevron" name="chevron-right" :size="14" />
   </button>
   <section v-else class="attachment" :class="{ folded: fold === 'collapsed' }" data-testid="attachment" :data-attachment="attachment" :data-fold="fold">
-    <button type="button" class="head touch-target" :aria-expanded="fold === 'open' ? 'true' : 'false'" :aria-controls="bodyId" data-testid="attachment-toggle" @click="toggle">
-      <UiIcon name="sparkles" :size="14" />
-      <span class="title">{{ title }}</span>
-      <span v-if="stats" class="stats" data-testid="attachment-stats"><span v-if="file && file !== title && !title.endsWith(file)" class="file">{{ file }}</span><span class="plus">+{{ stats.added }}</span> <span class="minus">−{{ stats.removed }}</span></span>
-      <span v-else class="kind">{{ fnLabel(attachment) }}</span>
-      <UiIcon class="chevron" :name="fold === 'open' ? 'chevron-down' : 'chevron-right'" :size="14" />
-    </button>
+    <div class="head-row">
+      <button type="button" class="head touch-target" :aria-expanded="fold === 'open' ? 'true' : 'false'" :aria-controls="bodyId" :aria-label="named ? `${title}: ${fold === 'open' ? 'hide' : 'show'} the change` : undefined" data-testid="attachment-toggle" @click="toggle">
+        <UiIcon :name="named ? 'file' : 'sparkles'" :size="14" />
+        <span v-if="named" class="title change" :title="changed?.path ?? title" data-testid="attachment-title">
+          <span v-if="named.verb" class="verb">{{ named.verb }}</span><span class="path"><bdi>{{ named.file }}</bdi></span>
+        </span>
+        <span v-else class="title">{{ title }}</span>
+        <span v-if="stats" class="stats" data-testid="attachment-stats"><span class="plus">+{{ stats.added }}</span> <span class="minus">−{{ stats.removed }}</span></span>
+        <span v-else class="kind">{{ fnLabel(attachment) }}</span>
+        <UiIcon class="chevron" :name="fold === 'open' ? 'chevron-down' : 'chevron-right'" :size="14" />
+      </button>
+      <OpenInFiles v-if="spot" :path="spot.path" :instance="spot.instance" :lines="spot.lines" shrink />
+    </div>
     <div v-if="fold === 'open'" :id="bodyId" class="body">
       <RendererHost v-if="view" :view="view" :label="title" @inspect="open = true" />
       <ResultBlock v-else-if="table" :table="table" :title="title" :registry="registry" :view-key="viewKey" />
@@ -87,8 +111,9 @@ const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.
 <style scoped>
 .attachment { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .attachment.folded { padding-bottom: var(--space-1); }
+.head-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 calc(-1 * var(--space-2)); }
 .head {
-  display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2);
+  display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2);
   border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer;
 }
 .head:hover { background: var(--surface-2); }
@@ -96,7 +121,10 @@ const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.
 .title { flex: 1; min-width: 0; color: var(--text); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind { flex: none; color: var(--text-faint); font-size: var(--text-xs); }
 .stats { flex: none; display: inline-flex; gap: var(--space-1); font: var(--text-xs)/1 var(--mono); }
-.file { color: var(--text-dim); font-family: inherit; }
+.change { display: flex; gap: 0.35em; }
+.verb { flex: none; color: var(--text-dim); font-weight: normal; }
+/* a long path gives way at its start, so the file's name stays in view */
+.path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .plus { color: var(--ok); }
 .minus { color: var(--danger); }
 .chevron { flex: none; color: var(--text-faint); }

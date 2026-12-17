@@ -2,7 +2,7 @@ import { QualifiedName, RunId, type Json } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import RunCard from '../components/RunCard.vue';
-import { fileCodeOf, fileLanguage, MAX_HIGHLIGHTED } from './file-code.ts';
+import { fileCodeOf, fileLanguage, filesPageLink, MAX_HIGHLIGHTED, readLine } from './file-code.ts';
 import { emptyRun, type RunView } from './runs.ts';
 
 describe('fileLanguage', () => {
@@ -42,5 +42,17 @@ describe('a read run in the chat', () => {
     const other = mount(RunCard, { props: { run: read({ query: 'answer' }, 'just text'), now: 0, collapsed: false } });
     expect(other.find('[data-testid=run-file-code]').exists()).toBe(false);
     expect(other.get('pre.brief').text()).toBe('just text');
+  });
+});
+
+describe('filesPageLink', () => {
+  it('opens the Files page on the machine, at the path as the fn named it, with the lines to mark', () => {
+    expect(filesPageLink({ path: 'src/a.ts' })).toBe('/s/fs/files?find=src%2Fa.ts');
+    expect(filesPageLink({ instance: 'laptop', path: 'C:\\w\\a b.ts', lines: { start: 4, end: 4 } })).toBe('/s/fs/files?on=laptop&find=C%3A%5Cw%5Ca+b.ts&line=4');
+    expect(filesPageLink({ path: 'a.ts', lines: { start: 4, end: 9 } })).toBe('/s/fs/files?find=a.ts&line=4-9');
+  });
+
+  it('starts a read at the window it read, when it read one further in', () => {
+    expect([readLine({ path: 'a', offset: 120 }), readLine({ path: 'a', offset: 0 }), readLine({ path: 'a' }), readLine(undefined), readLine(['x'])]).toEqual([121, undefined, undefined, undefined, undefined]);
   });
 });

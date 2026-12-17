@@ -5,6 +5,9 @@ same version.
 
 ## Unreleased
 
+- **Files page**: browse the files on your machines from Files in the main menu (the fs system), and open one to read
+  it. In a chat, a file an agent edited, wrote or read has **Open in files**, which opens it there with the changed lines
+  marked; an edit's card names its file once, with its added and removed lines.
 - **Use your ChatGPT plan**: sign in with ChatGPT in Settings › Account, and your chats, scheduled runs and background
   work can use OpenAI's models on your own Plus or Pro plan. Only you see its models, and only a model you picked uses it
   ([First steps › Connect a model](docs/using.md#connect-a-model)).

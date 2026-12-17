@@ -120,3 +120,35 @@ export function plainBlocks(lines: readonly PlainLine[], context = 3): PlainBloc
   if (gap > 0) { blocks.push({ kind: 'gap', count: gap }); }
   return blocks;
 }
+
+/**
+ * The lines of the file as it is now that a change touched, first to last (1-based), for "Open in files": from the
+ * texts' common start and end, so it is cheap on any size. Undefined when nothing is left to point at (the file
+ * emptied) or nothing changed.
+ */
+export function changedLines(before: string, after: string): { start: number; end: number } | undefined {
+  const a = splitLines(before);
+  const b = splitLines(after);
+  if (b.length === 0) { return undefined; }
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) { start += 1; }
+  if (start === a.length && start === b.length) { return undefined; }
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) { end += 1; }
+  // only lines removed: the line now where they were
+  const first = Math.min(start + 1, b.length);
+  return { start: first, end: Math.max(first, b.length - end) };
+}
+
+/**
+ * A change's card title split into what was done and the file (`Edited src/a.ts` → `Edited`, `src/a.ts`), when the
+ * title ends with the file's path as its root names it; else the title, then the file's name when it doesn't say it.
+ */
+export function changeTitle(title: string, path: string | undefined): { verb: string; file: string } {
+  const match = /^(\S+)\s+(.+)$/.exec(title);
+  const slashed = (text: string) => text.replace(/\\/g, '/');
+  if (match?.[1] !== undefined && match[2] !== undefined && path !== undefined && slashed(path).endsWith(slashed(match[2]))) { return { verb: match[1], file: match[2] }; }
+  // a title that doesn't name the file ("Edited plan"): the file's name after it
+  const name = path === undefined ? undefined : slashed(path).split('/').pop();
+  return name === undefined || name === '' || title.endsWith(name) ? { verb: '', file: title } : { verb: title, file: name };
+}

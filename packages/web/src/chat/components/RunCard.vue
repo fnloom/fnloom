@@ -7,7 +7,8 @@
  * shows the last two lines it has written while it runs. A failed run says why in place of its
  * summary; a call that went back to the model (its args didn't fit) reads "Thinking harder · no bearing on the result", quietly, as a dashed card, never red. The body is the fn's own renderer when its system has one,
  * else, once it is done, its system's result renderer (`client({ results })`, by fn or kind: a widget proposal is the
- * widgets system's), else rows in the result view, else a read file's text as highlighted code (`fileCodeOf`), else the result in brief. The card
+ * widgets system's), else rows in the result view, else a read file's text as highlighted code (`fileCodeOf`; an fs
+ * read's foot adds "Open in files"), else the result in brief. The card
  * collapses to its one line; a tap anywhere on the line opens or closes it. Opened, its foot holds "Details" (the run's
  * details) and "About this fn" (the fn's window), so the fn is one tap further, never in the way of the line. A finished outside action (an MCP
  * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
@@ -15,7 +16,7 @@
  */
 import { computed, ref, useId } from 'vue';
 import { UiCodeBlock, UiIcon, UiIconButton } from '../../ui/index.ts';
-import { fileCodeOf } from '../logic/file-code.ts';
+import { FILES_PAGE, fileCodeOf, readLine } from '../logic/file-code.ts';
 import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { MAIN_INSTANCE, SUBAGENT_FN, isSettled } from '@fnloom/core';
@@ -26,6 +27,7 @@ import { showsRows } from '../../components/tables/tables.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
 import RunCostTag from './RunCostTag.vue';
 import { useFnModal } from '../../fns/state/fn-modal.ts';
+import OpenInFiles from './OpenInFiles.vue';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import SubagentPanel from './limits/SubagentPanel.vue';
@@ -84,6 +86,12 @@ const rows = computed(() => props.view === undefined && resultView.value === und
 const showResult = computed(() => props.view === undefined && resultView.value === undefined && !rows.value && brief.value !== '' && props.run.status === 'done');
 /** A finished read of a file (fs/read, or a fn shaped like it): its text drawn as code in the file's language. */
 const fileCode = computed(() => (showResult.value ? fileCodeOf(props.run.args, result.value) : undefined));
+/** An fs read's file, to open in the Files page on the machine it ran on, at the window it read. */
+const readSpot = computed(() => {
+  if (fileCode.value === undefined || !props.run.fn.startsWith(`${FILES_PAGE.system}/`)) { return undefined; }
+  const line = readLine(props.run.args);
+  return { path: fileCode.value.path, instance: props.run.instance, lines: line === undefined ? undefined : { start: line, end: line } };
+});
 const showNotice = computed(() => props.notice !== '' && !isSettled(props.run.status));
 /** The last two lines an agent run (a saved llm fn) has written so far, while it runs. */
 const streamed = computed(() => (isSettled(props.run.status) ? [] : lastLines(props.run.streamed, 2)));
@@ -160,6 +168,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
       <footer class="foot">
         <button type="button" class="foot-link" data-testid="run-card-details" @click="emit('open')"><UiIcon name="info" :size="13" />Details</button>
         <button v-if="fnModal" type="button" class="foot-link" data-testid="run-card-about-fn" @click="fnModal.open(run.fn)"><UiIcon name="fn" :size="13" />About this fn</button>
+        <OpenInFiles v-if="readSpot" :path="readSpot.path" :instance="readSpot.instance" :lines="readSpot.lines" />
       </footer>
     </div>
   </article>
