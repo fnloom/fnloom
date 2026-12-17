@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/system-events.ts."
 question: "Which core types does packages/core/src/system-events.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/system-events.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.system-pages-ts"
 suggest: "none"
@@ -94,7 +94,7 @@ type SystemEvent = {
   type: "resources";
   changes: {
     uri: `${string}://${string}`;
-    change: "changed" | "removed" | "added";
+    change: "added" | "changed" | "removed";
     version?: string | undefined;
   }[];
 } | {

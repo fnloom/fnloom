@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/fn-facts.ts."
 question: "Which core types does packages/core/src/fn-facts.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/fn-facts.ts."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.gin-ts"
 suggest: "none"
@@ -142,7 +142,7 @@ type FnSearchPage = {
     } | undefined;
     question?: string | undefined;
     answer?: string | undefined;
-    status?: "active" | "hidden" | "not_applicable" | "pending_approval" | "pending_removal" | "pending_plan" | undefined;
+    status?: "active" | "hidden" | "not_applicable" | "pending_approval" | "pending_removal" | "pending_plan" | "staged" | undefined;
     statusReason?: string | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     blocked?: {
@@ -232,6 +232,8 @@ type FnSearchQuery = {
   returnNotApplicable?: boolean | undefined;
   semanticOver?: "question" | "content" | undefined;
   scopes?: ("user" | "session" | "everyone")[] | undefined;
+  plan?: string | undefined;
+  groups?: string[] | undefined;
   available?: boolean | undefined;
   niches?: ("admin" | "developer" | "reference")[] | undefined;
   order?: "name" | "rank" | undefined;

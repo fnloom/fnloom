@@ -101,5 +101,15 @@ question keeps control of its own wording.
 **What the hub does with them.** Every item has a status: `active` (in use), `hidden`, `pending_approval` (an admin
 chose to approve new context from systems first, in Admin › Context › Review), `pending_removal` (a new contract no
 longer declares it; it keeps working until an admin confirms the removal), `not_applicable` and `pending_plan` (the
-questions of plans `hub/ctx_plan` makes). A decision model compares a new or changed item with its nearest neighbours
-and flags possible duplicates and contradictions for Review.
+questions of plans `hub/ctx_plan` makes), and `staged` (context a plan's research found and cited, waiting for the
+person to approve the plan). A decision model compares a new or changed item with its nearest neighbours and flags
+possible duplicates and contradictions for Review.
+
+**Staged context and the `plan` origin.** A plan's research reads with read fns and stages what context lacks as items
+with status `staged` and origin `{ type: 'plan', plan, research, sources }`: `plan` is the `hub/ctx_plan` run, `research`
+the run that staged it, and `sources` at least one cited source (a web page with the read's run, a file with its system,
+instance, path and lines, another read's result, an item already in context, or the person). The hub checks every
+cited run is a finished read of that research before it stages the item, and checks the item against context itself
+(new, updates, conflicts or duplicate). Staged items are never searched, loaded or shown to a model until the person
+approves the plan. A system never writes a staged item or a `plan` origin itself; what a system does is answer reads
+well: give URLs, paths with line ranges and stable text, so a research run can cite them.

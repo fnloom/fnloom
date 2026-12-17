@@ -21,6 +21,11 @@ same version.
 - A system whose new contract adds the events grant no longer has each emit refused while the change waits for review:
   the hub says none of its events are on until it is approved, and the SDK stops sending emits a hub refuses for that
   reason (logged once).
+- Groundwork for plan research: context can now be **staged by a plan** (a new status, `staged`, with a `plan` origin
+  that cites its sources). Staged context is kept out of every search, chat and Review until the plan is approved; the
+  Context list's status filter can show it. `hub/ctx_search` takes `plan` (one plan's context) and `groups` (some
+  context groups and those under them). The hub checks staged context against what context already holds itself
+  (new, updates, conflicts or already known), by the decision model or an LLM.
 
 ## 0.13.1 (2026-12-13)
 

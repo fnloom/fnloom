@@ -6463,6 +6463,8 @@ export const manifest = {
         "returnNotApplicable",
         "semanticOver",
         "scopes",
+        "plan",
+        "groups",
         "available",
         "niches",
         "order",
