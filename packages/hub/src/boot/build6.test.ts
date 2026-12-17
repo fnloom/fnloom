@@ -7,6 +7,7 @@ import { SessionModeGate } from '../fns/gate.ts';
 import { linkModels } from '../models/create.ts';
 import { linkReadHandlers } from '../link/reads.ts';
 import { chatInstanceReads, INSTANCE_OFF } from '../resources/chat-instances.ts';
+import { routedRoot } from '../resources/testing.ts';
 import { viaHost } from '../api/admin-ops.ts';
 import { RunRefused } from '../execution/errors.ts';
 import type { RunInput } from '../execution/index.ts';
@@ -133,7 +134,7 @@ describe('link reads for a run in a chat', () => {
       router: () => ({ read: (uri) => { reads.push(uri); return Promise.resolve({ stat: { uri, name: 'a', type: 'file', version: 'v1' }, text: { inline: 'whole' } }); } }),
       reader: () => ({ read: () => Promise.reject(new Error('not read')), outline: () => Promise.resolve([]) }),
       pairing: () => ({ grant: () => Promise.reject(reject(403, 'NO', 'no')) }),
-      inChat: chatInstanceReads({ store: () => store, route: (uri) => ({ system: FS, instance: uri.startsWith('file://laptop/') ? laptop : MAIN_INSTANCE }) }),
+      inChat: chatInstanceReads({ store: () => store, roots: () => [routedRoot(FS, laptop), routedRoot(FS, MAIN_INSTANCE)] }),
     });
     const fs: LinkSession = { system: FS, instance: MAIN_INSTANCE, boot: 'b' };
     await expect(handlers.resource(linkPayload({ uri: 'file://laptop/a.md', want: ['text' as const], run: RunId.parse('run_1') }, fs)))

@@ -118,6 +118,8 @@ async function built(options: { chosen?: Record<string, ResolvedRole>; fakes?: F
       resources: {
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only system, instance and the root's index are read
         route: (uri) => (uri.startsWith('fs://') ? { system: FS, instance: 'main', root: { index: 'all' } } as never : undefined),
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only the system, instance and root's uri are read
+        roots: () => [{ system: FS, instance: 'main', root: { uri: 'fs://', index: 'all' } } as never],
         stat: (uri) => Promise.resolve(served.get(uri)?.stat),
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the indexer only passes the text on
         text: (uri) => { texts.push(uri); return Promise.resolve({ text: `name of ${uri}`, form: 'name' } as never); },

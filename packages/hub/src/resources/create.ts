@@ -55,7 +55,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     store, content, raw, converters, models, log, clock, settings, tasks: () => hub.workers.tasks,
     onForms: (record) => { bus.publish('resource.forms', { uri: record.uri, forms: badges(record) }); },
     // a chat's agent never reads what an instance it turned off serves
-    inChat: chatInstanceReads({ store: () => store, route: (uri) => hub.link.resources.route(uri) }),
+    inChat: chatInstanceReads({ store: () => store, roots: () => hub.link.resources.roots() }),
   });
   const reader = new FormReader({
     store, content, forms, readChars: settings.FNLOOM_READ_CHARS,
