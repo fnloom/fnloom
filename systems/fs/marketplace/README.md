@@ -10,6 +10,16 @@ run commands, and look at git history. Run one on each machine you want to reach
 - "Run the tests in the api folder and tell me what failed."
 - "Zip the reports folder and send it to me."
 
+## Folders as context
+
+On the Context page's Sources tab, **Add source › Folders on a machine** keeps folders of this computer as context in
+a group: choose the machine (one fs instance), then one or more folders under its roots with the folder picker. The
+file rules decide what comes in: the types of file, the largest size, and patterns and folders to leave out (it starts
+leaving out `node_modules`, logs and lock files; hidden files and folders such as `.git` stay out unless you ask). fs
+never hands over what its sensitivity rules cover (env files, keys, credentials, gitignored files), whatever the rules
+say. It syncs by hand, every so often, or live: fs watches the folders and the hub syncs soon after files change,
+reading only the files whose size or time changed. A person can only choose machines and folders they may use.
+
 ## What it needs
 
 - A computer of yours for it to run on, connected to the hub (`fnloom system run fs --hub <hub URL>` on a hub that

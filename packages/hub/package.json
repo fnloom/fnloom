@@ -10,6 +10,7 @@
     "./package": "./src/link/package/index.ts",
     "./installer": "./src/link/process.ts",
     "./stores/testing": "./src/stores/testing.ts",
+    "./boot/testing": "./src/boot/testing.ts",
     "./extend": "./src/extend.ts",
     "./extend/testing": "./src/extend-testing.ts",
     "./updates": "./src/updates/index.ts"

@@ -36,7 +36,7 @@ const declared = computed(() => DECLARED_WORDS[props.record.declaredBy ?? 'contr
 /** Who sees it: on a system's page always said, elsewhere only when not everyone. */
 /** Off by itself (a remembered item a person forgot reads as forgotten) or with all its system's context. */
 const off = computed(() => contextOff(props.record));
-const offWord = computed(() => (props.record.status === 'hidden' ? (originOf(props.record) === 'memory' ? 'Forgotten' : 'Hidden') : props.record.systemOff === true ? 'System context off' : STATUS_WORDS[props.record.status]));
+const offWord = computed(() => (props.record.status === 'hidden' ? (originOf(props.record) === 'memory' ? 'Forgotten' : 'Hidden') : props.record.systemOff === true ? 'System context off' : props.record.groupOff === true ? 'Group off' : STATUS_WORDS[props.record.status]));
 const seenBy = computed(() => (props.detailed || props.record.decl.visible !== 'both' ? `Seen by ${AUDIENCE_WORDS[props.record.decl.visible].toLowerCase()}` : ''));
 const question = computed(() => props.record.decl.question);
 const markers = computed(() => markersOf(props.record));

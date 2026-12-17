@@ -31,6 +31,8 @@ async function rig() {
     add('ruled-out', { status: 'not_applicable', statusReason: 'You chose weekly for "How often?"' }, 'Rota monthly, decided against.'),
     add('ruled-out-open', { status: 'not_applicable' }, ''),
     add('open', { status: 'pending_plan' }, ''),
+    // in a context group that is turned off
+    add('group-off', { groupOff: true }, 'Rota of a group turned off.'),
   ];
   for (const record of records) { catalog.contexts.set(record.name, record); await store.table('context').put(record); }
   await wordsIndex(store, records.flatMap((record) => contextIndexItems(record.name, record.decl, record.system)));
@@ -64,6 +66,15 @@ describe('context statuses in search', () => {
     expect(page.items.find((hit) => hit.name === 'fs/on')).toMatchObject({ question: 'Who is on the rota this week?', answer: 'Rota: Sam this week.' });
     expect(page.items.find((hit) => hit.name === 'fs/leaving')).toMatchObject({ status: 'pending_removal' });
     expect(page.items.find((hit) => hit.name === 'fs/ruled-out')).toMatchObject({ status: 'not_applicable', statusReason: 'You chose weekly for "How often?"' });
+  });
+});
+
+describe('a group turned off', () => {
+  it('keeps its items out of every search and from models, whatever the query asks; the context page still lists them', async () => {
+    const { names } = await rig();
+    expect(await names({ text: 'rota', returnNotApplicable: true })).not.toContain('fs/group-off');
+    expect(await names({ text: 'rota', statuses: ['active'] }, true)).not.toContain('fs/group-off');
+    expect(await names({ text: 'rota', off: true })).toContain('fs/group-off');
   });
 });
 

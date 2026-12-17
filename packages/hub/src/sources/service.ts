@@ -238,6 +238,9 @@ export class ContextSources {
     if (driver === undefined) throw reject(422, 'KIND_UNAVAILABLE', this.#deps.kinds.list([args.kind])[0]?.unavailable ?? `${args.kind} sources can't be added on this hub`);
     const schedule = args.schedule ?? { mode: 'manual' };
     if (!driver.schedules.includes(schedule.mode)) throw reject(422, 'SCHEDULE_UNSUPPORTED', `a ${driver.label} source can't sync ${schedule.mode === 'live' ? 'live' : 'on a schedule'}`);
+    // the kind's own check of where it points (an instance the person may use, folders under roots they may see)
+    const refused = await driver.allows?.(args.location ?? {}, who);
+    if (refused !== undefined) throw reject(403, 'LOCATION_REFUSED', refused);
     await this.#deps.owners().ensureGroup(args.group);
     const now = this.#deps.clock();
     const record: ContextSourceRecord = {
@@ -260,6 +263,10 @@ export class ContextSources {
     const driver = this.#deps.kinds.get(source.kind);
     if (args.schedule !== undefined && driver !== undefined && !driver.schedules.includes(args.schedule.mode)) {
       throw reject(422, 'SCHEDULE_UNSUPPORTED', `a ${driver.label} source can't sync ${args.schedule.mode === 'live' ? 'live' : 'on a schedule'}`);
+    }
+    if (args.location !== undefined) {
+      const refused = await driver?.allows?.(args.location, who);
+      if (refused !== undefined) throw reject(403, 'LOCATION_REFUSED', refused);
     }
     const rules = args.rules === undefined ? source.rules : this.#rules({ ...source.rules, ...args.rules });
     const decide = args.decide === undefined ? source.decide : SourceDecide.parse({ ...source.decide, ...args.decide });

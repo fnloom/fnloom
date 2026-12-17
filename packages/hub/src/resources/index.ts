@@ -29,6 +29,7 @@ import type { ContextQuestions } from '../questions/index.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import type { ContextSweeper } from '../context-owners/sweep.ts';
 import type { ContextFolders } from '../context-owners/folder.ts';
+import type { GroupDeletion } from '../context-owners/delete.ts';
 import type { ContextInsight } from '../context-insight/index.ts';
 import type { ContextSources } from '../sources/service.ts';
 
@@ -210,6 +211,8 @@ export interface ResourceServices {
   readonly owners: ContextOwnership;
   /** The context sweep (`context-owners/sweep.ts`). */
   readonly sweep: ContextSweeper;
+  /** Removing a group with everything in it (`context-owners/delete.ts`). */
+  readonly groupDeletion: GroupDeletion;
   /** A group as a context folder: export and import (`context-owners/folder.ts`). */
   readonly folders: ContextFolders;
   /** The Context page's views: traces and the tester, usage, costs, activity, feedback, health, tests (`context-insight/`). */

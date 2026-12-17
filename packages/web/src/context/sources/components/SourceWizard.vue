@@ -15,7 +15,7 @@ import { computed, ref, watch } from 'vue';
 import { UiBanner, UiButton, UiChipInput, UiDialog, UiIcon, UiInput, UiSegmented, UiSelect, UiSwitch, UiTextarea } from '../../../ui/index.ts';
 import {
   addArgs, asksWhere, blankDraft, DECIDE_WORDS, draftOf, FAMILIES, FAMILY_WORDS, KIND_ICONS, KIND_WORDS, listedByHub, logicChanged, PERSONAL_WORDS, readExtension, readFolder, readPattern,
-  scheduleModes, updateArgs, whereProblem, type SourceDraft,
+  scheduleModes, updateArgs, whereProblem, withStartRules, type SourceDraft,
 } from '../logic/sources.ts';
 import type { SourcePick, SourcesStore } from '../state/sources.ts';
 import SourcePicker from './SourcePicker.vue';
@@ -95,7 +95,8 @@ function set<K extends keyof SourceDraft>(key: K, value: SourceDraft[K]): void {
 function chooseKind(kind: SourceKind): void {
   const info = props.kinds.find((one) => one.kind === kind);
   if (info?.available !== true) { return; }
-  if (draft.value.kind !== kind) { draft.value = { ...draft.value, location: {}, connection: '' }; }
+  // a new kind starts from its own file rules (fs leaves out node_modules and logs); a source being changed keeps its own
+  if (draft.value.kind !== kind) { draft.value = { ...(editing.value ? draft.value : withStartRules(blankDraft(kind, draft.value.group), info)), name: draft.value.name, location: {}, connection: '' }; }
   set('kind', kind);
   if (draft.value.name === '') { set('name', ''); }
   if (!scheduleModes(props.kinds, kind).has(draft.value.scheduleMode)) { set('scheduleMode', 'manual'); }

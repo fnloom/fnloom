@@ -5,12 +5,15 @@
  * its name and what it is for; its three rules (who views it, who adds to it, who manages it; a sub-group can only
  * narrow who views it); what new items there start as; its sweep (every how many days, and which comparisons,
  * findings and items), with "Sweep now" and the last sweep's summary; export (a download of its items as context
- * files) and import (pasted or chosen files); and removing it, its items and sub-groups going to another group.
+ * files) and import (pasted or chosen files); turning it off (kept, but nothing in it reaches a chat, an agent or a search)
+ * and back on; and removing it, its items and sub-groups going to another group, or (admins) with everything in it,
+ * after a confirmation that says what goes (`count` asks the hub, `deleteCounts` is its answer). A removed system's group
+ * says so and offers that removal.
  * Every change is emitted for the page to do. Extensions draw their components after the rules (the
  * `context.group-dialog` slot), given the group and the new group's parent. `inline`: the same settings drawn in the
  * page (the Context page's Settings tab) instead of a dialog, always open.
  */
-import type { ContextFile, ContextGroupAddArgs, ContextGroupId, ContextGroupUpdateArgs, ContextGroupView, ShareRule, SweepComparison, SweepFinding, SweepSummary } from '@fnloom/core';
+import type { ContextFile, ContextGroupDeleted, ContextGroupAddArgs, ContextGroupId, ContextGroupUpdateArgs, ContextGroupView, ShareRule, SweepComparison, SweepFinding, SweepSummary } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { UiBanner, UiButton, UiDialog, UiInput, UiSelect, UiTextarea, UiVisibility, fullTime } from '../../ui/index.ts';
 import { usePickerSources } from '../../components/pickers/sources.ts';
@@ -34,7 +37,11 @@ const props = withDefaults(defineProps<{
   swept?: SweepSummary | undefined;
   /** Drawn in the page, not as a dialog. */
   inline?: boolean;
-}>(), { group: undefined, parent: undefined, groups: () => [], busy: false, sweeping: false, problem: '', swept: undefined, inline: false });
+  /** The person is an admin: they may remove a group with everything in it. */
+  admin?: boolean;
+  /** What removing the group with everything in it would take away, once counted: the confirmation shows. */
+  deleteCounts?: ContextGroupDeleted | undefined;
+}>(), { group: undefined, parent: undefined, groups: () => [], busy: false, sweeping: false, problem: '', swept: undefined, inline: false, admin: false, deleteCounts: undefined });
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{
   add: [args: ContextGroupAddArgs];
@@ -43,7 +50,22 @@ const emit = defineEmits<{
   export: [id: ContextGroupId];
   import: [id: ContextGroupId, files: ContextFile[]];
   remove: [id: ContextGroupId, moveTo: ContextGroupId | undefined];
+  switch: [id: ContextGroupId, on: boolean];
+  count: [id: ContextGroupId];
+  deleteAll: [id: ContextGroupId];
+  cancelDelete: [];
 }>();
+
+/** The confirmation's words: what goes for good. */
+function goesText(counts: ContextGroupDeleted): string {
+  const parts = [
+    `${String(counts.items)} ${counts.items === 1 ? 'item' : 'items'}`,
+    ...(counts.groups > 1 ? [`${String(counts.groups - 1)} sub-${counts.groups === 2 ? 'group' : 'groups'}`] : []),
+    ...(counts.sources > 0 ? [`${String(counts.sources)} ${counts.sources === 1 ? 'source' : 'sources'} with what they imported`] : []),
+    ...(counts.resources > 0 ? [`${String(counts.resources)} stored ${counts.resources === 1 ? 'file' : 'files'} with their sections`] : []),
+  ];
+  return `This removes the group and ${parts.join(', ')}, with their links, history, search index and embeddings. It can't be undone.`;
+}
 
 const people = usePickerSources().people();
 const PRIVATE: ShareRule = { visibility: 'private', with: [] };
@@ -168,10 +190,41 @@ function importPasted(): void {
           <UiTextarea v-model="pasted" label="Or paste context files" :rows="3" placeholder="---&#10;key: report-day&#10;description: Report day&#10;summary: Reports go out on Fridays.&#10;---&#10;Reports go out on Fridays." />
           <UiButton v-if="pasted.trim() !== ''" size="sm" data-testid="group-import-pasted" @click="importPasted">Import pasted</UiButton>
         </section>
-        <section v-if="!group.wellKnown" class="danger">
+        <section class="switch" data-testid="group-switch">
+          <h3>On or off</h3>
+          <UiBanner v-if="group.orphaned" tone="warn" icon="warning" data-testid="group-orphaned">
+            Its system is no longer installed. Turn it off to keep it out of everything, or remove it with everything in it below.
+          </UiBanner>
+          <p v-if="group.offAbove !== undefined" class="hint" data-testid="group-off-above">Off because {{ group.offAbove }}, a group above it, is turned off.</p>
+          <p class="hint">
+            {{ group.off ? 'Off: kept, but nothing in it (or in its sub-groups) is offered, injected or searched, and chats never see it.' : 'On: what it holds is offered to chats and agents and found by search, as each item’s status says.' }}
+          </p>
+          <div>
+            <UiButton
+              :variant="group.off ? 'primary' : 'secondary'" :icon="group.off ? 'check' : 'eye-off'" :loading="busy" :data-testid="group.off ? 'group-turn-on' : 'group-turn-off'"
+              @click="emit('switch', group.id, group.off === true)"
+            >
+              {{ group.off ? 'Turn on' : 'Turn off' }}
+            </UiButton>
+          </div>
+        </section>
+        <section v-if="!group.wellKnown || (admin && group.orphaned)" class="danger">
           <h3>Remove</h3>
-          <UiSelect v-model="moveTo" :options="[{ value: '', label: 'Only when empty' }, ...elsewhere]" label="Move its items and groups to" />
-          <UiButton variant="danger" icon="trash" data-testid="group-remove" @click="emit('remove', group.id, moveTo === '' ? undefined : moveTo)">Remove the group</UiButton>
+          <template v-if="!group.wellKnown">
+            <UiSelect v-model="moveTo" :options="[{ value: '', label: 'Only when empty' }, ...elsewhere]" label="Move its items and groups to" />
+            <div><UiButton variant="danger" icon="trash" data-testid="group-remove" @click="emit('remove', group.id, moveTo === '' ? undefined : moveTo)">Remove the group</UiButton></div>
+          </template>
+          <template v-if="admin && (!group.wellKnown || group.orphaned)">
+            <p class="hint">{{ group.wellKnown ? 'Remove it completely' : 'Or remove it completely' }}: its items, sub-groups and sources go too, for good.</p>
+            <UiBanner v-if="deleteCounts !== undefined" tone="danger" icon="warning" data-testid="group-delete-confirm">
+              {{ goesText(deleteCounts) }}
+              <div class="confirm-row">
+                <UiButton variant="danger" icon="trash" :loading="busy" data-testid="group-delete-yes" @click="emit('deleteAll', group.id)">Remove for good</UiButton>
+                <UiButton variant="ghost" data-testid="group-delete-no" @click="emit('cancelDelete')">Keep it</UiButton>
+              </div>
+            </UiBanner>
+            <div v-else><UiButton variant="danger" icon="trash" :loading="busy" data-testid="group-delete" @click="emit('count', group.id)">Remove with everything in it…</UiButton></div>
+          </template>
         </section>
       </template>
       <UiBanner v-if="formProblem !== ''" tone="danger" icon="warning">{{ formProblem }}</UiBanner>
@@ -191,7 +244,8 @@ function importPasted(): void {
 .form { display: grid; gap: var(--space-3); }
 .inline-settings { display: block; max-width: 760px; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .inline-actions { display: flex; justify-content: flex-end; }
-.rules, .sweep, .files, .danger { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.confirm-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.rules, .sweep, .files, .switch, .danger { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
 h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .hint { margin: 0; color: var(--text-faint); font-size: var(--text-xs); }
 fieldset { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; border: 0; }

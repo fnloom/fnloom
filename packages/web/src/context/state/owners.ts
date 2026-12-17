@@ -5,7 +5,7 @@
  * it worked and reloads what it touched; `changed` (a live context event) reloads the tree and proposals quietly.
  */
 import type {
-  ContextBulkResult, ContextDecideArgs, ContextDecideResult, ContextExportResult, ContextGroupAddArgs, ContextGroupId, ContextGroupTree, ContextGroupUpdateArgs, ContextGroupView,
+  ContextGroupDeleted, ContextBulkResult, ContextDecideArgs, ContextDecideResult, ContextExportResult, ContextGroupAddArgs, ContextGroupId, ContextGroupTree, ContextGroupUpdateArgs, ContextGroupView,
   ContextHistoryPage, ContextImportResult, ContextProposalsPage, ContextWriteResult, QualifiedName, SweepSummary, ActorId, ContextChangeId, ContextFile,
 } from '@fnloom/core';
 import { ref } from 'vue';
@@ -13,7 +13,7 @@ import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { ContextApi } from '../api/context.ts';
 
 /** The callers the owners stores use. */
-export type OwnersApi = Pick<ContextApi, 'groups' | 'addGroup' | 'updateGroup' | 'removeGroup' | 'move' | 'setOwner' | 'history' | 'revert' | 'proposals' | 'decide' | 'sweep' | 'exportGroup' | 'importGroup'>;
+export type OwnersApi = Pick<ContextApi, 'groups' | 'addGroup' | 'updateGroup' | 'removeGroup' | 'switchGroup' | 'deleteGroup' | 'move' | 'setOwner' | 'history' | 'revert' | 'proposals' | 'decide' | 'sweep' | 'exportGroup' | 'importGroup'>;
 
 /** The most proposals Review shows at once. */
 export const PROPOSALS_PAGE = 100;
@@ -51,6 +51,21 @@ export class ContextGroupsStore {
 
   async remove(id: ContextGroupId, moveTo?: ContextGroupId): Promise<Outcome<{ removed: boolean; moved: number }>> {
     return this.#reloading(this.saving.run(() => this.#api.removeGroup.call({ id, ...(moveTo === undefined ? {} : { moveTo }) }), "Couldn't remove the group."));
+  }
+
+  /** Turn a group off (kept, but nothing in it reaches a chat or a search) or back on. */
+  async switchOn(id: ContextGroupId, on: boolean): Promise<Outcome<ContextGroupView>> {
+    return this.#reloading(this.saving.run(() => this.#api.switchGroup.call({ id, on }), on ? "Couldn't turn the group on." : "Couldn't turn the group off."));
+  }
+
+  /** What removing a group with everything in it would take away (nothing changes). */
+  async deleteDry(id: ContextGroupId): Promise<Outcome<ContextGroupDeleted>> {
+    return this.saving.run(() => this.#api.deleteGroup.call({ id, dryRun: true }), "Couldn't count what the group holds.");
+  }
+
+  /** Remove a group with everything in it (admins). */
+  async deleteAll(id: ContextGroupId): Promise<Outcome<ContextGroupDeleted>> {
+    return this.#reloading(this.saving.run(() => this.#api.deleteGroup.call({ id }), "Couldn't remove the group."));
   }
 
   /** Sweep a group now, with its own options (or those given). */

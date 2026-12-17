@@ -26,6 +26,7 @@ import { FileMentions, PathIndex } from './mentions.ts';
 import { RootGuard } from './paths.ts';
 import { FsProblem } from './problem.ts';
 import { FsResources } from './resources.ts';
+import { FsSources } from './sources.ts';
 import { compilePattern, globPaths, grepFiles, searchBases, type SearchLimits } from './search.ts';
 import { commandFlags, rulesOf, Sensitivity, shownOn, type Judged } from './sensitive.ts';
 import { commandEnv, NodeExec } from './shell.ts';
@@ -87,6 +88,8 @@ export interface FsServer {
   config(): FsConfig;
   /** Its events: the hosting runner tells hosted state changes and crashes through `hosted`. */
   readonly events: FsEvents;
+  /** Folders as a context source (`sources.fs`). */
+  readonly sources: FsSources;
 }
 
 /** Run fn code, turning a problem the caller can fix into a `caller` failure with its code. */
@@ -186,6 +189,12 @@ export function createFsImpl(deps: FsDeps): FsServer {
     documents: deps.documents,
     limits: { page: s.FS_RESOURCE_PAGE, textMax: s.FS_RESOURCE_TEXT_MAX, bytesMax: s.FS_RESOURCE_BYTES_MAX, ignore: s.FS_IGNORE, debounce: s.FS_WATCH_DEBOUNCE },
     watch: deps.watch,
+  });
+
+  // folders under the roots kept as context by the hub (`sources.fs`), with the same guard and rules as every read
+  const sources = new FsSources({
+    guard, sensitivity, files, watch: deps.watch, now: deps.now,
+    limits: { page: 1_000, ignore: s.FS_IGNORE, debounce: Math.max(s.FS_WATCH_DEBOUNCE, 1_000), keep: 10 * 60_000 },
   });
 
   /** Attach a diff when it is small enough to draw. */
@@ -622,6 +631,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
       check_folder: (input) => checkFolder(input.path, deps.folders ?? MACHINE),
     },
     resources,
+    sources: { fs: sources.impl() },
     lifecycle: {
       started: async (ctx) => {
         current = ctx.config;
@@ -657,5 +667,5 @@ export function createFsImpl(deps: FsDeps): FsServer {
       },
     },
   };
-  return { impl, resources, config: () => current, events };
+  return { impl, resources, config: () => current, events, sources };
 }

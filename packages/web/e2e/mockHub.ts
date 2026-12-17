@@ -62,6 +62,7 @@ import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
 import { DRIVE_KIND, fakeSignInApi, fakeSourcesApi, googleAccount, SAMPLE_KINDS, SourcesDouble } from '../src/context/sources/test/fakes.ts';
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
+import { FS_KIND, fsChoices } from './mockFsSource.ts';
 import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 import { MockLimits } from './mockLimits.ts';
 import { freshFacts, guideSystem } from '../src/guide/test/facts.ts';
@@ -400,6 +401,14 @@ export function mockHub(options: MockHubOptions): MockHub {
   const plans = new PlanDouble(owner(), Date.now(), planned.run);
   // the Context page's group tree: Shared and a family group under it, the person's own, and top-level groups an admin adds
   const owners = new OwnersDouble();
+  // a group turned off (and one under it), and a removed system's group offered for clean-up
+  const shareRules = { view: { visibility: 'public' as const, with: [] }, add: { visibility: 'public' as const, with: [] }, manage: { visibility: 'private' as const, with: [] } };
+  owners.groups = [
+    ...owners.groups,
+    { id: 'grp_archive', name: 'Old projects', parent: 'shared', owner: owner(), level: 'manage', path: ['Shared', 'Old projects'], items: 14, proposals: 0, off: true, rules: shareRules, wellKnown: false },
+    { id: 'grp_archive_notes', name: 'Meeting notes', parent: 'grp_archive', owner: owner(), level: 'manage', path: ['Shared', 'Old projects', 'Meeting notes'], items: 6, proposals: 0, offAbove: 'Old projects', rules: shareRules, wellKnown: false },
+    { id: 'systems/oldcal', name: 'oldcal', parent: 'systems', owner: owner(), level: 'manage', path: ['Systems', 'oldcal'], items: 9, proposals: 0, orphaned: true, rules: shareRules, wellKnown: true },
+  ];
   const insight = new InsightDouble(Date.now);
   plans.onChange = (run, plan) => { chat.updateResult(run, Json.parse(plan)); };
   // an older, wider plan with long option labels, listed under it on the Plans tab (its graph's labels must part)
@@ -441,7 +450,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   // context sources: answered from the Sources tab's test double (a handbook folder and a paused zip)
   const sourceState = new SourcesDouble();
   // Google Drive signs in (one sign-in): Ada's two Google accounts from the calendar's page, the default with Drive, home without it
-  sourceState.kinds = SAMPLE_KINDS.map((one) => (one.kind === 'google-drive' ? DRIVE_KIND : one));
+  sourceState.kinds = [...SAMPLE_KINDS.map((one) => (one.kind === 'google-drive' ? DRIVE_KIND : one)), FS_KIND];
   sourceState.connections = [
     googleAccount('cnx_mock_work', 'ada@work.example', { isDefault: true, scopes: ['https://www.googleapis.com/auth/drive.file'] }),
     googleAccount('cnx_mock_home', 'ada@home.example', { missingScopes: ['https://www.googleapis.com/auth/drive.file'] }),
@@ -868,6 +877,21 @@ export function mockHub(options: MockHubOptions): MockHub {
       contextPlan: ({ data }) => plans.get(data),
       answerPlan: ({ data }) => plans.answer(data, owner()),
       contextGroups: () => ({ groups: owners.groups }),
+      // a group turned off and on, and one removed with everything in it (the confirmation counts first)
+      switchContextGroup: ({ data }) => {
+        owners.groups = owners.groups.map((group) => (group.id === data.id ? { ...group, off: !data.on } : group));
+        const found = owners.groups.find((group) => group.id === data.id);
+        if (found === undefined) { throw new Error('no such group'); }
+        return found;
+      },
+      deleteContextGroup: ({ data }) => {
+        const inside = owners.groups.filter((group) => group.id === data.id || group.parent === data.id);
+        const counts = { groups: inside.length, items: inside.reduce((sum, group) => sum + group.items, 0), sources: 1, resources: 12 };
+        if (data.dryRun !== true) { owners.groups = owners.groups.filter((group) => !inside.includes(group)); }
+        return { removed: data.dryRun !== true, ...counts };
+      },
+      // the fs kind's instances and folders; every other kind's choices from the Sources tab's double
+      sourceChoices: ({ data }) => (data.kind === 'fs' ? fsChoices(data.field, data.parent) : sources.choices.call(data)),
       // the Context page's views: the tester (its steps streamed), saved traces, costs, activity, health, tests and feedback
       traceContext: ({ data }) => insight.test(data, (trace, step) => { announce({ type: 'trace', trace, step }); }),
       contextTraces: () => insight.list(),
@@ -1001,7 +1025,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
     'pick', 'calendarEntries', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource', 'connectionSources',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',
-    'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'contextGroups', 'addContextGroup', 'contextProposals',
+    'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'contextGroups', 'addContextGroup', 'switchContextGroup', 'deleteContextGroup', 'sourceChoices', 'contextProposals',
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',
     'sourceKinds', 'contextSources', 'contextSource', 'addContextSource', 'updateContextSource', 'removeContextSource', 'syncContextSource', 'previewSourceList', 'sourceListPage', 'sourceWanted',
     'sourceFileReady', 'sourceFiles', 'decideSourceFiles', 'reevaluateSource', 'pauseContextSources', 'rollbackSource', 'releaseSourceFile', 'sourceSyncs', 'sourceAudit',

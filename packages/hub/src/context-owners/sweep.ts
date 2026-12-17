@@ -34,7 +34,7 @@ import {
   contextFit, crawlBatchSize, DEFAULT_CONTEXT_MIN_CHARS, defaultGroup, joinThinPieces, groupLineage, lastModifiedOf, levelReaches, liveStatus, QualifiedName, SWEEP_DEFAULT_COMPARISONS, SWEEP_FINDINGS, yesProbability,
   type ContextGroupId, type ContextGroupRecord, type ContextProposalRecord, type ContextRecord, type ContextSweepArgs, type DecisionQuestion, type LlmMessage, type ResolvedRole,
   type RoleModel, type SweepComparison, type SweepFinding, type SweepOptions, type SweepSummary,
-  itemAttribution, itemShare,
+  itemAttribution, itemShare, switchedOff,
 } from '@fnloom/core';
 import type { LlmGateway } from '../execution/index.ts';
 import type { Search } from '../index/index.ts';
@@ -301,7 +301,7 @@ export class ContextSweeper {
     for (const group of groups) {
       const since = options.since === 'all' ? 0 : options.since === 'last' ? lastAt(group) ?? 0 : now - options.since.days * DAY;
       for (const record of await allRows(this.#deps.store.table('context'), { where: { group } })) {
-        if (record.systemOff === true || !(liveStatus(record.status) || record.status === 'pending_approval')) continue;
+        if (switchedOff(record) || !(liveStatus(record.status) || record.status === 'pending_approval')) continue;
         if (!maySee(record, asker) || !(owns(record, asker) || manages(record, asker))) continue;
         if (Math.max(lastModifiedOf(record), record.updatedAt) < since) continue;
         out.push(record);
@@ -324,7 +324,7 @@ export class ContextSweeper {
         const name = QualifiedName.safeParse(hit.key);
         if (!name.success || name.data === record.name) return false;
         const other = await store.table('context').get(name.data);
-        if (other === undefined || other.systemOff === true || !(liveStatus(other.status) || other.status === 'pending_approval')) return false;
+        if (other === undefined || switchedOff(other) || !(liveStatus(other.status) || other.status === 'pending_approval')) return false;
         if (other.split?.from === record.name || record.split?.from === other.name || (record.notDuplicates ?? []).includes(other.name)) return false;
         // what the person running it may see, and (for a group's own sweep) inside the group only
         if (!maySee(other, asker) || (inside !== undefined && !inside.has(placed(other, owners.hubActor).group))) return false;

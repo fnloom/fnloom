@@ -33,7 +33,7 @@ export function contextSourcesPlugin(hub: HubServices, auth: ReturnType<typeof a
             throw error;
           }
           try {
-            return await systems.choices(data.kind, data.field, data.location, connection, data.parent);
+            return await systems.choices(data.kind, data.field, data.location, connection, data.parent, as(user));
           } catch (error) {
             if (error instanceof ConnectionNeeded) throw reject(409, CONNECTION_NEEDED, error.message);
             throw error;

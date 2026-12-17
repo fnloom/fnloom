@@ -20,7 +20,7 @@
  * "Context" (`?remember=1`) stay in the header's actions; an admin adds top-level groups under the tree; "New plan" starts a plan in a new chat.
  */
 import type {
-  ContextDecideArgs, ContextFile, ContextFromResourceArgs, ContextGroupAddArgs, ContextGroupId, ContextGroupUpdateArgs, ContextListItem, ContextMergeArgs, ContextReviewEntry,
+  ContextDecideArgs, ContextFile, ContextGroupDeleted, ContextFromResourceArgs, ContextGroupAddArgs, ContextGroupId, ContextGroupUpdateArgs, ContextListItem, ContextMergeArgs, ContextReviewEntry,
   ContextStatusAction, Filter, NewContextStatus, QualifiedName,
 } from '@fnloom/core';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -305,6 +305,24 @@ async function importGroup(id: ContextGroupId, files: ContextFile[]): Promise<vo
   void context.list.refresh();
 }
 
+/** What removing the group with everything in it would take away, once counted (the settings' confirmation). */
+const deleteCounts = ref<ContextGroupDeleted | undefined>(undefined);
+async function countGroup(id: ContextGroupId): Promise<void> {
+  const result = await groups.deleteDry(id);
+  deleteCounts.value = result.ok ? result.value : undefined;
+}
+async function deleteGroup(id: ContextGroupId): Promise<void> {
+  const result = await groups.deleteAll(id);
+  deleteCounts.value = undefined;
+  if (!result.ok) { return; }
+  toasts.ok('Group removed with everything in it', `${String(result.value.items)} items, ${String(result.value.sources)} sources`);
+  if (chosenGroup.value === id) { chooseGroup(''); }
+}
+async function switchGroup(id: ContextGroupId, on: boolean): Promise<void> {
+  const result = await groups.switchOn(id, on);
+  if (result.ok) { toasts.ok(on ? 'Group turned on' : 'Group turned off', on ? undefined : 'Nothing in it reaches chats, agents or searches until it is turned on.'); }
+}
+
 async function removeGroup(id: ContextGroupId, moveTo: ContextGroupId | undefined): Promise<void> {
   const result = await groups.remove(id, moveTo);
   if (!result.ok) { return; }
@@ -411,7 +429,9 @@ watch(traceParam, async (id) => {
               <GroupDialog
                 v-else-if="value === 'settings' && group" :open="true" inline :group="group" :groups="groupList" :busy="groups.saving.busy.value" :sweeping="groups.sweeping.busy.value"
                 :problem="groups.saving.problem.value" :swept="groups.swept.value.get(group.id)"
+                :admin="admin" :delete-counts="deleteCounts?.groups === undefined ? undefined : deleteCounts"
                 @save="saveGroup" @sweep="sweepGroup" @export="exportGroup" @import="importGroup" @remove="removeGroup"
+                @switch="switchGroup" @count="countGroup" @delete-all="deleteGroup" @cancel-delete="deleteCounts = undefined"
               />
               <SearchTab v-else-if="value === 'search'" :scope="scope" :admin="admin" :can-add="group !== undefined && group.level !== 'view'" />
               <SourcesPanel v-else-if="value === 'sources'" v-model:source="openSource" :group="chosenGroup" :groups="groupList" :me="me" />
