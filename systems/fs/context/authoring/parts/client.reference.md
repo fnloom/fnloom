@@ -17,15 +17,15 @@ choices:
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
   - to: "fs/authoring.client.reference.visualoption"
     when: "Pick this for VisualOption, VisualSource, VISUALS, ApprovalView, ApprovalViewOf, ApprovalOutcome, ApprovalAnswerOptions, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps,…"
-  - to: "fs/authoring.client.reference.imageactioninput"
-    when: "Pick this for ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset, McpPresetOptions, EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation, PageQuery,…"
-  - to: "fs/authoring.client.reference.pageruns"
-    when: "Pick this for PageRuns, PageRunsOptions, PageInbox, PageNotify, PageFormat, PartTone, ButtonProps, SelectChoice, SelectProps, TextareaProps, DialogProps, PopoverProps, FormProps, BannerProps,…"
+  - to: "fs/authoring.client.reference.imageaction"
+    when: "Pick this for imageAction, ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset, McpPresetOptions, EVENTS_MCP, PageView, PageViewOf, PageHost, PAGE_HOST, PageLocation,…"
+  - to: "fs/authoring.client.reference.sharingprops"
+    when: "Pick this for SharingProps, PageRuns, PageRunsOptions, PageInbox, PageNotify, PageFormat, PartTone, ButtonProps, SelectChoice, SelectProps, TextareaProps, DialogProps, PopoverProps, FormProps,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … InputMount](context:fs/authoring.client.reference.client)
-- [VisualOption … imageAction](context:fs/authoring.client.reference.visualoption)
-- [ImageActionInput … SharingProps](context:fs/authoring.client.reference.imageactioninput)
-- [PageRuns … APP_PATH](context:fs/authoring.client.reference.pageruns)
+- [VisualOption … HUB_IMAGE_ACTIONS](context:fs/authoring.client.reference.visualoption)
+- [imageAction … EventsProps](context:fs/authoring.client.reference.imageaction)
+- [SharingProps … APP_PATH](context:fs/authoring.client.reference.sharingprops)
