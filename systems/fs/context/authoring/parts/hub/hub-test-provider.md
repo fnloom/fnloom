@@ -7,7 +7,7 @@ summary: "The hub contract: hub/test_provider, hub/set_model_category, hub/set_b
 question: "What do the hub fns hub/test_provider, hub/set_model_category, hub/set_budget, hub/set_priority, hub/set_policy, hub/set_actor_setting and 50 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/test_provider, hub/set_model_category, hub/set_budget, hub/set_priority, hub/set_policy, hub/set_actor_setting and 50 more."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-ctx-new-status-get"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -454,7 +454,7 @@ niche: "developer"
 - `hub/instances_list`: One system's instances, with their status, version, config (secrets masked) and host. Tags: `admin`, `read`.
 
   ```text
-  (obj{system: text}) => list<obj{ system, instance, description, machine?, roots?, status, keyFingerprint, version, manifestHash, client?, contract?, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
+  (obj{system: text}) => list<obj{ system, instance, description, machine?, roots?, status, keyFingerprint, version, manifestHash, client?, contract?, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store?, off? … }>
   ```
 - `hub/suggest_decision_get`: The suggestions setting: who picks what each message is offered (a decision model, an LLM, or none: the best by similarity over the threshold), and its limits. Tags: `admin`, `read`.
 

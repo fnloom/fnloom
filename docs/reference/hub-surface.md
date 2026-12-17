@@ -733,7 +733,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-429 endpoints and 4 event channels; 181 endpoints are for admins only, and 132 are also hub fns.
+430 endpoints and 4 event channels; 182 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1080,6 +1080,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `pairing` | POST | signed in, admin | `{ pairing: PairingId }` | `PairingRequest` |  | One pairing request for the `/pair/:pairing` page, with what the system said about itself. |
 | `instances` | POST | signed in, admin | `{ system: SystemName }` | `InstanceView[]` | `hub/instances_list` | One system's instances, with their status, version, config (secrets masked) and host. |
 | `describeInstance` | POST | signed in, admin | `{ system: SystemName, instance: InstanceName, description: string }` | `InstanceView` |  | Describe an instance for people and the agent (Admin › Systems › instance); blank goes back to its machine and roots. |
+| `switchInstance` | POST | signed in, admin | `{ system: SystemName, instance: InstanceName, on: boolean }` | `InstanceView` |  | Turn one instance off for the whole hub, or on again (`InstanceRecord.off`, "Off (by an admin)"). Off stops its process (the hub's own, through its host, or asked over its link), refuses its link until it is on again, routes no call to it and lists it in no chat; it stays off across restarts. On starts the hub's own (or a hosted one) again; one that runs elsewhere connects once it is started there. A chat's own choice of instances is separate. |
 | `installPackage` | POST | signed in, admin | `{ zip: ContentRef, instance?: InstanceName, config?: Json, data?: ContentRef, autoStart?: boolean, store?: StorePlacementInput }` | `InstanceRef` | `hub/install_package` | Install a package zip (`harness system pack`) uploaded with `upload`: checked (format, protocol, file hashes, no path leaving the folder), placed under `systems/<name>/versions/<version>`, paired, configured and started. A name already installed adds an instance (for a fleet); the same instance takes a newer version as an upgrade and refuses anything else. `data` is a data export (`exportSystemData`) to restore into the new instance. `store` is where the new instance's store lives, for a system that keeps one (with the system by default). |
 | `removeInstance` | POST | signed in, admin | `{ system: SystemName, instance: InstanceName, keepStore?: boolean }` | `{ ok: boolean }` | `hub/remove_instance` | Remove one instance. `keepStore` (default true) keeps its store, as `removeSystem` does; false deletes it. |
 | `addInstance` | POST | signed in, admin | `AddInstance` | `InstanceRef` | `hub/add_instance` | Build 9: a new instance of a bundled fleet system (an MCP server, an API service), installed, paired and started. |
