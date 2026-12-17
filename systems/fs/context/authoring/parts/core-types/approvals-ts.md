@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/approvals.ts."
 question: "Which core types does packages/core/src/approvals.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/approvals.ts."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.auto-pair-ts"
 suggest: "none"
@@ -434,6 +434,21 @@ type FnApproval = {
   remember: boolean;
   approver?: "person" | "admins" | undefined;
   standing?: boolean | undefined;
+};
+```
+
+#### <a id="core-fneditable"></a>`FnEditable`
+
+const, type · declared in `packages/core/src/approvals.ts`
+
+Whether a person answering a run's approval may change the call's args first (`FnDecl.editable`). Absent: they may
+(the card's Edit, or the system's own approval component, `client({ approvals })`); `false`: never (args that bind
+something, such as an install's hashes); `{ lock }`: they may change any arg but these top-level ones. An edited call
+is checked again as a new call before it goes ahead (`ApprovalEdit`).
+
+```ts
+type FnEditable = false | {
+  lock: string[];
 };
 ```
 

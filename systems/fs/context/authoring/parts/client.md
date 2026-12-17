@@ -7,7 +7,7 @@ summary: "Vue renderers, inputs and resource views, typed by the contract."
 question: "How do I write a system's Vue renderers, inputs and views?"
 when: "When writing a system's client/ components: renderers, inputs, resource views and pages."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.client"
 next: "fs/authoring.widgets"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -31,6 +31,7 @@ Everything is optional; without a renderer the chat draws a sensible default.
 |---|---|---|
 | `fns` | fn | `FnViewOf<typeof contract, '<fn>'>`: `run`, `status`, `args`, `result?`, `error?`, `progress?`, `state`, `submit` (fns with a `form`), and `system` |
 | `kinds` | kind (used for its fns without their own renderer) | `FnView<UntypedFn> & WithSystem<…>` |
+| `approvals` | `{ fns }`: a run of one of its fns waiting for approval | `ApprovalViewOf<typeof contract, '<fn>'>`: `approval`, `run`, `fn`, `args`, `preview`, `argsType`, `editable`, `locked`, `rememberable`, `irreversible`, `asker`, `approve({ args?, remember? })`, `decline(reason?)`, `system` |
 | `results` | `{ fns, kinds }`: a finished run's result, by fn or kind | `ResultViewOf<typeof contract, '<fn>'>` (a kind's: `ResultView<UntypedFn> & WithSystem<…>`): `run`, `fn`, `args`, `result`, `title`, `system` |
 | `attachments` | attachment | `AttachmentViewOf<typeof contract, '<attachment>'>`: `data`, `title`, `system` |
 | `inputs` | named type | `InputViewOf<typeof contract, '<Type>'>`: `modelValue`, `problems`, `readonly`, `system`; works with `v-model` |
@@ -128,6 +129,18 @@ function pin(id: string, pinned: boolean): void {
 starts a new run of one of the system's fns in the renderer's session, as a person would. A fn with a `form` gets
 `view.submit(value)` (the notes `review` form, `client/ReviewForm.vue` in [Worked examples](context:fs/authoring.examples), calls
 `view.submit({ approved, note })` and shows the answer once the run is done).
+
+**Approvals.** An approval component draws a run of one of the system's fns that waits for the person's approval, in
+the chat's tray, the inbox and the run's page. It sits inside the app's own frame, which keeps the fn's name, the
+subagent that asks and how long it has waited, and offers **Standard card** (the app's card, with its own **Edit**), so
+a system's card can show more but never hide what the app would. It shows the call its own way (`args` decoded with
+the fn's types; `preview` is what the app's card would show: the system's preview, the sensitive files, the chat mode's
+words) and answers with `approve()` or `decline(reason)`. With `editable` it may let the person change the args and
+send them with `approve({ args })` (never the `locked` ones): the hub checks the changed call again as a new call
+([Fns](context:fs/authoring.fns): Editing a call before approving it). `approve` resolves `{ status: 'approved' }`, or `{ status: 'asked-again',
+why }` when the change needs a fresh look (the frame then shows the fresh card), and rejects with the hub's words when
+it refuses the change; show them. fs draws its `edit` and `write` cards this way: the change as a diff that follows the
+new text as the person types it, and "Approve with changes".
 
 **Results.** A result renderer draws only what a finished run gave, under the chat's own run line (its status, cost and
 args stay the chat's); a fn renderer, which draws the whole run as it goes, wins over it. It may draw with the app's

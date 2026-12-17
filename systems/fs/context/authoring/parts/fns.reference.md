@@ -7,19 +7,19 @@ summary: "Signatures and options for fns."
 question: "What are the exact signatures and options in the API of fns?"
 when: "When writing code for fns and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-17"
 parent: "fs/authoring.fns"
 suggest: "none"
 tags: ["authoring", "reference"]
 niche: "developer"
 choices:
   - to: "fs/authoring.fns.reference.fn"
-    when: "Pick this for fn, FnInput, FnExampleOf, FnDef, AnyFnDef, FnTypes, NativeFnTypes, TypesOf, Deps, FnRef, AnyFnRef, FnValidators, ValidateCtx, PreviewCtx, DEFAULT_STATUS, StatusTemplates, StatusForms,…"
-  - to: "fs/authoring.fns.reference.checkedstatus"
-    when: "Pick this for CheckedStatus, CheckedTemplate, OneTokens, ManyTokens, PathsOf, TokensOf, accountArg, ACCOUNT_ARG_DOCS, accountsOf, accountWords, AccountListing, hasScopes, fillClaims, ClaimsRequest,…"
+    when: "Pick this for fn, FnInput, FnExampleOf, FnDef, AnyFnDef, FnTypes, NativeFnTypes, TypesOf, Deps, FnRef, AnyFnRef, FnValidators, ValidateCtx, PreviewCtx, DEFAULT_STATUS, StatusTemplates."
+  - to: "fs/authoring.fns.reference.statusforms"
+    when: "Pick this for StatusForms, RunPhase, StatusInput, CheckedStatus, CheckedTemplate, OneTokens, ManyTokens, PathsOf, TokensOf, accountArg, ACCOUNT_ARG_DOCS, accountsOf, accountWords, AccountListing,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [fn … StatusInput](context:fs/authoring.fns.reference.fn)
-- [CheckedStatus … calendarSource](context:fs/authoring.fns.reference.checkedstatus)
+- [fn … StatusTemplates](context:fs/authoring.fns.reference.fn)
+- [StatusForms … calendarSource](context:fs/authoring.fns.reference.statusforms)

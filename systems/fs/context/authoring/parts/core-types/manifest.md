@@ -203,6 +203,9 @@ type Manifest = {
       approver?: "person" | "admins" | undefined;
       standing?: boolean | undefined;
     } | undefined;
+    editable?: false | {
+      lock: string[];
+    } | undefined;
     routing?: {
       to: "instance";
       instance: InstanceName;
