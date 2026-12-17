@@ -1,14 +1,23 @@
 <script setup lang="ts">
 /**
  * Making or changing a model category: a name, what it is for, and its models in order (agents start with the first
- * and move down when quality demands it). Models are added by searching the providers' lists and reordered with buttons.
+ * and move down when quality demands it). Models are added by searching the providers' lists (never a deprecated one)
+ * and reordered with buttons; a model in the category that its providers deprecated says so, to be replaced.
  */
 import type { ModelCategory } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
-import { listSource, UiBanner, UiButton, UiDialog, UiIconButton, UiInput, UiPicker, UiTextarea } from '../../ui/index.ts';
+import { listSource, UiBadge, UiBanner, UiButton, UiDialog, UiIconButton, UiInput, UiPicker, UiTextarea } from '../../ui/index.ts';
 import { categoryBody, categoryDraft, type CategoryBody, type CategoryDraft } from '../logic/forms.ts';
 
-const props = withDefaults(defineProps<{ category?: ModelCategory | undefined; models: readonly string[]; busy?: boolean; problem?: string }>(), { category: undefined, busy: false, problem: '' });
+const props = withDefaults(defineProps<{
+  category?: ModelCategory | undefined;
+  /** The models to add (deprecated ones left out). */
+  models: readonly string[];
+  /** The models their providers deprecated: marked when the category has one. */
+  deprecated?: readonly string[];
+  busy?: boolean;
+  problem?: string;
+}>(), { category: undefined, deprecated: () => [], busy: false, problem: '' });
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{ save: [body: CategoryBody] }>();
 
@@ -52,7 +61,10 @@ function save(): void {
         <ol v-if="draft.models.length > 0" class="list">
           <li v-for="(model, index) in draft.models" :key="model" class="item">
             <span class="rank">{{ index + 1 }}</span>
-            <code class="model">{{ model }}</code>
+            <span class="name">
+              <code class="model">{{ model }}</code>
+              <UiBadge v-if="deprecated.includes(model)" tone="warn" title="Its providers no longer list it: it may stop working. Remove it and add another model." data-testid="category-model-deprecated">Deprecated</UiBadge>
+            </span>
             <span class="tools">
               <UiIconButton icon="chevron-up" label="Move up" size="sm" :disabled="index === 0" @click="move(index, -1)" />
               <UiIconButton icon="chevron-down" label="Move down" size="sm" :disabled="index === draft.models.length - 1" @click="move(index, 1)" />
@@ -76,6 +88,7 @@ function save(): void {
 .models { display: grid; gap: var(--space-2); }
 .label { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); border-radius: var(--radius); background: var(--surface-2); }
 .rank { color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-align: center; }
 .model { overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }

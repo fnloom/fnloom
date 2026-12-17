@@ -26,6 +26,11 @@ export const PickQuery = z.object({
    * nothing; other pickers ignore it.
    */
   type: QualifiedName.optional(),
+  /**
+   * A `model` picker leaves out models their providers deprecated (they may stop working) unless this is true; values
+   * asked for by `values` (a chip already chosen) are always answered. Other pickers ignore it.
+   */
+  includeDeprecated: z.boolean().optional(),
 });
 export type PickQuery = z.infer<typeof PickQuery>;
 

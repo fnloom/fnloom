@@ -5,7 +5,7 @@
  * embedder's problem, how many people) are left out for everyone else.
  */
 import { plugin } from '@ayepi/plugin';
-import { GUIDE_SETTING, GuideProgress, guideSlice, Json, MAX_GUIDE_TOURS, type ActorId, type GuideFacts, type GuideSystem, type HubRunsOn, type InstanceRecord } from '@fnloom/core';
+import { GUIDE_SETTING, GuideProgress, guideSlice, Json, MAX_GUIDE_TOURS, withoutDeprecated, type ActorId, type GuideFacts, type GuideSystem, type HubRunsOn, type InstanceRecord } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import type { HubStore } from '../../store/index.ts';
 import { allRows } from '../../store/rows.ts';
@@ -72,11 +72,13 @@ export async function guideFacts(hub: GuideHub, viewer: Viewer): Promise<GuideFa
     ...(system.stage === undefined ? {} : { stage: system.stage }),
   }));
   const meaningProblem = embedder?.problem;
+  // the models step counts the models people can choose: a deprecated one may stop working, so pickers leave it out
+  const choosable = withoutDeprecated(models).length;
   return {
     admin,
     models: {
-      ready: providers > 0 && models.length > 0,
-      ...(admin ? { providers, models: models.length, chatRole: roles.some((role) => role.role === 'chat' && role.from !== 'none') } : {}),
+      ready: providers > 0 && choosable > 0,
+      ...(admin ? { providers, models: choosable, chatRole: roles.some((role) => role.role === 'chat' && role.from !== 'none') } : {}),
     },
     meaning: {
       ready: embedder?.meaning ?? false,

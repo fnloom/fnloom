@@ -489,6 +489,15 @@ describe('dialogs', () => {
     dialog.unmount();
   });
 
+  it('CategoryDialog marks a deprecated model it holds', async () => {
+    const dialog = mount(CategoryDialog, { ...inBody, props: { open: false, category: category({ models: ['old/one', 'b/model'] }), models: ['b/model'], deprecated: ['old/one'] } });
+    await reveal(dialog);
+    const marked = all('[data-testid=category-model-deprecated]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.closest('.item')?.querySelector('code')?.textContent).toBe('old/one');
+    dialog.unmount();
+  });
+
   it('BudgetDialog picks a group from the actors and saves its share', async () => {
     const dialog = mount(BudgetDialog, { ...inBody, props: { open: false, actorsAt: (level: string) => (level === 'group' ? groups : level === 'user' ? people : undefined) } });
     await reveal(dialog);

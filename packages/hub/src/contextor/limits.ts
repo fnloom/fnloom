@@ -9,7 +9,7 @@
 import type { ModelInfo as AeyeModelInfo } from '@aeye/ai';
 import { OllamaApi, reasons, servedWindow, unsetWindow, type OllamaShow } from '@aeye/ollama';
 import type { Logger } from '@ayepi/log';
-import { messageOf, MODEL_LIMIT_FIELDS, namesModel, type ActorId, type LimitSource, type ModelInfo, type ModelLimitField, type ModelLimits, type ModelLimitsView, type ProviderConfig, type ResolvedModelLimits } from '@fnloom/core';
+import { messageOf, MODEL_LIMIT_FIELDS, namesModel, type ActorId, type LimitSource, type ModelInfo, type ModelLimitField, type ModelLimits, type ModelLimitsView, type ProviderConfig, type ResolvedModelLimits, withoutDeprecated } from '@fnloom/core';
 import { allRows } from '../store/rows.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ContextorEnv } from './env.ts';
@@ -129,8 +129,10 @@ export class HubModelLimits implements ModelLimitsService {
     return { model, limits, sources: { contextWindow: sources.contextWindow ?? 'default', maxOutputTokens: sources.maxOutputTokens ?? 'default', reasoningTokens: sources.reasoningTokens ?? 'default', charsPerToken: sources.charsPerToken ?? 'default' }, ratio };
   }
 
-  async list(): Promise<ModelLimitsView[]> {
-    const models = (await this.#deps.models()).filter((m) => m.capabilities.includes('chat')).map((m) => m.id);
+  async list(options: { readonly includeDeprecated?: boolean | undefined } = {}): Promise<ModelLimitsView[]> {
+    // an id stays while any provider that lists it hasn't deprecated it
+    const chat = (await this.#deps.models()).filter((m) => m.capabilities.includes('chat'));
+    const models = withoutDeprecated(chat, { includeDeprecated: options.includeDeprecated }).map((m) => m.id);
     return Promise.all([...new Set(models)].map((model) => this.resolve(model)));
   }
 
@@ -162,7 +164,10 @@ export class HubModelLimits implements ModelLimitsService {
   }
 }
 
-/** The limits a `modelLimits` read answers: one model's when it names one, else every chat model's. */
-export async function limitsFor(limits: Pick<ModelLimitsService, 'list' | 'resolve'>, model: string | undefined): Promise<ModelLimitsView[]> {
-  return model === undefined ? limits.list() : [await limits.resolve(model)];
+/**
+ * The limits a `modelLimits` read answers: one model's when it names one (deprecated or not), else every chat model's
+ * but the deprecated, unless `includeDeprecated`.
+ */
+export async function limitsFor(limits: Pick<ModelLimitsService, 'list' | 'resolve'>, model: string | undefined, includeDeprecated?: boolean): Promise<ModelLimitsView[]> {
+  return model === undefined ? limits.list({ includeDeprecated }) : [await limits.resolve(model)];
 }

@@ -16,6 +16,7 @@ import { declaredArgs, LLM_FN_DEFAULT_ITERATIONS, promptProblems, QualifiedName,
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { links } from '../../app/routes.ts';
 import ModelPicker from '../../chat/components/ModelPicker.vue';
+import { deprecatedText } from '../../chat/logic/models.ts';
 import RunTranscriptPane from '../../chat/components/RunTranscriptPane.vue';
 import { usePickerSources } from '../../components/pickers/sources.ts';
 import GinTypeEditor from '../../gin/GinTypeEditor.vue';
@@ -276,6 +277,7 @@ const example = computed<Json | undefined>(() => draft.value.example);
             <code v-if="draft.model !== ''">{{ pickedModel?.name ?? draft.model }}</code>
             <span v-else class="dim">No model picked.</span>
             <UiBadge v-if="pickedModel?.blocked" tone="warn" :title="pickedModel.blocked">Can't be used now</UiBadge>
+            <UiBadge v-if="pickedModel?.deprecated" tone="warn" :title="deprecatedText(pickedModel)" data-testid="llm-fn-model-deprecated">Deprecated</UiBadge>
             <UiButton size="sm" variant="ghost" data-testid="llm-fn-model-pick" @click="pickingModel = !pickingModel">{{ pickingModel ? 'Close' : draft.model === '' ? 'Pick a model' : 'Change' }}</UiButton>
           </div>
           <ModelPicker

@@ -7,7 +7,7 @@ summary: "The hub contract: hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_
 question: "What do the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 47 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 47 more."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-17"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-update-status"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -380,7 +380,10 @@ niche: "developer"
 - `hub/model_limits`: Each model's context window, output limit, reasoning reserve and characters per token, with where each came from. Tags: `read`.
 
   ```text
-  (obj{model?: text}) => list<obj{ model, limits, sources, ratio … }>
+  (obj{
+    model?: text,
+    /* Also list deprecated models (left out by default); a model named in `model` is always answered. */ includeDeprecated?: bool
+  }) => list<obj{ model, limits, sources, ratio … }>
   ```
 - `hub/query`: Any list (resources, fns, runs, modelCalls, llmCalls, sessions, contexts, notifications, systems, types, graph, users, groups, models) by the query standard: free text, filters on the list's fields (is, in, >, <, between, empty, contains, ...), a sort and paging. Tags: `read`.
 

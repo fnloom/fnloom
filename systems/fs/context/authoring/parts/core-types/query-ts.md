@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/query.ts."
 question: "Which core types does packages/core/src/query.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/query.ts."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-actors-ts"
 suggest: "none"
@@ -50,5 +50,6 @@ type ListQuery = {
     field: string;
     dir: "asc" | "desc";
   }[] | undefined;
+  includeDeprecated?: boolean | undefined;
 };
 ```

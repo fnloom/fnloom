@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/data.ts."
 question: "Which core types does packages/core/src/data.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/data.ts."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.decisions-ts"
 suggest: "none"
@@ -148,6 +148,7 @@ type RecordQuery = {
       field: string;
       dir: "asc" | "desc";
     }[] | undefined;
+    includeDeprecated?: boolean | undefined;
   } | undefined;
   search?: string | undefined;
   run?: string | undefined;
@@ -248,6 +249,7 @@ type RecordTableQuery = {
       field: string;
       op: "empty" | "notEmpty";
     })[] | undefined;
+    includeDeprecated?: boolean | undefined;
   } | undefined;
   offset?: number | undefined;
   limit?: number | undefined;

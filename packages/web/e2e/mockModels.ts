@@ -3,7 +3,7 @@
  * router's list is, searched, filtered, sorted and paged as the hub does (by the list's fields), so the Models tab shows
  * the filters and Show more working.
  */
-import { LIST_FIELDS, offeredInChat, priceBand, type Filter, type FilterValue, type ListQuery, type ModelInfo, type ModelListRow, type ModelRole, type Page } from '@fnloom/core';
+import { LIST_FIELDS, offeredInChat, priceBand, wantsDeprecated, withoutDeprecated, type Filter, type FilterValue, type ListQuery, type ModelInfo, type ModelListRow, type ModelRole, type Page } from '@fnloom/core';
 
 const FAMILIES = [
   { maker: 'acme', name: 'Acme', abilities: ['chat', 'tools', 'structured'] },
@@ -90,7 +90,8 @@ function rowPasses(row: ModelListRow, filter: Filter): boolean {
 /** One page of the models list for a query. */
 export function modelListPage(models: readonly ModelInfo[], roles: ReadonlyMap<string, readonly ModelRole[]>, query: ListQuery): Page<ModelListRow> {
   const words = (query.text ?? '').toLowerCase().split(/\s+/).filter((word) => word !== '');
-  const rows = models.map((model): ModelListRow => ({ ...model, roles: [...(roles.get(model.id) ?? [])] }))
+  // as the hub: deprecated models only when the query asks for them
+  const rows = withoutDeprecated(models, { includeDeprecated: wantsDeprecated(query) }).map((model): ModelListRow => ({ ...model, roles: [...(roles.get(model.id) ?? [])] }))
     .filter((row) => words.every((word) => `${row.name} ${row.id} ${row.provider} ${row.capabilities.join(' ')}`.toLowerCase().includes(word)))
     .filter((row) => (query.filters ?? []).every((filter) => rowPasses(row, filter)));
   const sort = query.sort?.[0] ?? LIST_FIELDS.models.defaultSort[0];

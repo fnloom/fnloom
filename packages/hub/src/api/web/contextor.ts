@@ -16,7 +16,7 @@ import type { systemsPlugin } from './systems.ts';
 export function contextorPlugin(hub: HubServices, systems: ReturnType<typeof systemsPlugin>, ops: AdminOperations) {
   return plugin({ name: 'web.contextor', spec: contextorSlice, requires: [systems] })
     .handlers((): FullHandlers<typeof contextorSlice> => ({
-      modelLimits: ({ data }) => limitsFor(hub.contextor.limits, data.model),
+      modelLimits: ({ data }) => limitsFor(hub.contextor.limits, data.model, data.includeDeprecated),
       previewSelection: async ({ data, user }) => {
         await visibleSession(hub, data.session, user);
         return hub.contextor.planner.preview(data.session, data.text, user.id);

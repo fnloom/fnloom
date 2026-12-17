@@ -7995,7 +7995,10 @@ This is the hub contract as the SDK declares it now:
 - `hub/model_limits`: Each model's context window, output limit, reasoning reserve and characters per token, with where each came from. Tags: `read`.
 
   ```text
-  (obj{model?: text}) => list<obj{ model, limits, sources, ratio … }>
+  (obj{
+    model?: text,
+    /* Also list deprecated models (left out by default); a model named in `model` is always answered. */ includeDeprecated?: bool
+  }) => list<obj{ model, limits, sources, ratio … }>
   ```
 - `hub/query`: Any list (resources, fns, runs, modelCalls, llmCalls, sessions, contexts, notifications, systems, types, graph, users, groups, models) by the query standard: free text, filters on the list's fields (is, in, >, <, between, empty, contains, ...), a sort and paging. Tags: `read`.
 
@@ -24935,6 +24938,7 @@ type RecordQuery = {
       field: string;
       dir: "asc" | "desc";
     }[] | undefined;
+    includeDeprecated?: boolean | undefined;
   } | undefined;
   search?: string | undefined;
   run?: string | undefined;
@@ -25035,6 +25039,7 @@ type RecordTableQuery = {
       field: string;
       op: "empty" | "notEmpty";
     })[] | undefined;
+    includeDeprecated?: boolean | undefined;
   } | undefined;
   offset?: number | undefined;
   limit?: number | undefined;
@@ -29961,6 +29966,7 @@ type ListQuery = {
     field: string;
     dir: "asc" | "desc";
   }[] | undefined;
+  includeDeprecated?: boolean | undefined;
 };
 ```
 

@@ -43,10 +43,14 @@ async function rig() {
 }
 
 describe('the models list', () => {
-  it('lists each live model once, with the roles it fills', async () => {
+  it('lists each live model once, with the roles it fills, leaving out the deprecated unless asked', async () => {
     const lists = await rig();
     const page = await lists.page('models', {}, admin);
-    expect(page.items.map((m) => m.id)).toEqual(['big/reasoner', 'cheap/chat', 'embed/small', 'free/one:free', 'kept/one', 'old/one', 'rank/one']);
+    expect(page.items.map((m) => m.id)).toEqual(['big/reasoner', 'cheap/chat', 'embed/small', 'free/one:free', 'kept/one', 'rank/one']);
+    expect((await lists.page('models', { includeDeprecated: true }, admin)).items.map((m) => m.id)).toEqual(['big/reasoner', 'cheap/chat', 'embed/small', 'free/one:free', 'kept/one', 'old/one', 'rank/one']);
+    // a filter on Deprecated asks for them too
+    expect((await lists.page('models', { filters: [{ field: 'deprecated', op: 'is', value: true }] }, admin)).items.map((m) => m.id)).toEqual(['old/one']);
+    expect((await lists.page('models', { filters: [{ field: 'deprecated', op: 'is', value: false }] }, admin)).items.map((m) => m.id)).not.toContain('old/one');
     expect(page.items.find((m) => m.id === 'big/reasoner')?.roles).toEqual(['chat']);
   });
 
@@ -57,12 +61,13 @@ describe('the models list', () => {
     expect(await ids({ filters: [{ field: 'can', op: 'is', value: 'embedding' }] })).toEqual(['embed/small']);
     expect(await ids({ filters: [{ field: 'band', op: 'is', value: 'free' }] })).toEqual(['free/one:free']);
     expect(await ids({ filters: [{ field: 'context', op: 'gte', value: 100_000 }] })).toEqual(['big/reasoner']);
-    // the chat's picker: models that chat and that zero data retention doesn't rule out; a deprecated one is still there
-    expect(await ids({ filters: [{ field: 'inPicker', op: 'is', value: true }] })).toEqual(['big/reasoner', 'cheap/chat', 'free/one:free', 'old/one']);
+    // the chat's picker: models that chat and that zero data retention doesn't rule out; a deprecated one only when asked
+    expect(await ids({ filters: [{ field: 'inPicker', op: 'is', value: true }] })).toEqual(['big/reasoner', 'cheap/chat', 'free/one:free']);
+    expect(await ids({ filters: [{ field: 'inPicker', op: 'is', value: true }], includeDeprecated: true })).toEqual(['big/reasoner', 'cheap/chat', 'free/one:free', 'old/one']);
     expect(await ids({ filters: [{ field: 'inPicker', op: 'is', value: false }] })).toEqual(['embed/small', 'kept/one', 'rank/one']);
     expect(await ids({ filters: [{ field: 'inRole', op: 'is', value: true }] })).toEqual(['big/reasoner']);
     expect(await ids({ text: 'reasoning' })).toEqual(['big/reasoner']);
-    expect(await ids({ sort: [{ field: 'input', dir: 'desc' }], limit: 2 })).toEqual(['big/reasoner', 'old/one']);
+    expect(await ids({ sort: [{ field: 'input', dir: 'desc' }], limit: 2 })).toEqual(['big/reasoner', 'cheap/chat']);
     const first = await lists.page('models', { limit: 2 }, admin);
     expect((await lists.page('models', { limit: 2, cursor: first.cursor }, admin)).items.map((m) => m.id)).toEqual(['embed/small', 'free/one:free']);
   });

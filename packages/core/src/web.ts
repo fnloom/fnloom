@@ -1058,8 +1058,8 @@ export const contextPlanSlice = spec({
 export const contextorSlice = mergeSpecs(
   spec({
     endpoints: use(tel, hubAuth).group({
-      /** Each model's resolved limits with where each came from (all chat models when `model` is absent). */
-      modelLimits: { body: z.object({ model: z.string().optional() }), response: z.array(ModelLimitsView), ws: 'modelLimits' },
+      /** Each model's resolved limits with where each came from (every chat model but the deprecated when `model` is absent). */
+      modelLimits: { body: z.object({ model: z.string().optional(), includeDeprecated: z.boolean().optional().describe('Also list deprecated models (left out by default); a model named in `model` is always answered.') }), response: z.array(ModelLimitsView), ws: 'modelLimits' },
       /** What the session's contextor would put in the prompt for this text, without calling the model. */
       previewSelection: { body: z.object({ session: SessionId, text: z.string() }), response: SelectionReport, ws: 'previewSelection' },
     }),

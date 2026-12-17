@@ -4,6 +4,7 @@
  * where each came from. A save answers with the role or model as the hub resolves it now, which replaces the row.
  */
 import type { ModelLimits, ModelLimitsView, ModelRole, ModelRoleView, RoleChoice } from '@fnloom/core';
+import { ref } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
 
@@ -21,6 +22,8 @@ export class ModelRolesStore {
   readonly roles = new Loaded<readonly ModelRoleView[]>();
   readonly limits = new Loaded<readonly ModelLimitsView[]>();
   readonly save = new Task();
+  /** Whether the limits tab lists deprecated models too (its **Show deprecated**; off: the hub leaves them out). */
+  readonly limitsDeprecated = ref(false);
 
   constructor(api: RolesApi) {
     this.#api = api;
@@ -31,7 +34,7 @@ export class ModelRolesStore {
   }
 
   async loadLimits(quiet = false): Promise<void> {
-    await this.limits.load(() => this.#api.modelLimits.call({}), "Couldn't load the model limits.", quiet);
+    await this.limits.load(() => this.#api.modelLimits.call(this.limitsDeprecated.value ? { includeDeprecated: true } : {}), "Couldn't load the model limits.", quiet);
   }
 
   /** The role as listed now. */

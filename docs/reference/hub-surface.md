@@ -639,7 +639,10 @@ Model providers, which model does which job, and model limits.
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
 | `hub/model_roles` | Which model (and provider) the hub uses for each job: chat, transcription, dictation, speech, describing images, reading text in them. | anyone who sees it | no (`read`) | the model and people | `obj` |
-| `hub/model_limits` | Each model's context window, output limit, reasoning reserve and characters per token, with where each came from. | anyone who sees it | no (`read`) | the model and people | `obj{model?: text}` |
+| `hub/model_limits` | Each model's context window, output limit, reasoning reserve and characters per token, with where each came from. | anyone who sees it | no (`read`) | the model and people | `obj{
+  model?: text,
+  /* Also list deprecated models (left out by default); a model named in `model` is always answered. */ includeDeprecated?: bool
+}` |
 | `hub/configure_provider` | Add a model provider (OpenAI, Anthropic, Google Gemini, OpenRouter, Amazon Bedrock, Ollama) with its API key, or change the one of that kind: its key, or its other settings (region, base URL, inference profile prefix, zero data retention). A key left out keeps the saved one. Keys are stored encrypted. | admins | yes, unless a policy allows | the model and people | `obj{ provider, apiKey?, baseURL?, zdrAccount?, contextWindow?, decisionModels?, region?, auth?, profilePrefix? … }` |
 | `hub/test_provider` | Try a model provider's details (OpenAI, Anthropic, Google Gemini, OpenRouter, Amazon Bedrock, Ollama) before saving them, or a saved provider as it is: it lists the provider's models once and says how many it can see, or why it could not (key refused, no access, wrong region, nothing answering). A key left out is the saved one. It only reads, so it runs without asking. Nothing is stored. | admins | no (`read`) | the model and people | `obj{ provider, apiKey?, baseURL?, zdrAccount?, contextWindow?, decisionModels?, region?, auth?, profilePrefix? … }` |
 | `hub/set_model_category` | Add a model category (a named, ordered list of models), or change the one with this id. | admins | yes, unless a policy allows | the model and people | `obj{id?: text, name: text, description: text, models: list<text>}` |
@@ -1036,7 +1039,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
-| `modelLimits` | POST | signed in | `{ model?: string }` | `ModelLimitsView[]` | `hub/model_limits` | Each model's resolved limits with where each came from (all chat models when `model` is absent). |
+| `modelLimits` | POST | signed in | `{ model?: string, includeDeprecated?: boolean }` | `ModelLimitsView[]` | `hub/model_limits` | Each model's resolved limits with where each came from (every chat model but the deprecated when `model` is absent). |
 | `previewSelection` | POST | signed in | `{ session: SessionId, text: string }` | `SelectionReport` |  | What the session's contextor would put in the prompt for this text, without calling the model. |
 | `setModelLimits` | POST | signed in, admin | `{ model: string, limits: ModelLimits }` | `ModelLimitsView` | `hub/set_model_limits` | Set (or, with every field absent, clear) the limits of one model. |
 | `previewPrompt` | POST | signed in, admin | `PromptPreviewQuery` | `PromptPreview` |  | The whole request a session's agent would send for a new message (system prompt, tools, messages), without calling the model or keeping anything. |

@@ -13,7 +13,7 @@ import { agentName, confirmVerb, fnLabel, humanize, localName, lowerFirst, syste
 import {
   applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, STATUS_LINE, withRetries, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
-import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
+import { abilities, contextText, deprecatedCount, findModels, isFree, priceText, type ModelQuery } from './models.ts';
 import { runCostFacts, runCostLine } from './costs.ts';
 import { agentOptions, budgetMeter, costBreakdown, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
 import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
@@ -680,6 +680,22 @@ describe('model picker', () => {
     const found = (query: Partial<ModelQuery>): string[] => findModels([...models, batch], { text: '', filters: new Set(), sort: 'name', ...query }).map((m) => m.id);
     expect(found({ sort: 'price' })).toEqual(['meta/llama-free', 'acme/vision', 'x/mystery']);
     expect(found({ text: 'batch' })).toEqual([]);
+  });
+
+  it('hides deprecated models unless shown, but keeps the chosen one', () => {
+    const old: ModelInfo = { id: 'acme/old', provider: 'openrouter', name: 'Acme old', capabilities: ['chat'], deprecated: true };
+    const oldBatch: ModelInfo = { ...old, id: 'acme/old:batch', batchOnly: true };
+    const all = [...models, old, oldBatch];
+    const found = (query: Partial<ModelQuery>): string[] => findModels(all, { text: '', filters: new Set(), sort: 'name', ...query }).map((m) => m.id);
+    expect(found({})).toEqual(['acme/vision', 'meta/llama-free', 'x/mystery']);
+    expect(found({ text: 'old' })).toEqual([]);
+    expect(found({ showDeprecated: true })).toEqual(['acme/old', 'acme/vision', 'meta/llama-free', 'x/mystery']);
+    expect(found({ keep: (m) => m.id === 'acme/old' })).toEqual(['acme/old', 'acme/vision', 'meta/llama-free', 'x/mystery']);
+    // the kept model still has to match the search
+    expect(found({ text: 'vision', keep: (m) => m.id === 'acme/old' })).toEqual(['acme/vision']);
+    // what the toggle adds: live deprecated models only
+    expect(deprecatedCount(all)).toBe(1);
+    expect(deprecatedCount(models)).toBe(0);
   });
 
   it('sorts by price (unknown last) and context (largest first), and says price, context and abilities', () => {

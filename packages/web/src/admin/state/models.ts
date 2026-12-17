@@ -7,7 +7,7 @@ import { computed } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { ResponseOf } from '../../api/client.ts';
 import type { AdminApi } from '../api.ts';
-import { isLiveModel, type ModelInfo } from '@fnloom/core';
+import { isDeprecatedModel, isLiveModel, withoutDeprecated, type ModelInfo } from '@fnloom/core';
 import type { CategoryBody } from '../logic/forms.ts';
 
 type ModelsApi = Pick<AdminApi, 'providers' | 'configureProvider' | 'testProvider' | 'models' | 'modelCategories' | 'setModelCategory' | 'removeRule' | 'modelPools'>;
@@ -27,8 +27,13 @@ export class ModelsStore {
   /** Trying a provider's details before saving. */
   readonly test = new Task();
   readonly remove = new Task();
-  /** Every model id offered, for the category editor. */
-  readonly modelIds = computed(() => (this.models.value.value ?? []).filter(isLiveModel).map((m) => m.id).sort());
+  /** Every model id offered, for the category editor to add: not a deprecated one (it may stop working). */
+  readonly modelIds = computed(() => [...new Set(withoutDeprecated((this.models.value.value ?? []).filter(isLiveModel)).map((m) => m.id))].sort());
+  /** The ids every provider that lists them has deprecated: a category that still has one marks it. */
+  readonly deprecatedIds = computed(() => {
+    const ids = new Set(this.modelIds.value);
+    return [...new Set((this.models.value.value ?? []).filter((m) => isLiveModel(m) && isDeprecatedModel(m) && !ids.has(m.id)).map((m) => m.id))].sort();
+  });
 
   constructor(api: ModelsApi) {
     this.#api = api;

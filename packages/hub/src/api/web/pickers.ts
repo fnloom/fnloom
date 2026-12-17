@@ -4,7 +4,7 @@
  * records through the data system, `pickRecords`), or, with `values`, those values' options so the web can label the
  * chips it holds (a value that resolves to nothing, or to something the asker can't see, comes back `missing`).
  */
-import { contextOff, onChatGPTPlan, QualifiedName, RecordId, type ActorId, type DataRecord, type PickOption, type PickQuery, type PickSource } from '@fnloom/core';
+import { contextOff, onChatGPTPlan, withoutDeprecated, QualifiedName, RecordId, type ActorId, type DataRecord, type PickOption, type PickQuery, type PickSource } from '@fnloom/core';
 import type { DataService } from '../../data/index.ts';
 import type { PeopleRules } from '../../access/people.ts';
 import type { AccessScope, AccessService } from '../../access/index.ts';
@@ -47,7 +47,8 @@ export async function pick(deps: PickerDeps, asker: ActorId, query: PickQuery): 
   const scope = await deps.access.scope(asker);
   if (query.source === 'fn') return pickFns(deps, { actor: asker, access: scope }, query);
   if (query.source === 'record') return pickRecords(deps, { actor: asker, access: scope }, query);
-  const options = await optionsOf(deps, scope, query.source);
+  // a model chip already chosen is answered even when deprecated; a search offers deprecated models only when asked
+  const options = await optionsOf(deps, scope, query.source, query.values !== undefined || query.includeDeprecated === true);
   if (query.values !== undefined) {
     const byValue = new Map(options.map((option) => [option.value, option]));
     return query.values.map((value) => byValue.get(value) ?? { value, label: value, missing: true });
@@ -114,7 +115,7 @@ async function pickRecords(deps: PickerDeps, asker: { readonly actor: ActorId; r
 }
 
 /** Every option of a source the scope sees, in a stable order (fns and records are searched instead, `pickFns`, `pickRecords`). */
-async function optionsOf(deps: PickerDeps, scope: AccessScope, source: Exclude<PickSource, 'fn' | 'record'>): Promise<PickOption[]> {
+async function optionsOf(deps: PickerDeps, scope: AccessScope, source: Exclude<PickSource, 'fn' | 'record'>, includeDeprecated = false): Promise<PickOption[]> {
   const { store } = deps;
   const limit = deps.settings.FNLOOM_PICK_SCAN;
   switch (source) {
@@ -133,7 +134,7 @@ async function optionsOf(deps: PickerDeps, scope: AccessScope, source: Exclude<P
       return rows.items.filter(shown).map((actor) => ({ value: actor.id, label: actor.name, ...(actor.kind === 'user' ? { hint: actor.email } : {}), icon: source }));
     }
     case 'model': {
-      const models = (await deps.llm.models()).filter((model) => !onChatGPTPlan(model));
+      const models = withoutDeprecated((await deps.llm.models()).filter((model) => !onChatGPTPlan(model)), { includeDeprecated });
       return models.map((model) => ({ value: model.id, label: model.name, hint: model.provider }));
     }
     case 'resource': {

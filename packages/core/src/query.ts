@@ -113,6 +113,11 @@ export const ListQuery = PageRequest.extend({
   text: z.string().optional(),
   filters: z.array(Filter).max(20).optional(),
   sort: z.array(Sort).max(3).optional(),
+  /**
+   * The models list leaves out models their providers deprecated (they may stop working), unless this is true or a
+   * filter names `deprecated`. Other lists ignore it.
+   */
+  includeDeprecated: z.boolean().optional().describe('models list only: also list deprecated models (left out by default; they may stop working).'),
 });
 export type ListQuery = z.infer<typeof ListQuery>;
 
