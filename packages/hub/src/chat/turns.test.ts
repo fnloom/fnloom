@@ -248,6 +248,24 @@ describe('running a fn by hand', () => {
     expect((await w.store.table('sessions').get(w.session.id))?.status).toBe('idle');
   });
 
+  it('never wakes the chat\'s agent: the run is the whole turn, closed with the run, until the person speaks', async () => {
+    const w = await chatWorld();
+    w.catalog.addFn('fs', { name: 'ls' });
+    const { turn, run } = await w.chat.turns.invoke({ session: w.session.id, author: w.admin.id, fn: 'fs/ls', args: {}, client: CLIENT });
+    expect(w.agents.started).toEqual([]);
+    w.runs.finish(run, { status: 'done', result: ['a'] });
+    await settle();
+    expect(w.agents.started).toEqual([]);
+    const closed = await w.store.table('turns').get(turn);
+    expect(closed?.status).toBe('done');
+    expect(closed?.endedAt).toBeTypeOf('number');
+    expect(await w.store.table('turns').count({ session: w.session.id, status: 'running' })).toBe(0);
+    expect((await w.store.table('sessions').get(w.session.id))?.status).toBe('idle');
+    // only the person's next message wakes it
+    await w.chat.turns.send({ session: w.session.id, author: w.admin.id, parts: [{ type: 'text', text: 'what did it find?' }], client: CLIENT });
+    expect(w.agents.started).toHaveLength(1);
+  });
+
   // the Claude pages send to a session on its own machine
   it('runs on the instance the person names', async () => {
     const w = await chatWorld();

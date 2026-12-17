@@ -7,7 +7,7 @@ summary: "The client: renderers, inputs, resource views and pages: reference: Vi
 question: "What are the exact signatures and options of VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS and 24 more?"
 when: "When code uses VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS and 24 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.client.reference"
 next: "fs/authoring.client.reference.events-mcp"
 suggest: "none"
@@ -205,7 +205,10 @@ renderer started with `system.run`) to end. Absent outside a chat.
 
 ```ts
 interface ChatHost {
-  /** Ask the agent: send the request now (`send`), or put it in the composer for the person to finish. False when it couldn't. */
+  /**
+   * Ask the agent: send the request now (`send`), or put it in the composer for the person to finish. False when it
+   * couldn't. The one way a renderer wakes the agent: a run it starts (`system.run`) never does.
+   */
   ask(text: string, send: boolean): Promise<boolean>;
   /** Wait for a run in the chat to end, and give how; `waiting` is called once if it stops for the person's approval. */
   settled(run: RunId, waiting?: () => void): Promise<RunOutcome>;

@@ -87,6 +87,11 @@ export interface TurnService {
     /** The person sent it from a notice (`hub/notify_me`): a button or a reply, marked so the agent reads which. */
     notified?: NotifiedVia | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }>;
+  /**
+   * Run a fn as the person in the chat (`!fn`, a card's Run again or Plan deeper, a page's "open in chat"): the run is the
+   * whole turn, which ends when the run does. No agent is woken (no model call, no cost); the agent reads the run in the
+   * chat's history when the person next sends a message. Waking it on purpose is a message (`send`).
+   */
   invoke(input: { session: SessionId; author: ActorId; fn: QualifiedName; args: Json; on?: InstanceName | undefined; client: ClientInfo }): Promise<{ turn: TurnId; run: RunId }>;
   /** Open an assistant message for an agent's answer (from the agent loop); it streams until `finish`. */
   begin(input: { turn: TurnId; author: ActorId; replyTo?: MessageId }): Promise<ChatMessage>;

@@ -22,7 +22,7 @@ import type { ChatApi, SessionEvents } from '../api.ts';
 import { isRememberable } from '../../components/approvals/rules.ts';
 import { isConfirm } from '../logic/labels.ts';
 import { applyRunUpdate, emptyRun, isActive, mergeRecord, type RunView } from '../logic/runs.ts';
-import { addSegment, appendToken, prependPage, resendParts, settleSegments, storedSegments, undoneTurns, upsertMessage, type AnswerSegment } from '../logic/thread.ts';
+import { addSegment, appendToken, isPersonRunTurn, prependPage, resendParts, settleSegments, storedSegments, undoneTurns, upsertMessage, type AnswerSegment } from '../logic/thread.ts';
 import { RETRY, retryUntil, type RetryPolicy } from '../../state/retry.ts';
 import { summaryOf } from './sessions.ts';
 import { inForce } from '../logic/compaction.ts';
@@ -236,7 +236,7 @@ export class ThreadStore {
   readonly pending = shallowRef<PendingSend | undefined>(undefined);
   /** A stop asked for and not yet confirmed. */
   readonly stopping = ref(false);
-  /** The turn just sent, until its first answer or run shows. */
+  /** The turn just sent, until its first answer or run shows (a fn the person runs has no answer to wait for: never set for one). */
   readonly awaiting = ref<TurnId | undefined>(undefined);
   readonly #hasOlder = ref(false);
   readonly #spentAtLimits = ref(0);
@@ -302,6 +302,16 @@ export class ThreadStore {
   readonly undone = computed(() => undoneTurns(this.messages.value));
   /** The latest turn that still stands, for Undo. */
   readonly lastTurn = computed(() => [...this.messages.value].reverse().find((m) => m.role !== 'note' && !this.undone.value.has(m.turn))?.turn);
+  /** The turn going now (the one just sent, else the latest), while one runs. */
+  readonly liveTurn = computed(() => (this.running.value ? (this.awaiting.value ?? this.lastTurn.value) : undefined));
+  /**
+   * The turn an agent is answering now: the live turn, unless it is only a fn the person ran (`isPersonRunTurn`), which
+   * no agent answers (its card shows how the run goes). Only this turn shows the pending answer and its status line.
+   */
+  readonly answering = computed(() => {
+    const turn = this.liveTurn.value;
+    return turn === undefined || isPersonRunTurn(this.messages.value, turn) ? undefined : turn;
+  });
   /**
    * Whether chat suggestions heard live still follow the chat: a clear always does; new ones only when they follow the
    * newest turn shown, and nothing is being sent (a late event for an earlier turn is ignored).
@@ -659,7 +669,7 @@ export class ThreadStore {
       const started = await this.#deps.api.invoke.call({ session: this.id, fn, args, ...(on === undefined ? {} : { on }), ...(rerunOf === undefined ? {} : { rerunOf }), client: this.#deps.client() });
       this.#upsertRun(this.runs.value.get(started.run) ?? emptyRun(started.run, fn));
       this.chatSuggestions.value = [];
-      this.awaiting.value = started.turn;
+      // no agent answers a person's own run (the hub wakes none for it), so no answer is awaited: its card shows the run
       this.#newTurn();
       void this.#fetchRuns([started.run], true);
       return started.run;

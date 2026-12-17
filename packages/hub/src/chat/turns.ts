@@ -312,6 +312,10 @@ export class StoreTurnService implements TurnService {
     return record;
   }
 
+  /**
+   * The person's own run in the chat, as its own turn: it starts no agent and closes with the run (`#settleWith`), so
+   * nothing waits on an answer, no time limit is left ticking and no model is called until the person says something.
+   */
   async invoke(input: { session: SessionId; author: ActorId; fn: QualifiedName; args: Json; on?: InstanceName | undefined; client: ClientInfo; rerunOf?: RunId | undefined }): Promise<{ turn: TurnId; run: RunId }> {
     const { session, user, asker } = await this.#begin(input.session, input.author, input.client);
     const fn = await this.#deps.catalog.fn(input.fn);

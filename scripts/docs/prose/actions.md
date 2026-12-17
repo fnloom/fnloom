@@ -14,4 +14,5 @@ delivered, in order, when the system connects. A renderer sends one with `view.s
 <!-- include: scripts/docs/example/server/impl.ts#impl-action -->
 
 To start a run from a renderer instead (a "run again" button), use `view.system.run.<fn>(args)`: the new run shows in
-the chat like any other, with its own approval, status, cost and undo.
+the chat like any other, with its own approval, status, cost and undo. It wakes no agent: the agent reads it in the
+chat's history when the person next says something.

@@ -24,7 +24,9 @@ with `import type`, so the renderer bundle doesn't carry it twice:
 
 **Talking back.** `view.system.send.<action>(input)` sends an action and returns a `Delivery` (`id`, live `status`, and
 `result`); it waits in the hub while the system is offline, and `view.system.online` says which. `view.system.run.<fn>(args)`
-starts a new run of one of the system's fns in the renderer's session, as a person would. A fn with a `form` gets
+starts a new run of one of the system's fns in the renderer's session, as a person would: the run is its own turn, and
+the chat's agent is not woken for it (no model call, no cost); it reads the run in the chat's history once the person
+next says something. To have the agent take it up now, ask it on purpose (`CHAT_HOST`'s `ask(text, true)`). A fn with a `form` gets
 `view.submit(value)` (the notes `review` form, `client/ReviewForm.vue` in **Worked examples**, calls
 `view.submit({ approved, note })` and shows the answer once the run is done).
 
@@ -112,7 +114,7 @@ A page's props are `PageViewOf<typeof contract>`: `page` (its segment), `path` (
 | `hub` | the app's typed hub client: `host.hub.caller('records').call({ type: 'notes/Note', search })`; calls run as that person, so the hub's access rules apply, and search, filters and counts run in the hub's database |
 | `query` | the URL query, live: `values`, `get(key)`, `set({ key: value }, { push? })` (undefined or '' removes a key) and `bind(key, fallback?)`, a two-way binding for `v-model`. Keep the page's search, filters, tab and open item here, so every state is a URL |
 | `href(to)` / `go(to, { replace? })` | links and moves between the system's own pages: `{ page?, path?, query? }` (this page when `page` is left out) |
-| `openChat({ title, run? })` | starts a new chat as the person, runs `run` (`{ fn, args }`) there first as the person's own run, and goes to it (the widgets page opens a saved widget this way) |
+| `openChat({ title, run? })` | starts a new chat as the person, runs `run` (`{ fn, args }`) there first as the person's own run, and goes to it (the widgets page opens a saved widget this way). The chat's agent is not woken: the chat rests with the run's card until the person says something |
 | `chatHref(session)` / `goChat(session)` | a link to, and a move to, one of the person's chats (an item's own chat) |
 | `runHref(run)` / `goRun(run)` | a link to, and a move to, a run's own page (`/run/<run>`: its result, tree, approval card and Undo), for a run outside any chat |
 | `eventHref(event)` / `goEvent(event)` | a link to, and a move to, an event's own page (`/event/<id>`: what happened, its payload with outside text marked, and its cause chain), for anyone who may see it |

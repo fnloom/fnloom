@@ -94,6 +94,16 @@ export function undoneTurns(messages: readonly ChatMessage[]): ReadonlySet<TurnI
 }
 
 /**
+ * Whether a turn is only a fn the person ran (`!fn`, a card's Run again or Plan deeper, a page's "open in chat"): its
+ * message is the person's and holds nothing but the invocation. No agent answers such a turn: the run is all of it, so
+ * the chat never waits on an answer for it (the hub wakes the agent only when the person says something).
+ */
+export function isPersonRunTurn(messages: readonly ChatMessage[], turn: TurnId): boolean {
+  const message = messages.find((m) => m.turn === turn && m.role === 'user');
+  return message !== undefined && message.parts.length > 0 && message.parts.every((part) => part.type === 'invocation');
+}
+
+/**
  * The messages that carry what a person's `!` runs attached, by the message that started the runs: an assistant
  * message replying to a message with an invocation (no agent answers those).
  */

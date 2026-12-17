@@ -7,7 +7,7 @@ summary: "Actions: stored buttons that call the system later."
 question: "How does a message offer a button that calls the system later?"
 when: "When a message or a run's card offers a button that calls the system when it is pressed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-17"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.providers"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -55,6 +55,7 @@ actions: {
 ```
 
 To start a run from a renderer instead (a "run again" button), use `view.system.run.<fn>(args)`: the new run shows in
-the chat like any other, with its own approval, status, cost and undo.
+the chat like any other, with its own approval, status, cost and undo. It wakes no agent: the agent reads it in the
+chat's history when the person next says something.
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.
