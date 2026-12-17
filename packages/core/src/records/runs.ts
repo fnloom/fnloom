@@ -118,8 +118,44 @@ export const Run = z.object({
   resultRevision: z.number().int().min(1).optional(),
   resultUpdatedAt: Timestamp.optional(),
   resultUpdatedBy: ActorId.optional(),
+  /**
+   * A person stopped or paused it by hand (the run's own controls, the chat's Stop): who, when, and which. Cleared
+   * when it is resumed. Absent when it ended any other way (it finished, its caller or a limit stopped it).
+   */
+  stopped: z.object({ by: ActorId, at: Timestamp, action: z.enum(['cancel', 'pause']) }).optional(),
 });
 export type Run = z.infer<typeof Run>;
+
+/**
+ * What the signed-in person may do to one run now (`runControls`): stop it (cancel), pause it or resume it. Only the
+ * run's own person or an admin may (`may`); each verb also needs the run to allow it (its fn's operations, narrowed
+ * while it runs) and to be in a state it applies to. `children` counts what stopping it also stops: its calls still
+ * going, everything under it, `subagents` of them subagents (each a `hub/subagent` call with its own chat).
+ */
+export const RunControls = z.object({
+  run: RunId,
+  status: RunStatus,
+  may: z.boolean(),
+  cancel: z.boolean(),
+  pause: z.boolean(),
+  resume: z.boolean(),
+  children: z.object({ runs: z.number().int().min(0), subagents: z.number().int().min(0) }),
+  /** Why the person can't act on it, when they can't (not theirs, already finished). */
+  reason: z.string().optional(),
+  /** Who stopped or paused it, when a person did (`Run.stopped`). */
+  stopped: Run.shape.stopped,
+});
+export type RunControls = z.infer<typeof RunControls>;
+
+/** What a stop, pause or resume from a run's own controls did: accepted or why not, how many calls under it stopped too, and the controls now. */
+export const RunControlAnswer = z.object({
+  accepted: z.boolean(),
+  reason: z.string().optional(),
+  /** The calls under it a stop also stopped (0 for a pause or resume). */
+  stoppedChildren: z.number().int().min(0),
+  controls: RunControls,
+});
+export type RunControlAnswer = z.infer<typeof RunControlAnswer>;
 
 /** The parts of a run the chat shows in lists and trees. */
 export const RunSummary = Run.pick({ id: true, fn: true, status: true, cost: true, totalCost: true, toolCost: true, startedAt: true, endedAt: true, waited: true });
