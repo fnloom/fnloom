@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { NodeCompiler } from '@myriaddreamin/typst-ts-node-compiler';
 import { z } from 'zod';
-import { sansFonts } from './fonts.ts';
+import { deckFonts, sansFonts } from './fonts.ts';
 
 /** One of the compiler's diagnostics, as far as it is read. */
 const Entry = z.record(z.string(), z.unknown());
@@ -45,9 +45,9 @@ const WORKSPACE = resolve('/fnloom-artifacts');
 
 let compiler: NodeCompiler | undefined;
 
-/** The one compiler, made on first use with Inter beside Typst's own fonts. */
+/** The one compiler, made on first use with Inter and the deck fonts beside Typst's own fonts. */
 function typst(): NodeCompiler {
-  compiler ??= NodeCompiler.create({ workspace: WORKSPACE, fontArgs: [{ fontBlobs: sansFonts() }] });
+  compiler ??= NodeCompiler.create({ workspace: WORKSPACE, fontArgs: [{ fontBlobs: [...sansFonts(), ...deckFonts()] }] });
   return compiler;
 }
 

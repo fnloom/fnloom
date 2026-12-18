@@ -5,6 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "description": "Development only: system.json holds this system's name, version and entries.",
+  "scripts": {
+    "preview:shots": "tsx client/preview/shots.ts"
+  },
   "exports": {
     ".": "./shared/index.ts",
     "./server": "./server/index.ts",
@@ -45,6 +48,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@expo-google-fonts/inter": "^0.4.2"
+    "@expo-google-fonts/barlow-condensed": "^0.4.1",
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/lora": "^0.4.2",
+    "@expo-google-fonts/nunito": "^0.4.2"
   }
 }
