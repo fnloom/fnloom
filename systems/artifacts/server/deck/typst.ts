@@ -168,7 +168,7 @@ function comparisonColumn(segments: readonly Segment[], look: Look, assets: DocA
   const first = segments[0];
   const head = first?.kind === 'flow' && first.nodes[0]?.type === 'heading' ? first.nodes[0] : undefined;
   const rest: Segment[] = head === undefined || first?.kind !== 'flow' ? [...segments] : [{ kind: 'flow', nodes: first.nodes.slice(1) }, ...segments.slice(1)];
-  const band = head === undefined ? '' : `#block(width: 100%, fill: ${rgb(look.accent)}, radius: 6pt, inset: (x: 12pt, y: 8pt), below: 10pt)[#text(fill: ${rgb(look.onAccent)}, weight: "bold")[${markupOf([{ type: 'paragraph', children: head.children }], assets, problems, look)}]]`;
+  const band = head === undefined ? '' : `#block(width: 100%, fill: ${rgb(look.accent)}, radius: 6pt, inset: (x: 12pt, y: 8pt), below: 10pt)[#text(font: ${fonts(look.heading.typst)}, fill: ${rgb(look.onAccent)}, weight: "bold")[${markupOf([{ type: 'paragraph', children: head.children }], assets, problems, look)}]]`;
   return `#block(width: 100%, fill: ${rgb(look.code)}, radius: 8pt, inset: 12pt)[\n${band}\n${segmentsMarkup(rest, look, assets, problems)}\n]`;
 }
 

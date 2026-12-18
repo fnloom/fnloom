@@ -178,8 +178,9 @@ function branded(layout: string): boolean {
 .picture { position: absolute; top: 0; bottom: 0; overflow: hidden; }
 .backdrop { left: 0; right: 0; }
 /* a placed picture (or the logo) is only its picture: it fills its box, with no frame and no actions button */
-.picture :deep(img), .logo :deep(img) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; object-fit: cover; }
-.picture.fit-contain :deep(img), .logo :deep(img) { object-fit: contain; }
+/* (above the app picture's own sizing, which keeps a picture in a message under 420px) */
+.slide .face .picture :deep(img), .slide .face .logo :deep(img) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; object-fit: cover; }
+.slide .face .picture.fit-contain :deep(img), .slide .face .logo :deep(img) { object-fit: contain; }
 .picture :deep(*:not(img)), .logo :deep(*:not(img)) { position: static; }
 .picture :deep(.corner), .logo :deep(.corner) { display: none; }
 .dim { position: absolute; inset: 0; background: #000; }
@@ -192,7 +193,7 @@ function branded(layout: string): boolean {
 .table-minimal :deep(th) { background: none; border-bottom: 2px solid currentColor; }
 .table-grid :deep(td), .table-grid :deep(th) { border: 1px solid var(--border); }
 .table-accent-header :deep(th) { background: var(--deck-accent); color: var(--deck-on-accent); }
-.sized :deep(img) { width: 100%; height: auto; }
+.slide .face .sized :deep(img) { width: 100%; height: auto; max-height: none; }
 .footer, .page { position: absolute; bottom: 1.3cqw; color: var(--text-dim); font-size: calc(16 * var(--deck-scale) / var(--deck-basis) * 100cqw); }
 .footer { left: 5cqw; }
 .footer.shifted { left: 16cqw; }
