@@ -11,7 +11,7 @@
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.10.3",
+    "@ayepi/env": "^0.11.0",
     "@fnloom/calendar-kit": "*",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
