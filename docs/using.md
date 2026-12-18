@@ -751,6 +751,9 @@ from (a web page, a file and its lines). What it found waits in the plan's **Sta
 **Conflicts** or **Already known** against your context, and nothing is added until you approve the plan. Admins
 change the plan agent's instructions, model and limits in Admin › Fns › hub/plan_agent › **Plan agent settings**, and
 pick its model under Models › **Plan agent** (it uses the Chat model until one is set).
+Ask a chat to plan *and* research something ("plan our move to a new host and look up the providers' prices") and it
+does both in one go: the plan comes back first, then the research's card asks you, with the same choices, before it
+starts. The plan's card says when research is waiting for you, while it runs, and how it went.
 **Staged context.** When a plan's research finds something the context layer doesn't have yet, it stages it: the item
 waits, out of every search and chat, until you approve it. The plan's **Staged context** tab lists what waits as New,
 Updates (newer or more detail than an item you have), Conflicts (disagrees with one) and Duplicates (already known),

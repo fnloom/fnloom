@@ -3554,7 +3554,7 @@ An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `
 (a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
 most 100 days. A source that fails is named on the calendar and the others still show.
 
-**Planning research.** A plan's research (`hub/ctx_plan_research`) reads with the read fns of the systems a person
+**Planning research.** A plan's research (`hub/plan_research`) reads with the read fns of the systems a person
 chooses for it, so any fn whose mode is `read` can take part: the hub works the mode out deeply (what the fn calls
 counts), so declare `effects: { mode: 'read' }` on a fn that only reads, and never write anything in one (the research
 chat refuses every fn that isn't a read, whatever the chat it came from allows). The plan agent cites each piece it
@@ -6444,12 +6444,12 @@ question keeps control of its own wording.
 **What the hub does with them.** Every item has a status: `active` (in use), `hidden`, `pending_approval` (an admin
 chose to approve new context from systems first, in Admin › Context › Review), `pending_removal` (a new contract no
 longer declares it; it keeps working until an admin confirms the removal), `not_applicable` and `pending_plan` (the
-questions of plans `hub/ctx_plan` makes), and `staged` (context a plan's research found and cited, waiting for the
+questions of plans `hub/plan` makes), and `staged` (context a plan's research found and cited, waiting for the
 person to approve the plan). A decision model compares a new or changed item with its nearest neighbours and flags
 possible duplicates and contradictions for Review.
 
 **Staged context and the `plan` origin.** A plan's research reads with read fns and stages what context lacks as items
-with status `staged` and origin `{ type: 'plan', plan, research, sources }`: `plan` is the `hub/ctx_plan` run, `research`
+with status `staged` and origin `{ type: 'plan', plan, research, sources }`: `plan` is the `hub/plan` run, `research`
 the run that staged it, and `sources` at least one cited source (a web page with the read's run, a file with its system,
 instance, path and lines, another read's result, an item already in context, or the person). The hub checks every
 cited run is a finished read of that research before it stages the item, and checks the item against context itself
@@ -7806,40 +7806,40 @@ This is the hub contract as the SDK declares it now:
     metadataOnly?: bool
   }) => obj{ loaded, fns, fnsRefused, refused, cards, crawled, skipped, stop, depth, decisions, tokens, calls, metadataOnly … }
   ```
-- `hub/ctx_plan`: Turn a request into a decision tree of the questions that must be answered before it can be planned: each question with its options, and the questions each option raises if it is chosen. The person answers it on the plan's card. Tags: `read`.
+- `hub/plan`: Turn a request into a decision tree of the questions that must be answered before it can be planned: each question with its options, and the questions each option raises if it is chosen. The person answers it on the plan's card. Tags: `read`.
 
   ```text
-  (obj{ description, limits?, model? … }) => obj{ description, limits, stop, cost, time, startedAt, updatedAt, roots, questions, counts, revision, staged?, research?, target?, approved? … }
+  (obj{ description, limits?, model?, research? … }) => obj{ description, limits, stop, cost, time, startedAt, updatedAt, roots, questions, counts, revision, staged?, research?, target?, approved? … }
   ```
-- `hub/ctx_plan_get`: A plan made by hub/ctx_plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. Tags: `read`.
+- `hub/plan_get`: A plan made by hub/plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown. Tags: `read`.
 
   ```text
   (obj{
-    /* The run of hub/ctx_plan that made the plan (its id, such as run_01HZX3). */ run: text,
+    /* The run of hub/plan that made the plan (its id, such as run_01HZX3). */ run: text,
     /* `plan` (the default): the plan itself; `markdown`: the questions, answers and what was ruled out, as markdown to read or share. */ format?: enum<text>{plan, markdown}
   }) => obj{ run, plan, markdown? … }
   ```
-- `hub/ctx_answer`: Answer questions of a plan made by hub/ctx_plan: pick one or more options of each, with the person's own words. Questions under options not picked are ruled out, each with the reason.
+- `hub/ctx_answer`: Answer questions of a plan made by hub/plan: pick one or more options of each, with the person's own words. Questions under options not picked are ruled out, each with the reason.
 
   ```text
   (obj{ run, answers?, reasons? … }) => obj{ run, plan, changed, deeper, skipped … }
   ```
-- `hub/ctx_plan_expand`: Plan deeper: go on with a plan made by hub/ctx_plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. Tags: `read`.
+- `hub/plan_expand`: Plan deeper: go on with a plan made by hub/plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. Tags: `read`.
 
   ```text
   (obj{ run, under?, replan?, limits?, model? … }) => obj{ run, plan, markdown? … }
   ```
-- `hub/ctx_plan_research`: Research a plan made by hub/ctx_plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan.
+- `hub/plan_research`: Research a plan made by hub/plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan.
 
   ```text
   (obj{ run, focus?, guidance?, model?, sources, systems, target, limits? … }) => obj{ research, agent?, staged, questions, cost, time, stop, summary, notes … }
   ```
-- `hub/ctx_plan_approve`: Approve what a plan's research staged: per item, add it to context, keep the existing item it matches, use it instead of that item, keep both, or discard it; then the plan is linked to all its context and gets a summary item.
+- `hub/plan_approve`: Approve what a plan's research staged: per item, add it to context, keep the existing item it matches, use it instead of that item, keep both, or discard it; then the plan is linked to all its context and gets a summary item.
 
   ```text
   (obj{ run, items?, all?, confirm? … }) => obj{ run, applied, pending, rechecked, skipped, answered, planItem, links … }
   ```
-- `hub/ctx_plan_knob`: Use a quick knob of the plan viewer on one open question of a plan: more options, condense it, break it up, reword it simpler, research just it, park it (not now, or not known yet), ask for a recommendation with reasons, or undo the last knob.
+- `hub/plan_knob`: Use a quick knob of the plan viewer on one open question of a plan: more options, condense it, break it up, reword it simpler, research just it, park it (not now, or not known yet), ask for a recommendation with reasons, or undo the last knob.
 
   ```text
   (obj{ run, question, knob, text?, park?, options? … }) => obj{ run, question, knob, plan, notes, changed, cost, message, research? … }
@@ -8910,7 +8910,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj) => text
   ```
-- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/ctx_plan_research. A fn of the `hub/llm` kind.
+- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/plan_research. A fn of the `hub/llm` kind.
 
   ```text
   (obj) => text
@@ -9549,30 +9549,38 @@ This is the hub contract as the SDK declares it now:
 ### Which hub fns work with context questions, statuses and plans?
 
 Every context item is the answer to one question, with a status (**Context and commands**). These hub fns work with
-that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like any other hub fn:
+that; give them to an agent (`tools: [hub.fns.plan]`) or depend on them like any other hub fn:
 
 - **Finding:** `hub/ctx_search` compares a request with each item's question (`semanticOver: 'content'` compares with
   the text instead), returns items in use (`active` and `pending_removal`), and with `returnNotApplicable: true` also
   the questions a plan ruled out. A hit carries its question and, for an answered question, its answer in short.
-  `groups` narrows to some context groups (and those under them); `plan` (a `hub/ctx_plan` run) to one plan's context:
+  `groups` narrows to some context groups (and those under them); `plan` (a `hub/plan` run) to one plan's context:
   its answered questions, the context its research found and added, the existing items it relies on and its summary
   item, never what it discarded or replaced. `hub/ctx_load` and `hub/ctx_crawl` load what was found. No search a model
   makes returns `staged` items (context a plan's research found, waiting for approval).
-- **Planning:** `hub/ctx_plan` turns a request (`description`, with optional `limits`: `openQuestions` 60, `depth` 6,
+- **Planning:** `hub/plan` turns a request (`description`, with optional `limits`: `openQuestions` 60, `depth` 6,
   `minutes` 10, `cost` 2 dollars by default) into a decision tree: the questions that must be answered before the work
   can be planned, each with options, and the questions each option raises. Every question is a context item (named
-  like `hub/plan.q-1a2b3c4d`), shared between plans. The person answers on the plan's card; `hub/ctx_plan_get` reads
+  like `hub/plan.q-1a2b3c4d`), shared between plans. The person answers on the plan's card; `hub/plan_get` reads
   the plan as it is now (or as markdown), `hub/ctx_answer` picks options for the person when they answer in the chat
-  (questions under options not picked become `not_applicable`, each with why), and `hub/ctx_plan_expand` plans deeper
+  (questions under options not picked become `not_applicable`, each with why), and `hub/plan_expand` plans deeper
   under one question or writes its options again after its answer changed. Planning needs the plan and decision models.
   Planning is first class in a chat: the hub's own context item `hub/planning` (injected into `hub/chat*`) tells the
   chat agents when to plan, what a plan is, which buttons the person presses (Open on the plan's card; Plans on the
-  Context page), how research and approving work, and brings `hub/ctx_plan` into their tools from the first step;
-  `hub/ctx_plan_research` and the rest are named there for loading when needed.
+  Context page), how research and approving work, and brings `hub/plan` into their tools from the first step;
+  `hub/plan_research` and the rest are named there for loading when needed.
   Both take `model` to plan with another model this time: a model the person may use, by its id as the hub lists it,
   or a model category; one the hub doesn't offer, or one zero data retention rules out, is refused before the run
   starts, with why.
-- **Research:** `hub/ctx_plan_research` runs the plan agent (`hub/plan_agent`, an agent only the hub runs: its
+  `hub/plan` also takes `research`: the options of a research (`sources`, `systems`, `target`, and optionally
+  `guidance`, `model`, `limits`; `hub/plan_research`'s args without the plan and its question), checked before
+  planning starts. Once the plan is done (its result comes back to the caller at once), `hub/plan_research` starts as
+  a child of the plan's run with those options and waits on its approval card like any research; the plan records it
+  in `research` as `waiting`, then `running` and how it ended (`stopped`, with why, when it was denied or its options
+  refused). `research.model` is the plan agent's; `model` is the planner's. The plan fns lost their `ctx_` with this
+  (`hub/ctx_plan` was the old name of `hub/plan`, `hub/ctx_plan_research` of `hub/plan_research`, and so on): the
+  store migration renames them in stored runs, chat messages, policies, approvals and item switches.
+- **Research:** `hub/plan_research` runs the plan agent (`hub/plan_agent`, an agent only the hub runs: its
   visibility is `none`, so no model's search, API index or load offers it, and a model that names it is refused with
   what to call instead) on a plan, or on one question of it
   (`focus`): it reads with the read fns of the systems chosen (`systems`: `"all"`, or a list with instances), searches
@@ -9586,7 +9594,7 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   by class (new, updates, conflicts, duplicate) and the questions it added. `hub/plan_agent_get` and
   `hub/plan_agent_set` (admins) read and change the plan agent's settings (instructions, model, steps, the limits'
   defaults and ceilings, per-source caps, how staged items are checked); each change is a new version of the agent.
-- **Approving a plan:** `hub/ctx_plan_approve` decides what a plan's research staged, per item (`items`, each with a
+- **Approving a plan:** `hub/plan_approve` decides what a plan's research staged, per item (`items`, each with a
   `choice`: `add`, `keep_old`, `use_new`, `keep_both` or `discard`; left out, new → add, updates or conflicts →
   keep_old, duplicate → discard) or all at once (`all: 'new'` or `'all'`). An item staged longer ago than the plan
   agent's re-check days (7) has its web pages and files read again as the person and is checked against context again;
@@ -9598,7 +9606,7 @@ that; give them to an agent (`tools: [hub.fns.ctx_plan]`) or depend on them like
   the sources), whose links and choices reach every item: load it, crawl from it (`hub/ctx_crawl`) or search
   `hub/ctx_search { plan }` to carry the plan out, or to try again with the same context. The whole approval is
   undone with its run's turn.
-- **The plan viewer's knobs:** `hub/ctx_plan_knob` (people only: no model is offered it) changes one open question
+- **The plan viewer's knobs:** `hub/plan_knob` (people only: no model is offered it) changes one open question
   of a plan: `more_options` (the Plan role's model writes options it lacks; what each would raise waits in `later`),
   `condense` (fewer words, alike options merged, the questions under them moved over), `break_up` (two to four plainer
   questions take its place, each matched with context and given its options; it is ruled out while they stand),
@@ -10213,7 +10221,7 @@ const ContextUndo: ObjType<{ run: string; }>;
 
 const · `import { PLAN_APPROVE_UNDO } from '@fnloom/sdk'`
 
-How a run of `hub/ctx_plan_approve` is undone: its run (the context history puts each item back) and what it changed
+How a run of `hub/plan_approve` is undone: its run (the context history puts each item back) and what it changed
 in the plan itself (staged items' states, plan links, the questions it answered, the approved mark).
 
 ```ts

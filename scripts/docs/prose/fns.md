@@ -217,7 +217,7 @@ An entry (`CalendarEntry`, `@fnloom/core`) has an `id` unique in its source, a `
 (a page of a system, or `{ run }`). At most 1,000 per range, and the hub keeps only those that touch it; ranges are at
 most 100 days. A source that fails is named on the calendar and the others still show.
 
-**Planning research.** A plan's research (`hub/ctx_plan_research`) reads with the read fns of the systems a person
+**Planning research.** A plan's research (`hub/plan_research`) reads with the read fns of the systems a person
 chooses for it, so any fn whose mode is `read` can take part: the hub works the mode out deeply (what the fn calls
 counts), so declare `effects: { mode: 'read' }` on a fn that only reads, and never write anything in one (the research
 chat refuses every fn that isn't a read, whatever the chat it came from allows). The plan agent cites each piece it

@@ -611,7 +611,7 @@ const ContextUndo: ObjType<{ run: string; }>;
 
 const · `import { PLAN_APPROVE_UNDO } from '@fnloom/sdk'`
 
-How a run of `hub/ctx_plan_approve` is undone: its run (the context history puts each item back) and what it changed
+How a run of `hub/plan_approve` is undone: its run (the context history puts each item back) and what it changed
 in the plan itself (staged items' states, plan links, the questions it answered, the approved mark).
 
 ```ts

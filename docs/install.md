@@ -160,7 +160,7 @@ for your review.
 | | `FNLOOM_DICTATION_MODEL` | none: the browser's speech recognition | the model the composer's mic uses, e.g. `gpt-live-transcribe` on OpenAI (its text shows while you speak) |
 | | `FNLOOM_TRANSCRIBE_MODEL` | none | the model audio resources and recordings are transcribed with, e.g. `gpt-transcribe` on OpenAI |
 | | `FNLOOM_DECIDE_MODEL` | none | the decision model (fast typed yes/no and choice answers), e.g. `typesafe/jev-1.14` on OpenRouter; used for duplicate checks, suggestions and plans |
-| | `FNLOOM_PLAN_MODEL` | none | the model plans (`hub/ctx_plan`) write their questions and options with, e.g. `anthropic/claude-haiku-5.5` |
+| | `FNLOOM_PLAN_MODEL` | none | the model plans (`hub/plan`) write their questions and options with, e.g. `anthropic/claude-haiku-5.5` |
 | | `FNLOOM_METADATA_MODEL` | the decision model if it can write text, else the chat model | the model that fills in each context item's question, when and the rest |
 | | `FNLOOM_EMBEDDER_DOCUMENT`, `FNLOOM_EMBEDDER_QUERY` | `ollama/embeddinggemma:latest` (both) | the embedding models for what is stored and for searches (`<system or provider>/<model>`): by default EmbeddingGemma on the ollama system, once Search meaning › *Set up local search* has installed it (search is by words alone until then); an admin changes them under **Search meaning** |
 
@@ -427,7 +427,7 @@ The config each one takes:
   system does either way: [connect.md, "Use your own Google app"](connect.md#use-your-own-google-app). Microsoft has
   no way for an app to give up one person's access, so disconnecting deletes fnloom's copy of the tokens; remove the
   app at myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).
-- **Search by meaning**, suggestions and plans (`hub/ctx_plan`) need an embedder: ollama with an embedding model
+- **Search by meaning**, suggestions and plans (`hub/plan`) need an embedder: ollama with an embedding model
   (EmbeddingGemma by default), or an embedding model of a provider set up under **Models** (OpenAI `text-embedding-3-small`, Gemini, OpenRouter's embedding models: any whose
   vector size aeye knows), chosen under **Admin › Models › Roles › Search meaning** (`FNLOOM_EMBEDDER_DOCUMENT` and
   `FNLOOM_EMBEDDER_QUERY` are only the default, `ollama/embeddinggemma:latest`, until an admin chooses). Several Ollama instances serving the same model build

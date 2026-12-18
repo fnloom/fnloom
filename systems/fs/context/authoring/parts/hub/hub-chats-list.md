@@ -79,7 +79,7 @@ niche: "developer"
   ```text
   (obj) => text
   ```
-- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/ctx_plan_research. A fn of the `hub/llm` kind.
+- `hub/plan_agent`: The plan agent: researches a plan with read fns and stages the cited context it needs into a context group, for the person to approve with the plan. Only the hub runs it: to research a plan, call hub/plan_research. A fn of the `hub/llm` kind.
 
   ```text
   (obj) => text
