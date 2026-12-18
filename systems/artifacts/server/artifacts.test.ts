@@ -347,6 +347,58 @@ describe('artifacts: sheets, decks, pages and sharing', () => {
     expect((await running.run('import', { uri: 'hub://resources/uploads/plan.docx', kind: 'page' })).outcome).toMatchObject({ status: 'invalid-input' });
   });
 
+  it('styles a sheet: formats, layout, rules, a table look, validation, notes and links, protection; reads rule looks; exports and imports them', async () => {
+    const { kit: running } = await start();
+    const id = (await running.call('create', { kind: 'sheet', title: 'Tracker', source: '' })).result.artifact.id;
+    await running.call('sheet_set', { id, range: 'A1', values: [['Spring budget', null, null], ['Item', 'Cost', 'Status'], ['Rent', 1200, 'Open'], ['Food', 450, 'Done'], ['Total', '=SUM(B3:B4)', null]] });
+    await running.call('sheet_format', { id, range: 'B3:B5', format: 'currency', border: { sides: 'outer', style: 'medium' }, height: 28, strike: false, size: 12, font: 'mono', valign: 'middle', indent: 1 });
+    const layout = await running.call('sheet_layout', { id, merge: ['A1:C1'], hide: ['E:E'], gridlines: false, tab: '#0f766e', freeze: { rows: 2 }, protect: true, editable: ['B3:C4'] });
+    expect(layout.result.note).toContain('only B3:C4 can be changed');
+    expect((await running.run('sheet_layout', { id, merge: ['A3:B3'] })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'sheet', message: matching(/would hide B3/) }] } });
+    await running.call('sheet_rule', { id, range: 'B3:B4', rule: { kind: 'compare', op: '>', value: 1000, style: { fill: '#fde2e2' } } });
+    await running.call('sheet_rule', { id, range: 'B3:B4', rule: { kind: 'bar' } });
+    expect((await running.run('sheet_rule', { id, range: 'B3:B4', rule: { kind: 'compare', op: 'between', value: 1, style: { bold: true } } })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'rule', message: matching(/value2/) }] } });
+    expect((await running.run('sheet_rule', { id, range: 'B3:B4' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'rule' }] } });
+    await running.call('sheet_table_style', { id, range: 'A2:C5', look: 'banded', totals: true, filter: true });
+    await running.call('sheet_validate', { id, range: 'C3:C20', list: ['Open', 'Done'], message: 'Pick a status.' });
+    expect((await running.run('sheet_validate', { id, range: 'C3:C20' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'range', message: matching(/Give one of/) }] } });
+    const broken = await running.call('sheet_set', { id, range: 'C3', values: [['Later']] });
+    expect(broken.result.check.problems).toContainEqual(expect.objectContaining({ severity: 'warning', where: 'Sheet1!C3' }));
+    await running.call('sheet_set', { id, range: 'C3', values: [['Open']] });
+    await running.call('sheet_annotate', { id, cell: 'B3', note: 'From the lease.', link: 'https://example.com/lease' });
+    expect((await running.run('sheet_annotate', { id, cell: 'B3', link: 'nowhere' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'cell' }] } });
+    const looks = await running.call('sheet_looks', { id });
+    expect(looks.result.cells).toContainEqual(expect.objectContaining({ cell: 'B3', fill: '#fde2e2', bar: { color: '#638ec6', value: 1 } }));
+    expect((await running.call('sheet_looks', { id, range: 'B4' })).result.cells.map((cell) => cell.cell)).toEqual(['B4']);
+    expect((await running.run('sheet_looks', { id, sheet: 'Nope' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'sheet' }] } });
+    const outline = await running.call('sheet_outline', { id });
+    expect(outline.result.sheets[0]?.looks).toContain('merged A1:C1');
+    const source = Stored.parse(running.records('Artifact')[0]?.value).source;
+    for (const part of ['"merges"', '"hidden"', '"gridlines"', '"tab"', '"tables"', '"rules"', '"validations"', '"notes"', '"links"', '"protect"', '"heights"']) { expect(source).toContain(part); }
+    const file = await running.call('export', { id, format: 'xlsx' });
+    expect(file.result.format).toBe('xlsx');
+    const png = await running.call('render', { id });
+    expect(png.result.images).toHaveLength(1);
+  });
+
+  it('imports an XLSX with its looks: merges, rules, validation, notes, links, filter and protection', async () => {
+    const xlsx = toXlsx({ sheets: [{
+      name: 'Q1', cells: { A1: 'Title', A2: 'n', A3: 2, B3: 'Open' }, merges: ['A1:B1'], rules: [{ range: 'A3:A9', rule: { kind: 'bar' } }],
+      validations: [{ range: 'B3:B9', list: ['Open', 'Done'] }], notes: { A3: 'Counted twice.' }, links: { A2: 'https://example.com' },
+      tables: [{ range: 'A2:B9', look: 'plain', filter: true }], protect: { editable: ['B3:B9'] }, tab: '#ff8800',
+    }] });
+    const { kit: running } = await start({ xlsx });
+    const book = await running.call('import', { uri: 'hub://resources/uploads/book.xlsx' });
+    expect(book.result.lost).toEqual(['Charts and pictures are not kept.']);
+    const source = Stored.parse(running.records('Artifact')[0]?.value).source;
+    expect(source).toContain('"merges": ["A1:B1"]');
+    expect(source).toContain('"notes": {\n        "A3": "Counted twice."');
+    expect(source).toContain('{"range":"A3:A9","rule":{"kind":"bar"');
+    expect(source).toContain('{"range":"B3:B9","list":["Open","Done"]}');
+    expect(source).toContain('"protect": {"editable":["B3:B9"]}');
+    expect(source).toContain('"tab": "#ff8800"');
+  });
+
   it('changes a deck by slide id and exports it', async () => {
     const { kit: running } = await start();
     const id = (await running.call('create', { kind: 'deck', title: 'Launch', source: DECK })).result.artifact.id;

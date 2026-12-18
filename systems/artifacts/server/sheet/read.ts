@@ -5,7 +5,7 @@
  * the text search reads.
  */
 import type { ResultTable } from '@fnloom/core';
-import { a1, areaText, cellsOf, colName, isFormula, MAX_COL, MAX_ROW, shownText, tableColumn, usedArea, type Area, type Workbook } from '../../shared/sheet.ts';
+import { a1, areaText, cellsOf, colName, isFormula, MAX_COL, MAX_ROW, shownText, tableColumn, usedArea, type Area, type SheetData, type Workbook } from '../../shared/sheet.ts';
 import type { Evaluated } from './engine.ts';
 import { findRange, findSheet } from './ops.ts';
 
@@ -90,6 +90,24 @@ export interface SheetOutline {
   readonly header: string[];
   readonly charts: Array<{ title: string; type: string; range: string }>;
   readonly frozen?: { rows?: number | undefined; cols?: number | undefined } | undefined;
+  readonly looks?: string;
+}
+
+/** What else a sheet has, in words (merged cells, hidden rows and columns, rules, tables, validations, notes, links, protection). */
+export function looksOf(sheet: SheetData): string | undefined {
+  const count = (n: number, one: string, many: string) => (n === 0 ? [] : [`${String(n)} ${n === 1 ? one : many}`]);
+  const parts = [
+    ...(sheet.merges === undefined || sheet.merges.length === 0 ? [] : [`merged ${sheet.merges.slice(0, 6).join(', ')}${sheet.merges.length > 6 ? ', …' : ''}`]),
+    ...(sheet.hidden === undefined || sheet.hidden.length === 0 ? [] : [`hidden ${sheet.hidden.join(', ')}`]),
+    ...count(sheet.rules?.length ?? 0, 'rule', 'rules'),
+    ...(sheet.tables ?? []).map((table) => `a ${table.look} table on ${table.range}${table.filter === true ? ' with filters' : ''}`),
+    ...(sheet.validations ?? []).map((validation) => `${validation.list !== undefined ? 'a dropdown' : validation.number !== undefined ? 'a number rule' : 'a date rule'} on ${validation.range}`),
+    ...count(Object.keys(sheet.notes ?? {}).length, 'note', 'notes'),
+    ...count(Object.keys(sheet.links ?? {}).length, 'link', 'links'),
+    ...(sheet.gridlines === false ? ['no gridlines'] : []),
+    ...(sheet.protect === undefined ? [] : [`protected${sheet.protect.editable === undefined ? '' : ` (editable ${sheet.protect.editable.join(', ')})`}`]),
+  ];
+  return parts.length === 0 ? undefined : parts.join('; ');
 }
 
 /** The workbook at a glance: each sheet's used range, its first row's text, its formulas and errors, charts; the named ranges. */
@@ -107,6 +125,7 @@ export function outlineBook(evaluated: Evaluated): { sheets: SheetOutline[]; nam
       errors: [...(results?.values() ?? [])].filter((result) => result.error !== undefined).length,
       header, charts: (sheet.charts ?? []).map((chart) => ({ title: chart.title, type: chart.type, range: chart.range })),
       ...(sheet.frozen === undefined ? {} : { frozen: sheet.frozen }),
+      ...((looks) => (looks === undefined ? {} : { looks }))(looksOf(sheet)),
     };
   });
   return { sheets, names: Object.entries(evaluated.book.names ?? {}).map(([name, ref]) => ({ name, ref })) };

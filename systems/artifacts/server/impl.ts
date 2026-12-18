@@ -16,15 +16,17 @@ import { z } from 'zod';
 import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type Infer, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
-  artifacts, CellInput, colNumber, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
+  artifacts, CellInput, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
   type CheckResult, type ExportFormat, type SharedValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
 import {
-  addSheet, checkAssertions, checkSheet, clearRange, defineName, evaluate, evaluatedOf, fillRange, formatRange, fromCsv, fromXlsx, normalizeSheet, outlineBook, rangeTable,
-  readGrid, removeSheet, renameSheet, restructure, setCells, setChart, setFrozen, setWidths, sheetText, sortRange, sourceOf, type Changed,
+  addSheet, annotate, checkAssertions, checkSheet, clearRange, defineName, evaluate, evaluatedOf, fillRange, findRange, findSheet, formatRange, fromCsv, fromXlsx, layoutSheet,
+  normalizeSheet, outlineBook, rangeTable, readGrid, removeSheet, renameSheet, restructure, setCells, setChart, setFrozen, setHeights, setRule, setTableStyle, setValidation,
+  setWidths, sheetRuleLooks, sheetText, sortRange, sourceOf, type Changed,
 } from './sheet/index.ts';
+import { CellFormat, SheetRule, SheetValidation } from '../shared/sheet-style.ts';
 
 import { checkOf, checkSource } from './check.ts';
 import { checkRenderers, effectiveSettings, machineDefaults } from './config-checks.ts';
@@ -799,15 +801,19 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       },
       sheet_format: {
         run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'range', (book) => {
-          const { id: _id, range, reset, width, sheet, expect: _expect, ...look } = args;
-          const fields = Object.fromEntries(Object.entries(look).filter(([, value]) => value !== undefined));
+          const { id: _id, range, reset, width, height, sheet, expect: _expect, ...look } = args;
+          const fields = CellFormat.parse(Object.fromEntries(Object.entries(look).filter(([, value]) => value !== undefined)));
           let changed: Changed = { ok: true, book, changed: 0 };
           if (Object.keys(fields).length > 0 || reset === true) { changed = formatRange(book, range, fields, reset ?? false, sheet); }
           if (changed.ok && width !== undefined) {
             const widened = setWidths(changed.book, range, width, sheet);
             changed = widened.ok ? { ...widened, changed: changed.changed + widened.changed } : widened;
           }
-          if (changed.ok && changed.changed === 0) { return { ok: false, problem: 'Nothing to change: give a format field (format, bold, fill…), reset or width.' }; }
+          if (changed.ok && height !== undefined) {
+            const raised = setHeights(changed.book, range, height, sheet);
+            changed = raised.ok ? { ...raised, changed: changed.changed + raised.changed } : raised;
+          }
+          if (changed.ok && changed.changed === 0) { return { ok: false, problem: 'Nothing to change: give a format field (format, bold, fill, border…), reset, width or height.' }; }
           return changed;
         }),
         undo: (payload, ctx) => restore(ctx.data, payload),
@@ -861,6 +867,47 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const table = rangeTable(evaluated, args.range, args.header ?? true);
           if (!table.ok) { return ctx.invalid([{ path: 'range', message: table.problem }]); }
           return ctx.done(table.table);
+        },
+      },
+      sheet_layout: {
+        run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'sheet', (book) => layoutSheet(book, args.sheet, args)),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      sheet_rule: {
+        run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'rule', (book) => {
+          const rule = args.rule === undefined ? undefined : SheetRule.safeParse(args.rule);
+          if (rule !== undefined && !rule.success) { return { ok: false, problem: `The rule doesn't read: ${rule.error.issues.slice(0, 3).map((issue) => `${issue.path.join('.') || 'rule'}: ${issue.message}`).join('; ')}.` }; }
+          return setRule(book, args.range, rule?.data, args.remove === true, args.sheet);
+        }),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      sheet_table_style: {
+        run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'range', (book) => setTableStyle(book, args.range, args, args.sheet)),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      sheet_validate: {
+        run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'range', (book) => {
+          const { id: _id, sheet, expect: _expect, remove, ...fields } = args;
+          const validation = SheetValidation.safeParse(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)));
+          if (!validation.success) { return { ok: false, problem: `The validation doesn't read: ${validation.error.issues.slice(0, 3).map((issue) => `${issue.path.join('.') || 'validation'}: ${issue.message}`).join('; ')}.` }; }
+          return setValidation(book, validation.data, remove === true, sheet);
+        }),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      sheet_annotate: {
+        run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'cell', (book) => annotate(book, args.cell, args.note, args.link, args.sheet)),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      sheet_looks: {
+        async run(args, ctx) {
+          const record = await loadKind(ctx.data, args.id, 'sheet');
+          if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+          const read = readWorkbook(record.value.source);
+          if (!read.ok) { return ctx.invalid([{ path: 'id', message: read.problem }]); }
+          const found: { index: number; sheet: { name: string }; area?: Area } | string = args.range === undefined ? findSheet(read.book, args.sheet) : findRange(read.book, args.range, args.sheet);
+          if (typeof found === 'string') { return ctx.invalid([{ path: args.range === undefined ? 'sheet' : 'range', message: found }]); }
+          const looks = sheetRuleLooks(read.book, found.index, found.area);
+          return ctx.done({ sheet: found.sheet.name, cells: [...looks].map(([cell, look]) => ({ cell, ...look })) });
         },
       },
       // ─── Decks ───

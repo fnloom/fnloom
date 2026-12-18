@@ -220,6 +220,13 @@ const Shared = z.object({ shared: z.object({ id: z.string() }), updated: z.boole
 const Copied = z.object({ artifact: z.object({ id: z.string() }) });
 const DrawnResult = z.object({ result: z.record(z.string(), z.custom<Json>(() => true)) });
 const ImageRead = z.object({ uri: z.string() });
+const RuleLookRow = z.object({
+  cell: z.string(), fill: z.string().optional(), color: z.string().optional(), bold: z.boolean().optional(), italic: z.boolean().optional(),
+  icon: z.object({ glyph: z.string(), color: z.string() }).optional(), bar: z.object({ color: z.string(), value: z.number() }).optional(),
+});
+/** One cell's look under a sheet's rules. */
+export type RuleLookRow = z.infer<typeof RuleLookRow>;
+const Looks = z.object({ cells: z.array(RuleLookRow) });
 
 /** A fn by name. */
 const fnName = (name: string): QualifiedName => QualifiedName.parse(name);
@@ -332,6 +339,12 @@ export class Library {
       if (read.success) { found.set(embed.id, read.data.uri); }
     }));
     return resolveImageEmbeds(source, (id) => found.get(id));
+  }
+
+  /** Each cell's look under a sheet's conditional formatting, evaluated by the hub (or why not). */
+  async looks(id: string, sheet: string): Promise<RuleLookRow[] | { problem: string }> {
+    const parsed = Looks.safeParse(await this.#hub.readFn({ fn: fnName('artifacts/sheet_looks'), args: { id, sheet } }));
+    return parsed.success ? parsed.data.cells : { problem: 'The sheet\'s looks could not be read.' };
   }
 
   /** A widget run once, live, as its result for the app's result view (or why it can't be drawn). */

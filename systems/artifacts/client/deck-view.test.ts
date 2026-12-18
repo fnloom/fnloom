@@ -5,7 +5,7 @@
  */
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { defineComponent, h } from 'vue';
+import { h } from 'vue';
 import DeckSlides from './DeckSlides.vue';
 import { deckSlides } from './library.ts';
 
@@ -85,7 +85,7 @@ describe('the slide view', () => {
   it('draws slides with their pictures, panels, callouts, tables and brand', () => {
     const view = mount(DeckSlides, {
       props: { source: DECK },
-      slots: { default: defineComponent((props: { markdown: string }) => () => h('div', { class: 'md' }, props.markdown), { props: ['markdown'] }) },
+      slots: { default: (props: { markdown: string }) => h('div', { class: 'md' }, props.markdown) },
     });
     expect(view.findAll('[data-testid=deck-split]')).toHaveLength(2);
     expect(view.findAll('[data-testid=deck-backdrop]')).toHaveLength(1);

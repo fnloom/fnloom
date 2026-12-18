@@ -3,10 +3,13 @@
  * shows an error listed with its cell, its formula and what the error means. The root errors come first: a cell that
  * errs only because it reads another erring cell is gathered into one line after them, and a circular reference is
  * one problem naming the cells in the loop. Named ranges, charts and format ranges that don't point anywhere, and an
- * empty workbook, are problems too. Assertions (`sheet_check`) are checked against evaluated values.
+ * empty workbook, are problems too; so are merges that overlap or hide a value, rule, table, validation and hidden
+ * ranges that don't read, notes and links on keys that aren't cells or links that go nowhere, and (as warnings)
+ * cells whose values break their range's validation. Assertions (`sheet_check`) are checked against evaluated values.
  */
 import type { Problem } from '../../shared/types.ts';
-import { a1, cellLines, parseCell, parseRange, readWorkbook, type Workbook } from '../../shared/sheet.ts';
+import { a1, areaText, cellLines, inArea, MAX_COL, MAX_ROW, parseCell, parseRange, readWorkbook, usedArea, type SheetData, type Workbook } from '../../shared/sheet.ts';
+import { breaks, isCellAddress, linkTarget, listItems, mergeAreas, overlaps } from '../../shared/sheet-look.ts';
 import { evaluate, type CellResult, type Evaluated } from './engine.ts';
 import { findRange, findSheet } from './ops.ts';
 import { refsOf } from './refs.ts';
@@ -85,6 +88,7 @@ export function problemsOf(evaluated: Evaluated, lines: ReadonlyMap<string, numb
     problems.push({ severity: 'error', message: `${String(followers.length)} more ${followers.length === 1 ? 'cell shows an error' : 'cells show errors'} only because ${followers.length === 1 ? 'it reads' : 'they read'} the cells above: ${names}${followers.length > 8 ? ', …' : ''}. Fixing those fixes these.`, ...(last === undefined ? {} : { ...at(last.sheet, last.key), where: names }) });
   }
   problems.push(...structureProblems(book));
+  for (const sheet of book.sheets) { problems.push(...lookProblems(book, sheet, evaluated.sheets.find((each) => each.name === sheet.name)?.cells, at)); }
   return problems;
 }
 
@@ -104,6 +108,78 @@ function structureProblems(book: Workbook): Problem[] {
     }
   }
   if (book.sheets.every((sheet) => Object.keys(sheet.cells).length === 0)) { problems.push({ severity: 'warning', message: 'The workbook is empty: set cells with artifacts/sheet_set.' }); }
+  return problems;
+}
+
+/** A sheet's merges, looks, validations, notes and links that don't hold together. */
+function lookProblems(book: Workbook, sheet: SheetData, results: ReadonlyMap<string, CellResult> | undefined, at: (sheet: string, key: string) => { where: string; line?: number }): Problem[] {
+  const problems: Problem[] = [];
+  const where = (range: string) => ({ where: `${sheet.name}!${range}` });
+  const own = (range: string) => { const read = parseRange(range); return read === undefined || read.sheet !== undefined ? undefined : read.area; };
+  const merges = mergeAreas(sheet);
+  for (const range of sheet.merges ?? []) {
+    if (own(range) === undefined) { problems.push({ severity: 'error', message: `The merged range "${range}" on ${sheet.name} is not a range of this sheet (A1:D1).`, ...where(range) }); }
+  }
+  merges.forEach((merge, index) => {
+    const clash = merges.slice(index + 1).find((other) => overlaps(merge, other));
+    if (clash !== undefined) { problems.push({ severity: 'error', message: `The merged ranges ${areaText(merge)} and ${areaText(clash)} on ${sheet.name} overlap: unmerge one (artifacts/sheet_layout).`, ...where(areaText(merge)) }); }
+  });
+  for (const key of Object.keys(sheet.cells)) {
+    const cell = parseCell(key);
+    const merge = cell === undefined ? undefined : merges.find((each) => inArea(cell, each));
+    if (cell !== undefined && merge !== undefined && !(cell.row === merge.top && cell.col === merge.left)) {
+      problems.push({ severity: 'error', message: `${sheet.name}!${key} is inside the merged ${areaText(merge)}, so it never shows: only ${a1({ row: merge.top, col: merge.left })} does. Move the value there (or elsewhere), or unmerge.`, ...at(sheet.name, key) });
+    }
+  }
+  const ranges: Array<[string, string]> = [
+    ...(sheet.rules ?? []).map((entry): [string, string] => ['rule', entry.range]),
+    ...(sheet.tables ?? []).map((table): [string, string] => ['table', table.range]),
+    ...(sheet.validations ?? []).map((validation): [string, string] => ['validation', validation.range]),
+    ...(sheet.hidden ?? []).map((range): [string, string] => ['hidden', range]),
+    ...(sheet.protect?.editable ?? []).map((range): [string, string] => ['editable', range]),
+  ];
+  for (const [what, range] of ranges) {
+    if (own(range) === undefined) { problems.push({ severity: 'error', message: `The ${what} range "${range}" on ${sheet.name} is not a range of this sheet.`, ...where(range) }); }
+  }
+  for (const [kind, record] of [['note', sheet.notes], ['link', sheet.links]] as const) {
+    for (const key of Object.keys(record ?? {})) {
+      if (!isCellAddress(key)) { problems.push({ severity: 'error', message: `The ${kind} on "${key}" on ${sheet.name} is not on a cell (A1, B12).`, ...where(key) }); }
+    }
+  }
+  for (const [key, link] of Object.entries(sheet.links ?? {})) {
+    const target = linkTarget(link);
+    if (target === undefined) { problems.push({ severity: 'error', message: `The link on ${sheet.name}!${key} ("${link}") goes nowhere: give https://…, mailto:… or a place in the workbook (Summary!A1).`, ...where(key) }); continue; }
+    if (target.kind === 'internal' && target.sheet !== undefined && !book.sheets.some((each) => each.name.toLowerCase() === target.sheet?.toLowerCase())) {
+      problems.push({ severity: 'error', message: `The link on ${sheet.name}!${key} goes to ${link}, but there is no sheet ${target.sheet}.`, ...where(key) });
+    }
+  }
+  const used = usedArea(sheet);
+  for (const validation of sheet.validations ?? []) {
+    const area = own(validation.range);
+    if (area === undefined) { continue; }
+    if (typeof validation.list === 'string') {
+      const range = parseRange(validation.list.replace(/^=/, ''));
+      const sheetOf = range?.sheet ?? sheet.name;
+      if (range === undefined || !book.sheets.some((each) => each.name.toLowerCase() === sheetOf.toLowerCase())) {
+        problems.push({ severity: 'error', message: `The dropdown on ${sheet.name}!${validation.range} reads its items from "${validation.list}", which is not a range of the workbook.`, ...where(validation.range) });
+        continue;
+      }
+    }
+    const items = listItems(book, sheet.name, validation);
+    const broken: string[] = [];
+    let message = '';
+    for (const [key, result] of results ?? []) {
+      const cell = parseCell(key);
+      if (cell === undefined || !inArea(cell, area) || (used !== undefined && (area.bottom === MAX_ROW || area.right === MAX_COL) && !inArea(cell, used))) { continue; }
+      const value = result.error !== undefined ? result.error : result.value;
+      const why = breaks(validation, value, items);
+      if (why !== undefined) { broken.push(key); message = why; }
+    }
+    if (broken.length > 0) {
+      const first = broken[0] ?? '';
+      problems.push({ severity: 'warning', message: `${broken.length === 1 ? `${sheet.name}!${first} breaks` : `${String(broken.length)} cells of ${sheet.name}!${validation.range} break`} its validation (${message.replace(/\.$/, '')}): ${broken.slice(0, 8).join(', ')}${broken.length > 8 ? ', …' : ''}.`, ...at(sheet.name, first) });
+    }
+  }
   return problems;
 }
 

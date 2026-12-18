@@ -26,6 +26,7 @@ import { images } from '@fnloom/system-images';
 import { ResultTable } from '@fnloom/core';
 import { ginAs } from '@fnloom/sdk';
 import { SHEET_CHARTS } from './sheet.ts';
+import { BORDER_SIDES, BORDER_STYLES, CELL_FONTS, COMPARE_OPS, ICON_SETS, TABLE_LOOKS } from './sheet-style.ts';
 import {
   ArtifactShape, ArtifactView, Before, BuiltKind, Check, Exported, ExpectArg, Format, IdArg, Kind, RenderedImage, SharedShape, Written,
 } from './types.ts';
@@ -37,6 +38,8 @@ export * from './config.ts';
 export * from './types.ts';
 export * from './embeds.ts';
 export * from './sheet.ts';
+export * from './sheet-style.ts';
+export * from './sheet-look.ts';
 export * from './sandbox.ts';
 
 /** A chart series' colour. */
@@ -49,11 +52,25 @@ const CellValue = g.or([g.num(), g.bool(), g.text()]);
 const ColourArg = g.text({ pattern: '^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' });
 /** What a sheet write returns: the artifact, its check, how many cells changed and a note. */
 const SheetWritten = g.obj({ artifact: ArtifactView, check: Check, changed: g.num({ min: 0, whole: true }), note: g.optional(g.text()) });
+/** A rule's look on the cells it matches. */
+const RuleStyleArg = g.field(g.obj({ fill: g.optional(ColourArg), color: g.optional(ColourArg), bold: g.optional(g.bool()) }), { docs: 'What a matching cell gets: fill, text color (#rrggbb), bold.' });
+/** A conditional formatting rule. */
+const SheetRuleArg = g.or([
+  g.obj({ kind: g.literal('scale'), colors: g.field(g.list(ColourArg, { minLength: 2, maxLength: 3 }), { docs: 'Low to high: 2 colours, or 3 with a middle one.' }) }),
+  g.obj({ kind: g.literal('bar'), color: g.optional(ColourArg) }),
+  g.obj({ kind: g.literal('icons'), set: g.enum(ICON_SETS) }),
+  g.obj({ kind: g.literal('compare'), op: g.enum(COMPARE_OPS), value: g.or([g.num(), g.text({ maxLength: 200 })]), value2: g.field(g.optional(g.or([g.num(), g.text({ maxLength: 200 })])), { docs: 'between: the upper end.' }), style: RuleStyleArg }),
+  g.obj({ kind: g.literal('text'), contains: g.text({ minLength: 1, maxLength: 200 }), style: RuleStyleArg }),
+  g.obj({ kind: g.enum(['top', 'bottom']), count: g.num({ min: 1, max: 1000, whole: true }), percent: g.optional(g.bool()), style: RuleStyleArg }),
+  g.obj({ kind: g.enum(['duplicates', 'blanks', 'errors', 'above-average', 'below-average']), style: RuleStyleArg }),
+  g.obj({ kind: g.literal('formula'), formula: g.field(g.text({ minLength: 2, maxLength: 1000 }), { docs: 'True for a cell to match, written for the range\'s first cell: =$C2>1000.' }), style: RuleStyleArg }),
+]);
 /** One sheet in an outline. */
 const SheetOutlineShape = g.obj({
   name: g.text(), used: g.text(), cells: g.num({ min: 0, whole: true }), formulas: g.num({ min: 0, whole: true }), errors: g.num({ min: 0, whole: true }),
   header: g.list(g.text()), charts: g.list(g.obj({ title: g.text(), type: g.text(), range: g.text() })),
   frozen: g.optional(g.obj({ rows: g.optional(g.num({ min: 0, whole: true })), cols: g.optional(g.num({ min: 0, whole: true })) })),
+  looks: g.field(g.optional(g.text()), { docs: 'What else the sheet has: merged cells, hidden rows and columns, rules, tables, validations, notes, links, protection.' }),
 });
 /** A range as a table (what widgets draw). */
 const SheetTable = ginAs(ResultTable);
@@ -127,7 +144,7 @@ export const artifacts = system('artifacts', {
     { name: 'artifacts', title: 'Artifacts', description: 'Make, read, find, change, check, render, export and share the person\'s artifacts.' },
     { name: 'documents', title: 'Documents', description: 'Read and change a Markdown document by its sections.' },
     { name: 'diagrams', title: 'Diagrams', description: 'Read a Mermaid diagram\'s nodes and edges.' },
-    { name: 'sheets', title: 'Sheets', description: 'Read and change a spreadsheet by A1 range: cells, formulas, rows, columns, formats, sheets, names, sorting and charts.' },
+    { name: 'sheets', title: 'Sheets', description: 'Read and change a spreadsheet by A1 range: cells, formulas, rows, columns, formats, borders, merged cells, conditional formatting, table looks, dropdowns, notes, links, protection, sheets, names, sorting and charts.' },
     { name: 'decks', title: 'Decks', description: 'Read and change a slide deck by slide id: slides, layouts, notes, each slide\'s own background, and the deck\'s look and brand (footer, numbers, logo).' },
     { name: 'pages', title: 'Pages', description: 'Read and change an HTML page by CSS selector.' },
   ],
@@ -675,17 +692,28 @@ export const artifacts = system('artifacts', {
       }),
       sheet_format: fn({
         group: 'sheets',
-        description: 'Format a range of a sheet artifact: a number format (Excel\'s codes: "$#,##0.00", "0.0%", "yyyy-mm-dd"), bold, italic, underline, text and fill colours, alignment, wrapping; and column widths.',
-        instructions: 'Use it after the numbers are in: currency and percent formats, a bold header row, a total row with a fill. Fields left out keep what the range had; `reset` true drops the formats inside the range first. `width` (pixels, about 7 per character) sets the width of every column the range covers. Colours are #rrggbb.',
+        description: 'Format a range of a sheet artifact: a number format (a preset or Excel\'s codes), bold, italic, underline, strikethrough, font size and font, text and fill colours, alignment (across and up-down), wrapping, indent and borders; and column widths and row heights.',
+        instructions: [
+          'Use it after the numbers are in: currency and percent formats, a bold header row, a total row with a fill and a line above it. Fields left out keep what the range had; `reset` true drops the formats inside the range first. Colours are #rrggbb.',
+          '`format` is a preset (currency $1,234.50, percent 12.5%, date 2026-01-31, thousands 1,234, accounting) or Excel\'s code ("0.00", "#,##0", "mmm d, yyyy").',
+          '`border` draws lines on the range: `sides` all (every cell boxed), outer (around the range), inner (between its cells), top, bottom, left, right, or none (takes the range\'s lines away); `style` thin (default), medium, thick, double, dotted or dashed; `color`. A second call on the same range with other sides adds to the lines it has (outer thick, then inner thin).',
+          '`width` (pixels, about 7 per character) sets the width of every column the range covers; `height` (pixels, 20 is one line) the height of every row it covers. For a whole table look in one call, use artifacts/sheet_table_style; for colours that follow the values, artifacts/sheet_rule.',
+        ].join(' '),
         args: g.obj({
           id: IdArg,
           range: g.field(g.text({ minLength: 1 }), { docs: 'An A1 range (B2:B20, A1:F1, C:C).' }),
-          format: g.field(g.optional(g.text({ minLength: 1, maxLength: 100 })), { docs: 'A number format code.' }),
-          bold: g.optional(g.bool()), italic: g.optional(g.bool()), underline: g.optional(g.bool()),
+          format: g.field(g.optional(g.text({ minLength: 1, maxLength: 100 })), { docs: 'currency, percent, date, thousands, accounting, or a number format code.' }),
+          bold: g.optional(g.bool()), italic: g.optional(g.bool()), underline: g.optional(g.bool()), strike: g.optional(g.bool()),
+          size: g.field(g.optional(g.num({ min: 6, max: 48 })), { docs: 'Font size in points (11 is normal).' }),
+          font: g.field(g.optional(g.enum(CELL_FONTS)), { docs: 'sans, serif or mono.' }),
           color: g.field(g.optional(ColourArg), { docs: 'Text colour, #rrggbb.' }),
           fill: g.field(g.optional(ColourArg), { docs: 'Fill colour, #rrggbb.' }),
           align: g.optional(g.enum(['left', 'center', 'right'])),
+          valign: g.field(g.optional(g.enum(['top', 'middle', 'bottom'])), { docs: 'Up-down alignment in a tall row or merged cell.' }),
           wrap: g.optional(g.bool()),
+          indent: g.field(g.optional(g.num({ min: 0, max: 10, whole: true })), { docs: 'Indent levels from the left.' }),
+          border: g.field(g.optional(g.obj({ sides: g.enum(BORDER_SIDES), style: g.optional(g.enum(BORDER_STYLES)), color: g.optional(ColourArg) })), { docs: 'Lines: sides all, outer, inner, top, bottom, left, right or none; style; color.' }),
+          height: g.field(g.optional(g.num({ min: 4, max: 1000, whole: true })), { docs: 'The height of the range\'s rows in pixels.' }),
           reset: g.field(g.optional(g.bool()), { docs: 'Drop the formats inside the range first.' }),
           width: g.field(g.optional(g.num({ min: 10, max: 1000, whole: true })), { docs: 'The width of the range\'s columns in pixels.' }),
           sheet: SheetArg,
@@ -697,6 +725,8 @@ export const artifacts = system('artifacts', {
           { args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:B20', format: '$#,##0.00' } },
           { args: { id: 'rec_01JSHE0000000000000000000', range: 'A1:D1', bold: true, fill: '#eef2ff' }, note: 'A header row.' },
           { args: { id: 'rec_01JSHE0000000000000000000', range: 'A:A', width: 180 }, note: 'A wider first column.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:D13', format: 'currency', border: { sides: 'outer', style: 'medium' } }, note: 'Money with a box around it.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A14:D14', bold: true, border: { sides: 'top', style: 'double' } }, note: 'A totals row.' },
         ],
         status: phases('Formatting {args.range}…', 'Formatted {args.range}', 'Formatting {args.range} failed', 'Formatting cells'),
         effects: WRITE,
@@ -826,6 +856,165 @@ export const artifacts = system('artifacts', {
         returns: SheetTable,
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000', range: 'Budget!A1:C13' } }],
         status: phases('Reading {args.range}…', 'Read {args.range}', 'Reading {args.range} failed', 'Reading ranges'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      sheet_layout: fn({
+        group: 'sheets',
+        description: 'Lay out a sheet of a sheet artifact: merge and unmerge cells, hide and show rows and columns, gridlines on or off, the tab\'s colour, frozen panes, and protection (every cell locked in the XLSX but the editable ranges).',
+        instructions: [
+          'Use it for a title over a table (merge A1:F1, then center it with artifacts/sheet_format), to tuck away helper columns (hide C:D), for a clean report look (gridlines false), to colour a tab, to keep headers in view (freeze {rows: 1}), or to make a form whose inputs are the only cells that can change.',
+          'A merged range shows its first cell\'s value across the whole range: the other cells must be empty (a write into them is a check error). `hide` and `show` take whole columns (C:D) or rows (5:7). `tab` null takes the colour away; freeze 0 unfreezes.',
+          '`protect` true locks every cell of the sheet in the XLSX but the `editable` ranges (blocks like B2:B20); no password, so it guards against slips. protect false takes it away. Protection shows only in the XLSX.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          merge: g.field(g.optional(g.list(g.text({ minLength: 1 }), { maxLength: 100 })), { docs: 'Ranges to merge (A1:D1).' }),
+          unmerge: g.field(g.optional(g.list(g.text({ minLength: 1 }), { maxLength: 100 })), { docs: 'Ranges whose merges to undo (any merge they touch).' }),
+          hide: g.field(g.optional(g.list(g.text({ minLength: 1 }), { maxLength: 100 })), { docs: 'Columns (C:D) or rows (5:7) to hide.' }),
+          show: g.field(g.optional(g.list(g.text({ minLength: 1 }), { maxLength: 100 })), { docs: 'Columns or rows to show again.' }),
+          gridlines: g.field(g.optional(g.bool()), { docs: 'false hides the gridlines.' }),
+          tab: g.field(g.optional(g.nullable(ColourArg)), { docs: 'The tab\'s colour, #rrggbb; null takes it away.' }),
+          freeze: g.field(g.optional(g.obj({ rows: g.optional(g.num({ min: 0, max: 100, whole: true })), cols: g.optional(g.num({ min: 0, max: 50, whole: true })) })), { docs: 'Rows and columns kept in view (0 unfreezes).' }),
+          protect: g.field(g.optional(g.bool()), { docs: 'Lock the sheet in the XLSX (true), or unlock it (false).' }),
+          editable: g.field(g.optional(g.list(g.text({ minLength: 1 }), { maxLength: 100 })), { docs: 'The ranges people can still change when it is protected (B2:B20).' }),
+          sheet: SheetArg,
+          expect: ExpectArg,
+        }),
+        returns: SheetWritten,
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', merge: ['A1:F1'], freeze: { rows: 2 }, gridlines: false } },
+          { args: { id: 'rec_01JSHE0000000000000000000', sheet: 'Form', protect: true, editable: ['B2:B12'], tab: '#2563eb' }, note: 'A form whose answers are the only cells that change.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', hide: ['E:F'] } },
+        ],
+        status: phases('Laying out {args.id}…', 'Laid out {output.artifact.title}', 'Laying out failed', 'Laying out sheets'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      sheet_rule: fn({
+        group: 'sheets',
+        description: 'Conditional formatting on a range of a sheet artifact: colour scales, data bars, icons, and rules that colour cells that compare to a value, contain text, are in the top or bottom, duplicates, blanks, errors, above or below average, or match a formula. Shown live in the app, in pictures and in the XLSX.',
+        instructions: [
+          'Use it so the numbers explain themselves: a heat map (scale), bars in the cells (bar), up/down arrows or traffic lights (icons), overdue or over-budget cells in red (compare, formula).',
+          'Rules: {kind: "scale", colors: [low, high] or [low, mid, high]}; {kind: "bar", color?}; {kind: "icons", set: arrows | traffic | stars | flags}; {kind: "compare", op: > >= < <= = != between, value, value2?, style}; {kind: "text", contains, style}; {kind: "top" | "bottom", count, percent?, style}; {kind: "duplicates" | "blanks" | "errors" | "above-average" | "below-average", style}; {kind: "formula", formula: "=$C2>1000", style} (written for the range\'s first cell; $ fixes the column so the whole row colours). `style` is {fill?, color?, bold?}.',
+          'A rule of the same kind on the same range replaces the one there (a compare rule: of the same op). Rules listed first win where they overlap. `remove` true takes the range\'s rules away (only those of `rule`.kind when a rule is given).',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          range: g.field(g.text({ minLength: 1 }), { docs: 'The cells the rule looks at and colours (B2:B20).' }),
+          rule: g.field(g.optional(SheetRuleArg), { docs: 'The rule (by kind).' }),
+          remove: g.field(g.optional(g.bool()), { docs: 'Take the range\'s rules away.' }),
+          sheet: SheetArg,
+          expect: ExpectArg,
+        }),
+        returns: SheetWritten,
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'C2:C13', rule: { kind: 'scale', colors: ['#f8696b', '#ffeb84', '#63be7b'] } } },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'D2:D13', rule: { kind: 'bar', color: '#638ec6' } } },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:B13', rule: { kind: 'compare', op: '>', value: 1000, style: { fill: '#fde2e2', color: '#b91c1c' } } }, note: 'Over budget in red.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:E40', rule: { kind: 'formula', formula: '=$E2="Done"', style: { color: '#6b7280' } } }, note: 'Grey out finished rows.' },
+        ],
+        status: phases('Adding a rule to {args.range}…', 'Ruled {args.range}', 'Adding a rule failed', 'Adding rules'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      sheet_table_style: fn({
+        group: 'sheets',
+        description: 'Give a range of a sheet artifact a table look in one call: plain, banded, header, ledger or accent (header row, banded or ruled rows) in a colour, with a totals row and filter buttons. Kept once and laid out again when rows are added, so it stays right.',
+        instructions: [
+          'Use it on any table (its first row is the header): it beats formatting rows one by one, and grows with the table when rows are inserted inside it. Looks: plain (bold header, a line under it), banded (filled header, every other row tinted), header (filled header, light grid), ledger (lines under each row), accent (coloured header text, tinted bands); none takes the look away.',
+          '`color` (#rrggbb) is the table\'s colour; `totals` makes the last row bold with a line above; `filter` adds filter buttons to the header in the XLSX (one range per sheet). Formats from artifacts/sheet_format are laid over the look.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          range: g.field(g.text({ minLength: 1 }), { docs: 'The table, header row first (A1:E20).' }),
+          look: g.enum(TABLE_LOOKS),
+          color: g.optional(ColourArg),
+          totals: g.field(g.optional(g.bool()), { docs: 'The last row is a totals row.' }),
+          filter: g.field(g.optional(g.bool()), { docs: 'Filter buttons on the header row (XLSX).' }),
+          sheet: SheetArg,
+          expect: ExpectArg,
+        }),
+        returns: SheetWritten,
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A1:E13', look: 'banded', color: '#0f766e', totals: true, filter: true } },
+        ],
+        status: phases('Styling {args.range}…', 'Styled {args.range}', 'Styling {args.range} failed', 'Styling tables'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      sheet_validate: fn({
+        group: 'sheets',
+        description: 'Say what a range of a sheet artifact accepts: a dropdown list (its items, or a range that holds them), numbers between limits, or dates. The app shows a dropdown and refuses other input; the XLSX keeps it; the check lists cells that break it.',
+        instructions: [
+          'Use it for trackers and forms: a Status column with Open / In progress / Done, a quantity that is a whole number from 0, a date after the start date.',
+          'Give one of `list` (["Open", "Done"], or a range like Lists!A2:A9 whose cells are the items), `number` ({min?, max?, whole?}) or `date` ({after?, before?} as yyyy-mm-dd). `message` is what a person sees when a value is refused. A validation on the same range replaces the one there; `remove` true takes it away.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          range: g.field(g.text({ minLength: 1 }), { docs: 'The cells it applies to (C2:C200).' }),
+          list: g.field(g.optional(g.or([g.list(g.text({ minLength: 1, maxLength: 255 }), { minLength: 1, maxLength: 200 }), g.text({ minLength: 1, maxLength: 200 })])), { docs: 'The items, or a range holding them (Lists!A2:A9).' }),
+          number: g.field(g.optional(g.obj({ min: g.optional(g.num()), max: g.optional(g.num()), whole: g.optional(g.bool()) })), { docs: 'Numbers between min and max; whole for whole numbers.' }),
+          date: g.field(g.optional(g.obj({ after: g.optional(g.text({ minLength: 8, maxLength: 10 })), before: g.optional(g.text({ minLength: 8, maxLength: 10 })) })), { docs: 'Dates on or after / before, yyyy-mm-dd.' }),
+          message: g.field(g.optional(g.text({ minLength: 1, maxLength: 255 })), { docs: 'Shown when a value is refused.' }),
+          remove: g.field(g.optional(g.bool()), { docs: 'Take the range\'s validation away.' }),
+          sheet: SheetArg,
+          expect: ExpectArg,
+        }),
+        returns: SheetWritten,
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'D2:D200', list: ['Open', 'In progress', 'Done'], message: 'Pick a status.' } },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'C2:C200', number: { min: 0, whole: true } } },
+        ],
+        status: phases('Validating {args.range}…', 'Validated {args.range}', 'Validating {args.range} failed', 'Validating ranges'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      sheet_annotate: fn({
+        group: 'sheets',
+        description: 'Put a note (a cell comment) or a link on a cell of a sheet artifact, or take one away with null. Notes show as a corner mark with the note on hover; links open a web or mail address or go to a place in the workbook.',
+        instructions: '`note` is the text of the cell\'s comment (where a number came from, what to fill in). `link` is https://…, mailto:… or a place in the workbook (Summary!A1); the cell keeps its own text, so write the label with artifacts/sheet_set. Both go into the XLSX as comments and hyperlinks.',
+        args: g.obj({
+          id: IdArg,
+          cell: g.field(g.text({ minLength: 2, maxLength: 40 }), { docs: 'One cell (B2, Budget!B2).' }),
+          note: g.field(g.optional(g.nullable(g.text({ minLength: 1, maxLength: 2000 }))), { docs: 'The note; null removes it.' }),
+          link: g.field(g.optional(g.nullable(g.text({ minLength: 1, maxLength: 2000 }))), { docs: 'The link; null removes it.' }),
+          sheet: SheetArg,
+          expect: ExpectArg,
+        }),
+        returns: SheetWritten,
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', cell: 'B4', note: 'From the March bank statement.' } },
+          { args: { id: 'rec_01JSHE0000000000000000000', cell: 'A1', link: 'Summary!A1' }, note: 'A link to another sheet.' },
+        ],
+        status: phases('Annotating {args.cell}…', 'Annotated {args.cell}', 'Annotating {args.cell} failed', 'Annotating cells'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      sheet_looks: fn({
+        group: 'sheets',
+        description: 'How the conditional formatting of a sheet artifact\'s sheet looks on its cells, evaluated: each cell a rule changes, with its fill, text colour, bold, icon and data bar.',
+        instructions: 'The app\'s grid calls it to draw rules as they evaluate; to see a sheet yourself, artifacts/render draws it with its rules.',
+        args: g.obj({ id: IdArg, sheet: SheetArg, range: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Only these cells (default the whole sheet).' }) }),
+        returns: g.obj({
+          sheet: g.text(),
+          cells: g.list(g.obj({
+            cell: g.text(), fill: g.optional(g.text()), color: g.optional(g.text()), bold: g.optional(g.bool()), italic: g.optional(g.bool()),
+            icon: g.optional(g.obj({ glyph: g.text(), color: g.text() })), bar: g.optional(g.obj({ color: g.text(), value: g.num({ min: 0, max: 1 }) })),
+          })),
+        }),
+        examples: [{ args: { id: 'rec_01JSHE0000000000000000000', sheet: 'Budget' } }],
+        status: phases('Reading the looks of {args.id}…', 'Read the looks of {output.sheet}', 'Reading looks failed', 'Reading looks'),
         effects: READ,
         tags: ['artifacts', 'read'],
       }),
@@ -1056,8 +1245,10 @@ export const artifacts = system('artifacts', {
           '- Ranges are A1 ranges (B2:D20, C:C, 3:5); a sheet other than the first is named first (Budget!A1:D20).',
           '- Every sheet write recalculates and returns a check that lists each cell showing an error, with its formula and what the error means; cells that err only because they read an erring cell are listed after. Fix the first ones.',
           '- artifacts/sheet_read shows a range as a grid (values, formulas or both); artifacts/sheet_outline the whole workbook. Format with artifacts/sheet_format (number formats like "$#,##0.00" and "0%", bold headers, widths), add rows and columns with artifacts/sheet_rows and artifacts/sheet_cols (references follow), test with artifacts/sheet_check and assertions.',
+          '- Make it look finished: artifacts/sheet_format for number presets (currency, percent, date), fonts, borders (outer, inner, top…), indents and row heights; artifacts/sheet_table_style for a whole table look in one call (banded rows, a totals row, filter buttons); artifacts/sheet_layout to merge a title across columns, hide helper columns, turn gridlines off, colour a tab, freeze headers and protect a form; artifacts/sheet_rule for colours that follow the values (scales, data bars, icons, over-limit cells in red).',
+          '- Make it work like a form or tracker: artifacts/sheet_validate gives a column a dropdown or limits (the app refuses other input; the check lists cells that break it); artifacts/sheet_annotate puts a note or a link on a cell. Inserted or deleted rows and columns move all of these with them; a sort moves notes and links with their rows.',
           '- Charts: artifacts/sheet_chart over a range whose first column holds the categories and first row the names (bars, stacked, 100%, lines, areas, pies, waterfall, pareto, bars with a line, radar), with its colours, legend, value axis (title, number format, min, max) and value labels; it draws live under the sheet, and goes into documents and decks as a ```widget fence with "sheet".',
-          '- Exports: xlsx (formulas and values), csv (one sheet\'s values), json, png (a range, with the sheet\'s charts).',
+          '- Exports: xlsx (formulas and values, formats, borders, merges, rules, dropdowns, notes, links, filters and protection), csv (one sheet\'s values), json, png (a range as it looks, with the sheet\'s charts; dropdowns and protection have no look in a picture).',
           '',
           '## Decks',
           '',

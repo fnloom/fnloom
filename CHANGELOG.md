@@ -20,6 +20,22 @@ same version.
   look the app draws it in (`charts: "picture"` on artifacts/export keeps pictures; waterfalls, paretos and bars with a
   line stay pictures). `npm run preview:shots -w @fnloom/system-artifacts` shoots the slide view.
 
+- **Sheets look finished, in the app, their pictures and their Excel files**: `artifacts/sheet_format` takes number
+  presets (currency, percent, date, thousands, accounting), strikethrough, font size and font, up-down alignment,
+  indents, borders (all, outer, inner, one side, or none; thin to thick, double, dotted, dashed) and row heights.
+  `artifacts/sheet_layout` merges cells, hides rows and columns, turns gridlines off, colours a tab, freezes panes and
+  protects a sheet in the XLSX with chosen ranges left editable. `artifacts/sheet_rule` adds conditional formatting:
+  colour scales, data bars, icon sets, and colours for cells that compare to a value, contain text, are top or bottom,
+  duplicates, blanks, errors, above or below average, or match a formula. `artifacts/sheet_table_style` gives a range
+  a table look in one call (plain, banded, header, ledger, accent; a colour, a totals row, filter buttons), kept once
+  and laid out again as rows are added. `artifacts/sheet_validate` gives a range a dropdown list (its items or a range
+  holding them), number limits or date limits; the grid offers the choices and refuses other input, and the check
+  lists cells that break it. `artifacts/sheet_annotate` puts a note or a link on a cell.
+  Everything goes into the XLSX (comments, hyperlinks, merges, rules, validation, filters and protection) and comes back
+  on import, which now also keeps borders, fonts, indents, row heights, hidden rows and columns, gridlines and the tab
+  colour. Inserting, deleting and sorting move all of it; a value written inside a merged range is a check error.
+  The grid asks the hub for each cell's look under the rules (`artifacts/sheet_looks`); the picture of a range draws
+  the same looks. Dropdowns and protection have no look in a picture; star icons are Excel's three symbols in the file.
 - **Sheet charts in more types, and charts in their own colours**: artifacts/sheet_chart draws 100% stacked
   (`percent`), stacked sideways, bars with their values (`labels`), smooth lines, waterfalls, paretos, bars with a line
   (`mixed`) and radars as well as bars, lines, areas, pies and doughnuts, and takes a look: `colors` (the series'
