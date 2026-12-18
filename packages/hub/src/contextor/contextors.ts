@@ -185,7 +185,12 @@ export class PlainContextorImpl implements Contextor {
     const brought = broughtFns(records);
     const broughtSet = new Set<string>(brought);
     const fnDetail = (view: FnView): Detail => (broughtSet.has(view.record.name) ? detail : loadedAt(view.record.name) ?? detail);
-    const wantedFns = (await viewsOf(this.deps, [...asked.fns, ...always.fns, ...brought, ...loaded.fns], input)).slice(0, payload.maxTools);
+    // at most the agent's maxTools: the session's loaded fns take what room is left, the latest loaded first (a fn
+    // just loaded is the one about to be called; hub/fns_load keeps the loaded ones within the room, `fitTools`), and
+    // each left out is reported, never dropped silently
+    const candidates = await viewsOf(this.deps, [...asked.fns, ...always.fns, ...brought, ...[...loaded.fns].reverse()], input);
+    const wantedFns = candidates.slice(0, payload.maxTools);
+    for (const view of candidates.slice(payload.maxTools)) cut.push({ what: view.record.name, why: `past the agent's ${String(payload.maxTools)} tools (maxTools)` });
     const views = shownInOrder(fit(wantedFns, (v) => input.mode.cost(v, fnDetail(v), ctx), (v) => v.record.name), (v) => v.record.name, [...always.fns, ...brought, ...loaded.fns, ...asked.fns]);
     const contextTokens = records.reduce((sum, r) => sum + contextCost(r, contextDetail(r), input), 0);
     const injected = await this.inject(input, context, left);

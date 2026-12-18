@@ -5,6 +5,17 @@ same version.
 
 ## Unreleased
 
+- **Fixed: a chat that stopped after loading fns it could then never call**: an agent shows its model at most its
+  `maxTools` fns (64 for the chat agent), and a chat's loaded fns were cut past that silently, newest first, so a fn
+  `hub/fns_load` had just said was loaded never reached the model and every call to it came back "Tool not found"
+  until the model gave up. Loads (`hub/fns_load`, `hub/ctx_load`, `hub/ctx_crawl`, a search's load decision) now keep
+  the chat's loaded fns within the room the agent leaves: the fns loaded longest ago are taken out to make room, and the
+  model is told which (`<dropped_fns>`, `LoadFnsResult.dropped`); what still doesn't fit is refused with the new code
+  `tools-full`, telling the model to drop fns first. The prompt keeps the latest loaded fns when it must cut, and
+  reports each one it leaves out in the call's selection. A call to a fn the step didn't offer now reads plainly on its
+  card ("Not available now: … wasn't in the model's tools this step, so it didn't run") instead of "Thinking harder ·
+  no bearing on the result".
+
 - **Fixed: a chat stuck on "Working…" while the model sent nothing**: a chat model call whose stream sends nothing at
   all (no word, no reasoning) for the first-answer wait, or nothing more for the gap once it started, is now stopped
   as timed out (its record says so) and the step tried again once, the chat saying "The model didn't answer in 2 min:

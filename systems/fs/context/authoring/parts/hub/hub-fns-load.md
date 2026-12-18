@@ -22,7 +22,7 @@ niche: "developer"
   ```text
   (obj{
     fns: list<text{pattern="^[a-z]\\S*$"}>{minLength=1}
-  }) => obj{ loaded, refused, cards … }
+  }) => obj{ loaded, refused, dropped?, cards … }
   ```
 - `hub/fns_drop`: Remove fns from your tools. Tags: `read`.
 

@@ -167,7 +167,12 @@ export type ContextCrawlResult = z.infer<typeof ContextCrawlResult>;
 export const LoadFnsResult = z.object({
   loaded: z.array(QualifiedName),
   refused: z.array(FnRefusal),
-  /** The result as the model reads it: the hub's XML cards (`<loaded_fns>`, `<refused_fns>`). */
+  /**
+   * Fns the session had loaded longest ago, taken out of its tools to make room: an agent shows `maxTools` fns at
+   * most, and a fn loaded past that would never reach the model (none when nothing had to go).
+   */
+  dropped: z.array(QualifiedName).optional(),
+  /** The result as the model reads it: the hub's XML cards (`<loaded_fns>`, `<dropped_fns>`, `<refused_fns>`). */
   cards: z.string(),
 });
 export type LoadFnsResult = z.infer<typeof LoadFnsResult>;

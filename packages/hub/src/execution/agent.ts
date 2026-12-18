@@ -1530,14 +1530,18 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       seen.set(call.toolCallId, attempt + 1);
       const { fn, args } = refusedFn(call, names, fns);
       if (fn === undefined || (await this.#deps.catalog.fn(fn)) === undefined) continue;
-      const problem = call.error.replace(/^Error parsing tool arguments: /, '');
+      // a fn that wasn't one of the step's tools is no slip in its args: core stopped the stream at the tool's name
+      // (so the call has no args) and told the model the tool wasn't found; the chat says plainly it wasn't available
+      const invalid: InvalidInput = notOffered(call, fns)
+        ? { source: 'unavailable', problems: [{ path: '', message: notOfferedWords(fn) }] }
+        : { source: 'schema', problems: [{ path: '', message: call.error.replace(/^Error parsing tool arguments: /, '') }] };
       try {
         const started = await this.#deps.runs.start({
-          fn, args, invalid: { source: 'schema', problems: [{ path: '', message: problem }] }, turn: run.turn, parent: run.id, key: `${toolCallKey(iteration, call.toolCallId)}${REFUSED_KEY}${attempt}`, actor: run.actor, caller,
+          fn, args, invalid, turn: run.turn, parent: run.id, key: `${toolCallKey(iteration, call.toolCallId)}${REFUSED_KEY}${attempt}`, actor: run.actor, caller,
           priority: run.priority, background: false, handlers: [], toolCallId: call.toolCallId, ...(run.session === undefined ? {} : { session: run.session }), ...(llmCall === undefined ? {} : { llmCall }),
         });
         tracked.push({ run: started.run, fn });
-        this.#deps.log.info('agent.invalid-input', { run: run.id, iteration, fn, source: 'schema' });
+        this.#deps.log.info('agent.invalid-input', { run: run.id, iteration, fn, source: invalid.source });
       } catch (error) {
         this.#deps.log.warn('agent.invalid-input.unrecorded', { run: run.id, fn, error: messageOf(error) });
       }
@@ -2106,6 +2110,19 @@ function jsonOf(text: string | undefined): Json | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Core's answer to a call naming a tool the request didn't have (`Tool not found: <name>`). */
+const TOOL_NOT_FOUND = /^Tool not found: /;
+
+/** Whether a refused call named a fn's tool the step didn't offer (not static `run`, whose fn is checked as it runs). */
+function notOffered(call: RefusedCall, fns: ReadonlyMap<string, QualifiedName>): boolean {
+  return call.tool !== 'run' && !fns.has(call.tool) && TOOL_NOT_FOUND.test(call.error);
+}
+
+/** What a call to a fn the step didn't offer is recorded as: plainly, that it wasn't one of the model's tools. */
+export function notOfferedWords(fn: QualifiedName): string {
+  return `${fn} wasn't in the model's tools this step, so it didn't run`;
 }
 
 /**

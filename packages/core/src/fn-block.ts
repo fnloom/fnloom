@@ -25,9 +25,9 @@ export type Availability = z.infer<typeof Availability>;
  * used now, else why it isn't offered at all — `no-such-fn` (or one the person can't see), `not-a-name` (not
  * `system/name`), `other-system` (the session doesn't use its system), `not-for-model` (its visibility leaves the model
  * out), `connect-account` (the person must connect an account first), `outside-subagent` (a subagent's fn list
- * leaves it out).
+ * leaves it out), `tools-full` (the agent's tools hold `maxTools` fns at most, and this load had no room left for it).
  */
-export const FnBlockCode = z.enum([...FnUnavailable.options, 'no-such-fn', 'not-a-name', 'other-system', 'not-for-model', 'connect-account', 'outside-subagent']);
+export const FnBlockCode = z.enum([...FnUnavailable.options, 'no-such-fn', 'not-a-name', 'other-system', 'not-for-model', 'connect-account', 'outside-subagent', 'tools-full']);
 export type FnBlockCode = z.infer<typeof FnBlockCode>;
 
 /**

@@ -1,11 +1,12 @@
 import { agent, AllowedRuns, fn, g, hub, manifestOf, RemovedFn, SavedFn, type FnRef } from '@fnloom/sdk';
-import { ActorId, ContextCrawlResult, LinkSession, ModelCallId, QualifiedName, SystemName, type FnSearchHit, type FnSearchQuery, type Json, type SearchFiltered, type RegistryEffect, type SearchHit, type Session, type SessionId, type Turn } from '@fnloom/core';
+import { ActorId, ContextCrawlResult, LinkSession, LoadFnsResult, ModelCallId, QualifiedName, SystemName, type FnSearchHit, type FnSearchQuery, type Json, type SearchFiltered, type RegistryEffect, type SearchHit, type Session, type SessionId, type Turn } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AGENT_KIND, type RunInput } from '../execution/index.ts';
 import { AGENT, ALICE, calls, executionRig, says, SESSION, until, type ExecutionRig } from '../execution/testing.ts';
 import { openScope, type AccessScope } from '../access/index.ts';
-import { askedPerson, CONTEXT_CRAWL_PURPOSE, NO_DECISION_MODEL, NOT_ASKABLE, registerHubFns, SEARCH_LOADED_NOTE, UNDECLARED_CHANGE } from './hub-fns.ts';
+import { askedPerson, CONTEXT_CRAWL_PURPOSE, fitTools, NO_DECISION_MODEL, NOT_ASKABLE, registerHubFns, SEARCH_LOADED_NOTE, UNDECLARED_CHANGE } from './hub-fns.ts';
+import { notOfferedWords } from '../execution/agent.ts';
 import { writeItemVersions } from '../catalog/versions.ts';
 import { Json as JsonValue } from '@fnloom/core';
 import { linkPayload } from '../testing.ts';
@@ -570,8 +571,83 @@ describe('the chat agent reaching system fns', () => {
     r.catalog.add('other', 'peek', fn({ description: 'Peek.', args: g.obj({}), returns: g.text(), tags: ['read'] }));
     r.provider.script(says('ok'));
     expect(await answer(r, turn)).toEqual({ status: 'done', result: 'ok' });
-    // shop/buy is unavailable, fs/off switched off, other/peek of a system the session doesn't use; the cap of 4 drops fs/read
-    expect(sent(r, 0).tools).toEqual(['fs__write', 'hub__ctx_load', 'hub__fns_load', 'hub__fns_search']);
+    // shop/buy is unavailable, fs/off switched off, other/peek of a system the session doesn't use; the cap of 4 keeps
+    // the latest loaded (fs/read, the one about to be called) and leaves out fs/write, saying so in the selection
+    expect(sent(r, 0).tools).toEqual(['fs__read', 'hub__ctx_load', 'hub__fns_load', 'hub__fns_search']);
+    const asked = (await r.store.table('llmInteractions').find({ where: {}, limit: 1 })).items[0];
+    expect(asked?.selection?.budget.cut).toContainEqual({ what: 'fs/write', why: 'past the agent\'s 4 tools (maxTools)' });
+  });
+
+  // a chat that had loaded more fns than its agent shows: the newest load was listed as loaded, then left out of the
+  // tools sent, so every call to it came back "Tool not found" with no args (core stops the stream at the name)
+  it('makes room for a fn loaded past the agent\'s cap, so the next iteration calls it', async () => {
+    const { r, turn } = await started([], { systems: [SystemName.parse('fs')], tools: ['fs/write', 'fs/list'] });
+    // its own 3 tools leave room for 2 loaded fns, both taken
+    r.catalog.add('tools', 'chat', chatAgent(5));
+    r.catalog.add('fs', 'write', fn({ description: 'Write.', args: g.obj({}), returns: g.text(), tags: ['read'] }));
+    r.catalog.add('fs', 'list', fn({ description: 'List.', args: g.obj({}), returns: g.text(), tags: ['read'] }));
+    const files = r.connect('fs');
+    files.behaviour.run = () => Promise.resolve({ status: 'done', result: 'hello from a.txt' });
+    r.provider.script(
+      calls([['hub__fns_load', { fns: ['fs/read'] }]]),
+      calls([['fs__read', { path: 'a.txt' }]]),
+      says('It says hello.'),
+    );
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'It says hello.' });
+    // the fn loaded longest ago made room, and the model was told it went
+    const load = (await r.store.table('runs').find({ where: { fn: 'hub/fns_load' }, limit: 1 })).items[0];
+    expect(load?.outcome).toMatchObject({ status: 'done', result: { loaded: ['fs/read'], refused: [], dropped: ['fs/write'] } });
+    expect(load?.outcome?.status === 'done' ? JSON.stringify(load.outcome.result) : '').toContain('<dropped_fns>');
+    expect(sent(r, 1).tools).toEqual(['fs__list', 'fs__read', 'hub__ctx_load', 'hub__fns_load', 'hub__fns_search']);
+    expect(files.requests.map((q) => [q.fn, q.args])).toEqual([['read', { path: 'a.txt' }]]);
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual(['fs/list', 'fs/read']);
+  });
+
+  it('refuses what a load has no room for as tools-full, telling the model to drop fns first', async () => {
+    const { r, turn } = await started([], { systems: [SystemName.parse('fs')] });
+    r.catalog.add('tools', 'chat', chatAgent(4));
+    r.catalog.add('fs', 'write', fn({ description: 'Write.', args: g.obj({}), returns: g.text(), tags: ['read'] }));
+    r.provider.script(calls([['hub__fns_load', { fns: ['fs/read', 'fs/write'] }]]), says('ok'));
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'ok' });
+    const load = (await r.store.table('runs').find({ where: { fn: 'hub/fns_load' }, limit: 1 })).items[0];
+    expect(load?.outcome).toMatchObject({ status: 'done', result: { loaded: ['fs/read'], refused: [{ fn: 'fs/write', code: 'tools-full' }] } });
+    const cards = load?.outcome?.status === 'done' ? LoadFnsResult.parse(load.outcome.result).cards : '';
+    expect(cards).toContain('your tools are full (4 fns at most)');
+    expect(cards).not.toContain('Don\'t load these again');
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual(['fs/read']);
+  });
+
+  it('records a call to a fn the step didn\'t offer plainly as not available, not as a slip in its args', async () => {
+    const { r, turn } = await started([], { systems: [SystemName.parse('fs')] });
+    r.catalog.add('tools', 'chat', chatAgent());
+    r.provider.script(calls([['fs__read', { path: 'a.txt' }]]), says('I can\'t read it.'));
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'I can\'t read it.' });
+    const refused = (await r.store.table('runs').find({ where: { fn: 'fs/read' }, limit: 1 })).items[0];
+    expect(refused).toMatchObject({ status: 'invalid-input', outcome: { status: 'invalid-input', invalid: { source: 'unavailable', problems: [{ path: '', message: notOfferedWords(QualifiedName.parse('fs/read')) }] } } });
+  });
+});
+
+describe('fitting loaded fns within an agent\'s cap', () => {
+  const [a, b, c, d, e] = [QualifiedName.parse('x/a'), QualifiedName.parse('x/b'), QualifiedName.parse('x/c'), QualifiedName.parse('x/d'), QualifiedName.parse('x/e')];
+  const own = QualifiedName.parse('hub/fns_load');
+
+  it('adds everything without a cap (no agent called)', () => {
+    expect(fitTools([a, b], [b, c], undefined)).toEqual({ tools: [a, b, c], added: [b, c], full: [], dropped: [] });
+  });
+
+  it('takes out the fns loaded longest ago to make room, and moves a reloaded one to the newest end', () => {
+    // a cap of 4 with one fixed tool leaves room for 3 loaded
+    const cap = { max: 4, fixed: new Set<string>([own]) };
+    expect(fitTools([a, b, c], [d], cap)).toEqual({ tools: [b, c, d], added: [d], full: [], dropped: [a] });
+    expect(fitTools([a, b, c], [a], cap)).toEqual({ tools: [b, c, a], added: [a], full: [], dropped: [] });
+    // a fixed tool loaded takes no room
+    expect(fitTools([a, b, c], [own], cap)).toEqual({ tools: [a, b, c, own], added: [own], full: [], dropped: [] });
+  });
+
+  it('refuses what doesn\'t fit even with every older loaded fn taken out', () => {
+    const cap = { max: 3, fixed: new Set<string>([own]) };
+    expect(fitTools([a], [b, c, d, e], cap)).toEqual({ tools: [b, c], added: [b, c], full: [d, e], dropped: [a] });
+    expect(fitTools([a], [b], { max: 1, fixed: new Set<string>([own]) })).toEqual({ tools: [a], added: [], full: [b], dropped: [] });
   });
 });
 

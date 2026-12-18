@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/fn-facts.ts."
 question: "Which core types does packages/core/src/fn-facts.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/fn-facts.ts."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-18"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.gin-ts"
 suggest: "none"
@@ -146,7 +146,7 @@ type FnSearchPage = {
     statusReason?: string | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     blocked?: {
-      code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent";
+      code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent" | "tools-full";
       reason: string;
       system?: SystemName | undefined;
     } | undefined;

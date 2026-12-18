@@ -6,7 +6,7 @@
  * keeps to what the run's person may see and use (their `AccessScope`): search hits, loads and results alike.
  */
 import { allowedPresets, mayMakeHooks, HOOK_KIND, hookPresetOf, itemVersionId, mintId, RULE_ONLY_NAMES, type Policy, mapConcurrent, clipMarked, ContextCrawlArgs, modelSeesContext, effectCovered, effectsLine, CtxSearchArgs, ctxSearchQuery, FnDecl, FnExamplesQuery, FnRouting, FnSearchArgs, fnsSearchQuery, modelSearchPage, QualifiedName, qualify, splitName, SystemName, type FnRefusal, type ContextCrawlResult, type ContextRecord, type CrawledContext, type FnSearchPage, type FnSearchQuery, type ModelSearchPage, type LoadContextResult, type LoadFnsResult, type SearchItemKind, type ActorId, type FnExample, Json, type IndexedKind, type RegistryEffect, type Participant, type Run, type Session, type SessionId, type UndoOutcome } from '@fnloom/core';
-import { AllowedRuns, canonicalJson, hub, parseValue, RemovedFn, SAVE_FN_TAKEN, SavedFn, sha256, wireType } from '@fnloom/sdk';
+import { AllowedRuns, canonicalJson, hub, LlmPayloadType, parseValue, RemovedFn, SAVE_FN_TAKEN, SavedFn, sha256, wireType } from '@fnloom/sdk';
 import type { AccessService } from '../access/index.ts';
 import type { FnFactsService, FnsServices } from '../fns/index.ts';
 import { latestUserText, missingNote } from '../fns/decided.ts';
@@ -29,7 +29,7 @@ import { parseSectionIndexKey } from '../index/indexer.ts';
 import { broughtFns, withImports } from '../contextor/brought.ts';
 import type { FnScope } from '../contextor/fns.ts';
 import type { FnView, FnViewSource } from '../contextor/index.ts';
-import { crawledContextCards, loadedContextCards, loadedFnsCards } from '../contextor/render.ts';
+import { crawledContextCards, droppedFnsCard, loadedContextCards, loadedFnsCards, TOOLS_FULL } from '../contextor/render.ts';
 import { ContextCrawler } from '../contextor/crawl.ts';
 import type { Decider } from '../models/index.ts';
 import type { ContextInsight } from '../context-insight/index.ts';
@@ -125,9 +125,43 @@ async function checkDeclared(deps: HubFnDeps, caller: Pick<Run, 'fn'>, change: R
 interface Asker {
   readonly session: Session;
   readonly access: AccessScope;
+  /** How many fns the calling agent shows its model, when an agent called (`toolCapOf`): loads keep within it. */
+  readonly cap?: ToolCap | undefined;
 }
 
-/** The session a run belongs to, refused when it has none (these fns only make sense in a chat), and its person's scope. */
+/**
+ * How many fns an agent shows its model at most (its `maxTools`), and the fns it shows whatever the chat loads: its
+ * own tools, and what its latest step showed besides the chat's loaded fns (the fns its injected context brings, the
+ * message's). The plain contextor offers the model at most `maxTools` fns, so a chat's loaded fns have the room left.
+ */
+export interface ToolCap {
+  readonly max: number;
+  readonly fixed: ReadonlySet<string>;
+}
+
+/**
+ * The tool cap of the agent whose run called a hub fn (the run's parent), or undefined when no agent did (code, the
+ * hub MCP, a parent that isn't an agent fn).
+ */
+async function toolCapOf(deps: Pick<HubFnDeps, 'store' | 'catalog'>, run: Pick<Run, 'parent'>, session: Pick<Session, 'tools'>): Promise<ToolCap | undefined> {
+  if (run.parent === undefined) return undefined;
+  const parent = await deps.store().table('runs').get(run.parent);
+  const agent = parent === undefined ? undefined : await deps.catalog().fn(parent.fn);
+  if (parent === undefined || agent === undefined) return undefined;
+  let payload;
+  try {
+    payload = parseValue(LlmPayloadType, agent.decl.payload);
+  } catch {
+    // not an agent: a fn calling the hub's from code
+    return undefined;
+  }
+  const latest = (await deps.store().table('llmInteractions').find({ where: { run: parent.id }, order: [['queuedAt', 'desc']], limit: 1 })).items[0];
+  const loaded = new Set<string>(session.tools);
+  const shown = (latest?.selection?.fns ?? []).map((fn) => fn.name).filter((name) => !loaded.has(name));
+  return { max: payload.maxTools, fixed: new Set<string>([...payload.tools, ...shown]) };
+}
+
+/** The session a run belongs to, refused when it has none (these fns only make sense in a chat), its person's scope, and its agent's tool cap. */
 async function askerOf(deps: HubFnDeps, ctx: HubFnCtx): Promise<Asker> {
   const id: SessionId | undefined = ctx.request.run.session;
   const [session, access] = await Promise.all([
@@ -136,7 +170,54 @@ async function askerOf(deps: HubFnDeps, ctx: HubFnCtx): Promise<Asker> {
   ]);
   if (session === undefined) { throw new Error('this fn only works inside a chat session'); }
   // the chat as its turns run it: the systems its owner's admin locked are the admin's
-  return { session: await runningChat(deps.store(), session), access };
+  const running = await runningChat(deps.store(), session);
+  return { session: running, access, cap: await toolCapOf(deps, ctx.request.run, running) };
+}
+
+/** What adding fns to a session's tools within its agent's cap comes to. */
+export interface FittedTools {
+  /** The session's tools after: those it kept, oldest first, then the ones added. */
+  readonly tools: QualifiedName[];
+  /** The fns added (or moved to the newest end, when it had them already). */
+  readonly added: QualifiedName[];
+  /** The fns there was no room for, past the cap even with every older loaded fn taken out. */
+  readonly full: QualifiedName[];
+  /** The loaded fns taken out to make room, those loaded longest ago first. */
+  readonly dropped: QualifiedName[];
+}
+
+/**
+ * Add fns to a session's tools so every one of them reaches the model: an agent shows `maxTools` fns at most (its
+ * fixed ones first), so the session's loaded fns have the room left, and a fn loaded past it would be listed as loaded
+ * yet never offered (the model calling it would get "Tool not found"). The ones added go to the newest end; the fns
+ * loaded longest ago make room for them (`dropped`), and what still doesn't fit is not added (`full`). Without a cap
+ * (no agent called) every fn is added.
+ */
+export function fitTools(current: readonly QualifiedName[], adding: readonly QualifiedName[], cap: ToolCap | undefined): FittedTools {
+  const wanted = [...new Set(adding)];
+  if (cap === undefined) return { tools: [...new Set([...current, ...wanted])], added: wanted, full: [], dropped: [] };
+  const room = Math.max(0, cap.max - cap.fixed.size);
+  const counts = (name: string): boolean => !cap.fixed.has(name);
+  const added: QualifiedName[] = [];
+  const full: QualifiedName[] = [];
+  let taken = 0;
+  for (const name of wanted) {
+    if (!counts(name)) { added.push(name); continue; }
+    if (taken < room) { added.push(name); taken++; } else { full.push(name); }
+  }
+  const addedSet = new Set<string>(added);
+  const kept = current.filter((name) => !addedSet.has(name) && !full.includes(name));
+  const over = kept.filter(counts).length + taken - room;
+  // nothing added takes nothing out
+  const dropped = over > 0 && taken > 0 ? kept.filter(counts).slice(0, over) : [];
+  const droppedSet = new Set<string>(dropped);
+  return { tools: [...kept.filter((name) => !droppedSet.has(name)), ...added], added, full, dropped };
+}
+
+/** A fn a load had no room for, as its refusal says it. */
+function fullRefusal(name: QualifiedName, cap: ToolCap | undefined): FnRefusal {
+  const max = cap === undefined ? '' : ` (${String(cap.max)} fns at most)`;
+  return { fn: name, code: TOOLS_FULL, reason: `your tools are full${max}: drop fns you are done with (hub/fns_drop), then load it again` };
 }
 
 /** Index hits of one kind for a session's systems, only those its person may see. */
@@ -194,7 +275,7 @@ async function askedContext(deps: HubFnDeps, asker: Asker, ctx: HubFnCtx, given:
  * unseen item left out), and the fns they bring into its tools; a brought fn that can't be added is reported with what
  * blocks it, one that reads as missing (unseen, not for the model) left out.
  */
-async function loadIntoSession(deps: HubFnDeps, asker: Asker, names: readonly QualifiedName[]): Promise<{ loaded: QualifiedName[]; records: ContextRecord[]; brought: QualifiedName[]; fnsRefused: FnRefusal[] }> {
+async function loadIntoSession(deps: HubFnDeps, asker: Asker, names: readonly QualifiedName[]): Promise<{ loaded: QualifiedName[]; records: ContextRecord[]; brought: QualifiedName[]; fnsRefused: FnRefusal[]; dropped: QualifiedName[] }> {
   const { session, access } = asker;
   const lookup = (name: QualifiedName) => deps.catalog().context(name);
   const loaded: QualifiedName[] = [];
@@ -213,14 +294,21 @@ async function loadIntoSession(deps: HubFnDeps, asker: Asker, names: readonly Qu
     const blocked = fnRefusal(await deps.catalog().fn(name), session, access);
     if (blocked === undefined) { brought.push(name); } else if (!readsAsMissing(blocked)) { fnsRefused.push(refusalOf(name, blocked)); }
   }
+  let added = brought;
+  let dropped: QualifiedName[] = [];
   if (loaded.length > 0) {
     // read again: a fns_load in the same step may have changed the tools meanwhile
     const now = (await deps.store().table('sessions').get(session.id)) ?? session;
+    // the brought fns take room as loaded ones do (`fitTools`): those that don't fit are refused as tools-full
+    const fitted = fitTools(now.tools, brought, asker.cap);
+    added = fitted.added;
+    dropped = fitted.dropped;
+    fnsRefused.push(...fitted.full.map((name) => fullRefusal(name, asker.cap)));
     await deps.sessions().load(session.id, {
-      context: [...new Set([...now.context, ...loaded])], ...(brought.length === 0 ? {} : { tools: [...new Set([...now.tools, ...brought])] }),
+      context: [...new Set([...now.context, ...loaded])], ...(brought.length === 0 ? {} : { tools: fitted.tools }),
     });
   }
-  return { loaded, records, brought, fnsRefused };
+  return { loaded, records, brought: added, fnsRefused, dropped };
 }
 
 /** How many kept hits of each kind a `load` search decision loads when the hub's setting isn't given (tests). */
@@ -244,21 +332,30 @@ export async function loadKept(deps: HubFnDeps, asker: Asker, page: FnSearchPage
   const row = await deps.store().table('sessions').get(asker.session.id);
   const session = row === undefined ? asker.session : await runningChat(deps.store(), row);
   const fns: QualifiedName[] = [];
+  const dropped: QualifiedName[] = [];
   if (kinds.has('fn')) {
     for (const hit of page.items) {
       if (fns.length >= max) break;
       if (hit.item !== 'fn' || session.tools.includes(hit.name) || fns.includes(hit.name)) continue;
       if (fnRefusal(await deps.catalog().fn(hit.name), session, access) === undefined) fns.push(hit.name);
     }
-    if (fns.length > 0) await deps.sessions().load(session.id, { tools: [...new Set([...session.tools, ...fns])] });
+    if (fns.length > 0) {
+      const fitted = fitTools(session.tools, fns, asker.cap);
+      fns.splice(0, fns.length, ...fitted.added);
+      dropped.push(...fitted.dropped);
+      await deps.sessions().load(session.id, { tools: fitted.tools });
+    }
   }
   const names = kinds.has('context')
     ? [...new Set(page.items.filter((hit) => hit.item === 'context' && inPromptAs(hit.name, session) === undefined).map((hit) => hit.name))].slice(0, max)
     : [];
-  const context = names.length === 0 ? undefined : await loadIntoSession(deps, { session, access }, names);
+  const context = names.length === 0 ? undefined : await loadIntoSession(deps, { session, access, cap: asker.cap }, names);
+  dropped.push(...(context?.dropped ?? []));
   const loaded = { fns: [...fns, ...(context?.brought ?? []).filter((name) => !fns.includes(name))], context: context?.loaded ?? [] };
   if (loaded.fns.length + loaded.context.length === 0) return page;
-  return { ...page, loaded: { ...loaded, note: SEARCH_LOADED_NOTE } };
+  const gone = [...new Set(dropped)].filter((name) => !loaded.fns.includes(name));
+  const note = gone.length === 0 ? SEARCH_LOADED_NOTE : `${SEARCH_LOADED_NOTE} To make room, these were taken out of your tools (loaded longest ago): load one again before you call it: ${gone.join(', ')}.`;
+  return { ...page, loaded: { ...loaded, note } };
 }
 
 /** Whether a context item is in a session's prompt already: in its agent's injected section, or loaded in the chat. */
@@ -286,7 +383,7 @@ export function markInPrompt(page: FnSearchPage, session: Pick<Session, 'context
 export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
 
   fns.register(hub.fns.fns_load, async (args, ctx): Promise<LoadFnsResult> => {
-    const { session, access } = await askerOf(deps, ctx);
+    const { session, access, cap } = await askerOf(deps, ctx);
     const { valid, invalid } = names(args.fns);
     const refused: FnRefusal[] = invalid.map((fn) => ({ fn, code: 'not-a-name', reason: 'not the name of a fn' }));
     const loaded: QualifiedName[] = [];
@@ -295,8 +392,15 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
       const blocked = fnRefusal(await deps.catalog().fn(name), session, access);
       if (blocked === undefined) { loaded.push(name); } else { refused.push(refusalOf(name, blocked)); }
     }
-    if (loaded.length > 0) { await deps.sessions().load(session.id, { tools: [...new Set([...session.tools, ...loaded])] }); }
-    return { loaded, refused, cards: loadedFnsCards(await viewsOf(deps, loaded), refused) };
+    if (loaded.length === 0) return { loaded, refused, cards: loadedFnsCards([], refused) };
+    // within the agent's cap, or a fn said to be loaded never reaches the model: the ones loaded longest ago make room
+    const fitted = fitTools(session.tools, loaded, cap);
+    refused.push(...fitted.full.map((name) => fullRefusal(name, cap)));
+    await deps.sessions().load(session.id, { tools: fitted.tools });
+    return {
+      loaded: fitted.added, refused, ...(fitted.dropped.length === 0 ? {} : { dropped: fitted.dropped }),
+      cards: loadedFnsCards(await viewsOf(deps, fitted.added), refused, fitted.dropped),
+    };
   });
 
   fns.register(hub.fns.fns_drop, async (args, ctx) => {
@@ -318,9 +422,9 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
   fns.register(hub.fns.ctx_load, async (args, ctx): Promise<LoadContextResult> => {
     const asker = await askerOf(deps, ctx);
     const { asked, refused } = await askedContext(deps, asker, ctx, args.context);
-    const { loaded, records, brought, fnsRefused } = await loadIntoSession(deps, asker, asked);
+    const { loaded, records, brought, fnsRefused, dropped } = await loadIntoSession(deps, asker, asked);
     void deps.insight?.().usage.bump('loaded', loaded);
-    return { loaded, fns: brought, fnsRefused, refused, cards: loadedContextCards(records, { added: brought, blocked: fnsRefused }, refused) };
+    return { loaded, fns: brought, fnsRefused, refused, cards: loadedContextCards(records, { added: brought, blocked: fnsRefused }, refused, dropped) };
   });
 
   fns.register(hub.fns.ctx_crawl, async (args, ctx): Promise<ContextCrawlResult> => {
@@ -357,10 +461,10 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     return {
       loaded: load?.loaded ?? [], fns: brought, fnsRefused, refused, crawled, skipped: [...outcome.skipped], stop: outcome.stop,
       depth: outcome.depth, decisions: outcome.decisions, tokens: outcome.tokens, calls: [...outcome.calls], metadataOnly: plan.metadataOnly,
-      cards: crawledContextCards({
+      cards: [crawledContextCards({
         taken: outcome.taken, skipped: outcome.skipped, stop: outcome.stop, decisions: outcome.decisions, tokens: outcome.tokens,
         loaded: load !== undefined, brought: { added: brought, blocked: fnsRefused }, refused,
-      }),
+      }), droppedFnsCard(load?.dropped ?? [])].filter((part) => part !== '').join('\n'),
     };
   });
 
@@ -408,7 +512,7 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     // a search decision whose action is `load` has the best kept hits loaded into the chat
     // each context hit already in front of the model says so: injected into its instructions, or loaded in the chat
     // each hit without its per-index scores (`ModelSearchPage`): rank, similarity and matched say what the model needs
-    return modelSearchPage(session === undefined ? page : markInPrompt(await loadKept(deps, { session, access }, page, deps.searchLoadMax ?? DEFAULT_SEARCH_LOAD_MAX), session));
+    return modelSearchPage(session === undefined ? page : markInPrompt(await loadKept(deps, { session, access, cap: await toolCapOf(deps, ctx.request.run, session) }, page, deps.searchLoadMax ?? DEFAULT_SEARCH_LOAD_MAX), session));
   };
 
   // fns only: context is `hub/ctx_search`'s

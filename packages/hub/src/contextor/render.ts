@@ -5,7 +5,7 @@
  * same. Fn and context cards are the one XML of `xml.ts`.
  */
 import {
-  fenceUntrusted, fnLabel, isFenced, problemLine, RESULT_TABLE_INSTRUCTION, type ChatModeType, type ContextCrawlResult, type ContextRecord, type CrawledContext, type CrawlSkip, type CrawlStopReason, type Detail, type FnBlock, type FnExample, type FnMode, type FnRefusal, type FnRecord, type InputProblem, type QualifiedName,
+  fenceUntrusted, fnLabel, isFenced, problemLine, RESULT_TABLE_INSTRUCTION, type ChatModeType, type ContextCrawlResult, type ContextRecord, type CrawledContext, type CrawlSkip, type CrawlStopReason, type Detail, type FnBlock, type FnBlockCode, type FnExample, type FnMode, type FnRefusal, type FnRecord, type InputProblem, type QualifiedName,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import { fnMode } from '../link/review-summary.ts';
@@ -263,11 +263,27 @@ const LOADED_BROUGHT: BroughtWords = { attribute: 'in_tools', added: 'In your to
  * What `hub/fns_load` answers the model: the loaded fns' cards (`<loaded_fns>`, each listed: its name, label, mode and
  * first line; its tool has the rest from the next step), then each refused name with the hub's reason (`<refused_fns>`).
  */
-export function loadedFnsCards(loaded: readonly FnView[], refused: readonly FnRefusal[]): string {
+export function loadedFnsCards(loaded: readonly FnView[], refused: readonly FnRefusal[], dropped: readonly string[] = []): string {
+  const full = refused.filter((r) => r.code === TOOLS_FULL);
+  const blocked = refused.filter((r) => r.code !== TOOLS_FULL);
   return [
     cardList('loaded_fns', 'In your tools from your next step:', loaded.map((view) => fnCardElement(view, 'listed'))),
-    cardList('refused_fns', 'Not loaded. Don\'t load these again; if you need one, tell the person what blocks it:', refused.map((r) => refusedElement(r.fn, r.reason, { code: r.code }))),
+    droppedFnsCard(dropped),
+    cardList('refused_fns', 'Not loaded: your tools are full. Drop fns you are done with (hub/fns_drop), then load these again if you still need them:', full.map((r) => refusedElement(r.fn, r.reason, { code: r.code }))),
+    cardList('refused_fns', 'Not loaded. Don\'t load these again; if you need one, tell the person what blocks it:', blocked.map((r) => refusedElement(r.fn, r.reason, { code: r.code }))),
   ].filter((part) => part !== '').join('\n') || '<loaded_fns />';
+}
+
+/** The code of a fn a load had no room for: the agent's tools hold `maxTools` fns at most (`FnBlockCode`). */
+export const TOOLS_FULL = 'tools-full' satisfies FnBlockCode;
+
+/**
+ * The fns a load took out of the session's tools to make room (those loaded longest ago), as the model reads it, or ''
+ * when none were: they are no longer callable, so it must load one again before calling it.
+ */
+export function droppedFnsCard(dropped: readonly string[]): string {
+  if (dropped.length === 0) return '';
+  return element('dropped_fns', {}, [`Taken out of your tools to make room (you had loaded them longest ago); load one again before you call it: ${dropped.join(', ')}`]).toString();
 }
 
 /** A context name `hub/ctx_load` refused: as given, why, and the closest names it knows. */
@@ -282,10 +298,11 @@ export interface RefusedContext {
  * the prompt from the next step), the fns they brought for what they are (`<brought_fns>`, as a context block says
  * them), and each refused name with the closest names (`<refused_ctx>`).
  */
-export function loadedContextCards(loaded: readonly Pick<ContextRecord, 'name' | 'decl'>[], brought: Pick<BroughtFnLines, 'added' | 'blocked'>, refused: readonly RefusedContext[]): string {
+export function loadedContextCards(loaded: readonly Pick<ContextRecord, 'name' | 'decl'>[], brought: Pick<BroughtFnLines, 'added' | 'blocked'>, refused: readonly RefusedContext[], dropped: readonly string[] = []): string {
   return [
     cardList('loaded_ctx', 'Their text is in front of you from your next step:', loaded.map(listedContextElement)),
     ...broughtParts({ ...brought, words: LOADED_BROUGHT }).map((part) => part.toString()),
+    droppedFnsCard(dropped),
     cardList('refused_ctx', 'Not loaded:', refused.map((r) => refusedElement(r.context, r.closest.length === 0 ? r.reason : `${r.reason}. The closest: ${r.closest.join(', ')}.`))),
   ].filter((part) => part !== '').join('\n') || '<loaded_ctx />';
 }

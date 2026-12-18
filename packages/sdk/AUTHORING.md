@@ -5317,7 +5317,8 @@ planner) with tools from any system.
 - `instructions` is a Handlebars template; `{{args.question}}` reads the args.
 - `returns: g.text()` gives a chat-style answer; any other type asks the model for a structured answer of that type.
 - `tools` are fn refs it can use; `canLoad` lets it add more while running (`{ fns?, systems?, tags? }`, default
-  `'none'`); `maxTools` (default 32) caps the toolset.
+  `'none'`); `maxTools` (default 32) caps the toolset: its own tools first, then what it loaded, newest first. A load
+  past the cap takes out the fns it loaded longest ago (the load's result says which), or is refused as `tools-full`.
 - `context` is context it always has; `hooks` run on each user message it gets.
 - `model` picks a model (`{ model: 'openrouter/…' }`, `{ category: 'fast' }` or `{ auto: { cost, speed, accuracy } }`);
   without one the hub's default is used.
@@ -7687,7 +7688,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{
     fns: list<text{pattern="^[a-z]\\S*$"}>{minLength=1}
-  }) => obj{ loaded, refused, cards … }
+  }) => obj{ loaded, refused, dropped?, cards … }
   ```
 - `hub/fns_drop`: Remove fns from your tools. Tags: `read`.
 
@@ -25597,7 +25598,7 @@ for an admin to approve it"), and the fn's system when the name has one, so the 
 
 ```ts
 type FnBlock = {
-  code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent";
+  code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent" | "tools-full";
   reason: string;
   system?: SystemName | undefined;
 };
@@ -25734,7 +25735,7 @@ type FnSearchPage = {
     statusReason?: string | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     blocked?: {
-      code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent";
+      code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent" | "tools-full";
       reason: string;
       system?: SystemName | undefined;
     } | undefined;
@@ -32300,7 +32301,7 @@ type InvalidInput = {
   }[];
   raw?: string | undefined;
   blocked?: {
-    code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent";
+    code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent" | "tools-full";
     reason: string;
     system?: SystemName | undefined;
   } | undefined;
@@ -32348,7 +32349,7 @@ type OutcomeWire = {
     }[];
     raw?: string | undefined;
     blocked?: {
-      code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent";
+      code: "paused" | "system-needs-config" | "system-disconnected" | "system-removed" | "kind-missing" | "kind-system-disconnected" | "dep-unavailable" | "disabled" | "held" | "role-unset" | "no-such-fn" | "not-a-name" | "other-system" | "not-for-model" | "connect-account" | "outside-subagent" | "tools-full";
       reason: string;
       system?: SystemName | undefined;
     } | undefined;

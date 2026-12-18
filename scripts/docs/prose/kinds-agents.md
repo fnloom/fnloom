@@ -37,7 +37,8 @@ planner) with tools from any system.
 - `instructions` is a Handlebars template; `{{args.question}}` reads the args.
 - `returns: g.text()` gives a chat-style answer; any other type asks the model for a structured answer of that type.
 - `tools` are fn refs it can use; `canLoad` lets it add more while running (`{ fns?, systems?, tags? }`, default
-  `'none'`); `maxTools` (default 32) caps the toolset.
+  `'none'`); `maxTools` (default 32) caps the toolset: its own tools first, then what it loaded, newest first. A load
+  past the cap takes out the fns it loaded longest ago (the load's result says which), or is refused as `tools-full`.
 - `context` is context it always has; `hooks` run on each user message it gets.
 - `model` picks a model (`{ model: 'openrouter/…' }`, `{ category: 'fast' }` or `{ auto: { cost, speed, accuracy } }`);
   without one the hub's default is used.

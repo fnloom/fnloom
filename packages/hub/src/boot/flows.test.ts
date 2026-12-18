@@ -8,7 +8,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ActorId, QualifiedName, mintId, type Json, type Manifest, type SessionId, type TurnId } from '@fnloom/core';
+import { ActorId, QualifiedName, SystemName, mintId, type Json, type Manifest, type SessionId, type TurnId } from '@fnloom/core';
+import { LlmPayloadType, parseValue } from '@fnloom/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, testSettings } from '../api/testing/rig.ts';
 import { manifestFor, shop } from '../catalog/fixtures.ts';
@@ -274,5 +275,37 @@ describe('the hub\'s own fns as the chat calls them', () => {
     // the memory is kept as context, and the shop's guide reads with its text
     expect((await running.services.store.table('context').find({ limit: 50 })).items.some((item) => item.name.startsWith('memory/rent-day'))).toBe(true);
     expect(results.at(-1)).toContain('How the shop works');
+  });
+});
+
+describe('loading more fns than the chat agent shows', () => {
+  // a chat that had loaded more fns than the chat agent's maxTools: the newest load was listed as loaded, then left out
+  // of the tools sent, so each call to it came back "Tool not found" (with no args: core stops the stream at the name)
+  it('makes room for the fns loaded mid-turn, so the next iteration calls them', async () => {
+    const agentFn = await running.services.catalog.fn(QualifiedName.parse('hub/chat'));
+    const payload = parseValue(LlmPayloadType, agentFn?.decl.payload);
+    const own = new Set<string>(payload.tools);
+    // every hub fn the chat agent doesn't start with: far more than the room its cap leaves (the ones not for the model are refused)
+    const others = (await running.services.catalog.fns({ system: SystemName.parse('hub') })).map((record) => record.name).filter((name) => !own.has(name) && name !== 'hub/records_find');
+    const { turn, results, session } = await chat('Load everything, then list my tasks', [
+      calls([['hub__fns_load', { fns: others }]]),
+      calls([['hub__fns_load', { fns: ['hub/records_find'] }]]),
+      calls([['hub__records_find', { type: TASK }]]),
+      says('One task.'),
+    ]);
+    // the first load filled the room and refused the rest as tools-full; the second took out the oldest to make room
+    expect(results[0]).toContain('your tools are full');
+    expect(results[1]).toContain('<dropped_fns>');
+    expect(results[2]).toContain('Pay rent');
+    expect(await runsOf(turn)).toEqual([{ fn: 'hub/fns_load', status: 'done' }, { fn: 'hub/fns_load', status: 'done' }, { fn: 'hub/records_find', status: 'done' }]);
+    // every request kept to the cap, and the one after the load offered the fn just loaded
+    const asked = provider.requests.slice(-4);
+    for (const request of asked) expect((request.tools ?? []).length).toBeLessThanOrEqual(payload.maxTools);
+    expect((asked[2]?.tools ?? []).map((tool) => tool.name)).toContain('hub__records_find');
+    // the chat's loaded fns are exactly what the model is offered beyond the agent's own
+    const tools = (await running.services.store.table('sessions').get(session))?.tools ?? [];
+    expect(tools.at(-1)).toBe('hub/records_find');
+    const offered = new Set((asked[3]?.tools ?? []).map((tool) => tool.name));
+    expect(tools.filter((name) => !offered.has(name.replace('/', '__')))).toEqual([]);
   });
 });
