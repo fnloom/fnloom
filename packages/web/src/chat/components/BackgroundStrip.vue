@@ -4,7 +4,8 @@
  * name and its time. Tapping a chip goes to that call in the chat (or opens its run when the call isn't on screen),
  * never the fn's window. It scrolls sideways rather than grow; on a phone, more than one collapses to "2 running", which
  * opens the chips in a few rows. Each chip has a small menu beside it with the run's own Stop, Pause and Resume
- * (`RunControlsBar`: what Stop also stops, "Stopping…" until it has) and Go to it.
+ * (`RunControlsBar`: what Stop also stops, "Stopping…" until it has), what there is to watch live (`RunWatch`: "Watch the
+ * plan", "Watch the agent") and Go to it. A run that hosts an agent's chat (a subagent, a plan's research) has Open on its chip too.
  */
 import { isSettled, type RunId } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -14,6 +15,7 @@ import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { runElapsed, runText, shownStatus, type RunView } from '../logic/runs.ts';
 import RunDot from './RunDot.vue';
+import RunWatch from './RunWatch.vue';
 import SubagentOpenLink from './limits/SubagentOpenLink.vue';
 
 const props = withDefaults(defineProps<{
@@ -79,6 +81,7 @@ function goTo(run: RunId): void {
       <div v-if="menuRun" class="menu" data-testid="background-run-menu" :data-menu-run="menuRun.id">
         <p class="menu-title"><RunDot :status="shownStatus(menuRun)" /><span>{{ fnLabel(menuRun.fn) }}</span></p>
         <p class="menu-status">{{ runText(menuRun) }}</p>
+        <RunWatch :run="menuRun" compact />
         <RunControlsBar :run="menuRun.id" :status="menuRun.status" :stopped="menuRun.stopped" compact explain />
         <UiButton size="sm" variant="ghost" icon="arrow-right" data-testid="background-go" @click="goTo(menuRun.id)">Go to it</UiButton>
       </div>

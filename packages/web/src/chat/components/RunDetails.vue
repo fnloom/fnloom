@@ -7,7 +7,9 @@
  * the turn; for admins, its model calls). An agent run that isn't a chat's own agent (a saved llm fn: kind `hub/llm`, with a
  * parent or no session) has a Transcript tab: its prompt, model turns, fn calls with their approvals, and answer, like
  * reviewing a chat. A `hub/subagent` run says how its subagent ended, the limits it ran under and what it called, with
- * its own run and its chat to open. Live while the run is going. A run waiting for approval is answered here, its card
+ * its own run and its chat to open. Live while the run is going. What there is to watch live shows plainly under its
+ * progress (`RunWatch`): a plan as it is written, an agent's own chat (a subagent, a plan's research), an agent run's
+ * transcript. Asked and Returned each sit above their value, full width (a long ask or the data viewer gets the pane). A run waiting for approval is answered here, its card
  * pinned to the bottom (`RunApproval`), unless the page shows its own card (`approve`).
  */
 import { LLM_FN_KIND, type GinTypeDef, type LlmInteractionId, type QualifiedName, type Run, type RunId } from '@fnloom/core';
@@ -28,6 +30,7 @@ import { changeSetOf } from '../../components/changes/changes.ts';
 import RunDot from './RunDot.vue';
 import RunControlsBar from './RunControlsBar.vue';
 import RunProgress from './RunProgress.vue';
+import RunWatch from './RunWatch.vue';
 import RunTranscriptPane from './RunTranscriptPane.vue';
 import type { RunControlVerb } from '../../runs/controls.ts';
 import RunApproval from '../../components/approvals/RunApproval.vue';
@@ -122,6 +125,8 @@ const detail = computed(() => (props.run === undefined ? '' : statusDetail(props
         <template v-if="run.attempt > 1"><dt>Attempt</dt><dd>{{ run.attempt }}</dd></template>
       </dl>
       <RunProgress v-if="run.progress && !isSettled(run.status)" :progress="run.progress" />
+      <!-- watch it live: the plan as it is written, an agent's own chat, an agent run's transcript -->
+      <RunWatch :run="run" :transcript="hasTranscript" @transcript="tab = 'transcript'" @run="emit('run', $event)" />
       <!-- its own Stop, Pause and Resume while it is going (the person's run, or an admin's view), and who stopped it after -->
       <RunControlsBar v-if="controls" :run="run.id" :status="run.status" :stopped="run.stopped ?? record?.stopped" explain @acted="emit('controlled', $event)" />
       <div class="ops">
@@ -156,15 +161,17 @@ const detail = computed(() => (props.run === undefined ? '' : statusDetail(props
               </div>
             </section>
             <p v-if="error" class="error" data-testid="run-error">{{ error.message }}<span v-if="error.code" class="dim"> ({{ error.code }})</span></p>
-            <dl class="fields">
-              <template v-if="about !== ''"><dt>Asked</dt><dd><code class="value">{{ about }}</code></dd></template>
-              <dt>{{ isSettled(run.status) ? 'Returned' : 'So far' }}</dt>
-              <dd>
-                <UiDataView v-if="briefIsData" :value="result" label="Result" compact :max-height="240" place="run-brief" data-testid="run-brief" />
-                <pre v-else-if="brief !== ''" class="value brief" data-testid="run-brief">{{ brief }}</pre>
-                <span v-else class="dim">{{ isSettled(run.status) ? 'Nothing.' : 'Still going.' }}</span>
-              </dd>
-            </dl>
+            <!-- each label sits above its value, full width: a long ask or a result in the data viewer gets the whole pane -->
+            <section v-if="about !== ''" class="field" data-testid="run-asked">
+              <h4 class="field-label">Asked</h4>
+              <code class="value asked">{{ about }}</code>
+            </section>
+            <section class="field" data-testid="run-returned">
+              <h4 class="field-label">{{ isSettled(run.status) ? 'Returned' : 'So far' }}</h4>
+              <UiDataView v-if="briefIsData" :value="result" label="Result" compact :max-height="240" place="run-brief" data-testid="run-brief" />
+              <pre v-else-if="brief !== ''" class="value brief" data-testid="run-brief">{{ brief }}</pre>
+              <span v-else class="dim">{{ isSettled(run.status) ? 'Nothing.' : 'Still going.' }}</span>
+            </section>
           </div>
           <div v-else-if="value === 'transcript'" class="pane" data-testid="run-transcript-tab"><RunTranscriptPane :run="run.id" @run="emit('run', $event)" /></div>
           <div v-else-if="value === 'args' || value === 'result'" class="pane">
@@ -190,7 +197,7 @@ const detail = computed(() => (props.run === undefined ? '' : statusDetail(props
 .status { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .word { font-weight: var(--weight-strong); }
 .text { color: var(--text-dim); }
-.facts, .fields { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); }
+.facts { display: grid; grid-template-columns: minmax(90px, auto) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); }
 dt { color: var(--text-faint); }
 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .dim { color: var(--text-faint); }
@@ -198,6 +205,10 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ops :deep(.ui-button) { justify-content: flex-start; }
 .brief { max-height: 240px; overflow: auto; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--code-bg); }
 .pane { padding-top: var(--space-3); }
+.field { display: grid; gap: var(--space-1); min-width: 0; margin-top: var(--space-3); }
+.field:first-child { margin-top: 0; }
+.field-label { margin: 0; color: var(--text-faint); font-size: var(--text-xs); font-weight: var(--weight-medium); text-transform: uppercase; letter-spacing: 0.04em; }
+.asked { display: block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--code-bg); }
 .value { margin: 0; font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .error { margin: var(--space-1) 0 0; color: var(--danger); overflow-wrap: anywhere; }
 .invalid { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); }

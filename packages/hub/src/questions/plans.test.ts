@@ -4,7 +4,7 @@
  * (one and several options, the person's words, re-answering) and what that rules out or brings back; planning deeper
  * and re-planning; and the markdown export.
  */
-import { ContextPlan, Json, planMarkdown, QualifiedName, settlePlan, SystemName, type ContextRecord, type PlanQuestion } from '@fnloom/core';
+import { ContextPlan, type ContextPlanView, Json, planMarkdown, QualifiedName, settlePlan, SystemName, type ContextRecord, type PlanQuestion } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { ALICE, BOB, resourcesRig } from '../resources/testing.ts';
 import { OPTIONS_INSTRUCTIONS, QUESTIONS_INSTRUCTIONS } from './plan-prompts.ts';
@@ -86,6 +86,31 @@ describe('the plan prompts', () => {
 });
 
 describe('making a plan', () => {
+  it('gives the plan so far, live, while its run writes it, to watch it grow; the plan itself once it is done', async () => {
+    const r = await rig(TREE);
+    const description = 'Build a tracker for the team.';
+    const run = r.planRuns.add(PLAN_FN, { description });
+    const seen: Array<Promise<ContextPlanView>> = [];
+    const plan = await r.plans.plan({ description }, { actor: ALICE }, { run: run.id, signal: signal(), progress: () => { seen.push(r.plans.get({ run: run.id }, { actor: ALICE })); } });
+    const views = await Promise.all(seen);
+    expect(views.length).toBeGreaterThan(2);
+    expect(views.every((view) => view.live === true && view.run === run.id && view.plan.description === description)).toBe(true);
+    // it grows: nothing at first, every question by the last report
+    expect(views[0]?.plan.questions).toEqual([]);
+    expect(views.at(-1)?.plan.questions.map((question) => question.name).sort()).toEqual(plan.questions.map((question) => question.name).sort());
+    expect(views.map((view) => view.plan.counts.questions)).toEqual([...views.map((view) => view.plan.counts.questions)].sort((a, b) => a - b));
+    r.planRuns.runs.set(run.id, { ...run, status: 'done', outcome: { status: 'done', result: Json.parse(plan) } });
+    const done = await r.plans.get({ run: run.id }, { actor: ALICE });
+    expect(done.live).toBeUndefined();
+    expect(done.plan.questions).toHaveLength(plan.questions.length);
+  });
+
+  it('refuses a plan run that is going without a draft (another hub, or before it started) as still being made', async () => {
+    const r = await rig(TREE);
+    const run = r.planRuns.add(PLAN_FN, { description: 'A trip' });
+    await expect(r.plans.get({ run: run.id }, { actor: ALICE })).rejects.toThrow(/still being made/);
+  });
+
   it('refuses with what is missing while the models it needs are not set', async () => {
     const r = await rig(TREE);
     r.planModel.model = undefined;

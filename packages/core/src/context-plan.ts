@@ -245,8 +245,11 @@ export const ContextPlanGetArgs = ContextPlanRef.extend({
 });
 export type ContextPlanGetArgs = z.infer<typeof ContextPlanGetArgs>;
 
-/** A plan with the run it belongs to (what reading or changing one answers). */
-export const ContextPlanView = z.object({ run: RunId, plan: ContextPlan, markdown: z.string().optional() });
+/**
+ * A plan with the run it belongs to (what reading or changing one answers). `live`: its run is still writing it, so
+ * this is the plan so far (questions keep appearing until the run is done; nothing can be answered yet).
+ */
+export const ContextPlanView = z.object({ run: RunId, plan: ContextPlan, markdown: z.string().optional(), live: z.boolean().optional() });
 export type ContextPlanView = z.infer<typeof ContextPlanView>;
 
 /** One question's answer: the options picked (by id or label; several allowed) and the person's own words. Both empty clears it. */

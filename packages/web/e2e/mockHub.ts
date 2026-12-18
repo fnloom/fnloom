@@ -400,6 +400,8 @@ export function mockHub(options: MockHubOptions): MockHub {
   // plans: a chat with a plan's card (some questions answered, some ruled out), answered on its card or the Context page
   const planned = chat.seedPlan(samplePlan(Date.now()).description, Json.parse(samplePlan(Date.now(), owner())));
   const plans = new PlanDouble(owner(), Date.now(), planned.run);
+  // a plan being written (watched live) and a plan's research with the plan agent's own chat
+  limits.seedLivePlan(samplePlan(Date.now(), owner()), plans);
   // a research waiting for approval, with the hub's own card
   chat.seedResearch(planned.run, Json.parse(RESEARCH_ARGS(planned.run)), RESEARCH_PREVIEW, { args: wireType(hub.defs.fns.plan_research.args), locked: ['run', 'focus'] });
   // the Context page's group tree: Shared and a family group under it, the person's own, and top-level groups an admin adds

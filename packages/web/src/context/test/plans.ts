@@ -417,7 +417,20 @@ export class PlanDouble {
     return this.agent();
   }
 
+  /**
+   * Plans still being written, by run: each read gives the plan so far (`live`), two more of its questions each time,
+   * as the hub gives a `hub/plan` run's draft while it goes on.
+   */
+  readonly drafts = new Map<RunId, { readonly plan: ContextPlan; shown: number }>();
+
   get(args: ContextPlanGetArgs): ContextPlanView {
+    const draft = this.drafts.get(args.run);
+    if (draft !== undefined) {
+      draft.shown = Math.min(draft.plan.questions.length, draft.shown + 2);
+      const questions = draft.plan.questions.slice(0, draft.shown);
+      const tree = { roots: draft.plan.roots.filter((name) => questions.some((one) => one.name === name)), questions };
+      return { run: args.run, plan: { ...draft.plan, ...tree, counts: planCounts(tree) }, live: true };
+    }
     const plan = this.#plan(args.run);
     return { run: args.run, plan, ...(args.format === 'markdown' ? { markdown: planMarkdown(plan) } : {}) };
   }

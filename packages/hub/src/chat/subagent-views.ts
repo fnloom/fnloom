@@ -2,9 +2,10 @@
  * Subagents as a person sees them (`SubagentView`): its card and its opened chat show its limits, what
  * it has used of them (steps, model calls, spend, time), when its time runs out, the limit it stopped at and whether
  * it can be carried on. Only the person whose subagent it is (or
- * an admin) sees it.
+ * an admin) sees it. A plan's research (`hub/plan_research`) names the plan agent's chat the same way, so its run's
+ * "Watch the agent" opens it.
  */
-import { isSettled, SUBAGENT_FN, SUBAGENT_KEY, type Run, type RunId, type Session, type SessionId, type SubagentView, type UserView } from '@fnloom/core';
+import { isSettled, PLAN_RESEARCH_FN, SUBAGENT_FN, SUBAGENT_KEY, type Run, type RunId, type Session, type SessionId, type SubagentView, type UserView } from '@fnloom/core';
 import { callsOf } from '../boot/subagent-fns.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
@@ -36,13 +37,16 @@ export async function subagentView(store: HubStore, at: { run?: RunId | undefine
   };
 }
 
-/** The subagent chat a call, an agent run or a chat id names. */
+/** The fns whose run hosts an agent in a chat of its own, under it (its key `SUBAGENT_KEY`): a subagent call, a plan's research (the plan agent). */
+const AGENT_HOSTS: ReadonlySet<string> = new Set([SUBAGENT_FN, PLAN_RESEARCH_FN]);
+
+/** The subagent chat a call (a `hub/subagent` or `hub/plan_research` run), an agent run or a chat id names. */
 async function subagentSession(store: HubStore, at: { run?: RunId | undefined; session?: SessionId | undefined }): Promise<Session | undefined> {
   if (at.session !== undefined) return store.table('sessions').get(at.session);
   if (at.run === undefined) return undefined;
   const run = await store.table('runs').get(at.run);
   if (run === undefined) return undefined;
-  const agent = run.fn === SUBAGENT_FN ? (await allRows(store.table('runs'), { where: { parent: run.id, key: SUBAGENT_KEY } }))[0] : run;
+  const agent = AGENT_HOSTS.has(run.fn) ? (await allRows(store.table('runs'), { where: { parent: run.id, key: SUBAGENT_KEY } }))[0] : run;
   return agent?.session === undefined ? undefined : store.table('sessions').get(agent.session);
 }
 

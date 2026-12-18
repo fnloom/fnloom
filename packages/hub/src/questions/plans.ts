@@ -15,7 +15,7 @@
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  answerContent, ContextPlan, optionsContent, planAnswered, planCounts, planLimits, plannedStatus, planMarkdown, settlePlan, withStatus,
+  answerContent, ContextPlan, isSettled as isSettledStatus, optionsContent, planAnswered, planCounts, planLimits, plannedStatus, planMarkdown, settlePlan, withStatus,
   type ActorId, type ContextAnswerArgs, type ContextAnswerResult, type ContextPlanArgs, type ContextPlanExpandArgs, type ContextPlanGetArgs, type ContextPlansPage, type ContextPlansQuery,
   type ContextPlanRef, type ContextPlanSummary, type ContextPlanView, type ContextRecord, type ContextStatus, type InputProblem, Json, type PlanEdge, type PlanQuestion, type PlanQuestionsArgs, type PlanQuestionsResult, type ProgressReport, type QualifiedName,
   type ResolvedRole, type Run, type RunId,
@@ -30,6 +30,9 @@ import { PlanFailed, planMade, type ContextPlanner } from './planner.ts';
 
 /** The fn whose runs are plans. */
 export const PLAN_FN: QualifiedName = hub.fns.plan.name;
+
+/** How long a plan's draft outlives its planner (its run's result is saved meanwhile). */
+const DRAFT_KEPT = 60_000;
 
 /** How many plans the list shows when the query doesn't say. */
 const LIST_PAGE = 30;
@@ -77,6 +80,8 @@ export class PlanNotReady extends Error {}
 /** Plans: made, read, listed, answered and grown. */
 export class ContextPlans {
   readonly #deps: ContextPlansDeps;
+  /** The plans being written now, by run: the tree so far, as `hub/plan_get` gives it while the run goes on (`live`). */
+  readonly #drafts = new Map<RunId, ContextPlan>();
 
   constructor(deps: ContextPlansDeps) {
     this.#deps = deps;
@@ -120,7 +125,22 @@ export class ContextPlans {
     const model = await this.model(args.model);
     const limits = planLimits(args.limits);
     const started = this.#deps.clock();
-    const grown = await this.#deps.planner.create(args.description, { model, limits, maxDepth: limits.depth, run: ctx.run, signal: ctx.signal, ...(ctx.progress === undefined ? {} : { progress: ctx.progress }) });
+    // the tree so far, readable while it grows (`get` gives it `live` while the run goes on)
+    const draft = (so: { readonly roots: readonly QualifiedName[]; readonly questions: readonly PlanQuestion[]; readonly cost: number }): void => {
+      const now = this.#deps.clock();
+      const tree = { roots: [...so.roots], questions: [...so.questions] };
+      this.#drafts.set(ctx.run, {
+        description: args.description, limits, stop: 'complete', cost: so.cost, time: now - started, startedAt: started, updatedAt: now,
+        ...tree, counts: planCounts(tree), revision: 0, staged: [], research: [],
+      });
+    };
+    let grown: Awaited<ReturnType<ContextPlanner['create']>>;
+    try {
+      grown = await this.#deps.planner.create(args.description, { model, limits, maxDepth: limits.depth, run: ctx.run, signal: ctx.signal, draft, ...(ctx.progress === undefined ? {} : { progress: ctx.progress }) });
+    } finally {
+      // kept a little past the planner (until its run's result is saved, `get` still gives it while the run goes on)
+      setTimeout(() => { this.#drafts.delete(ctx.run); }, DRAFT_KEPT).unref();
+    }
     const plan: ContextPlan = {
       description: args.description, limits, stop: grown.stop, cost: grown.cost, time: this.#deps.clock() - started, startedAt: started, updatedAt: this.#deps.clock(),
       roots: grown.roots, questions: grown.questions, counts: planCounts(grown), revision: 0, staged: [], research: [],
@@ -132,6 +152,12 @@ export class ContextPlans {
 
   /** `hub/plan_get`: a plan as it is now, its questions' statuses read from their items; markdown when asked. */
   async get(args: ContextPlanGetArgs, _who: PlanAsker): Promise<ContextPlanView> {
+    const draft = this.#drafts.get(args.run);
+    if (draft !== undefined && args.format !== 'markdown') {
+      // still being written: the plan so far, as it grows (the same people may read it as once it is done)
+      const run = await this.#deps.runs().get(args.run);
+      if (run?.fn === PLAN_FN && !isSettledStatus(run.status)) return { run: run.id, plan: draft, live: true };
+    }
     const { run, plan } = await this.#read(args.run);
     const fresh = await this.#withItems(plan);
     return { run: run.id, plan: fresh, ...(args.format === 'markdown' ? { markdown: planMarkdown(fresh) } : {}) };
@@ -147,7 +173,7 @@ export class ContextPlans {
       if (parsed === undefined && !running) return [];
       const description = parsed?.data.description ?? descriptionOf(run.args);
       return [{
-        run: run.id, description, counts: parsed?.data.counts ?? { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 },
+        run: run.id, description, counts: parsed?.data.counts ?? this.#drafts.get(run.id)?.counts ?? { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 },
         ...(parsed === undefined ? {} : { stop: parsed.data.stop }), running, actor: run.actor, ...(run.session === undefined ? {} : { session: run.session }),
         createdAt: run.createdAt, updatedAt: parsed?.data.updatedAt ?? run.createdAt,
       }];
