@@ -11,6 +11,8 @@ import { openScope } from '../../access/index.ts';
 import { StoreCatalog } from '../../catalog/catalog.ts';
 import { manifestFor, shop } from '../../catalog/fixtures.ts';
 import { memoryLog, RecordingBus, testStore } from '../../testing.ts';
+import { testDriver } from '../../store/fixtures.ts';
+import { sqliteDriver } from '../../store/sqlite.ts';
 import { dataEnv } from '../env.ts';
 import type { DataAsker } from '../index.ts';
 import { StoreDataService } from '../service.ts';
@@ -126,8 +128,9 @@ describe('generated fns over the hub\'s records', () => {
     // the relation the generator named by its column joins as the hub's relation
     expect(JSON.stringify(page.query)).toContain('"field":"board_record"');
     expect((await run(query, source, ann, page)).length).toBe(3);
-    // SQLite reads a JSON bool as 0 or 1
-    expect(await run(query, source, ann, of('shop.Note', 'countByDone'), {})).toEqual(expect.arrayContaining([[0, 2], [1, 1]]));
+    // SQLite reads a JSON bool as 0 or 1; another test driver (Postgres) as a bool
+    const flag = (value: boolean): Json => (testDriver() === sqliteDriver ? Number(value) : value);
+    expect(await run(query, source, ann, of('shop.Note', 'countByDone'), {})).toEqual(expect.arrayContaining([[flag(false), 2], [flag(true), 1]]));
     expect((await run(query, source, ann, of('shop.Board', 'shopNoteOfBoard'), { board: board.id })).length).toBe(3);
     const perBoard = await run(query, source, ann, of('shop.Board', 'shopNoteCountPerShopBoard'));
     expect(perBoard.flat()).toEqual(expect.arrayContaining(['Launch', 3, 'Later', 0]));
