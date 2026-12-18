@@ -11,8 +11,8 @@
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.17.2",
-    "@aeye/schema": "^0.17.2",
+    "@aeye/gin": "^0.18.0",
+    "@aeye/schema": "^0.18.0",
     "@ayepi/core": "^0.10.3",
     "@ayepi/env": "^0.10.3",
     "@fnloom/core": "*",
