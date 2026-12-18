@@ -8,6 +8,8 @@ change is checked, drawn as a picture, and can be exported.
 - "Write a one-page project brief from this thread."
 - "Draw the order flow as a sequence diagram."
 - "Make a spreadsheet of these expenses with totals per month and a chart."
+- "Make it a tracker: a Status dropdown, overdue rows in red, a banded table with filters, and lock everything but the
+  inputs."
 - "Turn the brief into a five-slide deck and export it as PowerPoint."
 
 ## What it needs

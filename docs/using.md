@@ -585,12 +585,15 @@ happens, each message with who wrote it.
   for a report, plan, letter, diagram, budget or tracker spreadsheet, slide deck, or a small web page or tool to keep,
   and it lands in your **Artifacts** page. There you edit the source beside a live preview (a deck as slides, a web
   page running in a locked-down frame with no network), edit a spreadsheet in a simple grid (click a cell, type a
-  value or a formula, Enter), see versions, and download: documents as PDF, Word, HTML or Markdown; diagrams as SVG,
+  value or a formula, Enter; a dropdown cell offers its choices and refuses anything else), see versions, and download: documents as PDF, Word, HTML or Markdown; diagrams as SVG,
   PNG or PDF; sheets as Excel (XLSX), CSV or a picture; decks as PowerPoint (editable), PDF or HTML; pages as HTML.
   **Share** puts a copy in the shared library everyone sees (switch the page to **Shared**); others use **Copy to
   mine** to change it. Install `web` too and every kind of Mermaid diagram draws, and web pages can be drawn as PNG or
   PDF (without it: flowchart, state, sequence, class, ER and xychart diagrams; pages export as HTML only). Charts in a
-  sheet, document or deck come from the widgets system.
+  sheet, document or deck come from the widgets system. A sheet can look finished, and the look goes into its picture
+  and its Excel file: number formats, fonts, borders, merged titles, banded tables with totals and filter buttons,
+  colours that follow the values (colour scales, data bars, icons, over-limit cells in red), dropdowns and input
+  limits, notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
 - **Charts:** every chart comes from the widgets system, which `fnloom system install database` installs with it.
   When a fn returns rows, the result's 3-dot menu → **Settings** offers the charts that fit them (bars, lines, pies,
   calendars, timelines, networks, trees, gauges, candles, ranges, profiles, progress and more, each with its styles).
