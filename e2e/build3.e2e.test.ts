@@ -80,7 +80,9 @@ describe('list queries', () => {
 });
 
 describe('suggestions and the decision model', () => {
-  it('a turn records what it suggested and what it did not use, with a reason, and the LLM can call hub/query', async () => {
+  it('a turn records what it suggested and what it did not use, with a reason, and the LLM can call hub/query', async (ctx) => {
+    // suggestions come from the index's search by meaning: skipped without an embedder (no Ollama answering)
+    if (!(await me.hub.call('embedder', {})).meaning) { ctx.skip(); }
     const { turn, answer } = await ask('Use the hub/query tool (load it with hub/fns_load if needed) to list the 3 newest runs of the list "runs", then tell me their fn names.');
     expect(answer.status).toBe('done');
     const sent = await userMessageOf(turn);
@@ -92,7 +94,9 @@ describe('suggestions and the decision model', () => {
     expect(runsOf(tree).map((node) => node.run.fn)).toContain('hub/query');
   });
 
-  it('with an LLM picking, the model picks and the record links its call', async () => {
+  it('with an LLM picking, the model picks and the record links its call', async (ctx) => {
+    // the decision model picks among candidates found by meaning: skipped without an embedder, like the test above
+    if (!(await me.hub.call('embedder', {})).meaning) { ctx.skip(); }
     const model = liveModels()[0];
     expect(model).toBeDefined();
     if (model === undefined) { return; }

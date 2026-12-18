@@ -100,7 +100,7 @@ export function sampleChoices(): PlanResearchChoices {
   return PlanResearchChoices.parse({
     systems: [
       { system: 'web', title: 'web', reads: 3, instances: [{ name: 'default', title: 'default', connected: true }] },
-      { system: 'fs', title: 'fs', reads: 6, instances: [{ name: 'laptop', title: 'Phil\'s laptop', connected: true }, { name: 'nas', title: 'The NAS', connected: false }] },
+      { system: 'fs', title: 'fs', reads: 6, instances: [{ name: 'laptop', title: 'The laptop', connected: true }, { name: 'nas', title: 'The NAS', connected: false }] },
     ],
     defaults: def.defaults, ceilings: def.ceilings,
   });

@@ -1,5 +1,5 @@
 /**
- * A chat model call that streams nothing (Phil's chat sat on "Working…" for minutes while a free model sent nothing):
+ * A chat model call that streams nothing (a real chat sat on "Working…" for minutes while a free model sent nothing):
  * the stream guard stops it after the model wait, its record closes as failed (timed out), and the agent tries the
  * step again, saying so ("The model didn't answer in …: trying again in …"); once the setting's tries are spent the
  * run fails saying the model didn't answer and what to do. Meanwhile the run says what it waits on, so the chat never

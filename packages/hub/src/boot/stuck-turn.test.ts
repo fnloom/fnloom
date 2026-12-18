@@ -1,5 +1,5 @@
 /**
- * Phil's stuck chat, on a booted hub (every real module, an in-memory database, a scripted model): a model call that
+ * A stuck chat as it happened on a real hub, here on a booted hub (every real module, an in-memory database, a scripted model): a model call that
  * streams nothing, the person presses Stop, undoes the turn, and sends "Keep going" at once. The new turn must call
  * the model and answer (nothing of the cancelled run holds it: no call slot, no lock, no stale stream). And a model
  * that sends nothing at all is stopped after the model wait and its step tried again, the chat told so, instead of
@@ -33,7 +33,7 @@ beforeAll(async () => {
       ...base,
       hubEnv: { ...base.hubEnv, FNLOOM_DB_FILE: ':memory:', FNLOOM_KEYS_FILE: join(dir, 'keys.json'), FNLOOM_FILES_DIR: join(dir, 'files'), FNLOOM_SYSTEMS_DIR: join(dir, 'systems') },
       logEnv: { ...base.logEnv, FNLOOM_LOG_FILES: false },
-      // the model wait off at first (Phil's hub had none): the first test's call waits until it is stopped
+      // the model wait off at first (the hub it happened on had none): the first test's call waits until it is stopped
       executionEnv: { ...base.executionEnv, FNLOOM_MODEL_FIRST_TOKEN_WAIT: 0, FNLOOM_MODEL_STREAM_GAP: 0, FNLOOM_LLM_RETRY_WAIT: 5 },
     },
     modules: hubModules({ llm: () => ({ providers: { [SCRIPTED_AS]: provider }, models: [TEST_MODEL] }) }),
