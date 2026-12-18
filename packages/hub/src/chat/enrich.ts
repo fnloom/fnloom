@@ -53,11 +53,11 @@ export const SUGGESTED_CONTEXT_LINES: Readonly<Record<ChatModeType, string>> = {
 
 /**
  * The line at the top of `<suggested_fns>`, by the toolset the message was sent in. Only the static toolset can run a
- * fn by name (its `run`); in the tools mode a fn must be loaded into the tools before it can be called. A suggested fn is a
+ * fn by name (its `run`); in the tools mode a fn is called by its name (the hub resolves it and adds it to the tools) or loaded first. A suggested fn is a
  * brief card (name, label, description, its first example's args): its full args come when it is loaded or inspected.
  */
 export const SUGGESTED_FNS_LINES: Readonly<Record<ChatModeType, string>> = {
-  tools: `Fns that may help, each with what it does and an example's args. They are not in your tools yet: load the ones you will call with hub/fns_load (their full args come with them), then call them. One marked available="no" can't be used now: tell the person what its reason says instead. ${ONCE}`,
+  tools: `Fns that may help, each with what it does and an example's args. They are not in your tools yet: call one that fits by its name with the args shown (the hub adds it to your tools), or load it first with hub/fns_load to see its full args. One marked available="no" can't be used now: tell the person what its reason says instead. ${ONCE}`,
   static: `Fns that may help, each with what it does and an example's args: run one by its name (inspect it first for its full args). One marked available="no" can't be used now: tell the person what its reason says instead. ${ONCE}`,
 };
 

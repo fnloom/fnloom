@@ -1,11 +1,11 @@
 import { agent, AllowedRuns, fn, g, hub, manifestOf, RemovedFn, SavedFn, type FnRef } from '@fnloom/sdk';
-import { ActorId, ContextCrawlResult, LinkSession, LoadFnsResult, ModelCallId, QualifiedName, SystemName, type FnSearchHit, type FnSearchQuery, type Json, type SearchFiltered, type RegistryEffect, type SearchHit, type Session, type SessionId, type Turn } from '@fnloom/core';
+import { ActorId, ContextCrawlResult, LinkSession, LoadFnsResult, mintId, ModelCallId, QualifiedName, RunId, SystemName, type FnSearchHit, type FnSearchQuery, type Json, type SearchFiltered, type RegistryEffect, type SearchHit, type Session, type SessionId, type Turn } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AGENT_KIND, type RunInput } from '../execution/index.ts';
 import { AGENT, ALICE, calls, executionRig, says, SESSION, until, type ExecutionRig } from '../execution/testing.ts';
 import { openScope, type AccessScope } from '../access/index.ts';
-import { askedPerson, CONTEXT_CRAWL_PURPOSE, fitTools, NO_DECISION_MODEL, NOT_ASKABLE, registerHubFns, SEARCH_LOADED_NOTE, UNDECLARED_CHANGE } from './hub-fns.ts';
+import { askedPerson, calledFnResolver, CONTEXT_CRAWL_PURPOSE, fitTools, NO_DECISION_MODEL, NOT_ASKABLE, registerHubFns, SEARCH_LOADED_NOTE, UNDECLARED_CHANGE, type HubFnDeps } from './hub-fns.ts';
 import { notOfferedWords } from '../execution/agent.ts';
 import { writeItemVersions } from '../catalog/versions.ts';
 import { Json as JsonValue } from '@fnloom/core';
@@ -53,12 +53,16 @@ async function started(hits: SearchHit[] = [], session: Partial<Session> = {}, a
     { item: 'fn', name: QualifiedName.parse('shop/buy'), system: SystemName.parse('shop'), description: 'Buy.', available: false, decision: { by: 'decision', probability: 0.8 } },
     { item: 'context', name: QualifiedName.parse('fs/guide'), system: SystemName.parse('fs'), description: 'guide', available: true },
   ];
-  registerHubFns(r.module.hubFns, {
+  const deps: HubFnDeps = {
     store: () => r.store,
     catalog: () => r.catalog,
     decider: () => decider,
     views: () => new CatalogFnViews(r.catalog),
-    facts: () => ({ registry: (names) => Promise.resolve(new Map(names.map((name) => [name, []]))) }),
+    // a fn's mode: fs/write writes, the rest read
+    facts: () => ({
+      registry: (names) => Promise.resolve(new Map(names.map((name) => [name, []]))),
+      modes: (names) => Promise.resolve(new Map(names.map((name) => [name, name === 'fs/write' ? 'write' as const : 'read' as const]))),
+    }),
     search: () => ({
       search: async (query) => {
         searched.push(query);
@@ -83,10 +87,11 @@ async function started(hits: SearchHit[] = [], session: Partial<Session> = {}, a
       const judged = filtered?.filter((f) => items.some((hit) => hit.item === f.item));
       return Promise.resolve(judged === undefined || judged.length === 0 ? { items } : { items, filtered: judged });
     } }, examples: { sync: () => Promise.resolve(), page: () => Promise.reject(new Error('no examples here')), patch: () => Promise.reject(new Error('no examples here')), forPrompt: () => Promise.resolve([]) } }),
-  });
+  };
+  registerHubFns(r.module.hubFns, deps);
   await r.session({ systems: [SystemName.parse('fs'), SystemName.parse('shop')], ...session });
   await r.module.start();
-  return { r, searched, loads, fnSearches, turn: await r.turn({ session: SESSION, text: 'hello' }) };
+  return { r, deps, searched, loads, fnSearches, turn: await r.turn({ session: SESSION, text: 'hello' }) };
 }
 
 /** Run a hub fn in the session's turn and return how it settled. */
@@ -648,6 +653,116 @@ describe('fitting loaded fns within an agent\'s cap', () => {
     const cap = { max: 3, fixed: new Set<string>([own]) };
     expect(fitTools([a], [b, c, d, e], cap)).toEqual({ tools: [b, c], added: [b, c], full: [d, e], dropped: [a] });
     expect(fitTools([a], [b], { max: 1, fixed: new Set<string>([own]) })).toEqual({ tools: [a], added: [], full: [b], dropped: [] });
+  });
+});
+
+describe('dynamic tool calling: a fn the model calls by name without loading it', () => {
+  /** What the resolver makes of a fn called by name in the session (outside any agent run: no tool cap). */
+  const resolve = (deps: HubFnDeps, name: string) => calledFnResolver(deps)({ agent: { id: RunId.parse(mintId('run')), session: SESSION }, person: ALICE, fn: QualifiedName.parse(name) });
+
+  it('loads a fn the person may use into the chat, as hub/fns_load does', async () => {
+    const { r, deps } = await started([], { systems: [SystemName.parse('fs')] });
+    expect(await resolve(deps, 'fs/read')).toEqual({ status: 'loaded', dropped: [] });
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual(['fs/read']);
+  });
+
+  it('reads a fn not meant for the model, one the person can\'t see and an unknown name as not found, loading nothing', async () => {
+    const hidden = (actor: ActorId): AccessScope => ({ ...openScope(actor), admin: false, seesFn: (record) => record.name !== 'fs/secret', mayUse: (record) => record.name !== 'fs/secret' });
+    const { r, deps } = await started([], { systems: [SystemName.parse('fs')] }, hidden);
+    r.catalog.add('fs', 'raw', fn({ description: 'Raw.', args: g.obj({}), returns: g.text(), visibility: 'user' }));
+    r.catalog.add('fs', 'secret', fn({ description: 'Secret.', args: g.obj({}), returns: g.text() }));
+    expect(await resolve(deps, 'fs/raw')).toMatchObject({ status: 'refused', tell: false, blocked: { code: 'not-for-model' } });
+    expect(await resolve(deps, 'fs/secret')).toMatchObject({ status: 'refused', tell: false, blocked: { code: 'no-such-fn' } });
+    expect(await resolve(deps, 'fs/nothing')).toMatchObject({ status: 'refused', tell: false, blocked: { code: 'no-such-fn' } });
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual([]);
+  });
+
+  it('says what blocks a fn that can\'t be used here: its instance offline, a system the chat doesn\'t use, an account to connect', async () => {
+    const noAccount = (actor: ActorId): AccessScope => ({ ...openScope(actor), mayUse: (record) => record.name !== 'fs/mail' });
+    const { r, deps } = await started([], { systems: [SystemName.parse('fs'), SystemName.parse('shop')] }, noAccount);
+    r.catalog.add('other', 'peek', fn({ description: 'Peek.', args: g.obj({}), returns: g.text(), tags: ['read'] }));
+    r.catalog.add('fs', 'mail', fn({ description: 'Mail.', args: g.obj({}), returns: g.text() }));
+    expect(await resolve(deps, 'shop/buy')).toEqual({ status: 'refused', tell: true, reason: 'shop is offline', blocked: { code: 'system-disconnected', reason: 'shop is offline', system: 'shop' } });
+    expect(await resolve(deps, 'other/peek')).toMatchObject({ status: 'refused', tell: true, blocked: { code: 'other-system' } });
+    expect(await resolve(deps, 'fs/mail')).toMatchObject({ status: 'refused', tell: true, blocked: { code: 'connect-account' } });
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual([]);
+  });
+
+  it('keeps to the chat\'s fn mode as its turns\' tools do', async () => {
+    const { r, deps } = await started([], { systems: [SystemName.parse('fs')], fnMode: 'read' });
+    r.catalog.add('fs', 'write', fn({ description: 'Write.', args: g.obj({}), returns: g.text() }));
+    const write = await resolve(deps, 'fs/write');
+    expect(write).toMatchObject({ status: 'refused', tell: true });
+    expect(write.status === 'refused' ? write.reason : '').toContain('This chat is set to read mode');
+    expect(await resolve(deps, 'fs/read')).toEqual({ status: 'loaded', dropped: [] });
+    await r.store.table('sessions').update(SESSION, { fnMode: 'none' });
+    const none = await resolve(deps, 'fs/read');
+    expect(none.status === 'refused' && none.tell ? none.reason : '').toContain('set to use no fns');
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual(['fs/read']);
+  });
+
+  it('runs a fn the model calls by its name without loading it, and adds it to the chat\'s tools', async () => {
+    const { r, deps, turn } = await started([], { systems: [SystemName.parse('fs')] });
+    r.module.agents.resolveCalledWith(calledFnResolver(deps));
+    r.catalog.add('tools', 'chat', chatAgent());
+    const files = r.connect('fs');
+    files.behaviour.run = () => Promise.resolve({ status: 'done', result: 'hello from a.txt' });
+    r.provider.script(calls([['fs__read', { path: 'a.txt' }]]), says('It says hello.'));
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'It says hello.' });
+    expect(sent(r, 0).tools).toEqual(['hub__ctx_load', 'hub__fns_load', 'hub__fns_search']);
+    expect(files.requests.map((q) => [q.fn, q.args])).toEqual([['read', { path: 'a.txt' }]]);
+    // a run like a loaded fn's, and the fn is in the next step's tools
+    const ran = (await r.store.table('runs').find({ where: { fn: 'fs/read' }, limit: 1 })).items[0];
+    expect(ran).toMatchObject({ status: 'done', toolCallId: 'call_1' });
+    expect(sent(r, 1).tools).toEqual(['fs__read', 'hub__ctx_load', 'hub__fns_load', 'hub__fns_search']);
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual(['fs/read']);
+  });
+
+  it('shows the fn\'s args to a model that called it with args that don\'t fit, never having seen its schema', async () => {
+    const { r, deps, turn } = await started([], { systems: [SystemName.parse('fs')] });
+    r.module.agents.resolveCalledWith(calledFnResolver(deps));
+    r.catalog.add('tools', 'chat', chatAgent());
+    const files = r.connect('fs');
+    files.behaviour.run = () => Promise.resolve({ status: 'done', result: 'hello from a.txt' });
+    r.provider.script(calls([['fs__read', { file: 'a.txt' }]]), calls([['fs__read', { path: 'a.txt' }]]), says('It says hello.'));
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'It says hello.' });
+    const told = JSON.stringify(r.provider.requests[1]?.messages.filter((message) => message.role === 'tool'));
+    expect(told).toContain('here are its arguments (TypeScript)');
+    expect(told).toContain('path');
+    expect(files.requests.map((q) => [q.fn, q.args])).toEqual([['read', { path: 'a.txt' }]]);
+  });
+
+  it('runs it this step only when the agent\'s tools have no room for it', async () => {
+    const { r, deps, turn } = await started([], { systems: [SystemName.parse('fs')] });
+    r.module.agents.resolveCalledWith(calledFnResolver(deps));
+    // its own 3 tools fill its cap
+    r.catalog.add('tools', 'chat', chatAgent(3));
+    const files = r.connect('fs');
+    files.behaviour.run = () => Promise.resolve({ status: 'done', result: 'hello from a.txt' });
+    r.provider.script(calls([['fs__read', { path: 'a.txt' }]]), says('It says hello.'));
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'It says hello.' });
+    expect(files.requests.map((q) => [q.fn, q.args])).toEqual([['read', { path: 'a.txt' }]]);
+    expect(sent(r, 1).tools).toEqual(['hub__ctx_load', 'hub__fns_load', 'hub__fns_search']);
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual([]);
+  });
+
+  it('answers a call of a blocked fn with what blocks it, running nothing; one not for the model reads as not found', async () => {
+    const { r, deps, turn } = await started([], { systems: [SystemName.parse('fs'), SystemName.parse('shop')] });
+    r.module.agents.resolveCalledWith(calledFnResolver(deps));
+    r.catalog.add('tools', 'chat', chatAgent());
+    r.catalog.add('fs', 'raw', fn({ description: 'Raw.', args: g.obj({}), returns: g.text(), visibility: 'user' }));
+    const shop = r.connect('shop');
+    r.provider.script(calls([['shop__buy', {}]]), calls([['fs__raw', {}]]), says('The shop is offline.'));
+    expect(await answer(r, turn)).toEqual({ status: 'done', result: 'The shop is offline.' });
+    expect(shop.requests).toEqual([]);
+    const replies = (index: number): string => JSON.stringify(r.provider.requests[index]?.messages.filter((message) => message.role === 'tool'));
+    expect(replies(1)).toContain('shop__buy can\'t be used now: shop is offline');
+    expect(replies(2)).toContain('Tool not found: fs__raw');
+    const buy = (await r.store.table('runs').find({ where: { fn: 'shop/buy' }, limit: 1 })).items[0];
+    expect(buy).toMatchObject({ status: 'invalid-input', outcome: { invalid: { source: 'unavailable', blocked: { code: 'system-disconnected' } } } });
+    const raw = (await r.store.table('runs').find({ where: { fn: 'fs/raw' }, limit: 1 })).items[0];
+    expect(raw).toMatchObject({ status: 'invalid-input', outcome: { invalid: { source: 'unavailable', problems: [{ message: notOfferedWords(QualifiedName.parse('fs/raw')) }] } } });
+    expect((await r.store.table('sessions').get(SESSION))?.tools).toEqual([]);
   });
 });
 

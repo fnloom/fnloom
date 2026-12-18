@@ -35,7 +35,7 @@ import type { McpScope } from '../mcp/index.ts';
 import { registerAdminFns } from './admin-fns.ts';
 import { AdminArgSecrets } from './admin-secrets.ts';
 import { registerReadFns } from './read-fns.ts';
-import { registerHubFns } from './hub-fns.ts';
+import { calledFnResolver, registerHubFns, type HubFnDeps } from './hub-fns.ts';
 import { registerChatFns } from './chat-fns.ts';
 import { registerSubagentFns } from './subagent-fns.ts';
 import { registerChatMessageFns } from './chat-message-fns.ts';
@@ -305,6 +305,8 @@ export function registerHubContract(
   module: {
     readonly hubFns: ExecutionModule['hubFns']; readonly handlers: Pick<ExecutionModule['handlers'], 'askPerson'>;
     readonly runs?: Pick<ExecutionModule['runs'], 'sealArgsWith' | 'get' | 'wait' | 'cancel' | 'progress' | 'stream' | 'start' | 'onSettled'>;
+    /** The agent loop: a fn its model calls by name without loading it is resolved with hub/fns_load's checks (`calledFnResolver`). */
+    readonly agents?: Pick<ExecutionModule['agents'], 'resolveCalledWith'>;
   },
   hub: HubServices,
   extensionFns?: ModuleContext['extensionFns'],
@@ -314,10 +316,13 @@ export function registerHubContract(
     const mcp = (await hub.store.table('mcps').find({ where: { actor: caller }, limit: 1 })).items[0];
     return mcp === undefined ? undefined : hub.mcp.scopes.scope(mcp.id);
   };
-  registerHubFns(module.hubFns, {
+  const hubFnDeps: HubFnDeps = {
     store: () => hub.store, catalog: () => hub.catalog, search: () => hub.index.search, sessions: () => hub.chat.sessions, handlers: () => module.handlers,
     access: (actor) => hub.access.scope(actor), sharing: () => hub.access, fns: () => hub.fns, facts: () => hub.fns.facts, views: () => hub.contextor.views, mcpScope, decider: () => hub.models.decider, insight: () => hub.resources.insight, searchLoadMax: hub.settings.fnsEnv.FNLOOM_SEARCH_LOAD_MAX,
-  });
+  };
+  registerHubFns(module.hubFns, hubFnDeps);
+  // dynamic tool calling: a fn a chat's model calls by name is checked and loaded as hub/fns_load would
+  module.agents?.resolveCalledWith(calledFnResolver(hubFnDeps));
   // a compacted chat's own messages: search them and read around a hit (`hub/chat_search`, `hub/chat_read`)
   registerChatFns(module.hubFns, { store: () => hub.store, search: () => hub.index.search });
   // saved llm fns: making, checking and removing them, and the agent that writes one (`hub/make_llm`)

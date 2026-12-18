@@ -269,9 +269,9 @@ describe('the text the LLM gets', () => {
   });
 
   it('says how to use a suggestion only in the ways the toolset it was sent in can (regression: "or call one by name")', () => {
-    // tools mode: a fn must be loaded before it is called; nothing is called by name
+    // tools mode: a fn is called by its name (the hub resolves and adds it, dynamic tool calling) or loaded first
     expect(SUGGESTED_FNS_LINES.tools).toContain('hub/fns_load');
-    expect(SUGGESTED_FNS_LINES.tools).not.toMatch(/by (its )?name/);
+    expect(SUGGESTED_FNS_LINES.tools).toContain('call one that fits by its name');
     expect(SUGGESTED_CONTEXT_LINES.tools).toContain('hub/ctx_load');
     // the static toolset runs any fn by name, and has no hub/fns_load or hub/ctx_load (its load replaces them)
     expect(SUGGESTED_FNS_LINES.static).toContain('run one by its name');

@@ -150,6 +150,16 @@ markers, "did you mean").
   the LENIENT `argsJsonSchema`; tools are `a` bindables, static `run` decodes `args` by the named fn (`.dependent`).
   Core answers bad args itself (`errorFormat` `list`, at most 1,000 characters) and retries in the job; the hub
   records each refused call as an invalid-input run ("Thinking harder") and the repairs core made on the run.
+- **Dynamic tool calling** (aeye's `resolveTool`, `execution/agent.ts` `#calledTools`): a native call naming a fn the
+  step didn't send (the model read its name in a search hit, a card or a guide) is looked up before core stops it as
+  "Tool not found". `calledFnResolver` (`boot/hub-fns.ts`) applies exactly `hub/fns_load`'s checks (`fnRefusal`:
+  visibility to models, systems on for the chat, a subagent's or plan agent's scope, the person's access, availability
+  and roles) and the chat's fn mode as the turn's tools apply it (`fnModeHides`), then loads it into the chat within the
+  agent's `maxTools` (`fitTools`): the tool joins the step (`keep`), or, with no room, runs this step only. Its call
+  records and suspends like any (the planner's `calledTool` builds it as the mode would send it), so it runs on the
+  normal run path. A fn the person can't see, one not for the model or a subagent's list leaves out reads as not found;
+  any other block (offline, another system, the fn mode, an agent the hub runs itself) answers the call with what
+  blocks it, running nothing. Each lookup is logged (`agent.tool-resolve`).
 - **Systems' calls** (`sdk/src/server/llm-wire.ts`, hub `execution/gateway.ts`): a system sends each schema as its
   LENIENT JSON Schema; the hub rebuilds it (`a.fromJSONSchema`, cached by JSON), its provider plans for the real model,
   and the hub decodes each finished call (and a structured output) through that plan before streaming it back: the

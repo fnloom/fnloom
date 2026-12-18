@@ -437,11 +437,23 @@ export interface DraftInput {
   readonly user: ActorId;
 }
 
+/** A fn's native tool for a call of it the prompt didn't send (`PromptPlanner.calledTool`), and whether it takes a fleet's `on`. */
+export interface CalledTool {
+  readonly tool: ModeTool;
+  readonly fleet: boolean;
+}
+
 /** Builds each prompt within the model's limits, and interprets the model's calls. */
 export interface PromptPlanner {
   /** Refused (`PromptTooLarge`) with a plain message when even the instructions and the person's own words don't fit. */
   plan(input: PlanInput): Promise<PlannedPrompt>;
   interpret(call: ModelCallOut, prompt: PlannedPrompt): Promise<CallPlan>;
+  /**
+   * The native tool of a fn a prompt didn't send, for a call the model made of it by name (dynamic tool calling): as the
+   * prompt's mode and names would have sent it (a fleet's `on` in tools mode), or undefined when the fn has no object
+   * args (it is no tool). Whether the model may have it is asked apart (`hub/fns_load`'s checks).
+   */
+  calledTool?(prompt: PlannedPrompt, fn: QualifiedName): Promise<CalledTool | undefined>;
   /** What a tool reply adds for fns its run exposed, as the session's mode shows them to this model. */
   exposed(exposures: readonly Exposure[], to: ExposedTo): Promise<string>;
   /**

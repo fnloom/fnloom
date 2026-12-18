@@ -5,6 +5,16 @@ same version.
 
 ## Unreleased
 
+- **A chat calls a fn by its name without loading it first** (dynamic tool calling, aeye 0.18.0): when the chat model
+  calls a fn it read about in a search result, a card or a guide that isn't in its tools yet, the hub checks it exactly
+  as `hub/fns_load` would (visibility to models, the systems the chat uses, the chat's fn mode, a subagent's or plan's
+  scope, the person's access and the fn's availability), adds it to the chat's tools within the agent's `maxTools`
+  (or, with no room, runs it this step only) and runs the call like any other: policies, approvals and its card are the
+  same. A fn the model may not have still reads as not found; one that is blocked now (offline, another system, the
+  chat's fn mode, an agent the hub runs itself) is answered with what blocks it, and runs nothing. A bad call of a fn
+  the model never saw shows it the fn's arguments. The chat's guidance says so: `hub/fns_load` stays for browsing.
+  Every `@aeye/*` dependency is now `^0.18.0`.
+
 - **Fixed: a chat that stopped after loading fns it could then never call**: an agent shows its model at most its
   `maxTools` fns (64 for the chat agent), and a chat's loaded fns were cut past that silently, newest first, so a fn
   `hub/fns_load` had just said was loaded never reached the model and every call to it came back "Tool not found"

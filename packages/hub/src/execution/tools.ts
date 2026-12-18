@@ -12,9 +12,23 @@
  */
 import { PromptSuspend, Tool } from '@aeye/core';
 import type { ErrorFormatInput } from '@aeye/schema';
-import { CONCISE_LIMITS, Json } from '@fnloom/core';
+import { CONCISE_LIMITS, Json, type ActorId, type FnBlock, type QualifiedName, type Run } from '@fnloom/core';
 import type { ModeTool } from '../contextor/index.ts';
 import type { HubCallContext, HubCallMetadata } from './scope.ts';
+
+/**
+ * What the hub makes of a fn an agent called by name that its step didn't send (dynamic tool calling, `resolveTool`):
+ * `loaded` into the chat's tools (as `hub/fns_load` loads it; `dropped`: the fns loaded longest ago it made room by
+ * taking out), `full` (it may run, but the agent's tools have no room: this step only), or `refused` with what blocks
+ * it, `tell` when the model is told that rather than "not found".
+ */
+export type CalledFn =
+  | { readonly status: 'loaded'; readonly dropped: readonly QualifiedName[] }
+  | { readonly status: 'full' }
+  | { readonly status: 'refused'; readonly reason: string; readonly tell: boolean; readonly blocked?: FnBlock };
+
+/** Checks and loads a fn an agent run called by name for the person its turn is for (`calledFnResolver`, `hub/fns_load`'s checks). */
+export type CalledFnResolver = (input: { readonly agent: Pick<Run, 'id' | 'session'>; readonly person: ActorId; readonly fn: QualifiedName }) => Promise<CalledFn>;
 
 /** A tool call the model made, waiting to be interpreted. */
 export interface ToolCallIntent {

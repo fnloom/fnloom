@@ -234,7 +234,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 
 | Context item | Injected into | Brings | What it covers |
 |---|---|---|---|
-| `hub/finding_fns` | `hub/chat*` (tools mode only) | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | Tools mode: your tools are a few of the fns you can use; how to find another, add it to your tools and call it, and how to put fns and context down. |
+| `hub/finding_fns` | `hub/chat*` (tools mode only) | `hub/fns_search`, `hub/fns_load`, `hub/fns_drop`, `hub/ctx_search`, `hub/ctx_load`, `hub/ctx_drop` | Tools mode: your tools are a few of the fns you can use; how to find another, call it by its name or add it to your tools first, and how to put fns and context down. |
 | `hub/memory` | `hub/chat*` | `hub/remember` | What a memory is, who it is for, when to keep one (even mid-task), and finding memories before a personal answer or question: only the closest few come with a message by themselves. |
 | `hub/earlier_chats` | `hub/chat*` | `hub/sessions_list`, `hub/session_messages`, `hub/chats_list`, `hub/chat_send` | How to find what was said in the person's other chats, see which are working or waiting, and send one a message: only this chat is in front of you. |
 | `hub/planning` | `hub/chat*` | `hub/plan` | Planning with the person: hub/plan makes a plan (a decision tree of the questions to answer first) and, with `research`, researches it too (hub/plan_research); the person answers and approves it in the plan viewer. |

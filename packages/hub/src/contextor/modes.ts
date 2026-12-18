@@ -286,6 +286,15 @@ function blockedCall(view: FnView | undefined, scope: CallScope): CallPlan | und
   return invalid(view.record.name, 'schema', [{ path: 'fn', message: line }], `${line}. Don't call it again; tell the person what blocks it.`, { blocked });
 }
 
+/**
+ * The reply to a call of a fn the model named that the hub won't run for it (dynamic tool calling refused it: what
+ * blocks it, or the chat's fn mode), in the hub's words and to stop, as a blocked fn's call is answered.
+ */
+export function refusedCall(fn: QualifiedName, reason: string, blocked?: FnBlock): CallPlan {
+  const line = blockedLine(fn, { reason });
+  return invalid(fn, 'unavailable', [{ path: '', message: line }], `${line}. Don't call it again; tell the person what blocks it.`, blocked === undefined ? undefined : { blocked });
+}
+
 /** Strict tools: one native tool per selected fn. */
 export class ToolsChatMode implements ChatMode {
   readonly type = 'tools';

@@ -12,7 +12,7 @@
  * cancel or a restart picks up exactly where it was.
  */
 import { chatInstructionsXml, flow, instructionsToTell, Timeline, type TimelineRecorder, reasonRequest, settingsChangedXml, type ChatMessage, type SettingChange, type ToldPart } from '@fnloom/core';
-import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type Usage } from '@aeye/core';
+import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type ToolResolution, type Usage } from '@aeye/core';
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
 import {
@@ -52,7 +52,8 @@ import { runTags, tag } from './queue-tags.ts';
 import { DECLINED_CODE, isSubagentAgent, PROPOSED_KEY, selfCallsOf, settledOf, type HubRunService } from './runs.ts';
 import { LlmCallScope, type HubCallContext, type HubCallMetadata } from './scope.ts';
 import { stepWaits } from './claims.ts';
-import { agentTools, PendingCalls, type AgentTool } from './tools.ts';
+import { agentTool, agentTools, PendingCalls, type AgentTool, type CalledFnResolver } from './tools.ts';
+import { refusedCall } from '../contextor/modes.ts';
 import { messageFromWire, messageToWire, replyText } from './wire.ts';
 
 /**
@@ -307,7 +308,7 @@ export interface AgentLoopDeps extends ExecutionDeps {
    */
   readonly media?: Pick<ConversationMedia, 'expand'> | undefined;
   /** What each prompt holds, within the model's limits, and what the model's calls mean. */
-  readonly planner: Pick<PromptPlanner, 'plan' | 'interpret' | 'exposed' | 'settled' | 'names' | 'draft' | 'writeArgs' | 'room'>;
+  readonly planner: Pick<PromptPlanner, 'plan' | 'interpret' | 'exposed' | 'settled' | 'names' | 'draft' | 'writeArgs' | 'room' | 'calledTool'>;
   /** Each model's limits and token estimates, for chat compaction (`compaction.ts`); without them chats are never compacted. */
   readonly tokens?: Pick<TokenEstimates, 'forModel'> | undefined;
 }
@@ -383,6 +384,16 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   readonly #agents = new Map<QualifiedName, ActorId>();
   /** Chat compaction: a session's agent compacts its chat when it is over its threshold (`compaction.ts`). */
   readonly compaction: HubCompactor;
+  /** Checks and loads a fn the model called by name that its step didn't send (dynamic tool calling); none: such a call is "not found". */
+  #calledFns: CalledFnResolver | undefined;
+
+  /**
+   * Resolve fns a chat's model calls by name without loading them first (`calledFnResolver`: exactly `hub/fns_load`'s
+   * checks, and the load), set once the hub fns are (the boot wires it).
+   */
+  resolveCalledWith(resolver: CalledFnResolver): void {
+    this.#calledFns = resolver;
+  }
 
   constructor(deps: AgentLoopDeps) {
     this.#deps = deps;
@@ -807,6 +818,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const own = modelFnName(fn.name);
     const self = selfCallsOf(fn) > 0;
     const tools = agentTools(planned.tools.filter((tool) => self || tool.name !== own), calls);
+    // a fn the model calls by name that this step didn't send: checked and loaded as hub/fns_load would, then recorded like any call
+    const called = this.#calledTools(run, session, turn.user.id, planned, calls, self ? undefined : fn.name);
     const blocks = planned.rendered.protocol === 'text' ? new RunBlockFilter() : undefined;
     const output = outputOf(signature, planned.rendered.names);
     const message = session === undefined ? undefined : await trace.span('message', () => this.#message(run, state, turn.message));
@@ -830,6 +843,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       // aeye prices the part of the prompt the session's last call sent as a cache read (a tighter estimate)
       config: { maxTokens: planned.maxTokens, ...(run.session === undefined ? {} : { cacheKey: run.session }), ...reasonConfig(session?.reasoning) },
       retool: () => tools,
+      ...(called === undefined ? {} : { resolveTool: called.resolve }),
       toolExecution: payload.toolExecution,
       metadata,
     }, (dropped) => { this.#deps.log.warn('agent.forget', { run: run.id, iteration: state.iteration, model, dropped, estimate: planned.estimate }); });
@@ -916,6 +930,13 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         case 'reviewStart': case 'reviewPass': case 'reviewFeedback': case 'schemaFallback':
         case 'toolParseArguments': case 'toolStart': case 'toolOutput': case 'toolInterrupt': case 'toolSuspend':
           break;
+        case 'toolResolve':
+          // dynamic tool calling: one lookup per name the model called that the step didn't send
+          this.#deps.log.info('agent.tool-resolve', {
+            run: run.id, iteration: state.iteration, tool: event.name, status: event.status,
+            ...(event.status === 'resolved' ? { keep: event.keep } : {}), ...(event.status === 'failed' ? { error: messageOf(event.error) } : {}),
+          });
+          break;
         case 'toolArgRepairAttempt':
           if (event.success) repaired.set(event.toolCallId, repairsOfFields(event.tool.name, event.fields));
           break;
@@ -942,7 +963,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
 
     const made = suspended ? this.#toolCalls(collected, calls) : this.#blockCalls(collected, answer, state.iteration);
     if (made !== undefined) {
-      const interpreted = await Promise.all(made.calls.map(async (call) => ({ ...call, plan: await this.#deps.planner.interpret(call.out, planned) })));
+      const interpreting = called?.prompt() ?? planned;
+      const interpreted = await Promise.all(made.calls.map(async (call) => ({ ...call, plan: called?.refused(call.out) ?? await this.#deps.planner.interpret(call.out, interpreting) })));
       const pending = await this.#startCalls(run, state.iteration, interpreted, last?.interaction, { user: turn.user, sequential: payload.toolExecution === 'sequential' }, repaired);
       // each fn run starts with its args' share of the call that made them (`tool-costs.ts`)
       await rollUpStep(store, run.id, state.iteration, made.calls.map((call) => call.toolCallId)).catch((error: unknown) => { this.#deps.log.warn('tool-costs.roll-up-failed', { run: run.id, error: messageOf(error) }); });
@@ -1511,6 +1533,57 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   }
 
   /**
+   * Dynamic tool calling for one step (aeye's `resolveTool`): a fn the model called by name that the step didn't send
+   * (it read the name in search results or context) is checked and loaded into the chat as `hub/fns_load` loads it
+   * (`#calledFns`), and its tool joins the step: its call is recorded and suspends like every call, so it runs on the
+   * hub's run path (policies, approvals, flags) and reads as a loaded fn's call afterwards. Kept (`keep`) when it joined
+   * the chat's tools; when the agent's tools are full it runs this step only. A fn the hub refuses reads as "not found",
+   * unless the model should hear what blocks it (`tell`): then the call is answered with that, and runs nothing. None
+   * outside a chat, for the text protocol, or without a resolver. `agent`: the agent's own fn, never one of its tools
+   * (unless it may call itself).
+   */
+  #calledTools(run: Run, session: Session | undefined, person: ActorId, planned: PlannedPrompt, calls: PendingCalls, agent: QualifiedName | undefined): CalledTools | undefined {
+    const resolver = this.#calledFns;
+    const planner = this.#deps.planner;
+    if (resolver === undefined || planner.calledTool === undefined || session === undefined || planned.rendered.protocol !== 'native') return undefined;
+    const runs = new Map<string, QualifiedName>();
+    const fleet = new Set<string>();
+    const refused = new Map<string, CallPlan>();
+    const log = this.#deps.log;
+    const resolve = async (name: string): Promise<ToolResolution<HubCallContext, HubCallMetadata> | undefined> => {
+      // the name as the model wrote it, read back through the prompt's names (a cut name is learned first)
+      await planned.rendered.names.learn([name]);
+      const fn = QualifiedName.safeParse(planned.rendered.names.fn(name)).data;
+      // the mode's own tools stand for some hub fns (static mode's load and find), never offered by their names
+      if (fn === undefined || fn === agent || planned.mode.replaces.has(fn)) return undefined;
+      const found = await resolver({ agent: run, person, fn });
+      if (found.status === 'refused') {
+        if (!found.tell) return undefined;
+        // any args: the call only records it, to answer it with what blocks the fn (its own args would be asked about first)
+        const name = modelFnName(fn);
+        refused.set(name, refusedCall(fn, found.reason, found.blocked));
+        log.info('agent.called-fn.refused', { run: run.id, fn, reason: found.reason });
+        const spec = { name, description: found.reason, parameters: { type: 'object' } };
+        return { tool: agentTool({ name, description: found.reason, schema: ANY_ARGS, spec }, calls), keep: false };
+      }
+      const made = await planner.calledTool?.(planned, fn);
+      if (made === undefined) return undefined;
+      const tool = agentTool(made.tool, calls);
+      runs.set(made.tool.name, fn);
+      if (made.fleet) fleet.add(made.tool.name);
+      log.info('agent.called-fn', { run: run.id, fn, status: found.status, ...(found.status === 'loaded' && found.dropped.length > 0 ? { dropped: [...found.dropped] } : {}) });
+      return { tool, keep: found.status === 'loaded' };
+    };
+    return {
+      resolve: (name) => resolve(name),
+      refused: (call) => (call.type === 'tool' ? refused.get(call.name) : undefined),
+      prompt: () => (runs.size === 0 ? planned : {
+        ...planned, rendered: { ...planned.rendered, fns: new Map([...planned.rendered.fns, ...runs]), fleet: new Set([...planned.rendered.fleet, ...fleet]) },
+      }),
+    };
+  }
+
+  /**
    * Record the calls core refused (args that don't fit their tool's schema) as runs settled invalid-input at once, so
    * the chat shows each calmly, as retried, and the fn's metrics count it ("Thinking harder"). Core already answered
    * each in the conversation and asked the model again in the same job, so nothing is answered here. A call that names
@@ -2048,6 +2121,18 @@ function limitWhere(run: Pick<Run, 'id' | 'turn' | 'session'>, session: Pick<Ses
 export function stateOf(run: Run): AgentState {
   const parsed = AgentState.safeParse(run.resume);
   return parsed.success ? parsed.data : START;
+}
+
+/** The args of a refused fn's stand-in tool (`#calledTools`): any object, so its call is recorded and answered with what blocks it. */
+const ANY_ARGS = a.object({});
+
+/** One step's dynamic tool calling (`#calledTools`): aeye's resolver, the calls it refused with a reason, and the prompt its calls are read with. */
+interface CalledTools {
+  readonly resolve: (name: string) => Promise<ToolResolution<HubCallContext, HubCallMetadata> | undefined>;
+  /** The answer to a call of a fn the hub refused and told the model about, when the call was one. */
+  readonly refused: (call: ModelCallOut) => CallPlan | undefined;
+  /** The step's prompt with the fns it resolved among its tools, to read their calls. */
+  readonly prompt: () => PlannedPrompt;
 }
 
 /** The calls of one iteration before they are interpreted: their id, whether they came as a `<run>` block, and what the model wrote. */

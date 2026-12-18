@@ -28,20 +28,19 @@ import type { Catalog } from '../catalog/index.ts';
 import type { ModelResolver } from '../execution/models.ts';
 import { systemsNow, systemsPrompt } from '../chat/announce.ts';
 import { citationsPrompt } from '../chat/cite-rule.ts';
-import { MODE_RANK } from '../fns/index.ts';
-import { planAgentTool } from '../fns/gate.ts';
+import { fnModeHides } from '../fns/gate.ts';
 import type { HubStore } from '../store/index.ts';
 import { budgetPlan } from './budget.ts';
 import { CONTEXTORS } from './contextors.ts';
 import { closeOpenCalls, exchanges, isPersonMessage, namedIn, personWords, shorten, textOf } from './history.ts';
 import type {
-  BudgetPlan, CallPlan, CallProtocol, ChatMode, ChosenContext, ChosenFn, Contextor, ContextorDeps, ContextorInput, DraftInput, ExposedTo, ModeChoice, ModeContext, ModelCallOut, ModelLimitsService, Overflow,
+  BudgetPlan, CalledTool, CallPlan, CallProtocol, ChatMode, ChosenContext, ChosenFn, Contextor, ContextorDeps, ContextorInput, DraftInput, ExposedTo, ModeChoice, ModeContext, ModelCallOut, ModelLimitsService, Overflow,
   ModeTool, PlanInput, PlannedPrompt, PromptPlanner, RenderedIteration, Selection, TokenEstimates, TokenEstimator,
 } from './index.ts';
 import { AUTO_MODEL } from './limits.ts';
 import { fitInjected, fixedHash, gatherInjected, injectedFns, injectedShown, injectedTemplate, placeInjected, type InjectedGather } from './injected.ts';
 import { PLAIN_EXAMPLES, promptExamples, spelled, type ExampleWriter, type ExamplesMode } from './examples.ts';
-import { CHAT_MODES, modeNames } from './modes.ts';
+import { CHAT_MODES, fnModeTool, machinesOf, modeNames } from './modes.ts';
 import { broughtWords, contextBlock, earlierBlock, moreContext, type BroughtFnLines, type BroughtWords } from './render.ts';
 import { MESSAGE_FRAMING } from './tokens.ts';
 import { fnRefusal, readsAsMissing, refusalOf, usable } from './views.ts';
@@ -237,6 +236,18 @@ export class HubPromptPlanner implements PromptPlanner {
     return prompt.mode.interpret(call, prompt.rendered, { session: prompt.session, access: prompt.access });
   }
 
+  async calledTool(prompt: PlannedPrompt, fn: QualifiedName): Promise<CalledTool | undefined> {
+    const view = await this.#deps.views.view(fn);
+    if (view === undefined) return undefined;
+    // static mode reads a fleet's `on` only from `run`: the fn's own tool goes without it there
+    const machines = prompt.mode.type === 'tools' ? machinesOf(view, this.#deps.instances, prompt.ctx.chat) : [];
+    const tool = fnModeTool(view, machines, undefined, prompt.ctx.names);
+    if (tool === undefined) return undefined;
+    // its examples as plain JSON: the model never saw this tool, and a bad call of it is shown its description as it is
+    const description = plainDeferred(tool.spec.description ?? tool.description);
+    return { tool: { ...tool, description, spec: { ...tool.spec, description } }, fleet: machines.length > 0 };
+  }
+
   async exposed(exposures: readonly Exposure[], to: ExposedTo): Promise<string> {
     const chosen: ChosenFn[] = [];
     for (const exposure of exposures) {
@@ -427,7 +438,7 @@ export class HubPromptPlanner implements PromptPlanner {
     let chosen = mode === 'none' ? [] : selection.fns;
     if (mode === 'read' || mode === 'write' || mode === 'delete') {
       const modes = await fns.modes(chosen.map((fn) => fn.view.record.name));
-      chosen = chosen.filter((fn) => MODE_RANK[modes.get(fn.view.record.name) ?? 'write'] <= MODE_RANK[mode] || (session?.plan !== undefined && planAgentTool(fn.view.record)));
+      chosen = chosen.filter((fn) => fnModeHides(session, fn.view.record, modes.get(fn.view.record.name)) === undefined);
     }
     const kept = this.#sessionExamples(session?.id);
     const withExamples = await Promise.all(chosen.map(async (fn): Promise<ChosenFn> => {

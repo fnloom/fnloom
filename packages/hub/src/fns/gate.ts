@@ -13,7 +13,7 @@
  * call on an instance it didn't choose is refused) and to each source's caps (calls and US dollars of one system, or of
  * one system on one instance, within this research), refused in words the model reads once a cap is used up.
  */
-import { effectsLine, flagsVerdict, formatCost, PLAN_AGENT_TAG, sourceCapOf, TELLS_PERSON_TAG, type FnRecord, type InstanceName, type Json, type RunId, type SensitivityFlag, type Session, type SessionId, type SystemName } from '@fnloom/core';
+import { effectsLine, flagsVerdict, formatCost, PLAN_AGENT_TAG, sourceCapOf, TELLS_PERSON_TAG, type FnMode, type FnRecord, type InstanceName, type Json, type RunId, type SensitivityFlag, type Session, type SessionId, type SystemName } from '@fnloom/core';
 import { MODE_RANK, type AutoModeClassifier, type FnFactsService, type FnModeGate, type ModeVerdict } from './index.ts';
 
 /** The words for what each mode allows. */
@@ -21,6 +21,29 @@ const ALLOWS = { read: 'only reads', write: 'reads and writes, but not deletes',
 
 /** The mode picker's words for the ceiling modes, for the card's note. */
 const CEILING = { read: 'Read only', write: 'Up to write', delete: 'Up to delete' } as const;
+
+/** Why a chat set to use no fns refuses every call. */
+const NO_FNS = 'This chat is set to use no fns. Answer without them, or ask the person to change the chat\'s mode.';
+
+/** Why a chat's ceiling mode (`read`, `write`, `delete`) refuses a fn above it. */
+function overCeiling(chat: keyof typeof ALLOWS, fn: string, mode: FnMode): string {
+  return `This chat is set to ${chat} mode, which allows ${ALLOWS[chat]}; ${fn} ${mode === 'delete' ? 'deletes' : 'writes'}. Tell the person what you would do, or ask them to change the chat's mode.`;
+}
+
+/**
+ * Why a chat's fn mode keeps a fn from its model, or undefined when it doesn't: `none` keeps every fn, a ceiling mode
+ * (`read`, `write`, `delete`) the fns above it (a fn of no known mode counts as a write), except the plan agent's own
+ * tools in its chat; `auto`, `full` and no mode keep none (each call is asked about as it runs). The one rule for what
+ * a turn shows (the planner) and what a fn called by name resolves to (`hub/fns_load`'s checks, dynamic tool calling).
+ */
+export function fnModeHides(session: Partial<Pick<Session, 'fnMode' | 'plan'>> | undefined, fn: Pick<FnRecord, 'name' | 'system' | 'decl'>, mode: FnMode | undefined): string | undefined {
+  const chat = session?.fnMode;
+  if (chat === 'none') return NO_FNS;
+  if (chat !== 'read' && chat !== 'write' && chat !== 'delete') return undefined;
+  const own = mode ?? 'write';
+  if (MODE_RANK[own] <= MODE_RANK[chat] || (session?.plan !== undefined && planAgentTool(fn))) return undefined;
+  return overCeiling(chat, fn.name, own);
+}
 
 /** Whether a fn is a hub fn that only tells the chat's own person something (`TELLS_PERSON_TAG`). */
 export function tellsPerson(fn: Pick<FnRecord, 'system' | 'decl'>): boolean {
@@ -60,7 +83,7 @@ export class SessionModeGate implements FnModeGate {
     }
     const chat = input.session.plan === undefined ? input.session.fnMode : 'read';
     if (chat === undefined) return { effect: 'pass' };
-    if (chat === 'none') return { effect: 'refuse', reason: 'This chat is set to use no fns. Answer without them, or ask the person to change the chat\'s mode.' };
+    if (chat === 'none') return { effect: 'refuse', reason: NO_FNS };
     // a fn that always asks (an install, a schema change) is never let through by a mode: its approver answers
     const always = input.fn.decl.approval !== undefined;
     if (chat === 'full') {
@@ -90,7 +113,7 @@ export class SessionModeGate implements FnModeGate {
       return { effect: 'pass', note: `This chat is set to ${CEILING[chat]}: a limit on what the agent may run, not an approval. With Full access calls like this go ahead without asking.` };
     }
     if (input.session.plan !== undefined) return { effect: 'refuse', reason: `Plan research may only read, and ${input.fn.name} ${mode === 'delete' ? 'deletes' : 'writes'}. Read with read fns; stage what you find with hub/plan_stage.` };
-    return { effect: 'refuse', reason: `This chat is set to ${chat} mode, which allows ${ALLOWS[chat]}; ${input.fn.name} ${mode === 'delete' ? 'deletes' : 'writes'}. Tell the person what you would do, or ask them to change the chat's mode.` };
+    return { effect: 'refuse', reason: overCeiling(chat, input.fn.name, mode) };
   }
 
   /** A plan agent's call held to its research: the instances it chose, and each source's caps. */

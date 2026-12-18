@@ -38,6 +38,8 @@ import { itemVersionCount, latestItemVersion } from '../catalog/versions.ts';
 import { allRows } from '../store/rows.ts';
 import { instructionsFor } from '../execution/limit-settings.ts';
 import { readEventsSettings } from '../events/admin.ts';
+import { fnModeHides } from '../fns/gate.ts';
+import type { CalledFnResolver } from '../execution/tools.ts';
 
 /** How many results a search returns when the agent doesn't say. */
 const DEFAULT_LIMIT = 10;
@@ -72,7 +74,7 @@ export interface HubFnDeps {
   /** Fn cards as the prompt shows them, for what a load answers the model. */
   readonly views: () => Pick<FnViewSource, 'view'>;
   /** What fns declare they change in the hub (build 6), so a change a run's fn did not declare is refused. */
-  readonly facts: () => Pick<FnFactsService, 'registry'>;
+  readonly facts: () => Pick<FnFactsService, 'registry'> & Partial<Pick<FnFactsService, 'modes'>>;
   /** Plan item 7: the hub's decisions (the `decide` role's model), for `hub/ctx_crawl`. */
   readonly decider: () => Pick<Decider, 'model' | 'ask'>;
   /** Context traces and usage counts (`context-insight/`): a chat's crawls and context searches are saved as traces, and what they find and load is counted. */
@@ -212,6 +214,63 @@ export function fitTools(current: readonly QualifiedName[], adding: readonly Qua
   const dropped = over > 0 && taken > 0 ? kept.filter(counts).slice(0, over) : [];
   const droppedSet = new Set<string>(dropped);
   return { tools: [...kept.filter((name) => !droppedSet.has(name)), ...added], added, full, dropped };
+}
+
+/** The fns of some names the asker may load (`fnRefusal`: usable here and meant for the model), and the rest refused with what blocks them. */
+async function loadable(deps: Pick<HubFnDeps, 'catalog'>, { session, access }: Asker, given: readonly QualifiedName[]): Promise<{ loaded: QualifiedName[]; refused: FnRefusal[] }> {
+  const loaded: QualifiedName[] = [];
+  const refused: FnRefusal[] = [];
+  // the same check as hub/load and the static run: usable here and meant for the model
+  for (const name of given) {
+    const blocked = fnRefusal(await deps.catalog().fn(name), session, access);
+    if (blocked === undefined) { loaded.push(name); } else { refused.push(refusalOf(name, blocked)); }
+  }
+  return { loaded, refused };
+}
+
+/**
+ * Load fns the asker may load into its session's tools, within its agent's cap (`fitTools`), or a fn said to be loaded
+ * never reaches the model: the ones loaded longest ago make room, and what still doesn't fit is `full`.
+ */
+async function loadFns(deps: Pick<HubFnDeps, 'sessions'>, { session, cap }: Asker, loaded: readonly QualifiedName[]): Promise<FittedTools> {
+  const fitted = fitTools(session.tools, loaded, cap);
+  await deps.sessions().load(session.id, { tools: fitted.tools });
+  return fitted;
+}
+
+/**
+ * Dynamic tool calling: a fn a chat's agent called by name though its step didn't send it, checked and loaded exactly as
+ * `hub/fns_load` would load it for that agent (`loadable`, then `loadFns` within the agent's cap), and held to the
+ * chat's fn mode as the turn's tools are (`fnModeHides`). `loaded`: it joined the chat's tools; `full`: it may run, but
+ * the agent's tools have no room for it, so it runs this step only; `refused`: what blocks it, `tell` when the model is
+ * told so (a fn it can't see, one a subagent's list leaves out or one never meant for the model reads as missing, as a
+ * load's brought fns do; an agent the hub runs itself says what to call instead).
+ */
+export function calledFnResolver(deps: HubFnDeps): CalledFnResolver {
+  return async ({ agent, person, fn }) => {
+    const id = agent.session;
+    const [row, access] = await Promise.all([id === undefined ? undefined : deps.store().table('sessions').get(id), deps.access(person)]);
+    // hub/fns_load loads into a chat only
+    if (row === undefined) return { status: 'refused', reason: 'no such fn', tell: false };
+    // the chat as its turns run it: the systems its owner's admin locked are the admin's
+    const session = await runningChat(deps.store(), row);
+    const asker: Asker = { session, access, cap: await toolCapOf(deps, { parent: agent.id }, session) };
+    const record = await deps.catalog().fn(fn);
+    const { loaded, refused } = await loadable(deps, asker, [fn]);
+    const [blocked] = refused;
+    if (blocked !== undefined || record === undefined) {
+      const block = blocked ?? { fn, code: 'no-such-fn' as const, reason: 'no such fn' };
+      const { fn: _name, ...rest } = block;
+      const tell = !readsAsMissing(block) || (block.code === 'not-for-model' && record?.decl.kind === hub.kinds.llm.name);
+      return { status: 'refused', reason: block.reason, tell, blocked: rest };
+    }
+    const ceiling = session.fnMode === 'read' || session.fnMode === 'write' || session.fnMode === 'delete';
+    const mode = ceiling ? (await deps.facts().modes?.([fn]))?.get(fn) : undefined;
+    const hidden = fnModeHides(session, record, mode);
+    if (hidden !== undefined) return { status: 'refused', reason: hidden, tell: true };
+    const fitted = await loadFns(deps, asker, loaded);
+    return fitted.full.includes(fn) ? { status: 'full' } : { status: 'loaded', dropped: fitted.dropped };
+  };
 }
 
 /** A fn a load had no room for, as its refusal says it. */
@@ -383,20 +442,15 @@ export function markInPrompt(page: FnSearchPage, session: Pick<Session, 'context
 export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
 
   fns.register(hub.fns.fns_load, async (args, ctx): Promise<LoadFnsResult> => {
-    const { session, access, cap } = await askerOf(deps, ctx);
+    const asker = await askerOf(deps, ctx);
     const { valid, invalid } = names(args.fns);
     const refused: FnRefusal[] = invalid.map((fn) => ({ fn, code: 'not-a-name', reason: 'not the name of a fn' }));
-    const loaded: QualifiedName[] = [];
-    // the same check as hub/load and the static run: usable here and meant for the model
-    for (const name of valid) {
-      const blocked = fnRefusal(await deps.catalog().fn(name), session, access);
-      if (blocked === undefined) { loaded.push(name); } else { refused.push(refusalOf(name, blocked)); }
-    }
+    const { loaded, refused: blocked } = await loadable(deps, asker, valid);
+    refused.push(...blocked);
     if (loaded.length === 0) return { loaded, refused, cards: loadedFnsCards([], refused) };
     // within the agent's cap, or a fn said to be loaded never reaches the model: the ones loaded longest ago make room
-    const fitted = fitTools(session.tools, loaded, cap);
-    refused.push(...fitted.full.map((name) => fullRefusal(name, cap)));
-    await deps.sessions().load(session.id, { tools: fitted.tools });
+    const fitted = await loadFns(deps, asker, loaded);
+    refused.push(...fitted.full.map((name) => fullRefusal(name, asker.cap)));
     return {
       loaded: fitted.added, refused, ...(fitted.dropped.length === 0 ? {} : { dropped: fitted.dropped }),
       cards: loadedFnsCards(await viewsOf(deps, fitted.added), refused, fitted.dropped),
