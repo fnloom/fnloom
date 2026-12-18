@@ -39,6 +39,11 @@ export const OfferedVisual = z.object({
   label: z.string().min(1).optional(),
   /** Channel → columns; a channel left out takes the default binding (`rankVisuals`). Bindings carry over between styles. */
   bind: VisualBinding,
+  /**
+   * The look it is drawn with, as the system that draws it defines it (the widgets system's chart options: colours,
+   * legend, value axis, value labels); a visual that takes none ignores them.
+   */
+  options: z.record(z.string(), Json).optional(),
 });
 export type OfferedVisual = z.infer<typeof OfferedVisual>;
 

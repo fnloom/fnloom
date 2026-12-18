@@ -19,7 +19,7 @@ import type { ChartFamily } from '../../shared/charts.ts';
 import { isoOf, type ChartClick, type ChartDraw, type RangeAxis } from './chart-data.ts';
 import { chartTheme } from './echarts-setup.ts';
 import { chartImage } from './export.ts';
-import { CHART_BUILDERS } from './families/index.ts';
+import { drawChart } from './chart-options.ts';
 import { PHONE_WIDTH, useMediaQuery, useWidth } from './size.ts';
 
 /** Above this many marks a chart draws on canvas; below it in SVG (crisper text, prints cleanly). */
@@ -44,6 +44,8 @@ interface ChartProps {
   title?: string | undefined;
   opener?: VisualRowOpener | undefined;
   family: ChartFamily;
+  /** The chart's look (`ChartOptions`: colours, legend, value axis, value labels); absent: the family's own. */
+  options?: VisualView['options'];
 }
 const props = defineProps<ChartProps>();
 const emit = defineEmits(VISUAL_EMITS);
@@ -55,9 +57,9 @@ const phone = computed(() => width.value > 0 && width.value < PHONE_WIDTH);
 const shift = ref(0);
 watch(() => [props.table, props.chartStyle] as const, () => { shift.value = 0; });
 
-const built = computed(() => CHART_BUILDERS[props.family]({
+const built = computed(() => drawChart(props.family, {
   table: props.table, facts: props.facts, bind: props.bind, style: props.chartStyle, palette: props.palette, phone: phone.value, shift: shift.value,
-}));
+}, props.options));
 const draw = computed((): ChartDraw | undefined => ('problem' in built.value ? undefined : built.value));
 const problem = computed(() => ('problem' in built.value ? built.value.problem : undefined));
 const theme = computed(() => chartTheme(props.palette));

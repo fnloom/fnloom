@@ -601,6 +601,8 @@ export interface VisualView {
   palette: VisualPalette;
   title?: string | undefined;
   opener?: VisualRowOpener | undefined;
+  /** The look the result asks of it (`OfferedVisual.options`, as the system that draws it defines them); absent: its own. */
+  options?: Readonly<Record<string, Json>> | undefined;
 }
 
 /** A button on each row that opens what it offers (a widget's row actions, a record), as the page around a visual has it. */

@@ -55,7 +55,7 @@ const MAKE_USAGE = [
   'Not needed just to show rows once: a fn that returns a table is already drawn for the person when it runs.',
   '`source` is a fn that only reads and returns a table, by its name as your tools and search hits spell it: a saved query (`database/main.sales_by_month`), a table\'s generated selectPage fn, or hub/records_table. Find it first (a search, or hub/records_get_query to make the query); if none exists, make it first.',
   'A chart of totals or counts by something needs a source that already groups and totals (a query that does the sum or count): a source that gives one row per item can\'t be charted as totals.',
-  '`request` says what to show in the person\'s words: the measure, what it is grouped by, the chart type, the filters they want to change and any named presets ("This month").',
+  '`request` says what to show in the person\'s words: the measure, what it is grouped by, the chart type, how it should look when they say (colours, where the legend goes, the value axis\'s title, number format and range, values written on the bars), the filters they want to change and any named presets ("This month").',
   '`args` is ONE JSON object (never a list or a string) of the source\'s own args by name, used to read a sample: give a value for every required arg, and leave out optional ones such as `sort`, `limit` and `offset` (the widget plans them).',
   '`fns` lists other fns to offer as a row action or a click-through, only when the person asks for one. `widget` is the widget to change, by its name (`widgets/sales_by_month`).',
   'Set `show` to true when the person asked to see it now ("show me", "chart my …"): the proposal opens drawn; false opens it collapsed.',
@@ -200,6 +200,7 @@ export const widgets = system(WIDGETS_SYSTEM, {
           '   For totals or counts by something (sales per month, tasks per person), the source must already do the sum or count: ask hub/records_get_query for "total amount per month between a start date and an end date". A source that gives one row per item can only be shown as a list, table, cards or calendar.',
           '2. Call widgets/make_widget with `source`, `request` (what to show, in the person\'s words), `args` (one JSON object with a sample value for each required arg of the source, such as {"from": "2026-11-01", "to": "2026-11-30"}; leave out sort, limit and offset), and `show` (true when they want to see it now).',
           '   Example: {"source": "database/main.sales_by_month", "request": "Sales per month as a line chart, opening on this year", "args": {"from": "2026-01-01", "to": "2026-12-31"}, "show": true}',
+          '   The chart\'s look goes in `request` too when the person asks for it: its colours, where the legend goes (top, bottom, right or hidden), the value axis\'s title, number format ($ or %) and range, and values written on the bars or slices. Otherwise each chart picks good defaults.',
           '3. It comes back as a proposal with a preview and a Save button. Tell the person to press Save if they want to keep it; until they do, nothing is saved.',
           '',
           '## Plans and graphs',
@@ -238,3 +239,4 @@ export type WidgetsContract = typeof widgets;
 /** What `save_widget` gives. */
 export type SavedWidgetValue = Infer<typeof SavedWidget>;
 export * from './spec.ts';
+export * from './chart-options.ts';

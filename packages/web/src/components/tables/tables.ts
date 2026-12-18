@@ -50,7 +50,7 @@ export function showsRows(value: Json | undefined): boolean {
 // ─── Visuals ──────────────────────────────────────────────────────────────────
 
 /**
- * The visuals a result offers: its own, in its order, each with its label, its style first and its bindings (the
+ * The visuals a result offers: its own, in its order, each with its label, its style first, its look (`options`) and its bindings (the
  * ranking's default only where it binds none: a channel it left empty stays empty); one the result can no longer draw
  * is left out. When none of its own fit, every visual that does.
  */
@@ -60,8 +60,10 @@ export function offeredVisuals(ranked: readonly RankedVisual[], own: readonly Of
     if (match === undefined) { return []; }
     const styles = match.rank.styles.includes(entry.style) ? [entry.style, ...match.rank.styles.filter((s) => s !== entry.style)] : match.rank.styles;
     const [first, ...rest] = styles;
+    const labelled = entry.label === undefined ? match.visual : { ...match.visual, label: entry.label };
     return [{
-      visual: entry.label === undefined ? match.visual : { ...match.visual, label: entry.label },
+      // its look (a chart's colours, legend, axis, labels) is drawn with it, as one of its props
+      visual: entry.options === undefined ? labelled : { ...labelled, props: { ...labelled.props, options: entry.options } },
       rank: { ...match.rank, bind: Object.keys(entry.bind).length === 0 ? match.rank.bind : entry.bind, styles: first === undefined ? match.rank.styles : [first, ...rest] },
     }];
   });
