@@ -286,6 +286,13 @@ export const Turn = z.object({
    * so this is added to its deadline, and the totals show it apart from the time it worked.
    */
   waited: z.number().int().min(0).optional(),
+  /**
+   * A held turn (its message's `hold`): the runs it waits on before any agent is woken. Running, with no root, until
+   * they have all ended (or the person sends it now), when this is cleared and the agents start; cancelled if called off.
+   */
+  waitingFor: z.array(RunId).optional(),
+  /** A run reported back (`<background-result>`) while the turn was held: if the hold is called off, the agent follows up. */
+  owed: z.literal(true).optional(),
   endedAt: Timestamp.optional(),
 });
 export type Turn = z.infer<typeof Turn>;

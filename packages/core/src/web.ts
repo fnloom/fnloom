@@ -35,7 +35,7 @@ import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
 import { Actor, ActorSetting, Approval, PlaceChange, Remember, UserView, type AccessClaims } from './records/actors.ts';
-import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
+import { ChatAccess, ChatCapabilities, ChatMessage, HoldAction, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
 import { ChatPolicyView, ChatSettingsPolicy, ChatSettingsPolicyView } from './chat-policy.ts';
@@ -458,10 +458,20 @@ export const chatSlice = spec({
         session: SessionId, parts: z.array(OutgoingPart).min(1), replyTo: MessageId.optional(), replyAll: z.boolean().optional(), client: ClientInfo,
         /** The sending browser's own id for this message: its live `message` event carries it back, so the browser swaps its shown-at-once copy for it. */
         clientId: z.string().max(64).optional(),
+        /**
+         * Hold the message until these runs of the chat have ended ("Wait for these"): no model is called for it until
+         * then (its `hold`). Runs of other chats and runs that already ended are left out; none left, it goes at once.
+         */
+        waitFor: z.array(RunId).min(1).max(50).optional(),
       }),
       response: z.object({ turn: TurnId, message: ChatMessage }),
       ws: 'send',
     },
+    /**
+     * A held message (`ChatMessage.hold`) of the person's: `now` sends it without waiting any longer; `cancel` calls it
+     * off, so the AI never reads it. `released`: false when it was no longer waiting.
+     */
+    hold: { body: z.object({ session: SessionId, turn: TurnId, action: HoldAction }), response: z.object({ released: z.boolean() }), ws: 'hold' },
     /**
      * A/B compare: send a message answered by 2 to 4 variants of the chat's settings, each in a fork of the chat, each
      * reserved its share of the turn's budget up front. Nothing joins the chat until one is chosen.

@@ -106,4 +106,24 @@ describe('more chat endpoints', () => {
     subagent = { ...subagent, limits: { maxSpend: 0.5, timeout: 60_000, depth: 0 } };
     expect((await web.client.call('limits', { session: sessionId }, as)).turn).toEqual({ cost: 0.5, time: 60_000 });
   });
+
+  it('holds a message for the chat\'s runs ("Wait for these") and sends it now or calls it off for the person', async () => {
+    const calls: unknown[] = [];
+    const { web, as, me } = await signedIn({
+      chat: {
+        turns: {
+          send: (input) => { calls.push(['send', input.waitFor]); return Promise.reject(new Error('not sent here')); },
+          hold: (input) => { calls.push(['hold', input]); return Promise.resolve(input.action === 'now'); },
+        },
+      },
+    });
+    const turn = TurnId.parse('trn_held');
+    expect(await web.client.call('hold', { session: sessionId, turn, action: 'now' }, as)).toEqual({ released: true });
+    expect(await web.client.call('hold', { session: sessionId, turn, action: 'cancel' }, as)).toEqual({ released: false });
+    await expect(web.client.call('hold', { session: SessionId.parse('ses_none'), turn, action: 'now' }, as)).rejects.toMatchObject({ status: 404 });
+    await expect(web.client.call('send', { session: sessionId, parts: [{ type: 'text', text: 'after' }], client: { timeZone: 'UTC', locale: 'en', now: 0 }, waitFor: [RunId.parse('run_a')] }, as)).rejects.toBeDefined();
+    expect(calls).toEqual([
+      ['hold', { session: sessionId, turn, action: 'now', by: me }], ['hold', { session: sessionId, turn, action: 'cancel', by: me }], ['send', [RunId.parse('run_a')]],
+    ]);
+  });
 });

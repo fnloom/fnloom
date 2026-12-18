@@ -310,6 +310,23 @@ export type OutgoingPart = z.infer<typeof OutgoingPart>;
 export const MessageRole = z.enum(['user', 'assistant', 'note']);
 export type MessageRole = z.infer<typeof MessageRole>;
 
+/**
+ * A message the person held until runs of the chat ended ("Wait for these" above the composer): the runs it waits on,
+ * and where it is. `waiting`: the hub holds it, and no model is called for it, until every run has ended (or the
+ * person says send now); `sent`: it went to the agent; `cancelled`: the person called it off, so the AI never read it.
+ */
+export const MessageHold = z.object({
+  runs: z.array(RunId),
+  state: z.enum(['waiting', 'sent', 'cancelled']),
+  /** When it stopped waiting (sent or cancelled). */
+  at: Timestamp.optional(),
+});
+export type MessageHold = z.infer<typeof MessageHold>;
+
+/** What can be done with a held message: send it now without waiting, or call it off. */
+export const HoldAction = z.enum(['now', 'cancel']);
+export type HoldAction = z.infer<typeof HoldAction>;
+
 /** A message in a session. */
 export const ChatMessage = z.object({
   id: MessageId,
@@ -356,6 +373,8 @@ export const ChatMessage = z.object({
    * its next step and answers it in the same turn, so it is answered when that turn's answer is.
    */
   joined: z.literal(true).optional(),
+  /** A user message held until runs of the chat ended (`MessageHold`). */
+  hold: MessageHold.optional(),
   /**
    * A user message another chat's agent sent here (`hub/chat_send`), not the person: who sent it. The chat shows it as
    * one collapsed row ("Received message from …"); the model reads it in `<received_message>` (`receivedMessageXml`).

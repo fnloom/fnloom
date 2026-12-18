@@ -89,6 +89,8 @@ export async function unansweredMessages(store: HubStore, session: Session['id']
       break;
     }
     if (message.role !== 'user' || message.answerers.length === 0 || message.compared === true) continue;
+    // a held message called off was never read by the AI, so nothing answers it
+    if (message.hold?.state === 'cancelled') continue;
     // a message that joined a turn is answered by that turn's answer (once it is no longer running)
     if (message.joined === true && (await store.table('turns').get(message.turn))?.status !== 'running') continue;
     if ((await store.table('turns').get(message.turn))?.status === 'undone') continue;

@@ -209,6 +209,10 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
         await visibleSession(hub, data.session, user);
         return chat.turns.invoke({ ...data, author: user.id });
       },
+      hold: async ({ data, user }) => {
+        await visibleSession(hub, data.session, user);
+        return { released: await chat.turns.hold({ ...data, by: user.id }) };
+      },
       compare: async ({ data, user }) => {
         const session = await visibleSession(hub, data.session, user);
         // a variant can't try a setting the person's admin locked

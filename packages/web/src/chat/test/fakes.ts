@@ -192,10 +192,12 @@ export function fakeChatApi() {
     messages: fakeCaller<'messages'>(() => Promise.resolve(({ items: [] }))),
     chatModel: fakeCaller<'chatModel'>(() => Promise.resolve({ shown: true, next: { source: 'default' as const, model: 'openrouter/auto', auto: 'router' as const }, last: { model: 'openrouter/auto', provider: 'openrouter', routedTo: 'nvidia/nemotron-3.5-super-vl:free', at: 1 } })),
     answerModels: fakeCaller<'answerModels'>(({ messages }) => Promise.resolve({ shown: true, answers: messages.map((m) => ({ message: m, models: [{ model: 'openrouter/auto', provider: 'openrouter', routedTo: 'nvidia/nemotron-3.5-super-vl:free', calls: 1, failed: 0, subagent: false }] })) })),
-    send: fakeCaller<'send'>(({ session: id, parts }) => {
-      const sent = message({ session: id, parts: parts.map((p) => (p.type === 'mention' ? { ...p, text: p.label } : p)) });
+    send: fakeCaller<'send'>(({ session: id, parts, waitFor }) => {
+      // "Wait for these": the hub holds it for the runs
+      const sent = message({ session: id, parts: parts.map((p) => (p.type === 'mention' ? { ...p, text: p.label } : p)), ...(waitFor === undefined ? {} : { hold: { runs: waitFor, state: 'waiting' as const } }) });
       return Promise.resolve({ turn: sent.turn, message: sent });
     }),
+    hold: fakeCaller<'hold'>(() => Promise.resolve({ released: true })),
     compare: fakeCaller<'compare'>(({ session: id, parts }) => {
       const sent = message({ session: id, turn: 'trn_cmp', compared: true, parts: parts.map((p) => (p.type === 'mention' ? { ...p, text: p.label } : p)) });
       return Promise.resolve({ turn: sent.turn, message: sent });

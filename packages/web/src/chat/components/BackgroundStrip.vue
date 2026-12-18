@@ -4,7 +4,8 @@
  * name and its time. Tapping a chip goes to that call in the chat (or opens its run when the call isn't on screen),
  * never the fn's window. It scrolls sideways rather than grow; on a phone, more than one collapses to "2 running", which
  * opens the chips in a few rows. Each chip has a small menu beside it with the run's own Stop, Pause and Resume
- * (`RunControlsBar`: what Stop also stops, "Stopping…" until it has) and Go to it.
+ * (`RunControlsBar`: what Stop also stops, "Stopping…" until it has) and Go to it. At the end, "Wait for these"
+ * (`wait`): the next message waits for every run here to end before the AI is asked; the hub holds it.
  */
 import { isSettled, type RunId } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -21,8 +22,13 @@ const props = withDefaults(defineProps<{
   now: number;
   /** A phone: several runs fold to one "N running" chip. */
   compact?: boolean;
-}>(), { compact: false });
-const emit = defineEmits<{ open: [run: RunId] }>();
+  /** "Wait for these" is on: the next message waits for these runs (`v-model:wait`); absent, it isn't offered. */
+  wait?: boolean | undefined;
+}>(), { compact: false, wait: undefined });
+const emit = defineEmits<{ open: [run: RunId]; 'update:wait': [wait: boolean] }>();
+const waitTitle = computed(() => (props.wait === true
+  ? 'Your next message waits until these finish, then goes to the AI. Tap to send it straight away instead.'
+  : 'Make your next message wait until these finish before the AI is asked'));
 
 const expanded = ref(false);
 const folded = computed(() => props.compact && props.runs.length > 1 && !expanded.value);
@@ -75,6 +81,13 @@ function goTo(run: RunId): void {
         <button type="button" class="chip less" aria-label="Fold the background runs" @click="expanded = false"><UiIcon name="chevron-down" :size="12" /></button>
       </li>
     </ul>
+    <button
+      v-if="wait !== undefined" type="button" class="wait" :class="{ on: wait }" data-testid="background-wait" :aria-pressed="wait ? 'true' : 'false'" :title="waitTitle"
+      @click="emit('update:wait', !wait)"
+    >
+      <UiIcon :name="wait ? 'check' : 'clock'" :size="12" />
+      <span>{{ wait ? 'Next message waits' : 'Wait for these' }}</span>
+    </button>
     <UiPopover v-model:open="menuOpen" :anchor="menu === undefined ? undefined : anchors.get(menu)" side="top" align="start" :label="menuRun ? fnLabel(menuRun.fn) : 'Background run'">
       <div v-if="menuRun" class="menu" data-testid="background-run-menu" :data-menu-run="menuRun.id">
         <p class="menu-title"><RunDot :status="shownStatus(menuRun)" /><span>{{ fnLabel(menuRun.fn) }}</span></p>
@@ -107,6 +120,13 @@ function goTo(run: RunId): void {
 }
 .more:hover { background: var(--surface-2); color: var(--text); }
 .more:focus-visible { outline: none; box-shadow: var(--ring); }
+.wait {
+  display: inline-flex; flex: none; align-items: center; gap: var(--space-1); height: 26px; margin-left: auto; padding: 0 var(--space-2); border: 1px dashed var(--border);
+  border-radius: var(--radius-full); background: transparent; color: var(--text-dim); font-size: var(--text-xs); white-space: nowrap; cursor: pointer;
+}
+.wait:hover { background: var(--surface-2); color: var(--text); }
+.wait:focus-visible { outline: none; box-shadow: var(--ring); }
+.wait.on { border-style: solid; border-color: var(--accent); background: var(--accent-soft, var(--surface-2)); color: var(--text); }
 .menu { display: grid; gap: var(--space-2); width: min(300px, calc(100vw - 32px)); padding: var(--space-3); }
 .menu-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: var(--weight-medium); }
 .menu-status { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }

@@ -30,6 +30,7 @@ import ApprovalTray from '../components/ApprovalTray.vue';
 import AssistantAnswer from '../components/AssistantAnswer.vue';
 import BackgroundStrip from '../components/BackgroundStrip.vue';
 import BudgetCard from '../components/BudgetCard.vue';
+import WaitingMessageBar from '../components/WaitingMessageBar.vue';
 import CacheMissRule from '../components/CacheMissRule.vue';
 import CompactionDialog from '../components/CompactionDialog.vue';
 import CompactionRule from '../components/CompactionRule.vue';
@@ -360,6 +361,20 @@ void chat.access.load();
 
 /** A budget raise is being saved. */
 const raisingBudget = ref(false);
+/** A held message's Send now or Cancel is under way. */
+const holding = ref(false);
+
+/** Send the held message now, or call it off ("Wait for these"). */
+async function holdAction(action: 'now' | 'cancel'): Promise<void> {
+  const waiting = thread.waitingMessage.value;
+  if (waiting === undefined || holding.value) { return; }
+  holding.value = true;
+  try {
+    await thread.hold(waiting.turn, action);
+  } finally {
+    holding.value = false;
+  }
+}
 async function raiseBudget(ask: BudgetAsk, by: number): Promise<void> {
   raisingBudget.value = true;
   const raised = await thread.raiseBudget(ask, by);
@@ -968,7 +983,11 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 
     <div class="dock">
       <div class="dock-inner">
-        <BackgroundStrip :runs="thread.background.value" :now="now" :compact="compact || narrow" @open="showRun" />
+        <WaitingMessageBar v-if="thread.waitingMessage.value" :message="thread.waitingMessage.value" :runs="thread.runs.value" :busy="holding" @now="holdAction('now')" @cancel="holdAction('cancel')" />
+        <BackgroundStrip
+          :runs="thread.background.value" :now="now" :compact="compact || narrow" :wait="thread.maySend.value ? thread.waitForBackground.value : undefined"
+          @open="showRun" @update:wait="thread.waitForBackground.value = $event"
+        />
         <ApprovalTray :items="approvals" @decide="decide" @decide-all="(ids, approve, remember) => thread.approveAll(ids, approve, remember)" />
         <BudgetCard
           v-for="ask in thread.budgets.value" :key="ask.budget.id" :ask="ask" :fn="thread.runs.value.get(ask.run)?.fn ?? 'hub/run'"

@@ -6,7 +6,7 @@
  * `finish`; `settle` closes the turn and tells people who are away.
  */
 import {
-  ACTIVE_RUN_STATUSES, CITE_MARKER, notifiedMessageXml, type NotifiedVia, receivedMessageXml, type ReceivedFrom, isHiddenPart, isSettled, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
+  ACTIVE_RUN_STATUSES, CITE_MARKER, notifiedMessageXml, type NotifiedVia, receivedMessageXml, type ReceivedFrom, isHiddenPart, isSettled, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type HoldAction, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
   flow, Timeline, type QualifiedName, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SystemName, type Turn, type TurnId, type TurnStart, type UserInfo,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
@@ -91,6 +91,12 @@ export interface TurnParts {
   readonly suggester?: ChatSuggester;
 }
 
+/**
+ * How long after a run of a chat ends its held messages are looked at, so the run's `<background-result>` reaches the
+ * transcript first (a run that reports back releases them at once, through `followUp`).
+ */
+const HOLD_GRACE = 1_500;
+
 /** How long a send's timeline waits for its agent's first step to take it on (`prep`) before it is dropped. */
 const PREP_KEPT = 5 * 60_000;
 
@@ -112,6 +118,7 @@ export class StoreTurnService implements TurnService {
     notified?: NotifiedVia | undefined;
     /** The sending browser's id for the message, carried on its live event only (`SessionEvent`). */
     clientId?: string | undefined;
+    waitFor?: readonly RunId[] | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }> {
     if (!input.parts.some((part) => part.type !== 'text' || part.text.trim() !== '')) { throw new ChatError('invalid', 'A message needs something in it.'); }
     // each step of the send, timed: the agent's first step goes on with it until its request goes out (`prep`)
@@ -146,24 +153,34 @@ export class StoreTurnService implements TurnService {
       ...(input.notified === undefined ? {} : { notified: input.notified }),
     };
     const answerers = variants === undefined ? this.#parts.reply.answerers({ session, message: draft, ...(repliedTo === undefined ? {} : { repliedTo }) }) : [];
+    // "Wait for these": the chat's runs still going hold the message (no agent is woken until they end); a message
+    // sent without waiting sends any held one now, and joins its turn like any message sent while an agent answers
+    const answered = variants === undefined && answerers.length > 0;
+    const waiting = answered && input.waitFor !== undefined ? await this.#stillGoing(session.id, input.waitFor) : [];
+    const heldTurn = waiting.length > 0 ? (await this.#heldTurns(session.id))[0] : undefined;
+    if (answered && waiting.length === 0) { for (const held of await this.#heldTurns(session.id)) { await this.#release(held.id, 'now'); } }
     const { unanswered: covers, busy } = await flow({ timeline })
       // the messages still unanswered: this one takes over from them, and its answer covers each, by name
       .step('unanswered', async () => (answerers.length > 0 ? (await unansweredMessages(this.#deps.store, session.id)).map((earlier) => earlier.id) : []))
       // the chat's agent is answering already: this message joins its turn (it reads it at its next step), so nothing
       // is interrupted and no new turn starts
       .step('busy', async () => {
-        const answering = variants === undefined && answerers.length > 0 ? (await this.#answering(session))[0] : undefined;
+        const answering = variants === undefined && answerers.length > 0 && waiting.length === 0 ? (await this.#answering(session))[0] : undefined;
         return answering !== undefined && (await this.#deps.store.table('turns').get(answering.turn))?.status === 'running' ? answering : undefined;
       })
       .run();
-    const message: ChatMessage = busy !== undefined ? { ...draft, turn: busy.turn, answerers: [...answerers], joined: true } : { ...draft, answerers: [...answerers], ...(covers.length === 0 ? {} : { covers }) };
-    const record = this.#turn({ id: turn, session, message: message.id, user, actor: asker.actor, client: input.client, limits, running: answerers.length > 0 || variants !== undefined });
+    const holding = heldTurn === undefined ? waiting : [...new Set([...(heldTurn.waitingFor ?? []), ...waiting])];
+    const hold = waiting.length === 0 ? {} : { hold: { runs: holding, state: 'waiting' as const } };
+    const message: ChatMessage = busy !== undefined ? { ...draft, turn: busy.turn, answerers: [...answerers], joined: true }
+      : heldTurn !== undefined ? { ...draft, turn: heldTurn.id, answerers: [...answerers], joined: true, ...hold }
+        : { ...draft, answerers: [...answerers], ...(covers.length === 0 ? {} : { covers }), ...hold };
+    const record = { ...this.#turn({ id: turn, session, message: message.id, user, actor: asker.actor, client: input.client, limits, running: answerers.length > 0 || variants !== undefined }), ...(waiting.length === 0 ? {} : { waitingFor: holding }) };
     const { loads } = await flow({ timeline })
       // the next message clears the suggestions offered before it, in the transaction that adds it and from the row read
       // there: suggestions kept while this message was being made are cleared too (`chat/chat-suggestions.ts`)
       .step('store', async () => {
         const cleared = await this.#deps.store.tx(async (store) => {
-          if (busy === undefined) { await store.table('turns').insert(record); }
+          if (heldTurn !== undefined) { await store.table('turns').update(heldTurn.id, { waitingFor: holding }); } else if (busy === undefined) { await store.table('turns').insert(record); }
           await store.table('messages').insert(message);
           return dropChatSuggestions(store, session.id);
         });
@@ -178,9 +195,17 @@ export class StoreTurnService implements TurnService {
       // what the model now knows about the systems (`chat/announce.ts`)
       ...(announcedSystems === undefined ? {} : { announcedSystems }),
       ...(variants === undefined ? {} : { status: 'running' as const }),
+      // a held message starts nothing yet: the chat is as busy as it was
+      ...(waiting.length === 0 ? {} : { status: session.status }),
     }), ['store', 'loads']);
     await timeline.span('notify', () => this.#notifyMessage(session, message, repliedTo));
     if (busy !== undefined) { return this.#joined(session, message, busy); }
+    if (waiting.length > 0) {
+      this.#deps.log.info('chat.turn.held', { session: session.id, turn: message.turn, message: message.id, runs: holding.length });
+      // a run may have ended while the message was being kept
+      await this.#checkHeld(session.id);
+      return { turn: message.turn, message };
+    }
     if (variants === undefined) {
       // the agent's first step takes the timeline on (`prep`)
       if (answerers.length > 0) { this.#keepPrep(turn, timeline); }
@@ -613,6 +638,15 @@ export class StoreTurnService implements TurnService {
     const earlier = await store.table('turns').get(input.turn);
     const session = earlier?.session === undefined ? undefined : await store.table('sessions').get(earlier.session);
     if (earlier === undefined || session === undefined || session.archived) { return undefined; }
+    // a message held for the chat's runs answers what they reported (it is in the transcript before it): no turn of
+    // its own, and the held one starts now if that was the last run it waited on (owed, should it be called off)
+    const held = await this.#heldTurns(session.id);
+    if (held.length > 0) {
+      for (const turn of held) { await store.table('turns').update(turn.id, { owed: true }); }
+      const released = await this.#checkHeld(session.id);
+      log.info('chat.turn.follow-up.held', { session: session.id, after: earlier.id, held: held.length, released: released.length });
+      return released[0];
+    }
     if ((await this.#answering(session)).length > 0) { return undefined; }
     const id = mintId('turn', random);
     const limits = await this.#deps.limits.resolve({ user: earlier.user, session: session.id, turn: id });
@@ -622,6 +656,99 @@ export class StoreTurnService implements TurnService {
     log.info('chat.turn.follow-up', { session: session.id, turn: id, after: earlier.id });
     await this.#wake(session, record, [input.agent]);
     return id;
+  }
+
+  async hold(input: { session: SessionId; turn: TurnId; action: HoldAction; by: ActorId }): Promise<boolean> {
+    const turn = await this.#deps.store.table('turns').get(input.turn);
+    await this.#parts.sessions.require(input.session, input.by);
+    if (turn?.session !== input.session) { throw new ChatError('not-found', `No turn ${input.turn}.`); }
+    if (turn.actor !== input.by) { throw new ChatError('forbidden', 'Only the person who sent a held message can send it now or call it off.'); }
+    return this.#release(turn.id, input.action === 'now' ? 'now' : 'cancel');
+  }
+
+  watchHolds(): () => void {
+    const { bus, store, log } = this.#deps;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const check = (session: SessionId): void => {
+      void this.#checkHeld(session).catch((error: unknown) => { log.warn('chat.turn.hold.check-failed', { session, error: messageOf(error) }); });
+    };
+    // a run of a chat ended: its held messages start once every run they wait on has, a moment later, so the run's
+    // `<background-result>` is in the transcript first (it usually releases them itself, through `followUp`)
+    const stop = bus.subscribe('run.update', ({ session, update }) => {
+      if (session === undefined || update.type !== 'status' || !isSettled(update.status)) { return; }
+      const timer = setTimeout(() => { timers.delete(timer); check(session); }, HOLD_GRACE);
+      timers.add(timer);
+    });
+    // messages held before a restart: their runs may have ended meanwhile
+    void allRows(store.table('turns'), { where: { status: 'running' } }).then((running) => {
+      for (const session of new Set(running.flatMap((turn) => (turn.waitingFor === undefined || turn.session === undefined ? [] : [turn.session])))) { check(session); }
+    }).catch((error: unknown) => { log.warn('chat.turn.hold.recover-failed', { error: messageOf(error) }); });
+    return () => {
+      stop();
+      for (const timer of timers) { clearTimeout(timer); }
+      timers.clear();
+    };
+  }
+
+  /** The runs of a session among `runs` that haven't ended (`waitFor`): runs of other chats and unknown ones are left out. */
+  async #stillGoing(session: SessionId, runs: readonly RunId[]): Promise<RunId[]> {
+    const rows = await Promise.all([...new Set(runs)].map((run) => this.#deps.store.table('runs').get(run)));
+    return rows.flatMap((run) => (run?.session === session && !isSettled(run.status) ? [run.id] : []));
+  }
+
+  /** A session's held turns (`Turn.waitingFor`), oldest first. */
+  async #heldTurns(session: SessionId): Promise<Turn[]> {
+    const running = await allRows(this.#deps.store.table('turns'), { where: { session, status: 'running' }, order: [['createdAt', 'asc']] });
+    return running.filter((turn) => turn.waitingFor !== undefined);
+  }
+
+  /** Start each held turn of a session whose runs have all ended; the turns started. */
+  async #checkHeld(session: SessionId): Promise<TurnId[]> {
+    const started: TurnId[] = [];
+    for (const turn of await this.#heldTurns(session)) {
+      const runs = await Promise.all((turn.waitingFor ?? []).map((run) => this.#deps.store.table('runs').get(run)));
+      if (runs.some((run) => run !== undefined && !isSettled(run.status))) { continue; }
+      if (await this.#release(turn.id, 'settled')) { started.push(turn.id); }
+    }
+    return started;
+  }
+
+  /**
+   * Stop holding a turn: its runs ended (`settled`), or the person said send it now (`now`) or call it off (`cancel`).
+   * Claimed in one transaction, so it happens once. Its messages say so; a sent one wakes its agents with the turn's
+   * time counted from now, and a cancelled one ends the turn (and, when a run reported back meanwhile, the agent
+   * follows that up in a turn of its own). False when it was no longer held.
+   */
+  async #release(id: TurnId, how: 'settled' | 'now' | 'cancel'): Promise<boolean> {
+    const { store, clock, bus, log } = this.#deps;
+    const at = clock();
+    const claimed = await store.tx(async (tx) => {
+      const turn = await tx.table('turns').get(id);
+      if (turn?.waitingFor === undefined || turn.status !== 'running') { return undefined; }
+      const { waitingFor: _waitingFor, owed: _owed, ...rest } = turn;
+      const next: Turn = how === 'cancel' ? rest : { ...rest, continuedAt: at };
+      await tx.table('turns').put(next);
+      return { was: turn, now: next };
+    });
+    if (claimed === undefined || claimed.now.session === undefined) { return false; }
+    const { was, now: turn } = claimed;
+    const held = (await allRows(store.table('messages'), { where: { turn: id } })).filter((message) => message.hold?.state === 'waiting');
+    for (const message of held) {
+      if (message.hold === undefined) { continue; }
+      const updated = await store.table('messages').update(message.id, { hold: { ...message.hold, state: how === 'cancel' ? 'cancelled' : 'sent', at } });
+      bus.publish('message', { message: updated });
+    }
+    log.info('chat.turn.hold.released', { session: turn.session, turn: id, how, runs: was.waitingFor?.length ?? 0 });
+    const answerers = held.find((message) => message.id === turn.message)?.answerers ?? held[0]?.answerers ?? [];
+    if (how === 'cancel') {
+      await this.settle(id, 'cancelled');
+      const agent = answerers[0];
+      if (was.owed === true && agent !== undefined) { await this.followUp({ turn: id, agent }); }
+      return true;
+    }
+    const session = await this.#parts.sessions.save(turn.session, { status: 'running' });
+    await this.#wake(await runningChat(store, session), turn, answerers);
+    return true;
   }
 
   /** The agent runs answering in a session now (each a turn's root, not a tool call). */

@@ -9,7 +9,7 @@
  * manifest entries (`Catalog.entries`).
  */
 import type { PushExtras } from '../api/push.ts';
-import type { NotifiedVia, ReceivedFrom,
+import type { HoldAction, NotifiedVia, ReceivedFrom,
   ActorId, AnnouncedSystems, ChatAccess, Approver, Asker, ChatMessage, ClientInfo, DeliveryId, DeliveryRecord, HookBlock, InstanceName, Json, MentionHover, MentionOption,
   MessageId, MessagePart, Notification, NotificationId, NotificationReason, OutgoingPart, Page, Presence, QualifiedName, RunId,
   Session, SessionControls, SessionId, Suggestion, SuggestDecision, SuggestDecisionView, SuggestionRecord, SessionPatch, SessionSummary, StateFieldValue, StateOwner, SystemName, TurnId, TurnStatus, UndoReport, UserInfo,
@@ -86,7 +86,20 @@ export interface TurnService {
     received?: ReceivedFrom | undefined;
     /** The person sent it from a notice (`hub/notify_me`): a button or a reply, marked so the agent reads which. */
     notified?: NotifiedVia | undefined;
+    /**
+     * Hold it until these runs of the chat have ended ("Wait for these"): the turn is kept, its message marked
+     * `hold: waiting`, and no agent is woken until they have all ended (or the person sends it now, or sends another
+     * message without waiting). Runs of other chats and runs already ended are left out; none left, it goes at once.
+     */
+    waitFor?: readonly RunId[] | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }>;
+  /**
+   * A held message's turn: `now` wakes its agents without waiting any longer; `cancel` calls it off (the turn is
+   * cancelled, the AI never reads the message). Only the person who sent it may. False when it was no longer waiting.
+   */
+  hold(input: { session: SessionId; turn: TurnId; action: HoldAction; by: ActorId }): Promise<boolean>;
+  /** Watch held turns: each starts once the runs it waits on have ended (also those held before a restart). The stop. */
+  watchHolds(): () => void;
   /**
    * Run a fn as the person in the chat (`!fn`, a card's Run again or Plan deeper, a page's "open in chat"): the run is the
    * whole turn, which ends when the run does. No agent is woken (no model call, no cost); the agent reads the run in the

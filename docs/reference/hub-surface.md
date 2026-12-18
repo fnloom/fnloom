@@ -244,7 +244,7 @@ The hub's own context items are injected into the chat agents, and each brings t
 | `hub/resources` | `hub/chat*` | `hub/search_resources`, `hub/resource_read` | What a resource is (a file or page the hub or a system keeps, named by a uri), and how to find and read one. |
 | `hub/saved_fns` | `hub/chat*` | `hub/make_llm` | Fns made while you chat and saved for later: what they are, looking for one before making one, and calling what a maker gives back. |
 | `hub/examples` | `hub/chat*` | `hub/fns_examples` | More example calls of one fn, ranked closest to what you are about to do, for args that are long or easy to get wrong. |
-| `hub/background_runs` | `hub/chat*` | `hub/run_status`, `hub/run_wait` | Checking on a call that went to the background: hub/run_status without waiting, hub/run_wait to wait for it. |
+| `hub/background_runs` | `hub/chat*` | `hub/run_status`, `hub/run_wait` | A call that went to the background reports back by itself: say what is still running and end the turn; hub/run_status and hub/run_wait only when the person asks or the next step needs it. |
 | `hub/data_query` | `hub/chat*` | `hub/records_types`, `hub/records_get_query`, `hub/records_run_query`, `hub/records_edit_query`, `hub/records_fns_available`, `hub/records_fns_generate` | Where data lives (the hub's data and databases), seeing its types first, asking which field is meant, and querying it in any shape. |
 | `hub/undo` | `hub/chat*` |  | What the person's Undo and Retry buttons put back, and what they can't; why you can't undo an earlier message yourself. |
 | `hub/events` | `hub/chat*` | `hub/events_catalog`, `hub/event_type`, `hub/events_search`, `hub/event_get`, `hub/event_wait` | What hub events are (facts systems and the hub record as things happen), finding their types, searching what happened, waiting for the next one, and reacting with a hook. |
@@ -754,7 +754,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-438 endpoints and 4 event channels; 184 endpoints are for admins only, and 134 are also hub fns.
+439 endpoints and 4 event channels; 184 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -797,7 +797,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `sessionPeople` | POST | signed in | `{ session: SessionId }` | `SessionPerson[]` |  | Who is in a chat the person is in, by name: its owner, the people it is shared with and its agents. |
 | `limits` | POST | signed in | `{ session: SessionId }` | `ResolvedLimits` |  | The priority and budgets the next turn in a session would get, for the budget meter. |
 | `messages` | POST | signed in | `MessageListQuery` | `{ items: ChatMessage[], cursor?: string }` | `hub/session_messages` | Messages, newest first, paged backwards with the cursor. |
-| `send` | POST | signed in | `{ session: SessionId, parts: OutgoingPart[], replyTo?: MessageId, replyAll?: boolean, client: ClientInfo, clientId?: string }` | `{ turn: TurnId, message: ChatMessage }` |  | Send a message to a session the person is in (its owner, or someone it is shared with to send): it is kept and starts a turn. The agent answers it; a reply to an agent's message goes to that agent, a reply-all to every agent, and a reply to another person's message to no agent. |
+| `send` | POST | signed in | `{ session: SessionId, parts: OutgoingPart[], replyTo?: MessageId, replyAll?: boolean, client: ClientInfo, clientId?: string, waitFor?: RunId[] }` | `{ turn: TurnId, message: ChatMessage }` |  | Send a message to a session the person is in (its owner, or someone it is shared with to send): it is kept and starts a turn. The agent answers it; a reply to an agent's message goes to that agent, a reply-all to every agent, and a reply to another person's message to no agent. |
+| `hold` | POST | signed in | `{ session: SessionId, turn: TurnId, action: HoldAction }` | `{ released: boolean }` |  | A held message (`ChatMessage.hold`) of the person's: `now` sends it without waiting any longer; `cancel` calls it off, so the AI never reads it. `released`: false when it was no longer waiting. |
 | `compare` | POST | signed in | `CompareStart` | `{ turn: TurnId, message: ChatMessage }` |  | A/B compare: send a message answered by 2 to 4 variants of the chat's settings, each in a fork of the chat, each reserved its share of the turn's budget up front. Nothing joins the chat until one is chosen. |
 | `compareView` | POST | signed in | `{ turn: TurnId }` | `CompareView` |  | A compared turn: each variant's answer, spend, tokens, time and the approvals it waits on. |
 | `chooseVariant` | POST | signed in | `CompareChoose` | `CompareView` |  | Choose a variant: its answer and what it changed join the chat; the others are discarded, with what they did listed. |

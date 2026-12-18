@@ -5,6 +5,18 @@ same version.
 
 ## Unreleased
 
+- **Wait for these**: the chat's **Background** strip has a switch that makes your next message wait for the calls
+  running in the background. The hub holds the message (no model is called; it survives closing the tab) until they
+  have all ended, failed ones too, then the assistant reads how each ended and your message. A bar above the message
+  box says what it waits for, with **Send now** and **Cancel**; a message sent without the switch sends it at once.
+  The `send` endpoint takes `waitFor`, a new `hold` endpoint sends a held message now or calls it off, and messages
+  carry `hold` ([How the chat looks](docs/using.md#how-the-chat-looks)).
+- **Fixed: a chat looping on a background run**: `hub/run_wait` answered at once for a run that had gone to the
+  background, so an assistant waiting on one called it (and `hub/run_status`) over and over until its step limit. It
+  now waits until the run ends or its timeout passes (progress and the run's result changing don't end it) and comes
+  back with the run's progress and a note to tell you and end the answer; one answer may check one running run three
+  times, then the hub refuses. The run fns' instructions, the chat's guidance and the background reply say a
+  background call reports back by itself.
 - **Plan and research in one go**: `hub/plan` takes an optional `research` (the options `hub/plan_research` takes,
   without the plan: what it reads with and searches, where it stages, its model and limits), checked before planning.
   The plan comes back at once and its research starts under it, waiting on its approval card as usual (change what it

@@ -75,7 +75,7 @@ export function createChat(given: ChatDeps): ChatModule {
   return {
     sessions, turns, reply, enrich, suggestions, state, deliveries, undo, mentions, mentionRequests, notifications, presence, compare, subagents, approvers: new StoreApprovers(deps),
     start: () => {
-      const stops = [deliveries.start(), notifications.start(), sessions.follow()];
+      const stops = [deliveries.start(), notifications.start(), sessions.follow(), turns.watchHolds()];
       return () => { for (const stop of stops) { stop(); } };
     },
   };

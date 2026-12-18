@@ -167,6 +167,9 @@ onMounted(() => {
         <time v-if="message.createdAt > 0" class="time" :datetime="new Date(message.createdAt).toISOString()" :title="fullTime(message.createdAt)">{{ relativeTime(message.createdAt, now) }}</time>
         <!-- sent from a chat notice (`hub/notify_me`): the button pressed, or a reply -->
         <span v-if="message.notified" class="via" data-testid="via-notification" :title="`From the notification “${message.notified.title}”`"><UiIcon name="bell" :size="12" />{{ notifiedLabel(message.notified) }}</span>
+        <!-- "Wait for these": held for the chat's background runs, or called off before the AI read it -->
+        <span v-if="message.hold?.state === 'waiting'" class="via" data-testid="message-waiting" title="Waiting for the background work to finish before the AI reads it"><UiIcon name="clock" :size="12" />Waiting</span>
+        <span v-else-if="message.hold?.state === 'cancelled'" class="via" data-testid="message-waiting-cancelled" title="You called it off: the AI never read it"><UiIcon name="x" :size="12" />Not sent</span>
         <SuggestionChips :suggestions="suggestions" @use="(item, kind) => emit('suggestion', item, kind)" />
         <button
           v-if="hiddenItems.length > 0 && !hidden" type="button" class="added-toggle touch-target" data-testid="added-for-model" title="What else went to the model with this message"

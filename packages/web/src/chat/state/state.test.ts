@@ -460,6 +460,46 @@ describe('ThreadStore', () => {
     expect(t.store.background.value).toHaveLength(0);
   });
 
+  it('"Wait for these": the next message names the background runs to wait for, no answer is awaited until the hub sends it, and it can be sent now', async () => {
+    const t = thread();
+    await t.store.open();
+    const run = RunId.parse('run_plan');
+    t.push({ type: 'run', run, fn: 'hub/plan', update: { type: 'status', status: 'running' } });
+    t.push({ type: 'run', run, fn: 'hub/plan', update: { type: 'background' } });
+    t.store.waitForBackground.value = true;
+    expect(await t.store.send({ parts: [{ type: 'text', text: 'Then email it' }] })).toBe(true);
+    expect(t.api.send.calls[0]?.[0]).toMatchObject({ waitFor: [run] });
+    const held = t.store.messages.value.at(-1);
+    expect(held?.hold).toEqual({ runs: [run], state: 'waiting' });
+    expect(t.store.waitingMessage.value?.id).toBe(held?.id);
+    expect(t.store.awaiting.value).toBeUndefined();
+    // the switch is for one message
+    expect(t.store.waitForBackground.value).toBe(false);
+    await t.store.send({ parts: [{ type: 'text', text: 'And another' }] });
+    expect(t.api.send.calls[1]?.[0].waitFor).toBeUndefined();
+    // the person sends it now: its answer is awaited
+    if (held === undefined) { throw new Error('no held message'); }
+    expect(await t.store.hold(held.turn, 'now')).toBe(true);
+    expect(t.api.hold.calls[0]?.[0]).toEqual({ session: S1, turn: held.turn, action: 'now' });
+    expect(t.store.awaiting.value).toBe(held.turn);
+  });
+
+  it('awaits the answer of a held message once the hub sends it, and drops the bar when it is called off', async () => {
+    const t = thread();
+    await t.store.open();
+    const held = message({ id: 'msg_held', turn: TurnId.parse('trn_held'), hold: { runs: [RunId.parse('run_a')], state: 'waiting' } });
+    t.push({ type: 'message', message: held });
+    expect(t.store.waitingMessage.value?.id).toBe(held.id);
+    t.push({ type: 'message', message: { ...held, hold: { runs: [RunId.parse('run_a')], state: 'sent', at: T0 } } });
+    expect(t.store.awaiting.value).toBe(held.turn);
+    expect(t.store.waitingMessage.value).toBeUndefined();
+    const other = message({ id: 'msg_off', turn: TurnId.parse('trn_off'), hold: { runs: [RunId.parse('run_b')], state: 'waiting' } });
+    t.push({ type: 'message', message: other });
+    t.push({ type: 'message', message: { ...other, hold: { runs: [RunId.parse('run_b')], state: 'cancelled', at: T0 } } });
+    expect(t.store.waitingMessage.value).toBeUndefined();
+    expect(t.store.awaiting.value).toBe(held.turn);
+  });
+
   it('sends once while a send is in flight, and says why when it fails', async () => {
     const t = thread();
     await t.store.open();

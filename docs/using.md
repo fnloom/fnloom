@@ -206,6 +206,17 @@ pause (agents, saved llm fns, fns with a resume point). Stop reads **Stopping…
 **Stopped by you**; a call someone else stopped says so. Only the person who started it, or an admin, can stop or pause
 it (the hub checks); anyone else it's shared with sees why not. The composer's Stop still stops the whole turn.
 
+**Calls in the background** keep running while you chat: they sit in the **Background** strip above the message box,
+and when one finishes its result comes back to the assistant by itself, which tells you what came of it. The assistant
+says what is still running and ends its answer rather than checking on it again and again (the hub tells it to stop
+after a few checks of the same running call). To make your next message wait for them, turn on **Wait for these** at
+the end of the strip (it reads **Next message waits**) and send: the message shows in the chat marked **Waiting**, a
+bar above the message box says how many calls it still waits for, and nothing is asked of the AI until they have all
+finished (a failed or stopped call counts as finished; the assistant reads how each ended before your message). The
+hub holds it, so closing the tab doesn't lose it. **Send now** on the bar sends it without waiting any longer, and so
+does sending another message without the switch; **Cancel** calls it off, and it is marked **Not sent** (the AI never
+reads it). The switch is for one message; another held message joins the one already waiting.
+
 The older **Group fn calls** and **Hide reasoning** switches became Detail: if you had changed either, you start at the
 level they amounted to (both off: Detailed with reasoning; grouping off and reasoning hidden: Detailed; and so on).
 **Show diffs** sits beside Detail: open, collapsed (the default: the file and its +/− counts, opened with a tap), or

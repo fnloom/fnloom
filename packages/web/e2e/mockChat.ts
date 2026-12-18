@@ -349,14 +349,26 @@ export class MockChat {
     });
   }
 
-  send(id: SessionId, parts: readonly OutgoingPart[], replyTo: ChatMessage['replyTo']): { turn: TurnId; message: ChatMessage } {
+  send(id: SessionId, parts: readonly OutgoingPart[], replyTo: ChatMessage['replyTo'], waitFor?: readonly RunId[]): { turn: TurnId; message: ChatMessage } {
     const turn = mintId('turn');
     const text = parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ');
+    // "Wait for these": held while any of the chat's runs it names still goes
+    const going = (waitFor ?? []).filter((run) => { const found = this.runs.get(run); return found?.session === id && !isSettled(found.status); });
     const message = this.#add(id, {
       turn, author: this.#owner(), role: 'user', status: 'done',
       parts: [...parts.map((p): MessagePart => (p.type === 'mention' ? { ...p, text: `the file ${p.label}` } : p)), ...extras()],
       ...(replyTo === undefined ? {} : { replyTo }),
+      ...(going.length === 0 ? {} : { hold: { runs: going, state: 'waiting' as const } }),
     });
+    if (going.length > 0) {
+      this.#held.set(message.id, { session: id, text });
+      return { turn, message };
+    }
+    // "in the background": a long plan that goes on in the background, so the Background strip has something in it
+    if (/in the background/i.test(text)) {
+      this.#longInBackground(id, turn);
+      return { turn, message };
+    }
     const retried = /bad args/i.test(text);
     this.#suggest(id, [], turn);
     if (/think step by step/i.test(text)) {
@@ -537,6 +549,37 @@ export class MockChat {
       this.#idleWhenDone(session);
     }
     return { accepted: true, stoppedChildren, controls: this.runControls(id) };
+  }
+
+  /** Messages held for background runs, by message: their chat and text, answered when sent on. */
+  readonly #held = new Map<ChatMessage['id'], { readonly session: SessionId; readonly text: string }>();
+
+  /** A held message: `now` answers it at once, `cancel` calls it off. */
+  hold(session: SessionId, turn: TurnId, action: 'now' | 'cancel'): { released: boolean } {
+    const message = (this.messages.get(session) ?? []).find((m) => m.turn === turn && m.hold?.state === 'waiting');
+    const held = message === undefined ? undefined : this.#held.get(message.id);
+    if (message?.hold === undefined || held === undefined) { return { released: false }; }
+    this.#held.delete(message.id);
+    const next: ChatMessage = { ...message, hold: { ...message.hold, state: action === 'now' ? 'sent' : 'cancelled', at: this.#now() } };
+    this.#patchMessage(session, message.id, () => next);
+    this.#emit(session, { type: 'message', message: next });
+    if (action === 'now') { setTimeout(() => { this.#answer(session, turn, scriptFor(held.text)); }, 250); }
+    return { released: true };
+  }
+
+  /** A plan that runs on in the background (never ending here), with an answer saying so. */
+  #longInBackground(id: SessionId, turn: TurnId): void {
+    const agentRun = mintId('run');
+    const run = this.#run(id, turn, QualifiedName.parse('hub/plan'), { description: 'Move the office to the new building' }, AGENT, agentRun, 'running');
+    this.runs.set(run.id, { ...this.run(run.id), startedAt: this.#now() });
+    this.#update(id, run.id, { type: 'status', status: 'running' });
+    this.#update(id, run.id, { type: 'background' });
+    const answer = this.#add(id, {
+      turn, author: AGENT, role: 'assistant', status: 'done', runs: [run.id],
+      parts: [{ type: 'call', run: run.id, fn: QualifiedName.parse('hub/plan') }, { type: 'text', text: 'The plan is being written in the background; I\'ll tell you when it\'s ready.' }],
+    });
+    this.#emit(id, { type: 'message', message: answer });
+    this.#idleWhenDone(id);
   }
 
   /** Move a run to the background: it leaves the turn, so the chat is idle once nothing else runs. */

@@ -13,7 +13,7 @@ import {
   compositeKey, isSettled, type ActorId, type Approval, type ApprovalId, type ChatMessage, type Compaction, type CompactionCheck, type CompactionSettings, type CompactionsView, type ModelChoice, type Citation, type StreamedCite, type ClientInfo, type DeliveryId, type DeliveryView, type HandlerCall,
   type HandlerCallId, type InstanceName, type Json, type MessageId, type NotifyChoice, type OutgoingPart, type Presence, type QualifiedName, type Remember,
   type ResolvedLimits, type RunId, type Session, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type StateFieldValue,
-  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost, type AnswerModel, type ChatModelView,
+  type SystemName, type TurnId, type HoldAction, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost, type AnswerModel, type ChatModelView,
 } from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import { problemText } from '../../state/problems.ts';
@@ -43,7 +43,9 @@ export type ThreadApi = Pick<ChatApi,
   // the chat's whole cost from the hub, for the status bar
   & Partial<Pick<ChatApi, 'sessionCost'>>
   // the model the chat answers with, and the models behind its answers (`core/model-visibility.ts`)
-  & Partial<Pick<ChatApi, 'chatModel' | 'answerModels'>>;
+  & Partial<Pick<ChatApi, 'chatModel' | 'answerModels'>>
+  // a message held for the chat's background runs: send it now, or call it off
+  & Partial<Pick<ChatApi, 'hold'>>;
 
 /** A used-up budget a run here waits on until someone raises it: the budget, the run, and which budget and how much in words. */
 export type BudgetAsk = Omit<Extract<SessionEvent, { type: 'budget' }>, 'type'>;
@@ -276,6 +278,13 @@ export class ThreadStore {
   readonly spentSince = computed(() => Math.max(0, this.spent.value - this.#spentAtLimits.value));
   /** Runs moved to the background that haven't finished. */
   readonly background = computed(() => [...this.runs.value.values()].filter((run) => run.background && !isSettled(run.status)));
+  /**
+   * "Wait for these": the next message waits for the background runs to end before the AI is asked (the hub holds
+   * it). Turned off again once a message has gone with it, and has no effect while nothing runs in the background.
+   */
+  readonly waitForBackground = ref(false);
+  /** The person's own message the hub holds for background runs now (its `hold` waiting), the newest. */
+  readonly waitingMessage = computed(() => [...this.messages.value].reverse().find((m) => m.role === 'user' && m.hold?.state === 'waiting' && !this.undone.value.has(m.turn)));
   /** How many answers in a row failed at the end of the thread. */
   readonly failures = computed(() => {
     let count = 0;
@@ -641,13 +650,18 @@ export class ThreadStore {
     this.pending.value = { parts: outgoing.parts, at: this.#deps.clock(), clientId };
     this.problem.value = '';
     try {
+      // "Wait for these": the hub holds the message until the chat's background runs have ended
+      const waitFor = this.waitForBackground.value ? this.background.value.map((run) => run.id) : [];
       const sent = await this.#deps.api.send.call({
         session: this.id, parts: [...outgoing.parts], client: this.#deps.client(), clientId,
         ...(outgoing.replyTo === undefined ? {} : { replyTo: outgoing.replyTo }), ...(outgoing.replyAll === true ? { replyAll: true } : {}),
+        ...(waitFor.length === 0 ? {} : { waitFor }),
       });
       this.messages.value = upsertMessage(this.messages.value, sent.message);
       this.chatSuggestions.value = [];
-      this.awaiting.value = sent.turn;
+      this.waitForBackground.value = false;
+      // a held message isn't answered yet: the thinking dots come when the hub sends it
+      if (sent.message.hold?.state !== 'waiting') { this.awaiting.value = sent.turn; }
       this.#newTurn();
       this.reportPresence({ typing: false });
       return true;
@@ -676,6 +690,23 @@ export class ThreadStore {
     } catch (error) {
       this.problem.value = problemText(error, "Couldn't run that.");
       return undefined;
+    }
+  }
+
+  /**
+   * A message held for background runs: `now` sends it without waiting any longer, `cancel` calls it off (the AI never
+   * reads it). The message's own event shows the change.
+   */
+  async hold(turn: TurnId, action: HoldAction): Promise<boolean> {
+    const api = this.#deps.api.hold;
+    if (api === undefined) { return false; }
+    try {
+      const { released } = await api.call({ session: this.id, turn, action });
+      if (released && action === 'now') { this.awaiting.value = turn; }
+      return released;
+    } catch (error) {
+      this.problem.value = problemText(error, action === 'now' ? "Couldn't send it now." : "Couldn't cancel it.");
+      return false;
     }
   }
 
@@ -1111,6 +1142,8 @@ export class ThreadStore {
         this.#liveRuns(message);
         // someone said something new: what was suggested before it no longer follows
         if (message.role === 'user' && !this.messages.value.some((m) => m.id === message.id)) { this.chatSuggestions.value = []; }
+        // a held message the hub just sent on: its answer is on its way
+        if (message.hold?.state === 'sent' && this.messages.value.some((m) => m.id === message.id && m.hold?.state === 'waiting')) { this.awaiting.value = message.turn; }
         this.messages.value = upsertMessage(this.messages.value, message);
         // the echo of this browser's own send: the real message takes the shown-at-once copy's place, in the same tick
         if (event.clientId !== undefined && this.pending.value?.clientId === event.clientId) { this.pending.value = undefined; }

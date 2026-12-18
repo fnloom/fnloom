@@ -515,7 +515,30 @@ export const manifest = {
         "replyTo",
         "replyAll",
         "client",
-        "clientId"
+        "clientId",
+        "waitFor"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "hold": {
+      "method": "POST",
+      "path": "/hold",
+      "ws": "hold",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "session",
+        "turn",
+        "action"
       ],
       "f": [],
       "hasBody": true,

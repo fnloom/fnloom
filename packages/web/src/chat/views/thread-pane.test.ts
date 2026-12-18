@@ -293,3 +293,33 @@ describe('status that follows the hub', () => {
     expect(app.text()).not.toMatch(/waiting for approval/i);
   });
 });
+
+describe('"Wait for these"', () => {
+  it('holds the next message for the background runs, shows it waiting with Send now and Cancel, and sends it now', async () => {
+    const plan = run({ id: 'run_plan', fn: 'hub/plan', turn: 'trn_0', status: 'running', background: true, startedAt: T0 });
+    const { app, chat, api } = await start((a) => {
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [message({ id: 'msg_q', turn: 'trn_0', parts: [{ type: 'text', text: 'Plan the move' }] })] }));
+      a.run = fakeCaller<'run'>(({ run: id }) => Promise.resolve(id === plan.id ? plan : run({ id })));
+    });
+    const push = (event: Parameters<typeof chat.sessionEvents.push>[1]): void => { chat.sessionEvents.push(SessionId.parse('ses_1'), event); };
+    push({ type: 'run', run: plan.id, fn: plan.fn, update: { type: 'status', status: 'running' } });
+    push({ type: 'run', run: plan.id, fn: plan.fn, update: { type: 'background' } });
+    await flushPromises();
+    const wait = app.get('[data-testid=background-wait]');
+    expect(wait.text()).toBe('Wait for these');
+    await wait.trigger('click');
+    expect(app.get('[data-testid=background-wait]').attributes('aria-pressed')).toBe('true');
+    await app.get('[data-testid=composer-input]').setValue('Then book the van');
+    await app.get('[data-testid=send]').trigger('click');
+    await flushPromises();
+    expect(api.send.calls[0]?.[0]).toMatchObject({ waitFor: [plan.id] });
+    const bar = app.get('[data-testid=waiting-message]');
+    expect(bar.text()).toContain('Waiting for 1 background run, then sending…');
+    expect(bar.text()).toContain('“Then book the van”');
+    expect(app.get('[data-testid=message-waiting]').text()).toBe('Waiting');
+    expect(app.get('[data-testid=background-wait]').attributes('aria-pressed')).toBe('false');
+    await app.get('[data-testid=waiting-now]').trigger('click');
+    await flushPromises();
+    expect(api.hold.calls[0]?.[0]).toMatchObject({ session: 'ses_1', action: 'now' });
+  });
+});
