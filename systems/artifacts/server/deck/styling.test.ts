@@ -13,6 +13,7 @@ import type { Outside } from '../pipeline.ts';
 import { slideDesign } from './design.ts';
 import { checkDeck, insertSlide, makeDeckFile, parseDeck, readSlide, replaceSlide, setDeckBrand, setDeckStyle } from './index.ts';
 import { makeSlides } from './make.ts';
+import { dropDanglingOverrides, dropUndefinedAxisIds } from './pptx-tidy.ts';
 import { deckTypst } from './typst.ts';
 
 const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#0ea5e9"/></svg>';
@@ -354,6 +355,24 @@ describe('the renderers', () => {
     expect(chart).toContain('<c:legendPos val="t"/>');
     expect(chart).toContain('$#,##0');
     expect(chart).toContain('4B5FD0');
+    // every chart type lists exactly the axis ids its axes define (pptxgenjs adds a third that none does)
+    const axes = [...chart.matchAll(/<c:(?:catAx|valAx|dateAx|serAx)>\s*<c:axId val="(\d+)"\/>/g)].map((match) => match[1]);
+    const types = [...chart.matchAll(/<c:(\w+Chart)>[\s\S]*?<\/c:\1>/g)];
+    expect(types.length).toBeGreaterThan(0);
+    for (const type of types) { expect([...type[0].matchAll(/<c:axId val="(\d+)"\/>/g)].map((match) => match[1]).sort()).toEqual([...axes].sort()); }
+    // every content type Override names a part in the file (pptxgenjs names a slide master per slide)
+    const parts = new Set(names);
+    const overrides = [...(entries.get('[Content_Types].xml') ?? '').matchAll(/<Override\b[^>]*\bPartName="\/([^"]*)"/g)].map((match) => match[1] ?? '');
+    expect(overrides.length).toBeGreaterThan(0);
+    expect(overrides.filter((part) => !parts.has(part))).toEqual([]);
+    expect(overrides).toContain('ppt/slideMasters/slideMaster1.xml');
+    // the theme's colours are the deck's: text, background and accent
+    const theme = entries.get('ppt/theme/theme1.xml') ?? '';
+    expect(theme).toContain('<a:clrScheme name="Deck">');
+    expect(theme).toContain('<a:dk1><a:srgbClr val="2D2A26"/></a:dk1>');
+    expect(theme).toContain('<a:lt1><a:srgbClr val="F6F1E7"/></a:lt1>');
+    expect(theme).toContain('<a:accent1><a:srgbClr val="0F766E"/></a:accent1>');
+    expect(theme).toContain('<a:latin typeface="Barlow Condensed"/>');
     expect(entries.get('ppt/slides/slide6.xml')).toContain('Pro tip');
     expect(made.notes.join('\n')).toMatch(/names its fonts \(Lora, Barlow Condensed\)[\s\S]*gradient backgrounds as pictures/);
     const pictures = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx', charts: 'picture' }, outside());
@@ -380,5 +399,19 @@ describe('the renderers', () => {
     expect(html).toContain('<span class="footer">ACME review</span>');
     expect(html).toContain('class="logo logo-bottom-left"');
     expect((html.match(/class="footer"/g) ?? []).length).toBe(9);
+  });
+});
+
+describe('the PowerPoint tidy', () => {
+  it('keeps the axis ids a chart\'s axes define, a 3D chart\'s series axis too', () => {
+    const flat = '<c:plotArea><c:barChart><c:ser/><c:axId val="1"/><c:axId val="2"/><c:axId val="3"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx></c:plotArea>';
+    expect(dropUndefinedAxisIds(flat)).toBe(flat.replace('<c:axId val="3"/>', ''));
+    const deep = '<c:plotArea><c:bar3DChart><c:axId val="1"/><c:axId val="2"/><c:axId val="3"/></c:bar3DChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx><c:serAx><c:axId val="3"/></c:serAx></c:plotArea>';
+    expect(dropUndefinedAxisIds(deep)).toBe(deep);
+  });
+
+  it('drops content type Overrides whose part is missing', () => {
+    const xml = '<Types><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/a.xml" ContentType="x"/><Override PartName="/ppt/b.xml" ContentType="x"/></Types>';
+    expect(dropDanglingOverrides(xml, { 'ppt/a.xml': new Uint8Array() })).toBe('<Types><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/a.xml" ContentType="x"/></Types>');
   });
 });

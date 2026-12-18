@@ -5,6 +5,7 @@ same version.
 
 ## Unreleased
 
+- PowerPoint decks follow the schema strictly (no content types for missing slide masters, no stray third axis id on 2D charts), and their theme colours are the deck's.
 - **Decks get their own look**: artifacts/deck_style takes eight themes (light, dark, classic, midnight, paper, bold,
   ocean, forest) and, over a theme, an `accent`, `background` (a colour or `gradient:#a,#b`), `text` colour, `font` and
   `headingFont` (sans, serif, mono, rounded, condensed) and `scale`; the check warns when text or the accent reads
