@@ -3,232 +3,147 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.14.0 (2026-12-18)
 
-- A system with a store that runs from a folder with no `node_modules` above it (Google Drive, Dropbox, Gmail and Outlook mail from an Enterprise package) starts again: before it starts, the hub links its own better-sqlite3 and sqlite-vec (built for the Node that runs the system) into `<store-drivers>/sqlite`, and the SDK loads SQLite's drivers from the hub's drivers folder when the system has none, as it does Postgres' and SQL Server's.
-- PowerPoint decks follow the schema strictly (no content types for missing slide masters, no stray third axis id on 2D charts), and their theme colours are the deck's.
-- **Decks get their own look**: artifacts/deck_style takes eight themes (light, dark, classic, midnight, paper, bold,
-  ocean, forest) and, over a theme, an `accent`, `background` (a colour or `gradient:#a,#b`), `text` colour, `font` and
-  `headingFont` (sans, serif, mono, rounded, condensed) and `scale`; the check warns when text or the accent reads
-  under 3:1 on the background. Lora, Nunito and Barlow Condensed (OFL, about 730 KB) are bundled for them beside Inter.
-  The new artifacts/deck_brand puts a footer, slide numbers and a logo on every slide (or all but title slides): real
-  slide masters in PowerPoint. A slide can have its own background (colour, gradient or picture, with `dim`), text
-  colour and alignment (comments, or the new args of deck_replace_slide and deck_insert_slide). Slides read Marp-style
-  picture placement (`![bg](…)`, `![bg right:40%](…)`, contain/cover, `![w:400](…)`, `![fit](…)`), callouts
-  (`> [!note]`, tip, important, warning, caution), filled panels (`<!-- box: accent -->` … `<!-- /box -->`) and table
-  looks (`<!-- table: striped -->`, minimal, grid, accent-header), and five more layouts: three-column, comparison,
-  big-number, agenda and title-image. All of it draws in the PDF and PNG slides, PowerPoint, the HTML file (its fonts
-  embedded) and the app's slide view. A chart over a sheet range exports to PowerPoint as an editable chart in the
-  look the app draws it in (`charts: "picture"` on artifacts/export keeps pictures; waterfalls, paretos and bars with a
-  line stay pictures). `npm run preview:shots -w @fnloom/system-artifacts` shoots the slide view.
+Plans you can research, watch live and approve, approvals you can change before they run (with systems' own cards),
+chats that call any fn by name, decks, sheets and charts with a look of their own, a Stop on every running call, chats
+that never hang on a quiet model, and a Files page.
 
-- **Sheets look finished, in the app, their pictures and their Excel files**: `artifacts/sheet_format` takes number
-  presets (currency, percent, date, thousands, accounting), strikethrough, font size and font, up-down alignment,
-  indents, borders (all, outer, inner, one side, or none; thin to thick, double, dotted, dashed) and row heights.
-  `artifacts/sheet_layout` merges cells, hides rows and columns, turns gridlines off, colours a tab, freezes panes and
-  protects a sheet in the XLSX with chosen ranges left editable. `artifacts/sheet_rule` adds conditional formatting:
-  colour scales, data bars, icon sets, and colours for cells that compare to a value, contain text, are top or bottom,
-  duplicates, blanks, errors, above or below average, or match a formula. `artifacts/sheet_table_style` gives a range
-  a table look in one call (plain, banded, header, ledger, accent; a colour, a totals row, filter buttons), kept once
-  and laid out again as rows are added. `artifacts/sheet_validate` gives a range a dropdown list (its items or a range
-  holding them), number limits or date limits; the grid offers the choices and refuses other input, and the check
-  lists cells that break it. `artifacts/sheet_annotate` puts a note or a link on a cell.
-  Everything goes into the XLSX (comments, hyperlinks, merges, rules, validation, filters and protection) and comes back
-  on import, which now also keeps borders, fonts, indents, row heights, hidden rows and columns, gridlines and the tab
-  colour. Inserting, deleting and sorting move all of it; a value written inside a merged range is a check error.
-  The grid asks the hub for each cell's look under the rules (`artifacts/sheet_looks`); the picture of a range draws
-  the same looks. Dropdowns and protection have no look in a picture; star icons are Excel's three symbols in the file.
-- **Sheet charts in more types, and charts in their own colours**: artifacts/sheet_chart draws 100% stacked
-  (`percent`), stacked sideways, bars with their values (`labels`), smooth lines, waterfalls, paretos, bars with a line
-  (`mixed`) and radars as well as bars, lines, areas, pies and doughnuts, and takes a look: `colors` (the series'
-  colours in order), `legend` (top, bottom, right or none), `axis` (the value axis's title, number format such as
-  `$#,##0` or `0.0%`, min and max) and `labels` (values written on the bars, points or slices). A mixed chart over one
-  number column, a radar with too few or many categories, or an axis whose min isn't below its max is refused with why.
-  A ```widget fence with "sheet" takes the same look, and the chart draws with it under the sheet, in the sheet's
-  picture and in documents and decks. The look is the widgets system's: a widget visual's `options` (`ChartOptions`)
-  apply to every chart family (colours and legend everywhere, the axis on charts with a value axis, labels on bars,
-  lines, areas, pies and radars), in the app and in pictures drawn on the server, and widgets/make_widget sets them
-  when the person asks ("in our brand colours, legend on top, in dollars"). Widgets saved before draw as they did.
-  `chartLook(visual)` (`@fnloom/system-widgets`) says what a chart resolves to (its mark, direction, grouping, colours,
-  legend, axis and labels) for code that draws the same chart elsewhere. Core's `OfferedVisual` carries `options` and
-  the SDK's `VisualView` hands them to a visual. `charts:shots` shoots charts drawn with a look with
-  `FNLOOM_SHOTS_LOOKS=true`.
+### Plans and the plan agent
 
-- **Fixed: "Systems changed" under a message with nothing in it**: when the hub restarted, an fs instance reconnecting
-  was asked for its folders before it had started on its config, answered none, and that was kept on its row; the
-  answer with its folders that came a moment later could even be dropped (both were compared before either was
-  written), so the row kept no folders for that moment, or until the next restart. A message then told the model
-  the instance's folders changed, and again when they came back, each time with the whole instance list, which the chat
-  drew as an empty "Systems changed".
-  Now an empty answer asked as an instance connects (or comes up) is not kept (it says its folders changed once it has
-  started, and that answer is), and roots answers are compared and written in order. The hub compares instance lists by
-  what the model reads of them (names, descriptions, folders, on or off here), whatever their order, and keeps the
-  snapshot of what the model was told in the same write as the message that tells it. `<systems_changed>` now says only
-  what changed (`<instances_changed>`: an instance added with its folders, gone, turned on or off in the chat,
-  described anew, its folders now), with what to do when the chat's choice of instances changed; a system that just
-  became a fleet is told its whole list, and a fleet shrinking to one instance says which went. The chat shows each
-  change in plain words ("fs: github turned off in this chat", "fs: new instance laptop (E:/projects)"), lists the
-  instances of parts kept before this, and never shows an empty "Systems changed".
-
-- **Fixed: "Can't reach the hub" on opening the app, until Retry**: when the app was closed past its access token's
-  end, it opened its socket with the expired token; the hub refused it, and the first page's calls failed as if the hub
-  were down, until the token was refreshed a moment later. The web app now refreshes a token that has expired, or
-  expires within the minute, before the socket connects (the first time, and on every reconnect, such as after the tab
-  slept), sharing one refresh with the refresh timer and a refused call's; a fresh token connects at once with no extra
-  call. As a backstop while the app starts, a call the socket never carried is tried once more after a refresh attempt
-  and the socket opening; a hub that is really out of reach still says so after that one try. The mock hub refuses a
-  socket opened with a token it no longer takes, as the hub does, and the new UI feature `fresh-token` opens the app
-  with an expired token.
-
-- **A chat calls a fn by its name without loading it first** (dynamic tool calling, aeye 0.18.0): when the chat model
-  calls a fn it read about in a search result, a card or a guide that isn't in its tools yet, the hub checks it exactly
-  as `hub/fns_load` would (visibility to models, the systems the chat uses, the chat's fn mode, a subagent's or plan's
-  scope, the person's access and the fn's availability), adds it to the chat's tools within the agent's `maxTools`
-  (or, with no room, runs it this step only) and runs the call like any other: policies, approvals and its card are the
-  same. A fn the model may not have still reads as not found; one that is blocked now (offline, another system, the
-  chat's fn mode, an agent the hub runs itself) is answered with what blocks it, and runs nothing. A bad call of a fn
-  the model never saw shows it the fn's arguments. The chat's guidance says so: `hub/fns_load` stays for browsing.
-  Every `@aeye/*` dependency is now `^0.18.0`.
-
-- **Fixed: a chat that stopped after loading fns it could then never call**: an agent shows its model at most its
-  `maxTools` fns (64 for the chat agent), and a chat's loaded fns were cut past that silently, newest first, so a fn
-  `hub/fns_load` had just said was loaded never reached the model and every call to it came back "Tool not found"
-  until the model gave up. Loads (`hub/fns_load`, `hub/ctx_load`, `hub/ctx_crawl`, a search's load decision) now keep
-  the chat's loaded fns within the room the agent leaves: the fns loaded longest ago are taken out to make room, and the
-  model is told which (`<dropped_fns>`, `LoadFnsResult.dropped`); what still doesn't fit is refused with the new code
-  `tools-full`, telling the model to drop fns first. The prompt keeps the latest loaded fns when it must cut, and
-  reports each one it leaves out in the call's selection. A call to a fn the step didn't offer now reads plainly on its
-  card ("Not available now: … wasn't in the model's tools this step, so it didn't run") instead of "Thinking harder ·
-  no bearing on the result".
-
-- **Fixed: a chat stuck on "Working…" while the model sent nothing**: a chat model call whose stream sends nothing at
-  all (no word, no reasoning) for the first-answer wait, or nothing more for the gap once it started, is now stopped
-  as timed out (its record says so) and the step tried again once, the chat saying "The model didn't answer in 2 min:
-  trying again in 2s"; a second quiet try ends the answer saying the model didn't answer and to try again or pick
-  another model. While a call waits, the line under the answer and the Dense line say what on ("Waiting for the model
-  to answer (30 s)", "The model has gone quiet (40 s)", "Waiting for a free model slot (4 of 4 in use, 20 s)") instead
-  of only "Working…". Admins set it in **Settings › Hub › Waiting on models** (the hub option `modelWait`, new
-  `modelWait` and `setModelWait` endpoints); the defaults are the new `FNLOOM_MODEL_FIRST_TOKEN_WAIT` (2 min),
-  `FNLOOM_MODEL_STREAM_GAP` (2 min), `FNLOOM_MODEL_STALL_RETRIES` (1) and `FNLOOM_MODEL_WAIT_NOTE` (15 s). A call
-  waiting for a GPU worker to start is not timed meanwhile ([Chat](docs/using.md#chat)).
-- **Wait for these**: the chat's **Background** strip has a switch that makes your next message wait for the calls
-  running in the background. The hub holds the message (no model is called; it survives closing the tab) until they
-  have all ended, failed ones too, then the assistant reads how each ended and your message. A bar above the message
-  box says what it waits for, with **Send now** and **Cancel**; a message sent without the switch sends it at once.
-  The `send` endpoint takes `waitFor`, a new `hold` endpoint sends a held message now or calls it off, and messages
-  carry `hold` ([How the chat looks](docs/using.md#how-the-chat-looks)).
-- **Fixed: a chat looping on a background run**: `hub/run_wait` answered at once for a run that had gone to the
-  background, so an assistant waiting on one called it (and `hub/run_status`) over and over until its step limit. It
-  now waits until the run ends or its timeout passes (progress and the run's result changing don't end it) and comes
-  back with the run's progress and a note to tell you and end the answer; one answer may check one running run three
-  times, then the hub refuses. The run fns' instructions, the chat's guidance and the background reply say a
-  background call reports back by itself.
-- **Watch a plan and its agent live**: a plan being written says **Watch the plan** on its card, in its details and in
-  its background chip's menu; it opens the plan viewer on the plan so far (`hub/plan_get` gives it with `live: true`
-  while the run goes on), read again as questions are written, with nothing to answer until it is done. A plan's
-  research, and any subagent, says **Watch the agent**: it opens the agent's own chat live (the plan agent's chat is
-  now found from its `hub/plan_research` run, for its person or an admin), and a plan's details name its research run
-  and its agent's chat. An llm fn run's **Watch the agent** opens its Transcript tab. The plan, plan-deeper and research
-  cards always show on their own, never folded into a group or the Dense line
-  ([Plan before you build](docs/using.md#plan-before-you-build)).
-- **The chat hands a plan over instead of waiting on it**: once a plan (or planning deeper, or a plan's research) goes
-  to the background, the chat model is told it fills in live on its card and to tell you so and end its turn, never
-  checking on it again and again; a finished plan's result says the same. The Planning item and `hub/plan`'s guide say so.
-- **Run details read better on a phone**: Asked and Returned each sit above their value, full width, and the data viewer
-  wraps a value under its key in a narrow place instead of one word a line.
-- **Plan and research in one go**: `hub/plan` takes an optional `research` (the options `hub/plan_research` takes,
-  without the plan: what it reads with and searches, where it stages, its model and limits), checked before planning.
-  The plan comes back at once and its research starts under it, waiting on its approval card as usual (change what it
-  reads before you approve); the plan's card says when research waits for you, runs, and how it went. `research.model`
-  is the plan agent's, `model` still the planner's. **Renamed:** the plan fns dropped `ctx_`: `hub/ctx_plan` is now
-  `hub/plan`, and `hub/ctx_plan_get`, `_expand`, `_research`, `_approve` and `_knob` are `hub/plan_get`,
-  `hub/plan_expand`, `hub/plan_research`, `hub/plan_approve` and `hub/plan_knob`. No aliases: the store migration
-  renames the old names in stored runs (plans), chat messages, sessions, policies, approvals and item switches on the
-  first start ([Plan before you build](docs/using.md#plan-before-you-build)).
 - **Planning is first class in a chat**: ask the assistant to plan, think through or design something and it makes a
-  plan right away (`hub/plan` is in every chat's tools, and a new hub item, **Planning**, tells the chat when to
-  plan, how you answer it, how research and approving work). It tells you to press **Open** on the plan's card, and the
-  card now has **Research** too. The plan agent and the chat agents are never offered to a model to call any more (no
-  search, API listing or load finds them; naming one says what to call instead), and the plan agent is no longer
-  offered as a chat's agent ([Plan before you build](docs/using.md#plan-before-you-build)).
-- **Stop a call where it shows**: a call that is going has its own **Stop** (and **Pause** / **Resume** when its fn can
-  pause) in its details, an opened card, a phone's Dense sheet, a background chip's menu, its run page and the runs
-  browser (a row's stop button too). Stop says first what it also stops (calls still going under it, subagents among
-  them), stops all of it, reads **Stopping…** until it has, then **Stopped by you**; the run keeps who stopped or paused
-  it (`Run.stopped`, also set by the composer's Stop). Only the run's person or an admin may (the hub refuses anyone
-  else, 403). New web endpoints `runControls` and `controlRun`
-  ([How the chat looks](docs/using.md#how-the-chat-looks)).
-- **Change a plan's questions in place**: each open question of a plan has a **Change** menu: more options, condense,
-  break it up, simpler words, research just this question, not now / I don't know yet (parked: open, but out of the
-  decisions to make now), and a recommendation with reasons (it never picks). A spinner shows while it works, and
-  **Undo** puts the question back as it was (`hub/plan_knob`, people only). Under each question: why it matters,
-  what follows, each option's pros and cons, pictures, files (opened on the Files page at their lines), links and a
-  before/after slider (drag it or use the arrow keys), from notes chats and search never read
-  ([Plan before you build](docs/using.md#plan-before-you-build)).
-- **Staged context, side by side**: an update or a conflict shows the item it matched beside it, what context says now
-  against what was found, with quotes from its sources; a re-check's diff stays after a reload; approving offers
-  **Undo**.
+  plan right away (`hub/plan` is in every chat's tools; a new hub item, **Planning**, says when to plan, how you answer
+  it, and how research and approving work). Its card has **Open** and **Research**. Once a plan goes to the
+  background the chat hands it over and ends its turn instead of checking on it.
+- **Renamed:** the plan fns dropped `ctx_`: `hub/ctx_plan` is now `hub/plan`, and `hub/ctx_plan_get`, `_expand`,
+  `_research`, `_approve` and `_knob` are `hub/plan_get`, `hub/plan_expand`, `hub/plan_research`, `hub/plan_approve`
+  and `hub/plan_knob`. No aliases: the data step `store.fn-names` renames them in stored runs, chat messages, sessions,
+  policies, approvals and item switches on the first start.
+- **Research a plan**: the plan agent reads with the systems you choose (the web, one machine's files, any system's
+  read fns), searches the context you choose, and stages what the plan needs and your context lacks, each piece citing
+  its source, into a group you pick. Its card asks first and lets you change what it reads, where it stages, the model
+  and its limits; it only reads. `hub/plan` takes `research` to plan and research in one go. Admins set the plan
+  agent's instructions, model, steps and limits on its page (each change a new version), and Models has a **Plan
+  agent** role. Web text it stages is fenced as untrusted wherever a model reads it.
+- **Approve what a plan found**: a plan's **Staged context** tab lists what its research staged (new, updates,
+  conflicts, duplicates) beside the item each matched, with quotes from its sources; keep the old, use the new or keep
+  both, then approve (with **Undo**). Stale items are checked again first. Approving answers the questions the new
+  context answers and writes the plan's summary item; the **Context** tab searches within the plan
+  (`hub/ctx_search { plan }`). Staged context (status `staged`, origin `plan`) stays out of every search, chat and
+  Review until then.
+- **Change a plan's questions in place**: each open question's **Change** menu adds options, condenses, breaks it up,
+  uses simpler words, researches just it, parks it, or recommends with reasons, with **Undo**. Under each question: why
+  it matters, what follows, each option's pros and cons, pictures, files, links and a before/after slider.
+- **Watch the plan** and **Watch the agent**: a plan being written opens in the plan viewer live (`hub/plan_get` with
+  `live: true`), and a plan's research or any subagent opens its own chat live. Plan cards always show on their own.
 - **Pick the plan model**: New plan and Plan deeper take a model of your own (`model` on `hub/plan` and
-  `hub/plan_expand`; a model you may use or a category, checked before the run starts), else the Plan role's.
-- **Research a plan**: **Research** in a plan runs the plan agent, which reads with the systems you choose (the web, one
-  machine's files, any system's read fns), searches the context you choose, and stages what the plan needs and your
-  context lacks, each piece citing its source, into a group you pick, on the model you pick (else its own). Its card
-  asks first and lets you change what it reads, where it stages, the model and its limits; it only reads, keeps to the instances and per-source caps you set, and what
-  it found waits in the plan's Staged context tab (with its research runs) until you approve it. Admins set the
-  plan agent's instructions, model, steps, limits and ceilings on its page (**Plan agent settings**, each change a
-  new version), and Models has a **Plan agent** role (Chat's model until set). Web text it stages is fenced as
-  untrusted wherever a model reads it ([Plan before you build](docs/using.md#plan-before-you-build)).
-- **The same approval card everywhere**: a call waiting for you shows its system's own approval card (or the standard
-  card with **Edit**) wherever it shows: the chat's tray, a phone's Dense sheet (which used to hide the tray), a run's
-  details, the inbox, the run's page, the runs browser, an A/B compare column and a system page. Outside a chat the
-  systems' cards load on their own.
-- **Every way to see a call**: a run's details offer each view that applies to its args and result: **Card** (its
-  system's own card, a result card, rows with their visuals, or a read file as code), **Form** (the args by their type,
-  with systems' own inputs), **Viewer** and **Source**. An approval card's args switch between Fields, Form, Viewer and
-  Source. Your last choice is remembered for each place.
-- **Data you can read**: JSON anywhere in the app (a run, a model call and its tool args, a transcript, an
-  attachment, a cited value, an event's nested fields, a declaration, a type's definition, a hook's test args, a
-  schedule's args, JSON resources) shows in one data viewer: a tree that opens and closes, long text folded, links,
-  dates and ids that read as such, arrays of like objects as a small table, a search that narrows to its matches,
-  copying a value or its path, big data a page at a time, and the JSON itself under **Source**. With a known type, its
-  fields read by their labels and docs. Pages get it as `components.DataView` (`DataViewProps`).
+  `hub/plan_expand`), else the Plan role's. Admin › Models › Roles says when each role is called, and roles with no
+  model stand out.
 
-- **Approve what a plan found**: a plan's new **Staged context** tab lists the context its research staged (new,
-  updates, conflicts, duplicates), each with its sources and the item it matched; keep the old item, use the new one or
-  keep both, then approve the ones you ticked, every new one, or all. Items staged over a week ago are checked again
-  first and wait for you when their source changed. Approving answers the questions the new context answers and writes
-  the plan's summary item linked to all of it; the **Context** tab searches within the plan, and agents can too
-  (`hub/plan_approve`, `hub/ctx_search { plan }`). Undoing the approval's turn puts everything back.
-- **A run you start in a chat waits for you**: a plan from the Context page, Plan deeper, Run again, a widget or page
-  opened in a chat, or a `!` run no longer leaves the chat stuck "waiting for" its agent, and never calls the agent on its
-  own (no cost). The chat rests with the run's card until you say something; the agent then reads the run as usual.
-- **Change a call before you approve it**: an approval card has **Edit**, which opens the call's args in a form; your
+### Approvals
+
+- **Change a call before you approve it**: an approval card has **Edit**, which opens the call's args in a form; the
   changed call is checked again as a new one (its args, the sensitive files it touches, the rules, what it would do)
-  before it runs, and comes back as a fresh card when it needs another look. The chat, the run's page and the agent all
-  see what you changed. A system can draw its own approval card (`client({ approvals })`) that lets you change the call
-  its way: fs shows a file edit or write as a diff whose new text you can change before approving. A fn opts out with
-  `editable: false` (an install never changes on its card), or locks some args with `editable: { lock }`.
+  and the chat, the run's page and the agent all see what you changed. A fn opts out with `editable: false` (installs
+  do) or locks some args with `editable: { lock }`.
+- **Custom approval cards**: a system draws its own (`client({ approvals })`) and lets you change the call its way; fs
+  shows a file edit or write as a diff whose new text you can change. The same card shows wherever the call waits:
+  the chat's tray, a phone's Dense sheet, a run's details, the inbox, the run's page, the runs browser, an A/B compare
+  column and a system page.
+
+### Chat
+
+- **A chat calls a fn by its name without loading it first** (dynamic tool calling, `@aeye/*` 0.18): a fn the model
+  read about in a search result, a card or a guide is checked exactly as `hub/fns_load` would, added to the chat's
+  tools within the agent's `maxTools` (or run this step only), and runs like any other call, with the same policies,
+  approvals and card. A fn the model may not have still reads as not found; one blocked now says what blocks it.
+- **Loaded fns stay within the agent's room**: loads take out the fns loaded longest ago (`<dropped_fns>`,
+  `LoadFnsResult.dropped`) or refuse with `tools-full`, so a fn just loaded always reaches the model. A call to a fn
+  the step didn't offer says so plainly on its card.
+- **A quiet model no longer hangs a chat**: a model call that streams nothing for the first-answer wait, or goes quiet
+  after it started, is stopped and the step tried once more; a second quiet try ends the answer saying so. While a
+  call waits, the chat says on what ("Waiting for the model to answer (30 s)", "Waiting for a free model slot"). Admins
+  set the waits in **Settings › Hub › Waiting on models** (`modelWait`; defaults from `FNLOOM_MODEL_FIRST_TOKEN_WAIT`,
+  `FNLOOM_MODEL_STREAM_GAP`, `FNLOOM_MODEL_STALL_RETRIES` and `FNLOOM_MODEL_WAIT_NOTE`).
+- **Wait for these**: a switch on the chat's **Background** strip holds your next message (no model is called; it
+  survives closing the tab) until the calls running in the background have ended, with **Send now** and **Cancel**
+  (`send` takes `waitFor`; a new `hold` endpoint). `hub/run_wait` now waits for a background run to end, and the hub
+  stops an answer that polls a running run over and over.
+- A run you start in a chat (a plan, Plan deeper, Run again, a widget or page, a `!` run) waits for you, and never
+  calls the agent on its own.
+- "Systems changed" says only what changed, in plain words ("fs: github turned off in this chat"), and never shows
+  empty; an fs instance reconnecting after a hub restart no longer reports its folders gone and back.
+- A read file's text is highlighted in its language, a grep card shows matches by file, a long bash command opens in
+  full, an edit's card names its file once with **Open in files**, and on phones a Dense answer opens its calls in a
+  bottom sheet. The words after an arg-less `/command` are sent, and a sent message no longer shows twice.
+
+### Runs and data
+
+- **Stop a call where it shows**: a running call has its own **Stop** (and **Pause** / **Resume** when its fn can
+  pause) in its details, an opened card, a phone's Dense sheet, a background chip's menu, its run page and the runs
+  browser. Stop says first what else it stops, then **Stopped by you**; the run keeps who stopped it (`Run.stopped`).
+  Only the run's person or an admin may (`runControls`, `controlRun`).
+- **Every way to see a call**: a run's details offer **Card**, **Form**, **Viewer** and **Source** for its args and
+  result, and an approval card's args switch between Fields, Form, Viewer and Source, remembered for each place. Asked
+  and Returned sit above their values, full width, on a phone.
+- **One data viewer** for JSON anywhere in the app (runs, model calls, transcripts, attachments, events, declarations,
+  a hook's test args, a schedule's args): a tree, long text folded, links, dates and ids that read as such, arrays of
+  like objects as a table, search, copy a value or its path, big data a page at a time. Pages get it as
+  `components.DataView`.
+
+### Artifacts and charts
+
+- **Decks get their own look**: `artifacts/deck_style` (eight themes, and an accent, background, text colour, fonts
+  and scale over one; the check warns about low contrast) and `artifacts/deck_brand` (a footer, slide numbers and a
+  logo on every slide, as real slide masters in PowerPoint). Slides take their own background, text colour and
+  alignment, Marp-style picture placement, callouts, filled panels, table looks and five more layouts (three-column,
+  comparison, big-number, agenda, title-image). It all draws in PDF and PNG slides, PowerPoint, HTML and the app's
+  slide view. Lora, Nunito and Barlow Condensed are bundled (OFL). A chart over a sheet range exports to PowerPoint as
+  an editable chart. PowerPoint files follow the schema strictly.
+- **Sheets look finished**: `sheet_format` (number presets, fonts, alignment, indents, borders, row heights),
+  `sheet_layout` (merges, hidden rows and columns, gridlines, tab colour, frozen panes, protection with editable
+  ranges), `sheet_rule` (conditional formatting: colour scales, data bars, icon sets and highlight rules),
+  `sheet_table_style`, `sheet_validate` (dropdowns, number and date limits) and `sheet_annotate` (notes and links). All
+  of it goes into the XLSX and comes back on import, moves with inserts, deletes and sorts, and draws in the grid and
+  the range's picture.
+- **Sheet charts in more types and their own colours**: `artifacts/sheet_chart` adds 100% stacked, stacked sideways,
+  labelled bars, smooth lines, waterfalls, paretos, bars with a line and radars, and takes a look (`colors`, `legend`,
+  `axis`, `labels`). The look is the widgets system's `ChartOptions`, now on every chart family in the app and in
+  pictures drawn on the server; `widgets/make_widget` sets it when asked ("in our brand colours, legend on top, in
+  dollars"), and `chartLook(visual)` says what a chart resolves to.
+
+### Files, context and systems
+
 - **Files page**: browse the files on your machines from Files in the main menu (the fs system), and open one to read
-  it. In a chat, a file an agent edited, wrote or read has **Open in files**, which opens it there with the changed lines
-  marked; an edit's card names its file once, with its added and removed lines.
+  it; a file an agent edited, wrote or read opens there with the changed lines marked.
+- **Context sources and groups**: fs folders are a context source (pick an instance and several folders; fs watches
+  them for live syncs). A manager turns a context group off (kept, but out of every search and chat) and back on; an
+  admin removes a group with everything in it after a dry run that says what goes. Adding a source picks instances
+  and folders from cards.
+- **Turn an instance off**: an admin turns any system instance off for the whole hub: its process stops, its link is
+  refused, no call routes to it and no chat or context source lists it, across restarts, until it is on again
+  (`switchInstance`).
+- **Marketplace**: Install a system and Browse systems list what you don't have yet first, with **Updates** (a count
+  on its corner), **Installed** and **All**; an installed system's newer version says **Update (vX → vY)**.
+- Model pickers and searches leave deprecated models out unless you ask (**Show deprecated**), and mark a chosen one.
+- A system whose new contract adds the events grant no longer has its emits refused while the change waits for review.
+
+### Models and sign-in
+
 - **Use your ChatGPT plan**: sign in with ChatGPT in Settings › Account, and your chats, scheduled runs and background
-  work can use OpenAI's models on your own Plus or Pro plan. Only you see its models, and only a model you picked uses it
-  ([First steps › Connect a model](docs/using.md#connect-a-model)).
-- aeye 0.17: recordings in chats go to a model in their real audio format, and Amazon Bedrock transcribes
-  recordings (Voxtral) and live speech (Nova Sonic).
-- The marketplace (Install a system, and Browse systems) lists the systems you don't have yet; **Updates** shows the
-  ones with a newer version, with how many on its corner, beside **Installed** and **All**. An installed system's
-  newer version says **Update (vX → vY)**.
-- Adding a source: the instances and folders to choose from are cards with a radio button (or a checkbox, where you
-  can choose several), the name on one line and what it is below; the instance list opens by itself.
-- A system whose new contract adds the events grant no longer has each emit refused while the change waits for review:
-  the hub says none of its events are on until it is approved, and the SDK stops sending emits a hub refuses for that
-  reason (logged once).
-- Groundwork for plan research: context can now be **staged by a plan** (a new status, `staged`, with a `plan` origin
-  that cites its sources). Staged context is kept out of every search, chat and Review until the plan is approved; the
-  Context list's status filter can show it. `hub/ctx_search` takes `plan` (one plan's context) and `groups` (some
-  context groups and those under them). The hub checks staged context against what context already holds itself
-  (new, updates, conflicts or already known), by the decision model or an LLM.
+  work can use OpenAI's models on your own plan. Only you see its models.
+- `@aeye` 0.17: recordings go to a model in their real audio format, and Amazon Bedrock transcribes recordings and
+  live speech; Bedrock settings a model refuses are dropped and the call tried again.
+- **Signed in on load** (`@ayepi` 0.11): the web app refreshes an expired access token before its socket connects, and
+  a socket refused for its sign-in signs in again and sends its waiting calls, so opening the app after a while no
+  longer says "Can't reach the hub" until Retry.
+
+### Fixes
+
+- A system with a store that runs from a folder with no `node_modules` above it starts again: the hub links its own
+  SQLite drivers for it.
+- On a Postgres store, removing a source file (or a source) no longer fails, and the hub's owner is read as the hub.
+- Overlays stack in the order they opened: a dialog from a sheet shows on top.
 
 ## 0.13.1 (2026-12-13)
 
