@@ -48,14 +48,15 @@ export class ContextPlansStore {
     await this.list.load(() => this.#api.plans.call({}), "Couldn't load the plans.", quiet);
   }
 
-  /** Open a plan (quietly again when it is the one open). */
+  /**
+   * Open a plan (quietly again when it is the one open). A plan still being written comes back `live`, the plan so far:
+   * its notes wait until it is done (the viewer reads it again while it grows, `PlanDialog`).
+   */
   async show(run: RunId): Promise<void> {
     const same = this.open.value.value?.run === run;
     if (!same) { this.open.reset(); this.notes.reset(); this.deeper.value = []; }
-    await Promise.all([
-      this.open.load(() => this.#api.plan.call({ run }), "Couldn't load the plan.", same),
-      this.loadNotes(run, same),
-    ]);
+    await this.open.load(() => this.#api.plan.call({ run }), "Couldn't load the plan.", same);
+    if (this.open.value.value?.run === run && this.open.value.value.live !== true) await this.loadNotes(run, same && this.notes.value.value !== undefined);
   }
 
   /** The open plan's notes (again, quietly, after a change). */

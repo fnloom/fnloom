@@ -5,7 +5,7 @@
  * a stopped subagent resumes, a working one gets more room) and asking for more. A stand-in for building the UI.
  */
 import {
-  ChatMessage, effectiveLimits, Json, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
+  ChatMessage, type ContextPlan, effectiveLimits, Json, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
   type RunId, type SessionId, type SubagentView, type TurnId,
 } from '@fnloom/core';
 import { fixture } from './fixture.ts';
@@ -13,6 +13,15 @@ import type { MockChat } from './mockChat.ts';
 
 const AGENT = 'act_agent';
 const SUBAGENT = 'hub/subagent';
+
+/** The request of the plan being written in the mock's "Plan the game system" chat (long, as the person wrote it). */
+export const LIVE_PLAN_REQUEST = 'Build a system for authoring games: levels, characters and rules written as data, a preview that runs them as you edit, and a way to share a game with the family.';
+
+/** Where the mock keeps a plan being written (`PlanDouble.drafts`) and a done one (`PlanDouble.plans`). */
+export interface LivePlans {
+  readonly drafts: Map<RunId, { readonly plan: ContextPlan; shown: number }>;
+  readonly plans: Map<RunId, { readonly plan: ContextPlan; readonly createdAt: number }>;
+}
 
 /** One mock subagent: its call, its chat and how it stands. */
 interface MockSubagent {
@@ -98,6 +107,77 @@ export class MockLimits {
     chat.messages.set(parent.id, [ask, answer]);
     chat.lastLimits.set(parent.id, limitHit('turn-time', 600_000, { fn: 'hub/chat', where: { place: 'turn', turn, session: parent.id }, from: 'env' }));
     return { session: parent.id, turn };
+  }
+
+  /**
+   * "Plan the game system" (2026-12-17, watching a plan live): a plan being written in the background, made with
+   * research (`hub/plan`, its draft growing on each read: "Watch the plan"), and an earlier plan done whose research is
+   * running (`hub/plan_research`), with the plan agent's own chat reading the engines' docs ("Watch the agent").
+   */
+  seedLivePlan(plan: ContextPlan, plans: LivePlans): { session: SessionId; writing: RunId; done: RunId; research: RunId; agentChat: SessionId } {
+    const chat = this.#chat;
+    const now = this.#now();
+    const parent = chat.create('Plan the game system');
+    chat.sessions.set(parent.id, { ...parent, updatedAt: now - 5_000, status: 'running' });
+    const owner = chat.session(parent.id).owner;
+    const turn = mintId('turn');
+    const research = mintId('run');
+    const done = mintId('run');
+    const writing = mintId('run');
+    const later = mintId('turn');
+    const agent = mintId('run');
+    const base = { fnVersion: '1', kind: 'native' as const, system: 'hub', turn, session: parent.id, actor: owner, caller: AGENT, allowed: { cancel: true, pause: false, background: true }, priority: 'interactive' as const, attempt: 1, errors: [], stateChanges: [] };
+    const researched: ContextPlan = { ...plan, description: 'Pick a game engine for the authoring system.', research: [{ run: research, status: 'running', cost: 0.12, time: 95_000, questions: [] }] };
+    chat.runs.set(done, fixture(Run, {
+      ...base, id: done, fn: 'hub/plan', root: done, key: done, args: { description: researched.description }, status: 'done', cost: 0.05, totalCost: 0.17, background: false,
+      createdAt: now - 400_000, startedAt: now - 400_000, endedAt: now - 300_000, outcome: { status: 'done', result: Json.parse(researched) },
+    }));
+    plans.plans.set(done, { plan: researched, createdAt: now - 400_000 });
+    const researchArgs = { run: done, sources: { context: 'all' }, systems: [{ system: 'web' }], target: 'me' };
+    chat.runs.set(research, fixture(Run, {
+      ...base, id: research, fn: 'hub/plan_research', root: done, parent: done, key: 'plan-research', args: researchArgs, status: 'running', cost: 0, totalCost: 0.12, background: false,
+      createdAt: now - 296_000, startedAt: now - 95_000, progress: { fraction: 0.32, message: 'Staged 3 (3 new, 0 updates, 0 conflicts, 0 known) · 1 question added' },
+    }));
+    chat.runs.set(writing, fixture(Run, {
+      ...base, turn: later, id: writing, fn: 'hub/plan', root: writing, key: writing, status: 'running', cost: 0.0684, totalCost: 0.0684, background: true, createdAt: now - 172_000, startedAt: now - 172_000,
+      args: { description: LIVE_PLAN_REQUEST, research: { sources: { context: 'all' }, systems: [{ system: 'web' }], target: 'me' } },
+      progress: { fraction: 0.29, message: 'Writing options at level 2 · 45 questions (40 open) · level 3 · $0.0684 · 172 s' },
+    }));
+    plans.drafts.set(writing, { plan: { ...plan, description: LIVE_PLAN_REQUEST }, shown: 1 });
+    // the plan agent's own chat: what it was told, and what it is reading now
+    const limits = { maxSpend: 1, timeout: 600_000, depth: 0, from: { time: 'asked' as const, cost: 'asked' as const } };
+    const own = fixture(Session, {
+      id: mintId('session'), title: 'Research: Pick a game engine for the authoring system.', owner, agent: 'hub/plan_agent', subagentOf: research, fnMode: 'read',
+      subagent: { run: research, turn, chat: parent.id, state: parent.id, level: 1, depthLeft: 0, limits },
+      participants: [{ actor: owner, role: 'owner', notify: 'none', joinedAt: now - 95_000 }, { actor: AGENT, role: 'agent', notify: 'none', joinedAt: now - 95_000 }],
+      systems: 'all', tools: [], context: [], status: 'running', transcript: [], createdAt: now - 95_000, updatedAt: now - 2_000, archived: false,
+    });
+    chat.sessions.set(own.id, own);
+    const ownTurn = mintId('turn');
+    const read = mintId('run');
+    const reading = mintId('run');
+    const ownBase = { ...base, turn: ownTurn, session: own.id, root: agent, parent: agent };
+    chat.runs.set(read, fixture(Run, { ...ownBase, id: read, fn: 'web/fetch', system: 'web', key: read, args: { url: 'https://docs.godotengine.org/en/stable/about/introduction.html' }, status: 'done', cost: 0, totalCost: 0, background: false, createdAt: now - 60_000, startedAt: now - 60_000, endedAt: now - 52_000, outcome: { status: 'done', result: { title: 'Introduction — Godot Engine', text: 'Godot is a free and open source game engine…' } } }));
+    chat.runs.set(reading, fixture(Run, { ...ownBase, id: reading, fn: 'web/fetch', system: 'web', key: reading, args: { url: 'https://docs.defold.com/manuals/introduction/' }, status: 'running', cost: 0, totalCost: 0, background: false, createdAt: now - 6_000, startedAt: now - 6_000 }));
+    chat.messages.set(own.id, [
+      fixture(ChatMessage, { id: mintId('message'), session: own.id, turn: ownTurn, author: AGENT, role: 'user', status: 'done', runs: [], replyAll: false, answerers: [], createdAt: now - 95_000, parts: [{ type: 'text', text: 'Research this plan: Pick a game engine for the authoring system.\nRead with the read fns of: web. What you stage goes into Ada (me).' }] }),
+      fixture(ChatMessage, {
+        id: mintId('message'), session: own.id, turn: ownTurn, author: AGENT, role: 'assistant', status: 'streaming', runs: [read, reading], replyAll: false, answerers: [], createdAt: now - 90_000,
+        parts: [{ type: 'text', text: 'The plan asks which engine runs the preview. Godot\'s docs say it is free and open source and exports to the web; now reading Defold\'s introduction to compare.' }],
+      }),
+    ]);
+    const view: SubagentView = {
+      call: research, agent, session: own.id, title: own.title, parent: parent.id, level: 1, working: true, status: 'running', limits,
+      used: { steps: 4, calls: 5, cost: 0.12, time: 95_000 }, startedAt: now - 95_000, endsAt: now - 95_000 + limits.timeout, resumable: false,
+    };
+    this.#subagents.set(research, { call: research, session: own.id, view });
+    chat.messages.set(parent.id, [
+      fixture(ChatMessage, { id: mintId('message'), session: parent.id, turn, author: owner, role: 'user', status: 'done', runs: [], replyAll: false, answerers: [AGENT], createdAt: now - 410_000, parts: [{ type: 'text', text: 'Plan which game engine the authoring system should use, and research the engines.' }] }),
+      fixture(ChatMessage, { id: mintId('message'), session: parent.id, turn, author: AGENT, role: 'assistant', status: 'done', runs: [done, research], replyAll: false, answerers: [], createdAt: now - 300_000, parts: [{ type: 'text', text: 'The plan is on its card; its research is reading the engines\' docs now.' }] }),
+      fixture(ChatMessage, { id: mintId('message'), session: parent.id, turn: later, author: owner, role: 'user', status: 'done', runs: [], replyAll: false, answerers: [AGENT], createdAt: now - 180_000, parts: [{ type: 'text', text: LIVE_PLAN_REQUEST }] }),
+      fixture(ChatMessage, { id: mintId('message'), session: parent.id, turn: later, author: AGENT, role: 'assistant', status: 'done', runs: [writing], replyAll: false, answerers: [], createdAt: now - 170_000, parts: [{ type: 'text', text: 'The plan is being written on its card: watch the questions appear there, and answer them once it is done.' }] }),
+    ]);
+    return { session: parent.id, writing, done, research, agentChat: own.id };
   }
 
   /** A subagent call in the chat, its chat (its command and what it wrote), and how it stands. */

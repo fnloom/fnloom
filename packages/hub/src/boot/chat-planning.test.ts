@@ -5,14 +5,19 @@
  * - the chat model's first request explains planning (the hub's Planning item: what a plan is, the plan card's Open
  *   button, researching with hub/plan_research, approving) and has hub/plan in its tools from the start;
  * - hub/fns_search finds the plan fns for "plan agent" and "plan", and never the plan agent itself or a chat agent;
- * - loading the plan agent by name is refused with what to call instead.
+ * - loading the plan agent by name is refused with what to call instead;
+ * - a plan's result tells the model to hand it over and end its turn (2026-12-17: the chat agent waited on a plan in
+ *   the background, checking on it again and again), and so does a plan that went to the background;
+ * - a plan's research names the plan agent's chat (`subagentView`), for its person or an admin only.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ActorId, FnSearchPage, Json, mintId, QualifiedName, type TurnId, type UserView } from '@fnloom/core';
+import { ActorId, FnSearchPage, Json, mintId, PLAN_LIMIT_DEFAULTS, QualifiedName, SUBAGENT_KEY, SystemName, type ContextPlan, type Run, type RunId, type SessionId, type TurnId, type UserView } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openPersonTurn } from '../api/web/access.ts';
+import { subagentView } from '../chat/subagent-views.ts';
+import { backgroundReply } from '../execution/agent.ts';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { calls, SCRIPTED_AS, ScriptedProvider, TEST_MODEL, says } from '../execution/testing.ts';
@@ -146,5 +151,81 @@ describe('planning in the chat', () => {
     const chats = await running.services.store.table('context').get(QualifiedName.parse('hub/api.chat'));
     expect(chats?.decl.content).toContain('`hub/subagent`');
     expect(chats?.decl.content).not.toContain('`hub/chat`');
+  });
+});
+
+/** A plan as hub/plan would return it. */
+const MADE: ContextPlan = {
+  description: 'A new system', limits: { ...PLAN_LIMIT_DEFAULTS }, stop: 'complete', cost: 0, time: 5, startedAt: 1, updatedAt: 2,
+  roots: [], questions: [], counts: { questions: 0, answered: 0, open: 0, ruledOut: 0, decide: 0 }, revision: 0, staged: [], research: [],
+};
+
+/** A run row in the store. */
+function runRow(fields: { readonly fn: string; readonly parent?: RunId; readonly session?: SessionId; readonly key?: string; readonly status?: Run['status'] }): Run {
+  const id = mintId('run');
+  return {
+    id, fn: QualifiedName.parse(fields.fn), fnVersion: '1', kind: 'native', system: SystemName.parse('hub'), root: fields.parent ?? id, ...(fields.parent === undefined ? {} : { parent: fields.parent }),
+    ...(fields.session === undefined ? {} : { session: fields.session }), turn: mintId('turn'), key: fields.key ?? id, actor: ADA, caller: ADA, args: {}, status: fields.status ?? 'running',
+    allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: 0, priority: 'normal', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 1,
+  };
+}
+
+describe('handing a plan over', () => {
+  it('tells the model, with the plan, to say where it is and end its turn rather than wait on it', async () => {
+    const { chat, store } = running.services;
+    const plans = running.services.resources.questions.plans;
+    const made = vi.spyOn(plans, 'plan').mockResolvedValue(MADE);
+    try {
+      const session = (await chat.sessions.create({ owner: ADA, title: 'Planning' })).id;
+      const before = provider.requests.length;
+      provider.script(calls([['hub__plan', { description: 'A new system' }]]), says('The plan is on its card.'));
+      const sent = await chat.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'Plan a new system with me.' }], client: CLIENT });
+      await until('the answer', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+      const reply = provider.requests[before + 1]?.messages.find((message) => message.role === 'tool');
+      const text = JSON.stringify(reply?.content);
+      expect(text).toContain('The plan is on its card in this chat');
+      expect(text).toContain('end your turn');
+      expect(text).toContain('don\'t read it again or wait for their answers');
+      expect(made).toHaveBeenCalledOnce();
+    } finally {
+      made.mockRestore();
+    }
+  });
+
+  it('shows a plan, planning deeper and a plan\'s research as cards of their own, never folded into a group', async () => {
+    for (const fn of ['hub/plan', 'hub/plan_expand', 'hub/plan_research']) {
+      expect((await running.services.catalog.fn(QualifiedName.parse(fn)))?.decl.ungrouped, fn).toBe(true);
+    }
+  });
+
+  it('tells the model, for a plan gone to the background, not to wait, check on it or read it', () => {
+    const run = mintId('run');
+    const text = backgroundReply(run, 'hub/plan');
+    expect(text).toContain(`Running in the background as run ${run}.`);
+    expect(text).toContain('its card in this chat fills in live');
+    expect(text).toContain('end your turn now: don\'t wait for it, check on it or read it again (no hub/run_wait, hub/run_status or hub/plan_get)');
+    expect(backgroundReply(run, 'hub/plan_research')).toContain('Watch the agent');
+    // any other fn reads as before
+    expect(backgroundReply(run, 'fs/read')).toBe(`Running in the background as run ${run}; its result will be posted to you when it finishes, so there is no need to check on it.`);
+  });
+});
+
+describe('a plan\'s research', () => {
+  it('names the plan agent\'s chat, for its person or an admin, so its run can open it live', async () => {
+    const { chat, store } = running.services;
+    const from = (await chat.sessions.create({ owner: ADA, title: 'Planning' })).id;
+    const research = runRow({ fn: 'hub/plan_research', session: from });
+    await store.table('runs').insert(research);
+    const own = (await chat.sessions.create({ owner: ADA, title: 'Research: a new system' })).id;
+    await store.table('sessions').update(own, {
+      subagentOf: research.id,
+      subagent: { run: research.id, turn: research.turn, chat: from, level: 1, depthLeft: 0, limits: { maxSpend: 1, timeout: 60_000, depth: 0 } },
+    });
+    const agent = runRow({ fn: 'hub/plan_agent', parent: research.id, session: own, key: SUBAGENT_KEY });
+    await store.table('runs').insert(agent);
+    const view = await subagentView(store, { run: research.id }, WHO, Date.now());
+    expect(view).toMatchObject({ call: research.id, agent: agent.id, session: own, parent: from, working: true });
+    const BO = ActorId.parse(mintId('actor'));
+    await expect(subagentView(store, { run: research.id }, { id: BO, role: 'member' }, Date.now())).rejects.toThrow(/No such subagent/);
   });
 });

@@ -10,7 +10,8 @@
  * widgets system's), else rows in the result view, else a read file's text as highlighted code (`fileCodeOf`; an fs
  * read's foot adds "Open in files"), else the result in brief (an object or a list in the data viewer). The card
  * collapses to its one line; a tap anywhere on the line opens or closes it. Opened while it is going, it offers its own
- * Stop, Pause and Resume to its person or an admin (`RunControlsBar`). Opened, its foot holds "Details" (the run's
+ * Stop, Pause and Resume to its person or an admin (`RunControlsBar`), and what there is to watch live (`RunWatch`: a
+ * plan as it is written, "Watch the plan"; an agent's own chat, "Watch the agent"). Opened, its foot holds "Details" (the run's
  * details) and "About this fn" (the fn's window), so the fn is one tap further, never in the way of the line. A finished outside action (an MCP
  * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
  * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details. A call
@@ -32,6 +33,7 @@ import { useFnModal } from '../../fns/state/fn-modal.ts';
 import OpenInFiles from './OpenInFiles.vue';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
+import RunWatch from './RunWatch.vue';
 import RunControlsBar from './RunControlsBar.vue';
 import SubagentPanel from './limits/SubagentPanel.vue';
 import ApprovalWait from '../../components/approvals/ApprovalWait.vue';
@@ -169,6 +171,8 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <p v-for="(line, i) in streamed" :key="i" class="streamed-line">{{ line }}</p>
       </div>
       <RunProgress v-if="run.progress && !isSettled(run.status)" :progress="run.progress" />
+      <!-- watch it live: a plan as it is written, an agent's own chat -->
+      <RunWatch v-if="view === undefined && resultView === undefined" :run="run" compact />
       <!-- its own Stop, Pause and Resume while it is going, for its person or an admin -->
       <RunControlsBar v-if="controls" :run="run.id" :status="run.status" :stopped="run.stopped" compact />
       <SubagentPanel v-if="subagent" :run="run" :now="now" />

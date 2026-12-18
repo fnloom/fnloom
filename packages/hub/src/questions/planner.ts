@@ -95,6 +95,8 @@ export interface PlanJob {
   readonly run?: RunId;
   readonly signal: AbortSignal;
   readonly progress?: (report: ProgressReport) => void;
+  /** The tree as it is so far, each time it reports (so a plan being written can be watched while it grows). */
+  readonly draft?: (grown: { readonly roots: readonly QualifiedName[]; readonly questions: readonly PlanQuestion[]; readonly cost: number }) => void;
 }
 
 /** Whether a run's signal says stop now (read afresh: a round of calls may have stopped it). */
@@ -416,6 +418,7 @@ export class ContextPlanner {
 
   /** Say how far it is: the fraction of the nearest limit used, and the numbers. */
   #report(work: Work, job: PlanJob, doing: string): void {
+    job.draft?.({ roots: [...work.roots], questions: work.list(), cost: work.cost });
     if (job.progress === undefined) return;
     const elapsed = this.#deps.clock() - work.started;
     const open = work.open();

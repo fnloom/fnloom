@@ -171,18 +171,47 @@ export const MAX_ITERATIONS = 'max-iterations';
 /** A fresh agent's state. */
 export const START: AgentState = { iteration: 0, pending: [], anchor: -1, failures: 0 };
 
-/** The marker a tool call gets when its run goes to the background. */
-export function backgroundReply(run: RunId): string {
-  return `Running in the background as run ${run}; its result will be posted to you when it finishes, so there is no need to check on it.`;
+/** Don't wait on it: what ends a hand-over (the person works on it on its card, and its result comes by itself). */
+const DONT_WAIT = 'end your turn now: don\'t wait for it, check on it or read it again (no hub/run_wait, hub/run_status or hub/plan_get). When it is done, its result comes to you by itself.';
+
+/**
+ * Fns whose runs the person works on, on their card in the chat, rather than the agent (a plan and its research): what
+ * the model reads with the run going on in the background, and after it is done, so its natural move is to hand over
+ * and end its turn rather than wait on it or poll it.
+ */
+const HAND_OVER: Readonly<Record<string, { readonly background: string; readonly done?: string }>> = {
+  'hub/plan': {
+    background: `The plan is being written: its card in this chat fills in live as the questions are written, and the person can watch it there (Watch the plan). Tell the person in a sentence that the plan is being written on its card, and ${DONT_WAIT}`,
+    done: 'The plan is on its card in this chat, where the person answers it (Open). Say in a sentence or two what it covers and which decisions come first, tell them to press Open on its card, and end your turn: don\'t read it again or wait for their answers.',
+  },
+  'hub/plan_expand': {
+    background: `Planning deeper goes on in the background: the plan's card in this chat fills in as the new questions are written. Tell the person in a sentence, and ${DONT_WAIT}`,
+  },
+  'hub/plan_research': {
+    background: `The plan's research runs on its card in this chat: the person approves it there first, then can watch the plan agent work (Watch the agent). Tell the person in a sentence, and ${DONT_WAIT}`,
+  },
+};
+
+/** The marker a tool call gets when its run goes to the background (with what to do instead of waiting, for a fn the person works on). */
+export function backgroundReply(run: RunId, fn?: string): string {
+  const note = fn === undefined ? undefined : HAND_OVER[fn]?.background;
+  return note === undefined ? `Running in the background as run ${run}; its result will be posted to you when it finishes, so there is no need to check on it.` : `Running in the background as run ${run}. ${note}`;
 }
 
-/** What the model reads for a settled tool run; a table result shows its first `reading.rows` rows, said to be shown or not. */
-export function settledReply(settled: RunSettled, reading: TableReading, encode?: (value: Json) => Json): string {
+/**
+ * What the model reads for a settled tool run; a table result shows its first `reading.rows` rows, said to be shown or
+ * not. `fn`, when known, adds a hand-over (`HAND_OVER`): a plan's run says to hand it to the person and stop.
+ */
+export function settledReply(settled: RunSettled, reading: TableReading, encode?: (value: Json) => Json, fn?: string): string {
   switch (settled.status) {
-    case 'done': return replyText(settled.result, reading, encode);
+    case 'done': {
+      const text = replyText(settled.result, reading, encode);
+      const note = fn === undefined ? undefined : HAND_OVER[fn]?.done;
+      return note === undefined ? text : `${text}\n\n${note}`;
+    }
     case 'failed': return `Error: ${settled.error.message}`;
     case 'cancelled': return settled.error === undefined ? 'The run was cancelled before it finished.' : settled.error.message;
-    case 'background': return backgroundReply(settled.run);
+    case 'background': return backgroundReply(settled.run, fn);
   }
 }
 
@@ -1687,7 +1716,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       const exposed = outcome?.status === 'done' && outcome.expose !== undefined && prompt !== undefined ? await this.#deps.planner.exposed(outcome.expose, prompt) : '';
       const reading = child === undefined ? { rows: this.#deps.settings.execution.FNLOOM_HEADLESS_RESULT_ROWS, watched: false } : await this.#reading(child);
       const examples = settled.status === 'done' && prompt !== undefined && encode !== undefined ? await this.#examplesPage(settled.result, prompt, encode) : undefined;
-      const text = examples ?? settledReply(settled, reading, encode);
+      const text = examples ?? settledReply(settled, reading, encode, child?.fn);
       // a call its approver edited: the model learns the args that actually ran
       const edited = child?.edited === undefined ? text : `${editedReply(child.edited.before, child.args)}\n\n${text}`;
       const content = exposed === '' ? edited : `${edited}\n\n${exposed}`;
@@ -1847,7 +1876,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
  * tagged so the agent can tell it from what a person wrote, and asked to tell the person what came of it.
  */
 export function backgroundResult(run: Pick<Run, 'fn'>, settled: Exclude<RunSettled, { status: 'background' }>, reading: TableReading): string {
-  return `<background-result fn="${run.fn}" status="${settled.status}">\n${settledReply(settled, reading)}\n</background-result>\n`
+  return `<background-result fn="${run.fn}" status="${settled.status}">\n${settledReply(settled, reading, undefined, run.fn)}\n</background-result>\n`
     + 'A call you made earlier finished after you stopped waiting for it. Tell the person what came of it, briefly, in your own words.';
 }
 

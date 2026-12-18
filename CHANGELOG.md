@@ -17,6 +17,19 @@ same version.
   back with the run's progress and a note to tell you and end the answer; one answer may check one running run three
   times, then the hub refuses. The run fns' instructions, the chat's guidance and the background reply say a
   background call reports back by itself.
+- **Watch a plan and its agent live**: a plan being written says **Watch the plan** on its card, in its details and in
+  its background chip's menu; it opens the plan viewer on the plan so far (`hub/plan_get` gives it with `live: true`
+  while the run goes on), read again as questions are written, with nothing to answer until it is done. A plan's
+  research, and any subagent, says **Watch the agent**: it opens the agent's own chat live (the plan agent's chat is
+  now found from its `hub/plan_research` run, for its person or an admin), and a plan's details name its research run
+  and its agent's chat. An llm fn run's **Watch the agent** opens its Transcript tab. The plan, plan-deeper and research
+  cards always show on their own, never folded into a group or the Dense line
+  ([Plan before you build](docs/using.md#plan-before-you-build)).
+- **The chat hands a plan over instead of waiting on it**: once a plan (or planning deeper, or a plan's research) goes
+  to the background, the chat model is told it fills in live on its card and to tell you so and end its turn, never
+  checking on it again and again; a finished plan's result says the same. The Planning item and `hub/plan`'s guide say so.
+- **Run details read better on a phone**: Asked and Returned each sit above their value, full width, and the data viewer
+  wraps a value under its key in a narrow place instead of one word a line.
 - **Plan and research in one go**: `hub/plan` takes an optional `research` (the options `hub/plan_research` takes,
   without the plan: what it reads with and searches, where it stages, its model and limits), checked before planning.
   The plan comes back at once and its research starts under it, waiting on its approval card as usual (change what it

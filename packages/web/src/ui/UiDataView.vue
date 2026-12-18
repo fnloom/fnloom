@@ -237,4 +237,14 @@ td.index, th.index { color: var(--text-faint); text-align: right; }
   .value { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
   .key { max-width: 40%; }
 }
+/*
+ * in a narrow place (a phone, a side panel's column) a value never shrinks to a word a line: when the key, a value
+ * of at least 16 characters and the row's tools don't fit on one line, the value wraps under its key at full width
+ */
+.rows { container-type: inline-size; }
+@container (max-width: 480px) {
+  .line { flex-wrap: wrap; }
+  .key { max-width: calc(100% - 40px); }
+  .value { flex: 1 1 16ch; min-width: 16ch; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+}
 </style>

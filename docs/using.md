@@ -735,8 +735,12 @@ every question that has to be answered first (for you, for the systems, or to re
 and the further questions each option raises. It stops at the limits you give it (by default 60 open questions, 6
 levels deep, 10 minutes, $2).
 
-The plan shows as a card in the chat: how many questions are answered, how many are open, and how many you can decide
-now, with **Open**, **Plan deeper** and **Research**. Every plan is also on the Context page, under **Plans**. Open it to see the questions as an outline or a graph, pick options (more than one if you like), and add your own
+The plan shows as a card in the chat, always on its own (never folded into a group of calls or the Dense line): how
+many questions are answered, how many are open, and how many you can decide now, with **Open**, **Plan deeper** and
+**Research**. **Watch it being written:** while a plan is written its card, its details (tap **Details**) and its
+background chip's menu say **Watch the plan**, which opens the plan viewer on the plan so far, questions appearing as
+they are written; you can answer once it is done. The chat doesn't wait on it: it says the plan is on its card and
+hands it to you. Every plan is also on the Context page, under **Plans**. Open it to see the questions as an outline or a graph, pick options (more than one if you like), and add your own
 detail. Questions only reachable through options you didn't pick are ruled out, each with the reason, so nothing you
 had to decide gets lost; change an answer and they come back. **Plan deeper** continues under any question, and
 **Export** gives the whole plan as markdown. A plan needs a decision model, a plan model and an embedder. New plan and
@@ -764,7 +768,10 @@ change the plan agent's instructions, model and limits in Admin › Fns › hub/
 pick its model under Models › **Plan agent** (it uses the Chat model until one is set).
 Ask a chat to plan *and* research something ("plan our move to a new host and look up the providers' prices") and it
 does both in one go: the plan comes back first, then the research's card asks you, with the same choices, before it
-starts. The plan's card says when research is waiting for you, while it runs, and how it went.
+starts. The plan's card says when research is waiting for you, while it runs, and how it went. **Watch the plan
+agent:** the research's card, its details and its background chip say **Watch the agent** while it works (**Open the
+agent's chat** after), which opens the plan agent's own chat live, with Stop and Pause on its calls; a plan's details
+name its research (**Its research**) and its agent's chat too. A subagent's card and details say the same.
 **Staged context.** When a plan's research finds something the context layer doesn't have yet, it stages it: the item
 waits, out of every search and chat, until you approve it. The plan's **Staged context** tab lists what waits as New,
 Updates (newer or more detail than an item you have), Conflicts (disagrees with one) and Duplicates (already known),

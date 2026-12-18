@@ -152,7 +152,7 @@ niche: "developer"
   (obj{
     /* The run of hub/plan that made the plan (its id, such as run_01HZX3). */ run: text,
     /* `plan` (the default): the plan itself; `markdown`: the questions, answers and what was ruled out, as markdown to read or share. */ format?: enum<text>{plan, markdown}
-  }) => obj{ run, plan, markdown? … }
+  }) => obj{ run, plan, markdown?, live? … }
   ```
 - `hub/ctx_answer`: Answer questions of a plan made by hub/plan: pick one or more options of each, with the person's own words. Questions under options not picked are ruled out, each with the reason.
 
@@ -162,7 +162,7 @@ niche: "developer"
 - `hub/plan_expand`: Plan deeper: go on with a plan made by hub/plan under one of its questions (or the whole plan) with limits of its own, or write the options under a question again after its answer changed. Tags: `read`.
 
   ```text
-  (obj{ run, under?, replan?, limits?, model? … }) => obj{ run, plan, markdown? … }
+  (obj{ run, under?, replan?, limits?, model? … }) => obj{ run, plan, markdown?, live? … }
   ```
 - `hub/plan_research`: Research a plan made by hub/plan (or one question of it): the plan agent reads with the read fns of the systems chosen and stages, into a context group, the cited context the plan needs that context does not hold yet, for the person to approve with the plan.
 

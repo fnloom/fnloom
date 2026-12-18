@@ -206,7 +206,7 @@ export class MockChat {
     const capabilities = {
       voiceInput: false, voiceOutput: false, uploads: true, meaning: false, display: {},
       // the first-party fns whose runs are never grouped (`FnDecl.ungrouped`)
-      ungrouped: ['hub/notify_me', 'hub/chat_send', 'fs/send_file', 'widgets/make_widget', 'widgets/save_widget'],
+      ungrouped: ['hub/notify_me', 'hub/chat_send', 'hub/plan', 'hub/plan_expand', 'hub/plan_research', 'fs/send_file', 'widgets/make_widget', 'widgets/save_widget'],
       mentions: [{ provider: 'fs/files', title: 'Files', of: 'fs/Entry' }],
       methods: [{ type: 'fs/Entry', method: 'reveal', fn: 'fs/Entry.reveal', description: 'Show it in the file manager', args: { name: 'obj', props: { self: { type: { name: 'fs/Entry' } } } } }],
       commands: [
