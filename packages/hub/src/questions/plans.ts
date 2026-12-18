@@ -1,6 +1,6 @@
 /**
- * Plans (`hub/ctx_plan`, `hub/ctx_plan_get`, `hub/ctx_answer`, `hub/ctx_plan_expand` and the Context page's plan
- * endpoints). A plan is the saved result of the `hub/ctx_plan` run that made it, an ordinary fn result; answering, planning deeper and re-planning change that result through
+ * Plans (`hub/plan`, `hub/plan_get`, `hub/ctx_answer`, `hub/plan_expand` and the Context page's plan
+ * endpoints). A plan is the saved result of the `hub/plan` run that made it, an ordinary fn result; answering, planning deeper and re-planning change that result through
  * `RunService.updateResult`, which keeps one change of a run at a time and tells every chat showing the run.
  *
  * **Answering**: a question gets its picks (one or more options) and the person's words; it becomes `active`, with
@@ -29,7 +29,7 @@ import { PLAN_PURPOSE, type WrittenQuestion } from './plan-prompts.ts';
 import { PlanFailed, planMade, type ContextPlanner } from './planner.ts';
 
 /** The fn whose runs are plans. */
-export const PLAN_FN: QualifiedName = hub.fns.ctx_plan.name;
+export const PLAN_FN: QualifiedName = hub.fns.plan.name;
 
 /** How many plans the list shows when the query doesn't say. */
 const LIST_PAGE = 30;
@@ -115,7 +115,7 @@ export class ContextPlans {
     return this.#deps.pickModel(name);
   }
 
-  /** `hub/ctx_plan`: a new plan within its limits (the run's result). */
+  /** `hub/plan`: a new plan within its limits (the run's result). */
   async plan(args: ContextPlanArgs, who: PlanAsker, ctx: PlanRunCtx): Promise<ContextPlan> {
     const model = await this.model(args.model);
     const limits = planLimits(args.limits);
@@ -130,7 +130,7 @@ export class ContextPlans {
     return settled.plan;
   }
 
-  /** `hub/ctx_plan_get`: a plan as it is now, its questions' statuses read from their items; markdown when asked. */
+  /** `hub/plan_get`: a plan as it is now, its questions' statuses read from their items; markdown when asked. */
   async get(args: ContextPlanGetArgs, _who: PlanAsker): Promise<ContextPlanView> {
     const { run, plan } = await this.#read(args.run);
     const fresh = await this.#withItems(plan);
@@ -204,7 +204,7 @@ export class ContextPlans {
   }
 
   /**
-   * `hub/ctx_plan_expand`: plan deeper under a question (or the whole plan), within limits of its own; with `replan`,
+   * `hub/plan_expand`: plan deeper under a question (or the whole plan), within limits of its own; with `replan`,
    * the open questions under it get their options written again first. The work is done on a copy, then merged into
    * the plan as it is by then, so answers given meanwhile are kept.
    */
@@ -240,7 +240,7 @@ export class ContextPlans {
 
   /**
    * The plan agent's `hub/plan_questions`: add its questions to the plan (matched with context like the planner's own,
-   * each with its options written), then plan deeper where it asks (`deepen`, as `hub/ctx_plan_expand`). The new
+   * each with its options written), then plan deeper where it asks (`deepen`, as `hub/plan_expand`). The new
    * questions are merged into the plan as it is by then, so answers given meanwhile are kept.
    */
   async addQuestions(args: PlanQuestionsArgs & ContextPlanRef, who: PlanAsker, ctx: PlanRunCtx): Promise<PlanQuestionsResult> {
@@ -330,7 +330,7 @@ export class ContextPlans {
   /** The plan run, and its plan; refused for a run that isn't a finished plan. */
   async #read(id: RunId): Promise<{ readonly run: Run; readonly plan: ContextPlan }> {
     const run = await this.#deps.runs().get(id);
-    if (run?.fn !== PLAN_FN) throw reject(404, 'NO_PLAN', `there is no plan ${id} (give the id of a hub/ctx_plan run)`);
+    if (run?.fn !== PLAN_FN) throw reject(404, 'NO_PLAN', `there is no plan ${id} (give the id of a hub/plan run)`);
     if (run.status !== 'done' || run.outcome?.status !== 'done') throw reject(409, 'PLAN_NOT_READY', `plan ${id} is ${run.status === 'running' || run.status === 'queued' ? 'still being made' : run.status}`);
     const parsed = ContextPlan.safeParse(run.outcome.result);
     if (!parsed.success) throw reject(409, 'PLAN_UNREADABLE', `plan ${id} could not be read`);

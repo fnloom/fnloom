@@ -1,5 +1,5 @@
 /**
- * Live: the plan model's first call (`hub/ctx_plan`) through the hub's LLM gateway on OpenRouter, with Claude Haiku 5.5,
+ * Live: the plan model's first call (`hub/plan`) through the hub's LLM gateway on OpenRouter, with Claude Haiku 5.5,
  * a model that takes no `temperature`, asked exactly as the planner asks: a strict structured answer and no sampling
  * settings (with `temperature: 0` OpenRouter found no endpoint and answered 404). One cheap call. Run with
  * `npm run test:live`; skipped without `OPENROUTER_API_KEY`.

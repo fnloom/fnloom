@@ -425,8 +425,8 @@ describe('ThreadStore', () => {
     await t.store.open();
     const turn = TurnId.parse('trn_inv');
     const ran = RunId.parse('run_inv');
-    const invocation = message({ id: 'msg_inv', turn, parts: [{ type: 'invocation', run: ran, fn: 'hub/ctx_plan' }], runs: [ran] });
-    expect(await t.store.invoke(QualifiedName.parse('hub/ctx_plan'), { description: 'a game system' })).toBe(ran);
+    const invocation = message({ id: 'msg_inv', turn, parts: [{ type: 'invocation', run: ran, fn: 'hub/plan' }], runs: [ran] });
+    expect(await t.store.invoke(QualifiedName.parse('hub/plan'), { description: 'a game system' })).toBe(ran);
     expect(t.store.awaiting.value).toBeUndefined();
     t.push({ type: 'message', message: invocation });
     t.push({ type: 'session', session: session({ status: 'running' }) });

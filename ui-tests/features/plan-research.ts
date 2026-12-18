@@ -1,5 +1,5 @@
 /**
- * A plan's research (`hub/ctx_plan_research`) against the mock hub: the plan's research runs under its Staged context
+ * A plan's research (`hub/plan_research`) against the mock hub: the plan's research runs under its Staged context
  * tab, the Research form opened from the plan, the hub's own approval
  * card of a research waiting in a chat (what it reads with and where it stages, its fields to change before it
  * starts), and the plan agent's settings on its fn page (Admin › Fns › hub/plan_agent › Plan agent settings).

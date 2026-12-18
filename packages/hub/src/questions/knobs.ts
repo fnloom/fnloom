@@ -1,5 +1,5 @@
 /**
- * The plan viewer's quick knobs (`hub/ctx_plan_knob`), on one open question of a plan, as the person:
+ * The plan viewer's quick knobs (`hub/plan_knob`), on one open question of a plan, as the person:
  *
  * - `more_options`: the Plan role's model writes options the question doesn't offer yet; they are appended (`oN+1`…),
  *   each with the questions it would raise waiting in its `later` until it is picked (planning deeper adds them).
@@ -79,7 +79,7 @@ export class PlanKnobs {
     this.#deps = deps;
   }
 
-  /** `hub/ctx_plan_knob`: one knob (or undo) on one question, as the person. */
+  /** `hub/plan_knob`: one knob (or undo) on one question, as the person. */
   async use(args: PlanKnobArgs, who: PlanAsker, ctx: PlanRunCtx): Promise<PlanKnobResult> {
     const { plan } = await this.#deps.plans().read(args.run);
     const question = plan.questions.find((one) => one.name === args.question);

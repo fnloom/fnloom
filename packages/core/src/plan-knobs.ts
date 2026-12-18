@@ -1,5 +1,5 @@
 /**
- * The plan viewer's quick knobs (`hub/ctx_plan_knob`) and what the viewer reads of a plan's people-only notes.
+ * The plan viewer's quick knobs (`hub/plan_knob`) and what the viewer reads of a plan's people-only notes.
  *
  * - **Knobs** on one open question: `more_options` (more options, appended), `condense` (shorter words, fewer merged
  *   options), `break_up` (two to four questions take its place), `reword` (simpler words, its options too when asked),
@@ -18,7 +18,7 @@ import { QuestionNotes, StagedNotes } from './context-notes.ts';
 import { PLAN_KNOBS, PlanResearchArgs } from './plan-research.ts';
 import { QualifiedName, RunId, Usd } from './primitives.ts';
 
-/** What `hub/ctx_plan_knob` may do: a knob, or `undo` (put back the question as it was before its last knob). */
+/** What `hub/plan_knob` may do: a knob, or `undo` (put back the question as it was before its last knob). */
 export const PLAN_KNOB_ACTIONS = [...PLAN_KNOBS, 'undo'] as const;
 export const PlanKnobAction = z.enum(PLAN_KNOB_ACTIONS);
 export type PlanKnobAction = z.infer<typeof PlanKnobAction>;
@@ -28,9 +28,9 @@ export const PLAN_PARK_KINDS = ['not_now', 'dont_know', 'none'] as const;
 export const PlanParkKind = z.enum(PLAN_PARK_KINDS);
 export type PlanParkKind = z.infer<typeof PlanParkKind>;
 
-/** `hub/ctx_plan_knob`: use one knob on one open question of a plan. */
+/** `hub/plan_knob`: use one knob on one open question of a plan. */
 export const PlanKnobArgs = z.object({
-  run: RunId.describe('The plan: the id of the hub/ctx_plan run that made it.'),
+  run: RunId.describe('The plan: the id of the hub/plan run that made it.'),
   question: QualifiedName.describe('The question, by its context name as the plan gives it.'),
   knob: PlanKnobAction.describe('`more_options`, `condense`, `break_up`, `reword`, `research`, `park`, `recommend`, or `undo` (put back the question as it was before its last knob).'),
   text: z.string().trim().max(1000).optional().describe('What the person wants from it, in their words ("options that cost nothing"); with `park`, their note.'),

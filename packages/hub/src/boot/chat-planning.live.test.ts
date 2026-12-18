@@ -1,7 +1,7 @@
 /**
  * Live: planning is first class in a chat, on a real hub (every real module, an in-memory database) and a cheap
  * OpenRouter model (`liveModels()`). The person asks, in plain words, to plan something new; the chat agent, told about
- * planning by the hub's Planning item and with hub/ctx_plan in its tools from the start, calls hub/ctx_plan on its own
+ * planning by the hub's Planning item and with hub/plan in its tools from the start, calls hub/plan on its own
  * (never hub/plan_agent, and without searching for how). The plan run is cancelled as soon as it starts, so the test
  * spends a few cents at most. Skipped without `OPENROUTER_API_KEY`. Run with `npm run test:live`.
  */
@@ -23,7 +23,7 @@ import { startHub } from './start.ts';
 const CAP = 0.05;
 const dir = mkdtempSync(join(tmpdir(), 'harness-chat-planning-live-'));
 const ADA = ActorId.parse(mintId('actor'));
-const PLAN = QualifiedName.parse('hub/ctx_plan');
+const PLAN = QualifiedName.parse('hub/plan');
 let running: RunningHub | undefined;
 
 afterAll(async () => {
@@ -33,7 +33,7 @@ afterAll(async () => {
 
 describe('planning in a chat (live)', () => {
   const key = modelEnv.get('OPENROUTER_API_KEY');
-  it.skipIf(key === undefined)('asked to plan something new, the chat calls hub/ctx_plan', { timeout: 300_000 }, async () => {
+  it.skipIf(key === undefined)('asked to plan something new, the chat calls hub/plan', { timeout: 300_000 }, async () => {
     const model = liveModels()[0] ?? 'openai/gpt-6-luna';
     const base = testSettings();
     const hub = await startHub({

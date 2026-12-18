@@ -173,18 +173,19 @@ async function registered(withRuns = true) {
   const world = await standInHub();
   const sealed: unknown[] = [];
   const extension: unknown[] = [];
-  const runs = { sealArgsWith: (secrets: unknown) => { sealed.push(secrets); } };
+  const settledListeners: unknown[] = [];
+  const runs = { sealArgsWith: (secrets: unknown) => { sealed.push(secrets); }, onSettled: (listener: unknown) => { settledListeners.push(listener); return () => undefined; } };
   registerHubContract({
     hubFns: new HubFns(), handlers: { askPerson: () => Promise.reject(new Error('not asked')) },
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the contract reads only `sealArgsWith` while registering
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the contract reads only `sealArgsWith` and `onSettled` (a plan's research starting with it) while registering
     ...(withRuns ? { runs: runs as never } : {}),
   }, world.hub, { decls: () => [], register: (fns, hub) => { extension.push({ fns, hub }); } });
-  return { ...world, sealed, extension, runs };
+  return { ...world, sealed, extension, runs, settledListeners };
 }
 
 describe('the hub contract\'s fn deps', () => {
   it('reads each service the hub fns need from the hub, when a fn runs', async () => {
-    const { hub, store, argsOf, extension, sealed } = await registered();
+    const { hub, store, argsOf, extension, sealed, settledListeners } = await registered();
     const deps = depsOf('hub');
     expect(call(deps, 'store')).toBe(store);
     const paths: Record<string, string> = {
@@ -200,6 +201,8 @@ describe('the hub contract\'s fn deps', () => {
     expect(member(extension[0], 'fns')).toBeInstanceOf(HubFns);
     expect(member(extension[0], 'hub')).toBe(hub);
     expect(sealed).toHaveLength(1);
+    // a plan made with research starts it once the plan's run is done
+    expect(settledListeners).toHaveLength(1);
   });
 
   it('acts as a run\'s hub MCP only when its caller is one', async () => {

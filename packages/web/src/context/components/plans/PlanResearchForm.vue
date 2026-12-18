@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The fields of a plan's research (`hub/ctx_plan_research`), shared by the plan's Research form and the research's
+ * The fields of a plan's research (`hub/plan_research`), shared by the plan's Research form and the research's
  * approval card: what the person wants looked at, which context it searches (all, some groups, none), what it reads
  * with (every system with read fns, or chosen ones, each on all its instances or some), the group it stages into, the
  * model the plan agent uses (the app's model picker: the person's models, deprecated ones hidden; or the agent's own), and

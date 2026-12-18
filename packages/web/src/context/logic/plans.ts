@@ -1,8 +1,8 @@
 /**
- * How the app draws a plan (`hub/ctx_plan`): the outline (each question once, in the tree's order, indented under the
+ * How the app draws a plan (`hub/plan`): the outline (each question once, in the tree's order, indented under the
  * option that raised it first; later appearances point back to it), the graph (questions in layers by level, edges
  * from a question to the questions its options raise, labelled with the option), the words a card and a row say, and
- * the Staged tab's sections and the approval it sends (`hub/ctx_plan_approve`).
+ * the Staged tab's sections and the approval it sends (`hub/plan_approve`).
  */
 import {
   countsLine, PLAN_STOP_WORDS, planAnswered, settlePlan, type ContextPlan, type PlanApproveArgs, type PlanApproveChoice, type PlanApproveResult, type PlanCounts, type PlanQuestion,
@@ -472,4 +472,20 @@ export function approvedLine(result: Pick<PlanApproveResult, 'applied' | 'pendin
   if (result.pending.length > 0) parts.push(`${String(result.pending.length)} waiting for a manager`);
   if (held > 0) parts.push(`${String(held)} changed since staged: check and approve again`);
   return parts.join(' · ');
+}
+
+/**
+ * What the plan's card says of its latest research: waiting for the person's approval on its card (a research
+ * `hub/plan` started), running, or how it ended; empty when the plan has none.
+ */
+export function researchLine(plan: Pick<ContextPlan, 'research'>): string {
+  const last = plan.research.at(-1);
+  if (last === undefined) return '';
+  switch (last.status) {
+    case 'waiting': return 'Research is waiting for your approval: check what it reads on its card, change it if you like, then approve it.';
+    case 'running': return 'Researching this plan…';
+    case 'done': return last.summary === undefined || last.summary === '' ? 'Research is done.' : `Research is done: ${last.summary}`;
+    case 'failed': return `Research failed${last.summary === undefined ? '.' : `: ${last.summary}`}`;
+    case 'stopped': return `Research stopped${last.summary === undefined ? '.' : `: ${last.summary}`}`;
+  }
 }

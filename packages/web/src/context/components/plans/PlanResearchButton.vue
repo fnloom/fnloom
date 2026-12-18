@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * A plan's "Research" (or "Research this one more" with `focus`): a dialog with the research's fields
- * (`PlanResearchForm`), then a new chat where `hub/ctx_plan_research` runs as the person's own run. Its approval card
+ * (`PlanResearchForm`), then a new chat where `hub/plan_research` runs as the person's own run. Its approval card
  * shows there first (the same fields, to change before it starts), then its progress and what it staged. `prefill`
  * starts the form from a research's args (the plan's last research, from the "Research this more" knob); without the
  * button (`button: false`), the dialog opens from `show()`. `size` is its button's (`sm` on a plan's chat card).
@@ -51,7 +51,7 @@ async function start(): Promise<void> {
   if (!read.ok) { problem.value = read.problem; return; }
   busy.value = true;
   try {
-    await openChat({ chat, push: (to) => router.push(to) }, { title: `Research: ${props.description.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: hub.fns.ctx_plan_research.name, args: Json.parse(read.args) } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: `Research: ${props.description.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: hub.fns.plan_research.name, args: Json.parse(read.args) } });
     open.value = false;
   } catch (error) {
     toasts.error("Couldn't start the research", error instanceof Error ? error.message : undefined);

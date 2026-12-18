@@ -3,7 +3,7 @@
  * `hub/plan_agent`, was refused it as "not for the model" and told the person it couldn't plan and wouldn't guess at
  * menu steps). On a hub with every real module, a scripted model and the planning roles set:
  * - the chat model's first request explains planning (the hub's Planning item: what a plan is, the plan card's Open
- *   button, researching with hub/ctx_plan_research, approving) and has hub/ctx_plan in its tools from the start;
+ *   button, researching with hub/plan_research, approving) and has hub/plan in its tools from the start;
  * - hub/fns_search finds the plan fns for "plan agent" and "plan", and never the plan agent itself or a chat agent;
  * - loading the plan agent by name is refused with what to call instead.
  */
@@ -26,7 +26,7 @@ const provider = new ScriptedProvider();
 const ADA = ActorId.parse(mintId('actor'));
 const WHO: UserView = { id: ADA, kind: 'user', name: 'Ada', email: 'ada@example.com', role: 'admin', timeZone: 'UTC' };
 const CLIENT = { timeZone: 'UTC', locale: 'en', now: 0 };
-const PLAN = QualifiedName.parse('hub/ctx_plan');
+const PLAN = QualifiedName.parse('hub/plan');
 /** The fns only the hub runs: the plan agent and its own tools. */
 const INTERNAL = ['hub/plan_agent', 'hub/plan_read', 'hub/plan_questions', 'hub/plan_annotate', 'hub/plan_stage', 'hub/plan_unstage'];
 
@@ -81,7 +81,7 @@ async function until(what: string, done: () => Promise<boolean>, tries = 1_000):
 }
 
 describe('planning in the chat', () => {
-  it('is explained in the chat model\'s first request, with hub/ctx_plan already in its tools', async () => {
+  it('is explained in the chat model\'s first request, with hub/plan already in its tools', async () => {
     const { chat, store } = running.services;
     const session = (await chat.sessions.create({ owner: ADA, title: 'A new system' })).id;
     const before = provider.requests.length;
@@ -94,21 +94,21 @@ describe('planning in the chat', () => {
     // the hub's Planning item, in the fixed part of the prompt
     expect(prompt).toContain('## Planning');
     expect(prompt).toContain('When the person wants to plan, think through or design something');
-    // fn names in the prompt are spelled as the model's tools name them (`hub__ctx_plan`)
-    expect(prompt).toContain('make a plan with hub__ctx_plan: it is in your tools');
+    // fn names in the prompt are spelled as the model's tools name them (`hub__plan`)
+    expect(prompt).toContain('make a plan with hub__plan: it is in your tools');
     expect(prompt).toContain('tell them to press Open on the plan\'s card');
-    expect(prompt).toContain('hub__ctx_plan_research starts the hub\'s plan agent');
-    expect(prompt).toContain('hub__ctx_plan_approve');
+    expect(prompt).toContain('hub__plan_research starts the hub\'s plan agent');
+    expect(prompt).toContain('hub__plan_approve');
     // the plan agent is never named as something to call
     expect(prompt).not.toContain('plan_agent');
     const tools = (request?.tools ?? []).map((tool) => tool.name);
-    expect(tools.some((name) => name.endsWith('ctx_plan'))).toBe(true);
+    expect(tools).toContain('hub__plan');
     expect(tools.some((name) => name.includes('plan_agent'))).toBe(false);
   });
 
   it('is found by hub/fns_search for "plan agent" and "plan", never the plan agent itself or a chat agent', async () => {
     // the indexer catches up in the background
-    await vi.waitFor(async () => { expect(await found('plan')).toContain('hub/ctx_plan'); }, { timeout: 15_000, interval: 100 });
+    await vi.waitFor(async () => { expect(await found('plan')).toContain('hub/plan'); }, { timeout: 15_000, interval: 100 });
     for (const text of ['plan agent', 'plan', 'research a plan', 'chat agent']) {
       const names = await found(text);
       expect(names, text).not.toContain('hub/plan_agent');
@@ -117,30 +117,30 @@ describe('planning in the chat', () => {
       // the plan agent's own tools are its alone (the admin's hub/plan_agent_get and _set are fns like any other)
       expect(names.filter((name) => INTERNAL.includes(name)), text).toEqual([]);
     }
-    expect(await found('plan agent')).toContain('hub/ctx_plan_research');
+    expect(await found('plan agent')).toContain('hub/plan_research');
     const plan = await found('plan');
-    expect(plan).toContain('hub/ctx_plan');
-    expect(plan).toContain('hub/ctx_plan_research');
+    expect(plan).toContain('hub/plan');
+    expect(plan).toContain('hub/plan_research');
   });
 
-  it('refuses to load the plan agent by name, saying to call hub/ctx_plan_research instead', async () => {
+  it('refuses to load the plan agent by name, saying to call hub/plan_research instead', async () => {
     const { chat, store } = running.services;
     const session = (await chat.sessions.create({ owner: ADA, title: 'Loading' })).id;
     const before = provider.requests.length;
-    provider.script(calls([['hub__fns_load', { fns: ['hub/plan_agent', 'hub/chat'] }]]), says('I will research it with hub/ctx_plan_research.'));
+    provider.script(calls([['hub__fns_load', { fns: ['hub/plan_agent', 'hub/chat'] }]]), says('I will research it with hub/plan_research.'));
     const sent = await chat.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'Run the plan agent on my plan.' }], client: CLIENT });
     await until('the answer', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
     const result = JSON.stringify(provider.requests[before + 1]?.messages);
     expect(result).toContain('<refused_fns>');
     expect(result).toContain('hub__plan_agent is an agent the hub runs itself, never a fn you call');
     // fn names in a result are spelled as the model's tools name them
-    expect(result).toContain('to research a plan, call hub__ctx_plan_research');
+    expect(result).toContain('to research a plan, call hub__plan_research');
     expect(result).toContain('hub__chat is an agent the hub runs itself');
   });
 
   it('leaves the plan agent and the chat agents out of the hub\'s API index', async () => {
     const group = await running.services.store.table('context').get(QualifiedName.parse('hub/api.context'));
-    expect(group?.decl.content).toContain('`hub/ctx_plan_research`');
+    expect(group?.decl.content).toContain('`hub/plan_research`');
     expect(group?.decl.content).not.toContain('`hub/plan_agent`');
     expect(group?.decl.content).not.toContain('`hub/plan_read`');
     const chats = await running.services.store.table('context').get(QualifiedName.parse('hub/api.chat'));

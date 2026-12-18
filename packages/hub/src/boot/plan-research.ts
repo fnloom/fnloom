@@ -1,7 +1,7 @@
 /**
  * A plan's research as the hub runs it (`questions/research.ts`), built over the hub's services once per hub: the
  * systems a person may read with (those they see, each with the read fns they may use and its instances that are on),
- * the plan agent's settings, context owners for groups, and the plan agent's start. `hub/ctx_plan_research` and the
+ * the plan agent's settings, context owners for groups, and the plan agent's start. `hub/plan_research` and the
  * research form's endpoint (`planResearchChoices`) both use it.
  */
 import { type ActorId, type ModelChoice, type QualifiedName } from '@fnloom/core';

@@ -145,7 +145,7 @@ export const FnSearchQuery = z.object({
   /** Only memories of these scopes (`MemoryScope.to`); only context matches a query with them. */
   scopes: z.array(z.enum(MEMORY_SCOPE_KINDS)).min(1).optional(),
   /**
-   * Only the context of one plan (its `hub/ctx_plan` run): the items linked to it (`planLinks`: its questions, the
+   * Only the context of one plan (its `hub/plan` run): the items linked to it (`planLinks`: its questions, the
    * context it staged or added, the existing items it relies on, its summary item; never one it discarded or replaced).
    * The one search that finds the plan's `staged` items; only context matches a query with it.
    */
@@ -215,7 +215,7 @@ export const CtxSearchArgs = z.object({
    * What the meaning of `text` is compared with: each item's question (the default, best for a question or a need in
    * plain words), or its content (for a phrase you expect inside the text).
    */
-  plan: FnSearchQuery.shape.plan.describe('Only the context of one plan: the id of the hub/ctx_plan run that made it. Finds its questions, the context its research found (including items still waiting for approval) and the existing items it relies on. Leave it out otherwise.'),
+  plan: FnSearchQuery.shape.plan.describe('Only the context of one plan: the id of the hub/plan run that made it. Finds its questions, the context its research found (including items still waiting for approval) and the existing items it relies on. Leave it out otherwise.'),
   groups: FnSearchQuery.shape.groups.describe('Only items in these context groups and the groups under them, by id as hub/ctx_groups gives them. Leave it out to search every group the person can see.'),
   semanticOver: FnSearchQuery.shape.semanticOver.describe('What the meaning of `text` is compared with: `question` (the default: each item is worded as the question it answers, so ask in plain words) or `content` (the item\'s text itself, for a phrase you expect inside it).'),
   order: FnSearchQuery.shape.order,

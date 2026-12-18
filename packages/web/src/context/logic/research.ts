@@ -1,5 +1,5 @@
 /**
- * A plan's research (`hub/ctx_plan_research`) as its form and its approval card edit it: which context it searches (all,
+ * A plan's research (`hub/plan_research`) as its form and its approval card edit it: which context it searches (all,
  * some groups, none), what it reads with (every system with read fns, or chosen ones, each on all its instances or
  * some), the group it stages into, the model the plan agent uses (blank: its settings', else the Plan agent role's), the
  * person's guidance, and its limits (blank: the plan agent's defaults). Read from

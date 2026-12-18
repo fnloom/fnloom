@@ -107,7 +107,7 @@ function asksStaged(query: FnSearchQuery): boolean {
  * Whether a query finds a context item by its status: with `off` (the context page's list)
  * every item but an open plan question and a staged item; otherwise not one switched off with its system, and only the query's statuses
  * (`searchStatuses`: active and pending removal unless it says, plus not applicable when asked). A `pending_plan`
- * question is never found here (only `hub/ctx_plan`'s own matching, `questions/plan-match.ts`, sees them). A `staged`
+ * question is never found here (only `hub/plan`'s own matching, `questions/plan-match.ts`, sees them). A `staged`
  * item (context a plan's research found, not approved yet) is found only by a person's search within its plan (`plan`)
  * or the Context list asking for staged items by status (`off` with a `status` filter naming `staged`); the uniqueness
  * check (`questions/uniqueness.ts`) has its own search. For a model (`forModel`), never what a model may not see

@@ -332,8 +332,8 @@ export const QUESTION_WORDS: Readonly<Record<string, QuestionSectionWords>> = {
   // the hub contract (the hub part)
   'Which hub fns work with context questions, statuses and plans?': {
     key: 'context-questions',
-    summary: 'The hub fns for context statuses, Review, duplicates, metadata, and planning with hub/ctx_plan.',
-    when: 'When a system or an agent works with context statuses, Review, duplicates or metadata, or plans a request with hub/ctx_plan.',
+    summary: 'The hub fns for context statuses, Review, duplicates, metadata, and planning with hub/plan.',
+    when: 'When a system or an agent works with context statuses, Review, duplicates or metadata, or plans a request with hub/plan.',
   },
   // stores (the store part)
   'When should a system keep a store instead of hub records?': {

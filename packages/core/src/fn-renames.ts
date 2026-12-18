@@ -1,9 +1,13 @@
 /**
  * The prefix rule's renames: every hub fn about fns starts
- * `fns_`, every one about context starts `ctx_`. A clean rename with no aliases, so the store migration
+ * `fns_`, every one about context starts `ctx_`, and planning is a family of its own (`hub/ctx_plan` → `hub/plan`,
+ * `hub/ctx_plan_research` → `hub/plan_research`, …, beside the plan agent's `plan_*` tools). A clean rename with no
+ * aliases (the catalog has none), so the store migration
  * (`store/migrate.ts`'s data step) rewrites the names stored data holds with these: sessions' loaded tools, policies'
  * and MCP rules' fn matches, approvals and the policies an "always" answer made, item switches, search and suggestion
- * settings in `hubOptions`, examples, facts, metrics and runs. The card tags the model reads (`<loaded_context>` and
+ * settings in `hubOptions`, examples, facts, metrics, runs (a plan is its `hub/plan` run's result), chat messages'
+ * run parts (a plan's card is drawn by its fn's name) and stored fns (a saved llm fn's tools and deps; the hub's own
+ * rows are written again from its contract right after). The card tags the model reads (`<loaded_context>` and
  * the rest) say `ctx` too; stored transcripts keep the tags they were sent with, since they are history.
  */
 import { type Json } from './primitives.ts';
@@ -23,6 +27,13 @@ export const HUB_FN_RENAMES = {
   context_from_resource: 'ctx_from_resource',
   context_link: 'ctx_link',
   context_unlink: 'ctx_unlink',
+  // planning is its own family, not context's: one `plan` (its research an option of it) and the fns of its plans
+  ctx_plan: 'plan',
+  ctx_plan_get: 'plan_get',
+  ctx_plan_expand: 'plan_expand',
+  ctx_plan_research: 'plan_research',
+  ctx_plan_approve: 'plan_approve',
+  ctx_plan_knob: 'plan_knob',
 } as const satisfies Readonly<Record<string, string>>;
 
 /** An old hub fn's local name. */
@@ -96,7 +107,7 @@ function renameDeep(value: Json): Json {
 export const FN_RENAME_TABLES = {
   rows: [
     'sessions', 'turns', 'runs', 'policies', 'approvals', 'mcps', 'hubOptions', 'access', 'actorSettings', 'fnExamples',
-    'fnFacts', 'fnTypes', 'fnUses', 'fnSignatureTypes', 'fnLinks', 'fnMetrics', 'contextLinks',
+    'fnFacts', 'fnTypes', 'fnUses', 'fnSignatureTypes', 'fnLinks', 'fnMetrics', 'contextLinks', 'messages', 'fns',
   ],
   hubLocal: ['itemSwitches'],
 } as const satisfies { readonly rows: readonly TableName[]; readonly hubLocal: readonly TableName[] };

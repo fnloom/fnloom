@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The hub's own approval card for a plan's research (`hub/ctx_plan_research`), drawn as a system's approval component
+ * The hub's own approval card for a plan's research (`hub/plan_research`), drawn as a system's approval component
  * would be (`ApprovalView`'s props): what the hub says it would do (its preview), then the research's fields
  * (`PlanResearchForm`): the context it searches, the systems and instances it reads with, the group it stages into
  * (with whether items there wait for a manager, from the preview), and its limits with their ceilings. The plan and the

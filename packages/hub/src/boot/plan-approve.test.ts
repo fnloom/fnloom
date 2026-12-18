@@ -2,7 +2,7 @@
  * Approving a plan end to end: a hub started the real way (`startHub`, every real module, a SQLite file), a plan and a
  * research run in its store, context staged through `StagedContext` directly (no agent, no model: the uniqueness check
  * is a stand-in that finds nothing), then the person approving over the web API as their own run (`startRun` of
- * `hub/ctx_plan_approve`, the Staged tab's way). The items become active, a person's search within the plan finds them
+ * `hub/plan_approve`, the Staged tab's way). The items become active, a person's search within the plan finds them
  * with the plan's summary item, and undoing the run's turn stages them again.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -88,7 +88,7 @@ async function stagedPlan(): Promise<{ readonly plan: RunId; readonly names: Qua
     name: QUESTION, system: SystemName.parse('hub'), declaredBy: 'runtime', status: 'pending_plan', askedBy: 'research', mentions: { context: [], fns: [] }, stale: false, updatedAt: 1,
     decl: { name: 'plan.q-0000cccc', title: 'How many rows can the API export?', description: 'How many rows can the API export?', content: '', question: 'How many rows can the API export?', imports: [], fns: [], suggestFns: [], suggest: 'none', visible: 'both', tags: ['plan'] },
   });
-  const research = runRow({ fn: 'hub/ctx_plan_research', args: { run: planRun.id, sources: { context: 'all' }, systems: 'all', target: personGroupId(me) } });
+  const research = runRow({ fn: 'hub/plan_research', args: { run: planRun.id, sources: { context: 'all' }, systems: 'all', target: personGroupId(me) } });
   const web = runRow({ fn: 'web/fetch', parent: research.id, args: { url: DOCS }, result: { text: 'At most 10,000 rows per export; larger ones are paged.' } });
   const tool = runRow({ fn: 'hub/plan_stage', parent: research.id });
   for (const run of [planRun, research, web, tool]) await store.table('runs').put(run);
@@ -119,7 +119,7 @@ describe('approving a plan on a running hub', () => {
     const { plan, names } = await stagedPlan();
     expect(await searchPlan(plan)).toEqual([...names].sort());
     // the person's own call: no approval card, it just runs
-    const started = await api().call('startRun', { fn: q('hub/ctx_plan_approve'), args: { run: plan, all: 'new' } }, { headers });
+    const started = await api().call('startRun', { fn: q('hub/plan_approve'), args: { run: plan, all: 'new' } }, { headers });
     await until(async () => (await api().call('run', { run: started.run }, { headers })).status === 'done', 'the approval to finish');
     const run = await api().call('run', { run: started.run }, { headers });
     const result = PlanApproveResult.parse(run.outcome?.status === 'done' ? run.outcome.result : null);
@@ -133,7 +133,7 @@ describe('approving a plan on a running hub', () => {
 
     const report = await api().call('undoTurn', { turn: started.turn }, { headers });
     expect(report.failed).toEqual([]);
-    expect(report.undone.map((one) => one.fn)).toContain('hub/ctx_plan_approve');
+    expect(report.undone.map((one) => one.fn)).toContain('hub/plan_approve');
     for (const name of names) expect((await running.services.store.table('context').get(name))?.status).toBe('staged');
     expect((await running.services.store.table('context').get(result.planItem))?.status).toBe('hidden');
     const after = await api().call('contextPlan', { run: plan }, { headers });

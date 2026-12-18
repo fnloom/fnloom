@@ -156,7 +156,7 @@ export class ContextStore {
   readonly item: ContextItemStore;
   /** Statuses, Review and the setting for new context. */
   readonly review: ContextReviewStore;
-  /** Plans (`hub/ctx_plan`): the list, the open plan, answering. */
+  /** Plans (`hub/plan`): the list, the open plan, answering. */
   readonly plans: ContextPlansStore;
   /** Context owners: the group tree, the proposals, and the open item's owner, group and history. */
   readonly groups: ContextGroupsStore;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The model a plan's run uses (`model` of `hub/ctx_plan`, `hub/ctx_plan_expand`, `hub/ctx_plan_research`): blank for
+ * The model a plan's run uses (`model` of `hub/plan`, `hub/plan_expand`, `hub/plan_research`): blank for
  * the default (`fallback` says which), else a model picked with the app's model picker over the person's chat models
  * (deprecated ones hidden unless shown; one zero data retention rules out shown disabled with why). The model is kept
  * by its name as the hub lists it.

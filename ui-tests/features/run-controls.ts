@@ -27,7 +27,7 @@ export default feature({
     const runs = messages.items.flatMap((m) => m.runs);
     const records = await Promise.all(runs.map((run) => api.hub.call('run', { run })));
     const digest = records.find((run) => run.fn === 'notes/digest');
-    const plan = records.find((run) => run.fn === 'hub/ctx_plan');
+    const plan = records.find((run) => run.fn === 'hub/plan');
     check(digest !== undefined && plan !== undefined, 'the chat has its digest and its background plan');
 
     // the digest's details, as a card's Details opens them

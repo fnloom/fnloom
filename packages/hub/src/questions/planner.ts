@@ -1,5 +1,5 @@
 /**
- * The planner behind `hub/ctx_plan` and `hub/ctx_plan_expand`: it grows a plan's decision
+ * The planner behind `hub/plan` and `hub/plan_expand`: it grows a plan's decision
  * tree breadth first until a limit is reached.
  *
  * 1. **First questions** (a new plan): the plan model lists the questions the request needs answered at its own level.

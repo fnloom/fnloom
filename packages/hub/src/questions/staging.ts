@@ -103,7 +103,7 @@ export class StagedContext {
    */
   async scopeOf(session: SessionId | undefined): Promise<PlanScope> {
     const plan = session === undefined ? undefined : (await this.#deps.store.table('sessions').get(session))?.plan;
-    if (plan === undefined) throw reject(403, 'NOT_RESEARCH', 'the plan agent\'s tools work only inside a plan\'s research (hub/ctx_plan_research)');
+    if (plan === undefined) throw reject(403, 'NOT_RESEARCH', 'the plan agent\'s tools work only inside a plan\'s research (hub/plan_research)');
     return plan;
   }
 

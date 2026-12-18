@@ -16,8 +16,8 @@ const FEATURES: Record<string, { title: string; fns: string[]; requires?: string
   memory: { title: 'Memory', fns: ['hub/remember'], requires: ['hub/ctx_search', 'hub/forget', 'hub/memory_update'] },
   earlier_chats: { title: 'Other chats', fns: ['hub/sessions_list', 'hub/session_messages', 'hub/chats_list', 'hub/chat_send'] },
   asking: { title: 'Asking mid-task', fns: ['hub/ask_user'] },
-  // planning is first class: hub/ctx_plan is in the chat's tools; research and approving are named for loading when needed
-  planning: { title: 'Planning', fns: ['hub/ctx_plan'] },
+  // planning is first class: hub/plan is in the chat's tools; research and approving are named for loading when needed
+  planning: { title: 'Planning', fns: ['hub/plan'] },
   attached_files: { title: 'Attached files', fns: ['hub/resource_read', 'hub/resource_send'] },
   // only while a model that can see images is set up (hub/image_read needs the describe role)
   images: { title: 'Unseen images', fns: ['hub/image_read'] },

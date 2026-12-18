@@ -71,11 +71,11 @@ export interface SubagentStart {
 }
 
 /**
- * What starting the plan agent takes (`hub/ctx_plan_research`): the research run, its turn and chat, the plan scope,
+ * What starting the plan agent takes (`hub/plan_research`): the research run, its turn and chat, the plan scope,
  * the fns it may use (patterns), the instances it reads with, its limits and model, and its command.
  */
 export interface PlanAgentStart {
-  /** The research run (`hub/ctx_plan_research`): the agent's run is its child. */
+  /** The research run (`hub/plan_research`): the agent's run is its child. */
   readonly run: Pick<Run, 'id' | 'caller' | 'priority'>;
   readonly turn: Turn;
   /** The chat the research run is in, if any: the agent's approvals show there and its spend counts in its budgets. */
@@ -177,7 +177,7 @@ export class StoreSubagentService {
   }
 
   /**
-   * Start the plan agent for a plan's research (`hub/ctx_plan_research`): a subagent's chat of its own, hidden, for the
+   * Start the plan agent for a plan's research (`hub/plan_research`): a subagent's chat of its own, hidden, for the
    * same person, with the agent `hub/plan_agent`, fn mode `read` (the hub's gate lets only its own tools through
    * beyond reads: `fns/gate.ts`), the chosen systems' fns and its tools as its only fns (`SubagentScope.fns`), the
    * chosen instances, no subagents of its own, and the plan it researches (`Session.plan`). Its chat's ledger is the

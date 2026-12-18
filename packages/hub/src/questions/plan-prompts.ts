@@ -1,5 +1,5 @@
 /**
- * What the plan model is told (`hub/ctx_plan`). It reads nothing but these calls, so each
+ * What the plan model is told (`hub/plan`). It reads nothing but these calls, so each
  * prompt says what the harness is, what a plan is for, what happens to its answer next, and what a good answer looks
  * like. Two calls: the first questions of a request (`QUESTIONS_INSTRUCTIONS`), and one open question's options with
  * the questions each option raises (`OPTIONS_INSTRUCTIONS`). Each answer's shape is one `@aeye/schema` schema
@@ -109,7 +109,7 @@ export function optionsPrompt(description: string, ancestors: readonly AncestorL
   ].join('\n');
 }
 
-// ─── The plan viewer's knobs (`hub/ctx_plan_knob`) ───────────────────────────
+// ─── The plan viewer's knobs (`hub/plan_knob`) ───────────────────────────
 
 /** The purpose the knobs' model calls are recorded with. */
 export const PLAN_KNOB_PURPOSE = 'ctx_plan_knob';

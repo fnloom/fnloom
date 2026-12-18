@@ -9,8 +9,8 @@
  * - `duplicates.ts`: the duplicate and contradiction check by the decision model.
  * - `worker.ts`: the background job that fills metadata and checks items a few at a time.
  * - `review.ts`: statuses in bulk, the Review queue, merging, not-duplicate, re-extracting, an item's metadata.
- * - `plan-match.ts`: the plan's own matching of questions to existing items (the seam `hub/ctx_plan` builds on).
- * - `plan-prompts.ts`, `planner.ts`, `plans.ts`: `hub/ctx_plan`'s planner, and plans read, listed, answered and grown
+ * - `plan-match.ts`: the plan's own matching of questions to existing items (the seam `hub/plan` builds on).
+ * - `plan-prompts.ts`, `planner.ts`, `plans.ts`: `hub/plan`'s planner, and plans read, listed, answered and grown
  *   (each plan is its run's saved result, changed with `RunService.updateResult`).
  * - `plan-agent-def.ts`: the plan agent's settings (an admin's, laid over `hub/plan_agent`); `research.ts`: a research run.
  * - `staging.ts`, `uniqueness.ts`: context a plan's research stages (status `staged`, cited, verified) and the hub's
@@ -38,6 +38,7 @@ import { ContextReview } from './review.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import { QuestionsWorker } from './worker.ts';
 import { StagedContext } from './staging.ts';
+import { PLAN_PURPOSE } from './plan-prompts.ts';
 import { PlanAgentSettings } from './plan-agent-def.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { StagedUniqueness } from './uniqueness.ts';
@@ -50,7 +51,7 @@ export interface ContextQuestions {
   readonly extractor: MetadataExtractor;
   readonly writer: ExtractionWriter;
   readonly checker: DuplicateChecker;
-  /** Plans (`hub/ctx_plan` and the fns and endpoints that read, answer and grow them). */
+  /** Plans (`hub/plan` and the fns and endpoints that read, answer and grow them). */
   readonly plans: ContextPlans;
   /** The uniqueness check of staged context. */
   readonly uniqueness: StagedUniqueness;
@@ -58,10 +59,10 @@ export interface ContextQuestions {
   readonly staging?: StagedContext;
   /** The plan agent's settings (an admin's, laid over `hub/plan_agent`). */
   readonly planAgent: PlanAgentSettings;
-  /** The plan viewer's quick knobs (`hub/ctx_plan_knob`) and what it reads of a plan's notes. */
+  /** The plan viewer's quick knobs (`hub/plan_knob`) and what it reads of a plan's notes. */
   readonly knobs: PlanKnobs;
   /**
-   * For `hub/ctx_plan`: each question matched to the existing item that asks the same, if any (open plan questions
+   * For `hub/plan`: each question matched to the existing item that asks the same, if any (open plan questions
    * included, which nothing else searches). Needs a decision model: undefined while none is set.
    */
   matchPlanQuestions(questions: readonly string[], signal: AbortSignal, options?: { readonly run?: RunId; readonly onCost?: (cost: number) => void }): Promise<PlanMatch[] | undefined>;
@@ -83,7 +84,7 @@ export interface ContextQuestionsDeps {
   readonly metadataModel: () => Promise<ResolvedRole | undefined>;
   /** The plan role's model now (`ModelRoles.resolve('plan')`). */
   readonly planModel: () => Promise<ResolvedRole | undefined>;
-  /** A model a planning call asks for by name (`model` of `hub/ctx_plan`, `hub/ctx_plan_expand`), resolved; else why not. */
+  /** A model a planning call asks for by name (`model` of `hub/plan`, `hub/plan_expand`), resolved; else why not. */
   readonly pickPlanModel?: (name: string) => Promise<ResolvedRole | { readonly problem: string }>;
   /** A model an admin pinned (the plan agent's check model), against what providers offer now; undefined when it can't be used. */
   readonly resolveModel?: (model: ModelChoice) => Promise<ResolvedRole | undefined>;
@@ -131,7 +132,7 @@ export function createContextQuestions(deps: ContextQuestionsDeps): ContextQuest
     const model = await checker.model();
     if (model === undefined) return undefined;
     return matchPlanQuestions({ store, search: deps.search(), decider: deps.decider() }, questions, {
-      model, site: { purpose: 'ctx_plan', ...(options?.run === undefined ? {} : { run: options.run }) }, signal, nearest: settings.nearest,
+      model, site: { purpose: PLAN_PURPOSE, ...(options?.run === undefined ? {} : { run: options.run }) }, signal, nearest: settings.nearest,
       ...(options?.onCost === undefined ? {} : { onCost: options.onCost }),
     });
   };

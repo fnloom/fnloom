@@ -42,7 +42,7 @@ import ChatTargets from './ChatTargets.vue';
 import PlanResearchApproval from './PlanResearchApproval.vue';
 
 /** The hub's own fns whose approval cards the app draws itself, as a system's approval component would. */
-const HUB_APPROVAL_VIEWS: ReadonlySet<string> = new Set(['hub/ctx_plan_research']);
+const HUB_APPROVAL_VIEWS: ReadonlySet<string> = new Set(['hub/plan_research']);
 
 const props = withDefaults(defineProps<{
   fn: QualifiedName;

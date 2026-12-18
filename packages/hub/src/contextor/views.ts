@@ -63,7 +63,7 @@ export function fnRefusal(record: FnRecord | undefined, session: FnSession | und
 /**
  * Why the model may not have a fn it named whose visibility leaves the model out. An agent the hub runs itself (the chat
  * agents, the plan agent) says so with its description, which names the fn to call instead (the plan agent's names
- * hub/ctx_plan_research), so a model that read the name somewhere goes to the right fn rather than giving up.
+ * hub/plan_research), so a model that read the name somewhere goes to the right fn rather than giving up.
  */
 export function notForModelReason(record: Pick<FnRecord, 'name' | 'decl'>): string {
   if (record.decl.kind !== hub.kinds.llm.name) return 'not for the model';

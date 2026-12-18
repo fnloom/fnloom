@@ -401,7 +401,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   const planned = chat.seedPlan(samplePlan(Date.now()).description, Json.parse(samplePlan(Date.now(), owner())));
   const plans = new PlanDouble(owner(), Date.now(), planned.run);
   // a research waiting for approval, with the hub's own card
-  chat.seedResearch(planned.run, Json.parse(RESEARCH_ARGS(planned.run)), RESEARCH_PREVIEW, { args: wireType(hub.defs.fns.ctx_plan_research.args), locked: ['run', 'focus'] });
+  chat.seedResearch(planned.run, Json.parse(RESEARCH_ARGS(planned.run)), RESEARCH_PREVIEW, { args: wireType(hub.defs.fns.plan_research.args), locked: ['run', 'focus'] });
   // the Context page's group tree: Shared and a family group under it, the person's own, and top-level groups an admin adds
   const owners = new OwnersDouble();
   // a group turned off (and one under it), and a removed system's group offered for clean-up
@@ -656,8 +656,8 @@ export function mockHub(options: MockHubOptions): MockHub {
       // a person's own run: approving a plan's staged context is the plan double's; anything else is generated
       startRun: (io) => {
         // the plan viewer's knobs too
-        if (io.data.fn === 'hub/ctx_plan_knob') return chat.personRun(io.data.fn, io.data.args, Json.parse(plans.knob(PlanKnobArgs.parse(io.data.args), owner())));
-        if (io.data.fn !== 'hub/ctx_plan_approve') return generated.startRun(io);
+        if (io.data.fn === 'hub/plan_knob') return chat.personRun(io.data.fn, io.data.args, Json.parse(plans.knob(PlanKnobArgs.parse(io.data.args), owner())));
+        if (io.data.fn !== 'hub/plan_approve') return generated.startRun(io);
         const result = plans.approve(PlanApproveArgs.parse(io.data.args), owner());
         return chat.personRun(io.data.fn, io.data.args, Json.parse(result));
       },

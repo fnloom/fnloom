@@ -4,14 +4,17 @@ import { FN_RENAME_TABLES, HUB_FN_RENAMES, QUALIFIED_FN_RENAMES, renamedFn, rena
 import { HUB_TABLES } from './records/tables.ts';
 
 describe('the prefix rule\'s renames', () => {
-  it('renames every hub fn about fns to fns_ and every one about context to ctx_', () => {
+  it('renames every hub fn about fns to fns_, every one about context to ctx_ and the plan fns to plan', () => {
     for (const [from, to] of Object.entries(HUB_FN_RENAMES)) {
-      expect(to).toMatch(/^(fns|ctx)_/);
+      expect(to).toMatch(/^(fns_|ctx_|plan$|plan_)/);
       expect(from).not.toBe(to);
     }
     expect(renamedFn('hub/load_fns')).toBe('hub/fns_load');
     expect(renamedFn('hub/load_context')).toBe('hub/ctx_load');
     expect(renamedFn('hub/context_crawl')).toBe('hub/ctx_crawl');
+    expect(renamedFn('hub/ctx_plan')).toBe('hub/plan');
+    expect(renamedFn('hub/ctx_plan_research')).toBe('hub/plan_research');
+    expect(renamedFn('hub/plan_read')).toBe('hub/plan_read');
     // only the hub's: another system's fn of the same local name, a kept name and a new name are as they are
     expect(renamedFn('fs/load_fns')).toBe('fs/load_fns');
     expect(renamedFn('hub/fns_search')).toBe('hub/fns_search');

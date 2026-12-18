@@ -2,7 +2,7 @@
  * The context plans slice, for the Context page and a plan's card: the plans list, one plan
  * as it is now (or as markdown), answering one, what the research form may offer (`planResearchChoices`), and a plan's
  * people-only notes for its viewer (`planNotes`: never read by a model); for
- * admins, the plan agent's settings (`planAgent`, `setPlanAgent`: what `hub/plan_agent_get` and `_set` run). Each runs the operation its hub fn runs (`hub/ctx_plan_get`,
+ * admins, the plan agent's settings (`planAgent`, `setPlanAgent`: what `hub/plan_agent_get` and `_set` run). Each runs the operation its hub fn runs (`hub/plan_get`,
  * `hub/ctx_answer`), as the signed-in person, so the page, the card and the chat never do different things. Everyone
  * signed in may (everyone who can see context). Answering changes the plan run's saved result, which every chat
  * showing the plan hears.

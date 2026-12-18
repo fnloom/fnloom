@@ -52,9 +52,9 @@ export type PlanResearchLimits = z.infer<typeof PlanResearchLimits>;
 
 // ─── Research runs ────────────────────────────────────────────────────────────
 
-/** `hub/ctx_plan_research`: research a plan (or one question of it) and stage what is missing from context. */
+/** `hub/plan_research`: research a plan (or one question of it) and stage what is missing from context. */
 export const PlanResearchArgs = z.object({
-  run: RunId.describe('The plan: the id of the hub/ctx_plan run that made it.'),
+  run: RunId.describe('The plan: the id of the hub/plan run that made it.'),
   focus: QualifiedName.optional().describe('One question of the plan to research, by its context name; leave out to research the whole plan.'),
   guidance: z.string().trim().max(4000).optional().describe('What the person wants looked at, in their words.'),
   model: z.string().trim().min(1).max(200).optional().describe('The model the plan agent uses for this research: a model the person may use (its id as the hub lists it) or a model category. Leave it out for the plan agent\'s settings, else the Plan agent role\'s model.'),
@@ -64,6 +64,16 @@ export const PlanResearchArgs = z.object({
   limits: PlanResearchLimits.optional(),
 });
 export type PlanResearchArgs = z.infer<typeof PlanResearchArgs>;
+
+/**
+ * `research` of `hub/plan`: research the new plan as soon as its first questions are written, with these options (a
+ * research's args without the plan and a question: it researches the whole plan). Its `model` is the plan agent's
+ * for this research, not the planner's (that is `model` of `hub/plan` itself).
+ */
+export const PlanResearchOptions = PlanResearchArgs.omit({ run: true, focus: true }).describe(
+  'Research the plan once its first questions are written: what the plan agent may read and search, where it stages what it finds, its model and its limits (as hub/plan_research takes them). The person approves the research on its card first and may change any of it there.',
+);
+export type PlanResearchOptions = z.infer<typeof PlanResearchOptions>;
 
 /** How a research run ended: it finished, stopped at a limit, failed, or was cancelled. */
 export const PLAN_RESEARCH_STOPS = ['done', 'limit', 'failed', 'cancelled'] as const;
@@ -295,7 +305,7 @@ export type PlanAgentDef = z.infer<typeof PlanAgentDef>;
 /** The hub option an admin's plan agent settings are stored in. */
 export const PLAN_AGENT_OPTION = 'planAgent';
 
-/** The plan agent: the hub's agent a plan's research runs (`hub/ctx_plan_research`), its settings laid over its payload. */
+/** The plan agent: the hub's agent a plan's research runs (`hub/plan_research`), its settings laid over its payload. */
 export const PLAN_AGENT_FN = 'hub/plan_agent';
 
 /**
