@@ -1521,11 +1521,11 @@ const CONTEXT_PLAN_GUIDE = [
   'It works in steps. First the plan model lists every question that must be answered at the request\'s level before a plan can be made: questions for the person, questions about how the systems should be set up, and things that could be researched.',
   'Each question is then matched against the context the hub already keeps, by search and the decision model: a question already answered there is reused with its answer, and one asked before (by another plan) is the same item, so nothing is asked twice.',
   'Then, for each open question, the plan model writes its options and, for each option, the questions that choosing it would raise; those join the plan one level deeper, and so on, breadth first.',
-  `It stops at the first limit reached: \`openQuestions\` (default ${PLAN_LIMIT_DEFAULTS.openQuestions}), \`depth\` (default ${PLAN_LIMIT_DEFAULTS.depth} levels), \`minutes\` (default ${PLAN_LIMIT_DEFAULTS.minutes}) or \`cost\` in US dollars (default ${PLAN_LIMIT_DEFAULTS.cost}). Set smaller limits for a small request. It runs in the background after a short wait and its card shows how far it got.`,
+  `It stops at the first limit reached: \`openQuestions\` (default ${PLAN_LIMIT_DEFAULTS.openQuestions}), \`depth\` (default ${PLAN_LIMIT_DEFAULTS.depth} levels), \`minutes\` (default ${PLAN_LIMIT_DEFAULTS.minutes}) or \`cost\` in US dollars (default ${PLAN_LIMIT_DEFAULTS.cost}). Set smaller limits for a small request. After a short wait it goes on in the background, and its card in the chat fills in live as the questions are written (the person can watch it there): never wait for it, check on it or read it while it is written. Tell the person the plan is being written on its card and end your turn; its result comes to you by itself when it is done.`,
   'The Plan role\'s model writes the questions and options; give `model` (a model the person may use, by its id as the hub lists it, or a model category) only when the person asks for a particular one. A model the hub doesn\'t offer, or one zero data retention rules out, is refused with why. `model` is the planner\'s only: the research\'s model is `research.model`.',
   'Give `research` when the person wants the plan researched too (looked up on the web, in files or data, and staged into context for them to approve): the same options hub/plan_research takes, without the plan (`sources`, `systems`, `target`, and optionally `guidance`, `model` and `limits`). They are checked before planning starts. Once the first questions are written the plan comes back to you at once, and its research starts under it: first its card asks the person to approve it (they see what it would read and where it would stage, and may change that), then the plan agent researches while the plan\'s card shows how it is going. Do not call hub/plan_research for it again.',
   CONTEXT_PLAN_SHAPE,
-  'The plan shows as a card in the chat (answered · open · decisions to make now) with two buttons: Open, which opens the plan viewer, where the person picks options, writes their own detail, plans deeper under a question, researches the plan and approves what research found; and Plan deeper, which goes on where planning stopped. Every plan is also listed on the Context page, under Plans. You do not need to repeat the questions in your reply. Say in a sentence or two what the plan covers and which decisions come first, tell the person to press Open on the plan\'s card to answer them (those are the steps to give; describe no other menus), then wait for them, and read it again with hub/plan_get before you act on it. Made with `research`, also say its research waits for their approval on its card. To research a plan made without it, offer hub/plan_research.',
+  'The plan shows as a card in the chat (answered · open · decisions to make now) with two buttons: Open, which opens the plan viewer, where the person picks options, writes their own detail, plans deeper under a question, researches the plan and approves what research found; and Plan deeper, which goes on where planning stopped. Every plan is also listed on the Context page, under Plans. You do not need to repeat the questions in your reply. Say in a sentence or two what the plan covers and which decisions come first, tell the person to press Open on the plan\'s card to answer them (those are the steps to give; describe no other menus), then end your turn: they answer on the card, not to you. When they come back, read it again with hub/plan_get before you act on it. Made with `research`, also say its research waits for their approval on its card. To research a plan made without it, offer hub/plan_research.',
 ].join(' ');
 
 /** How `hub/ctx_answer` works, for the model. */
@@ -1937,13 +1937,15 @@ const hubContract = system('hub', {
         // it only adds open questions, which no model sees until a person answers them
         tags: [READ_TAG],
         display: 'card',
+        // the person works on it on its card: never folded into a group or the Dense line (`FnDecl.ungrouped`)
+        ungrouped: true,
         limits: { timeout: CONTEXT_PLAN_TIMEOUT },
         // the plan model writes the questions and options, the decision model matches them with context already kept
         roles: ['plan', 'decide'],
       }),
       plan_get: fn({
         description: 'A plan made by hub/plan as it is now (its questions, options, answers and what is ruled out), or the same as markdown.',
-        instructions: `${CONTEXT_PLAN_SHAPE} Use it to see what the person has answered since the plan was made (they answer on its card, so the plan changes without you), before you plan the work itself, or to give the person the plan as text (\`format: "markdown"\`). \`run\` is the id of the hub/plan run that made it.`,
+        instructions: `${CONTEXT_PLAN_SHAPE} Use it to see what the person has answered since the plan was made (they answer on its card, so the plan changes without you), before you plan the work itself, or to give the person the plan as text (\`format: "markdown"\`). \`run\` is the id of the hub/plan run that made it. While its run is still writing it, it gives the plan so far with \`live: true\`: do not poll it then, since the person watches it grow on its card and its result comes to you by itself.`,
         examples: [{ args: { run: 'run_01HZX3' }, note: 'The plan with its answers so far.' }, { args: { run: 'run_01HZX3', format: 'markdown' }, note: 'The plan as markdown, to share.' }],
         args: ginAs(ContextPlanGetArgs),
         returns: ginAs(ContextPlanView),
@@ -1976,6 +1978,8 @@ const hubContract = system('hub', {
         progress: linear,
         tags: [READ_TAG],
         display: 'card',
+        // the person works on it on its card: never folded into a group or the Dense line (`FnDecl.ungrouped`)
+        ungrouped: true,
         limits: { timeout: CONTEXT_PLAN_TIMEOUT },
         roles: ['plan', 'decide'],
       }),
@@ -1990,6 +1994,8 @@ const hubContract = system('hub', {
         returns: ginAs(PlanResearchResult),
         progress: linear,
         display: 'card',
+        // the person works on it on its card: never folded into a group or the Dense line (`FnDecl.ungrouped`)
+        ungrouped: true,
         // the person sees what it would read and where it stages, and may change that before it starts
         approval: { preview: true, remember: false },
         editable: { lock: ['run', 'focus'] },

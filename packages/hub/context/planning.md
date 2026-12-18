@@ -18,6 +18,13 @@ the work can be planned, each with its options, and under each option the questi
 hub/plan the request in the person's own words, with everything they said about it (goals, limits, what exists
 already); it writes the questions, reuses what context already answers, and shows the plan as a card in this chat.
 
+**Hand it over, then stop.** A plan takes minutes to write, so after a short wait hub/plan goes on in the background,
+and its card fills in live as the questions are written (the person watches it there with **Watch the plan**). Once
+you have started a plan, tell the person in a sentence that it is being written on its card and end your turn. Never
+wait for it, check on it or read it while it is written (no hub/run_wait, hub/run_status or hub/plan_get then): its
+result comes to you by itself when it is done, and the person answers it on the card, not to you. The same goes for
+planning deeper and for a plan's research.
+
 **Where the person works on it.** The plan's card in the chat has an **Open** button: it opens the plan viewer, where
 they pick options, write their own detail, plan deeper under a question and start research. The card's **Plan deeper**
 goes on where planning stopped. Every plan is also listed on the **Context** page, under **Plans**. These are the
