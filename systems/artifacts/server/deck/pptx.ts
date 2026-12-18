@@ -18,6 +18,7 @@ import { svgToPng } from '../render/offload.ts';
 import { designLook, type Segment } from './design.ts';
 import type { MadeSlide, ReadPicture, SheetChart, SheetCharts } from './make.ts';
 import type { DeckFront } from './parse.ts';
+import { tidyPptx } from './pptx-tidy.ts';
 import { GUTTER, LOGO_HEIGHT, MARGIN, SLIDE_SIZES, branded, columnCount, lookOf, textSpan } from './typst.ts';
 
 type TextProps = PptxGenJS.TextProps;
@@ -550,8 +551,9 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     }
     if (one.slide.notes !== '') { slide.addNotes(one.slide.notes); }
   }
-  const out = await pptx.write({ outputType: 'uint8array' });
-  if (!(out instanceof Uint8Array)) { throw new Error('pptxgenjs gave no bytes.'); }
+  const written = await pptx.write({ outputType: 'uint8array' });
+  if (!(written instanceof Uint8Array)) { throw new Error('pptxgenjs gave no bytes.'); }
+  const out = tidyPptx(written, deckLook);
   const notes: string[] = [];
   if (seen.includes('maths')) { notes.push('PowerPoint holds the maths as its LaTeX text.'); }
   const named = [...new Set([deckLook.font.ppt, deckLook.heading.ppt])].filter((name) => PPT_STAND_INS[name] !== undefined);

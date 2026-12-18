@@ -154,7 +154,12 @@ export class AbsoluteRemoval {
     const wanted = [...hashes].filter((hash) => !kept.has(hash));
     if (wanted.length > 0) {
       const list = sql.join(wanted.map((hash) => sql`${hash}`));
-      const keeps = { sql: (dialect: StoreSql) => sql<SqlBool>`(${sql.ref('hash')} in (${list}) or ${dialect.anyElement(sql.ref('versions'), '$', (version) => sql<SqlBool>`${dialect.jsonValue(version, '$.content.hash')} in (${list})`)})` };
+      // a value read inside JSON compares with the hashes as the dialect writes a JSON value's cell (Postgres: jsonb,
+      // where a bare text param would be read as JSON and refused)
+      const keeps = { sql: (dialect: StoreSql) => {
+        const cells = sql.join(wanted.map((hash) => sql`${dialect.cell(hash, true)}`));
+        return sql<SqlBool>`(${sql.ref('hash')} in (${list}) or ${dialect.anyElement(sql.ref('versions'), '$', (version) => sql<SqlBool>`${dialect.jsonValue(version, '$.content.hash')} in (${cells})`)})`;
+      } };
       for (let offset = 0; ; offset += KEPT_PAGE) {
         const { items } = await store.lists.find({ table: 'sourceFiles', fields: LEDGER_COLUMNS, filters: [], conditions: [keeps], sort: [], offset, limit: KEPT_PAGE, count: false });
         for (const row of items) {

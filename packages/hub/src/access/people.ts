@@ -16,6 +16,7 @@
 import { reject } from '@ayepi/core';
 import { HUB_OWNER_OPTION, type ActorId, type Capabilities, type CapabilityName, type CapabilityNotice, type UserActor } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
+import { actingAsHub } from '../store/acting.ts';
 import { PAGE } from '../store/rows.ts';
 import type { EventBus } from '../bus.ts';
 
@@ -33,17 +34,21 @@ export const ONE_PERSON_SIGN_IN = 'This hub is for one person, and only its owne
  * The hub's owner, kept in a hub option (`HUB_OWNER_OPTION`) written when the first account is made. A hub from before
  * the option has its owner found once by the rule it always had (the first account made with a password: the setup
  * page or `FNLOOM_ADMIN_*`; else the first person made) and then kept, so a later account never takes it over.
- * Undefined while the hub has no one.
+ * Undefined while the hub has no one. Read as the hub (`actingAsHub`): a person's list asks for it (the people list on a
+ * hub for one person), and under Postgres row-level security a person's read may read neither the hub's options nor
+ * its credentials.
  */
 export async function hubOwner(store: HubStore): Promise<UserActor | undefined> {
-  const kept = await store.table('hubOptions').get(HUB_OWNER_OPTION);
-  if (kept?.key === HUB_OWNER_OPTION) {
-    const actor = await store.table('actors').get(kept.value.user);
-    if (actor?.kind === 'user') return actor;
-  }
-  const found = await firstAccount(store);
-  if (found !== undefined) await keepOwner(store, found.id, Date.now());
-  return found;
+  return actingAsHub(async () => {
+    const kept = await store.table('hubOptions').get(HUB_OWNER_OPTION);
+    if (kept?.key === HUB_OWNER_OPTION) {
+      const actor = await store.table('actors').get(kept.value.user);
+      if (actor?.kind === 'user') return actor;
+    }
+    const found = await firstAccount(store);
+    if (found !== undefined) await keepOwner(store, found.id, Date.now());
+    return found;
+  });
 }
 
 /** Keep `user` as the hub's owner (at first start, as the first account is made). */
