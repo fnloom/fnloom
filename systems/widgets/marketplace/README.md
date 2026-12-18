@@ -10,6 +10,7 @@ again.
 - "Draw my saved revenue widget for this quarter."
 - "Show my project plan as a gantt with dependency arrows, the critical path highlighted and tasks grouped by phase."
 - "Draw my tasks as a graph coloured by state and sized by estimate, with overdue ones ringed."
+- "Make it a stacked bar chart in our brand blue and orange, legend on top, the axis in dollars with the values on the bars."
 
 ## Charts
 
@@ -30,6 +31,9 @@ Fourteen chart families, each with styles to pick from. Two draw plans and links
 
 Columns with these names are used on their own; any other column of the right kind can be chosen in a widget's
 Settings, or asked for when the widget is made.
+
+Any chart can be given its look: the series' colours, where the legend goes (top, bottom, right or hidden), the value
+axis's title, number format (`$#,##0`, `0.0%`) and range, and values written on the bars, points or slices.
 
 ## What it needs
 

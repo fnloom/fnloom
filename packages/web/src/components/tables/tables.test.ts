@@ -69,6 +69,10 @@ describe('widget logic', () => {
     expect(own.map((v) => [v.visual.name, v.visual.label, v.rank.styles[0]])).toEqual([['category', 'Words per note', 'bar'], ['table', 'Table', 'table']]);
     expect(own[0]?.rank.bind['x']).toEqual(['title']);
     expect(offeredVisuals(ranked, [{ visual: 'gone', style: 'x', bind: {} }])).toHaveLength(ranked.length);
+    // a visual's look (a chart's options) is drawn with it as a prop; one without keeps its props as they were
+    const styled = offeredVisuals(ranked, [{ ...SAMPLE_WIDGET.visuals[0], visual: 'category', style: 'bar', bind: {}, options: { legend: 'top' } }]);
+    expect(styled[0]?.visual.props).toMatchObject({ options: { legend: 'top' } });
+    expect(own[0]?.visual.props ?? {}).not.toHaveProperty('options');
   });
 
   it('reads drill levels back, builds the export query and finds row types', () => {

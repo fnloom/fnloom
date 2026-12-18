@@ -16871,7 +16871,9 @@ with ECharts: add `echarts` (an exact version) to the system's `package.json` an
 components it uses from `echarts/core`; the client build bundles it with the system (only `vue` and `@fnloom/sdk` are
 shared with the chat). The component gets `VisualView`: the `table`, its `facts`, the columns bound to each channel
 (`bind`, complete), the `style` picked, the theme's `palette` (`visualTheme(palette)` is an ECharts theme matching the
-widgets system's charts; draw again when the palette changes), the result's `title` and the page's row `opener`. It
+widgets system's charts; draw again when the palette changes), the result's `title`, the page's row `opener` and the
+look the result asks of it (`options`, as the system that draws the visual defines them; the widgets system's charts
+take `ChartOptions`). It
 emits `drill(rowIndex)` when a bar, slice or point is clicked and `range({ from, to })` when the person zooms a time
 axis (`VISUAL_EMITS`). While it draws it may offer the result view's Export image: `inject(VISUAL_IMAGE)` and set a
 PNG/SVG exporter, cleared on unmount; `inject(VISUAL_DRILLABLE)` says whether a click drills. There is no SDK chart wrapper: use ECharts as it is documented. A `veto`
@@ -16965,8 +16967,11 @@ export default client(charts, { visuals: { [HUB_VISUALS]: { bullet: { component:
 ```
 
 **Widgets.** A widget is a fn of the widgets system's kind `widgets/widget` whose payload is a `WidgetSpec` (its
-contract and helpers are the widgets system's own, in `systems/widgets/shared`, not the SDK's): its `source` (a read fn returning a table), its `visuals` (each `{ visual, style, bind }`; a channel left
-out takes the default binding), a plan per source arg (`args`: a chip with a label, choices with their own words and a
+contract and helpers are the widgets system's own, in `systems/widgets/shared`, not the SDK's): its `source` (a read fn returning a table), its `visuals` (each `{ visual, style, bind, options? }`; a channel left
+out takes the default binding; a chart's `options` are its look, `ChartOptions`: `colors` (the series' colours in
+order), `legend` (`top`, `bottom`, `right` or `none`), `axis` (the value axis's `title`, number `format` such as
+`$#,##0` or `0.0%`, `min`, `max`) and `labels` (values on the marks); `chartLook(visual)` resolves them with the
+chart's mark, direction and grouping for code that draws the same chart elsewhere), a plan per source arg (`args`: a chip with a label, choices with their own words and a
 default, `pinned` to a value, or `hidden` when the arg has a default), `presets` (named chips that set several args),
 the `range` args a time or calendar visual drives, the `paging` args (`limit` and `offset`, `WINDOW_ARGS`, which the
 buffered pager drives), `actions`, a `drill` and `live`. Values may be relative dates (`today-7d`,
@@ -17181,10 +17186,12 @@ interface VisualView {
   palette: VisualPalette;
   title?: string | undefined;
   opener?: VisualRowOpener | undefined;
+  /** The look the result asks of it (`OfferedVisual.options`, as the system that draws it defines them); absent: its own. */
+  options?: Readonly<Record<string, Json>> | undefined;
 }
 ```
 
-Refers to: [`ResultFacts`](#core-resultfacts), [`ResultTable`](#core-resulttable), [`VisualBinding`](#core-visualbinding).
+Refers to: [`Json`](#core-json), [`ResultFacts`](#core-resultfacts), [`ResultTable`](#core-resulttable), [`VisualBinding`](#core-visualbinding).
 
 #### `VisualEntry`
 

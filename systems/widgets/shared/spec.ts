@@ -17,12 +17,16 @@ import {
   rowsLine, type ResultTable, type VisualBinding,
 } from '@fnloom/core';
 import { z } from 'zod';
+import { ChartOptions } from './chart-options.ts';
 
 export { WIDGET_KIND, WIDGETS_SYSTEM } from '@fnloom/core';
 
-/** One visual a widget offers (core's `OfferedVisual`). */
-export const WidgetVisual = OfferedVisual;
-export type WidgetVisual = OfferedVisual;
+/**
+ * One visual a widget offers (core's `OfferedVisual`), its `options` a chart's look (`ChartOptions`: colours, legend,
+ * value axis, value labels). Widgets saved before the options have none and draw as they did.
+ */
+export const WidgetVisual = OfferedVisual.extend({ options: ChartOptions.optional() });
+export type WidgetVisual = z.infer<typeof WidgetVisual>;
 /** The source's range args a chart drives. */
 export const WidgetRange = RangeArgs;
 export type WidgetRange = RangeArgs;

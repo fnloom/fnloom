@@ -9,7 +9,7 @@
 import type { Json } from '@fnloom/core';
 import { APP_COMPONENTS } from '@fnloom/sdk';
 import { computed, inject, ref, watch } from 'vue';
-import { a1, chartRange, colName, parseRange, readWorkbook, sheetChartEmbed, shownText, usedArea, type CellFormat, type CellInput, type WidgetEmbed } from '../shared/index.ts';
+import { a1, chartRange, colName, parseRange, readWorkbook, sheetChartEmbed, sheetChartOptions, shownText, usedArea, type CellFormat, type CellInput, type WidgetEmbed } from '../shared/index.ts';
 import WidgetEmbedView from './WidgetEmbedView.vue';
 
 const props = defineProps<{
@@ -123,8 +123,8 @@ async function keep(): Promise<void> {
 function cancel(): void { draft.value = typed(picked.value); }
 
 const charts = computed(() => (sheet.value?.charts ?? []).map((chart) => ({
-  key: `${chart.title}:${chart.range}:${chart.type}`,
-  embed: props.id === undefined || sheet.value === undefined ? undefined : sheetChartEmbed(props.id, chartRange(sheet.value.name, chart.range), chart.type, chart.title),
+  key: `${chart.title}:${chart.range}:${chart.type}:${JSON.stringify(sheetChartOptions(chart) ?? {})}`,
+  embed: props.id === undefined || sheet.value === undefined ? undefined : sheetChartEmbed(props.id, chartRange(sheet.value.name, chart.range), chart.type, chart.title, sheetChartOptions(chart)),
   title: chart.title,
 })));
 </script>

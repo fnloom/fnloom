@@ -1,8 +1,9 @@
 /**
  * A widget's result drawn as an SVG picture on the server, for exports (the artifacts system freezes a widget into a
  * PDF, Word file or HTML page this way): its first chart visual built by the same family builders the client draws
- * with, rendered by ECharts' server-side SVG renderer in a light palette, without animation. A widget whose visuals
- * are only the table is drawn as a plain table picture of its first rows.
+ * with, in its look (`ChartOptions`: colours, legend, value axis, value labels), rendered by ECharts' server-side SVG
+ * renderer in a light palette, without animation. A widget whose visuals are only the table is drawn as a plain table
+ * picture of its first rows.
  */
 import { init } from 'echarts/core';
 import type { Json, ResultTable } from '@fnloom/core';
@@ -10,11 +11,12 @@ import type { VisualPalette } from '@fnloom/sdk';
 import { isChartFamily } from '../shared/charts.ts';
 import type { WidgetResult } from '../shared/spec.ts';
 import { chartTheme } from '../client/charts/echarts-setup.ts';
-import { CHART_BUILDERS } from '../client/charts/families/index.ts';
+import { drawChart } from '../client/charts/chart-options.ts';
+import { CHART_COLOURS } from '../shared/chart-options.ts';
 
 /** The light palette exports are drawn in (the app's light theme). */
 export const EXPORT_PALETTE: VisualPalette = {
-  series: ['#4b5fd0', '#d06a2c', '#1d8a62', '#c2408e', '#2283a8', '#9a8414', '#7a46b5', '#c8414a'],
+  series: [...CHART_COLOURS],
   text: '#1d1f24', muted: '#5b5f69', grid: '#e2e3e7', surface: '#ffffff', up: '#25875a', down: '#c8414a', font: 'Inter, sans-serif', dark: false,
 };
 
@@ -66,9 +68,9 @@ export function widgetSvg(result: WidgetResult, size: { width: number; height: n
   if (chart === undefined || !isChartFamily(chart.visual)) {
     return tableSvg(result.table, size.width);
   }
-  const built = CHART_BUILDERS[chart.visual]({
+  const built = drawChart(chart.visual, {
     table: result.table, facts: result.facts, bind: chart.bind, style: chart.style, palette: EXPORT_PALETTE, phone: false, shift: 0,
-  });
+  }, chart.options);
   if ('problem' in built) { return { problem: built.problem }; }
   const height = built.height ?? size.height;
   const width = size.width;

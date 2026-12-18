@@ -6,7 +6,7 @@
  * (drawn by the widgets system) when the whole sheet is drawn.
  */
 import { sheetChartEmbed } from '../../shared/embeds.ts';
-import { a1, areaText, chartRange, colName, readWorkbook, usedArea, writeWorkbook, type Area, type CellFormat, type Workbook } from '../../shared/sheet.ts';
+import { a1, areaText, chartRange, colName, readWorkbook, sheetChartOptions, usedArea, writeWorkbook, type Area, type CellFormat, type Workbook } from '../../shared/sheet.ts';
 import type { ExportFormat } from '../../shared/types.ts';
 import { str } from '../markdown/typst.ts';
 import { MIMES, normalizeSvg, type Made, type Outside } from '../pipeline.ts';
@@ -120,7 +120,7 @@ async function sheetPicture(input: { id: string; source: string; range?: string 
   const charts: string[] = [];
   if (input.range === undefined && sheet !== undefined) {
     for (const chart of sheet.charts ?? []) {
-      const drawn = await outside.widget(sheetChartEmbed(input.id, chartRange(sheet.name, chart.range), chart.type, chart.title), { width: 640, height: 320 });
+      const drawn = await outside.widget(sheetChartEmbed(input.id, chartRange(sheet.name, chart.range), chart.type, chart.title, sheetChartOptions(chart)), { width: 640, height: 320 });
       if ('problem' in drawn) { notes.push(`The chart "${chart.title}" couldn't be drawn: ${drawn.problem}`); charts.push(`#block(stroke: 0.5pt + luma(180), inset: 8pt)[#text(fill: luma(90))[${escape(`${chart.title}: not drawn`)}]]`); continue; }
       const svg = normalizeSvg(drawn.svg);
       const png = await svgToPng(svg.svg, { width: Math.round(svg.width * 2) });
