@@ -34,6 +34,9 @@ import { rows } from '../store/rows.ts';
 /** How often waits on runs another hub may settle are checked against the store (ms). */
 const WAITER_CHECK = 2_000;
 import { ExecutionQueues, type QueuePorts } from './queues.ts';
+import { envStallWait, stallWaitOf, storedModelWait } from './model-wait.ts';
+import type { StallWait, StreamGuardOptions } from './stream-guard.ts';
+import type { HubCallContext } from './scope.ts';
 import { HubRunService } from './runs.ts';
 import { LedgerSpend } from './spend.ts';
 import { messageOf } from './errors.ts';
@@ -71,7 +74,9 @@ export async function zdrRequired(store: ExecutionInput['store']): Promise<boole
  * built requiring zero data retention while the admin's setting says so (read again on each reload, so changing the
  * setting reloads the providers).
  */
-function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInput, 'log' | 'settings' | 'store'>, pools: ModelPools, cold?: ColdGpuModels): { engine: LlmEngine; providers: ProviderService; watch: (changed: () => void) => () => void } {
+function engineOf(
+  source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInput, 'log' | 'settings' | 'store'>, pools: ModelPools, cold?: ColdGpuModels, guard?: Omit<StreamGuardOptions<HubCallContext>, 'blankRun'>,
+): { engine: LlmEngine; providers: ProviderService; watch: (changed: () => void) => () => void } {
   const { log, settings } = input;
   const still = (): (() => void) => () => {};
   if ('engine' in source) return { engine: source.engine(hooks), providers: { reload: () => Promise.resolve() }, watch: still };
@@ -80,7 +85,7 @@ function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInp
   const models = (): { models?: ModelInfo[] } => list === undefined ? {} : { models: typeof list === 'function' ? list() : list };
   const zdr = { required: false };
   const initial = 'providers' in source ? source.providers : {};
-  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...(cold === undefined ? {} : { cold }), ...models() }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), initial);
+  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...(cold === undefined ? {} : { cold }), ...models() }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN, ...guard }), initial);
   pools.setProviders(initial);
   const readZdr = async (): Promise<void> => { zdr.required = await zdrRequired(input.store).catch(() => zdr.required); };
   // the model pools follow the providers the hub AI is built with (a member that left is no longer offered calls)
@@ -179,9 +184,19 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
     setting: () => gpu, log: input.log, clock: input.clock,
     say: (run, message) => { void runs.progress(RunId.parse(run), { fraction: 0, message }).catch(() => undefined); },
   });
-  const { engine, providers, watch: watchProviders } = engineOf(input.llm, hooks, input, pools, cold);
+  // how long a chat model call may send nothing (the admin's `modelWait` option over the env vars, read again every few
+  // seconds): the stream guard stops a quiet call and its step is tried again; meanwhile the run is told what it waits on
+  let stall: StallWait = envStallWait(input.settings.execution);
+  const readStall = async (): Promise<void> => { stall = stallWaitOf((await storedModelWait(input.store)).value, input.settings.execution); };
+  void readStall().catch(() => undefined);
+  setInterval(() => { void readStall().catch(() => undefined); }, 5_000).unref();
+  const { engine, providers, watch: watchProviders } = engineOf(input.llm, hooks, input, pools, cold, {
+    stall: () => stall,
+    heldUp: (ctx) => ctx.call !== undefined && cold.waiting(ctx.call.run),
+    say: (ctx, message) => { if (ctx.call !== undefined) void runs.progress(ctx.call.run, { fraction: 0, message }).catch(() => undefined); },
+  });
   const models = new ModelResolver(input);
-  const agents: HubAgentLoop = new HubAgentLoop({ ...input, runs, queues, llm: engine, models });
+  const agents: HubAgentLoop = new HubAgentLoop({ ...input, runs, queues, llm: engine, models, waitNote: () => stall.note });
   const hubFns = new HubFns();
   registerRunFns(hubFns, runs);
   hubFns.progressTo((run, report) => runs.progress(run, report));

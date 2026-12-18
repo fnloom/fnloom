@@ -46,7 +46,7 @@ import { AGENT_KIND, type AgentKind, type AgentLoop, type RunInput } from './ind
 import type { ModelResolver } from './models.ts';
 import type { ControlAnswer, Conversation, ExecutionDeps, ExecutionJob, LlmEngine, RunExecutor } from './ports.ts';
 import { transientDelay, type ExecutionQueues } from './queues.ts';
-import { failureKind, failureOf, isRetryNote, isTransient, retryNote, retryWait, StepRetry } from './failures.ts';
+import { failureKind, failureOf, isRetryNote, isTransient, ModelStreamTimeout, retryNote, retryWait, StepRetry } from './failures.ts';
 import { rollUpStep } from './tool-costs.ts';
 import { runTags, tag } from './queue-tags.ts';
 import { DECLINED_CODE, isSubagentAgent, PROPOSED_KEY, selfCallsOf, settledOf, type HubRunService } from './runs.ts';
@@ -171,6 +171,15 @@ export const MAX_ITERATIONS = 'max-iterations';
 /** A fresh agent's state. */
 export const START: AgentState = { iteration: 0, pending: [], anchor: -1, failures: 0 };
 
+/** What a run is told while its next model call waits for a call slot, and while it waits in the queue otherwise. */
+export const QUEUED_NOTE = 'Waiting for a free model slot';
+export const QUEUE_NOTE = 'Waiting in the queue for the model';
+
+/** Whether a progress message is what a run was told while its model call waited in the queue (`#noteQueued`). */
+export function isQueueNote(message: string | undefined): boolean {
+  return message !== undefined && (message.startsWith(QUEUED_NOTE) || message.startsWith(QUEUE_NOTE));
+}
+
 /** Don't wait on it: what ends a hand-over (the person works on it on its card, and its result comes by itself). */
 const DONT_WAIT = 'end your turn now: don\'t wait for it, check on it or read it again (no hub/run_wait, hub/run_status or hub/plan_get). When it is done, its result comes to you by itself.';
 
@@ -282,7 +291,12 @@ export class RunConversation implements Conversation {
 /** What the agent loop uses. */
 export interface AgentLoopDeps extends ExecutionDeps {
   readonly runs: Pick<HubRunService, 'start' | 'get' | 'wait' | 'settle' | 'background' | 'cancel' | 'info' | 'reopen' | 'onSettled'> & Partial<Pick<HubRunService, 'progress' | 'stream'>>;
-  readonly queues: Pick<ExecutionQueues, 'enqueueLlm' | 'cancelRun'>;
+  readonly queues: Pick<ExecutionQueues, 'enqueueLlm' | 'cancelRun'> & Partial<Pick<ExecutionQueues, 'llmBusy'>>;
+  /**
+   * How long a run's next model call may wait in the queue before the run is told so ("Waiting for a free model slot"),
+   * in ms (0: never); read when the call is queued (the model wait setting's note, `model-wait.ts`). Absent: never.
+   */
+  readonly waitNote?: (() => number) | undefined;
   readonly llm: Pick<LlmEngine, 'streamer'> & Partial<Pick<LlmEngine, 'models'>>;
   readonly models: Pick<ModelResolver, 'resolve'>;
   /** How a chat message reads to the LLM (mentions, extras and hooks as tagged blocks). */
@@ -415,8 +429,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (run === undefined || (run.status !== 'running' && run.status !== 'waiting') || this.#stopping.has(id)) return 'done';
     const state = stateOf(run);
     if (state.iteration !== iteration) return 'done';
-    // a step tried again: its "trying again in…" status goes
-    if (run.progress !== undefined && 'fraction' in run.progress && isRetryNote(run.progress.message)) await this.#deps.runs.progress?.(id, { fraction: 0, message: '' }).catch(() => undefined);
+    // a step tried again, or a call that waited in the queue: its "trying again in…" or "Waiting…" status goes
+    if (run.progress !== undefined && 'fraction' in run.progress && (isRetryNote(run.progress.message) || isQueueNote(run.progress.message))) await this.#deps.runs.progress?.(id, { fraction: 0, message: '' }).catch(() => undefined);
     const controller = new AbortController();
     const stop = (): void => { controller.abort(signal.reason); };
     signal.addEventListener('abort', stop, { once: true });
@@ -543,9 +557,12 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const kind = failureKind(error);
     if (!isTransient(kind)) return undefined;
     const { store, settings, log } = this.#deps;
-    const most = settings.execution.FNLOOM_LLM_STEP_RETRIES;
+    // a model that went quiet gets the model wait setting's tries (never more than any step's): each try took minutes
+    const quiet = causeOf(error, ModelStreamTimeout);
+    const most = quiet === undefined ? settings.execution.FNLOOM_LLM_STEP_RETRIES : Math.min(settings.execution.FNLOOM_LLM_STEP_RETRIES, quiet.retries);
     const tries = (await store.table('modelCalls').find({ where: { run: run.id, iteration }, order: [['startedAt', 'desc']], limit: most + 2 })).items;
-    const failed = tries.filter((call) => call.status === 'failed').length;
+    // a quiet call whose provider never closed its stream is still open: it counts as the try it was
+    const failed = tries.filter((call) => call.status === 'failed' || (quiet !== undefined && call.status === 'running')).length;
     if (failed > most) return undefined;
     const wait = retryWait(error, Math.max(1, failed), settings.execution.FNLOOM_LLM_RETRY_WAIT);
     const why = failureOf(error, wait);
@@ -555,7 +572,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       if (last.interaction !== undefined) await store.table('llmInteractions').update(last.interaction, { error: why.error, failure: why.failure }).catch(() => undefined);
     }
     log.warn('agent.retry', { run: run.id, iteration, kind, wait, tries: failed, error: why.error });
-    await this.#deps.runs.progress?.(run.id, { fraction: 0, message: retryNote(why.failure) }).catch(() => undefined);
+    const note = quiet === undefined ? retryNote(why.failure) : `${quiet.short}: trying again in ${String(Math.max(1, Math.round(wait / 1_000)))}s`;
+    await this.#deps.runs.progress?.(run.id, { fraction: 0, message: note }).catch(() => undefined);
     return new StepRetry(wait, why.error);
   }
 
@@ -1439,9 +1457,40 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
    */
   #queue(run: Run, iteration: number, model?: string): void {
     if (this.#stopping.has(run.id)) return;
-    this.#jobs.set(run.id, this.#deps.queues.enqueueLlm({
+    const job = this.#deps.queues.enqueueLlm({
       run: run.id, turn: run.turn, iteration, priority: run.priority, ...(run.session === undefined ? {} : { session: run.session }),
-    }, { tags: [...runTags(run), ...(model === undefined || model === AUTO_MODEL ? [] : [tag.model(model)])] }));
+    }, { tags: [...runTags(run), ...(model === undefined || model === AUTO_MODEL ? [] : [tag.model(model)])] });
+    this.#jobs.set(run.id, job);
+    this.#noteQueued(run.id, iteration, job);
+  }
+
+  /**
+   * Tell a run whose next model call still waits in the queue after the note's time what it waits on, so the chat never
+   * says only "Working…" meanwhile: every call slot busy ("Waiting for a free model slot (4 of 4 in use)"), else its turn
+   * in the queue (a rate limit, a budget's window, another hub taking the work). Said again as the wait goes on; the
+   * call starting clears it (`iterate`). Never said once the run has settled or moved on, or its call is running
+   * (another hub may have taken it).
+   */
+  #noteQueued(run: RunId, iteration: number, job: string): void {
+    const after = this.#deps.waitNote?.() ?? 0;
+    if (after <= 0 || this.#deps.runs.progress === undefined) return;
+    const queuedAt = Date.now();
+    const tell = async (): Promise<void> => {
+      // the call started here (or the run moved on): nothing to say
+      if (this.#jobs.get(run) !== job) return;
+      const row = await this.#deps.runs.get(run);
+      if (row === undefined || isSettled(row.status) || stateOf(row).iteration !== iteration) return;
+      const calling = await this.#deps.store.table('modelCalls').find({ where: { run, iteration, status: 'running' }, limit: 1 });
+      if (calling.items.length > 0 || this.#jobs.get(run) !== job) return;
+      const busy = this.#deps.queues.llmBusy?.();
+      const waited = durationWords(Math.floor((Date.now() - queuedAt) / 1_000) * 1_000);
+      const message = busy !== undefined && busy.running >= busy.max
+        ? `${QUEUED_NOTE} (${String(busy.running)} of ${String(busy.max)} in use, ${waited})`
+        : `${QUEUE_NOTE} (${waited})`;
+      await this.#deps.runs.progress?.(run, { fraction: 0, message });
+      setTimeout(() => { void tell().catch(() => undefined); }, Math.max(after, 5_000)).unref();
+    };
+    setTimeout(() => { void tell().catch(() => undefined); }, after).unref();
   }
 
   /**

@@ -25,6 +25,7 @@ import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
 import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
 import ChatSuggestionsCard from '../admin/components/ChatSuggestionsCard.vue';
+import ModelWaitCard from '../admin/components/ModelWaitCard.vue';
 import NotifyMeSettingsCard from '../admin/components/NotifyMeSettingsCard.vue';
 import ChatNoticesCard from '../components/ChatNoticesCard.vue';
 import ThemePicker from '../components/ThemePicker.vue';
@@ -243,6 +244,7 @@ async function rename(name: string | null): Promise<void> {
           <RequestWarningCard />
           <ModelVisibilityCard />
           <ChatSuggestionsCard />
+          <ModelWaitCard />
           <NotifyMeSettingsCard />
           <UiCard title="Chat compaction" subtitle="When a chat nears its model's window, the model summarizes it and reads that in place of the earlier messages. A person's own settings and a chat's own win over these." data-testid="hub-compaction-card">
             <CompactionSettingsForm

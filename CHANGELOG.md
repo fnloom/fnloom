@@ -5,6 +5,16 @@ same version.
 
 ## Unreleased
 
+- **Fixed: a chat stuck on "Working…" while the model sent nothing**: a chat model call whose stream sends nothing at
+  all (no word, no reasoning) for the first-answer wait, or nothing more for the gap once it started, is now stopped
+  as timed out (its record says so) and the step tried again once, the chat saying "The model didn't answer in 2 min:
+  trying again in 2s"; a second quiet try ends the answer saying the model didn't answer and to try again or pick
+  another model. While a call waits, the line under the answer and the Dense line say what on ("Waiting for the model
+  to answer (30 s)", "The model has gone quiet (40 s)", "Waiting for a free model slot (4 of 4 in use, 20 s)") instead
+  of only "Working…". Admins set it in **Settings › Hub › Waiting on models** (the hub option `modelWait`, new
+  `modelWait` and `setModelWait` endpoints); the defaults are the new `FNLOOM_MODEL_FIRST_TOKEN_WAIT` (2 min),
+  `FNLOOM_MODEL_STREAM_GAP` (2 min), `FNLOOM_MODEL_STALL_RETRIES` (1) and `FNLOOM_MODEL_WAIT_NOTE` (15 s). A call
+  waiting for a GPU worker to start is not timed meanwhile ([Chat](docs/using.md#chat)).
 - **Wait for these**: the chat's **Background** strip has a switch that makes your next message wait for the calls
   running in the background. The hub holds the message (no model is called; it survives closing the tab) until they
   have all ended, failed ones too, then the assistant reads how each ended and your message. A bar above the message

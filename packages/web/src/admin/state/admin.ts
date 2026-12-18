@@ -36,6 +36,7 @@ import { SignInLimitsStore } from './sign-in-limits.ts';
 import { DataQueryStore } from './data-query.ts';
 import { SignInAppsStore } from './sign-in-apps.ts';
 import { ChatSuggestionsStore } from './chat-suggestions.ts';
+import { ModelWaitStore } from './model-wait.ts';
 import { ModelRolesStore } from './roles.ts';
 import { ActorSettingsStore } from './settings.ts';
 import { ReviewStore } from './review.ts';
@@ -120,6 +121,7 @@ export class AdminStore {
   readonly signInApps: SignInAppsStore;
   /** Chat suggestions after an agent's turn (Settings › Hub). */
   readonly chatSuggestions: ChatSuggestionsStore;
+  readonly modelWait: ModelWaitStore;
 
   constructor(deps: AdminDeps) {
     const { api } = deps;
@@ -162,6 +164,7 @@ export class AdminStore {
     this.dataQuery = new DataQueryStore(api);
     this.signInApps = new SignInAppsStore(api);
     this.chatSuggestions = new ChatSuggestionsStore(api);
+    this.modelWait = new ModelWaitStore(api);
     this.fns = new Paged({
       fetch: (query, cursor, limit) => api.fns.call({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }),
       key: (fn) => fn.name,

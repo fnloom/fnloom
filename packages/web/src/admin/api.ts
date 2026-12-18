@@ -183,6 +183,8 @@ function hubCallers(hub: Hub) {
     // chat suggestions after an agent's turn: on or off, how many, how much of the conversation the model reads
     chatSuggestions: hub.caller('chatSuggestions', { dedupe: true }),
     setChatSuggestions: hub.caller('setChatSuggestions'),
+    modelWait: hub.caller('modelWait', { dedupe: true }),
+    setModelWait: hub.caller('setModelWait'),
   };
 }
 

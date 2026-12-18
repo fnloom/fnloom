@@ -4,7 +4,7 @@
  * step is worth trying again after a wait (a rate limit, an overloaded provider, a dropped stream), which the agent
  * loop does instead of failing the run (`transientDelay`).
  */
-import { FAILURE_WORDS, type ModelCallFailure, type ModelFailureKind, type ModelStopper } from '@fnloom/core';
+import { durationWords, FAILURE_WORDS, type ModelCallFailure, type ModelFailureKind, type ModelStopper } from '@fnloom/core';
 import { RunStopped } from './errors.ts';
 
 /** The most a provider's own wait (`retry-after`) is waited before the hub tries again. */
@@ -114,6 +114,31 @@ export class StepRetry extends Error {
   constructor(wait: number, why: string) {
     super(`the model call failed (${why}); trying again in ${Math.max(1, Math.round(wait / 1_000))}s`);
     this.wait = wait;
+  }
+}
+
+/**
+ * A chat model call the stream guard stopped because the model went quiet (`stream-guard.ts`): it sent nothing at all
+ * for the first-token wait (`first`), or nothing more for the gap (`gap`). Its name says timeout, so it is a passing
+ * failure (`failureKind` → `timeout`): the step is tried again at most `retries` more times, then the run fails with
+ * `message`, which tells the person what to do.
+ */
+export class ModelStreamTimeout extends Error {
+  override readonly name = 'ModelStreamTimeout';
+  readonly phase: 'first' | 'gap';
+  readonly waited: number;
+  readonly retries: number;
+  /** The few words the chat shows while the step waits to be tried again. */
+  readonly short: string;
+
+  constructor(phase: 'first' | 'gap', waited: number, retries: number) {
+    const time = durationWords(waited);
+    const short = phase === 'first' ? `The model didn't answer in ${time}` : `The model stopped sending for ${time}`;
+    super(`${short}, so the hub stopped waiting. Try again, or pick another model for this chat.`);
+    this.phase = phase;
+    this.waited = waited;
+    this.retries = retries;
+    this.short = short;
   }
 }
 

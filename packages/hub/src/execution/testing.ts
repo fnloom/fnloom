@@ -74,7 +74,20 @@ export const TEST_MODEL: ModelInfo = {
  * when the request arrives (to change the world between building a request and the model's answer, or to hold the
  * answer back until a test lets it go).
  */
-export type ScriptedReply = Array<Chunk | Error> | Error | (() => Array<Chunk | Error> | Error | Promise<Array<Chunk | Error> | Error>);
+export type ScriptedReply = Array<Chunk | Error> | Error | ((signal?: AbortSignal) => Array<Chunk | Error> | Error | Promise<Array<Chunk | Error> | Error>);
+
+/**
+ * A reply from a model that goes quiet: nothing comes until the call is aborted, then the request fails as a
+ * provider's does when its request is aborted. `after`: chunks sent first (it goes quiet part way).
+ */
+export function hangs(after: Chunk[] = []): ScriptedReply {
+  return [...after, new Quiet()];
+}
+
+/** Where a scripted reply goes quiet (`hangs`): nothing more until the call is aborted. */
+export class Quiet extends Error {
+  override readonly name = 'Quiet';
+}
 
 /** A reply that says some text. */
 export function says(text: string, cost = 0.001): Chunk[] {
@@ -91,6 +104,12 @@ export function calls(tools: ReadonlyArray<readonly [string, Json]>, cost = 0.00
   });
   chunks.push({ finishReason: 'tool_calls', usage: { text: { input: 20, output: 10 }, cost } });
   return chunks;
+}
+
+/** The abort signal on a call's context, if it carries one. */
+function signalOf(ctx: unknown): AbortSignal | undefined {
+  const signal: unknown = typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, 'signal') : undefined;
+  return signal instanceof AbortSignal ? signal : undefined;
 }
 
 /** An aeye provider that streams scripted replies, in order, and keeps every request it was sent. */
@@ -117,19 +136,25 @@ export class ScriptedProvider implements Provider<Record<string, never>> {
   }
 
   createStreamer() {
-    return (request: Request, _ctx: unknown, _metadata?: unknown, signal?: AbortSignal): AsyncGenerator<Chunk, Response> => this.#stream(request, signal);
+    // aeye hands a provider's streamer the call's signal on its context, as real providers read it (`signal || ctx.signal`)
+    return (request: Request, ctx: unknown, _metadata?: unknown, signal?: AbortSignal): AsyncGenerator<Chunk, Response> => this.#stream(request, signal ?? signalOf(ctx));
   }
 
   async *#stream(request: Request, signal: AbortSignal | undefined): AsyncGenerator<Chunk, Response> {
     this.requests.push(request);
     const next = this.replies.shift();
     if (next === undefined) throw new Error('the scripted provider has no reply left');
-    const reply = typeof next === 'function' ? await next() : next;
+    const reply = typeof next === 'function' ? await next(signal) : next;
     if (reply instanceof Error) throw reply;
     const sent: Chunk[] = [];
     for (const chunk of reply) {
       await Promise.resolve();
       if (signal?.aborted === true) break;
+      // quiet: nothing more until the request is aborted, which then fails as a provider's aborted request does
+      if (chunk instanceof Quiet) {
+        await new Promise<void>((resolve) => { if (signal?.aborted === true) resolve(); else signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
+        throw Object.assign(new Error('Request aborted'), { name: 'AbortError' });
+      }
       // an error part way: the stream drops after what came before it
       if (chunk instanceof Error) throw chunk;
       sent.push(chunk);

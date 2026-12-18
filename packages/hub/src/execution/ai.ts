@@ -38,7 +38,7 @@ import type { EventBus } from '../bus.ts';
 import type { ColdGpuModels } from '../models/cold-gpu.ts';
 import { routedProvider, type ModelPools, type PoolLease } from '../models/pools.ts';
 import { requestToWire, responseToWire, tokensOf, usageToWire } from './wire.ts';
-import { failureOf, stopperOf } from './failures.ts';
+import { failureOf, ModelStreamTimeout, stopperOf } from './failures.ts';
 import { recordToolCosts } from './tool-costs.ts';
 import type { HubStore } from '../store/index.ts';
 
@@ -316,6 +316,8 @@ export class HubAiHooks {
       // what stopped it: the step's own signal says why (a newer message, the person, a limit), else aeye's
       const signal = 'signal' in ctx && ctx.signal instanceof AbortSignal ? ctx.signal : undefined;
       const reason: unknown = call.scope?.signal?.aborted === true ? call.scope.signal.reason : signal?.reason;
+      // the stream guard stopped it because the model went quiet: a failure (timed out), tried again as one
+      if (reason instanceof ModelStreamTimeout) return this.#finish(call, { status: 'failed', response, cost, usage, ...failureOf(reason) });
       const by = stopperOf(reason);
       return this.#finish(call, { status: 'aborted', response, cost, usage, error: STOPPER_WORDS[by], failure: { kind: 'stopped', by } });
     }
@@ -734,8 +736,8 @@ export class AeyeLlm implements RefreshableEngine {
   #views = new WeakMap<ModelInfo, ModelView | null>();
   #viewsFor = '';
 
-  /** `guard`: the stream guard's settings (`stream-guard.ts`); `FNLOOM_STREAM_BLANK_RUN`'s default when absent. */
-  constructor(ai: HubAi, guard: StreamGuardOptions = { blankRun: executionEnv.get('FNLOOM_STREAM_BLANK_RUN') }) {
+  /** `guard`: the stream guard's settings (`stream-guard.ts`); `FNLOOM_STREAM_BLANK_RUN`'s default, and no waits, when absent. */
+  constructor(ai: HubAi, guard: StreamGuardOptions<HubCallContext> = { blankRun: executionEnv.get('FNLOOM_STREAM_BLANK_RUN') }) {
     this.#ai = ai;
     this.streamer = guardStream(ai.chat.createStreamer(), guard);
   }

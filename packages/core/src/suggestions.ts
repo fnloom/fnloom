@@ -14,6 +14,7 @@ import { RoleModel } from './model-calls.ts';
 import { HUB_OWNER_OPTION, PROXY_TRUST_OPTION, ProxyTrust, SIGN_IN_LIMITS_OPTION, SIGN_IN_POLICY_OPTION, SignInLimits, SignInPolicy } from './sign-in.ts';
 import { OUTSIDE_IMAGES_OPTION, OutsideImages } from './urls.ts';
 import { CHAT_SUGGESTIONS_OPTION, ChatSuggestionsSetting } from './chat-suggestions.ts';
+import { MODEL_WAIT_OPTION, ModelWaitSetting } from './model-wait.ts';
 import { HTTPS_OPTION } from './https.ts';
 import { NEW_CONTEXT_STATUS_OPTION, NewContextStatus } from './context-questions.ts';
 import { ZDR_OPTION, ZdrSetting } from './zdr.ts';
@@ -227,6 +228,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal('suggestDecision'), value: StoredSuggestDecision, setBy: ActorId, updatedAt: Timestamp }),
   /** Chat suggestions after an agent's turn: on or off, how many, and how much of the conversation the model reads (`chat-suggestions.ts`). */
   z.object({ key: z.literal(CHAT_SUGGESTIONS_OPTION), value: ChatSuggestionsSetting, setBy: ActorId, updatedAt: Timestamp }),
+  /** How long a chat model call may send nothing before it is stopped and its step tried again (`model-wait.ts`). */
+  z.object({ key: z.literal(MODEL_WAIT_OPTION), value: ModelWaitSetting, setBy: ActorId, updatedAt: Timestamp }),
   z.object({ key: z.literal('autoClassifier'), value: AutoClassifier, setBy: ActorId, updatedAt: Timestamp }),
   /** Who filters the hits of a search of fns, and of context (`SearchDecision`). */
   z.object({ key: z.literal(SEARCH_DECISION_OPTIONS.fn), value: SearchDecision, setBy: ActorId, updatedAt: Timestamp }),

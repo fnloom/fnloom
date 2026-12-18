@@ -3,7 +3,7 @@
  * and a schema change breaks the fixtures), fake admin callers answering from in-memory lists, live channels a test
  * pushes into, and the admin store built on them. The mock hub's admin data is made from the same builders.
  */
-import { ActorId, CHAT_SUGGESTIONS_DEFAULT, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, RECORDS_QUERY_DEFAULTS, recordsQueryEffective, SignInLimits, type ChatSuggestionsView, type ModelsSyncView, type SignInAppView } from '@fnloom/core';
+import { ActorId, CHAT_SUGGESTIONS_DEFAULT, effectiveModelWait, type ModelWaitView, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, RECORDS_QUERY_DEFAULTS, recordsQueryEffective, SignInLimits, type ChatSuggestionsView, type ModelsSyncView, type SignInAppView } from '@fnloom/core';
 import {
   Actor, ActorSetting, AutoClassifier, FnRecord, ImportReport, ModelCategory, PairingRequest, Policy, PriorityRule, ResourceRecord, SystemView,
   InjectionView, InstanceName, QualifiedName, SystemName, type LlmInteraction, type SystemCounts, type UserEvent,
@@ -322,6 +322,7 @@ export function fakeAdminApi() {
     // how sign-ins to providers are made
     ...fakeSignInAppsApi(),
     ...fakeChatSuggestionsApi(),
+    ...fakeModelWaitApi(),
   };
 }
 
@@ -331,6 +332,16 @@ export function fakeChatSuggestionsApi() {
   return {
     chatSuggestions: fakeCaller<'chatSuggestions'>(() => Promise.resolve(view)),
     setChatSuggestions: fakeCaller<'setChatSuggestions'>(({ value }) => { view = { value, setBy: ActorId.parse('act_admin'), updatedAt: 1 }; return Promise.resolve(view); }),
+  };
+}
+
+/** Fake model wait callers: the defaults until set; setting it keeps it. */
+export function fakeModelWaitApi() {
+  const defaults = { firstToken: 120, gap: 120, retries: 1, note: 15 };
+  let view: ModelWaitView = { value: {}, effective: defaults, defaults };
+  return {
+    modelWait: fakeCaller<'modelWait'>(() => Promise.resolve(view)),
+    setModelWait: fakeCaller<'setModelWait'>(({ value }) => { view = { value, effective: effectiveModelWait(value, defaults), defaults, setBy: ActorId.parse('act_admin'), updatedAt: 1 }; return Promise.resolve(view); }),
   };
 }
 

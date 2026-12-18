@@ -125,6 +125,8 @@ export class ExecutionQueues {
   readonly #llmWork;
   /** Holding: the engine takes no new work (in-flight work keeps its leases and finishes). */
   #held = false;
+  /** Model calls running on this hub's call slots now (agent iterations and forwarded system requests). */
+  #llmRunning = 0;
 
   constructor(deps: Pick<ExecutionBase, 'settings' | 'log'>, ports: QueuePorts, handlers: QueueHandlers) {
     this.#deps = deps;
@@ -142,6 +144,7 @@ export class ExecutionQueues {
       return ctx.void();
     }, { retry: { attempts: 1 }, doer: unlimitedDoer(), logContext: (job) => ({ run: job.run }) });
     this.#llmWork = defineWork('llm', async (job: LlmJob, ctx) => {
+      this.#llmRunning += 1;
       try {
         await during('model call', () => this.#handlers.llm(job, ctx.signal));
       } catch (error) {
@@ -149,6 +152,8 @@ export class ExecutionQueues {
         if (delay === undefined) throw error;
         this.#deps.log.info('llm.deferred', { run: job.run, iteration: job.iteration, delay });
         throw new WorkDelayError({ delay });
+      } finally {
+        this.#llmRunning -= 1;
       }
       return ctx.void();
     }, { retry: { attempts: 1 }, doer: this.#llmDoer, logContext: (job) => ({ run: job.run, turn: job.turn, iteration: job.iteration }) });
@@ -183,6 +188,11 @@ export class ExecutionQueues {
   /** Queue an agent iteration; returns the work item id. */
   enqueueLlm(job: LlmJob, options: JobOptions = {}): string {
     return this.#work.enqueue(this.#llmWork(job), { priority: priorityRank(job.priority), ...(job.session === undefined ? {} : { group: job.session }), ...options }).id;
+  }
+
+  /** The model calls running on this hub's call slots now, and how many slots there are (`FNLOOM_LLM_CONCURRENCY`). */
+  llmBusy(): { readonly running: number; readonly max: number } {
+    return { running: this.#llmRunning, max: this.#deps.settings.queue.FNLOOM_LLM_CONCURRENCY };
   }
 
   /** Cancel a queued or running job; false when it has already finished. */
@@ -261,7 +271,14 @@ export class ExecutionQueues {
 
   /** Run an LLM call on the shared LLM doer, at a priority (forwarded system requests use this). */
   llm<T>(priority: Priority, task: () => Promise<T>): Promise<T> {
-    return doWith(this.#llmDoer, task, { priority: priorityRank(priority) });
+    return doWith(this.#llmDoer, async () => {
+      this.#llmRunning += 1;
+      try {
+        return await task();
+      } finally {
+        this.#llmRunning -= 1;
+      }
+    }, { priority: priorityRank(priority) });
   }
 
   /** Run a run's work in its system's slots, so no system runs more than its share at once. */

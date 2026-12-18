@@ -65,6 +65,8 @@ export class ColdGpuModels {
   readonly #o: ColdGpuOptions;
   /** Models found cold (no server answered within the limit), by key, since when. */
   readonly #cold = new Map<string, number>();
+  /** Runs whose call waits for a GPU worker now, until when (their next try): the stream guard doesn't time them meanwhile. */
+  readonly #waiting = new Map<string, number>();
 
   constructor(options: ColdGpuOptions) {
     this.#o = options;
@@ -89,6 +91,15 @@ export class ColdGpuModels {
     return fallback === undefined || fallback === `${provider}/${model}` ? undefined : fallback;
   }
 
+  /** Whether a run's model call is waiting for a GPU worker to start now (it says so itself, so it isn't timed as quiet). */
+  waiting(run: string): boolean {
+    const until = this.#waiting.get(run);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.#waiting.delete(run);
+    return false;
+  }
+
   /** Whether a model is cold now. */
   cold(provider: string, model: string): boolean {
     return this.#cold.has(`${provider}/${model}`);
@@ -111,6 +122,8 @@ export class ColdGpuModels {
       }
       if (!told.said && call.run !== undefined) { told.said = true; this.#o.say?.(call.run, COLD_GPU_MESSAGE); }
       if (!told.said && background) { told.said = true; this.#o.log.info('models.gpu.waiting', { model: name }); }
+      // the wall clock, as the stream guard's: held until a little past the next try
+      if (call.run !== undefined) this.#waiting.set(call.run, Date.now() + every + 5_000);
       await new Promise((resolve) => setTimeout(resolve, every));
     };
     /** Past the limit: the fallback this call may use, or the error saying why there is none. */

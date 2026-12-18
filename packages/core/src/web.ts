@@ -16,6 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
+import { ModelWaitSetting, ModelWaitView } from './model-wait.ts';
 import { AnswerNotice, NoticeAnswered, NoticeReplyView, NotifyMePerson, NotifyMePersonView, NotifyMeSettings, NotifyMeSettingsView, RespondNotice } from './notify-me.ts';
 import { AnswerModels, AnswerModelsQuery, ChatModelView, ModelVisibility, ModelVisibilityView } from './model-visibility.ts';
 import { HttpsView, PhoneSignInMade } from './https.ts';
@@ -1461,6 +1462,26 @@ export const chatSuggestionsSlice = mergeSpecs(
   }),
 );
 
+/**
+ * How long the hub waits on a chat model call's stream (`model-wait.ts`): everyone signed in reads the setting; admins
+ * set it (seconds before a call that sends nothing is stopped and tried again, how many tries, and when the chat says
+ * it is still waiting).
+ */
+export const modelWaitSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      /** The model wait setting, what is in force, the hub's defaults, and who set it. */
+      modelWait: { body: z.object({}), response: ModelWaitView, ws: 'modelWait' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** Set how long a chat model call may send nothing before it is stopped and its step tried again (unset fields: the hub's defaults). */
+      setModelWait: { body: z.object({ value: ModelWaitSetting }), response: ModelWaitView, ws: 'setModelWait' },
+    }),
+  }),
+);
+
 /** An admin's edit of an action's templates: saved when every template passes its check, else the problems and nothing saved. */
 export const ActionTemplatesEdit = z.object({ view: ActionTemplatesView, problems: z.array(ActionTemplateProblem) });
 export type ActionTemplatesEdit = z.infer<typeof ActionTemplatesEdit>;
@@ -2071,7 +2092,7 @@ export type HubWebSlices = readonly [
   typeof contextSlice, typeof contextReviewSlice, typeof contextOwnersSlice, typeof contextSourcesSlice, typeof contextPlanSlice,
   typeof contextInsightSlice, typeof contextorSlice, typeof modelsSlice, typeof metricsSlice, typeof mcpsSlice,
   typeof packagingSlice, typeof querySlice, typeof suggestionsSlice, typeof autoPairSlice,
-  typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof actionMessagesSlice, typeof httpsSlice, typeof chatSuggestionsSlice,
+  typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof actionMessagesSlice, typeof httpsSlice, typeof chatSuggestionsSlice, typeof modelWaitSlice,
   typeof compactionSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof calendarSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
@@ -2084,7 +2105,7 @@ export type HubWebSlices = readonly [
 export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
   resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice,
-  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, compactionSlice, chatViewSlice,
+  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, modelWaitSlice, compactionSlice, chatViewSlice,
   accessSlice, connectionsSlice, pickerSlice, calendarSlice,
   approvalsSlice, registriesSlice, fnsSlice,
   explorerSlice,

@@ -754,7 +754,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-439 endpoints and 4 event channels; 184 endpoints are for admins only, and 134 are also hub fns.
+441 endpoints and 4 event channels; 185 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1188,6 +1188,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `chatSuggestions` | POST | signed in | `{}` | `ChatSuggestionsView` |  | The chat suggestions setting, with who set it. |
 | `setChatSuggestions` | POST | signed in, admin | `{ value: ChatSuggestionsSetting }` | `ChatSuggestionsView` |  | Set chat suggestions: on or off, at most how many per turn (0 offers none), and how much of the conversation the model reads. |
+
+### `modelWait`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `modelWait` | POST | signed in | `{}` | `ModelWaitView` |  | The model wait setting, what is in force, the hub's defaults, and who set it. |
+| `setModelWait` | POST | signed in, admin | `{ value: ModelWaitSetting }` | `ModelWaitView` |  | Set how long a chat model call may send nothing before it is stopped and its step tried again (unset fields: the hub's defaults). |
 
 ### `compaction`
 

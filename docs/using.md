@@ -140,6 +140,18 @@ again as it was. In the run tree each step is one model call: "attempts: 3 (2 fa
 stopped it (the person, a newer message, a limit), the provider's own words, and what every try was billed together.
 The tree's summary counts the retries.
 
+**A model that goes quiet** is not waited on forever. A call that sends nothing at all (no word, no reasoning) for two
+minutes after it went out, or stops sending for two minutes part way, is stopped as timed out and the step is tried
+once more, the chat saying so ("The model didn't answer in 2 min: trying again in 2s"); if that try goes quiet too, the
+answer stops with "The model didn't answer in 2 min, so the hub stopped waiting. Try again, or pick another model for
+this chat." Meanwhile the line under the answer (and the Dense line) says what it waits on instead of only "Working…":
+"Waiting for the model to answer (30 s)", "The model has gone quiet (40 s)", or, when every model call slot is busy,
+"Waiting for a free model slot (4 of 4 in use, 20 s)". A model on a GPU worker that is starting waits that out first.
+Admins set the waits in **Settings › Hub › Waiting on models**: seconds before a first answer, seconds an answer may
+stop part way, how many more tries, and when the chat says what it waits on; 0 turns a wait off, and a blank field uses
+the hub's default (`FNLOOM_MODEL_FIRST_TOKEN_WAIT`, `FNLOOM_MODEL_STREAM_GAP`, `FNLOOM_MODEL_STALL_RETRIES`,
+`FNLOOM_MODEL_WAIT_NOTE`).
+
 The line under a working answer says what its calls are doing now. A call that failed and was tried again (the agent
 fixed its args, or ran it once more) leaves the line as soon as the next try starts; its row in the chat keeps the
 failure. A call that failed for good shows on the line for a moment, then only on its row.

@@ -5788,6 +5788,44 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "modelWait": {
+      "method": "POST",
+      "path": "/modelWait",
+      "ws": "modelWait",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setModelWait": {
+      "method": "POST",
+      "path": "/setModelWait",
+      "ws": "setModelWait",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "compactions": {
       "method": "POST",
       "path": "/compactions",

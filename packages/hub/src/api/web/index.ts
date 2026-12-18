@@ -49,6 +49,7 @@ import { spendingPlugin } from './spending.ts';
 import { modelVisibilityPlugin } from './model-visibility.ts';
 import { limitsPlugin } from './limits.ts';
 import { chatSuggestionsPlugin } from './chat-suggestions.ts';
+import { modelWaitPlugin } from './model-wait.ts';
 import { actionMessagesPlugin } from './action-messages.ts';
 import { compactionPlugin } from './compaction.ts';
 import { chatViewPlugin } from './chat-view.ts';
@@ -170,6 +171,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     modelVisibilityPlugin(hub, systems),
     limitsPlugin(hub, systems),
     chatSuggestionsPlugin(hub, systems),
+    modelWaitPlugin(hub, systems),
     actionMessagesPlugin(hub, systems),
     compactionPlugin(hub, systems),
     chatViewPlugin(hub, systems),
