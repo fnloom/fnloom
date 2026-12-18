@@ -591,6 +591,11 @@ happens, each message with who wrote it.
   mine** to change it. Install `web` too and every kind of Mermaid diagram draws, and web pages can be drawn as PNG or
   PDF (without it: flowchart, state, sequence, class, ER and xychart diagrams; pages export as HTML only). Charts in a
   sheet, document or deck come from the widgets system.
+  Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
+  (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
+  backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such
+  as three columns, a comparison, a big number and an agenda. Ask for them in words ("dark theme in our brand orange,
+  logo bottom right"). The PowerPoint file names the deck's fonts, so a computer without them shows a close stand-in.
 - **Charts:** every chart comes from the widgets system, which `fnloom system install database` installs with it.
   When a fn returns rows, the result's 3-dot menu → **Settings** offers the charts that fit them (bars, lines, pies,
   calendars, timelines, networks, trees, gauges, candles, ranges, profiles, progress and more, each with its styles).

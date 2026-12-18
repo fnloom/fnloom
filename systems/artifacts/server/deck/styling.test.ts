@@ -1,0 +1,384 @@
+/**
+ * Deck styling: the look (themes, custom colours, fonts, scale) and brand in front matter, per-slide looks, picture
+ * placement, layouts, callouts, panels and table looks, read the same way by the slide design, written by the ops,
+ * checked (contrast, bad values), and drawn by every renderer: Typst markup and a real compile, a PowerPoint file
+ * opened as the zip it is (masters, backgrounds, pictures, native charts), and one HTML file.
+ */
+import { inflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { boxColors, calloutColors, contrast, contrastOn, DECK_THEMES, hexColor, readDim, readFill, readPictureAlt, resolveLook, THEME_PRESETS } from '../../shared/deck-look.ts';
+import type { CheckDeps } from '../check.ts';
+import { parseDoc } from '../markdown/parse.ts';
+import type { Outside } from '../pipeline.ts';
+import { slideDesign } from './design.ts';
+import { checkDeck, insertSlide, makeDeckFile, parseDeck, readSlide, replaceSlide, setDeckBrand, setDeckStyle } from './index.ts';
+import { makeSlides } from './make.ts';
+import { deckTypst } from './typst.ts';
+
+const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#0ea5e9"/></svg>';
+const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#e11d48"/></svg>';
+const CHART = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#4b5fd0"/></svg>';
+const SHEET = 'rec_01JSHE0000000000000000000';
+
+/** An outside with pictures, a widget drawer and a sheet's range as a table. */
+function outside(over: Partial<Outside> = {}): Outside {
+  return {
+    browserMermaid: () => Promise.resolve(undefined),
+    widget: () => Promise.resolve({ svg: CHART, width: 400, height: 200, title: 'Sales', readAt: Date.UTC(2026, 11, 1) }),
+    resource: (uri) => Promise.resolve({ bytes: new TextEncoder().encode(uri.includes('logo') ? LOGO : PHOTO), mime: 'image/svg+xml' }),
+    sheetTable: () => Promise.resolve({
+      columns: [{ name: 'c1', label: 'Month', kind: 'text', nullable: false }, { name: 'c2', label: 'Budget', kind: 'integer', nullable: false }, { name: 'c3', label: 'Actual', kind: 'integer', nullable: false }],
+      rows: [['Jan', 120, 110], ['Feb', 130, 142]], offset: 0, total: 2, truncated: false, sort: [],
+    }),
+    ...over,
+  };
+}
+
+/** A matcher for text matching a pattern, typed as what it stands in for. */
+const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
+
+const deps: CheckDeps = { mermaid: () => Promise.resolve({ ok: true, type: 'flowchart-v2' }) };
+
+/** Every entry of a zip by name. */
+function zipEntries(zip: Uint8Array): Map<string, string> {
+  const buffer = Buffer.from(zip);
+  const out = new Map<string, string>();
+  const end = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = buffer.readUInt16LE(end + 10);
+  let at = buffer.readUInt32LE(end + 16);
+  for (let index = 0; index < count; index += 1) {
+    const method = buffer.readUInt16LE(at + 10);
+    const size = buffer.readUInt32LE(at + 20);
+    const nameLength = buffer.readUInt16LE(at + 28);
+    const extra = buffer.readUInt16LE(at + 30);
+    const comment = buffer.readUInt16LE(at + 32);
+    const local = buffer.readUInt32LE(at + 42);
+    const name = buffer.toString('utf8', at + 46, at + 46 + nameLength);
+    const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+    const data = buffer.subarray(start, start + size);
+    out.set(name, (method === 8 ? inflateRawSync(data) : data).toString('utf8'));
+    at += 46 + nameLength + extra + comment;
+  }
+  return out;
+}
+
+const DECK = `---
+title: Tour
+theme: paper
+accent: "#0f766e"
+headingFont: condensed
+scale: large
+footer: ACME review
+logo: hub://resources/logo.svg
+logoAt: bottom-left
+---
+
+<!-- slide: cover -->
+<!-- layout: title-image -->
+# Spring launch
+
+March
+
+![Hills](hub://resources/hills.svg)
+
+---
+
+<!-- slide: number -->
+<!-- layout: big-number -->
+# 42%
+
+of new customers came from referrals
+
+---
+
+<!-- slide: three -->
+<!-- layout: three-column -->
+# Pillars
+
+A
+
+<!-- column -->
+
+B
+
+<!-- column -->
+
+C
+
+---
+
+<!-- slide: compare -->
+<!-- layout: comparison -->
+# Before and after
+
+## Before
+- Manual
+
+<!-- column -->
+
+## After
+- Live
+
+---
+
+<!-- slide: agenda -->
+<!-- layout: agenda -->
+# Agenda
+
+- One
+- Two
+
+---
+
+<!-- slide: notes -->
+# Notes
+
+> [!tip] Pro tip
+> Share it.
+
+> Just a quote.
+
+<!-- box: accent -->
+**Goal:** fifty.
+<!-- /box -->
+
+<!-- table: striped -->
+| Month | Sales |
+|:--|--:|
+| Jan | 10 |
+| Feb | 14 |
+
+---
+
+<!-- slide: split -->
+# The view
+
+- Clear
+
+![bg right:40% contain](hub://resources/hills.svg)
+
+---
+
+<!-- slide: backdrop -->
+<!-- layout: section -->
+<!-- dim: 45% -->
+# Part two
+
+![bg](hub://resources/city.svg)
+
+---
+
+<!-- slide: own -->
+<!-- background: gradient:#0f766e,#1e3a8a -->
+<!-- color: #ffffff -->
+<!-- align: center -->
+# Its own
+
+Text
+
+---
+
+<!-- slide: chart -->
+# Budget
+
+\`\`\`widget
+{"sheet": "${SHEET}", "range": "Budget!A1:C3", "chart": "stacked", "title": "Budget", "legend": "top", "axis": {"format": "$#,##0"}}
+\`\`\`
+
+![w:300 Small](hub://resources/hills.svg)
+`;
+
+describe('the look and the slide dialect', () => {
+  it('reads colours, fills, dims and picture words', () => {
+    expect(hexColor('#ABC')).toBe('#aabbcc');
+    expect(hexColor('blue')).toBeUndefined();
+    expect(readFill('gradient:#000,#ffffff')).toEqual({ kind: 'gradient', from: '#000000', to: '#ffffff' });
+    expect(readFill('gradient:#000')).toBeUndefined();
+    expect(readDim('40%')).toBe(0.4);
+    expect(readDim('2')).toBeUndefined();
+    expect(readPictureAlt('bg right:40% contain A hill')).toEqual({ bg: true, side: 'right', share: 0.4, fit: 'contain', alt: 'A hill' });
+    expect(readPictureAlt('bg fit')).toMatchObject({ bg: true, fit: 'contain' });
+    expect(readPictureAlt('w:400 Team')).toEqual({ bg: false, width: 400, alt: 'Team' });
+    expect(readPictureAlt('right Team')).toEqual({ bg: false, alt: 'right Team' });
+    expect(readPictureAlt('fit')).toEqual({ bg: false, grow: true, alt: '' });
+  });
+
+  it('gives every theme readable text and accent, and works out shades, callouts and panels', () => {
+    for (const theme of DECK_THEMES) {
+      const look = resolveLook({ theme });
+      expect(contrastOn(look.text, look.fill), theme).toBeGreaterThanOrEqual(4.5);
+      expect(contrastOn(look.accent, look.fill), theme).toBeGreaterThanOrEqual(3);
+      expect(contrast(look.onAccent, look.accent), theme).toBeGreaterThanOrEqual(3);
+    }
+    expect(THEME_PRESETS.classic.font).toBe('book');
+    const look = resolveLook({ theme: 'light', accent: '#ff0000', font: 'serif', scale: 'large' });
+    expect(look).toMatchObject({ accent: '#ff0000', heading: { typst: 'Lora' }, font: { name: 'Lora' }, scale: 1.14 });
+    expect(resolveLook({ theme: 'bold' }).heading).toMatchObject({ name: 'Barlow Condensed', typst: 'Barlow' });
+    expect(calloutColors('warning', look).label).toBe('Warning');
+    expect(boxColors('accent', look)).toEqual({ fill: '#ff0000', text: look.onAccent });
+    expect(boxColors('#000000', look).text).toBe('#ffffff');
+  });
+
+  it('reads front matter look and brand, and each slide\'s own look', () => {
+    const deck = parseDeck(DECK);
+    expect(deck.frontProblems).toEqual([]);
+    expect(deck.front).toMatchObject({ theme: 'paper', accent: '#0f766e', headingFont: 'condensed', scale: 'large', footer: 'ACME review', logo: 'hub://resources/logo.svg', logoAt: 'bottom-left', numbers: true, skipTitle: true });
+    const own = deck.slides.find((slide) => slide.id === 'own');
+    expect(own?.style).toEqual({ background: 'gradient:#0f766e,#1e3a8a', color: '#ffffff', align: 'center' });
+    expect(own?.markdown).not.toContain('background');
+    expect(deck.slides.find((slide) => slide.id === 'backdrop')?.style.dim).toBe(0.45);
+    const bad = parseDeck('---\ntheme: neon\naccent: red\nbackground: "gradient:#fff"\nfont: comic\nnumbers: maybe\n---\n<!-- dim: 3 -->\n<!-- color: white -->\n<!-- align: right -->\n<!-- background: https://x/y.png -->\n# A');
+    expect(bad.frontProblems).toHaveLength(5);
+    expect(bad.slides[0]?.styleProblems.map((problem) => problem.message).join('\n')).toMatch(/not a dim[\s\S]*not a colour[\s\S]*not an alignment[\s\S]*not a background/);
+  });
+
+  it('lays slides out: title, columns, callouts, panels, table looks and pictures', () => {
+    const deck = parseDeck(DECK);
+    const design = (id: string) => {
+      const slide = deck.slides.find((one) => one.id === id);
+      if (slide === undefined) { throw new Error(id); }
+      return slideDesign(slide, parseDoc(slide.markdown));
+    };
+    expect(design('cover').split).toMatchObject({ url: 'hub://resources/hills.svg', side: 'right', share: 0.45 });
+    expect(design('number').title?.type).toBe('heading');
+    expect(design('three').columns).toHaveLength(3);
+    const notes = design('notes').columns[0] ?? [];
+    expect(notes.map((segment) => segment.kind)).toEqual(['callout', 'flow', 'box', 'table']);
+    expect(notes[0]).toMatchObject({ kind: 'callout', callout: 'tip', title: 'Pro tip' });
+    expect(notes[3]).toMatchObject({ kind: 'table', look: 'striped' });
+    expect(design('split').split).toMatchObject({ side: 'right', share: 0.4, fit: 'contain' });
+    expect(design('backdrop')).toMatchObject({ backdrop: { url: 'hub://resources/city.svg', fit: 'cover' }, dim: 0.45 });
+    expect(design('own')).toMatchObject({ fill: { kind: 'gradient' }, color: '#ffffff', align: 'center' });
+    expect(design('chart').sizes.get('hub://resources/hills.svg')).toMatchObject({ width: 300 });
+  });
+});
+
+describe('the ops', () => {
+  it('set the deck\'s look and brand in its front matter, and refuse what isn\'t one', () => {
+    const styled = setDeckStyle('# A', { theme: 'ocean', accent: '#F59E0B', background: 'gradient:#000,#111', font: 'rounded', scale: 'small' });
+    expect(styled.ok && parseDeck(styled.source).front).toMatchObject({ theme: 'ocean', accent: '#f59e0b', background: 'gradient:#000,#111', font: 'rounded', scale: 'small' });
+    const cleared = styled.ok ? setDeckStyle(styled.source, { accent: null, background: null }) : styled;
+    expect(cleared.ok && parseDeck(cleared.source).front.accent).toBeUndefined();
+    expect(setDeckStyle('# A', { accent: 'red' })).toMatchObject({ ok: false, problem: matching(/not a colour/) });
+    expect(setDeckStyle('# A', { font: 'comic' })).toMatchObject({ ok: false });
+    const branded = setDeckBrand('# A', { footer: 'ACME', numbers: false, logo: 'hub://resources/logo.png', logoAt: 'bottom-left', skipTitle: false });
+    expect(branded.ok && parseDeck(branded.source).front).toMatchObject({ footer: 'ACME', numbers: false, logo: 'hub://resources/logo.png', logoAt: 'bottom-left', skipTitle: false });
+    expect(setDeckBrand('# A', { logo: 'https://x/logo.png' })).toMatchObject({ ok: false });
+    const gone = branded.ok ? setDeckBrand(branded.source, { footer: null, logo: null }) : branded;
+    expect(gone.ok && parseDeck(gone.source).front.footer).toBeUndefined();
+  });
+
+  it('write a slide\'s own look from args or its Markdown, keep it, and remove it with null', () => {
+    const made = insertSlide('# A', 'end', { markdown: '# B', background: '#0f172a', color: '#ffffff', dim: 0.3, align: 'center' });
+    if (!made.ok) { throw new Error(made.problem); }
+    expect(made.source).toContain('<!-- background: #0f172a -->\n<!-- dim: 0.3 -->\n<!-- color: #ffffff -->\n<!-- align: center -->');
+    const kept = replaceSlide(made.source, made.id, { markdown: '# B again' });
+    expect(kept.ok && readSlide(kept.source, made.id)).toMatchObject({ slide: { style: { background: '#0f172a', color: '#ffffff' } } });
+    const removed = kept.ok ? replaceSlide(kept.source, made.id, { background: null, align: null }) : kept;
+    expect(removed.ok && readSlide(removed.source, made.id)).toMatchObject({ slide: { style: { color: '#ffffff', dim: 0.3 } } });
+    expect(removed.ok && removed.source).not.toContain('background:');
+    const fromText = replaceSlide(made.source, made.id, { markdown: '<!-- background: gradient:#000,#fff -->\n# C' });
+    expect(fromText.ok && readSlide(fromText.source, made.id)).toMatchObject({ slide: { style: { background: 'gradient:#000,#fff' } } });
+    expect(replaceSlide(made.source, made.id, { color: 'white' })).toMatchObject({ ok: false });
+    expect(replaceSlide(made.source, made.id, { layout: 'big-number' }).ok).toBe(true);
+  });
+});
+
+describe('the check', () => {
+  it('finds nothing wrong with the tour', async () => {
+    expect((await checkDeck(DECK, deps)).filter((problem) => problem.severity === 'error')).toEqual([]);
+  });
+
+  it('warns on poor contrast, bad looks, columns, table looks and extra background pictures', async () => {
+    const source = '---\nbackground: "#ffffff"\ntext: "#eeeeee"\naccent: "#fafafa"\nlogo: https://x/logo.png\n---\n<!-- color: #fefefe -->\n<!-- dim: 5 -->\n# A\n\n<!-- table: fancy -->\n| a |\n|--|\n| 1 |\n\n![bg](hub://r/a.png) ![bg](hub://r/b.png)\n\n---\n<!-- layout: three-column -->\n# B\n\nx\n\n<!-- column -->\n\ny\n\n---\n<!-- layout: big-number -->\nNo heading\n';
+    const messages = (await checkDeck(source, deps)).map((problem) => `${problem.severity}: ${problem.message}`).join('\n');
+    expect(messages).toMatch(/warning: The text colour #eeeeee reads poorly/);
+    expect(messages).toMatch(/warning: The accent colour #fafafa/);
+    expect(messages).toMatch(/error: The logo "https:\/\/x\/logo.png" is not a resource uri/);
+    expect(messages).toMatch(/text colour #fefefe reads poorly on the background of slide a/);
+    expect(messages).toMatch(/error: "5" is not a dim/);
+    expect(messages).toMatch(/"fancy" is not a table look/);
+    expect(messages).toMatch(/1 more are left out/);
+    expect(messages).toMatch(/three-column slide has 2 columns of 3/);
+    expect(messages).toMatch(/big-number slide shows its first heading/);
+    expect(messages).not.toMatch(/Raw HTML/);
+  });
+});
+
+describe('the renderers', () => {
+  it('write Typst with the look, page backgrounds, brand, layouts and panels, and compile it', async () => {
+    const deck = parseDeck(DECK);
+    const made = await makeSlides(deck.slides, outside());
+    const typst = deckTypst(deck.front, made.map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: { backdrop: { name: 'f/b.svg', width: 900, height: 600 } } })), { logo: { name: 'f/l.svg', width: 90, height: 30 } });
+    const source = typst.source;
+    expect(source).toContain('font: ("Barlow", "Inter")');
+    expect(source).toContain('size: 25.1pt');
+    expect(source).toContain('gradient.linear(rgb("#0f766e"), rgb("#1e3a8a")');
+    expect(source).toContain('fill: rgb(0, 0, 0, 45%)');
+    expect(source).toContain('[ACME review]');
+    expect(source).toContain('foreground: place(bottom + left');
+    expect(source).toMatch(/#page\(footer: none[^)]*\)/);
+    expect(source).toContain('size: 125.4pt');
+    expect(source).toContain('#grid(columns: (1fr, 1fr, 1fr)');
+    expect(source).toContain('radius: 50%');
+    expect(source).toContain('[Pro tip]');
+    expect(source).toContain('calc.even(y)');
+    expect(source).toContain('#block(width: 480pt');
+    const pdf = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pdf' }, outside());
+    if ('problem' in pdf) { throw new Error(pdf.problem); }
+    expect(pdf.pages).toBe(10);
+    const png = await makeDeckFile({ title: 'Tour', source: DECK, format: 'png', page: 8, width: 480 }, outside());
+    expect('problem' in png ? png.problem : png.width).toBe(480);
+  });
+
+  it('make a PowerPoint file with masters, backgrounds, pictures and a native chart in the app\'s look', async () => {
+    const made = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx' }, outside());
+    if ('problem' in made) { throw new Error(made.problem); }
+    const entries = zipEntries(made.bytes);
+    const names = [...entries.keys()];
+    const layouts = names.filter((name) => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(name)).map((name) => entries.get(name) ?? '');
+    expect(layouts.some((xml) => xml.includes('name="DECK"'))).toBe(true);
+    expect(layouts.some((xml) => xml.includes('name="DECK_PLAIN"'))).toBe(true);
+    expect(layouts.some((xml) => xml.includes('ACME review') && xml.includes('type="sldNum"'))).toBe(true);
+    expect(layouts.some((xml) => xml.includes('F6F1E7'))).toBe(true);
+    // the title slide uses the plain master, the others the branded one
+    const rels = (n: number) => entries.get(`ppt/slides/_rels/slide${String(n)}.xml.rels`) ?? '';
+    expect(rels(1)).not.toEqual(rels(2));
+    // a gradient background is a picture; a backdrop is a picture with its dimming over it
+    expect(entries.get('ppt/slides/slide9.xml')).toContain('<p:bg>');
+    expect(entries.get('ppt/slides/slide8.xml')).toMatch(/<a:alpha val="45000"\/>/);
+    const charts = names.filter((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+    expect(charts).toHaveLength(1);
+    const chart = entries.get(charts[0] ?? '') ?? '';
+    expect(chart).toContain('<c:grouping val="stacked"/>');
+    expect(chart).toContain('<c:legendPos val="t"/>');
+    expect(chart).toContain('$#,##0');
+    expect(chart).toContain('4B5FD0');
+    expect(entries.get('ppt/slides/slide6.xml')).toContain('Pro tip');
+    expect(made.notes.join('\n')).toMatch(/names its fonts \(Lora, Barlow Condensed\)[\s\S]*gradient backgrounds as pictures/);
+    const pictures = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx', charts: 'picture' }, outside());
+    expect('problem' in pictures ? [] : [...zipEntries(pictures.bytes).keys()].filter((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name))).toEqual([]);
+    const unread = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx' }, outside({ sheetTable: () => Promise.resolve({ problem: 'no such sheet' }) }));
+    expect('problem' in unread ? '' : unread.notes.join('\n')).toMatch(/went in as a picture: no such sheet/);
+  });
+
+  it('make one HTML file with the look, fonts, backgrounds, pictures, panels and brand', async () => {
+    const made = await makeDeckFile({ title: 'Tour', source: DECK, format: 'html' }, outside());
+    if ('problem' in made) { throw new Error(made.problem); }
+    const html = new TextDecoder().decode(made.bytes);
+    expect(html).toContain('font-src data:');
+    expect(html).toContain('@font-face { font-family: "Barlow Condensed"');
+    expect(html).not.toContain('font-family: "Inter"; font-weight');
+    expect(html).toContain('background: #f6f1e7');
+    expect(html).toContain('class="split" style="right: 0; width: 40%');
+    expect(html).toContain('background: rgb(0 0 0 / 45%)');
+    expect(html).toContain('background: linear-gradient(135deg, #0f766e, #1e3a8a)');
+    expect(html).toContain('class="callout callout-tip"');
+    expect(html).toContain('class="box"');
+    expect(html).toContain('class="table table-striped"');
+    expect(html).toContain('<img style="width: 300px; max-height: none"');
+    expect(html).toContain('<span class="footer">ACME review</span>');
+    expect(html).toContain('class="logo logo-bottom-left"');
+    expect((html.match(/class="footer"/g) ?? []).length).toBe(9);
+  });
+});

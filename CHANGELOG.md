@@ -5,6 +5,21 @@ same version.
 
 ## Unreleased
 
+- **Decks get their own look**: artifacts/deck_style takes eight themes (light, dark, classic, midnight, paper, bold,
+  ocean, forest) and, over a theme, an `accent`, `background` (a colour or `gradient:#a,#b`), `text` colour, `font` and
+  `headingFont` (sans, serif, mono, rounded, condensed) and `scale`; the check warns when text or the accent reads
+  under 3:1 on the background. Lora, Nunito and Barlow Condensed (OFL, about 730 KB) are bundled for them beside Inter.
+  The new artifacts/deck_brand puts a footer, slide numbers and a logo on every slide (or all but title slides): real
+  slide masters in PowerPoint. A slide can have its own background (colour, gradient or picture, with `dim`), text
+  colour and alignment (comments, or the new args of deck_replace_slide and deck_insert_slide). Slides read Marp-style
+  picture placement (`![bg](…)`, `![bg right:40%](…)`, contain/cover, `![w:400](…)`, `![fit](…)`), callouts
+  (`> [!note]`, tip, important, warning, caution), filled panels (`<!-- box: accent -->` … `<!-- /box -->`) and table
+  looks (`<!-- table: striped -->`, minimal, grid, accent-header), and five more layouts: three-column, comparison,
+  big-number, agenda and title-image. All of it draws in the PDF and PNG slides, PowerPoint, the HTML file (its fonts
+  embedded) and the app's slide view. A chart over a sheet range exports to PowerPoint as an editable chart in the
+  look the app draws it in (`charts: "picture"` on artifacts/export keeps pictures; waterfalls, paretos and bars with a
+  line stay pictures). `npm run preview:shots -w @fnloom/system-artifacts` shoots the slide view.
+
 - **Sheet charts in more types, and charts in their own colours**: artifacts/sheet_chart draws 100% stacked
   (`percent`), stacked sideways, bars with their values (`labels`), smooth lines, waterfalls, paretos, bars with a line
   (`mixed`) and radars as well as bars, lines, areas, pies and doughnuts, and takes a look: `colors` (the series'

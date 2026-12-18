@@ -7,7 +7,8 @@
  */
 import type { ResultTable } from '@fnloom/core';
 import type { z } from 'zod';
-import { SheetChartFence } from '../../shared/embeds.ts';
+import { chartLook, type ChartLook } from '@fnloom/system-widgets';
+import { SheetChartFence, readWidgetFence } from '../../shared/embeds.ts';
 import type { ParsedDoc } from '../markdown/parse.ts';
 import { parseDoc, walkTree } from '../markdown/parse.ts';
 import type { Asset, DocAssets } from '../markdown/typst.ts';
@@ -46,7 +47,14 @@ export interface MadeSlide {
 }
 
 /** A chart over a sheet range read as a table, by its fence's offset. */
-export type SheetCharts = ReadonlyMap<number, { fence: z.infer<typeof SheetChartFence>; table: ResultTable }>;
+export type SheetCharts = ReadonlyMap<number, SheetChart>;
+
+/** A chart over a sheet range: its fence, the range read as a table, and its look as the widgets system draws it. */
+export interface SheetChart {
+  readonly fence: z.infer<typeof SheetChartFence>;
+  readonly table: ResultTable;
+  readonly look: ChartLook;
+}
 
 /** Make every slide's embeds, its backdrop and split pictures among its pictures. */
 export async function makeSlides(slides: readonly Slide[], outside: Outside): Promise<MadeSlide[]> {
@@ -102,12 +110,9 @@ async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, f
     images.set(url, { ...asset, ...size });
   }
   const placed = (url: string | undefined): Asset | undefined => (url === undefined ? undefined : images.get(url));
-  return { assets: { fences, images }, pictures: { ...optional('backdrop', placed(made.design.backdrop?.url)), ...optional('split', placed(made.design.split?.url)) } };
-}
-
-/** `{ [key]: value }` when the value is there. */
-function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
-  return value === undefined ? {} : ({ [key]: value } as Record<K, V>);
+  const backdrop = placed(made.design.backdrop?.url);
+  const split = placed(made.design.split?.url);
+  return { assets: { fences, images }, pictures: { ...(backdrop === undefined ? {} : { backdrop }), ...(split === undefined ? {} : { split }) } };
 }
 
 /**
@@ -142,8 +147,8 @@ export async function compileDeck(front: DeckFront, made: readonly MadeSlide[], 
 
 /** Read the tables behind a deck's charts over sheet ranges (for editable PowerPoint charts); a failure leaves a picture. */
 async function sheetCharts(made: readonly MadeSlide[], outside: Outside, notes: string[]): Promise<SheetCharts> {
-  const out = new Map<number, { fence: z.infer<typeof SheetChartFence>; table: ResultTable }>();
-  const read = outside.sheetTable;
+  const out = new Map<number, SheetChart>();
+  const read = outside.sheetTable?.bind(outside);
   if (read === undefined) { return out; }
   for (const one of made) {
     for (const node of walkTree(one.doc.tree)) {
@@ -154,7 +159,12 @@ async function sheetCharts(made: readonly MadeSlide[], outside: Outside, notes: 
       if (!fence.success) { continue; }
       const table = await read(fence.data.sheet, fence.data.range);
       if ('problem' in table) { notes.push(`The chart over ${fence.data.range} went in as a picture: ${table.problem}`); continue; }
-      out.set(node.position?.start.offset ?? -1, { fence: fence.data, table });
+      const embed = readWidgetFence(node.value);
+      const visual = embed.ok && 'spec' in embed.embed ? embed.embed.spec.visuals[0] : undefined;
+      if (visual === undefined) { continue; }
+      // the series a chart draws: every value column (a pie its first)
+      const series = Math.max(1, table.columns.length - 1);
+      out.set(node.position?.start.offset ?? -1, { fence: fence.data, table, look: chartLook(visual, series) });
     }
   }
   return out;

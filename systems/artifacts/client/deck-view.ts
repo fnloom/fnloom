@@ -5,7 +5,7 @@
  * piece's Markdown is drawn by the document preview, so diagrams, widgets and pictures draw as they do in documents.
  */
 import {
-  CALLOUT_MARK, DECK_FONTS, DECK_SCALES, DECK_THEMES, LOGO_CORNERS, boxOpen, calloutColors, boxColors, hexColor, isBoxClose, readDim,
+  CALLOUT_MARK, DECK_FONTS, calloutKind, DECK_SCALES, DECK_THEMES, LOGO_CORNERS, boxOpen, calloutColors, boxColors, hexColor, isBoxClose, readDim,
   readPictureAlt, readSlideBackground, resolveLook, slideLook, tableLookOf,
   type CalloutKind, type DeckFont, type DeckScale, type DeckTheme, type Fill, type Look, type LogoCorner, type SlideAlign, type SlideSide, type TableLook,
 } from '../shared/deck-look.ts';
@@ -131,7 +131,7 @@ function blocksOf(lines: readonly string[], look: Look): ViewBlock[] {
       index += 1;
       while (index < lines.length && /^\s*>/.test(lines[index] ?? '')) { body.push((lines[index] ?? '').replace(/^\s*>\s?/, '')); index += 1; }
       index -= 1;
-      const kind = (mark[1] ?? 'note').toLowerCase() as CalloutKind;
+      const kind = calloutKind(mark[1]);
       const colors = calloutColors(kind, look);
       out.push({ kind: 'callout', callout: kind, label: (mark[2] ?? '').trim() || colors.label, color: colors.color, fill: colors.fill, markdown: body.join('\n').trim() });
       continue;

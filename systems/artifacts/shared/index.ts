@@ -60,7 +60,14 @@ const SheetTable = ginAs(ResultTable);
 /** A slide, by id. */
 const SlideArg = g.field(g.text({ minLength: 1, maxLength: 60 }), { docs: 'The slide\'s id, from artifacts/deck_outline.' });
 /** A slide's layout. */
-const LayoutArg = g.field(g.optional(g.enum(['title', 'content', 'two-column', 'section', 'image', 'quote', 'blank'])), { docs: 'title, content (default), two-column, section, image, quote or blank.' });
+const LayoutArg = g.field(g.optional(g.enum(['title', 'content', 'two-column', 'section', 'image', 'quote', 'blank', 'three-column', 'comparison', 'big-number', 'agenda', 'title-image'])), { docs: 'title, content (default), two-column, three-column, comparison, section, image, title-image, quote, big-number, agenda or blank.' });
+/** A slide's own look, set on deck_replace_slide and deck_insert_slide (null removes what the slide had). */
+const SlideLookArgs = {
+  background: g.field(g.optional(g.nullable(g.text({ minLength: 1, maxLength: 500 }))), { docs: 'The slide\'s own background: a colour (#0f172a), a gradient (gradient:#0f172a,#1e3a8a) or a picture\'s resource uri (hub://…). null removes it.' }),
+  dim: g.field(g.optional(g.nullable(g.num({ min: 0, max: 0.9 }))), { docs: 'Darkens a picture background, 0 to 0.9 (0.4 is a good start). null removes it.' }),
+  color: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'The slide\'s text colour, #rrggbb. null removes it.' }),
+  align: g.field(g.optional(g.nullable(g.enum(['left', 'center']))), { docs: 'left or center. null removes it.' }),
+};
 /** A CSS selector. */
 const SelectorArg = g.field(g.text({ minLength: 1, maxLength: 500 }), { docs: 'A CSS selector (#id, .class, tag, main h2, [data-x="y"]).' });
 /** How a share or unshare is undone: the shared copy as it was (null when the share made it). */
@@ -121,7 +128,7 @@ export const artifacts = system('artifacts', {
     { name: 'documents', title: 'Documents', description: 'Read and change a Markdown document by its sections.' },
     { name: 'diagrams', title: 'Diagrams', description: 'Read a Mermaid diagram\'s nodes and edges.' },
     { name: 'sheets', title: 'Sheets', description: 'Read and change a spreadsheet by A1 range: cells, formulas, rows, columns, formats, sheets, names, sorting and charts.' },
-    { name: 'decks', title: 'Decks', description: 'Read and change a slide deck by slide id: slides, layouts, notes and its look.' },
+    { name: 'decks', title: 'Decks', description: 'Read and change a slide deck by slide id: slides, layouts, notes, each slide\'s own background, and the deck\'s look and brand (footer, numbers, logo).' },
     { name: 'pages', title: 'Pages', description: 'Read and change an HTML page by CSS selector.' },
   ],
   // every picture the app shows offers to put it in a document (the client's `imageActions`)
@@ -324,6 +331,7 @@ export const artifacts = system('artifacts', {
           page: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'For a document or deck as png: the page or slide (default 1).' }),
           range: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'A sheet as png: the range to draw.' }),
           sheet: g.field(g.optional(g.text({ minLength: 1, maxLength: 31 })), { docs: 'A sheet as csv or png: which sheet (default the first).' }),
+          charts: g.field(g.optional(g.enum(['native', 'picture'])), { docs: 'A deck as pptx: charts over sheet ranges as editable PowerPoint charts (native, the default) or as pictures.' }),
         }),
         returns: Exported,
         deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read },
@@ -835,10 +843,10 @@ export const artifacts = system('artifacts', {
       }),
       deck_read_slide: fn({
         group: 'decks',
-        description: 'One slide of a deck artifact: its id, layout, Markdown and speaker notes.',
+        description: 'One slide of a deck artifact: its id, layout, Markdown, speaker notes and its own background, dimming, text colour and alignment when set.',
         instructions: 'Use it before changing a slide. `slide` is an id from artifacts/deck_outline.',
         args: g.obj({ id: IdArg, slide: SlideArg }),
-        returns: g.obj({ slide: g.text(), layout: g.text(), markdown: hub.types.LongText, notes: g.text(), version: g.num({ min: 1, whole: true }) }),
+        returns: g.obj({ slide: g.text(), layout: g.text(), markdown: hub.types.LongText, notes: g.text(), version: g.num({ min: 1, whole: true }), background: g.optional(g.text()), dim: g.optional(g.num()), color: g.optional(g.text()), align: g.optional(g.text()) }),
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', slide: 'goals' } }],
         status: phases('Reading slide {args.slide}…', 'Read slide {args.slide}', 'Reading slide {args.slide} failed', 'Reading slides'),
         effects: READ,
@@ -846,9 +854,9 @@ export const artifacts = system('artifacts', {
       }),
       deck_replace_slide: fn({
         group: 'decks',
-        description: 'Replace one slide of a deck artifact: its Markdown, and optionally its layout and speaker notes. Returns the new version and its check (which says when a slide\'s text won\'t fit).',
-        instructions: '`markdown` is the slide\'s body without directives: its heading and content (bullets, a table, a ```mermaid or ```widget fence, a picture). For a two-column slide put <!-- column --> between the columns. Fields left out keep what the slide had. If the check says a slide overflows, cut words or split it.',
-        args: g.obj({ id: IdArg, slide: SlideArg, markdown: g.field(g.optional(hub.types.LongText), { docs: 'The slide\'s new Markdown.' }), layout: LayoutArg, notes: g.field(g.optional(g.text()), { docs: 'Speaker notes (empty removes them).' }), expect: ExpectArg }),
+        description: 'Replace one slide of a deck artifact: its Markdown, and optionally its layout, speaker notes and own look (background, dim, text colour, alignment). Returns the new version and its check (which says when a slide\'s text won\'t fit).',
+        instructions: '`markdown` is the slide\'s body without directives: its heading and content (bullets, a table, a ```mermaid or ```widget fence, a picture, callouts, panels). For a two-column, three-column or comparison slide put <!-- column --> where each next column starts. `background`, `dim`, `color` and `align` set the slide\'s own look (null removes one). Fields left out keep what the slide had. If the check says a slide overflows, cut words or split it.',
+        args: g.obj({ id: IdArg, slide: SlideArg, markdown: g.field(g.optional(hub.types.LongText), { docs: 'The slide\'s new Markdown.' }), layout: LayoutArg, notes: g.field(g.optional(g.text()), { docs: 'Speaker notes (empty removes them).' }), ...SlideLookArgs, expect: ExpectArg }),
         returns: Written,
         undo: Before,
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', slide: 'goals', markdown: '# Goals\n\n- Ship the beta to 80 people\n- Weekly feedback calls' } }],
@@ -861,7 +869,7 @@ export const artifacts = system('artifacts', {
         group: 'decks',
         description: 'Add a slide to a deck artifact at the start, the end, or after a slide. Returns the new slide\'s id, the new version and its check.',
         instructions: '`after` is "start", "end" or a slide id. `markdown` is the slide\'s body (a heading and its content); `layout` picks how it is laid out (default content); `slide` optionally names its id (lowercase letters, digits and dashes).',
-        args: g.obj({ id: IdArg, after: g.field(g.text({ minLength: 1 }), { docs: 'start, end, or a slide id.' }), markdown: g.field(hub.types.LongText, { docs: 'The slide\'s Markdown.' }), layout: LayoutArg, notes: g.field(g.optional(g.text()), { docs: 'Speaker notes.' }), slide: g.field(g.optional(g.text({ minLength: 1, maxLength: 60 })), { docs: 'Its id (lowercase letters, digits, dashes).' }), expect: ExpectArg }),
+        args: g.obj({ id: IdArg, after: g.field(g.text({ minLength: 1 }), { docs: 'start, end, or a slide id.' }), markdown: g.field(hub.types.LongText, { docs: 'The slide\'s Markdown.' }), layout: LayoutArg, notes: g.field(g.optional(g.text()), { docs: 'Speaker notes.' }), slide: g.field(g.optional(g.text({ minLength: 1, maxLength: 60 })), { docs: 'Its id (lowercase letters, digits, dashes).' }), ...SlideLookArgs, expect: ExpectArg }),
         returns: g.obj({ artifact: ArtifactView, check: Check, slide: g.text() }),
         undo: Before,
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000', after: 'goals', markdown: '# Risks\n\n- The supplier may be late', layout: 'content' } }],
@@ -911,13 +919,50 @@ export const artifacts = system('artifacts', {
       }),
       deck_style: fn({
         group: 'decks',
-        description: 'Change a deck artifact\'s title, theme (light, dark or classic) or slide size (16:9 or 4:3).',
-        instructions: 'Use it when the person wants another look or shape. It changes the deck\'s front matter; slides are unchanged.',
-        args: g.obj({ id: IdArg, title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'The deck\'s title.' }), theme: g.optional(g.enum(['light', 'dark', 'classic'])), size: g.optional(g.enum(['16:9', '4:3'])), expect: ExpectArg }),
+        description: 'Change a deck artifact\'s look: its title, theme (light, dark, classic, midnight, paper, bold, ocean or forest), slide size (16:9 or 4:3), and its own colours, fonts and text size over the theme. The check warns when text or the accent reads poorly on the background.',
+        instructions: [
+          'Use it when the person wants another look or shape. It changes the deck\'s front matter; slides are unchanged.',
+          'A theme sets colours and fonts together; `accent` (titles, links, panels), `background` (a colour, or gradient:#a,#b) and `text` change one colour of it, `font` and `headingFont` the body and title fonts (sans, serif, mono, rounded, condensed), `scale` the text size (small, normal, large). null removes a custom value so the theme\'s shows again.',
+          'Pick colours with enough contrast: the check warns when text or accent is under 3:1 on the background. A slide can have its own background with artifacts/deck_replace_slide.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'The deck\'s title.' }),
+          theme: g.optional(g.enum(['light', 'dark', 'classic', 'midnight', 'paper', 'bold', 'ocean', 'forest'])),
+          size: g.optional(g.enum(['16:9', '4:3'])),
+          accent: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'Titles, links and accent panels: #rrggbb.' }),
+          background: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 40 }))), { docs: '#rrggbb, or gradient:#a,#b.' }),
+          text: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'The text colour: #rrggbb.' }),
+          font: g.field(g.optional(g.nullable(g.enum(['sans', 'serif', 'mono', 'rounded', 'condensed']))), { docs: 'The body font: sans, serif, mono, rounded or condensed.' }),
+          headingFont: g.field(g.optional(g.nullable(g.enum(['sans', 'serif', 'mono', 'rounded', 'condensed']))), { docs: 'The titles\' font: sans, serif, mono, rounded or condensed.' }),
+          scale: g.field(g.optional(g.nullable(g.enum(['small', 'normal', 'large']))), { docs: 'The text size.' }),
+          expect: ExpectArg,
+        }),
         returns: Written,
         undo: Before,
-        examples: [{ args: { id: 'rec_01JDEC0000000000000000000', theme: 'dark' } }],
+        examples: [{ args: { id: 'rec_01JDEC0000000000000000000', theme: 'dark' } }, { args: { id: 'rec_01JDEC0000000000000000000', theme: 'paper', accent: '#0f766e', headingFont: 'serif' } }],
         status: phases('Restyling {args.id}…', 'Restyled {output.artifact.title}', 'Restyling {args.id} failed', 'Restyling decks'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      deck_brand: fn({
+        group: 'decks',
+        description: 'Set what shows on every slide of a deck artifact: a footer, slide numbers on or off, and a logo in a corner (in PowerPoint, on the slide masters).',
+        instructions: '`footer` is a short line at the bottom left; `numbers` shows slide numbers (on by default); `logo` is a picture\'s hub resource uri (keep a picture from the web with hub/resource_import first), placed at `logoAt` (default top-right). `skipTitle` leaves them off title slides (default true). null removes the footer or logo.',
+        args: g.obj({
+          id: IdArg,
+          footer: g.field(g.optional(g.nullable(g.text({ minLength: 1, maxLength: 120 }))), { docs: 'The footer line; null removes it.' }),
+          numbers: g.field(g.optional(g.bool()), { docs: 'Show slide numbers (default true).' }),
+          logo: g.field(g.optional(g.nullable(g.text({ minLength: 1, maxLength: 500 }))), { docs: 'The logo\'s resource uri (hub://…); null removes it.' }),
+          logoAt: g.optional(g.enum(['top-right', 'top-left', 'bottom-right', 'bottom-left'])),
+          skipTitle: g.field(g.optional(g.bool()), { docs: 'Leave them off title slides (default true).' }),
+          expect: ExpectArg,
+        }),
+        returns: Written,
+        undo: Before,
+        examples: [{ args: { id: 'rec_01JDEC0000000000000000000', footer: 'Quarterly review', logo: 'hub://resources/uploads/2026-12-01/logo.png', logoAt: 'bottom-right' } }],
+        status: phases('Branding {args.id}…', 'Branded {output.artifact.title}', 'Branding {args.id} failed', 'Branding decks'),
         effects: WRITE,
         ungrouped: true,
         tags: ['artifacts', 'write'],
@@ -1016,9 +1061,13 @@ export const artifacts = system('artifacts', {
           '',
           '## Decks',
           '',
-          'A deck is Markdown slides separated by a line with only ---. Optional front matter first: title, author, date, theme (light, dark or classic), size ("16:9" or "4:3"). In a slide, comments on their own lines set its id (<!-- slide: goals -->, given for you when missing), layout (<!-- layout: title -->: title, content (default), two-column, section, image, quote or blank), speaker notes (<!-- notes: … -->) and, on a two-column slide, where the second column starts (<!-- column -->). A slide\'s body is the same Markdown as a document: a heading, bullets, a table, a ```mermaid diagram, a ```widget chart, a picture.',
+          'A deck is Markdown slides separated by a line with only ---. Optional front matter first: title, author, date, theme (light, dark, classic, midnight, paper, bold, ocean or forest), size ("16:9" or "4:3"); the look over the theme: accent and text (#rrggbb), background (#rrggbb or gradient:#a,#b), font and headingFont (sans, serif, mono, rounded or condensed), scale (small, normal or large); and what shows on every slide: footer, numbers (true or false), logo (a resource uri), logoAt (top-right, top-left, bottom-right or bottom-left), skipTitle (leave them off title slides, default true). Set these with artifacts/deck_style and artifacts/deck_brand.',
           '',
-          'Keep slides short: about six bullets or one diagram or chart each. The check measures every slide and says which ones won\'t fit (cut words or split them) before you look. Change slides by id with artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide, artifacts/deck_notes and artifacts/deck_style. Exports: pdf, pptx (editable PowerPoint: real text boxes and tables, diagrams and charts as pictures, notes kept), html, md, png of one slide.',
+          'In a slide, comments on their own lines set its id (<!-- slide: goals -->, given for you when missing), its layout (<!-- layout: title -->), speaker notes (<!-- notes: … -->) and its own look: <!-- background: #0f172a --> (a colour, gradient:#a,#b or a picture\'s resource uri), <!-- dim: 0.4 --> (darkens a picture background), <!-- color: #ffffff --> (its text) and <!-- align: center -->. Layouts: title, title-image (a title beside its first picture), content (the default), two-column, three-column, comparison (two columns, each headed by its first heading), section, image, quote, big-number (the first heading drawn very large, the text under it its caption), agenda (its list as numbered steps) and blank. On a two-column, three-column or comparison slide, <!-- column --> starts each next column.',
+          '',
+          'A slide\'s body is the same Markdown as a document: a heading, bullets, a table, a ```mermaid diagram, a ```widget chart, a picture. Slides also read: pictures placed by words in their alt text (![bg](uri) fills the slide behind its text; ![bg right:40%](uri) or ![bg left](uri) takes one side and the text goes beside it; contain or cover says how it fits; ![w:400](uri) or ![h:200](uri) sizes one in pixels; ![fit](uri) makes it as large as its room); callouts (a quote starting > [!note], > [!tip], > [!important], > [!warning] or > [!caution], with an optional title after the marker); filled panels (<!-- box: accent --> … <!-- /box -->, in accent, soft, muted or a #rrggbb colour, not nested); and a table\'s look from a comment just before it (<!-- table: striped -->, minimal, grid or accent-header).',
+          '',
+          'Keep slides short: about six bullets or one diagram or chart each. The check measures every slide and says which ones won\'t fit (cut words or split them) before you look, and warns when text or the accent is hard to read on its background (contrast under 3:1). Change slides by id with artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide and artifacts/deck_notes, and the look with artifacts/deck_style and artifacts/deck_brand. Exports: pdf, pptx (editable PowerPoint: real text boxes and tables, the footer, numbers and logo on slide masters, charts over sheet ranges as editable PowerPoint charts, other diagrams and widgets as pictures, notes kept; it names the deck\'s fonts, so a computer without them shows a stand-in), html (one file, its fonts inside), md, png of one slide.',
           '',
           '## Pages',
           '',

@@ -19,7 +19,7 @@ import {
   artifacts, CellInput, colNumber, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
   type CheckResult, type ExportFormat, type SharedValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
-import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
+import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
 import {
   addSheet, checkAssertions, checkSheet, clearRange, defineName, evaluate, evaluatedOf, fillRange, formatRange, fromCsv, fromXlsx, normalizeSheet, outlineBook, rangeTable,
@@ -435,8 +435,20 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     return undefined;
   }
 
+  /** A sheet artifact's range as a table (for a deck's editable PowerPoint charts), read as the caller. */
+  function sheetTableOf(data: Data): NonNullable<Outside['sheetTable']> {
+    return async (id, range) => {
+      const record = await loadKind(data, id, 'sheet');
+      if (typeof record === 'string') { return { problem: record }; }
+      const evaluated = evaluatedOf(record.value.source);
+      if ('problem' in evaluated) { return evaluated; }
+      const table = rangeTable(evaluated, range, true);
+      return table.ok ? table.table : { problem: table.problem };
+    };
+  }
+
   /** Make a file of an artifact, or find it kept already; keep it as a hub resource. */
-  async function keep(ctx: PipelineCtx & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made } | { problem: string }> {
+  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made } | { problem: string }> {
     const value = record.value;
     const type = MIMES[format];
     // a document or deck with a widget, or a sheet picture with charts, is made again every time: its data is read now
@@ -445,7 +457,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       || (value.kind === 'sheet' && format === 'png' && value.source.includes('"charts"'));
     const key = renderKey({
       kind: value.kind, source: value.source, title: value.title, format, page: options.page ?? null, width: options.width ?? null,
-      range: options.range ?? null, sheet: options.sheet ?? null, ...(live ? { at: Date.now() } : {}),
+      range: options.range ?? null, sheet: options.sheet ?? null, ...(options.charts === 'picture' ? { charts: 'picture' } : {}), ...(live ? { at: Date.now() } : {}),
     });
     const name = outputName(value.title, key, type.ext);
     const uri = outputUri(record.id, name);
@@ -454,7 +466,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       const kept = parsed.success ? await ctx.resources.stat(parsed.data).catch(() => undefined) : undefined;
       if (kept !== undefined) { return { uri: kept.uri, name, mime: type.mime, size: kept.size ?? 0 }; }
     }
-    const made = await makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet }, outsideOf(ctx, s));
+    const made = await makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
     if ('problem' in made) { return made; }
     const content = await deps.uploads.upload(ctx.signal, made.bytes, made.mime);
     const imported = ResourceRecord.parse(await ctx.fns.importResource({ content, name, path: outputPath(record.id) }));
@@ -596,7 +608,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             return ctx.invalid([{ path: 'format', message: `A ${record.value.kind} exports as ${formatsOf(record.value.kind).join(', ')}, not ${args.format}.` }]);
           }
           const paged = args.format === 'png' && (record.value.kind === 'document' || record.value.kind === 'deck');
-          const kept = await keep(ctx, record, args.format, { page: paged ? (args.page ?? 1) : undefined, range: args.range, sheet: args.sheet });
+          const kept = await keep(ctx, record, args.format, { page: paged ? (args.page ?? 1) : undefined, range: args.range, sheet: args.sheet, charts: args.charts });
           if ('problem' in kept) { return ctx.fail('caller', `${record.value.title} could not be exported as ${args.format}: ${kept.problem}`); }
           ctx.log.info('artifacts.exported', { id: record.id, format: args.format, size: kept.size, made: kept.made !== undefined });
           await ctx.emit('artifact.exported', { artifact: record.id, kind: record.value.kind, title: record.value.title, format: args.format, uri: kept.uri, size: kept.size, by: ctx.run.user.id });
@@ -865,12 +877,13 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           const read = readSlide(record.value.source, args.slide);
           if (!read.ok) { return ctx.invalid([{ path: 'slide', message: read.problem }]); }
-          return ctx.done({ slide: read.slide.id, layout: read.slide.layout, markdown: read.slide.markdown, notes: read.slide.notes, version: record.version });
+          return ctx.done({ slide: read.slide.id, layout: read.slide.layout, markdown: read.slide.markdown, notes: read.slide.notes, version: record.version, ...read.slide.style });
         },
       },
       deck_replace_slide: {
         run: (args, ctx) => deckOp(ctx, args.id, args.expect, 'slide', (source) => deckChange(replaceSlide(source, args.slide, {
           ...(args.markdown === undefined ? {} : { markdown: args.markdown }), ...(args.layout === undefined ? {} : { layout: args.layout }), ...(args.notes === undefined ? {} : { notes: args.notes }),
+          background: args.background, dim: args.dim, color: args.color, align: args.align,
         }))),
         undo: (payload, ctx) => restore(ctx.data, payload),
       },
@@ -879,6 +892,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           let slide = '';
           const written = await deckWrite(ctx, args.id, args.expect, (source) => deckChange(insertSlide(source, args.after, {
             markdown: args.markdown, ...(args.layout === undefined ? {} : { layout: args.layout }), ...(args.notes === undefined ? {} : { notes: args.notes }), id: args.slide,
+            background: args.background, dim: args.dim, color: args.color, align: args.align,
           }), (edit) => { slide = edit.id; }));
           if (typeof written === 'string') { return ctx.invalid([{ path: 'after', message: written }]); }
           return ctx.done({ ...written.written, slide }, { undo: written.undo });
@@ -889,7 +903,13 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       deck_remove_slide: { run: (args, ctx) => deckOp(ctx, args.id, args.expect, 'slide', (source) => deckChange(removeSlide(source, args.slide))), undo: (payload, ctx) => restore(ctx.data, payload) },
       deck_notes: { run: (args, ctx) => deckOp(ctx, args.id, args.expect, 'slide', (source) => deckChange(setSlideNotes(source, args.slide, args.notes))), undo: (payload, ctx) => restore(ctx.data, payload) },
       deck_style: {
-        run: (args, ctx) => deckOp(ctx, args.id, args.expect, 'id', (source) => deckChange(setDeckStyle(source, { title: args.title, theme: args.theme, size: args.size }))),
+        run: (args, ctx) => deckOp(ctx, args.id, args.expect, 'id', (source) => deckChange(setDeckStyle(source, {
+          title: args.title, theme: args.theme, size: args.size, accent: args.accent, background: args.background, text: args.text, font: args.font, headingFont: args.headingFont, scale: args.scale,
+        }))),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      deck_brand: {
+        run: (args, ctx) => deckOp(ctx, args.id, args.expect, 'id', (source) => deckChange(setDeckBrand(source, { footer: args.footer, numbers: args.numbers, logo: args.logo, logoAt: args.logoAt, skipTitle: args.skipTitle }))),
         undo: (payload, ctx) => restore(ctx.data, payload),
       },
       // ─── Pages ───

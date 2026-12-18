@@ -22,6 +22,12 @@ export type LogoCorner = (typeof LOGO_CORNERS)[number];
 /** The callouts a slide may hold (`> [!note]`): GFM's alert kinds. */
 export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution'] as const;
 export type CalloutKind = (typeof CALLOUTS)[number];
+
+/** A callout marker's kind (any case), else a note. */
+export function calloutKind(text: string | undefined): CalloutKind {
+  const lower = text?.toLowerCase();
+  return CALLOUTS.find((one) => one === lower) ?? 'note';
+}
 /** The looks a table on a slide may have (`<!-- table: striped -->`). */
 export const TABLE_LOOKS = ['striped', 'minimal', 'grid', 'accent-header'] as const;
 export type TableLook = (typeof TABLE_LOOKS)[number];
@@ -135,11 +141,12 @@ export function mix(a: string, b: string, t: number): string {
 
 /** A colour's relative luminance (WCAG). */
 export function luminance(hex: string): number {
-  const [r, g, b] = channels(hex).map((value) => {
+  const linear = (value: number) => {
     const c = value / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  }) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [r, g, b] = channels(hex);
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
 /** The contrast ratio of two colours (WCAG: 1 to 21). */
@@ -260,11 +267,6 @@ export function boxColors(tone: string, look: Look): { fill: string; text: strin
   return { fill: look.code, text: look.text };
 }
 
-/** A series palette for charts: the accent first, then colours apart from it. */
-export function chartPalette(look: Look): string[] {
-  const others = ['#0ea5e9', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#84cc16'];
-  return [look.accent, ...others.filter((one) => contrast(one, look.accent) > 1.4)];
-}
 
 // ─── The slide dialect ───
 

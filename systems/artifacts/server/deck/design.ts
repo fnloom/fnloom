@@ -6,10 +6,10 @@
  */
 import type { Blockquote, Heading, Image, Paragraph, PhrasingContent, RootContent, Table } from 'mdast';
 import {
-  CALLOUT_MARK, boxOpen, isBoxClose, readFill, readPictureAlt, readSlideBackground, slideLook, tableLookOf,
+  CALLOUT_MARK, boxOpen, calloutKind, isBoxClose, readFill, readPictureAlt, readSlideBackground, slideLook, tableLookOf,
   type CalloutKind, type Fill, type Look, type PictureSpec, type SlideAlign, type SlideSide, type TableLook,
 } from '../../shared/deck-look.ts';
-import type { ParsedDoc } from '../markdown/parse.ts';
+import { walkTree, type ParsedDoc } from '../markdown/parse.ts';
 import { COLUMN_LAYOUTS, type Slide } from './parse.ts';
 
 /** A piece of a column: Markdown flowed as it is, a filled panel, a callout, or a table with a look. */
@@ -84,7 +84,7 @@ export function calloutOf(node: Blockquote): { callout: CalloutKind; title: stri
   while (children[0]?.type === 'break') { children.shift(); }
   const paragraph: Paragraph = { ...first, children };
   const nodes: RootContent[] = [...(children.length === 0 ? [] : [paragraph]), ...node.children.slice(1)];
-  return { callout: (mark[1] ?? 'note').toLowerCase() as CalloutKind, title: (mark[2] ?? '').trim(), nodes };
+  return { callout: calloutKind(mark[1]), title: (mark[2] ?? '').trim(), nodes };
 }
 
 /** Nodes as segments: callouts, tables with the look a comment before them gave, and plain flow between. */
@@ -154,13 +154,12 @@ export function segmentNodes(segments: readonly Segment[]): RootContent[] {
 }
 
 /** The inline pictures of some nodes and their placement words. */
-function sizesIn(nodes: readonly RootContent[], sizes: Map<string, PictureSpec>): void {
-  for (const node of nodes) {
+function sizesIn(nodes: RootContent[], sizes: Map<string, PictureSpec>): void {
+  for (const node of walkTree({ type: 'root', children: nodes })) {
     if (node.type === 'image') {
       const spec = readPictureAlt(node.alt ?? '');
       if (!spec.bg && (spec.width !== undefined || spec.height !== undefined || spec.grow === true)) { sizes.set(node.url, spec); }
     }
-    if ('children' in node) { sizesIn(node.children as RootContent[], sizes); }
   }
 }
 
@@ -195,7 +194,8 @@ export function slideDesign(slide: Slide, doc: ParsedDoc): SlideDesign {
   // a title-image slide puts its first picture on the right
   if (slide.layout === 'title-image' && split === undefined) {
     const at = rest.findIndex((node) => solePicture(node) !== undefined);
-    const picture = at < 0 ? undefined : solePicture(rest[at] as RootContent);
+    const found = rest[at];
+    const picture = found === undefined ? undefined : solePicture(found);
     if (picture !== undefined) {
       split = { url: picture.url, alt: readPictureAlt(picture.alt ?? '').alt, fit: 'cover', side: 'right', share: 0.45 };
       rest = rest.filter((_, index) => index !== at);

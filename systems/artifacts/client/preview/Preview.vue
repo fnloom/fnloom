@@ -11,6 +11,7 @@ import ArtifactPreview from '../ArtifactPreview.vue';
 import { THEME_DECKS, tour } from './sample.ts';
 
 // the preview draws Markdown only: the other shared components are never reached
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 provide(APP_COMPONENTS, { Markdown: UiMarkdown } as unknown as SharedComponents);
 
 const only = new URLSearchParams(location.search).get('only');
@@ -37,7 +38,7 @@ const custom = tour('forest', 'accent: "#b45309"\nfont: rounded\nheadingFont: co
 </template>
 
 <style scoped>
-.preview { display: grid; gap: 24px; max-width: 1100px; margin: 0 auto; padding: 16px; }
+.preview { box-sizing: border-box; display: grid; gap: 24px; width: 100%; max-width: 1100px; margin: 0 auto; padding: 16px; }
 .group { display: grid; gap: 12px; }
 .themes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .themes h2 { grid-column: 1 / -1; }

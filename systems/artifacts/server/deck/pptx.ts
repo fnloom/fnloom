@@ -11,12 +11,12 @@
  */
 import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
-import { boxColors, calloutColors, chartPalette, PPT_STAND_INS, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, PPT_STAND_INS, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
 import { plainText } from '../markdown/parse.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
 import { designLook, type Segment } from './design.ts';
-import type { MadeSlide, ReadPicture, SheetCharts } from './make.ts';
+import type { MadeSlide, ReadPicture, SheetChart, SheetCharts } from './make.ts';
 import type { DeckFront } from './parse.ts';
 import { GUTTER, LOGO_HEIGHT, MARGIN, SLIDE_SIZES, branded, columnCount, lookOf, textSpan } from './typst.ts';
 
@@ -282,28 +282,46 @@ class SlideWriter {
     }
   }
 
-  /** A chart over a sheet range as an editable PowerPoint chart. */
-  chart(found: NonNullable<ReturnType<SheetCharts['get']>>, box: Box, room: number): void {
+  /**
+   * A chart over a sheet range as an editable PowerPoint chart in the look the widgets system draws it with (its
+   * colours, legend, value axis and labels). False when PowerPoint has no such chart (a waterfall, a pareto, bars with
+   * a line, or a style of its own): it goes in as a picture.
+   */
+  chart(found: SheetChart, box: Box, room: number): boolean {
+    const { fence, table, look: chart } = found;
+    if (chart.kind === 'other' || chart.special !== undefined || chart.combo) { return false; }
     this.flushText(box);
-    const { fence, table } = found;
     const look = this.#look;
-    const categories = table.rows.map((row) => String(row[0] ?? ''));
+    const categories = table.rows.map((row) => { const first = row[0]; return typeof first === 'string' || typeof first === 'number' || typeof first === 'boolean' ? String(first) : ''; });
     const columns = table.columns.map((column, index) => ({ column, index })).slice(1).filter(({ column }) => column.kind === 'integer' || column.kind === 'number');
-    const type = fence.chart ?? 'bar';
-    const series = (type === 'pie' || type === 'doughnut' ? columns.slice(0, 1) : columns).map(({ column, index }) => ({
-      name: column.label, labels: categories, values: table.rows.map((row) => (typeof row[index] === 'number' ? row[index] : 0)),
+    const round = chart.kind === 'pie' || chart.kind === 'doughnut';
+    const series = (round ? columns.slice(0, 1) : columns).map(({ column, index }) => ({
+      name: column.label, labels: categories, values: table.rows.map((row) => { const value = row[index]; return typeof value === 'number' ? value : 0; }),
     }));
-    const kind = type === 'line' ? 'line' : type === 'area' ? 'area' : type === 'pie' ? 'pie' : type === 'doughnut' ? 'doughnut' : 'bar';
     const h = Math.max(1.5, Math.min(room, box.bottom - box.y, box.w * 0.6));
-    const axis = { catAxisLabelColor: hex(look.dim), valAxisLabelColor: hex(look.dim), catAxisLabelFontFace: look.font.ppt, valAxisLabelFontFace: look.font.ppt, valGridLine: { color: hex(look.rule), size: 0.5 }, catGridLine: { style: 'none' as const } };
-    this.#slide.addChart(kind, series, {
+    const format = excelFormat(chart.axis.format);
+    const legends: Readonly<Record<string, 't' | 'b' | 'r' | undefined>> = { top: 't', bottom: 'b', right: 'r' };
+    const legend = legends[chart.legend];
+    const axis = {
+      catAxisLabelColor: hex(look.dim), valAxisLabelColor: hex(look.dim), catAxisLabelFontFace: look.font.ppt, valAxisLabelFontFace: look.font.ppt,
+      valGridLine: { color: hex(look.rule), size: 0.5 }, catGridLine: { style: 'none' as const },
+      ...(format === undefined ? {} : { valAxisLabelFormatCode: format }),
+      ...(chart.axis.title === undefined ? {} : { showValAxisTitle: true, valAxisTitle: chart.axis.title, valAxisTitleColor: hex(look.dim) }),
+      ...(chart.axis.min === undefined ? {} : { valAxisMinVal: chart.axis.min }), ...(chart.axis.max === undefined ? {} : { valAxisMaxVal: chart.axis.max }),
+    };
+    this.#slide.addChart(chart.kind, series, {
       x: box.x, y: box.y, w: box.w, h,
-      chartColors: chartPalette(look).map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 14,
-      showLegend: series.length > 1 || kind === 'pie' || kind === 'doughnut', legendPos: 'b', legendColor: hex(look.dim), legendFontFace: look.font.ppt,
-      ...(kind === 'bar' ? { barDir: type === 'horizontal' ? 'bar' : 'col', barGrouping: type === 'stacked' ? 'stacked' : 'clustered', ...(type === 'stacked' ? { barOverlap: 100 } : {}) } : {}),
-      ...(kind === 'pie' || kind === 'doughnut' ? { showPercent: true, dataLabelColor: hex(look.onAccent), ...(kind === 'doughnut' ? { holeSize: 55 } : {}) } : axis),
+      chartColors: chart.colors.map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 14,
+      showLegend: legend !== undefined, ...(legend === undefined ? {} : { legendPos: legend }), legendColor: hex(look.dim), legendFontFace: look.font.ppt,
+      ...(chart.labels ? { showValue: !round, showPercent: round, dataLabelColor: hex(round ? '#ffffff' : look.text), ...(format === undefined || round ? {} : { dataLabelFormatCode: format }) } : {}),
+      ...(chart.kind === 'bar' ? { barDir: chart.horizontal ? 'bar' : 'col', barGrouping: chart.grouping === 'percent' ? 'percentStacked' : chart.grouping, ...(chart.grouping === 'clustered' ? {} : { barOverlap: 100 }) } : {}),
+      ...(chart.kind === 'area' && chart.grouping !== 'clustered' ? { barGrouping: chart.grouping === 'percent' ? 'percentStacked' : 'stacked' } : {}),
+      ...(chart.kind === 'line' && chart.smooth ? { lineSmooth: true } : {}),
+      ...(chart.kind === 'doughnut' ? { holeSize: 55 } : {}),
+      ...(round ? {} : axis),
     });
     box.y += h + 0.12;
+    return true;
   }
 
   /** One block of a slide's body. */
@@ -329,7 +347,7 @@ class SlideWriter {
       case 'code':
         if (node.lang === 'widget') {
           const chart = this.#charts.get(node.position?.start.offset ?? -1);
-          if (chart !== undefined) { this.chart(chart, box, room); return; }
+          if (chart !== undefined && this.chart(chart, box, room)) { return; }
         }
         if (node.lang === 'mermaid' || node.lang === 'widget') {
           this.picture(this.#pictures.fences.get(node.position?.start.offset ?? -1), node.lang === 'mermaid' ? 'Diagram' : 'Widget', box, room);
@@ -391,6 +409,15 @@ class SlideWriter {
     this.segments(segments, box, room, options.extra ?? {}, options.numbered === true);
     this.flushText(box, options.extra ?? {});
   }
+}
+
+/** A chart axis format as an Excel number format: a spreadsheet format as it is, a `{value} kg` template quoted around. */
+function excelFormat(format: string | undefined): string | undefined {
+  if (format === undefined || format.trim() === '') { return undefined; }
+  if (!format.includes('{value}')) { return format; }
+  const quote = (text: string) => (text === '' ? '' : `"${text.replace(/"/g, '')}"`);
+  const [before = '', after = ''] = format.split('{value}');
+  return `${quote(before)}#,##0.##${quote(after)}`;
 }
 
 /** A picture placed over an area, covering it (cropped) or contained in it. */

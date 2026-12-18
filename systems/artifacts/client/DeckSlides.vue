@@ -145,7 +145,8 @@ function branded(layout: string): boolean {
 .slide { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); width: 100%; min-width: 0; margin: 0; }
 /* the slide's size in its own pixels (1280 wide), scaled to the box: 1cqw is a hundredth of the slide's width */
 .face {
-  position: relative; width: 100%; overflow: hidden; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius-md);
+  /* sized by its box, so it has no width of its own: at least a small slide where the box shrinks to its content */
+  position: relative; width: 100%; min-width: 200px; overflow: hidden; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius-md);
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
 .content {
@@ -176,9 +177,11 @@ function branded(layout: string): boolean {
 .layout-agenda .column :deep(li)::before { content: counter(agenda); flex: none; display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--deck-accent); color: var(--deck-on-accent); font-size: 0.8em; font-weight: 700; }
 .picture { position: absolute; top: 0; bottom: 0; overflow: hidden; }
 .backdrop { left: 0; right: 0; }
-.picture :deep(*) { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; }
-.picture :deep(img) { display: block; object-fit: cover; }
-.picture.fit-contain :deep(img) { object-fit: contain; }
+/* a placed picture (or the logo) is only its picture: it fills its box, with no frame and no actions button */
+.picture :deep(img), .logo :deep(img) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; object-fit: cover; }
+.picture.fit-contain :deep(img), .logo :deep(img) { object-fit: contain; }
+.picture :deep(*:not(img)), .logo :deep(*:not(img)) { position: static; }
+.picture :deep(.corner), .logo :deep(.corner) { display: none; }
 .dim { position: absolute; inset: 0; background: #000; }
 .box { padding: 0.6em 0.8em; border-radius: 0.45em; display: grid; gap: 0.4em; }
 .callout { padding: 0.4em 0.65em; border-left: 0.2em solid var(--c); border-radius: 0.25em; background: var(--f); text-align: left; }
@@ -192,11 +195,12 @@ function branded(layout: string): boolean {
 .sized :deep(img) { width: 100%; height: auto; }
 .footer, .page { position: absolute; bottom: 1.3cqw; color: var(--text-dim); font-size: calc(16 * var(--deck-scale) / var(--deck-basis) * 100cqw); }
 .footer { left: 5cqw; }
-.footer.shifted { left: 12cqw; }
+.footer.shifted { left: 16cqw; }
 .page { right: 5cqw; }
-.page.shifted { right: 12cqw; }
-.logo { position: absolute; height: 2.8cqw; }
-.logo :deep(*) { height: 100%; width: auto; max-width: none; margin: 0; }
+.page.shifted { right: 16cqw; }
+.logo { position: absolute; width: 10cqw; height: 2.8cqw; overflow: hidden; }
+.logo-top-right :deep(img), .logo-bottom-right :deep(img) { object-position: right center; }
+.logo-top-left :deep(img), .logo-bottom-left :deep(img) { object-position: left center; }
 .logo-top-right { top: 1.3cqw; right: 5cqw; } .logo-top-left { top: 1.3cqw; left: 5cqw; }
 .logo-bottom-right { bottom: 1.1cqw; right: 5cqw; } .logo-bottom-left { bottom: 1.1cqw; left: 5cqw; }
 figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); color: var(--text-faint); font-size: var(--text-xs); }

@@ -246,13 +246,9 @@ export function embedsIn(doc: ParsedDoc): { fences: number[]; images: string[] }
 /** The pictures drawn in a slide's flow (not its backdrop or split picture), counted for their share of the room. */
 export function flowPictures(design: SlideDesign): number {
   let count = 0;
-  const visit = (nodes: readonly RootContent[]) => {
-    for (const node of nodes) {
-      if ((node.type === 'code' && (node.lang === 'mermaid' || node.lang === 'widget')) || node.type === 'image') { count += 1; }
-      if ('children' in node) { visit(node.children as RootContent[]); }
-    }
-  };
-  visit(design.columns.flatMap(segmentNodes));
+  for (const node of walkTree({ type: 'root', children: design.columns.flatMap(segmentNodes) })) {
+    if ((node.type === 'code' && (node.lang === 'mermaid' || node.lang === 'widget')) || node.type === 'image') { count += 1; }
+  }
   return count;
 }
 
@@ -347,7 +343,8 @@ function pageArgs(front: DeckFront, slide: Slide, design: SlideDesign, pictures:
     args.push(`footer: context pad(left: ${String(pad)}pt, right: ${String(right)}pt, grid(columns: (1fr, auto), align(left, ${footerText === '' ? '[]' : footerText}), align(right, ${number === '' ? '[]' : number})))`);
   }
   if (logo !== undefined) {
-    const [v, h] = front.logoAt.split('-') as ['top' | 'bottom', 'left' | 'right'];
+    const v = front.logoAt.startsWith('top') ? 'top' : 'bottom';
+    const h = front.logoAt.endsWith('left') ? 'left' : 'right';
     const dx = h === 'left' ? MARGIN.x : -MARGIN.x;
     const dy = v === 'top' ? 12 : -12;
     args.push(`foreground: place(${v} + ${h}, dx: ${String(dx)}pt, dy: ${String(dy)}pt, image(${str(`/${logo.name}`)}, height: ${String(LOGO_HEIGHT)}pt))`);
