@@ -456,7 +456,7 @@ Say in one or two sentences what this system is for and who would use it.
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.10.3",
+    "@ayepi/env": "^0.11.0",
     "@fnloom/core": "^0.13.1 || 0.0.0",
     "@fnloom/sdk": "^0.13.1 || 0.0.0",
     "vue": "^3.5.22",
@@ -20694,7 +20694,7 @@ export default client(notes, {
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.10.3",
+    "@ayepi/env": "^0.11.0",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "vue": "^3.5.22",
@@ -29515,7 +29515,7 @@ type ImageEstimate = {
   cost: number;
   model: string;
   provider: string;
-  mask: "none" | "dropped" | "real" | "described";
+  mask: "none" | "dropped" | "described" | "real";
 };
 ```
 
@@ -29547,7 +29547,7 @@ type ImageForwardEvent = {
       size: number;
       mime: string;
     }[];
-    mask?: "none" | "dropped" | "real" | "described" | undefined;
+    mask?: "none" | "dropped" | "described" | "real" | undefined;
   } | {
     modality: "transcribe";
     text: string;
@@ -29646,7 +29646,7 @@ the area to the model and sent the mask as a picture after it), `dropped` (the p
 mask was given).
 
 ```ts
-type ImageMaskUse = "none" | "dropped" | "real" | "described";
+type ImageMaskUse = "none" | "dropped" | "described" | "real";
 ```
 
 #### <a id="core-modelforward"></a>`ModelForward`
@@ -29808,7 +29808,7 @@ type ModelForwardResult = ({
     size: number;
     mime: string;
   }[];
-  mask?: "none" | "dropped" | "real" | "described" | undefined;
+  mask?: "none" | "dropped" | "described" | "real" | undefined;
 } | {
   modality: "transcribe";
   text: string;
@@ -30904,6 +30904,17 @@ type MessagePart = {
       }[];
       on: boolean;
     }[];
+    changes?: {
+      instance: InstanceName;
+      change: "off" | "roots" | "added" | "on" | "removed" | "described";
+      description?: string | undefined;
+      roots?: {
+        name: string;
+        path: string;
+        writable?: boolean | undefined;
+      }[] | undefined;
+    }[] | undefined;
+    whole?: boolean | undefined;
   }[] | undefined;
 } | {
   type: "kept-effects";
