@@ -11,6 +11,9 @@ import { calendarDay, dateOptions, daysBetween } from '../../ui/place.ts';
 /** A mention in a message. */
 export type MentionPart = Extract<MessagePart, { type: 'mention' }>;
 
+/** What the hub told the model about the systems with a message. */
+export type SystemsChangedPart = Extract<MessagePart, { type: 'systems-changed' }>;
+
 /** An input form's answers, as a message carries them. */
 export type InputAnswerPart = Extract<MessagePart, { type: 'input-answer' }>;
 
@@ -38,6 +41,34 @@ export function inputAnswers(messages: readonly ChatMessage[]): ReadonlyMap<RunI
 /** An input form's answers as the model reads them (`<input-answer title="…">…</input-answer>`). */
 export function inputAnswerText(part: Pick<InputAnswerPart, 'title' | 'text'>): string {
   return `<${INPUT_ANSWER_TAG} title="${part.title.replaceAll('"', '&quot;')}">${part.text}</${INPUT_ANSWER_TAG}>`;
+}
+
+/**
+ * What changed in the systems, one line each in plain words: systems turned on or off with why, then each fleet's
+ * instance changes (`fs: new instance laptop (E:/projects)`, `fs: github turned off in this chat`). A part kept before
+ * its instance changes were recorded lists the fleet's instances as they were then. Empty when there is nothing to say.
+ */
+export function systemsChangedLines(part: Pick<SystemsChangedPart, 'on' | 'off' | 'instances'>): string[] {
+  const paths = (roots: ReadonlyArray<{ readonly path: string }> | undefined): string => (roots ?? []).map((root) => root.path).join(', ');
+  return [
+    ...part.on.map((c) => `On: ${c.name} (${c.reason})`),
+    ...part.off.map((c) => `Off: ${c.name} (${c.reason})`),
+    ...(part.instances ?? []).flatMap((fleet): string[] => {
+      if (fleet.changes === undefined) {
+        return fleet.instances.length === 0 ? [] : [`${fleet.name}: instances now ${fleet.instances.map((one) => (one.on ? one.name : `${one.name} (off here)`)).join(', ')}`];
+      }
+      return fleet.changes.map((c) => {
+        switch (c.change) {
+          case 'added': { const where = paths(c.roots); return `${fleet.name}: new instance ${c.instance}${where === '' ? '' : ` (${where})`}`; }
+          case 'removed': return `${fleet.name}: ${c.instance} is no longer available`;
+          case 'on': return `${fleet.name}: ${c.instance} turned on in this chat`;
+          case 'off': return `${fleet.name}: ${c.instance} turned off in this chat`;
+          case 'described': return `${fleet.name}: ${c.instance} is now described as "${c.description ?? ''}"`;
+          case 'roots': { const where = paths(c.roots); return where === '' ? `${fleet.name}: ${c.instance} has no folders now` : `${fleet.name}: ${c.instance} folders now ${where}`; }
+        }
+      });
+    }),
+  ];
 }
 
 /** What the thread shows besides the plain messages. */

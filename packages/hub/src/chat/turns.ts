@@ -182,6 +182,8 @@ export class StoreTurnService implements TurnService {
         const cleared = await this.#deps.store.tx(async (store) => {
           if (heldTurn !== undefined) { await store.table('turns').update(heldTurn.id, { waitingFor: holding }); } else if (busy === undefined) { await store.table('turns').insert(record); }
           await store.table('messages').insert(message);
+          // what the model is now told of the systems is kept with the message that tells it, so it is never told twice
+          if (announcedSystems !== undefined) { await store.table('sessions').update(session.id, { announcedSystems }); }
           return dropChatSuggestions(store, session.id);
         });
         this.#deps.log.info('chat.turn.sent', { session: session.id, turn, message: message.id, answerers: answerers.length, parts: message.parts.length });
@@ -327,6 +329,7 @@ export class StoreTurnService implements TurnService {
     await this.#deps.store.tx(async (store) => {
       await store.table('turns').insert(record);
       await store.table('messages').insert(message);
+      if (announcedSystems !== undefined) { await store.table('sessions').update(session.id, { announcedSystems }); }
     });
     this.#deps.bus.publish('message', { message });
     await this.#parts.sessions.save(session.id, {

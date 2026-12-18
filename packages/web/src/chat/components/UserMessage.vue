@@ -12,7 +12,7 @@ import { computed, onMounted, ref } from 'vue';
 import { UiAvatar, UiIcon, fullTime, relativeTime } from '../../ui/index.ts';
 import type { MessageSuggestions, SuggestionItem } from '../logic/session.ts';
 import type { RunView } from '../logic/runs.ts';
-import { inputAnswerText, splitParts, type MentionPart } from '../logic/thread.ts';
+import { inputAnswerText, splitParts, systemsChangedLines, type MentionPart } from '../logic/thread.ts';
 import AttachmentCard from './AttachmentCard.vue';
 import LinkCard from './LinkCard.vue';
 import MessageActions from './MessageActions.vue';
@@ -78,9 +78,7 @@ const onlyRuns = computed(() => split.value.shown.length > 0
 const addedText = computed(() => split.value.added.flatMap((part: MessagePart): string[] => {
   if (part.type === 'told') { return [part.text]; }
   if (part.type === 'input-answer') { return [inputAnswerText(part)]; }
-  if (part.type === 'systems-changed') {
-    return [...part.on.map((c) => `System on: ${c.name} (${c.reason})`), ...part.off.map((c) => `System off: ${c.name} (${c.reason})`)];
-  }
+  if (part.type === 'systems-changed') { return systemsChangedLines(part).map((line) => `Systems changed: ${line}`); }
   if (part.type === 'loaded-for-you') { return [`Loaded for you: ${[...part.context.map((c) => c.context), ...part.fns.map((f) => f.fn)].join(', ')}`]; }
   if (part.type !== 'extra' && part.type !== 'hook') { return []; }
   return part.blocks.flatMap((block): string[] => {
@@ -100,7 +98,8 @@ const hiddenItems = computed(() => split.value.added.flatMap((part: MessagePart)
   switch (part.type) {
     case 'told': return [{ title: part.title, text: part.text }];
     case 'input-answer': return [{ title: `Answers: ${part.title}`, text: inputAnswerText(part) }];
-    case 'systems-changed': return [{ title: 'Systems changed', text: [...part.on.map((c) => `On: ${c.name} (${c.reason})`), ...part.off.map((c) => `Off: ${c.name} (${c.reason})`)].join('\n') }];
+    // never an empty "Systems changed": a part with nothing to show is left out
+    case 'systems-changed': { const lines = systemsChangedLines(part); return lines.length === 0 ? [] : [{ title: 'Systems changed', text: lines.join('\n') }]; }
     case 'loaded-for-you': return [{ title: part.by === 'recall' ? 'Memories recalled' : 'Loaded for you', text: [...part.context.map((c) => c.title ?? c.context), ...part.fns.map((f) => f.label)].join(', ') }];
     case 'extra': case 'hook': {
       const lines = part.blocks.flatMap((block): string[] => (block.type === 'text' ? [`<${block.tag}> ${block.text}`] : block.type === 'load' ? [`Loaded: ${[...(block.context ?? []), ...(block.fns ?? [])].join(', ')}`] : []));

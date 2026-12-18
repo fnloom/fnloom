@@ -5,6 +5,22 @@ same version.
 
 ## Unreleased
 
+- **Fixed: "Systems changed" under a message with nothing in it**: when the hub restarted, an fs instance reconnecting
+  was asked for its folders before it had started on its config, answered none, and that was kept on its row; the
+  answer with its folders that came a moment later could even be dropped (both were compared before either was
+  written), so the row kept no folders for that moment, or until the next restart. A message then told the model
+  the instance's folders changed, and again when they came back, each time with the whole instance list, which the chat
+  drew as an empty "Systems changed".
+  Now an empty answer asked as an instance connects (or comes up) is not kept (it says its folders changed once it has
+  started, and that answer is), and roots answers are compared and written in order. The hub compares instance lists by
+  what the model reads of them (names, descriptions, folders, on or off here), whatever their order, and keeps the
+  snapshot of what the model was told in the same write as the message that tells it. `<systems_changed>` now says only
+  what changed (`<instances_changed>`: an instance added with its folders, gone, turned on or off in the chat,
+  described anew, its folders now), with what to do when the chat's choice of instances changed; a system that just
+  became a fleet is told its whole list, and a fleet shrinking to one instance says which went. The chat shows each
+  change in plain words ("fs: github turned off in this chat", "fs: new instance laptop (E:/projects)"), lists the
+  instances of parts kept before this, and never shows an empty "Systems changed".
+
 - **Fixed: "Can't reach the hub" on opening the app, until Retry**: when the app was closed past its access token's
   end, it opened its socket with the expired token; the hub refused it, and the first page's calls failed as if the hub
   were down, until the token was refreshed a moment later. The web app now refreshes a token that has expired, or

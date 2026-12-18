@@ -151,8 +151,9 @@ export function buildSystems(options: SystemsOptions) {
   const config = new StoreConfigService({ log, clock, catalog, bus, links: connections, instances, secrets: configSecrets });
   const resources = new PeerResourceRouter({ links: connections, catalog, bus, log, maxChunk: settings.link.FNLOOM_MAX_CHUNK });
   // each instance's roots are kept on its row, so a chat's settings and its agent see them while it is away too
-  bus.subscribe('resources.roots', ({ system, instance, roots }) => {
-    if (instance === undefined) return;
+  bus.subscribe('resources.roots', ({ system, instance, roots, atConnect }) => {
+    // none as it connects is none known yet, not its roots gone: what it served before stays until it says (`atConnect`)
+    if (instance === undefined || (atConnect === true && roots.length === 0)) return;
     instances.rememberRoots({ system, instance }, roots).catch((error: unknown) => { log.warn('link.roots.keep.failed', { system, instance }, error); });
   });
   const admin = new StoreSystemAdmin({ store, log, catalog, links: connections, instances, autoPairs, stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, clock, storeBackups: () => storeBackups });

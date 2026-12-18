@@ -37,7 +37,10 @@ export const AnnouncedSystems = z.object({
   prompt: z.array(AnnouncedSystem),
   on: z.array(SystemName),
   off: z.array(z.object({ name: SystemName, why: SystemOffReason })),
-  /** Each fleet's instances as of the last message (absent: none was a fleet then); a change is told as `instances`. */
+  /**
+   * Each system's instances as of the last message (a system with one keeps that one, which the model isn't told, so a
+   * fleet growing from it or shrinking to it is told by what changed); absent on snapshots kept before it was recorded.
+   */
   instances: z.record(SystemName, z.array(AnnouncedInstance)).optional(),
 });
 export type AnnouncedSystems = z.infer<typeof AnnouncedSystems>;
@@ -52,6 +55,27 @@ export const SystemChange = z.object({
 });
 export type SystemChange = z.infer<typeof SystemChange>;
 
-/** A fleet whose instances changed for the chat (one added or removed, described anew, turned on or off here): the list now. */
-export const SystemInstancesChange = z.object({ name: SystemName, instances: z.array(AnnouncedInstance) });
+/**
+ * How one instance of a fleet changed since the model was last told: added (with what it is and its roots), gone,
+ * turned on or off in this chat, described anew (its new description), or its roots changed (its roots now).
+ */
+export const InstanceChangeKind = z.enum(['added', 'removed', 'on', 'off', 'described', 'roots']);
+export type InstanceChangeKind = z.infer<typeof InstanceChangeKind>;
+export const InstanceChange = z.object({
+  instance: InstanceName,
+  change: InstanceChangeKind,
+  description: z.string().optional(),
+  roots: z.array(InstanceRoot).optional(),
+});
+export type InstanceChange = z.infer<typeof InstanceChange>;
+
+/**
+ * A fleet whose instances changed for the chat (one added or removed, described anew, its roots changed, turned on or
+ * off here): the list now (empty: one instance is left, so it is no fleet), and what changed in it (`changes`; absent on
+ * parts kept before it was recorded). `whole`: it just became a fleet, so the model, which never heard of its
+ * instances, is told the whole list.
+ */
+export const SystemInstancesChange = z.object({
+  name: SystemName, instances: z.array(AnnouncedInstance), changes: z.array(InstanceChange).optional(), whole: z.boolean().optional(),
+});
 export type SystemInstancesChange = z.infer<typeof SystemInstancesChange>;

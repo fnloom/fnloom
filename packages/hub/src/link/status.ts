@@ -111,12 +111,15 @@ export class InstanceKeeper {
     if (record.off === undefined) { this.#off.delete(key); } else { this.#off.add(key); }
   }
 
-  /** Keep the roots an instance serves on its row (unchanged roots write nothing; an unknown instance is skipped). */
+  /**
+   * Keep the roots an instance serves on its row (an unknown instance is skipped). The row is compared in the write
+   * itself, after the writes before it: two answers close together (none yet as it connects, then its roots once it
+   * started) are kept in the order they came, so the last one stays, never an earlier one read before it was written.
+   */
   async rememberRoots(ref: InstanceRef, roots: readonly ResourceRoot[]): Promise<void> {
     const kept: InstanceRoot[] = roots.map((root) => ({ name: root.name, path: root.path ?? root.uri, ...(root.writable === undefined ? {} : { writable: root.writable }) }));
-    const current = await this.get(ref);
-    if (current === undefined || JSON.stringify(current.roots ?? []) === JSON.stringify(kept)) return;
-    await this.sync(ref, { roots: kept });
+    if (await this.get(ref) === undefined) return;
+    await this.sync(ref, (current) => (JSON.stringify(current.roots ?? []) === JSON.stringify(kept) ? current : { ...current, roots: kept }));
   }
 
   /**

@@ -75,12 +75,20 @@ export class PeerResourceRouter implements ResourceRouter {
   constructor(options: ResourceRouterOptions) {
     this.#options = options;
     options.links.onChange((change) => {
-      if (change.connected) { void this.refresh(change.system, change.instance); return; }
+      if (change.connected) {
+        const connection = this.#options.links.connection(change.system, change.instance);
+        if (connection !== undefined) { void this.#refreshOne(connection, true); }
+        return;
+      }
       this.#roots.delete(instanceLabel(change));
       this.#watched.delete(instanceLabel(change));
     });
     // a system that connected before it was configured serves its roots once its config arrives
-    options.bus.subscribe('system.status', ({ system, status }) => { if (status === 'connected') { void this.refresh(system); } });
+    options.bus.subscribe('system.status', ({ system, status }) => {
+      if (status !== 'connected') { return; }
+      // as it comes up, before it may have started on its config: what it serves is not known yet (`atConnect`)
+      for (const connection of options.links.connections(system)) { void this.#refreshOne(connection, true); }
+    });
     // the roots follow the config, so they are asked for again once the system has applied a new one
     options.bus.subscribe('system.configured', ({ system }) => { void this.refresh(system); });
   }
@@ -101,7 +109,7 @@ export class PeerResourceRouter implements ResourceRouter {
   }
 
   /** Ask one instance for its roots and watch the new ones. */
-  async #refreshOne(connection: SystemConnection): Promise<void> {
+  async #refreshOne(connection: SystemConnection, atConnect = false): Promise<void> {
     const { catalog, log } = this.#options;
     const ref: InstanceRef = { system: connection.system, instance: connection.instance };
     const key = instanceLabel(ref);
@@ -121,7 +129,7 @@ export class PeerResourceRouter implements ResourceRouter {
       for (const uri of fresh) { watched.add(uri); }
       if (fresh.length > 0) { await connection.peer.call('watch', { uris: fresh, on: true }); }
       log.info('resources.roots', { system: ref.system, instance: ref.instance, roots: roots.length });
-      this.#options.bus.publish('resources.roots', { system: ref.system, instance: ref.instance, roots });
+      this.#options.bus.publish('resources.roots', { system: ref.system, instance: ref.instance, roots, ...(atConnect ? { atConnect } : {}) });
     } catch (error) {
       if (this.#asked.get(key) !== asked) { return; }
       this.#roots.delete(key);

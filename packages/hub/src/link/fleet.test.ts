@@ -38,6 +38,36 @@ function root(name: InstanceName): ResourceRoot {
 }
 
 describe('many instances of one system', () => {
+  it('keeps an instance\'s roots on its row through a reconnect that serves none until it started', async () => {
+    const laptop = await instance(LAPTOP);
+    await settle(5);
+    const kept = [{ name: 'laptop work', path: 'file://laptop/work' }];
+    expect((await rig.instances.get({ system: FS, instance: LAPTOP }))?.roots).toEqual(kept);
+    laptop.drop();
+    await settle(5);
+    // it connects again before it has applied its config: none yet, which isn't its roots gone
+    const again = new FakeSystem(rig.app, 'vectors', manifest, laptop.keys);
+    again.instance = LAPTOP;
+    again.boot = 'b-2';
+    again.behaviour.roots = [];
+    await again.start();
+    await settle(5);
+    expect(rig.bus.of('resources.roots').at(-1)).toMatchObject({ instance: 'laptop', roots: [], atConnect: true });
+    expect((await rig.instances.get({ system: FS, instance: LAPTOP }))?.roots).toEqual(kept);
+    // once it says its roots changed, what it serves then is kept, none included
+    await rig.resources.refresh(FS, LAPTOP);
+    await settle(5);
+    expect((await rig.instances.get({ system: FS, instance: LAPTOP }))?.roots).toEqual([]);
+  });
+
+  it('keeps the last of two roots answers that come close together, never one read before the other was written', async () => {
+    await instance(LAPTOP);
+    await settle(5);
+    const ref = { system: FS, instance: LAPTOP };
+    await Promise.all([rig.instances.rememberRoots(ref, []), rig.instances.rememberRoots(ref, [root(LAPTOP)])]);
+    expect((await rig.instances.get(ref))?.roots).toEqual([{ name: 'laptop work', path: 'file://laptop/work' }]);
+  });
+
   it('keeps several instances connected at once, each with its own key, config and status', async () => {
     const laptop = await instance(LAPTOP);
     const desk = await instance(DESK);

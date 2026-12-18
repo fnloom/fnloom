@@ -282,6 +282,36 @@ describe('hidden parts and change lines', () => {
     expect(view.find('[data-testid=added-list]').text()).toContain('Be brief.');
   });
 
+  it('shows a fleet\'s instance changes in plain words under "Systems changed", and never an empty one', async () => {
+    const root = { name: 'projects', path: 'E:/projects', writable: true };
+    const mounted = (parts: unknown[]) => {
+      const m = ChatMessageSchema.parse({ ...message({ role: 'user', author: 'act_ada' }), parts: [{ type: 'text', text: 'Yeah try that' }, ...parts] });
+      return mount(UserMessage, { props: { message: m, mine: true, authorName: 'Ada', now: T0, commandName: () => '', suggestions: messageSuggestions(m, undefined), actions: [] } });
+    };
+    const view = mounted([{
+      type: 'systems-changed', on: [], off: [], instances: [{
+        name: 'fs', instances: [], changes: [
+          { instance: 'github', change: 'off' }, { instance: 'laptop', change: 'added', description: 'Runs on laptop.', roots: [root] },
+          { instance: 'sandbox', change: 'removed' }, { instance: 'desk', change: 'roots', roots: [] },
+        ],
+      }],
+    }]);
+    await view.find('[data-testid=added-for-model]').trigger('click');
+    expect(view.findAll('[data-testid=added-list] .added-title').map((item) => item.text())).toEqual(['Systems changed']);
+    const text = view.find('[data-testid=added-list]').text();
+    expect(text).toContain('fs: github turned off in this chat');
+    expect(text).toContain('fs: new instance laptop (E:/projects)');
+    expect(text).toContain('fs: sandbox is no longer available');
+    expect(text).toContain('fs: desk has no folders now');
+    // a part with nothing to show (as kept before the hub sent only what changed) is left out
+    const empty = mounted([{ type: 'systems-changed', on: [], off: [], instances: [{ name: 'fs', instances: [] }] }]);
+    expect(empty.find('[data-testid=added-for-model]').exists()).toBe(false);
+    // an older part with the whole list says what the list is
+    const old = mounted([{ type: 'systems-changed', on: [], off: [], instances: [{ name: 'fs', instances: [{ name: 'github', description: '', roots: [root], on: true }, { name: 'sandbox', description: '', roots: [], on: false }] }] }]);
+    await old.find('[data-testid=added-for-model]').trigger('click');
+    expect(old.find('[data-testid=added-list]').text()).toContain('fs: instances now github, sandbox (off here)');
+  });
+
   it('draws a settings change as one line that opens to old → new, a text as its changed lines', async () => {
     const note = ChatMessageSchema.parse({
       id: 'msg_note', session: 'ses_1', turn: 'trn_n', author: 'act_ada', role: 'note', runs: [], status: 'done', replyAll: false, answerers: [], createdAt: T0,

@@ -70,8 +70,12 @@ export interface HubEvents {
   'resources.changed': { system: SystemName; changes: ResourceChange[] };
   /** A stored type's record was created, changed or removed (`data/service.ts`), by anyone; its system hears of it when it wasn't the one. */
   'record.changed': { change: RecordChange };
-  /** A system's roots, as it offered them on connect or after it said they changed. */
-  'resources.roots': { system: SystemName; instance?: InstanceName; roots: readonly ResourceRoot[] };
+  /**
+   * A system's roots, as it offered them on connect or after it said they changed. `atConnect`: asked as it connected or came
+   * up, before it may have started on its config, so none there means none known yet (it says its roots changed once
+   * it started).
+   */
+  'resources.roots': { system: SystemName; instance?: InstanceName; roots: readonly ResourceRoot[]; atConnect?: boolean };
   /** A resource's forms or primary form changed (a form was made), so browsers refresh its badges and open viewer. */
   'resource.forms': { uri: ResourceUri; forms: FormKind[] };
   /** A context item was written, linked or forgotten. */

@@ -1,4 +1,4 @@
-import { ActorId, HookBlock, ResolvedLimits, QualifiedName, RUN_STATUSES, RunId, SystemName, type ChatCapabilities, type MessagePart, type ModelInfo } from '@fnloom/core';
+import { ActorId, HookBlock, InstanceName, ResolvedLimits, QualifiedName, RUN_STATUSES, RunId, SystemName, type ChatCapabilities, type MessagePart, type ModelInfo } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { capabilities, llmCall, message, run, session, T0, tree } from '../test/fakes.ts';
 import {
@@ -18,7 +18,7 @@ import { runCostFacts, runCostLine } from './costs.ts';
 import { agentOptions, budgetMeter, costBreakdown, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
 import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
 import {
-  addSegment, answerPieces, appendToken, dayLabel, failureReason, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, threadItems, undoneTurns, upsertMessage,
+  addSegment, answerPieces, appendToken, dayLabel, failureReason, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, systemsChangedLines, threadItems, undoneTurns, upsertMessage,
 } from './thread.ts';
 
 const caps: ChatCapabilities = capabilities();
@@ -355,6 +355,14 @@ describe('thread', () => {
     expect(messageText(parts)).toBe('Read @harness.md /fs/tree src');
     expect(resendParts(parts).map((p) => p.type)).toEqual(['text', 'mention', 'command']);
     expect(splitParts(parts).added.map((p) => p.type)).toEqual(['extra', 'systems-changed']);
+  });
+
+  it('words systems and instance changes plainly, one line each, and nothing for nothing', () => {
+    const fs = SystemName.parse('fs');
+    expect(systemsChangedLines({ on: [{ name: fs, reason: 'reconnected' }], off: [], instances: [{ name: fs, instances: [], changes: [
+      { instance: InstanceName.parse('github'), change: 'on' }, { instance: InstanceName.parse('sandbox'), change: 'described', description: 'Scratch.' }, { instance: InstanceName.parse('desk'), change: 'roots', roots: [{ name: 'w', path: 'D:/w' }] },
+    ] }] })).toEqual(['On: fs (reconnected)', 'fs: github turned on in this chat', 'fs: sandbox is now described as "Scratch."', 'fs: desk folders now D:/w']);
+    expect(systemsChangedLines({ on: [], off: [], instances: [{ name: fs, instances: [], changes: [] }] })).toEqual([]);
   });
 
   it('streams tokens into the last text part, and merges pages and updates in order', () => {

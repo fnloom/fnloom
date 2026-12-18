@@ -2,7 +2,7 @@ import { InstanceName, isHiddenPart, SystemName, type AnnouncedSystems, type Cha
 import { describe, expect, it } from 'vitest';
 import { instanceRow, systemRow } from '../catalog/fixtures.ts';
 import { isPersonMessage, personWords } from '../contextor/history.ts';
-import { announce, instancesElement, OFF_REASONS, ON_REASONS, systemsChanged, systemsNow, systemsPrompt, SYSTEMS_BRIEF_INTRO, SYSTEMS_INTRO } from './announce.ts';
+import { announce, instanceChanges, instancesElement, OFF_REASONS, ON_REASONS, systemsChanged, systemsNow, systemsPrompt, SYSTEMS_BRIEF_INTRO, SYSTEMS_INTRO } from './announce.ts';
 import { chatWorld, CLIENT } from './testing.ts';
 
 const name = (s: string): SystemName => SystemName.parse(s);
@@ -42,7 +42,7 @@ describe('what a message tells the model about the systems', () => {
   const first = announce(undefined, { on: on('fs', 'git'), off: [{ name: name('web'), why: 'disconnected' }] });
 
   it('snapshots the first turn\'s set for the system prompt and says nothing in the message', () => {
-    expect(first).toEqual({ announced: { prompt: on('fs', 'git'), on: ['fs', 'git'], off: [{ name: 'web', why: 'disconnected' }] } });
+    expect(first).toEqual({ announced: { prompt: on('fs', 'git'), on: ['fs', 'git'], off: [{ name: 'web', why: 'disconnected' }], instances: {} } });
   });
 
   it('says nothing and keeps the snapshot while nothing changed', () => {
@@ -126,7 +126,7 @@ describe('system changes through sending messages', () => {
     const first = await w.send('hello');
     expect(w.changes(first.message)).toEqual([]);
     expect(await w.stored()).toEqual({
-      prompt: [{ name: 'fs', label: 'Fs', description: 'Files on the host.' }, { name: 'git', label: 'Git', description: 'Git repositories.' }], on: ['fs', 'git'], off: [],
+      prompt: [{ name: 'fs', label: 'Fs', description: 'Files on the host.' }, { name: 'git', label: 'Git', description: 'Git repositories.' }], on: ['fs', 'git'], off: [], instances: {},
     });
 
     // the person turns git off in this chat; an admin switches fs off
@@ -237,13 +237,73 @@ describe('a fleet\'s instances', () => {
     expect(one).toContain('<instance name="main" chat="off">');
   });
 
-  it('says so in <systems_changed> when the chat turns an instance off, and not again', async () => {
+  it('says only what changed in <systems_changed> when the chat turns an instance off, and not again', async () => {
     const w = await fleet();
     const first = announce(undefined, await systemsNow(w.store, ALL, { systems: 'all' }));
     const after = announce(first.announced, await systemsNow(w.store, ALL, { systems: 'all', instances: { [FS]: [SANDBOX] } }));
     expect(after.changed?.instances?.map((c) => [c.name, c.instances.map((i) => [i.name, i.on])])).toEqual([['fs', [['main', false], ['sandbox', true]]]]);
-    expect(systemsChanged(after.changed ?? { on: [], off: [] })).toContain('<instances_now name="fs">');
+    expect(after.changed?.instances?.[0]?.changes).toEqual([{ instance: 'main', change: 'off' }]);
+    const text = systemsChanged(after.changed ?? { on: [], off: [] });
+    expect(text).toContain('<instances_changed name="fs">');
+    expect(text).toContain('<instance name="main" change="off" />');
+    expect(text).toContain('This chat uses only sandbox');
+    // the instance that didn't change isn't listed again
+    expect(text).not.toContain('<instance name="sandbox"');
+    expect(text).not.toContain('/srv/sandbox/test');
     expect(announce(after.announced, await systemsNow(w.store, ALL, { systems: 'all', instances: { [FS]: [SANDBOX] } }))).toEqual({});
     expect(instancesElement(undefined)).toBeUndefined();
+  });
+
+  it('says nothing when a reconnect lists the same instances in another order or with their fields in another order', async () => {
+    const w = await fleet();
+    const first = announce(undefined, await systemsNow(w.store, ALL, { systems: 'all' }));
+    const told = first.announced;
+    if (told === undefined) throw new Error('no snapshot');
+    // as a snapshot read back from the database after restarts may hold it: instances and keys reordered
+    const shuffled: AnnouncedSystems = {
+      ...told,
+      instances: { [FS]: [...(told.instances?.[FS] ?? [])].reverse().map((one) => ({ on: one.on, roots: one.roots.map((r) => ({ ...(r.writable === undefined ? {} : { writable: r.writable }), path: r.path, name: r.name })), description: ` ${one.description}`, name: one.name })) },
+    };
+    const again = announce(shuffled, await systemsNow(w.store, ALL, { systems: 'all' }));
+    expect(again.changed).toBeUndefined();
+    expect(again.announced).toBeUndefined();
+  });
+
+  it('tells an instance that went and came back as gone, then added, with its roots', async () => {
+    const w = await fleet();
+    const first = announce(undefined, await systemsNow(w.store, ALL, { systems: 'all' }));
+    const sandbox = await w.store.table('instances').get({ system: FS, instance: SANDBOX });
+    await w.store.table('instances').remove({ system: FS, instance: SANDBOX });
+    // fs has one instance left: no longer a fleet, but the model was told two
+    const gone = announce(first.announced, await systemsNow(w.store, ALL, { systems: 'all' }));
+    expect(gone.changed?.instances).toEqual([{ name: 'fs', instances: [], changes: [{ instance: 'sandbox', change: 'removed' }] }]);
+    expect(systemsChanged(gone.changed ?? { on: [], off: [] })).toBe('<systems_changed>\n<instances_changed name="fs">\n<instance name="sandbox" change="removed" />\n</instances_changed>\n</systems_changed>');
+    if (sandbox !== undefined) await w.store.table('instances').put(sandbox);
+    const back = announce(gone.announced, await systemsNow(w.store, ALL, { systems: 'all' }));
+    expect(back.changed?.instances?.[0]?.changes).toEqual([{ instance: 'sandbox', change: 'added', description: 'A throwaway folder for tests.', roots: [sandboxRoot] }]);
+    expect(announce(back.announced, await systemsNow(w.store, ALL, { systems: 'all' }))).toEqual({});
+  });
+
+  it('tells roots and descriptions that changed, by what the model reads of them', () => {
+    const one = { name: SANDBOX, description: 'Tests.', roots: [sandboxRoot], on: true };
+    expect(instanceChanges([one], [{ ...one, roots: [] }])).toEqual([{ instance: 'sandbox', change: 'roots', roots: [] }]);
+    expect(instanceChanges([one], [{ ...one, description: 'Scratch.' }])).toEqual([{ instance: 'sandbox', change: 'described', description: 'Scratch.' }]);
+    expect(instanceChanges([one], [{ ...one, roots: [{ ...sandboxRoot, writable: false }] }])).toHaveLength(1);
+    expect(instanceChanges([one], [{ ...one, roots: [{ path: sandboxRoot.path, writable: true, name: 'test' }] }])).toEqual([]);
+  });
+
+  it('falls back to the prompt\'s lists for a snapshot kept before instances were recorded', async () => {
+    const w = await fleet();
+    const first = announce(undefined, await systemsNow(w.store, ALL, { systems: 'all' }));
+    const { instances: _instances, ...legacy } = first.announced ?? { prompt: [], on: [], off: [] };
+    const again = announce(legacy, await systemsNow(w.store, ALL, { systems: 'all' }));
+    expect(again.changed).toBeUndefined();
+    // the snapshot is written once with its instances, and says nothing after
+    expect(again.announced?.instances?.[FS]).toHaveLength(2);
+  });
+
+  it('keeps an old part (the whole list, no changes) as it was told', () => {
+    const list = [{ name: SANDBOX, description: 'Tests.', roots: [sandboxRoot], on: true }, { name: InstanceName.parse('main'), description: '', roots: [], on: false }];
+    expect(systemsChanged({ on: [], off: [], instances: [{ name: FS, instances: list }] })).toContain('<instances_now name="fs">');
   });
 });
