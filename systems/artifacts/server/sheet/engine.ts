@@ -1,18 +1,25 @@
 /**
  * The formula engine: IronCalc (`@ironcalc/nodejs`, MIT/Apache-2.0, a native addon; the system is hub-run, so it may
  * load one). Our JSON cell model is the source; each call builds an IronCalc model from it (sheets, named ranges,
- * cells as typed, formats, widths, frozen panes), evaluates it, and reads back what every cell shows and every cell's
- * error. XLSX goes through IronCalc too, which reads and writes files by path only: each conversion uses a folder of its
- * own under the machine's temp folder, removed after.
+ * cells as typed, formats and table looks, widths, heights, hidden rows and columns, frozen panes, gridlines, links),
+ * evaluates it, and reads back what every cell shows and every cell's error. XLSX goes through IronCalc too, which reads
+ * and writes files by path only: each conversion uses a folder of its own under the machine's temp folder, removed
+ * after. Conditional formatting is added on IronCalc's user model (`rules.ts`); what IronCalc doesn't write (merges,
+ * validation, notes, filters, protection, the tab's colour, indents) is added to the file after (`xlsx-extras.ts`)
+ * and read back from it on import.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Model, type CellStyle } from '@ironcalc/nodejs';
+import { Model, UserModel, type BorderStyle as IronBorder, type CellStyle } from '@ironcalc/nodejs';
 import {
-  a1, areaSize, areaText, cellsOf, colName, colNumber, isFormula, MAX_COL, MAX_ROW, parseCell, parseRange, type Area, type CellFormat, type CellInput,
-  type SheetData, type Workbook,
+  a1, areaSize, areaText, cellsOf, colName, colNumber, isFormula, MAX_COL, MAX_ROW, parseCell, parseRange, sheetRef, type Area, type CellFormat,
+  type CellInput, type SheetData, type Workbook,
 } from '../../shared/sheet.ts';
+import { bordersOf, formatLayers, hiddenOf, layLook, linkTarget, mergeAreas, runsOf, sheetLooks, type CellLook, type Layer } from '../../shared/sheet-look.ts';
+import { numberFormat, type CellBorder } from '../../shared/sheet-style.ts';
+import { excelIconSets, readRules, withRules } from './rules.ts';
+import { addExtras, MAX_UNLOCKED_CELLS, readExtras, type SheetExtras } from './xlsx-extras.ts';
 
 /** IronCalc's cell type for an error value. */
 const ERROR_TYPE = 16;
@@ -82,18 +89,43 @@ function setInput(model: Model, sheet: number, row: number, col: number, input: 
   model.setUserInput(sheet, row, col, input);
 }
 
-/** IronCalc's style with our format laid over it. */
-function styled(base: CellStyle, format: CellFormat): CellStyle {
+/** The font each of our fonts is written as in the XLSX. */
+export const XLSX_FONTS: Readonly<Record<'sans' | 'serif' | 'mono', string>> = { sans: 'Calibri', serif: 'Cambria', mono: 'Consolas' };
+
+/** IronCalc's border style for ours (it has no plain dashed line). */
+function ironBorder(style: CellBorder['style']): IronBorder {
+  return style === 'dashed' ? 'mediumdashed' : style ?? 'thin';
+}
+
+/** IronCalc's style with one layer laid over it, at one cell of the layer (borders go on the sides this cell draws). */
+function styled(base: CellStyle, layer: Layer, row: number, col: number): CellStyle {
+  const look: CellLook = layLook({}, layer, row, col);
   const font = { ...base.font };
-  if (format.bold !== undefined) { font.b = format.bold; }
-  if (format.italic !== undefined) { font.i = format.italic; }
-  if (format.underline !== undefined) { font.u = format.underline; }
-  if (format.color !== undefined) { font.color = longHex(format.color); }
+  if (look.bold !== undefined) { font.b = look.bold; }
+  if (look.italic !== undefined) { font.i = look.italic; }
+  if (look.underline !== undefined) { font.u = look.underline; }
+  if (look.strike !== undefined) { font.strike = look.strike; }
+  if (look.size !== undefined) { font.sz = look.size; }
+  if (look.font !== undefined) { font.name = XLSX_FONTS[look.font]; }
+  if (look.color !== undefined) { font.color = longHex(look.color); }
   const next: CellStyle = { ...base, font };
-  if (format.fill !== undefined) { next.fill = { color: longHex(format.fill) }; }
-  if (format.format !== undefined) { next.num_fmt = format.format; }
-  if (format.align !== undefined || format.wrap !== undefined) {
-    next.alignment = { horizontal: format.align ?? base.alignment?.horizontal ?? 'general', vertical: base.alignment?.vertical ?? 'bottom', wrap_text: format.wrap ?? base.alignment?.wrap_text ?? false };
+  if (look.fill !== undefined) { next.fill = { color: longHex(look.fill) }; }
+  if (look.format !== undefined) { next.num_fmt = numberFormat(look.format); }
+  if (look.align !== undefined || look.wrap !== undefined || look.valign !== undefined) {
+    next.alignment = {
+      horizontal: look.align ?? base.alignment?.horizontal ?? 'general',
+      vertical: look.valign === undefined ? base.alignment?.vertical ?? 'bottom' : look.valign === 'middle' ? 'center' : look.valign,
+      wrap_text: look.wrap ?? base.alignment?.wrap_text ?? false,
+    };
+  }
+  const borders = bordersOf(layer.format.border);
+  if (borders.length > 0) {
+    const border = borders.some((each) => each.sides === 'none') ? {} : { ...base.border };
+    for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+      const edge = look[side];
+      if (edge !== undefined) { border[side] = { style: ironBorder(edge.style), color: longHex(edge.color) }; }
+    }
+    next.border = border;
   }
   return next;
 }
@@ -104,29 +136,59 @@ function longHex(colour: string): string {
   return `#${(hex.length === 3 ? hex.split('').map((char) => char + char).join('') : hex).toUpperCase()}`;
 }
 
-/** A sheet's formats, widths and frozen panes, on the model. */
+/** A row made to exist in the file (IronCalc writes a row's height and hiding only on a row with a cell). */
+function touchRow(model: Model, index: number, row: number): void {
+  if (model.isEmptyCell(index, row, 1)) { model.setCellStyle(index, row, 1, model.getCellStyle(index, row, 1)); }
+}
+
+/** A sheet's formats and table looks, widths, heights, hidden rows and columns, frozen panes, gridlines and links, on the model. */
 function applyLook(model: Model, index: number, sheet: SheetData, problems: BuildProblem[]): void {
-  for (const [range, format] of Object.entries(sheet.styles ?? {})) {
+  for (const range of Object.keys(sheet.styles ?? {})) {
     const parsed = parseRange(range);
     if (parsed === undefined || parsed.sheet !== undefined) {
       problems.push({ sheet: sheet.name, where: `${sheet.name}!${range}`, message: `The format range "${range}" on ${sheet.name} is not a range of this sheet (A1:D4, B:B or 2:2, without a sheet name).` });
-      continue;
     }
-    const area = parsed.area;
+  }
+  for (const layer of formatLayers(sheet)) {
+    const area = layer.area;
     if (area.top === 1 && area.bottom === MAX_ROW) {
-      for (let col = area.left; col <= area.right; col += 1) { model.setColumnStyle(index, col, styled(model.getColumnStyle(index, col) ?? model.getCellStyle(index, MAX_ROW, col), format)); }
+      // a whole column draws its borders as a cell in its middle does (no top or bottom edge)
+      for (let col = area.left; col <= area.right; col += 1) { model.setColumnStyle(index, col, styled(model.getColumnStyle(index, col) ?? model.getCellStyle(index, MAX_ROW, col), layer, 2, col)); }
       continue;
     }
     if (area.left === 1 && area.right === MAX_COL) {
-      for (let row = area.top; row <= area.bottom; row += 1) { model.setRowStyle(index, row, styled(model.getRowStyle(index, row) ?? model.getCellStyle(index, row, MAX_COL), format)); }
+      for (let row = area.top; row <= area.bottom; row += 1) { model.setRowStyle(index, row, styled(model.getRowStyle(index, row) ?? model.getCellStyle(index, row, MAX_COL), layer, row, 2)); }
       continue;
     }
     if (areaSize(area) > MAX_STYLED_CELLS) {
+      const range = areaText(area);
       problems.push({ sheet: sheet.name, where: `${sheet.name}!${range}`, message: `The format range ${range} on ${sheet.name} covers ${String(areaSize(area))} cells; format whole columns (B:B) or a smaller range.` });
       continue;
     }
     for (let row = area.top; row <= area.bottom; row += 1) {
-      for (let col = area.left; col <= area.right; col += 1) { model.setCellStyle(index, row, col, styled(model.getCellStyle(index, row, col), format)); }
+      for (let col = area.left; col <= area.right; col += 1) { model.setCellStyle(index, row, col, styled(model.getCellStyle(index, row, col), layer, row, col)); }
+    }
+  }
+  for (const [row, height] of Object.entries(sheet.heights ?? {})) {
+    const n = Number(row);
+    if (Number.isInteger(n) && n >= 1 && n <= MAX_ROW) { touchRow(model, index, n); model.setRowHeight(index, n, height); }
+  }
+  const hidden = hiddenOf(sheet);
+  for (const row of hidden.rows) { touchRow(model, index, row); model.setRowHidden(index, row, true); }
+  for (const col of hidden.cols) { model.setColumnHidden(index, col, true); }
+  if (sheet.gridlines === false) { model.setShowGridLines(index, false); }
+  for (const [key, link] of Object.entries(sheet.links ?? {})) {
+    const cell = parseCell(key);
+    const target = linkTarget(link);
+    if (cell === undefined || target === undefined) { continue; }
+    model.setCellLink(index, cell.row, cell.col, target.kind === 'external' ? { type: 'External', target: target.url } : { type: 'Internal', location: `${target.sheet === undefined ? '' : `${sheetRef(target.sheet)}!`}${target.cell}` });
+  }
+  // the editable cells of a protected sheet must be in the file for the XLSX to unlock them
+  for (const range of sheet.protect?.editable ?? []) {
+    const area = parseRange(range)?.area;
+    if (area === undefined || areaSize(area) > MAX_UNLOCKED_CELLS) { continue; }
+    for (let row = area.top; row <= area.bottom; row += 1) {
+      for (let col = area.left; col <= area.right; col += 1) { model.setCellStyle(index, row, col, model.getCellStyle(index, row, col)); }
     }
   }
   for (const [column, width] of Object.entries(sheet.widths ?? {})) {
@@ -185,33 +247,126 @@ function withTemp<T>(work: (folder: string) => T): T {
   }
 }
 
+/** What one sheet adds to its XLSX beyond what IronCalc writes. */
+export function extrasOf(sheet: SheetData): SheetExtras | undefined {
+  const merges = mergeAreas(sheet).map(areaText);
+  const validations = (sheet.validations ?? []).flatMap((validation) => {
+    const range = parseRange(validation.range);
+    return range === undefined || range.sheet !== undefined ? [] : [{ range: areaText(range.area), validation }];
+  });
+  const notes = Object.entries(sheet.notes ?? {}).filter(([cell]) => parseCell(cell) !== undefined).map(([cell, text]) => ({ cell, text }));
+  const filtered = (sheet.tables ?? []).find((table) => table.filter === true && parseRange(table.range) !== undefined);
+  const editable = (sheet.protect?.editable ?? []).flatMap((range) => { const area = parseRange(range)?.area; return area === undefined ? [] : [area]; });
+  // indents are not in IronCalc's styles: each indented cell's style gets one in the file
+  const indent = new Map<string, number>();
+  const look = sheetLooks(sheet);
+  for (const layer of formatLayers(sheet)) {
+    if (layer.format.indent === undefined || layer.area.bottom === MAX_ROW || layer.area.right === MAX_COL || areaSize(layer.area) > MAX_STYLED_CELLS) { continue; }
+    for (let row = layer.area.top; row <= layer.area.bottom; row += 1) {
+      for (let col = layer.area.left; col <= layer.area.right; col += 1) { indent.set(a1({ row, col }), look(row, col).indent ?? 0); }
+    }
+  }
+  const icons = excelIconSets(sheet.rules ?? []);
+  const extras: SheetExtras = {
+    ...(merges.length === 0 ? {} : { merges }),
+    ...(validations.length === 0 ? {} : { validations }),
+    ...(notes.length === 0 ? {} : { notes }),
+    ...(filtered === undefined ? {} : { filter: areaText(parseRange(filtered.range)?.area ?? { top: 1, left: 1, bottom: 1, right: 1 }) }),
+    ...(sheet.protect === undefined ? {} : { protect: { editable } }),
+    ...(sheet.tab === undefined ? {} : { tab: sheet.tab }),
+    ...(indent.size === 0 ? {} : { indent }),
+    ...(icons.length === 0 ? {} : { iconSets: icons }),
+  };
+  return Object.keys(extras).length === 0 ? undefined : extras;
+}
+
+/** What an XLSX of a workbook can't hold the way the app shows it, in words for the export's notes. */
+export function xlsxNotes(book: Workbook): string[] {
+  const notes: string[] = [];
+  if (book.sheets.some((sheet) => (sheet.rules ?? []).some((entry) => entry.rule.kind === 'icons' && entry.rule.set === 'stars'))) { notes.push('Star icons are written as Excel\'s three-symbol icon set (Excel\'s basic icon sets have no stars).'); }
+  if (book.sheets.some((sheet) => (sheet.validations ?? []).some((validation) => Array.isArray(validation.list) && validation.list.join(',').length > 255))) { notes.push('A dropdown list longer than 255 characters is left out of the XLSX: keep its items in a range and point the list at it.'); }
+  if (book.sheets.filter((sheet) => (sheet.tables ?? []).filter((table) => table.filter === true).length > 1).length > 0) { notes.push('A sheet has filter buttons on one range only in Excel: the first table with filter has them.'); }
+  return notes;
+}
+
 /** The workbook as an XLSX file (with every formula's value cached, so viewers show numbers before recalculating). */
 export function toXlsx(book: Workbook): Uint8Array {
   const model = buildModel(book);
   model.evaluate();
-  return withTemp((folder) => {
+  const ruled = book.sheets.some((sheet) => (sheet.rules ?? []).length > 0);
+  const saver: Model | UserModel = ruled ? withRules(model, book) : model;
+  const bytes = withTemp((folder) => {
     const file = join(folder, 'book.xlsx');
-    model.saveToXlsx(file);
+    saver.saveToXlsx(file);
     return new Uint8Array(readFileSync(file));
   });
+  return addExtras(bytes, book.sheets.map(extrasOf));
 }
 
-/** Our format of an IronCalc style, keeping only what differs from a plain cell. */
-function formatOf(style: CellStyle): CellFormat {
+/** An IronCalc border style as ours. */
+function borderStyleOf(style: string): CellBorder['style'] {
+  switch (style) {
+    case 'thin': case 'medium': case 'thick': case 'double': case 'dotted': return style;
+    case 'mediumdashed': case 'mediumdashdot': case 'mediumdashdotdot': case 'slantdashdot': return 'dashed';
+    default: return 'thin';
+  }
+}
+
+/** A colour IronCalc gives as #rrggbb (theme colours are left out). */
+function hexColour(color: unknown): string | undefined {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : undefined;
+}
+
+/** Our font of a font name, or undefined when it is the workbook's own. */
+function fontOf(name: string, plain: string): CellFormat['font'] {
+  if (name === plain || name === '') { return undefined; }
+  if (/mono|consol|courier|menlo|code/i.test(name)) { return 'mono'; }
+  if (/serif|cambria|georgia|times|garamond|libertinus|book|palatino/i.test(name) && !/sans/i.test(name)) { return 'serif'; }
+  return 'sans';
+}
+
+/** Our format of an IronCalc style, keeping only what differs from a plain cell (`plain`, the workbook's default). */
+function formatOf(style: CellStyle, plain?: CellStyle): CellFormat {
   const format: Record<string, unknown> = {};
   if (style.num_fmt !== '' && style.num_fmt.toLowerCase() !== 'general') { format['format'] = style.num_fmt; }
   if (style.font.b) { format['bold'] = true; }
   if (style.font.i) { format['italic'] = true; }
   if (style.font.u) { format['underline'] = true; }
+  if (style.font.strike) { format['strike'] = true; }
+  if (plain !== undefined && style.font.sz !== plain.font.sz && style.font.sz >= 6 && style.font.sz <= 48) { format['size'] = style.font.sz; }
+  const font = plain === undefined ? undefined : fontOf(style.font.name, plain.font.name);
+  if (font !== undefined) { format['font'] = font; }
   if (typeof style.font.color === 'string' && !/^#0{6}$/.test(style.font.color)) { format['color'] = style.font.color; }
   if (typeof style.fill.color === 'string' && style.fill.color.toUpperCase() !== '#FFFFFF') { format['fill'] = style.fill.color; }
   const horizontal = style.alignment?.horizontal;
   if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') { format['align'] = horizontal; }
+  const vertical = style.alignment?.vertical;
+  if (vertical === 'top' || vertical === 'center') { format['valign'] = vertical === 'center' ? 'middle' : 'top'; }
   if (style.alignment?.wrap_text === true) { format['wrap'] = true; }
+  // borders as the sides this one cell draws: all four alike are 'all', else one side each
+  const edges = (['top', 'right', 'bottom', 'left'] as const).flatMap((side) => {
+    const item = style.border[side];
+    return item === undefined ? [] : [{ side, style: borderStyleOf(item.style), color: hexColour(item.color) ?? '#000000' }];
+  });
+  const [first] = edges;
+  if (first !== undefined) {
+    const alike = edges.length === 4 && edges.every((edge) => edge.style === first.style && edge.color.toLowerCase() === first.color.toLowerCase());
+    const border: CellBorder[] = alike ? [{ sides: 'all', style: first.style, color: first.color.toLowerCase() }] : edges.map((edge) => ({ sides: edge.side, style: edge.style, color: edge.color.toLowerCase() }));
+    format['border'] = border.length === 1 ? border[0] : border;
+  }
   return format;
 }
 
-/** Cells with the same format, gathered into as few ranges as a simple sweep finds (runs in a row, then stacked rows). */
+/** Whether a format's borders draw the same on every cell of a run along a row, and of a column. */
+function bordersRun(format: CellFormat): { row: boolean; col: boolean } {
+  const sides = bordersOf(format.border).map((each) => each.sides);
+  return { row: !sides.some((side) => side === 'left' || side === 'right'), col: !sides.some((side) => side === 'top' || side === 'bottom') };
+}
+
+/**
+ * Cells with the same format, gathered into as few ranges as a simple sweep finds (runs in a row, then stacked rows).
+ * A border on one side of each cell only grows the way that keeps it on every cell (a top line along a row).
+ */
 export function rangesOf(cells: ReadonlyArray<{ row: number; col: number; format: CellFormat }>): Record<string, CellFormat> {
   const byFormat = new Map<string, { format: CellFormat; cells: Array<{ row: number; col: number }> }>();
   for (const cell of cells) {
@@ -223,17 +378,18 @@ export function rangesOf(cells: ReadonlyArray<{ row: number; col: number; format
   }
   const out: Record<string, CellFormat> = {};
   for (const { format, cells: group } of byFormat.values()) {
+    const grows = bordersRun(format);
     group.sort((x, y) => x.row - y.row || x.col - y.col);
     // runs along each row
     const runs: Area[] = [];
     for (const cell of group) {
       const last = runs[runs.length - 1];
-      if (last !== undefined && last.top === cell.row && last.right === cell.col - 1) { runs[runs.length - 1] = { ...last, right: cell.col }; } else { runs.push({ top: cell.row, bottom: cell.row, left: cell.col, right: cell.col }); }
+      if (grows.row && last !== undefined && last.top === cell.row && last.right === cell.col - 1) { runs[runs.length - 1] = { ...last, right: cell.col }; } else { runs.push({ top: cell.row, bottom: cell.row, left: cell.col, right: cell.col }); }
     }
     // the same run on the next row grows the area down
     const areas: Area[] = [];
     for (const run of runs) {
-      const index = areas.findIndex((area) => area.left === run.left && area.right === run.right && area.bottom === run.top - 1);
+      const index = grows.col ? areas.findIndex((area) => area.left === run.left && area.right === run.right && area.bottom === run.top - 1) : -1;
       const found = index < 0 ? undefined : areas[index];
       if (found !== undefined) { areas[index] = { ...found, bottom: run.bottom }; } else { areas.push(run); }
     }
@@ -249,10 +405,14 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
     writeFileSync(file, bytes);
     const model = Model.fromXlsx(file, 'en', 'UTC', 'en');
     model.evaluate();
-    const plainWidth = new Model('w', 'en', 'UTC', 'en').getColumnWidth(0, 1);
-    const lost = ['Charts, pictures, comments, borders, merged cells, conditional formats and data validation are not kept.'];
+    const user = UserModel.fromXlsx(file, 'en', 'UTC', 'en');
+    const extras = readExtras(bytes);
+    const fresh = new Model('w', 'en', 'UTC', 'en');
+    const plainWidth = fresh.getColumnWidth(0, 1);
+    const lost = ['Charts and pictures are not kept.'];
     const props = model.getWorksheetsProperties();
     const sheets: SheetData[] = props.map((prop) => ({ name: prop.name, cells: {} }));
+    const plains = props.map((_, index) => model.getCellStyle(index, MAX_ROW, MAX_COL));
     const styledCells: Array<Array<{ row: number; col: number; format: CellFormat }>> = props.map(() => []);
     for (const [sheet, row, col] of model.getAllCells()) {
       const target = sheets[sheet];
@@ -264,21 +424,57 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
       else if (typeof value === 'number' || typeof value === 'boolean') { input = value; }
       else if (typeof value === 'string' && value !== '') { input = /^[=']/.test(value) || parseNumber(value) !== undefined ? `'${value}` : value; }
       if (input !== undefined) { target.cells[a1({ row, col })] = input; }
-      styledCells[sheet]?.push({ row, col, format: formatOf(model.getCellStyle(sheet, row, col)) });
+      const format = formatOf(model.getCellStyle(sheet, row, col), plains[sheet]);
+      const indent = extras[sheet]?.indent.get(a1({ row, col }));
+      styledCells[sheet]?.push({ row, col, format: indent === undefined ? format : { ...format, indent: Math.min(indent, 10) } });
     }
     sheets.forEach((sheet, index) => {
       const styles = rangesOf(styledCells[index] ?? []);
       if (Object.keys(styles).length > 0) { sheet.styles = styles; }
-      const [, , , maxCol] = model.getSheetDimensions(index);
+      const [, maxRow, , maxCol] = model.getSheetDimensions(index);
       const widths: Record<string, number> = {};
-      for (let col = 1; col <= Math.min(maxCol, 200); col += 1) {
+      const hiddenCols: number[] = [];
+      for (let col = 1; col <= 200; col += 1) {
         const width = model.getColumnWidth(index, col);
-        if (Math.abs(width - plainWidth) > 0.5) { widths[colName(col)] = Math.round(width); }
+        if (col <= maxCol && Math.abs(width - plainWidth) > 0.5) { widths[colName(col)] = Math.round(width); }
+        if (model.isColumnHidden(index, col)) { hiddenCols.push(col); }
       }
       if (Object.keys(widths).length > 0) { sheet.widths = widths; }
+      const plainHeight = model.getRowHeight(index, MAX_ROW);
+      const heights: Record<string, number> = {};
+      const hiddenRows: number[] = [];
+      for (let row = 1; row <= Math.min(maxRow, 5000); row += 1) {
+        const height = model.getRowHeight(index, row);
+        if (Math.abs(height - plainHeight) > 0.5) { heights[String(row)] = Math.round(height); }
+        if (model.isRowHidden(index, row)) { hiddenRows.push(row); }
+      }
+      if (Object.keys(heights).length > 0) { sheet.heights = heights; }
+      const hidden = [...runsOf(hiddenCols, 'col'), ...runsOf(hiddenRows, 'row')];
+      if (hidden.length > 0) { sheet.hidden = hidden; }
       const rows = model.getFrozenRowsCount(index);
       const cols = model.getFrozenColumnsCount(index);
       if (rows > 0 || cols > 0) { sheet.frozen = { ...(rows > 0 ? { rows } : {}), ...(cols > 0 ? { cols } : {}) }; }
+      const links: Record<string, string> = {};
+      for (const link of model.getLinks(index)) {
+        if (link.dynamic) { continue; }
+        links[a1({ row: link.row, col: link.column })] = link.type === 'External' ? link.target : link.location;
+      }
+      if (Object.keys(links).length > 0) { sheet.links = links; }
+      const ruled = readRules(user, index);
+      if (ruled.rules.length > 0) { sheet.rules = ruled.rules.slice(0, 200); }
+      if (ruled.lost.length > 0) { lost.push(`On ${sheet.name}, conditional formats with no rule here were left out: ${ruled.lost.slice(0, 5).join('; ')}.`); }
+      const extra = extras[index];
+      if (extra !== undefined) {
+        if (extra.merges.length > 0) { sheet.merges = extra.merges.slice(0, 1000); }
+        if (extra.validations.length > 0) { sheet.validations = extra.validations.slice(0, 200); }
+        if (Object.keys(extra.notes).length > 0) { sheet.notes = extra.notes; }
+        if (extra.filter !== undefined) { sheet.tables = [{ range: extra.filter, look: 'none', filter: true }]; }
+        if (extra.protect !== undefined) { sheet.protect = extra.protect.editable.length === 0 ? {} : { editable: extra.protect.editable }; }
+        const tab = extra.tab ?? hexColour(props[index]?.color)?.toLowerCase();
+        if (tab !== undefined) { sheet.tab = tab; }
+        if (extra.gridlines === false) { sheet.gridlines = false; }
+        if (extra.lost.length > 0) { lost.push(`On ${sheet.name}, data validation with no rule here was left out: ${extra.lost.slice(0, 5).join('; ')}.`); }
+      }
     });
     const names: Record<string, string> = {};
     for (const name of model.getDefinedNameList()) {

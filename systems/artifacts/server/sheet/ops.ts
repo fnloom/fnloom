@@ -1,7 +1,8 @@
 /**
  * Changes to a workbook by A1 range, each giving the new workbook or a problem that tells the caller what to do: set a
  * block of cells, clear a range, fill a range from a block (formulas copied the way a spreadsheet copies them), insert
- * or delete rows and columns (every reference, format, width, chart and named range moved with them), format a range,
+ * or delete rows and columns (every reference, format, width, height, chart, merge, rule, table, validation, note, link
+ * and named range moved with them), format a range,
  * set column widths and frozen panes, define named ranges, add, rename and remove sheets, sort a range, and add or
  * remove charts. The engine evaluates afterwards; nothing here computes a formula.
  */
@@ -9,6 +10,8 @@ import {
   a1, areaSize, areaText, cellsOf, colName, inArea, isFormula, MAX_COL, MAX_ROW, parseCell, parseRange, sheetRef, splitSheet, SheetChart,
   type Area, type CellFormat, type CellInput, type SheetData, type Workbook,
 } from '../../shared/sheet.ts';
+import { bordersOf, mergeAreas } from '../../shared/sheet-look.ts';
+import { numberFormat, type CellBorder } from '../../shared/sheet-style.ts';
 import type { Evaluated } from './engine.ts';
 import { copyFormula, removeSheetInFormula, renameInFormula, shiftFormula, type Structure } from './refs.ts';
 
@@ -82,7 +85,20 @@ export function setCells(book: Workbook, at: string, values: ReadonlyArray<Reado
   return { ok: true, book: withSheet(book, found.index, { ...found.sheet, cells }), changed };
 }
 
-/** Clear a range's cells (and with `formats`, the formats wholly inside it). */
+/** A sheet with its empty look lists and records left out. */
+export function tidyLooks(sheet: SheetData): SheetData {
+  const lists = ['merges', 'hidden', 'rules', 'tables', 'validations'] as const;
+  const records = ['heights', 'notes', 'links', 'styles'] as const;
+  const empty = new Set<string>([
+    ...lists.filter((key) => sheet[key]?.length === 0),
+    ...records.filter((key) => { const record = sheet[key]; return record !== undefined && Object.keys(record).length === 0; }),
+  ]);
+  const next: SheetData = { ...sheet };
+  for (const key of empty) { Reflect.deleteProperty(next, key); }
+  return next;
+}
+
+/** Clear a range's cells (and with `formats`, the formats, merges, rules, tables, validations, notes and links wholly inside it). */
 export function clearRange(book: Workbook, range: string, formats: boolean, sheet?: string): Changed {
   const found = findRange(book, range, sheet);
   if (typeof found === 'string') { return { ok: false, problem: found }; }
@@ -99,7 +115,20 @@ export function clearRange(book: Workbook, range: string, formats: boolean, shee
     }));
   }
   const next: SheetData = { ...found.sheet, cells, ...(styles === undefined ? {} : { styles }) };
-  return { ok: true, book: withSheet(book, found.index, next), changed };
+  if (formats) {
+    // the looks wholly inside the range go too: merges, rules, tables, validations, notes and links
+    const inside = (range: string) => {
+      const inner = parseRange(range)?.area;
+      return inner !== undefined && inner.top >= found.area.top && inner.bottom <= found.area.bottom && inner.left >= found.area.left && inner.right <= found.area.right;
+    };
+    if (next.merges !== undefined) { next.merges = next.merges.filter((range) => !inside(range)); }
+    if (next.rules !== undefined) { next.rules = next.rules.filter((entry) => !inside(entry.range)); }
+    if (next.tables !== undefined) { next.tables = next.tables.filter((table) => !inside(table.range)); }
+    if (next.validations !== undefined) { next.validations = next.validations.filter((validation) => !inside(validation.range)); }
+    if (next.notes !== undefined) { next.notes = Object.fromEntries(Object.entries(next.notes).filter(([key]) => !inside(key))); }
+    if (next.links !== undefined) { next.links = Object.fromEntries(Object.entries(next.links).filter(([key]) => !inside(key))); }
+  }
+  return { ok: true, book: withSheet(book, found.index, tidyLooks(next)), changed };
 }
 
 /**
@@ -179,7 +208,11 @@ export function restructure(book: Workbook, sheetName: string | undefined, axis:
           return moved === undefined ? [] : [[moved.split(':')[0] ?? column, width]];
         }));
       }
+      Object.assign(next, movedLooks(sheet, own, change));
     }
+    // a list or link on another sheet that points at the changed rows or columns moves too
+    if (sheet.validations !== undefined) { next.validations = (next.validations ?? sheet.validations).map((validation) => (typeof validation.list === 'string' ? { ...validation, list: shiftFormula(validation.list, own, change) } : validation)); }
+    if (sheet.links !== undefined && index !== found.index) { next.links = Object.fromEntries(Object.entries(sheet.links).map(([key, link]) => [key, internalLink(link) ? shiftFormula(link, own, change) : link])); }
     if (sheet.charts !== undefined) {
       next.charts = sheet.charts.flatMap((chart) => {
         const moved = shiftKey(chart.range, own, change);
@@ -191,7 +224,52 @@ export function restructure(book: Workbook, sheetName: string | undefined, axis:
   const names = book.names === undefined ? undefined : Object.fromEntries(Object.entries(book.names).map(([name, ref]) => [name, shiftFormula(ref, '', change)]));
   const moved = Math.abs(count);
   const what = axis === 'row' ? (moved === 1 ? 'row' : 'rows') : (moved === 1 ? 'column' : 'columns');
-  return { ok: true, book: { sheets, ...(names === undefined ? {} : { names }) }, changed: moved, note: `${count > 0 ? 'Inserted' : 'Deleted'} ${String(moved)} ${what}; references, formats, widths, charts and named ranges moved with them.` };
+  return { ok: true, book: { sheets: sheets.map(tidyLooks), ...(names === undefined ? {} : { names }) }, changed: moved, note: `${count > 0 ? 'Inserted' : 'Deleted'} ${String(moved)} ${what}; references, formats, widths, heights, charts, merges, rules, tables, validations, notes, links and named ranges moved with them.` };
+}
+
+/** Whether a link points into the workbook (not a web or mail address). */
+function internalLink(link: string): boolean {
+  return !/^(?:https?:|mailto:)/i.test(link.trim());
+}
+
+/** A record keyed by cell (or row number) with its keys moved by a structural change; keys whose cells went are dropped. */
+function movedKeys<T>(record: Readonly<Record<string, T>>, key: (text: string) => string | undefined): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).flatMap(([text, value]) => {
+    const moved = key(text);
+    return moved === undefined ? [] : [[moved, value]];
+  }));
+}
+
+/** A sheet's looks after its own rows or columns are inserted or deleted: each range moves (grows or shrinks) like a formula's. */
+function movedLooks(sheet: SheetData, own: string, change: Structure): Partial<SheetData> {
+  const out: Partial<SheetData> = {};
+  const range = (key: string) => shiftKey(key, own, change);
+  if (sheet.heights !== undefined) { out.heights = change.axis === 'row' ? movedKeys(sheet.heights, (row) => range(`${row}:${row}`)?.split(':')[0]) : sheet.heights; }
+  if (sheet.merges !== undefined) { out.merges = sheet.merges.flatMap((merge) => { const moved = range(merge); return moved === undefined || !moved.includes(':') ? [] : [moved]; }); }
+  if (sheet.hidden !== undefined) { out.hidden = sheet.hidden.flatMap((each) => range(each) ?? []); }
+  if (sheet.rules !== undefined) {
+    out.rules = sheet.rules.flatMap((entry) => {
+      const moved = range(entry.range);
+      if (moved === undefined) { return []; }
+      return [{ range: moved, rule: entry.rule.kind === 'formula' ? { ...entry.rule, formula: shiftFormula(entry.rule.formula, own, change) } : entry.rule }];
+    });
+  }
+  if (sheet.tables !== undefined) { out.tables = sheet.tables.flatMap((table) => { const moved = range(table.range); return moved === undefined ? [] : [{ ...table, range: moved }]; }); }
+  if (sheet.validations !== undefined) { out.validations = sheet.validations.flatMap((validation) => { const moved = range(validation.range); return moved === undefined ? [] : [{ ...validation, range: moved }]; }); }
+  if (sheet.notes !== undefined) { out.notes = movedKeys(sheet.notes, range); }
+  if (sheet.links !== undefined) { out.links = Object.fromEntries(Object.entries(movedKeys(sheet.links, range)).map(([key, link]) => [key, internalLink(link) ? shiftFormula(link, own, change) : link])); }
+  if (sheet.protect?.editable !== undefined) { out.protect = { editable: sheet.protect.editable.flatMap((each) => range(each) ?? []) }; }
+  return out;
+}
+
+/** Borders laid over a range's borders: `none` takes them all away; a border on the same sides replaces the one there. */
+function mergeBorders(before: CellFormat['border'], after: NonNullable<CellFormat['border']>): CellFormat['border'] {
+  const next = bordersOf(after);
+  if (next.some((each) => each.sides === 'none')) { return { sides: 'none' }; }
+  const sides = new Set(next.map((each) => each.sides));
+  const kept: CellBorder[] = bordersOf(before).filter((each) => each.sides !== 'none' && !sides.has(each.sides) && !(sides.has('all') && each.sides !== 'all'));
+  const all = [...kept, ...next];
+  return all.length === 1 ? all[0] : all;
 }
 
 /** Format a range: the given fields laid over what it had (`reset` first drops the formats wholly inside it). */
@@ -206,8 +284,9 @@ export function formatRange(book: Workbook, range: string, format: CellFormat, r
     if (reset && inside) { continue; }
     if (existing !== key) { styles[existing] = look; }
   }
-  const before = reset ? {} : (found.sheet.styles?.[key] ?? {});
-  const merged = { ...before, ...format };
+  const before: CellFormat = reset ? {} : (found.sheet.styles?.[key] ?? {});
+  const merged: CellFormat = { ...before, ...format, ...(format.format === undefined ? {} : { format: numberFormat(format.format) }) };
+  if (format.border !== undefined && before.border !== undefined) { merged.border = mergeBorders(before.border, format.border); }
   if (Object.keys(merged).length > 0) { styles[key] = merged; }
   return { ok: true, book: withSheet(book, found.index, { ...found.sheet, styles }), changed: areaSize(found.area) };
 }
@@ -283,6 +362,9 @@ function rewriteAll(book: Workbook, change: (formula: string) => string): Workbo
     ...sheet,
     cells: Object.fromEntries(Object.entries(sheet.cells).map(([key, input]) => [key, isFormula(input) ? change(input) : input])),
     ...(sheet.charts === undefined ? {} : { charts: sheet.charts.map((chart) => ({ ...chart, range: change(chart.range) })) }),
+    ...(sheet.validations === undefined ? {} : { validations: sheet.validations.map((validation) => (typeof validation.list === 'string' ? { ...validation, list: change(validation.list) } : validation)) }),
+    ...(sheet.links === undefined ? {} : { links: Object.fromEntries(Object.entries(sheet.links).map(([key, link]) => [key, internalLink(link) ? change(link) : link])) }),
+    ...(sheet.rules === undefined ? {} : { rules: sheet.rules.map((entry) => (entry.rule.kind === 'formula' ? { ...entry, rule: { ...entry.rule, formula: change(entry.rule.formula) } } : entry)) }),
   }));
   const names = book.names === undefined ? undefined : Object.fromEntries(Object.entries(book.names).map(([name, ref]) => [name, change(ref)]));
   return { sheets, ...(names === undefined ? {} : { names }) };
@@ -333,8 +415,10 @@ export function sortRange(book: Workbook, evaluated: Evaluated, range: string, b
   const keys = by.map((key) => ({ col: parseRange(`${key.column}:${key.column}`)?.area.left, descending: key.descending === true, name: key.column }));
   const bad = keys.find((key) => key.col === undefined || key.col < area.left || key.col > area.right);
   if (bad !== undefined) { return { ok: false, problem: `Sort by column letters inside ${areaText(area)}; "${bad.name}" is not one.` }; }
-  const results = evaluated.sheets[found.index]?.cells;
   const first = header ? area.top + 1 : area.top;
+  const across = mergeAreas(found.sheet).find((merge) => merge.bottom > merge.top && merge.top <= area.bottom && merge.bottom >= first && merge.left <= area.right && merge.right >= area.left);
+  if (across !== undefined) { return { ok: false, problem: `The merged ${areaText(across)} spans rows of ${areaText(area)}: unmerge it first (artifacts/sheet_layout unmerge), then sort.` }; }
+  const results = evaluated.sheets[found.index]?.cells;
   const rows: number[] = [];
   for (let row = first; row <= area.bottom; row += 1) { rows.push(row); }
   const valueAt = (row: number, col: number) => results?.get(a1({ row, col }))?.value;
@@ -354,15 +438,25 @@ export function sortRange(book: Workbook, evaluated: Evaluated, range: string, b
     for (let col = area.left; col <= area.right; col += 1) { Reflect.deleteProperty(cells, a1({ row, col })); }
   }
   let changed = 0;
+  // notes and links move with their rows, like the cells they are on
+  const bodyArea: Area = { ...area, top: first };
+  const moving = (record: Readonly<Record<string, string>> | undefined) => (record === undefined ? undefined : Object.fromEntries(Object.entries(record).filter(([key]) => { const cell = parseCell(key); return cell === undefined || !inArea(cell, bodyArea); })));
+  const notes = moving(found.sheet.notes);
+  const links = moving(found.sheet.links);
   sorted.forEach((from, index) => {
     const to = first + index;
     if (from !== to) { changed += 1; }
     for (let col = area.left; col <= area.right; col += 1) {
       const input = found.sheet.cells[a1({ row: from, col })];
       if (input !== undefined) { cells[a1({ row: to, col })] = isFormula(input) ? copyFormula(input, to - from, 0) : input; }
+      const note = found.sheet.notes?.[a1({ row: from, col })];
+      if (note !== undefined && notes !== undefined) { notes[a1({ row: to, col })] = note; }
+      const link = found.sheet.links?.[a1({ row: from, col })];
+      if (link !== undefined && links !== undefined) { links[a1({ row: to, col })] = link; }
     }
   });
-  return { ok: true, book: withSheet(book, found.index, { ...found.sheet, cells }), changed, note: `Sorted ${String(rows.length)} rows of ${areaText(area)}.` };
+  const next: SheetData = { ...found.sheet, cells, ...(notes === undefined ? {} : { notes }), ...(links === undefined ? {} : { links }) };
+  return { ok: true, book: withSheet(book, found.index, next), changed, note: `Sorted ${String(rows.length)} rows of ${areaText(area)}.` };
 }
 
 /** Add a chart to a sheet, or replace the one with its title; with `remove`, take the titled one away. */

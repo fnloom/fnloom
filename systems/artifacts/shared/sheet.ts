@@ -7,26 +7,13 @@
  * workbook is written back out: one row of cells per line, so a person or a model reads it as a grid.
  */
 import { z } from 'zod';
+import { CellFormat, Colour, SheetProtection, SheetRuleEntry, SheetTable, SheetValidation } from './sheet-style.ts';
 
 /** What a cell holds as typed: a number, true/false, or text (a formula when it starts with `=`). */
 export const CellInput = z.union([z.string(), z.number(), z.boolean()]);
 export type CellInput = z.infer<typeof CellInput>;
 
-/** A colour as #rgb or #rrggbb. */
-const Colour = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'a colour is #rgb or #rrggbb');
-
-/** How cells look: a number format (Excel's codes), bold, italic, underline, text and fill colours, alignment, wrapping. */
-export const CellFormat = z.object({
-  format: z.string().min(1).max(100).optional(),
-  bold: z.boolean().optional(),
-  italic: z.boolean().optional(),
-  underline: z.boolean().optional(),
-  color: Colour.optional(),
-  fill: Colour.optional(),
-  align: z.enum(['left', 'center', 'right']).optional(),
-  wrap: z.boolean().optional(),
-}).strict();
-export type CellFormat = z.infer<typeof CellFormat>;
+export { CellFormat } from './sheet-style.ts';
 
 /** The chart types a sheet draws (by the widgets system's category and part charts). */
 export const SHEET_CHARTS = ['bar', 'stacked', 'horizontal', 'line', 'area', 'pie', 'doughnut'] as const;
@@ -57,6 +44,28 @@ export const SheetData = z.object({
   widths: z.record(z.string(), z.number().min(0).max(2000)).optional(),
   frozen: z.object({ rows: z.number().int().min(0).max(100).optional(), cols: z.number().int().min(0).max(50).optional() }).strict().optional(),
   charts: z.array(SheetChart).optional(),
+  /** Row heights in pixels, by row number. */
+  heights: z.record(z.string(), z.number().min(0).max(2000)).optional(),
+  /** Merged ranges (A1:D1): the first cell holds the value and spans the rest. */
+  merges: z.array(z.string().min(1)).max(1000).optional(),
+  /** Hidden columns and rows (C:D, 5:7). */
+  hidden: z.array(z.string().min(1)).max(500).optional(),
+  /** false hides the gridlines. */
+  gridlines: z.boolean().optional(),
+  /** The tab's colour. */
+  tab: Colour.optional(),
+  /** Conditional formatting, in order (the first rule listed is on top). */
+  rules: z.array(SheetRuleEntry).max(200).optional(),
+  /** Table looks over ranges, laid out under the formats. */
+  tables: z.array(SheetTable).max(100).optional(),
+  /** What ranges accept (dropdown lists, numbers, dates). */
+  validations: z.array(SheetValidation).max(200).optional(),
+  /** Notes (comments) by cell. */
+  notes: z.record(z.string(), z.string().min(1).max(2000)).optional(),
+  /** Links by cell: https://, mailto: or a place in the workbook (Summary!A1). */
+  links: z.record(z.string(), z.string().min(1).max(2000)).optional(),
+  /** Protected: every cell is locked but the editable ranges (in the XLSX). */
+  protect: SheetProtection.optional(),
 }).strict();
 export type SheetData = z.infer<typeof SheetData>;
 
@@ -284,6 +293,28 @@ function linesOf(record: Readonly<Record<string, unknown>>, indent: string): str
   return entries.length === 0 ? '{}' : `{\n${entries.map(([key, value]) => `${indent}  ${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(',\n')}\n${indent}}`;
 }
 
+/** A list written one item per line. */
+function itemsOf(items: readonly unknown[]): string {
+  return `[\n${items.map((item) => `        ${JSON.stringify(item)}`).join(',\n')}\n      ]`;
+}
+
+/** The look a sheet keeps beyond formats, widths, frozen panes and charts, each part in a fixed order. */
+function lookParts(sheet: SheetData): string[] {
+  const parts: string[] = [];
+  if (sheet.heights !== undefined && Object.keys(sheet.heights).length > 0) { parts.push(`      "heights": ${JSON.stringify(sheet.heights)}`); }
+  if (sheet.merges !== undefined && sheet.merges.length > 0) { parts.push(`      "merges": ${JSON.stringify(sheet.merges)}`); }
+  if (sheet.hidden !== undefined && sheet.hidden.length > 0) { parts.push(`      "hidden": ${JSON.stringify(sheet.hidden)}`); }
+  if (sheet.gridlines !== undefined) { parts.push(`      "gridlines": ${JSON.stringify(sheet.gridlines)}`); }
+  if (sheet.tab !== undefined) { parts.push(`      "tab": ${JSON.stringify(sheet.tab)}`); }
+  if (sheet.tables !== undefined && sheet.tables.length > 0) { parts.push(`      "tables": ${itemsOf(sheet.tables)}`); }
+  if (sheet.rules !== undefined && sheet.rules.length > 0) { parts.push(`      "rules": ${itemsOf(sheet.rules)}`); }
+  if (sheet.validations !== undefined && sheet.validations.length > 0) { parts.push(`      "validations": ${itemsOf(sheet.validations)}`); }
+  if (sheet.notes !== undefined && Object.keys(sheet.notes).length > 0) { parts.push(`      "notes": ${linesOf(sheet.notes, '      ')}`); }
+  if (sheet.links !== undefined && Object.keys(sheet.links).length > 0) { parts.push(`      "links": ${linesOf(sheet.links, '      ')}`); }
+  if (sheet.protect !== undefined) { parts.push(`      "protect": ${JSON.stringify(sheet.protect)}`); }
+  return parts;
+}
+
 /** Write a workbook as its source: one row of cells per line, keys in a fixed order, so diffs read as cell changes. */
 export function writeWorkbook(book: Workbook): string {
   const sheets = book.sheets.map((sheet) => {
@@ -293,6 +324,7 @@ export function writeWorkbook(book: Workbook): string {
     if (sheet.widths !== undefined && Object.keys(sheet.widths).length > 0) { parts.push(`      "widths": ${JSON.stringify(sheet.widths)}`); }
     if (sheet.frozen !== undefined) { parts.push(`      "frozen": ${JSON.stringify(sheet.frozen)}`); }
     if (sheet.charts !== undefined && sheet.charts.length > 0) { parts.push(`      "charts": [\n${sheet.charts.map((chart) => `        ${JSON.stringify(chart)}`).join(',\n')}\n      ]`); }
+    parts.push(...lookParts(sheet));
     return `    {\n${parts.join(',\n')}\n    }`;
   });
   const names = book.names !== undefined && Object.keys(book.names).length > 0 ? `,\n  "names": ${linesOf(book.names, '  ')}` : '';
@@ -308,7 +340,7 @@ export function cellLines(source: string): Map<string, number> {
     const name = /^\s*"name": (".*")\s*,?$/.exec(text);
     if (name !== null) { sheet = z.string().catch('').parse(JSON.parse(name[1] ?? '""')); inCells = false; return; }
     if (/^\s*"cells": \{/.test(text)) { inCells = true; }
-    else if (/^\s*"(?:shown|styles|widths|frozen|charts|names)": /.test(text)) { inCells = false; }
+    else if (/^\s*"(?:shown|styles|widths|frozen|charts|names|heights|merges|hidden|gridlines|tab|tables|rules|validations|notes|links|protect)": /.test(text)) { inCells = false; }
     if (!inCells) { return; }
     for (const match of text.matchAll(/"([A-Z]{1,3}\d{1,7})":/g)) { lines.set(`${sheet}!${match[1] ?? ''}`, index + 1); }
   });
