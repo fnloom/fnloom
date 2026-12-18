@@ -1,18 +1,24 @@
 /**
  * A deck as an editable PowerPoint file (pptxgenjs): every title and body is a real text box (paragraphs, bullets and
- * numbers with their levels, bold, italic, struck, code and links as runs), tables are PowerPoint tables, code blocks
- * monospace text boxes, and pictures, diagrams and widgets PNG pictures. Each layout places its boxes as the PDF does;
- * speaker notes go in the notes. Heights are estimated from the text (PowerPoint lays text out itself), so the check's
- * fullness, measured by Typst, is what says a slide is too full. Maths is kept as its LaTeX text.
+ * numbers with their levels, bold, italic, struck, code and links as runs), tables are PowerPoint tables in their look,
+ * code blocks monospace text boxes, panels and callouts filled text boxes, charts over sheet ranges editable
+ * PowerPoint charts (or pictures), and other pictures, diagrams and widgets PNG pictures. The deck's background,
+ * footer, slide number and logo live on slide masters (one for title slides without the brand when it skips them);
+ * a slide's own background, a gradient (a picture, since PowerPoint backgrounds here are a colour or a picture), a
+ * backdrop with its dimming and a split picture are on the slide. Each layout places its boxes as the PDF does;
+ * speaker notes go in the notes. Heights are estimated from the text (PowerPoint lays text out itself), so the
+ * check's fullness, measured by Typst, is what says a slide is too full. Maths is kept as its LaTeX text.
  */
 import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
+import { boxColors, calloutColors, chartPalette, PPT_STAND_INS, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
 import { plainText } from '../markdown/parse.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
-import type { MadeSlide } from './make.ts';
+import { designLook, type Segment } from './design.ts';
+import type { MadeSlide, ReadPicture, SheetCharts } from './make.ts';
 import type { DeckFront } from './parse.ts';
-import { GUTTER, MARGIN, SLIDE_SIZES, THEMES, slideParts, type ThemeLook } from './typst.ts';
+import { GUTTER, LOGO_HEIGHT, MARGIN, SLIDE_SIZES, branded, columnCount, lookOf, textSpan } from './typst.ts';
 
 type TextProps = PptxGenJS.TextProps;
 type TextOptions = NonNullable<TextProps['options']>;
@@ -45,6 +51,20 @@ function dataUrl(bytes: Uint8Array, mime: string): string {
   return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
 }
 
+/** A picture read from its resource, as PowerPoint holds it (PNG, JPEG, GIF; SVG drawn as PNG). */
+async function pictureOf(url: string, read: ReadPicture): Promise<Picture | { problem: string }> {
+  if ('problem' in read) { return { problem: `The picture ${url} could not be read: ${read.problem}` }; }
+  if (read.mime === 'image/svg+xml') {
+    const png = await svgToPng(new TextDecoder().decode(read.bytes), { width: 1600 });
+    return { data: dataUrl(png.bytes, 'image/png'), width: png.width / 2, height: png.height / 2 };
+  }
+  if (read.mime === 'image/png' || read.mime === 'image/jpeg' || read.mime === 'image/gif') {
+    const size = pictureSize(read.bytes, read.mime);
+    return { data: dataUrl(read.bytes, read.mime), width: size.width, height: size.height };
+  }
+  return { problem: `The picture ${url} is ${read.mime}, which PowerPoint files here hold only as PNG, JPEG, GIF or SVG.` };
+}
+
 /** Make a slide's pictures as PNG (or JPEG as it is). */
 async function picturesOf(made: MadeSlide): Promise<SlidePictures> {
   const fences = new Map<number, Picture | { problem: string }>();
@@ -54,19 +74,15 @@ async function picturesOf(made: MadeSlide): Promise<SlidePictures> {
     fences.set(offset, { data: dataUrl(png.bytes, 'image/png'), width: drawn.width, height: drawn.height, ...(drawn.caption === undefined ? {} : { caption: drawn.caption }) });
   }
   const images = new Map<string, Picture | { problem: string }>();
-  for (const [url, read] of made.embeds.images) {
-    if ('problem' in read) { images.set(url, { problem: `The picture ${url} could not be read: ${read.problem}` }); continue; }
-    if (read.mime === 'image/svg+xml') {
-      const png = await svgToPng(new TextDecoder().decode(read.bytes), { width: 1600 });
-      images.set(url, { data: dataUrl(png.bytes, 'image/png'), width: png.width / 2, height: png.height / 2 });
-    } else if (read.mime === 'image/png' || read.mime === 'image/jpeg' || read.mime === 'image/gif') {
-      const size = pictureSize(read.bytes, read.mime);
-      images.set(url, { data: dataUrl(read.bytes, read.mime), width: size.width, height: size.height });
-    } else {
-      images.set(url, { problem: `The picture ${url} is ${read.mime}, which PowerPoint files here hold only as PNG, JPEG, GIF or SVG.` });
-    }
-  }
+  for (const [url, read] of made.embeds.images) { images.set(url, await pictureOf(url, read)); }
   return { fences, images };
+}
+
+/** A gradient drawn as a picture the slide's size (PowerPoint backgrounds here are a colour or a picture). */
+async function gradientPicture(fill: Extract<Fill, { kind: 'gradient' }>, width: number, height: number): Promise<string> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${fill.from}"/><stop offset="1" stop-color="${fill.to}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/></svg>`;
+  const png = await svgToPng(svg, { width });
+  return dataUrl(png.bytes, 'image/png');
 }
 
 /** Inline runs and their style. */
@@ -86,21 +102,36 @@ interface Box {
   readonly bottom: number;
 }
 
+/** How a flow's text is set: its size and the options every text box gets. */
+interface FlowOptions {
+  readonly size?: number;
+  readonly extra?: TextOptions;
+}
+
 /** Writes one slide's content into PowerPoint objects. */
 class SlideWriter {
   readonly #slide: Slide;
-  readonly #look: ThemeLook;
+  #look: Look;
   readonly #pictures: SlidePictures;
+  readonly #charts: SheetCharts;
   readonly #notes: string[];
+  readonly #align: 'left' | 'center';
   #text: TextProps[] = [];
   #textHeight = 0;
   #size = 22;
 
-  constructor(slide: Slide, look: ThemeLook, pictures: SlidePictures, notes: string[]) {
+  constructor(slide: Slide, look: Look, pictures: SlidePictures, charts: SheetCharts, notes: string[], align: 'left' | 'center') {
     this.#slide = slide;
     this.#look = look;
     this.#pictures = pictures;
+    this.#charts = charts;
     this.#notes = notes;
+    this.#align = align;
+  }
+
+  /** Points scaled by the deck's text scale. */
+  scaled(points: number): number {
+    return Math.round(points * this.#look.scale * 10) / 10;
   }
 
   /** Runs of inline content. */
@@ -150,12 +181,12 @@ class SlideWriter {
   }
 
   /** Close the open text box, placing it at the box's top. */
-  flushText(box: Box, extra: TextOptions = {}): void {
+  flushText(box: Box, extra: TextOptions = {}, pad = 0): void {
     if (this.#text.length === 0) { return; }
-    const h = Math.min(Math.max(this.#textHeight, 0.4), Math.max(0.4, box.bottom - box.y));
+    const h = Math.min(Math.max(this.#textHeight + pad * 2 * IN, 0.4), Math.max(0.4, box.bottom - box.y));
     this.#slide.addText(this.#text, {
-      x: box.x, y: box.y, w: box.w, h, valign: 'top', fontSize: this.#size, fontFace: this.#look.pptFont, color: hex(this.#look.text),
-      paraSpaceAfter: 6, margin: 0, ...extra,
+      x: box.x, y: box.y, w: box.w, h, valign: 'top', fontSize: this.#size, fontFace: this.#look.font.ppt, color: hex(this.#look.text),
+      paraSpaceAfter: 6, margin: pad, align: this.#align, ...extra,
     });
     box.y += h + 0.12;
     this.#text = [];
@@ -163,16 +194,16 @@ class SlideWriter {
   }
 
   /** A list's items as paragraphs, nested lists one level in. */
-  list(node: List, box: Box, level: number): void {
+  list(node: List, box: Box, level: number, numbered = false): void {
     node.children.forEach((item, index) => {
       const mark = item.checked === true ? '☑ ' : item.checked === false ? '☐ ' : '';
-      const bullet: TextOptions['bullet'] = node.ordered === true ? { type: 'number', ...(index === 0 && (node.start ?? 1) !== 1 ? { numberStartAt: node.start ?? 1 } : {}) } : true;
+      const bullet: TextOptions['bullet'] = node.ordered === true || numbered ? { type: 'number', ...(index === 0 && (node.start ?? 1) !== 1 ? { numberStartAt: node.start ?? 1 } : {}) } : true;
       let first = true;
       for (const child of item.children) {
         if (child.type === 'paragraph') {
           const runs = this.runs(child.children);
           if (first && mark !== '') { runs.unshift({ text: mark }); }
-          this.paragraph(runs, first ? { bullet, indentLevel: level } : { indentLevel: level + 1 }, box.w - level * 0.4);
+          this.paragraph(runs, first ? { bullet, indentLevel: level, ...(numbered ? { paraSpaceAfter: 12 } : {}) } : { indentLevel: level + 1 }, box.w - level * 0.4);
           first = false;
         } else if (child.type === 'list') {
           this.list(child, box, level + 1);
@@ -183,22 +214,35 @@ class SlideWriter {
     });
   }
 
-  /** A table as a PowerPoint table. */
-  table(node: Table, box: Box): void {
+  /** A table as a PowerPoint table, in a look. */
+  table(node: Table, box: Box, look: TableLook | 'plain' = 'plain'): void {
     this.flushText(box);
     const align = node.align ?? [];
-    const rows = node.children.map((row, rowIndex) => row.children.map((cell, column) => ({
-      text: plainText(cell),
-      options: {
-        ...(rowIndex === 0 ? { bold: true, fill: { color: hex(this.#look.code) } } : {}),
-        align: align[column] === 'center' ? 'center' as const : align[column] === 'right' ? 'right' as const : 'left' as const,
-      },
-    })));
+    const theme = this.#look;
+    const headFill = look === 'accent-header' ? theme.accent : look === 'minimal' ? undefined : theme.code;
+    const rows = node.children.map((row, rowIndex) => row.children.map((cell, column) => {
+      const fill = rowIndex === 0 ? headFill : look === 'striped' && rowIndex % 2 === 0 ? theme.stripe : undefined;
+      const none: PptxGenJS.BorderProps = { type: 'none' };
+      const under: PptxGenJS.BorderProps | undefined = look === 'minimal' ? (rowIndex === 0 ? { type: 'solid', pt: 1.2, color: hex(theme.text) } : { type: 'solid', pt: 0.5, color: hex(theme.rule) })
+        : look === 'striped' ? (rowIndex === 0 ? { type: 'solid', pt: 1, color: hex(theme.rule) } : none) : undefined;
+      // top, right, bottom, left: the looks without a grid draw only lines under rows
+      const border: [PptxGenJS.BorderProps, PptxGenJS.BorderProps, PptxGenJS.BorderProps, PptxGenJS.BorderProps] | undefined = under === undefined ? undefined : [none, none, under, none];
+      return {
+        text: plainText(cell),
+        options: {
+          ...(rowIndex === 0 ? { bold: true } : {}),
+          ...(fill === undefined ? {} : { fill: { color: hex(fill) } }),
+          ...(rowIndex === 0 && look === 'accent-header' ? { color: hex(theme.onAccent) } : {}),
+          ...(border === undefined ? {} : { border }),
+          align: align[column] === 'center' ? 'center' as const : align[column] === 'right' ? 'right' as const : 'left' as const,
+        },
+      };
+    }));
     const size = Math.max(11, this.#size - 4);
     const h = rows.length * (size * 1.9 * IN);
     this.#slide.addTable(rows, {
-      x: box.x, y: box.y, w: box.w, fontSize: size, fontFace: this.#look.pptFont, color: hex(this.#look.text),
-      border: { type: 'solid', pt: 0.5, color: hex(this.#look.rule) }, margin: 0.05,
+      x: box.x, y: box.y, w: box.w, fontSize: size, fontFace: theme.font.ppt, color: hex(theme.text),
+      ...(look === 'minimal' || look === 'striped' ? {} : { border: { type: 'solid', pt: look === 'grid' ? 0.9 : 0.5, color: hex(theme.rule) } }), margin: 0.05,
     });
     box.y += h + 0.15;
   }
@@ -238,12 +282,36 @@ class SlideWriter {
     }
   }
 
+  /** A chart over a sheet range as an editable PowerPoint chart. */
+  chart(found: NonNullable<ReturnType<SheetCharts['get']>>, box: Box, room: number): void {
+    this.flushText(box);
+    const { fence, table } = found;
+    const look = this.#look;
+    const categories = table.rows.map((row) => String(row[0] ?? ''));
+    const columns = table.columns.map((column, index) => ({ column, index })).slice(1).filter(({ column }) => column.kind === 'integer' || column.kind === 'number');
+    const type = fence.chart ?? 'bar';
+    const series = (type === 'pie' || type === 'doughnut' ? columns.slice(0, 1) : columns).map(({ column, index }) => ({
+      name: column.label, labels: categories, values: table.rows.map((row) => (typeof row[index] === 'number' ? row[index] : 0)),
+    }));
+    const kind = type === 'line' ? 'line' : type === 'area' ? 'area' : type === 'pie' ? 'pie' : type === 'doughnut' ? 'doughnut' : 'bar';
+    const h = Math.max(1.5, Math.min(room, box.bottom - box.y, box.w * 0.6));
+    const axis = { catAxisLabelColor: hex(look.dim), valAxisLabelColor: hex(look.dim), catAxisLabelFontFace: look.font.ppt, valAxisLabelFontFace: look.font.ppt, valGridLine: { color: hex(look.rule), size: 0.5 }, catGridLine: { style: 'none' as const } };
+    this.#slide.addChart(kind, series, {
+      x: box.x, y: box.y, w: box.w, h,
+      chartColors: chartPalette(look).map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 14,
+      showLegend: series.length > 1 || kind === 'pie' || kind === 'doughnut', legendPos: 'b', legendColor: hex(look.dim), legendFontFace: look.font.ppt,
+      ...(kind === 'bar' ? { barDir: type === 'horizontal' ? 'bar' : 'col', barGrouping: type === 'stacked' ? 'stacked' : 'clustered', ...(type === 'stacked' ? { barOverlap: 100 } : {}) } : {}),
+      ...(kind === 'pie' || kind === 'doughnut' ? { showPercent: true, dataLabelColor: hex(look.onAccent), ...(kind === 'doughnut' ? { holeSize: 55 } : {}) } : axis),
+    });
+    box.y += h + 0.12;
+  }
+
   /** One block of a slide's body. */
   block(node: RootContent, box: Box, room = Number.POSITIVE_INFINITY): void {
     switch (node.type) {
       case 'heading': {
-        const size = node.depth <= 1 ? 28 : node.depth === 2 ? 24 : 22;
-        this.paragraph(this.runs(node.children, { bold: true }), { fontFace: this.#look.pptHeading }, box.w, size);
+        const size = this.scaled(node.depth <= 1 ? 28 : node.depth === 2 ? 24 : 22);
+        this.paragraph(this.runs(node.children, { bold: true }), { fontFace: this.#look.heading.ppt }, box.w, size);
         return;
       }
       case 'paragraph': {
@@ -259,6 +327,10 @@ class SlideWriter {
         }
         return;
       case 'code':
+        if (node.lang === 'widget') {
+          const chart = this.#charts.get(node.position?.start.offset ?? -1);
+          if (chart !== undefined) { this.chart(chart, box, room); return; }
+        }
         if (node.lang === 'mermaid' || node.lang === 'widget') {
           this.picture(this.#pictures.fences.get(node.position?.start.offset ?? -1), node.lang === 'mermaid' ? 'Diagram' : 'Widget', box, room);
           return;
@@ -273,73 +345,205 @@ class SlideWriter {
         this.paragraph(this.runs([node]), {}, box.w);
         return;
       case 'yaml': case 'definition': case 'footnoteDefinition': case 'footnoteReference': case 'html': case 'listItem': case 'tableRow': case 'tableCell':
-        // not drawn: front matter, definitions, footnotes, raw HTML, and parts only their parents draw
+        // not drawn: front matter, definitions, footnotes, raw HTML (and the slide's markers), and parts only their parents draw
         return;
     }
   }
 
-  /** Some blocks flowed down a box, pictures sharing the room left. */
-  flow(nodes: readonly RootContent[], box: Box, options: { size?: number; extra?: TextOptions } = {}): void {
-    this.#size = options.size ?? 22;
+  /** Segments flowed down a box: plain blocks, tables in their look, callouts and panels as filled text boxes. */
+  segments(segments: readonly Segment[], box: Box, room: number, extra: TextOptions, numbered: boolean): void {
+    for (const segment of segments) {
+      switch (segment.kind) {
+        case 'flow':
+          for (const node of segment.nodes) {
+            if (numbered && node.type === 'list') { this.list(node, box, 0, true); } else { this.block(node, box, room); }
+          }
+          break;
+        case 'table': this.table(segment.node, box, segment.look); break;
+        case 'callout': {
+          this.flushText(box, extra);
+          const colors = calloutColors(segment.callout, this.#look);
+          this.paragraph([this.run(segment.title === '' ? colors.label : segment.title, { bold: true })], { color: hex(colors.color) }, box.w, Math.max(11, this.#size - 6));
+          for (const node of segment.nodes) { this.block(node, box, room); }
+          this.flushText(box, { ...extra, fill: { color: hex(colors.fill) }, line: { color: hex(colors.color), width: 1.5 } }, 8);
+          break;
+        }
+        case 'box': {
+          this.flushText(box, extra);
+          const colors = boxColors(segment.tone, this.#look);
+          const outer = this.#look;
+          this.#look = { ...outer, text: colors.text };
+          this.segments(segment.inner, box, room, {}, numbered);
+          this.flushText(box, { ...extra, color: hex(colors.text), fill: { color: hex(colors.fill) }, shape: 'roundRect', rectRadius: 0.12 }, 10);
+          this.#look = outer;
+          break;
+        }
+      }
+    }
+  }
+
+  /** A column's segments flowed down a box, pictures sharing the room left. */
+  flow(segments: readonly Segment[], box: Box, options: FlowOptions & { numbered?: boolean } = {}): void {
+    this.#size = this.scaled(options.size ?? 22);
+    const nodes = segments.flatMap((segment) => (segment.kind === 'flow' || segment.kind === 'callout' ? segment.nodes : []));
     const pictures = nodes.filter((node) => (node.type === 'code' && (node.lang === 'mermaid' || node.lang === 'widget')) || (node.type === 'paragraph' && node.children.length === 1 && node.children[0]?.type === 'image')).length;
     const room = (box.bottom - box.y) * (pictures > 0 ? 0.8 : 1) / Math.max(1, pictures);
-    for (const node of nodes) { this.block(node, box, room); }
+    this.segments(segments, box, room, options.extra ?? {}, options.numbered === true);
     this.flushText(box, options.extra ?? {});
   }
 }
 
+/** A picture placed over an area, covering it (cropped) or contained in it. */
+function placePicture(slide: Slide, picture: Picture | { problem: string } | undefined, area: { x: number; y: number; w: number; h: number }, fit: 'cover' | 'contain'): void {
+  if (picture === undefined || 'problem' in picture) { return; }
+  const aspect = picture.height / Math.max(1, picture.width);
+  if (fit === 'contain') {
+    const w = Math.min(area.w, area.h / aspect);
+    const h = w * aspect;
+    slide.addImage({ data: picture.data, x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h });
+    return;
+  }
+  const w = Math.max(area.w, area.h / aspect);
+  slide.addImage({ data: picture.data, x: area.x, y: area.y, w, h: w * aspect, sizing: { type: 'cover', w: area.w, h: area.h } });
+}
+
+/** What a PowerPoint export is given beside the slides: the logo and the charts read as tables. */
+export interface PptxOptions {
+  readonly logo?: ReadPicture | undefined;
+  readonly charts?: SheetCharts | undefined;
+}
+
 /** A deck as a PowerPoint file, and what it couldn't carry. */
-export async function deckPptx(front: DeckFront, title: string, made: readonly MadeSlide[]): Promise<{ bytes: Uint8Array; notes: string[] }> {
-  const look = THEMES[front.theme];
+export async function deckPptx(front: DeckFront, title: string, made: readonly MadeSlide[], options: PptxOptions = {}): Promise<{ bytes: Uint8Array; notes: string[] }> {
+  const deckLook = lookOf(front);
   const size = SLIDE_SIZES[front.size];
   const pptx = new PptxGenJS();
   pptx.layout = front.size === '4:3' ? 'LAYOUT_4x3' : 'LAYOUT_WIDE';
   pptx.title = title;
   if (front.author !== undefined) { pptx.author = front.author; }
-  pptx.theme = { headFontFace: look.pptHeading, bodyFontFace: look.pptFont };
+  pptx.theme = { headFontFace: deckLook.heading.ppt, bodyFontFace: deckLook.font.ppt };
   const width = size.width * IN;
   const height = size.height * IN;
   const mx = MARGIN.x * IN;
   const top = MARGIN.top * IN;
   const bottom = height - MARGIN.bottom * IN;
   const cw = width - 2 * mx;
+  const backgrounds = new Map<string, PptxGenJS.BackgroundProps>();
+  const background = async (fill: Fill): Promise<PptxGenJS.BackgroundProps> => {
+    const key = fill.kind === 'solid' ? fill.color : `${fill.from}-${fill.to}`;
+    let found = backgrounds.get(key);
+    if (found === undefined) {
+      found = fill.kind === 'solid' ? { color: hex(fill.color) } : { data: await gradientPicture(fill, Math.round(size.width * 2), Math.round(size.height * 2)) };
+      backgrounds.set(key, found);
+    }
+    return found;
+  };
+  // the masters: the deck's background with its brand (footer, number, logo), and the same without for title slides
+  const logo = options.logo === undefined || front.logo === undefined ? undefined : await pictureOf(front.logo, options.logo);
+  const objects: NonNullable<PptxGenJS.SlideMasterProps['objects']> = [];
+  let logoWidth = 0;
+  if (logo !== undefined && !('problem' in logo)) {
+    const h = LOGO_HEIGHT * IN;
+    logoWidth = h * (logo.width / Math.max(1, logo.height));
+    const [v, side] = front.logoAt.split('-');
+    objects.push({ image: { data: logo.data, x: side === 'left' ? mx : width - mx - logoWidth, y: v === 'top' ? 12 * IN : height - 12 * IN - h, w: logoWidth, h } });
+  }
+  if (front.footer !== undefined) {
+    const shift = logo !== undefined && front.logoAt === 'bottom-left' ? logoWidth + 0.15 : 0;
+    objects.push({ text: { text: front.footer, options: { x: mx + shift, y: height - 0.42, w: cw * 0.7 - shift, h: 0.3, fontSize: Math.round(11 * deckLook.scale), fontFace: deckLook.font.ppt, color: hex(deckLook.dim), margin: 0, valign: 'middle' } } });
+  }
+  const deckBackground = await background(deckLook.fill);
+  const numberRight = logo !== undefined && front.logoAt === 'bottom-right' ? logoWidth + 0.15 : 0;
+  pptx.defineSlideMaster({
+    title: 'DECK', background: deckBackground, objects,
+    ...(front.numbers ? { slideNumber: { x: width - mx - 0.6 - numberRight, y: height - 0.42, w: 0.6, h: 0.3, fontSize: Math.round(10 * deckLook.scale), fontFace: deckLook.font.ppt, color: hex(deckLook.dim), align: 'right' } } : {}),
+  });
+  pptx.defineSlideMaster({ title: 'DECK_PLAIN', background: deckBackground });
   const seen: string[] = [];
+  const charts = options.charts ?? new Map();
   for (const one of made) {
-    const slide = pptx.addSlide();
-    slide.background = { color: hex(look.background) };
-    slide.slideNumber = { x: width - mx - 0.5, y: height - 0.4, w: 0.5, h: 0.3, fontSize: 10, color: hex(look.dim), align: 'right' };
-    const writer = new SlideWriter(slide, look, await picturesOf(one), seen);
-    const parts = slideParts(one.slide, one.doc);
-    const titleRuns = parts.title === undefined ? [] : writer.runs(parts.title.children);
-    const body = parts.columns.flat();
+    const design = one.design;
+    const look = designLook(deckLook, design);
+    const slide = pptx.addSlide({ masterName: branded(front, one.slide) ? 'DECK' : 'DECK_PLAIN' });
+    if (design.fill !== undefined) { slide.background = await background(design.fill); }
+    const pictures = await picturesOf(one);
+    if (design.backdrop !== undefined) {
+      placePicture(slide, pictures.images.get(design.backdrop.url), { x: 0, y: 0, w: width, h: height }, design.backdrop.fit);
+      if (design.dim > 0) { slide.addShape('rect', { x: 0, y: 0, w: width, h: height, fill: { color: '000000', transparency: Math.round((1 - design.dim) * 100) }, line: { type: 'none' } }); }
+    }
+    const span = textSpan(front.size, design);
+    if (design.split !== undefined) {
+      const w = width * design.split.share;
+      placePicture(slide, pictures.images.get(design.split.url), { x: design.split.side === 'left' ? 0 : width - w, y: 0, w, h: height }, design.split.fit);
+    }
+    const x0 = mx + span.offset * IN;
+    const w0 = span.width * IN;
+    const writer = new SlideWriter(slide, look, pictures, charts, seen, design.align);
+    const titleRuns = design.title === undefined ? [] : writer.runs(design.title.children);
+    const body = design.columns.flat();
     const layout = one.slide.layout;
-    if (layout === 'title') {
-      if (titleRuns.length > 0) { slide.addText(titleRuns, { x: mx, y: height / 2 - 1.2, w: cw, h: 1.2, fontSize: 44, bold: true, fontFace: look.pptHeading, color: hex(look.text), align: 'center', valign: 'bottom' }); }
-      writer.flow(body, { x: mx, y: height / 2 + 0.15, w: cw, bottom }, { size: 24, extra: { align: 'center', color: hex(look.dim) } });
+    const align = design.align;
+    const titleColor = hex(design.color === undefined ? look.accent : look.text);
+    if (layout === 'title' || layout === 'title-image' || layout === 'big-number') {
+      const big = layout === 'big-number';
+      if (titleRuns.length > 0) {
+        slide.addText(titleRuns, {
+          x: x0, y: height / 2 - (big ? 1.9 : 1.2), w: w0, h: big ? 1.9 : 1.2, fontSize: writer.scaled(big ? 110 : 44), bold: true, fontFace: look.heading.ppt,
+          color: big ? titleColor : hex(look.text), align, valign: 'bottom', margin: 0,
+        });
+      }
+      writer.flow(body, { x: x0, y: height / 2 + 0.15, w: w0, bottom }, { size: big ? 26 : 24, extra: { align, color: hex(look.dim) } });
     } else if (layout === 'section') {
-      slide.addShape('rect', { x: mx, y: height / 2 - 1, w: 0.09, h: 2, fill: { color: hex(look.accent) }, line: { color: hex(look.accent) } });
-      if (titleRuns.length > 0) { slide.addText(titleRuns, { x: mx + 0.35, y: height / 2 - 1, w: cw - 0.35, h: 1.1, fontSize: 40, bold: true, fontFace: look.pptHeading, color: hex(look.text), valign: 'bottom' }); }
-      writer.flow(body, { x: mx + 0.35, y: height / 2 + 0.15, w: cw - 0.35, bottom }, { size: 22, extra: { color: hex(look.dim) } });
+      slide.addShape('rect', { x: x0, y: height / 2 - 1, w: 0.09, h: 2, fill: { color: hex(look.accent) }, line: { color: hex(look.accent) } });
+      if (titleRuns.length > 0) { slide.addText(titleRuns, { x: x0 + 0.35, y: height / 2 - 1, w: w0 - 0.35, h: 1.1, fontSize: writer.scaled(40), bold: true, fontFace: look.heading.ppt, color: hex(look.text), valign: 'bottom' }); }
+      writer.flow(body, { x: x0 + 0.35, y: height / 2 + 0.15, w: w0 - 0.35, bottom }, { size: 22, extra: { color: hex(look.dim) } });
     } else {
       let y = top;
       if (titleRuns.length > 0) {
-        slide.addText(titleRuns, { x: mx, y: top, w: cw, h: 0.75, fontSize: 32, bold: true, fontFace: look.pptHeading, color: hex(look.accent), valign: 'top', margin: 0 });
+        slide.addText(titleRuns, { x: x0, y: top, w: w0, h: 0.75, fontSize: writer.scaled(32), bold: true, fontFace: look.heading.ppt, color: titleColor, valign: 'top', margin: 0, align });
         y = top + 0.95;
       }
-      if (layout === 'two-column') {
-        const half = (cw - GUTTER * IN) / 2;
-        writer.flow(parts.columns[0] ?? [], { x: mx, y, w: half, bottom });
-        writer.flow(parts.columns.slice(1).flat(), { x: mx + half + GUTTER * IN, y, w: half, bottom });
+      const columns = columnCount(layout);
+      if (columns > 1) {
+        const each = (w0 - GUTTER * IN * (columns - 1)) / columns;
+        for (let index = 0; index < columns; index += 1) {
+          const segments = index === columns - 1 ? design.columns.slice(index).flat() : design.columns[index] ?? [];
+          const x = x0 + index * (each + GUTTER * IN);
+          if (layout === 'comparison') {
+            comparisonColumn(slide, writer, segments, { x, y, w: each, bottom }, look);
+          } else {
+            writer.flow(segments, { x, y, w: each, bottom });
+          }
+        }
       } else if (layout === 'quote') {
-        writer.flow(body, { x: mx + cw * 0.075, y: Math.max(y, height / 2 - 1.2), w: cw * 0.85, bottom }, { size: 28, extra: { italic: true, align: 'center' } });
+        writer.flow(body, { x: x0 + w0 * 0.075, y: Math.max(y, height / 2 - 1.2), w: w0 * 0.85, bottom }, { size: 28, extra: { italic: true, align: 'center' } });
       } else {
-        writer.flow(body, { x: mx, y, w: cw, bottom });
+        writer.flow(body, { x: x0, y, w: w0, bottom }, { numbered: layout === 'agenda', ...(layout === 'agenda' ? { size: 24 } : {}) });
       }
     }
     if (one.slide.notes !== '') { slide.addNotes(one.slide.notes); }
   }
   const out = await pptx.write({ outputType: 'uint8array' });
   if (!(out instanceof Uint8Array)) { throw new Error('pptxgenjs gave no bytes.'); }
-  const bytes = out;
-  return { bytes, notes: seen.includes('maths') ? ['PowerPoint holds the maths as its LaTeX text.'] : [] };
+  const notes: string[] = [];
+  if (seen.includes('maths')) { notes.push('PowerPoint holds the maths as its LaTeX text.'); }
+  const named = [...new Set([deckLook.font.ppt, deckLook.heading.ppt])].filter((name) => PPT_STAND_INS[name] !== undefined);
+  if (named.length > 0) { notes.push(`The PowerPoint file names its fonts (${named.join(', ')}); a computer without them shows ${named.map((name) => PPT_STAND_INS[name] ?? 'a stand-in').join(' / ')} instead.`); }
+  if (made.some((one) => one.design.fill?.kind === 'gradient') || deckLook.fill.kind === 'gradient') { notes.push('PowerPoint holds gradient backgrounds as pictures.'); }
+  if (logo !== undefined && 'problem' in logo) { notes.push(logo.problem); }
+  return { bytes: out, notes };
+}
+
+/** A comparison column: a header band (its first heading) over a muted panel holding the rest. */
+function comparisonColumn(slide: Slide, writer: SlideWriter, segments: readonly Segment[], box: Box, look: Look): void {
+  const first = segments[0];
+  const head = first?.kind === 'flow' && first.nodes[0]?.type === 'heading' ? first.nodes[0] : undefined;
+  const rest: Segment[] = head === undefined || first?.kind !== 'flow' ? [...segments] : [{ kind: 'flow', nodes: first.nodes.slice(1) }, ...segments.slice(1)];
+  slide.addShape('roundRect', { x: box.x, y: box.y, w: box.w, h: box.bottom - box.y, fill: { color: hex(look.code) }, line: { type: 'none' }, rectRadius: 0.1 });
+  let y = box.y + 0.12;
+  if (head !== undefined) {
+    slide.addText(writer.runs(head.children, { bold: true }), { x: box.x + 0.12, y, w: box.w - 0.24, h: 0.55, fill: { color: hex(look.accent) }, color: hex(look.onAccent), fontSize: writer.scaled(20), fontFace: look.heading.ppt, margin: 6, shape: 'roundRect', rectRadius: 0.08, valign: 'middle' });
+    y += 0.7;
+  }
+  writer.flow(rest, { x: box.x + 0.18, y, w: box.w - 0.36, bottom: box.bottom - 0.1 }, { size: 20 });
 }

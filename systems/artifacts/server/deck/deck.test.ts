@@ -130,7 +130,7 @@ function zipEntries(zip: Uint8Array): Map<string, string> {
 describe('reading a deck', () => {
   it('reads front matter, slides split outside fences, directives, titles, notes and ids', () => {
     const deck = parseDeck(DECK);
-    expect(deck.front).toEqual({ title: 'Spring launch', author: 'Ann', theme: 'light', size: '16:9' });
+    expect(deck.front).toEqual({ title: 'Spring launch', author: 'Ann', theme: 'light', size: '16:9', numbers: true, logoAt: 'top-right', skipTitle: true });
     expect(deck.frontProblems).toEqual([]);
     expect(deck.slides.map((slide) => slide.id)).toEqual(['intro', 'goals', 'before-and-after', 'flow', 'numbers']);
     expect(deck.slides.map((slide) => slide.layout)).toEqual(['title', 'content', 'two-column', 'image', 'content']);
@@ -153,7 +153,7 @@ describe('reading a deck', () => {
     expect(parseDeck('---\n- a\n---\n# A').frontProblems[0]).toMatch(/key: value/);
     expect(parseDeck('---\n---\n# A').slides).toHaveLength(1);
     const plain = parseDeck('# One\n---\n# One\n---\n');
-    expect(plain.front).toEqual({ theme: 'light', size: '16:9' });
+    expect(plain.front).toEqual({ theme: 'light', size: '16:9', numbers: true, logoAt: 'top-right', skipTitle: true });
     expect(plain.slides.map((slide) => slide.id)).toEqual(['one', 'one-2', 's3']);
     expect(splitDeck('# A').parts).toEqual([{ start: 0, end: 3 }]);
     expect(parseDeck('---\ndate: 2026-03-01\ntitle: 5\n---\n# A').front).toMatchObject({ date: '2026-03-01', title: '5' });
@@ -284,8 +284,8 @@ describe('checking a deck', () => {
     expect(messages).toMatch(/on the web/);
     expect(messages).toMatch(/not a resource uri/);
     expect(messages).toMatch(/Raw HTML/);
-    expect(messages).toMatch(/no <!-- column --> line/);
-    expect(messages).toMatch(/only splits a two-column slide/);
+    expect(messages).toMatch(/has 1 column of 2/);
+    expect(messages).toMatch(/only splits a two-column, three-column or comparison slide/);
     expect(messages).toMatch(/100 words/);
     expect(messages).toMatch(/Slide 4 is empty/);
     expect(messages).toMatch(/image slide has no picture/);

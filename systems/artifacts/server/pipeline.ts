@@ -4,6 +4,7 @@
  * the document written as Typst (PDF, PNG pages), Word, HTML or Markdown, and a diagram as SVG, PNG, PDF or Mermaid.
  * What comes from outside (the browser, widgets, resources) is an `Outside` the caller gives, so tests fake it.
  */
+import type { ResultTable } from '@fnloom/core';
 import type { Code, Image, Root } from 'mdast';
 import { readWidgetFence, widgetTitle, type WidgetEmbed } from '../shared/embeds.ts';
 import type { ArtifactKind, ExportFormat } from '../shared/types.ts';
@@ -57,6 +58,11 @@ export interface Outside {
    * `undefined` when the web system isn't there. Absent (tests of other kinds), pages can't be drawn.
    */
   page?(args: { html: string; width: number; height?: number; format: 'png' | 'pdf' }): Promise<{ bytes: Uint8Array; width: number; height: number; console: string[] } | { problem: string } | undefined>;
+  /**
+   * A range of a sheet artifact as a table (its first row naming the columns), for a deck's editable PowerPoint charts.
+   * Absent, or a problem, the chart goes in as a picture.
+   */
+  sheetTable?(id: string, range: string): Promise<ResultTable | { problem: string }>;
 }
 
 /** The format's file type. */
@@ -259,6 +265,8 @@ async function docxAssets(embeds: Embeds): Promise<DocxAssets> {
 export function pictureSize(bytes: Uint8Array, mime: string): { width: number; height: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (mime === 'image/png' && bytes.byteLength > 24) { return { width: view.getUint32(16), height: view.getUint32(20) }; }
+  if (mime === 'image/gif' && bytes.byteLength > 10) { return { width: view.getUint16(6, true), height: view.getUint16(8, true) }; }
+  if (mime === 'image/svg+xml') { const drawn = normalizeSvg(new TextDecoder().decode(bytes)); return { width: drawn.width, height: drawn.height }; }
   if (mime === 'image/jpeg') {
     let at = 2;
     while (at + 9 < bytes.byteLength) {
@@ -296,13 +304,13 @@ export async function makeFile(input: Parameters<typeof makeFileNow>[0], outside
   }
 }
 
-async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined }, outside: Outside): Promise<Made | { problem: string }> {
+async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined }, outside: Outside): Promise<Made | { problem: string }> {
   const { kind, source, format } = input;
   const type = MIMES[format];
   if (kind === 'sheet') { return makeSheetFile({ id: input.id ?? '', title: input.title, source, format, range: input.range, sheet: input.sheet, width: input.width }, outside); }
   if (kind === 'deck') {
     if (format !== 'pdf' && format !== 'pptx' && format !== 'png' && format !== 'html' && format !== 'md') { return { problem: `A deck exports as pdf, pptx, png, html or md, not ${format}.` }; }
-    return makeDeckFile({ title: input.title, source, format, page: input.page, width: input.width }, outside);
+    return makeDeckFile({ title: input.title, source, format, page: input.page, width: input.width, charts: input.charts }, outside);
   }
   if (kind === 'page') {
     if (format !== 'html' && format !== 'pdf' && format !== 'png') { return { problem: `A page exports as html, pdf or png, not ${format}.` }; }

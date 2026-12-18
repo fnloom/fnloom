@@ -1,21 +1,30 @@
 /**
  * A deck's files: PDF and PNG slides through Typst, an editable PowerPoint file through pptxgenjs, one self-contained
  * HTML file, and its Markdown. Each slide's embeds (diagrams, widgets frozen with when their data was read, pictures
- * from their resources) are made once through the documents' own pipeline and sized to the room the layout gives.
+ * from their resources, its backdrop or split picture) are made once through the documents' own pipeline and sized
+ * to the room the layout gives; the deck's logo is read once. A PowerPoint file's charts over sheet ranges are read
+ * as tables, so they go in as editable charts.
  */
+import type { ResultTable } from '@fnloom/core';
+import type { z } from 'zod';
+import { SheetChartFence } from '../../shared/embeds.ts';
 import type { ParsedDoc } from '../markdown/parse.ts';
-import { parseDoc } from '../markdown/parse.ts';
+import { parseDoc, walkTree } from '../markdown/parse.ts';
 import type { Asset, DocAssets } from '../markdown/typst.ts';
 import { makeEmbeds, MIMES, pictureSize, type Embeds, type Made, type Outside } from '../pipeline.ts';
 import { compileTypst, svgToPng } from '../render/offload.ts';
 import { shadowName, type TypstOutput } from '../render/typst.ts';
+import { slideDesign, type SlideDesign } from './design.ts';
 import { deckHtml } from './html.ts';
 import { parseDeck, type DeckFront, type Slide } from './parse.ts';
 import { deckPptx } from './pptx.ts';
-import { deckTypst, embedsIn, pictureBudget, slideParts } from './typst.ts';
+import { deckTypst, flowPictures, pictureBudget, textSpan, type DeckAssets, type PagePictures } from './typst.ts';
 
 /** The formats a deck exports to. */
 export type DeckFormat = 'pdf' | 'pptx' | 'png' | 'html' | 'md';
+
+/** How a PowerPoint file holds charts over sheet ranges: editable charts, or pictures as everywhere else. */
+export type DeckCharts = 'native' | 'picture';
 
 /** Pixels to points. */
 const PT = 0.75;
@@ -25,18 +34,30 @@ const encoder = new TextEncoder();
 /** The pictures Typst reads, by type, with their extension. */
 const PICTURES: ReadonlyMap<string, string> = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/gif', 'gif'], ['image/svg+xml', 'svg'], ['image/webp', 'webp']]);
 
-/** One slide with its parse and embeds, made once for every format. */
+/** A picture read from its resource, or why not. */
+export type ReadPicture = { bytes: Uint8Array; mime: string } | { problem: string };
+
+/** One slide with its parse, design and embeds, made once for every format. */
 export interface MadeSlide {
   readonly slide: Slide;
   readonly doc: ParsedDoc;
+  readonly design: SlideDesign;
   readonly embeds: Embeds;
 }
 
-/** Make every slide's embeds. */
+/** A chart over a sheet range read as a table, by its fence's offset. */
+export type SheetCharts = ReadonlyMap<number, { fence: z.infer<typeof SheetChartFence>; table: ResultTable }>;
+
+/** Make every slide's embeds, its backdrop and split pictures among its pictures. */
 export async function makeSlides(slides: readonly Slide[], outside: Outside): Promise<MadeSlide[]> {
   return Promise.all(slides.map(async (slide) => {
     const doc = parseDoc(slide.markdown);
-    return { slide, doc, embeds: await makeEmbeds(doc, outside) };
+    const design = slideDesign(slide, doc);
+    const embeds = await makeEmbeds(doc, outside);
+    for (const placed of [design.backdrop, design.split]) {
+      if (placed !== undefined && !embeds.images.has(placed.url)) { embeds.images.set(placed.url, await outside.resource(placed.url)); }
+    }
+    return { slide, doc, design, embeds };
   }));
 }
 
@@ -45,16 +66,25 @@ export function fit(size: { width: number; height: number }, budget: { width: nu
   return Math.min(most, budget.width / Math.max(1, size.width), budget.height / Math.max(1, size.height));
 }
 
+/** A picture's size in points as a slide's flow draws it: its own words (w:, h:, fit), else fitted to the room. */
+export function placedSize(pixels: { width: number; height: number }, spec: { width?: number | undefined; height?: number | undefined; grow?: boolean | undefined } | undefined, budget: { width: number; height: number }): { width: number; height: number } {
+  const size = { width: pixels.width * PT, height: pixels.height * PT };
+  const aspect = size.height / Math.max(1, size.width);
+  if (spec?.width !== undefined) { const width = Math.min(spec.width * PT, budget.width); return { width, height: width * aspect }; }
+  if (spec?.height !== undefined) { const height = spec.height * PT; const width = Math.min(height / Math.max(0.01, aspect), budget.width); return { width, height: width * aspect }; }
+  const scale = fit(size, budget, spec?.grow === true ? Number.POSITIVE_INFINITY : 1);
+  return { width: size.width * scale, height: size.height * scale };
+}
+
 /** A slide's pictures for Typst: drawings as SVG (PDF) or PNG (pictures of slides), each sized to the room it gets. */
-async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, files: Map<string, Uint8Array>): Promise<DocAssets> {
+async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, files: Map<string, Uint8Array>): Promise<{ assets: DocAssets; pictures: PagePictures }> {
   const map = (bytes: Uint8Array, ext: string): string => {
     const name = shadowName(bytes, ext);
     files.set(name, bytes);
     return name;
   };
-  const found = embedsIn(made.doc);
-  const titled = slideParts(made.slide, made.doc).title !== undefined;
-  const budget = pictureBudget(made.slide.layout, front.size, titled, found.fences.length + found.images.length);
+  const span = textSpan(front.size, made.design);
+  const budget = pictureBudget(made.slide.layout, front.size, made.design.title !== undefined, flowPictures(made.design), span.width);
   const fences = new Map<number, Asset>();
   for (const [offset, drawn] of made.embeds.fences) {
     if ('problem' in drawn) { fences.set(offset, drawn); continue; }
@@ -66,40 +96,88 @@ async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, f
   }
   const images = new Map<string, Asset>();
   for (const [url, read] of made.embeds.images) {
-    if ('problem' in read) { images.set(url, { problem: `The picture ${url} could not be read: ${read.problem}` }); continue; }
-    const ext = PICTURES.get(read.mime);
-    if (ext === undefined) { images.set(url, { problem: `The picture ${url} is ${read.mime}, which slides can't hold: use PNG, JPEG, GIF, WebP or SVG.` }); continue; }
-    const pixels = pictureSize(read.bytes, read.mime);
-    const size = { width: pixels.width * PT, height: pixels.height * PT };
-    const scale = fit(size, budget);
-    images.set(url, { name: map(read.bytes, ext), width: size.width * scale, height: size.height * scale });
+    const asset = await pictureAsset(url, read, map, raster);
+    if ('problem' in asset) { images.set(url, asset); continue; }
+    const size = placedSize({ width: asset.width / PT, height: asset.height / PT }, made.design.sizes.get(url), budget);
+    images.set(url, { ...asset, ...size });
   }
-  return { fences, images };
+  const placed = (url: string | undefined): Asset | undefined => (url === undefined ? undefined : images.get(url));
+  return { assets: { fences, images }, pictures: { ...optional('backdrop', placed(made.design.backdrop?.url)), ...optional('split', placed(made.design.split?.url)) } };
+}
+
+/** `{ [key]: value }` when the value is there. */
+function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, V>);
+}
+
+/**
+ * A picture mapped for Typst at its own size in points, or why it can't be. For pictures of slides (`raster`) an SVG
+ * goes in as PNG, since Typst draws an embedded SVG's text there without fonts.
+ */
+async function pictureAsset(url: string, read: ReadPicture, map: (bytes: Uint8Array, ext: string) => string, raster: boolean): Promise<Asset> {
+  if ('problem' in read) { return { problem: `The picture ${url} could not be read: ${read.problem}` }; }
+  const ext = PICTURES.get(read.mime);
+  if (ext === undefined) { return { problem: `The picture ${url} is ${read.mime}, which slides can't hold: use PNG, JPEG, GIF, WebP or SVG.` }; }
+  const pixels = pictureSize(read.bytes, read.mime);
+  if (raster && ext === 'svg') {
+    const png = await svgToPng(new TextDecoder().decode(read.bytes), { width: Math.min(2400, Math.round(pixels.width * 2)) });
+    return { name: map(png.bytes, 'png'), width: pixels.width * PT, height: pixels.height * PT };
+  }
+  return { name: map(read.bytes, ext), width: pixels.width * PT, height: pixels.height * PT };
 }
 
 /** Compile the deck with Typst (`raster`: pictures as PNG, for pictures of slides). */
-export async function compileDeck(front: DeckFront, made: readonly MadeSlide[], raster: boolean): Promise<TypstOutput & { problems: string[] }> {
+export async function compileDeck(front: DeckFront, made: readonly MadeSlide[], raster: boolean, logo?: ReadPicture): Promise<TypstOutput & { problems: string[] }> {
   const files = new Map<string, Uint8Array>();
-  const slides = await Promise.all(made.map(async (one) => ({ slide: one.slide, doc: one.doc, assets: await slideAssets(one, front, raster, files) })));
-  const typst = deckTypst(front, slides);
+  const map = (bytes: Uint8Array, ext: string): string => {
+    const name = shadowName(bytes, ext);
+    files.set(name, bytes);
+    return name;
+  };
+  const slides = await Promise.all(made.map(async (one) => ({ slide: one.slide, doc: one.doc, design: one.design, ...(await slideAssets(one, front, raster, files)) })));
+  const deck: DeckAssets = logo === undefined || front.logo === undefined ? {} : { logo: await pictureAsset(front.logo, logo, map, raster) };
+  const typst = deckTypst(front, slides, deck);
   return { ...(await compileTypst(typst.source, files)), problems: typst.problems };
 }
 
+/** Read the tables behind a deck's charts over sheet ranges (for editable PowerPoint charts); a failure leaves a picture. */
+async function sheetCharts(made: readonly MadeSlide[], outside: Outside, notes: string[]): Promise<SheetCharts> {
+  const out = new Map<number, { fence: z.infer<typeof SheetChartFence>; table: ResultTable }>();
+  const read = outside.sheetTable;
+  if (read === undefined) { return out; }
+  for (const one of made) {
+    for (const node of walkTree(one.doc.tree)) {
+      if (node.type !== 'code' || node.lang !== 'widget') { continue; }
+      let json: unknown;
+      try { json = JSON.parse(node.value); } catch { continue; }
+      const fence = SheetChartFence.safeParse(json);
+      if (!fence.success) { continue; }
+      const table = await read(fence.data.sheet, fence.data.range);
+      if ('problem' in table) { notes.push(`The chart over ${fence.data.range} went in as a picture: ${table.problem}`); continue; }
+      out.set(node.position?.start.offset ?? -1, { fence: fence.data, table });
+    }
+  }
+  return out;
+}
+
 /** Make a file of a deck. `page` is the slide a PNG shows (1-based), `width` its width in pixels. */
-export async function makeDeckFile(input: { title: string; source: string; format: DeckFormat; page?: number | undefined; width?: number | undefined }, outside: Outside): Promise<Made | { problem: string }> {
+export async function makeDeckFile(input: { title: string; source: string; format: DeckFormat; page?: number | undefined; width?: number | undefined; charts?: DeckCharts | undefined }, outside: Outside): Promise<Made | { problem: string }> {
   const type = MIMES[input.format];
   const deck = parseDeck(input.source);
   const count = deck.slides.length;
   if (input.format === 'md') { return { bytes: encoder.encode(input.source), ...type, pages: count, notes: [] }; }
   const made = await makeSlides(deck.slides, outside);
+  const logo = deck.front.logo === undefined ? undefined : await outside.resource(deck.front.logo);
   const notes = made.flatMap((one) => one.embeds.notes);
+  if (logo !== undefined && 'problem' in logo) { notes.push(`The logo ${deck.front.logo ?? ''} could not be read: ${logo.problem}`); }
   const title = deck.front.title ?? input.title;
-  if (input.format === 'html') { return { bytes: encoder.encode(deckHtml(deck.front, title, made)), ...type, pages: count, notes }; }
+  if (input.format === 'html') { return { bytes: encoder.encode(deckHtml(deck.front, title, made, logo)), ...type, pages: count, notes }; }
   if (input.format === 'pptx') {
-    const pptx = await deckPptx(deck.front, title, made);
+    const charts = input.charts === 'picture' ? new Map() : await sheetCharts(made, outside, notes);
+    const pptx = await deckPptx(deck.front, title, made, { logo, charts });
     return { bytes: pptx.bytes, ...type, pages: count, notes: [...notes, ...pptx.notes] };
   }
-  const out = await compileDeck(deck.front, made, input.format === 'png');
+  const out = await compileDeck(deck.front, made, input.format === 'png', logo);
   const all = [...notes, ...out.problems, ...out.warnings.map((warning) => warning.message)];
   if (input.format === 'pdf') { return { bytes: out.pdf, ...type, pages: out.pages, notes: all }; }
   const page = Math.min(Math.max(1, input.page ?? 1), out.svgs.length);
@@ -108,3 +186,4 @@ export async function makeDeckFile(input: { title: string; source: string; forma
   const png = await svgToPng(svg, { width: input.width ?? 1280 });
   return { bytes: png.bytes, ...type, pages: out.pages, width: png.width, height: png.height, notes: all };
 }
+

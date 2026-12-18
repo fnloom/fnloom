@@ -2,7 +2,10 @@
  * A deck's source: Markdown slides in the Marp style, which models already write well, with the layouts our own.
  *
  * - **Front matter** (optional, YAML between `---` lines at the very top): `title`, `author`, `date`, `theme`
- *   (`light`, `dark` or `classic`; default light) and `size` (`16:9` or `4:3`; default 16:9).
+ *   (one of DECK_THEMES; default light), `size` (`16:9` or `4:3`; default 16:9); the look over the theme:
+ *   `accent`, `text` (#rrggbb), `background` (#rrggbb or `gradient:#a,#b`), `font` and `headingFont` (one of
+ *   DECK_FONTS), `scale` (small, normal, large); and the brand on every slide: `footer`, `numbers` (default true),
+ *   `logo` (a resource uri), `logoAt` (a corner; default top-right), `skipTitle` (not on title slides; default true).
  * - **Slides** are separated by a line that is only `---` (outside code fences). The front matter's own lines don't count.
  * - **Directives** are HTML comments on their own lines inside a slide:
  *   - `<!-- slide: goals -->` the slide's stable id (lowercase letters, digits and dashes, unique in the deck). Slides
@@ -10,22 +13,30 @@
  *   - `<!-- layout: two-column -->` one of `title`, `content` (the default), `two-column`, `section`, `image`, `quote`,
  *     `blank`.
  *   - `<!-- notes: what to say -->` speaker notes (may span lines); never drawn on the slide.
- *   - `<!-- column -->` where a two-column slide's right column starts.
+ *   - `<!-- background: #0f172a -->` (a colour, `gradient:#a,#b` or a picture's resource uri), `<!-- dim: 0.4 -->`
+ *     (darkens a picture background), `<!-- color: #ffffff -->` (the slide's text) and `<!-- align: center -->`.
+ *   - `<!-- column -->` where a two- or three-column or comparison slide's next column starts.
+ *   - In the body (kept in `markdown`, read by the renderers): `<!-- box: accent -->` … `<!-- /box -->` a filled panel,
+ *     `<!-- table: striped -->` the look of the next table; `> [!note]` callouts; `![bg right:40%](…)` picture placement.
  * - **The body** is the Markdown documents read: GFM, `$` maths, ```mermaid and ```widget fences, pictures as hub
  *   resources. A first heading is the slide's title.
  */
 import type { Heading } from 'mdast';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import {
+  DECK_FONTS, DECK_SCALES, DECK_THEMES, LOGO_CORNERS, SLIDE_ALIGNS, hexColor, readDim, readFill, readSlideBackground,
+  type DeckFont, type DeckScale, type DeckTheme, type LogoCorner, type SlideAlign,
+} from '../../shared/deck-look.ts';
 import { readWidgetFence } from '../../shared/embeds.ts';
 import { parseDoc, plainText, walkTree, wordCount } from '../markdown/parse.ts';
 
 /** The layouts a slide may have. */
-export const DECK_LAYOUTS = ['title', 'content', 'two-column', 'section', 'image', 'quote', 'blank'] as const;
+export const DECK_LAYOUTS = ['title', 'content', 'two-column', 'section', 'image', 'quote', 'blank', 'three-column', 'comparison', 'big-number', 'agenda', 'title-image'] as const;
 export type DeckLayout = (typeof DECK_LAYOUTS)[number];
-/** The looks a deck may have. */
-export const DECK_THEMES = ['light', 'dark', 'classic'] as const;
-export type DeckTheme = (typeof DECK_THEMES)[number];
+/** The layouts whose body is split into columns at <!-- column --> lines, and how many columns each has. */
+export const COLUMN_LAYOUTS: Readonly<Partial<Record<DeckLayout, number>>> = { 'two-column': 2, 'three-column': 3, comparison: 2 };
+export { DECK_FONTS, DECK_SCALES, DECK_THEMES, LOGO_CORNERS, type DeckFont, type DeckScale, type DeckTheme, type LogoCorner };
 /** The slide shapes a deck may have. */
 export const DECK_SIZES = ['16:9', '4:3'] as const;
 export type DeckSize = (typeof DECK_SIZES)[number];
@@ -40,11 +51,36 @@ export interface DeckFront {
   readonly date?: string;
   readonly theme: DeckTheme;
   readonly size: DeckSize;
+  readonly accent?: string;
+  readonly background?: string;
+  readonly text?: string;
+  readonly font?: DeckFont;
+  readonly headingFont?: DeckFont;
+  readonly scale?: DeckScale;
+  /** The brand on every slide. */
+  readonly footer?: string;
+  readonly numbers: boolean;
+  readonly logo?: string;
+  readonly logoAt: LogoCorner;
+  readonly skipTitle: boolean;
 }
+
+/** A slide's own look, from its directives. */
+export interface SlideStyle {
+  /** A colour, `gradient:#a,#b` or a picture's resource uri. */
+  readonly background?: string;
+  readonly dim?: number;
+  readonly color?: string;
+  readonly align?: SlideAlign;
+}
+
+/** The directives a slide's look is set by. */
+export const STYLE_DIRECTIVES = ['background', 'dim', 'color', 'align'] as const;
+export type StyleDirective = (typeof STYLE_DIRECTIVES)[number];
 
 /** A directive comment found in a slide. */
 export interface Directive {
-  readonly kind: 'slide' | 'layout' | 'notes' | 'column';
+  readonly kind: 'slide' | 'layout' | 'notes' | 'column' | StyleDirective;
   readonly value: string;
   /** Where it starts and ends in the deck source (the end includes its line break). */
   readonly start: number;
@@ -63,9 +99,13 @@ export interface Slide {
   readonly layout: DeckLayout;
   /** A layout directive's value that isn't one of ours. */
   readonly badLayout?: string;
+  /** Its own background, dimming, text colour and alignment. */
+  readonly style: SlideStyle;
+  /** Style directives whose values can't be read: what is wrong, and the directive's line. */
+  readonly styleProblems: ReadonlyArray<{ message: string; line: number }>;
   /** The first heading's text, or empty. */
   readonly title: string;
-  /** The body without the slide, layout and notes directives (column markers kept). */
+  /** The body without the slide, layout, notes and style directives (column, box and table markers kept). */
   readonly markdown: string;
   readonly notes: string;
   /** The 1-based line of the slide's first text in the deck source. */
@@ -183,9 +223,57 @@ function textOf(value: unknown): string | undefined {
   return undefined;
 }
 
+/** One of some names, or a problem saying which it must be. */
+function oneOf<T extends string>(fields: Record<string, unknown>, key: string, names: readonly T[], problems: string[]): T | undefined {
+  const value = fields[key];
+  if (value === undefined || value === null) { return undefined; }
+  const found = names.find((one) => one === value);
+  if (found === undefined) { problems.push(`front matter \`${key}\` must be ${names.join(', ')}.`); }
+  return found;
+}
+
+/** A yes or no of front matter (YAML true/false), or a problem. */
+function yesNo(fields: Record<string, unknown>, key: string, problems: string[]): boolean | undefined {
+  const value = fields[key];
+  if (value === undefined || value === null) { return undefined; }
+  if (typeof value === 'boolean') { return value; }
+  problems.push(`front matter \`${key}\` must be true or false.`);
+  return undefined;
+}
+
+/** The look and brand keys of front matter (colours, fonts, scale, footer, numbers, logo). */
+function readLookFields(fields: Record<string, unknown>, problems: string[]): Omit<DeckFront, 'title' | 'author' | 'date' | 'theme' | 'size'> {
+  const color = (key: string): string | undefined => {
+    const text = textOf(fields[key]);
+    if (text === undefined) { return undefined; }
+    const hex = hexColor(text);
+    if (hex === undefined) { problems.push(`front matter \`${key}\` must be a colour like #1d4ed8 (in quotes).`); }
+    return hex;
+  };
+  const accent = color('accent');
+  const text = color('text');
+  const backgroundText = textOf(fields['background']);
+  const background = backgroundText === undefined ? undefined : readFill(backgroundText) === undefined ? undefined : backgroundText;
+  if (backgroundText !== undefined && background === undefined) { problems.push('front matter `background` must be a colour like #0f172a or a gradient like gradient:#0f172a,#1e3a8a (in quotes).'); }
+  const font = oneOf(fields, 'font', DECK_FONTS, problems);
+  const headingFont = oneOf(fields, 'headingFont', DECK_FONTS, problems);
+  const scale = oneOf(fields, 'scale', DECK_SCALES, problems);
+  const footer = textOf(fields['footer']);
+  const logo = textOf(fields['logo']);
+  const logoAt = oneOf(fields, 'logoAt', LOGO_CORNERS, problems);
+  const numbers = yesNo(fields, 'numbers', problems);
+  const skipTitle = yesNo(fields, 'skipTitle', problems);
+  return {
+    ...(accent === undefined ? {} : { accent }), ...(background === undefined ? {} : { background }), ...(text === undefined ? {} : { text }),
+    ...(font === undefined ? {} : { font }), ...(headingFont === undefined ? {} : { headingFont }), ...(scale === undefined ? {} : { scale }),
+    ...(footer === undefined ? {} : { footer }), ...(logo === undefined ? {} : { logo }),
+    numbers: numbers ?? true, logoAt: logoAt ?? 'top-right', skipTitle: skipTitle ?? true,
+  };
+}
+
 /** Read a deck's front matter. */
 export function readDeckFront(yaml: string | undefined): { front: DeckFront; problems: string[] } {
-  const fallback: DeckFront = { theme: 'light', size: '16:9' };
+  const fallback: DeckFront = { theme: 'light', size: '16:9', numbers: true, logoAt: 'top-right', skipTitle: true };
   if (yaml === undefined) { return { front: fallback, problems: [] }; }
   let data: unknown;
   try {
@@ -195,7 +283,7 @@ export function readDeckFront(yaml: string | undefined): { front: DeckFront; pro
   }
   if (data === null || data === undefined) { return { front: fallback, problems: [] }; }
   const parsed = Fields.safeParse(data);
-  if (!parsed.success || Array.isArray(data)) { return { front: fallback, problems: ['The front matter must be key: value lines (title, author, date, theme, size).'] }; }
+  if (!parsed.success || Array.isArray(data)) { return { front: fallback, problems: ['The front matter must be key: value lines (title, author, date, theme, size, accent, background, text, font, headingFont, scale, footer, numbers, logo, logoAt, skipTitle).'] }; }
   const fields = parsed.data;
   const problems: string[] = [];
   const theme = DECK_THEMES.find((one) => one === fields['theme']);
@@ -207,8 +295,9 @@ export function readDeckFront(yaml: string | undefined): { front: DeckFront; pro
   const title = textOf(fields['title']);
   const author = textOf(fields['author']);
   const date = textOf(fields['date']);
+  const look = readLookFields(fields, problems);
   return {
-    front: { ...(title === undefined ? {} : { title }), ...(author === undefined ? {} : { author }), ...(date === undefined ? {} : { date }), theme: theme ?? 'light', size: size ?? '16:9' },
+    front: { ...(title === undefined ? {} : { title }), ...(author === undefined ? {} : { author }), ...(date === undefined ? {} : { date }), theme: theme ?? 'light', size: size ?? '16:9', ...look },
     problems,
   };
 }
@@ -230,9 +319,9 @@ export function directivesOf(text: string, base = 0, baseLine = 1): Directive[] 
     const whole = text.slice(line.start, end.end).trim();
     const inner = /^<!--([\s\S]*?)-->$/.exec(whole)?.[1];
     if (inner === undefined) { continue; }
-    const named = /^\s*(slide|layout|notes)\s*:\s*([\s\S]*?)\s*$/.exec(inner);
+    const named = /^\s*(slide|layout|notes|background|dim|color|align)\s*:\s*([\s\S]*?)\s*$/.exec(inner);
     const kind = named === null ? (/^\s*column\s*$/.test(inner) ? 'column' : undefined) : named[1];
-    if (kind === 'slide' || kind === 'layout' || kind === 'notes' || kind === 'column') {
+    if (kind === 'slide' || kind === 'layout' || kind === 'notes' || kind === 'column' || kind === 'background' || kind === 'dim' || kind === 'color' || kind === 'align') {
       found.push({ kind, value: named?.[2] ?? '', start: base + line.start, end: base + end.next, line: baseLine + index });
     }
     index = last;
@@ -285,6 +374,28 @@ function readBody(markdown: string): { title: string; words: number; embeds: num
   return { title: heading === undefined ? '' : plainText(heading).trim(), words: wordCount(plainText(doc.tree)), embeds };
 }
 
+/** A slide's look from its style directives (the last of each wins), and what can't be read. */
+export function styleOf(directives: readonly Directive[]): { style: SlideStyle; problems: Array<{ message: string; line: number }> } {
+  const problems: Array<{ message: string; line: number }> = [];
+  let style: SlideStyle = {};
+  for (const one of directives) {
+    const value = one.value.trim();
+    if (one.kind === 'background') {
+      if (readSlideBackground(value) === undefined) { problems.push({ message: `"${value}" is not a background: use a colour (#0f172a), a gradient (gradient:#0f172a,#1e3a8a) or a picture's resource uri (hub://…).`, line: one.line }); } else { style = { ...style, background: value }; }
+    } else if (one.kind === 'dim') {
+      const dim = readDim(value);
+      if (dim === undefined) { problems.push({ message: `"${value}" is not a dim: use a number from 0 to 0.9 (0.4) or a percentage (40%).`, line: one.line }); } else { style = { ...style, dim }; }
+    } else if (one.kind === 'color') {
+      const color = hexColor(value);
+      if (color === undefined) { problems.push({ message: `"${value}" is not a colour: use #rrggbb (#ffffff).`, line: one.line }); } else { style = { ...style, color }; }
+    } else if (one.kind === 'align') {
+      const align = SLIDE_ALIGNS.find((side) => side === value);
+      if (align === undefined) { problems.push({ message: `"${value}" is not an alignment: use left or center.`, line: one.line }); } else { style = { ...style, align }; }
+    }
+  }
+  return { style, problems };
+}
+
 /** Parse a deck: its front matter and slides, each with its id (given, or the one a save will give it). */
 export function parseDeck(source: string): ParsedDeck {
   const split = splitDeck(source);
@@ -301,7 +412,7 @@ export function parseDeck(source: string): ParsedDeck {
     const notes = directives.filter((one) => one.kind === 'notes').map((one) => one.value.trim()).join('\n\n');
     const firstText = text.search(/\S/);
     return {
-      index, part, text, directives, markdown, given: given === '' ? undefined : given, layout, layoutText, notes,
+      index, part, text, directives, markdown, given: given === '' ? undefined : given, layout, layoutText, notes, styled: styleOf(directives),
       line: firstText < 0 ? firstLine : lineAt(source, part.start + firstText), firstLine, ...readBody(markdown),
     };
   });
@@ -318,6 +429,7 @@ export function parseDeck(source: string): ParsedDeck {
     return {
       index: one.index, id, idGiven: one.given !== undefined, layout: one.layout ?? 'content',
       ...(one.layoutText !== undefined && one.layout === undefined ? { badLayout: one.layoutText } : {}),
+      style: one.styled.style, styleProblems: one.styled.problems,
       title: one.title, markdown: one.markdown, notes: one.notes, line: one.line, words: one.words, embeds: one.embeds,
       start: one.part.start, end: one.part.end,
       body: blank(one.text, one.directives.filter((d) => d.kind !== 'column').map((d) => ({ start: d.start - one.part.start, end: d.end - one.part.start }))),

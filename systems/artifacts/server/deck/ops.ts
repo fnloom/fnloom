@@ -1,11 +1,16 @@
 /**
- * Changing a deck by slide id: read, replace, insert, move and remove a slide, its notes, and the deck's look. Every
- * op first gives each slide its id (`normalizeDeck`), then changes only the text it must, so the rest of the source
- * stays as it was. A slide's new text is written as directives (id, layout unless `content`, notes) and its Markdown.
+ * Changing a deck by slide id: read, replace, insert, move and remove a slide, its notes and its own look, and the
+ * deck's look and brand. Every op first gives each slide its id (`normalizeDeck`), then changes only the text it must,
+ * so the rest of the source stays as it was. A slide's new text is written as directives (id, layout unless
+ * `content`, background, dim, color, align, notes) and its Markdown.
  * A failure says exactly what to do instead (an unknown id lists the ids there are).
  */
-import { parseDocument } from 'yaml';
-import { DECK_LAYOUTS, DECK_SIZES, DECK_THEMES, SLIDE_ID, directivesOf, normalizeDeck, parseDeck, slugOf, splitDeck, tidy, type DeckLayout, type Slide } from './parse.ts';
+import { isMap, parseDocument } from 'yaml';
+import { LOGO_CORNERS, SLIDE_ALIGNS, hexColor, readFill, readSlideBackground } from '../../shared/deck-look.ts';
+import {
+  DECK_FONTS, DECK_LAYOUTS, DECK_SCALES, DECK_SIZES, DECK_THEMES, SLIDE_ID, directivesOf, normalizeDeck, parseDeck, slugOf, splitDeck, styleOf, tidy,
+  type DeckLayout, type Slide, type SlideStyle,
+} from './parse.ts';
 
 /** An op's answer: the new source, or what went wrong. */
 export type DeckEdit<T extends object = object> = ({ ok: true; source: string } & T) | { ok: false; problem: string };
@@ -16,6 +21,14 @@ export interface SlideParts {
   /** One of DECK_LAYOUTS; anything else is refused with the list. */
   readonly layout?: string | undefined;
   readonly notes?: string | undefined;
+  /** The slide's own background (a colour, gradient:#a,#b or a picture's resource uri); null removes it. */
+  readonly background?: string | null | undefined;
+  /** How much a picture background is darkened (0 to 0.9); null removes it. */
+  readonly dim?: number | null | undefined;
+  /** The slide's text colour; null removes it. */
+  readonly color?: string | null | undefined;
+  /** left or center; null removes it. */
+  readonly align?: string | null | undefined;
 }
 
 /** Why an id names no slide: the ids there are. */
@@ -39,15 +52,18 @@ function safeNotes(notes: string): string {
  * Read a slide's new Markdown: one slide only (no `---` line), its own layout and notes directives taken out (args win),
  * a slide directive dropped (ids don't change).
  */
-function readNew(markdown: string): { body: string; layout?: string; notes?: string } | { problem: string } {
+function readNew(markdown: string): { body: string; layout?: string; notes?: string; style: SlideStyle } | { problem: string } {
   const split = splitDeck(`\n${markdown}`);
   if (split.parts.length > 1) { return { problem: 'The markdown is more than one slide: it has a line that is only ---. Give one slide at a time (artifacts/deck_insert_slide for each new one).' }; }
   const directives = directivesOf(markdown);
   const layout = directives.find((one) => one.kind === 'layout')?.value.trim();
   const notes = directives.filter((one) => one.kind === 'notes').map((one) => one.value.trim()).join('\n\n');
+  const styled = styleOf(directives);
+  const bad = styled.problems[0];
+  if (bad !== undefined) { return { problem: bad.message }; }
   let body = markdown;
   for (const one of [...directives].filter((d) => d.kind !== 'column').sort((a, b) => b.start - a.start)) { body = body.slice(0, one.start) + body.slice(one.end); }
-  return { body: tidy(body), ...(layout === undefined ? {} : { layout }), ...(notes === '' ? {} : { notes }) };
+  return { body: tidy(body), ...(layout === undefined ? {} : { layout }), ...(notes === '' ? {} : { notes }), style: styled.style };
 }
 
 /** A layout name, or why it isn't one. */
@@ -58,18 +74,46 @@ function layoutOf(text: string | undefined): DeckLayout | { problem: string } | 
 }
 
 /** A slide's text as written: its directives, a blank line, its Markdown, and its notes. Ends with a line break. */
-export function slideText(id: string, layout: DeckLayout, markdown: string, notes: string): string {
-  const lines = [`<!-- slide: ${id} -->`, ...(layout === 'content' ? [] : [`<!-- layout: ${layout} -->`]), ''];
+export function slideText(id: string, layout: DeckLayout, markdown: string, notes: string, style: SlideStyle = {}): string {
+  const lines = [
+    `<!-- slide: ${id} -->`, ...(layout === 'content' ? [] : [`<!-- layout: ${layout} -->`]),
+    ...(style.background === undefined ? [] : [`<!-- background: ${style.background} -->`]), ...(style.dim === undefined ? [] : [`<!-- dim: ${String(style.dim)} -->`]),
+    ...(style.color === undefined ? [] : [`<!-- color: ${style.color} -->`]), ...(style.align === undefined ? [] : [`<!-- align: ${style.align} -->`]),
+    '',
+  ];
   const body = tidy(markdown);
   if (body !== '') { lines.push(body); }
   if (notes.trim() !== '') { lines.push('', `<!-- notes: ${safeNotes(notes)} -->`); }
   return `${lines.join('\n')}\n`;
 }
 
+/** A slide's look from args over what its Markdown and the slide had: null removes, undefined keeps. */
+function styleFrom(parts: SlideParts, fromText: SlideStyle, was: SlideStyle): SlideStyle | { problem: string } {
+  let style: SlideStyle = { ...was, ...fromText };
+  const set = <K extends keyof SlideStyle>(key: K, value: SlideStyle[K] | null | undefined) => {
+    if (value === undefined) { return; }
+    const { [key]: _gone, ...rest } = style;
+    style = value === null ? rest : { ...rest, [key]: value };
+  };
+  if (parts.background !== undefined && parts.background !== null && readSlideBackground(parts.background) === undefined) {
+    return { problem: `"${parts.background}" is not a background: use a colour (#0f172a), a gradient (gradient:#0f172a,#1e3a8a) or a picture's resource uri (hub://…).` };
+  }
+  set('background', parts.background === null ? null : parts.background?.trim());
+  if (parts.dim !== undefined && parts.dim !== null && (parts.dim < 0 || parts.dim > 0.9)) { return { problem: 'dim is from 0 (none) to 0.9 (nearly black).' }; }
+  set('dim', parts.dim);
+  const color = parts.color === undefined || parts.color === null ? parts.color : hexColor(parts.color);
+  if (parts.color !== undefined && parts.color !== null && color === undefined) { return { problem: `"${parts.color}" is not a colour: use #rrggbb (#ffffff).` }; }
+  set('color', color);
+  const align = parts.align === undefined || parts.align === null ? parts.align : SLIDE_ALIGNS.find((one) => one === parts.align?.trim());
+  if (parts.align !== undefined && parts.align !== null && align === undefined) { return { problem: `"${parts.align}" is not an alignment: use left or center.` }; }
+  set('align', align);
+  return style;
+}
+
 /** The new slide's parts, from args and what its Markdown says, over what it was. */
-function partsOf(parts: SlideParts, was?: Slide): { layout: DeckLayout; markdown: string; notes: string } | { problem: string } {
+function partsOf(parts: SlideParts, was?: Slide): { layout: DeckLayout; markdown: string; notes: string; style: SlideStyle } | { problem: string } {
   let markdown = was?.markdown ?? '';
-  let fromText: { layout?: string; notes?: string } = {};
+  let fromText: { layout?: string; notes?: string; style?: SlideStyle } = {};
   if (parts.markdown !== undefined) {
     const read = readNew(parts.markdown);
     if ('problem' in read) { return read; }
@@ -78,7 +122,9 @@ function partsOf(parts: SlideParts, was?: Slide): { layout: DeckLayout; markdown
   }
   const layout = layoutOf(parts.layout ?? fromText.layout);
   if (layout !== undefined && typeof layout !== 'string') { return layout; }
-  return { layout: layout ?? was?.layout ?? 'content', markdown, notes: parts.notes ?? fromText.notes ?? was?.notes ?? '' };
+  const style = styleFrom(parts, fromText.style ?? {}, was?.style ?? {});
+  if ('problem' in style) { return style; }
+  return { layout: layout ?? was?.layout ?? 'content', markdown, notes: parts.notes ?? fromText.notes ?? was?.notes ?? '', style };
 }
 
 /** One slide's id, layout, notes and Markdown. */
@@ -98,7 +144,7 @@ export function replaceSlide(source: string, id: string, parts: SlideParts): Dec
   const next = partsOf(parts, slide);
   if ('problem' in next) { return { ok: false, problem: next.problem }; }
   const lead = slide.start === 0 ? '' : '\n';
-  const text = `${lead}${slideText(slide.id, next.layout, next.markdown, next.notes)}`;
+  const text = `${lead}${slideText(slide.id, next.layout, next.markdown, next.notes, next.style)}`;
   return { ok: true, source: normal.slice(0, slide.start) + text + normal.slice(slide.end) };
 }
 
@@ -146,9 +192,9 @@ export function insertSlide(source: string, after: string, parts: SlideParts & {
   const only = deck.slides.length === 1 ? deck.slides[0] : undefined;
   if (only !== undefined && only.markdown === '' && only.notes === '') {
     const lead = only.start === 0 ? '' : '\n';
-    return { ok: true, id, source: normal.slice(0, only.start) + lead + slideText(id, next.layout, next.markdown, next.notes) + normal.slice(only.end) };
+    return { ok: true, id, source: normal.slice(0, only.start) + lead + slideText(id, next.layout, next.markdown, next.notes, next.style) + normal.slice(only.end) };
   }
-  const place = insertAt(normal, deck.slides, after, `\n${slideText(id, next.layout, next.markdown, next.notes)}`);
+  const place = insertAt(normal, deck.slides, after, `\n${slideText(id, next.layout, next.markdown, next.notes, next.style)}`);
   if ('problem' in place) { return { ok: false, problem: place.problem }; }
   return { ok: true, id, source: normal.slice(0, place.at) + place.text + normal.slice(place.at) };
 }
@@ -190,18 +236,79 @@ export function moveSlide(source: string, id: string, after: string): DeckEdit {
   return { ok: true, source: rest.slice(0, place.at) + place.text + rest.slice(place.at) };
 }
 
-/** Set the deck's title, theme or size in its front matter (made when there is none); other keys are kept. */
-export function setDeckStyle(source: string, style: { title?: string | undefined; theme?: string | undefined; size?: string | undefined }): DeckEdit {
-  if (style.theme !== undefined && !DECK_THEMES.some((one) => one === style.theme)) { return { ok: false, problem: `"${style.theme}" is not a theme: use ${DECK_THEMES.join(', ')}.` }; }
-  if (style.size !== undefined && !DECK_SIZES.some((one) => one === style.size)) { return { ok: false, problem: `"${style.size}" is not a size: use 16:9 or 4:3.` }; }
+/** What deck_style sets: the title, theme and size, and the look over the theme (null removes a key). */
+export interface DeckStyle {
+  readonly title?: string | undefined;
+  readonly theme?: string | undefined;
+  readonly size?: string | undefined;
+  readonly accent?: string | null | undefined;
+  readonly background?: string | null | undefined;
+  readonly text?: string | null | undefined;
+  readonly font?: string | null | undefined;
+  readonly headingFont?: string | null | undefined;
+  readonly scale?: string | null | undefined;
+}
+
+/** What deck_brand sets: the footer, slide numbers and logo on every slide (null removes a key). */
+export interface DeckBrand {
+  readonly footer?: string | null | undefined;
+  readonly numbers?: boolean | undefined;
+  readonly logo?: string | null | undefined;
+  readonly logoAt?: string | undefined;
+  readonly skipTitle?: boolean | undefined;
+}
+
+/** Set front matter keys (made when there is none; other keys kept): a value sets, null deletes, undefined leaves. */
+function setFront(source: string, values: Record<string, string | boolean | null | undefined>): DeckEdit {
   const split = splitDeck(source);
   const doc = parseDocument(split.yaml ?? '');
   if (doc.errors.length > 0) { return { ok: false, problem: `The front matter is not valid YAML (${doc.errors[0]?.message.split('\n')[0] ?? ''}): fix it with artifacts/edit first.` }; }
-  if (style.title !== undefined) { doc.set('title', style.title.trim()); }
-  if (style.theme !== undefined) { doc.set('theme', style.theme); }
-  if (style.size !== undefined) { doc.set('size', style.size); }
-  let yaml = doc.toString();
-  if (!yaml.endsWith('\n')) { yaml = `${yaml}\n`; }
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) { continue; }
+    if (value === null) { doc.delete(key); } else { doc.set(key, typeof value === 'string' ? value.trim() : value); }
+  }
+  let yaml = doc.contents === null || (isMap(doc.contents) && doc.contents.items.length === 0) ? '' : doc.toString();
+  if (yaml !== '' && !yaml.endsWith('\n')) { yaml = `${yaml}\n`; }
   if (split.yaml === undefined) { return { ok: true, source: `---\n${yaml}---\n\n${source.replace(/^\n+/, '')}` }; }
   return { ok: true, source: source.slice(0, split.yamlStart) + yaml + source.slice(split.yamlEnd) };
 }
+
+/** Whether a value is one of some names (or not given). */
+function isOneOf(value: string | null | undefined, names: readonly string[]): boolean {
+  return value === undefined || value === null || names.includes(value);
+}
+
+/**
+ * Set the deck's title, theme, size and look over the theme (accent, background, text colour, fonts, scale) in its
+ * front matter; other keys are kept. A text colour that reads poorly on the background is refused with the contrast.
+ */
+export function setDeckStyle(source: string, style: DeckStyle): DeckEdit {
+  if (!isOneOf(style.theme, DECK_THEMES)) { return { ok: false, problem: `"${style.theme ?? ''}" is not a theme: use ${DECK_THEMES.join(', ')}.` }; }
+  if (!isOneOf(style.size, DECK_SIZES)) { return { ok: false, problem: `"${style.size ?? ''}" is not a size: use 16:9 or 4:3.` }; }
+  for (const key of ['accent', 'text'] as const) {
+    const value = style[key];
+    if (value !== undefined && value !== null && hexColor(value) === undefined) { return { ok: false, problem: `"${value}" is not a colour for ${key}: use #rrggbb (#1d4ed8).` }; }
+  }
+  if (style.background !== undefined && style.background !== null && readFill(style.background) === undefined) {
+    return { ok: false, problem: `"${style.background}" is not a background: use a colour (#0f172a) or a gradient (gradient:#0f172a,#1e3a8a).` };
+  }
+  for (const key of ['font', 'headingFont'] as const) {
+    if (!isOneOf(style[key], DECK_FONTS)) { return { ok: false, problem: `"${style[key] ?? ''}" is not a font: use ${DECK_FONTS.join(', ')}.` }; }
+  }
+  if (!isOneOf(style.scale, DECK_SCALES)) { return { ok: false, problem: `"${style.scale ?? ''}" is not a scale: use ${DECK_SCALES.join(', ')}.` }; }
+  const color = (value: string | null | undefined) => (value === undefined || value === null ? value : hexColor(value));
+  return setFront(source, {
+    title: style.title, theme: style.theme, size: style.size, accent: color(style.accent), background: style.background, text: color(style.text),
+    font: style.font, headingFont: style.headingFont, scale: style.scale,
+  });
+}
+
+/** Set the deck's brand: a footer, slide numbers on or off and a logo in a corner, on every slide (or all but title slides). */
+export function setDeckBrand(source: string, brand: DeckBrand): DeckEdit {
+  if (brand.logo !== undefined && brand.logo !== null && readSlideBackground(brand.logo) === undefined) {
+    return { ok: false, problem: `"${brand.logo}" is not a resource uri: keep the logo as a hub resource first (hub/resource_import) and give its hub:// uri.` };
+  }
+  if (!isOneOf(brand.logoAt, LOGO_CORNERS)) { return { ok: false, problem: `"${brand.logoAt ?? ''}" is not a corner: use ${LOGO_CORNERS.join(', ')}.` }; }
+  return setFront(source, { footer: brand.footer, numbers: brand.numbers, logo: brand.logo, logoAt: brand.logoAt, skipTitle: brand.skipTitle });
+}
+
