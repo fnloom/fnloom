@@ -3,7 +3,8 @@
  * account, the form's checks (the endpoint's own body schemas, so the page and the hub agree) and submitting.
  * "Remember me" keeps the session past the browser closing and keeps the email for the next sign-in; the password is
  * left to the browser's password manager.
- * `SessionKeeper` refreshes the access token shortly before it expires, and signs out.
+ * `SessionKeeper` refreshes the access token shortly before it expires (and before the socket connects with one that
+ * is about to), and signs out.
  *
  * Every tab shares one stored session, and the hub treats a refresh token used twice as stolen (it ends the whole
  * sign-in). So a refresh runs under a lock shared by the app's tabs (`TabLock`): one tab refreshes while the others
@@ -295,7 +296,8 @@ export class SessionKeeper {
   readonly #lock: TabLock;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stopWatch: WatchStopHandle | undefined;
-  #recovering: Promise<boolean> | undefined;
+  /** The refresh in flight, shared by everyone who wants one (the timer, the socket, a refused call). */
+  #refreshing: Promise<boolean> | undefined;
 
   readonly #timing: Required<RefreshTiming>;
 
@@ -351,7 +353,7 @@ export class SessionKeeper {
       }
       // out of reach every time: keep the session, and try again a little later
       clearTimeout(this.#timer);
-      this.#timer = setTimeout(() => { void this.refresh(); }, again);
+      this.#timer = setTimeout(() => { void this.#shared('due'); }, again);
       return false;
     });
   }
@@ -361,8 +363,32 @@ export class SessionKeeper {
    * the same moment. A refused refresh forgets the session, and the app returns to sign-in.
    */
   recover(): Promise<boolean> {
-    this.#recovering ??= this.refresh('refused').finally(() => { this.#recovering = undefined; });
-    return this.#recovering;
+    return this.#shared('refused');
+  }
+
+  /**
+   * Whether the access token has expired or expires within `REFRESH_AHEAD`: a socket opened with it now would be
+   * refused (the hub refuses the upgrade, and the browser sees only a close). False when signed out.
+   */
+  due(): boolean {
+    return this.#due();
+  }
+
+  /**
+   * Make sure the access token is fresh before something uses it (the socket connecting): refresh when it is `due`,
+   * joining a refresh already in flight (the timer's, or a refused call's), and resolve at once, with no call to the
+   * hub, when it is fresh. Resolves whether this tab has a fresh token.
+   */
+  fresh(): Promise<boolean> {
+    if (this.#refreshing !== undefined) { return this.#refreshing; }
+    if (!this.#due()) { return Promise.resolve(this.#session.signedIn.value); }
+    return this.#shared('due');
+  }
+
+  /** One refresh at a time in this tab: a second asker joins the one in flight. */
+  #shared(reason: RefreshReason): Promise<boolean> {
+    this.#refreshing ??= this.refresh(reason).finally(() => { this.#refreshing = undefined; });
+    return this.#refreshing;
   }
 
   /** Sign out on the hub (best effort) and forget the tokens here. */
@@ -384,6 +410,6 @@ export class SessionKeeper {
   #schedule(at: number | undefined): void {
     clearTimeout(this.#timer);
     if (at === undefined) { return; }
-    this.#timer = setTimeout(() => { void this.refresh(); }, Math.max(0, at - REFRESH_AHEAD - this.#now()));
+    this.#timer = setTimeout(() => { void this.#shared('due'); }, Math.max(0, at - REFRESH_AHEAD - this.#now()));
   }
 }

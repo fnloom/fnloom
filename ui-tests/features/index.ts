@@ -100,6 +100,7 @@ import runControls from './run-controls.ts';
 import runLive from './run-live.ts';
 import reconnect from './reconnect.ts';
 import connection from './connection.ts';
+import freshToken from './fresh-token.ts';
 import scrolling from './scrolling.ts';
 import sessionSettings from './session-settings.ts';
 import security from './security.ts';
@@ -132,7 +133,7 @@ import adminBatch1216 from './admin-batch-1216.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
   runCards, runDrawer, runControls, runLive, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, chatNotices, timeZones, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, waitForBackground, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
+  inbox, chatNotices, timeZones, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, waitForBackground, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, freshToken, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, sourceInstances, disconnectWarning, qrPairing,

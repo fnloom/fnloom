@@ -14,6 +14,7 @@ import { browserSpeech, MediaRecorderSource, MicrophonePcm } from '../chat/state
 import { createHub } from '../api/client.ts';
 import { browserMovingWindow } from '../updates/moving.ts';
 import { withTraffic } from '../api/traffic.ts';
+import { socketStartup, withStartupRetry } from '../api/fresh-token.ts';
 import { ClientLogs, clientLogsCaller } from '../state/client-logs.ts';
 import { BrowserLock, SessionKeeper, SignInForm } from '../state/auth.ts';
 import { AccountStore, warnClock } from '../state/account.ts';
@@ -80,12 +81,15 @@ export function createStores(win: Window): Stores {
   const moving = browserMovingWindow(win, () => { reconnect(); });
   const { hub: plain, socket, tokenless } = createHub({
     origin: win.location.origin, token: () => session.accessToken.value, unauthorized: () => keeper.recover(), onMoving: (where) => { moving.moved(where); },
+    // a token that expired while the app was closed (or the tab slept) is refreshed before the socket connects with it
+    beforeConnect: () => (keeper.due() ? keeper.fresh() : undefined),
   });
   reconnect = () => { socket.reconnect(); };
   // the logs go out through the plain client, so sending them is never itself traffic
   const logs = new ClientLogs({ send: clientLogsCaller(plain), signedIn: () => session.signedIn.value, page: () => win.location.pathname });
   logs.watch(win);
-  const hub = withTraffic(plain, (call) => { logs.traffic(call); });
+  // while the app starts, a call the socket never carried is tried once more after a refresh attempt
+  const hub = withTraffic(withStartupRetry(plain, socketStartup(socket, () => keeper.fresh())), (call) => { logs.traffic(call); });
   const api = createApi(hub, () => session.user.value?.id, withTraffic(tokenless, (call) => { logs.traffic(call); }));
   const keeper = new SessionKeeper(api.auth, session, Date.now, new BrowserLock(win.navigator));
   // the banner: the socket, the browser's online and offline events, the page's visibility, and a ping to the hub

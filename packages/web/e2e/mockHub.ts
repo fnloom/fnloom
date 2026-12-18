@@ -1108,6 +1108,22 @@ function socketCloseAt(req: Request): number | undefined {
   }
 }
 
+/**
+ * Whether to take a socket: as the hub does, one opened with an access token that is no longer good (expired, or never
+ * signed by this hub) is refused at the upgrade, and the browser sees only the socket closing. One without a token is
+ * taken (the calls made before sign-in).
+ */
+function socketAdmitted(req: Request): boolean {
+  const token = new URL(req.url).searchParams.get('access_token');
+  if (token === null || token === '') { return true; }
+  try {
+    verifyJwt(token, { secret: SECRET });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Serve the mock hub on `port`: the API under `/api` (as the real hub serves it) and the socket at `/ws`. */
 export function serveMockHub(port: number, options: MockHubOptions & { notifyEvery: number; logEvery?: number }): { stop: () => Promise<void>; notify: () => void } {
   const { app, configs, setConfigState, notify, tick, library, setGuide } = mockHub(options);
@@ -1169,7 +1185,7 @@ export function serveMockHub(port: number, options: MockHubOptions & { notifyEve
   });
   // as the hub does: a socket closes a little before the access token it opened with expires (at once when that one
   // has expired), so the client reconnects with the token it has refreshed by then
-  const sockets = handleUpgrade(app, httpServer, { path: '/ws', closeAt: socketCloseAt });
+  const sockets = handleUpgrade(app, httpServer, { path: '/ws', closeAt: socketCloseAt, admit: socketAdmitted });
   const timer = options.notifyEvery > 0 ? setInterval(notify, options.notifyEvery) : undefined;
   const ticker = (options.logEvery ?? 0) > 0 ? setInterval(tick, options.logEvery) : undefined;
   httpServer.listen(port, '0.0.0.0', () => { console.info('mock.hub.ready', { port, admin: MOCK_ADMIN.email }); });

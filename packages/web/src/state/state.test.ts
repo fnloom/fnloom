@@ -170,6 +170,62 @@ describe('SessionKeeper', () => {
     keeper.stop();
   });
 
+  it('makes sure of a fresh token before the socket connects: no call when fresh, one refresh when due', async () => {
+    const api = fakeApi();
+    let now = 0;
+    const session = new SessionStore(memoryStore(), () => now);
+    session.keep(tokens({ expiresIn: 5 * 60_000 }));
+    const keeper = new SessionKeeper(api.auth, session, () => now);
+    expect(keeper.due()).toBe(false);
+    expect(await keeper.fresh()).toBe(true);
+    expect(api.auth.refresh.calls).toHaveLength(0);
+    // the app was closed past the token's end
+    now = 10 * 60_000;
+    expect(keeper.due()).toBe(true);
+    expect(await keeper.fresh()).toBe(true);
+    expect(api.auth.refresh.calls).toHaveLength(1);
+    expect(session.accessToken.value).toBe('access.fresh');
+    expect(keeper.due()).toBe(false);
+    session.forget();
+    expect(keeper.due()).toBe(false);
+    expect(await keeper.fresh()).toBe(false);
+  });
+
+  it('shares one refresh between the socket, a refused call and the timer', async () => {
+    const api = fakeApi();
+    let answer: (value: ReturnType<typeof tokens>) => void = () => undefined;
+    api.auth.refresh = fakeCaller<'refresh'>(() => new Promise((resolve) => { answer = resolve; }));
+    let now = 0;
+    const session = new SessionStore(memoryStore(), () => now);
+    session.keep(tokens({ expiresIn: 5 * 60_000 }));
+    now = 10 * 60_000;
+    const keeper = new SessionKeeper(api.auth, session, () => now);
+    keeper.start();
+    const socket = keeper.fresh();
+    const refused = keeper.recover();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.auth.refresh.calls).toHaveLength(1);
+    answer(tokens({ access: 'access.fresh', refresh: 'refresh.2' }));
+    expect(await Promise.all([socket, refused])).toEqual([true, true]);
+    expect(api.auth.refresh.calls).toHaveLength(1);
+    keeper.stop();
+  });
+
+  it('keeps a long-open tab fresh: refreshes again ahead of each new token’s end', async () => {
+    const api = fakeApi();
+    const session = new SessionStore(memoryStore(), () => Date.now());
+    session.keep(tokens({ expiresIn: 5 * 60_000 }));
+    api.auth.refresh = fakeCaller<'refresh'>(() => Promise.resolve(tokens({ access: 'access.fresh', expiresIn: 5 * 60_000 })));
+    const keeper = new SessionKeeper(api.auth, session, () => Date.now());
+    keeper.start();
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - REFRESH_AHEAD);
+    expect(api.auth.refresh.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - REFRESH_AHEAD);
+    expect(api.auth.refresh.calls).toHaveLength(2);
+    expect(keeper.due()).toBe(false);
+    keeper.stop();
+  });
+
   it('gives up a refresh the hub never answers and tries again, so calls waiting on it are not stuck (a phone waking)', async () => {
     const api = fakeApi();
     let tries = 0;

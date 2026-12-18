@@ -9,6 +9,7 @@ import { UI_VERSION_HEADER, type HubWebSpec } from '@fnloom/core';
 import { UI_HEADER_VALUE } from './ui-version.ts';
 import { manifest } from './manifest.gen.ts';
 import { movingWebSocket, type Moving } from '../updates/moving.ts';
+import { freshWebSocket } from './fresh-token.ts';
 
 /** The typed web API client: the hub's web API (`hubWebSpec`). */
 export type Hub = ApiClient<HubWebSpec>;
@@ -36,6 +37,13 @@ export interface HubOptions {
    * socket), so the page never sees that refusal.
    */
   readonly unauthorized?: () => Promise<boolean>;
+  /**
+   * Asked just before the socket connects (the first time, and on every reconnect: after the tab slept, the network
+   * came back, the hub restarted): undefined when the access token is fresh, so it connects at once, or a refresh to
+   * wait for first. The hub refuses a socket opened with an expired token, and the browser sees only a close, so the
+   * calls waiting on it would fail as if the hub were out of reach (`freshWebSocket`).
+   */
+  readonly beforeConnect?: () => Promise<unknown> | undefined;
   /** The hub closed the socket because it moved (a rolling update, `updates/moving.ts`). */
   readonly onMoving?: (moving: Moving) => void;
 }
@@ -57,16 +65,17 @@ export async function recoverAndReconnect(recover: () => Promise<boolean>, socke
  * recovery waiting on itself.
  */
 export function createHub(options: HubOptions): { hub: Hub; socket: WsTransport; tokenless: Hub } {
-  const socket = wsTransport(() => {
+  const address = (): string => {
     const token = options.token();
     // the version handshake rides the socket's address (a browser can't set a socket's headers)
     const ui = `ui=${encodeURIComponent(UI_HEADER_VALUE)}`;
     return `${options.origin.replace(/^http/, 'ws')}/ws?${token === '' ? ui : `access_token=${encodeURIComponent(token)}&${ui}`}`;
-  }, {
-    ...SOCKET,
-    // a socket closed because its hub moved says so (the window reconnects at once, and reloads when it must)
-    ...(options.onMoving === undefined || typeof WebSocket === 'undefined' ? {} : { WebSocket: movingWebSocket(WebSocket, options.onMoving) }),
-  });
+  };
+  // a socket closed because its hub moved says so (the window reconnects at once, and reloads when it must)
+  const base = typeof WebSocket === 'undefined' ? undefined : options.onMoving === undefined ? WebSocket : movingWebSocket(WebSocket, options.onMoving);
+  // the socket connects with a fresh token: a due one is refreshed first
+  const fresh = base === undefined || options.beforeConnect === undefined ? base : freshWebSocket(base, address, options.beforeConnect);
+  const socket = wsTransport(address, { ...SOCKET, ...(fresh === undefined ? {} : { WebSocket: fresh }) });
   const refused = options.unauthorized;
   const hub = client<HubWebSpec>({
     baseUrl: `${options.origin}/api`,

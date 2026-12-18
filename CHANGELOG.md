@@ -5,6 +5,16 @@ same version.
 
 ## Unreleased
 
+- **Fixed: "Can't reach the hub" on opening the app, until Retry**: when the app was closed past its access token's
+  end, it opened its socket with the expired token; the hub refused it, and the first page's calls failed as if the hub
+  were down, until the token was refreshed a moment later. The web app now refreshes a token that has expired, or
+  expires within the minute, before the socket connects (the first time, and on every reconnect, such as after the tab
+  slept), sharing one refresh with the refresh timer and a refused call's; a fresh token connects at once with no extra
+  call. As a backstop while the app starts, a call the socket never carried is tried once more after a refresh attempt
+  and the socket opening; a hub that is really out of reach still says so after that one try. The mock hub refuses a
+  socket opened with a token it no longer takes, as the hub does, and the new UI feature `fresh-token` opens the app
+  with an expired token.
+
 - **A chat calls a fn by its name without loading it first** (dynamic tool calling, aeye 0.18.0): when the chat model
   calls a fn it read about in a search result, a card or a guide that isn't in its tools yet, the hub checks it exactly
   as `hub/fns_load` would (visibility to models, the systems the chat uses, the chat's fn mode, a subagent's or plan's
