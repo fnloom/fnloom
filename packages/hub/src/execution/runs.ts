@@ -244,6 +244,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   readonly #deps: RunServiceDeps;
   readonly #executors = new Map<ExecutorKind, RunExecutor>();
   readonly #waiters = new Map<RunId, Waiter>();
+  /** Who waits for a run to end, whether or not it went to the background (`waitSettled`, `hub/run_wait`). */
+  readonly #settleWaiters = new Map<RunId, Waiter>();
   readonly #jobs = new Map<RunId, string>();
   readonly #running = new Map<RunId, AbortController>();
   readonly #handlers = new Map<RunId, readonly string[]>();
@@ -1120,6 +1122,23 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return this.#waitFor(row);
   }
 
+  /**
+   * Wait for a run to end (done, failed or cancelled), however long it runs: unlike `wait`, a run that went to the
+   * background (or goes there meanwhile) is still waited for, and nothing else about it (its progress, a result it
+   * updates while it runs) ends the wait. `hub/run_wait` races it against its timeout.
+   */
+  async waitSettled(run: RunId): Promise<RunSettled> {
+    const row = await this.get(run);
+    if (row === undefined) return { status: 'failed', error: fnError('caller', `There is no run ${run}.`, 'not-found') };
+    if (isSettled(row.status)) return settledOf(row.outcome, row.id);
+    let entry = this.#settleWaiters.get(run);
+    if (entry === undefined) {
+      entry = waiter();
+      this.#settleWaiters.set(run, entry);
+    }
+    return entry.promise;
+  }
+
   onSettled(listener: (run: Run, settled: RunSettled) => void): () => void {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
@@ -1313,6 +1332,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const settled = settledOf(outcome, id);
     this.#waiters.get(id)?.resolve(settled);
     this.#waiters.delete(id);
+    this.#settleWaiters.get(id)?.resolve(settled);
+    this.#settleWaiters.delete(id);
     this.#handlers.delete(id);
     for (const listener of [...this.#listeners]) {
       try { listener(updated, settled); } catch (error) { log.error('run.listener-failed', { run: id, error: messageOf(error) }); }
@@ -1887,6 +1908,14 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * when it has settled. Called when another hub's run event arrives, and every few seconds while there are waiters.
    */
   async checkWaiter(id: RunId): Promise<void> {
+    const settling = this.#settleWaiters.get(id);
+    if (settling !== undefined) {
+      const run = await this.#deps.store.table('runs').get(id);
+      if (run !== undefined && isSettled(run.status) && this.#settleWaiters.get(id) === settling) {
+        this.#settleWaiters.delete(id);
+        settling.resolve(settledOf(run.outcome, run.id));
+      }
+    }
     const entry = this.#waiters.get(id);
     if (entry === undefined) return;
     const run = await this.#deps.store.table('runs').get(id);
@@ -1902,7 +1931,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
 
   /** Check every waiter against the store (`checkWaiter`). */
   async checkWaiters(): Promise<void> {
-    for (const id of [...this.#waiters.keys()]) await this.checkWaiter(id);
+    for (const id of new Set([...this.#waiters.keys(), ...this.#settleWaiters.keys()])) await this.checkWaiter(id);
   }
 
   #waitFor(run: Run): Promise<RunSettled> {

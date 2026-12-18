@@ -173,7 +173,7 @@ export const START: AgentState = { iteration: 0, pending: [], anchor: -1, failur
 
 /** The marker a tool call gets when its run goes to the background. */
 export function backgroundReply(run: RunId): string {
-  return `Running in the background as run ${run}; its result will be posted when it finishes.`;
+  return `Running in the background as run ${run}; its result will be posted to you when it finishes, so there is no need to check on it.`;
 }
 
 /** What the model reads for a settled tool run; a table result shows its first `reading.rows` rows, said to be shown or not. */

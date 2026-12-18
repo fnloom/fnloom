@@ -51,7 +51,7 @@ describe('the hub with its real modules', () => {
 
   it('implements every native fn the hub contract declares', () => {
     const fns = new HubFns();
-    registerRunFns(fns, { get: () => Promise.resolve(undefined), wait: () => Promise.reject(new Error('not waited on while registering')) });
+    registerRunFns(fns, { get: () => Promise.resolve(undefined), waitSettled: () => Promise.reject(new Error('not waited on while registering')) });
     registerHubContract({ hubFns: fns, handlers: { askPerson: () => Promise.reject(new Error('not asked while registering')) } }, running.services);
     const native = Object.entries(hubContract.defs.fns).filter(([, decl]) => decl.kind === 'native').map(([local]) => QualifiedName.parse(`hub/${local}`));
     expect(native.length).toBeGreaterThan(0);
