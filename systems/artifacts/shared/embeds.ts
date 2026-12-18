@@ -5,9 +5,9 @@
  * preview can draw each widget where it stands without a Markdown parser in the browser.
  */
 import { Json, QualifiedName, fnOfModelNameByRule } from '@fnloom/core';
-import { WidgetSpec } from '@fnloom/system-widgets';
+import { ChartAxis, ChartColour, ChartLegend, MAX_CHART_COLOURS, WidgetSpec, type ChartOptions } from '@fnloom/system-widgets';
 import { z } from 'zod';
-import { SheetChartType, sheetChartSpec } from './sheet.ts';
+import { SHEET_CHARTS, SheetChartType, sheetChartOptions, sheetChartSpec } from './sheet.ts';
 
 /** A widget fence's body: a saved widget by name (with args), or a spec written inline. */
 export const WidgetEmbed = z.union([
@@ -50,17 +50,27 @@ function withFnNames(value: unknown): unknown {
   };
 }
 
-/** A chart over a sheet artifact's range, as a fence writes it: `{"sheet": "rec_…", "range": "Budget!A1:B7", "chart": "bar"}`. */
+/**
+ * A chart over a sheet artifact's range, as a fence writes it: `{"sheet": "rec_…", "range": "Budget!A1:B7", "chart": "bar"}`,
+ * with the same look a sheet chart takes (colors, legend, axis, labels).
+ */
 export const SheetChartFence = z.object({
   sheet: z.string().regex(/^rec_[0-9A-Za-z]+$/, "sheet is the sheet artifact's id (rec_…)"),
   range: z.string().min(1),
   chart: SheetChartType.optional(),
   title: z.string().min(1).optional(),
+  colors: z.array(ChartColour).min(1).max(MAX_CHART_COLOURS).optional(),
+  legend: ChartLegend.optional(),
+  axis: ChartAxis.optional(),
+  labels: z.boolean().optional(),
 }).strict();
 
-/** The widget embed that draws a chart over a sheet artifact's range (the widgets system reads it through artifacts/sheet_table). */
-export function sheetChartEmbed(id: string, range: string, type: SheetChartType, title: string): WidgetEmbed {
-  return WidgetEmbed.parse({ spec: sheetChartSpec(id, range, type, title), title });
+/**
+ * The widget embed that draws a chart over a sheet artifact's range (the widgets system reads it through
+ * artifacts/sheet_table), in its look when given (the widgets system's chart options).
+ */
+export function sheetChartEmbed(id: string, range: string, type: SheetChartType, title: string, options?: ChartOptions): WidgetEmbed {
+  return WidgetEmbed.parse({ spec: sheetChartSpec(id, range, type, title, options), title });
 }
 
 /** Read a widget fence's body. */
@@ -74,8 +84,8 @@ export function readWidgetFence(body: string): WidgetFence {
   const record = Fence.safeParse(value);
   if (record.success && 'sheet' in record.data) {
     const chart = SheetChartFence.safeParse(record.data);
-    if (!chart.success) { return { ok: false, problem: `A sheet chart fence is {"sheet": "rec_…", "range": "Budget!A1:B7", "chart": "bar" | "line" | "area" | "stacked" | "horizontal" | "pie" | "doughnut", "title"?: "…"}: ${chart.error.issues.map((issue) => `${issue.path.join('.') || 'the object'}: ${issue.message}`).join('; ')}.` }; }
-    return { ok: true, embed: sheetChartEmbed(chart.data.sheet, chart.data.range, chart.data.chart ?? 'bar', chart.data.title ?? 'Chart') };
+    if (!chart.success) { return { ok: false, problem: `A sheet chart fence is {"sheet": "rec_…", "range": "Budget!A1:B7", "chart": ${SHEET_CHARTS.map((type) => `"${type}"`).join(' | ')}, "title"?: "…", "colors"?: ["#4b5fd0", …], "legend"?: "top" | "bottom" | "right" | "none", "axis"?: {"title"?, "format"?, "min"?, "max"?}, "labels"?: true}: ${chart.error.issues.map((issue) => `${issue.path.join('.') || 'the object'}: ${issue.message}`).join('; ')}.` }; }
+    return { ok: true, embed: sheetChartEmbed(chart.data.sheet, chart.data.range, chart.data.chart ?? 'bar', chart.data.title ?? 'Chart', sheetChartOptions(chart.data)) };
   }
   const parsed = WidgetEmbed.safeParse(withFnNames(value));
   if (!parsed.success) {
