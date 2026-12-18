@@ -55,7 +55,10 @@ describe('a store on a file', () => {
 });
 
 describe('the store tests\' seams', () => {
-  it('say whether a registered driver is still answering, and forget it when registered without', () => {
+  // it registers SQLite's driver over whatever is registered, so only where SQLite is the test driver: a run on another
+  // (FNLOOM_TEST_STORE_DRIVER, such as fnloom Enterprise's Postgres, registered with its own `busy` by a setup file)
+  // starts with that driver's `busy` and must keep it for the rest of the file
+  it.skipIf(testDriver() !== sqliteDriver)('say whether a registered driver is still answering, and forget it when registered without', () => {
     expect(testDriverBusy()).toBeUndefined();
     let busy = true;
     registerTestDriver(sqliteDriver, { busy: () => busy });
