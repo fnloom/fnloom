@@ -7,7 +7,7 @@
  * remove charts. The engine evaluates afterwards; nothing here computes a formula.
  */
 import {
-  a1, areaSize, areaText, cellsOf, colName, inArea, isFormula, MAX_COL, MAX_ROW, parseCell, parseRange, sheetRef, splitSheet, SheetChart,
+  a1, areaSize, areaText, cellsOf, sheetChartProblem, colName, inArea, isFormula, MAX_COL, MAX_ROW, parseCell, parseRange, sheetRef, splitSheet, SheetChart,
   type Area, type CellFormat, type CellInput, type SheetData, type Workbook,
 } from '../../shared/sheet.ts';
 import { bordersOf, mergeAreas } from '../../shared/sheet-look.ts';
@@ -472,6 +472,8 @@ export function setChart(book: Workbook, sheetName: string | undefined, chart: S
     const range = findRange(book, chart.range, found.sheet.name);
     if (typeof range === 'string') { return { ok: false, problem: range }; }
     if (range.area.bottom === MAX_ROW || range.area.right === MAX_COL) { return { ok: false, problem: 'A chart reads a block of cells with its header row (A1:C13), not whole rows or columns.' }; }
+    const unfit = sheetChartProblem(chart, range.area);
+    if (unfit !== undefined) { return { ok: false, problem: unfit }; }
     const parsed = SheetChart.parse({ ...chart, range: `${range.index === found.index ? '' : `${sheetRef(range.sheet.name)}!`}${areaText(range.area)}` });
     if (index < 0) { charts.push(parsed); } else { charts[index] = parsed; }
   }

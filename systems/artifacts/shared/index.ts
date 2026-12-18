@@ -20,7 +20,7 @@
  *   one artifact's source editor beside its live preview, with versions and downloads.
  */
 import { agents, context, fn, g, hub, imageAction, system, type } from '@fnloom/sdk';
-import { widgets } from '@fnloom/system-widgets';
+import { CHART_LEGENDS, MAX_CHART_COLOURS, widgets } from '@fnloom/system-widgets';
 import { web } from '@fnloom/system-web';
 import { images } from '@fnloom/system-images';
 import { ResultTable } from '@fnloom/core';
@@ -42,6 +42,8 @@ export * from './sheet-style.ts';
 export * from './sheet-look.ts';
 export * from './sandbox.ts';
 
+/** A chart series' colour. */
+const ChartColourArg = g.text({ pattern: '^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' });
 /** The sheet a range is on, when the range doesn't name it. */
 const SheetArg = g.field(g.optional(g.text({ minLength: 1, maxLength: 31 })), { docs: 'The sheet, when the range doesn\'t name it (default the first).' });
 /** What a cell holds as typed. */
@@ -783,23 +785,37 @@ export const artifacts = system('artifacts', {
       }),
       sheet_chart: fn({
         group: 'sheets',
-        description: 'Add a chart to a sheet artifact (or replace the one with the same title, or remove it): a bar, stacked, horizontal, line, area, pie or doughnut chart of a range, drawn live by the widgets system.',
+        description: 'Add a chart to a sheet artifact (or replace the one with the same title, or remove it): bars (side by side, stacked, 100%, sideways, with values), lines, areas, pie, doughnut, waterfall, pareto, bars with a line, or radar over a range, in chosen colours, with its legend, value axis and value labels set, drawn live by the widgets system.',
         instructions: [
-          '`range` is a table with its header row: the first column holds the categories (months, items), the other columns the numbers (Budget!A1:C13). The chart shows under the sheet in the app and in a picture of the sheet (artifacts/render), and can go into a document or deck as a ```widget fence: {"sheet": "<this id>", "range": "Budget!A1:C13", "chart": "bar", "title": "Spending"}.',
+          '`range` is a table with its header row: the first column holds the categories (months, items), the other columns the numbers (Budget!A1:C13). The chart shows under the sheet in the app and in a picture of the sheet (artifacts/render), and can go into a document or deck as a ```widget fence: {"sheet": "<this id>", "range": "Budget!A1:C13", "chart": "bar", "title": "Spending"} (the fence takes colors, legend, axis and labels too).',
+          'Types: bar (default), stacked, percent (stacked to 100%), horizontal, stacked-horizontal, labels (bars with their values written on), line, smooth (a curved line), area, pie, doughnut (both take the first number column), waterfall (each value a step up or down from a running total, then the total; the first number column), pareto (bars largest first with the running share as a line; the first number column, no negatives), mixed (the first number column as bars, the others as lines on a second axis; needs two or more number columns), radar (needs 3 to 16 categories).',
+          'Look: `colors` are the series\' colours in order as #rrggbb (a pie\'s slices; a waterfall\'s rises then falls); `legend` is top, bottom, right or none; `axis` sets the value axis\'s title, number format (a sheet number format such as #,##0, $#,##0.00 or 0%, or {value} kg), min and max; `labels` true writes each value on its bar, point or slice, false writes none. Leave out what the person didn\'t ask for: the chart picks good defaults. Changing a chart means calling this again with its title and every setting it should keep.',
           'Charts are not written into XLSX files. `remove` true takes the chart with this title away.',
         ].join(' '),
         args: g.obj({
           id: IdArg,
           title: g.field(g.text({ minLength: 1, maxLength: 120 }), { docs: 'The chart\'s title (also how it is found again).' }),
           range: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'The table it draws, header row first.' }),
-          type: g.field(g.optional(g.enum(SHEET_CHARTS)), { docs: 'bar (default), stacked, horizontal, line, area, pie or doughnut.' }),
+          type: g.field(g.optional(g.enum(SHEET_CHARTS)), { docs: 'The chart type: bar (default), stacked, percent, horizontal, stacked-horizontal, labels, line, smooth, area, pie, doughnut, waterfall, pareto, mixed or radar.' }),
+          colors: g.field(g.optional(g.list(ChartColourArg, { minLength: 1, maxLength: MAX_CHART_COLOURS })), { docs: 'The series\' colours in order, #rrggbb (a pie\'s slices).' }),
+          legend: g.field(g.optional(g.enum(CHART_LEGENDS)), { docs: 'Where the legend goes: top, bottom, right, or none to hide it.' }),
+          axis: g.field(g.optional(g.obj({
+            title: g.field(g.optional(g.text({ minLength: 1, maxLength: 80 })), { docs: 'The value axis\'s title ("Spend ($)").' }),
+            format: g.field(g.optional(g.text({ minLength: 1, maxLength: 40 })), { docs: 'How its numbers (and value labels) are written: a sheet number format (#,##0 · $#,##0.00 · 0.0%) or a template ({value} kg).' }),
+            min: g.field(g.optional(g.num()), { docs: 'Where the axis starts.' }),
+            max: g.field(g.optional(g.num()), { docs: 'Where the axis ends.' }),
+          })), { docs: 'The value axis: title, number format, min and max.' }),
+          labels: g.field(g.optional(g.bool()), { docs: 'true writes each value on its mark; false writes none.' }),
           remove: g.field(g.optional(g.bool()), { docs: 'Remove the chart with this title.' }),
           sheet: SheetArg,
           expect: ExpectArg,
         }),
         returns: SheetWritten,
         undo: Before,
-        examples: [{ args: { id: 'rec_01JSHE0000000000000000000', title: 'Spending by month', range: 'Budget!A1:C13', type: 'bar' } }],
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', title: 'Spending by month', range: 'Budget!A1:C13', type: 'bar' } },
+          { args: { id: 'rec_01JSHE0000000000000000000', title: 'Budget against actual', range: 'Budget!A1:C13', type: 'stacked', colors: ['#2f6fdf', '#f2a33a'], legend: 'top', axis: { title: 'Spend', format: '$#,##0' }, labels: true } },
+        ],
         status: phases('Charting {args.title}…', 'Charted {args.title}', 'Charting {args.title} failed', 'Charting ranges'),
         effects: WRITE,
         ungrouped: true,
@@ -1169,7 +1185,7 @@ export const artifacts = system('artifacts', {
           '- Maths as LaTeX: $E = mc^2$ inline, $$ … $$ on its own lines.',
           '- YAML front matter between --- lines: title, author, date, paper (a4 or letter), theme (classic or modern).',
           '- A diagram: a ```mermaid fence with Mermaid in it.',
-          '- A widget (a live chart or table): a ```widget fence holding JSON: {"widget": "widgets/sales_by_month", "args": {"region": "West"}} for a saved widget, {"spec": {…a widget spec…}} written inline, or {"sheet": "<a sheet artifact\'s id>", "range": "Budget!A1:B7", "chart": "bar", "title": "Spending"} for a chart of a sheet\'s range (bar, stacked, horizontal, line, area, pie or doughnut). It draws live in the app and is frozen into exports with the data of that moment.',
+          '- A widget (a live chart or table): a ```widget fence holding JSON: {"widget": "widgets/sales_by_month", "args": {"region": "West"}} for a saved widget, {"spec": {…a widget spec…}} written inline, or {"sheet": "<a sheet artifact\'s id>", "range": "Budget!A1:B7", "chart": "bar", "title": "Spending"} for a chart of a sheet\'s range (bar, stacked, percent, horizontal, stacked-horizontal, labels, line, smooth, area, pie, doughnut, waterfall, pareto, mixed or radar; with "colors", "legend", "axis" and "labels" as artifacts/sheet_chart takes them). It draws live in the app and is frozen into exports with the data of that moment.',
           '- Pictures only as resources: ![Team photo](hub://resources/uploads/2026-11-30/team.jpg), or an image of the person\'s images library as ![Team photo](images:rec_…), which always shows its current picture. A picture on the web must be kept first with hub/resource_import.',
           '- No raw HTML (it is left out of PDF and Word).',
           '',
@@ -1186,7 +1202,7 @@ export const artifacts = system('artifacts', {
           '- artifacts/sheet_read shows a range as a grid (values, formulas or both); artifacts/sheet_outline the whole workbook. Format with artifacts/sheet_format (number formats like "$#,##0.00" and "0%", bold headers, widths), add rows and columns with artifacts/sheet_rows and artifacts/sheet_cols (references follow), test with artifacts/sheet_check and assertions.',
           '- Make it look finished: artifacts/sheet_format for number presets (currency, percent, date), fonts, borders (outer, inner, top…), indents and row heights; artifacts/sheet_table_style for a whole table look in one call (banded rows, a totals row, filter buttons); artifacts/sheet_layout to merge a title across columns, hide helper columns, turn gridlines off, colour a tab, freeze headers and protect a form; artifacts/sheet_rule for colours that follow the values (scales, data bars, icons, over-limit cells in red).',
           '- Make it work like a form or tracker: artifacts/sheet_validate gives a column a dropdown or limits (the app refuses other input; the check lists cells that break it); artifacts/sheet_annotate puts a note or a link on a cell. Inserted or deleted rows and columns move all of these with them; a sort moves notes and links with their rows.',
-          '- Charts: artifacts/sheet_chart over a range whose first column holds the categories and first row the names; it draws live under the sheet, and goes into documents and decks as a ```widget fence with "sheet".',
+          '- Charts: artifacts/sheet_chart over a range whose first column holds the categories and first row the names (bars, stacked, 100%, lines, areas, pies, waterfall, pareto, bars with a line, radar), with its colours, legend, value axis (title, number format, min, max) and value labels; it draws live under the sheet, and goes into documents and decks as a ```widget fence with "sheet".',
           '- Exports: xlsx (formulas and values, formats, borders, merges, rules, dropdowns, notes, links, filters and protection), csv (one sheet\'s values), json, png (a range as it looks, with the sheet\'s charts; dropdowns and protection have no look in a picture).',
           '',
           '## Decks',

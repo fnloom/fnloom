@@ -6,6 +6,8 @@
 import { HUB_VISUALS, bindingProblems, styleProblems as coreStyleProblems, type GinTypeDef, type ResultFacts, type ResultTable, type VisualBinding, type VisualShape } from '@fnloom/core';
 import type { ArgValue, WidgetSpec, WidgetVisual } from './spec.ts';
 import type { TypeScope } from '@aeye/gin';
+import { chartOptionProblems } from './chart-options.ts';
+import { isChartFamily } from './charts.ts';
 import { relativeDatesFor } from './relative-dates.ts';
 import { argsOf, ginTypeOf, rankedVisuals, type ArgInfo, type VisualContribution } from '@fnloom/sdk';
 
@@ -134,6 +136,9 @@ export function checkWidget(spec: WidgetSpec, input: WidgetCheckInput): WidgetCh
     } else {
       const bind: VisualBinding = { ...defaults.get(offered.visual), ...offered.bind };
       found.push(...bindingProblems(shape, bind, input.facts, input.table), ...styleProblems(offered, shape, bind, input.facts, input.table));
+    }
+    if (offered.options !== undefined) {
+      found.push(...(isChartFamily(offered.visual) ? chartOptionProblems(offered.options).map((problem) => `its options: ${problem}.`) : ['options (colours, legend, axis, labels) are for charts only.']));
     }
     problems.push(...found.map((problem) => `Visual ${offered.visual}: ${problem}`));
     if (found.length === 0) { visuals.push(offered); }

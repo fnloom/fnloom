@@ -15,6 +15,8 @@ import {
 import { WidgetSpec, type ArgPlan, type ArgValue, type WidgetAction, type WidgetDrill, type WidgetPreset, type WidgetVisual } from './spec.ts';
 import type { TypeScope } from '@aeye/gin';
 import { a, LENIENT, type AnySchema, type Bound } from '@aeye/schema';
+import { CHART_LEGENDS, MAX_CHART_COLOURS, type ChartOptions } from './chart-options.ts';
+import { isChartFamily } from './charts.ts';
 import { relativeDatesFor } from './relative-dates.ts';
 import { checkWidget } from './widget-check.ts';
 import { argsOf, ginTypeOf, pagingOf, rangeOf, type ArgInfo, type VisualContribution } from '@fnloom/sdk';
@@ -53,7 +55,7 @@ export interface WidgetDraftInput {
   readonly name: string;
   readonly description: string;
   readonly title: string;
-  readonly choice: { readonly visual: string; readonly style: string; readonly label?: string; readonly bind?: Readonly<Record<string, readonly string[] | undefined>> };
+  readonly choice: { readonly visual: string; readonly style: string; readonly label?: string; readonly bind?: Readonly<Record<string, readonly string[] | undefined>>; readonly options?: ChartOptions };
   readonly more: readonly string[];
   readonly args: Readonly<Record<string, ArgPlan>>;
   readonly presets: ReadonlyArray<{ readonly label: string; readonly sets: Readonly<Record<string, ArgValue | undefined>> }>;
@@ -115,6 +117,19 @@ function argPlanSchema(arg: ArgInfo, scope: TypeScope | undefined): AnySchema {
   return arg.required ? a.discriminatedUnion('show', [control, pinned]) : a.discriminatedUnion('show', [control, pinned, hidden]);
 }
 
+/** A chart's look (`ChartOptions`), as the agent writes it: every part only when the request asks for it. */
+const ChartOptionsSchema = a.object({
+  colors: a.array(a.string().pattern(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)).min(1).max(MAX_CHART_COLOURS).optional().describe('The series\' colours in order, #rrggbb (a pie\'s slices; a waterfall\'s rises then falls), only when the request names colours.'),
+  legend: a.enum([...CHART_LEGENDS]).optional().describe('Where the legend goes (none hides it), only when the request says.'),
+  axis: a.object({
+    title: a.string().min(1).max(80).optional().describe('The value axis\'s title.'),
+    format: a.string().min(1).max(40).optional().describe('How the axis\'s numbers and value labels are written: a spreadsheet number format (#,##0 · $#,##0.00 · 0.0%) or a template ({value} kg).'),
+    min: a.number().optional().describe('Where the value axis starts.'),
+    max: a.number().optional().describe('Where the value axis ends.'),
+  }).strict().optional().describe('The value axis (bars, lines, areas, over time).'),
+  labels: a.boolean().optional().describe('true writes each value on its bar, point or slice; false writes none.'),
+}).strict();
+
 /** The first visual: a union over the ranked visuals, each with its styles and per-channel column enums. */
 function choiceSchema(input: WidgetProposalSchemaInput): AnySchema {
   const shapes = new Map(input.entries.map((entry) => [entry.name, entry]));
@@ -131,6 +146,7 @@ function choiceSchema(input: WidgetProposalSchemaInput): AnySchema {
       style: styles,
       label: a.string().min(1).optional(),
       bind: a.object(bind).strict().optional().describe(`Columns per channel, only where the default (${JSON.stringify(rank.bind)}) is wrong.`),
+      ...(isChartFamily(rank.visual) ? { options: ChartOptionsSchema.optional().describe('The chart\'s look, only what the request asks for (colours, legend, value axis, value labels).') } : {}),
     }).strict().describe(entry.label)];
   });
   const [first, ...rest] = options;
@@ -153,7 +169,10 @@ function specOf(input: WidgetProposalSchemaInput, draft: WidgetDraftInput): Widg
   const chosen = ranks.get(draft.choice.visual);
   const bind: Record<string, string[]> = { ...chosen?.bind };
   for (const [name, columns] of Object.entries(draft.choice.bind ?? {})) { if (columns !== undefined) { bind[name] = [...columns]; } }
-  const first: WidgetVisual = { visual: draft.choice.visual, style: draft.choice.style, ...(draft.choice.label === undefined ? {} : { label: draft.choice.label }), bind };
+  const first: WidgetVisual = {
+    visual: draft.choice.visual, style: draft.choice.style, ...(draft.choice.label === undefined ? {} : { label: draft.choice.label }), bind,
+    ...(draft.choice.options === undefined ? {} : { options: draft.choice.options }),
+  };
   const more = draft.more.filter((name) => name !== draft.choice.visual).flatMap((name): WidgetVisual[] => {
     const rank = ranks.get(name);
     const style = rank?.styles[0];

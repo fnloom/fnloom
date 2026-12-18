@@ -825,7 +825,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       sheet_chart: {
         run: (args, ctx) => sheetOp(ctx, args.id, args.expect, 'range', (book) => {
           if (args.remove !== true && args.range === undefined) { return { ok: false, problem: 'Give the range the chart draws (Budget!A1:C13), header row first.' }; }
-          return setChart(book, args.sheet, { title: args.title, range: args.range ?? 'A1', type: args.type ?? 'bar' }, args.remove === true);
+          const look = {
+            ...(args.colors === undefined ? {} : { colors: args.colors }), ...(args.legend === undefined ? {} : { legend: args.legend }),
+            ...(args.axis === undefined ? {} : { axis: args.axis }), ...(args.labels === undefined ? {} : { labels: args.labels }),
+          };
+          return setChart(book, args.sheet, { title: args.title, range: args.range ?? 'A1', type: args.type ?? 'bar', ...look }, args.remove === true);
         }),
         undo: (payload, ctx) => restore(ctx.data, payload),
       },

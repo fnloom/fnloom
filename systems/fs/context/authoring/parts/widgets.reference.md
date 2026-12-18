@@ -7,7 +7,7 @@ summary: "Signatures and options for visuals and widgets."
 question: "What are the exact signatures and options in the API of visuals and widgets?"
 when: "When writing code for visuals and widgets and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-18"
 parent: "fs/authoring.widgets"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -199,10 +199,12 @@ interface VisualView {
   palette: VisualPalette;
   title?: string | undefined;
   opener?: VisualRowOpener | undefined;
+  /** The look the result asks of it (`OfferedVisual.options`, as the system that draws it defines them); absent: its own. */
+  options?: Readonly<Record<string, Json>> | undefined;
 }
 ```
 
-Refers to: [`ResultFacts`](context:fs/authoring.core-types.visuals-ts#core-resultfacts), [`ResultTable`](context:fs/authoring.core-types.registries-ts#core-resulttable), [`VisualBinding`](context:fs/authoring.core-types.visuals-ts#core-visualbinding).
+Refers to: [`Json`](context:fs/authoring.core-types.primitives-ts#core-json), [`ResultFacts`](context:fs/authoring.core-types.visuals-ts#core-resultfacts), [`ResultTable`](context:fs/authoring.core-types.registries-ts#core-resulttable), [`VisualBinding`](context:fs/authoring.core-types.visuals-ts#core-visualbinding).
 
 #### `VisualEntry`
 

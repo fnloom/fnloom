@@ -6,6 +6,7 @@
  * frozen rows and columns, and charts over ranges (drawn by the widgets system). Also the A1 helpers and the way a
  * workbook is written back out: one row of cells per line, so a person or a model reads it as a grid.
  */
+import { ChartAxis, ChartColour, ChartLegend, MAX_CHART_COLOURS, type ChartOptions } from '@fnloom/system-widgets';
 import { z } from 'zod';
 import { CellFormat, Colour, SheetProtection, SheetRuleEntry, SheetTable, SheetValidation } from './sheet-style.ts';
 
@@ -15,8 +16,15 @@ export type CellInput = z.infer<typeof CellInput>;
 
 export { CellFormat } from './sheet-style.ts';
 
-/** The chart types a sheet draws (by the widgets system's category and part charts). */
-export const SHEET_CHARTS = ['bar', 'stacked', 'horizontal', 'line', 'area', 'pie', 'doughnut'] as const;
+/**
+ * The chart types a sheet draws (by the widgets system's category and part charts): bars side by side, stacked,
+ * stacked to 100% (percent), sideways (horizontal, stacked-horizontal) and with their values written on (labels);
+ * lines (line, smooth) and areas; pie and doughnut; a waterfall and a pareto of the first value column; bars and a
+ * line (mixed: the first value column as bars, the rest as lines); a radar.
+ */
+export const SHEET_CHARTS = [
+  'bar', 'stacked', 'percent', 'horizontal', 'stacked-horizontal', 'line', 'smooth', 'area', 'pie', 'doughnut', 'waterfall', 'pareto', 'mixed', 'radar', 'labels',
+] as const;
 export const SheetChartType = z.enum(SHEET_CHARTS);
 export type SheetChartType = z.infer<typeof SheetChartType>;
 
@@ -25,8 +33,24 @@ export const SheetChart = z.object({
   title: z.string().min(1).max(120),
   range: z.string().min(1),
   type: SheetChartType,
+  /** The series' colours in order (a pie's slices). */
+  colors: z.array(ChartColour).min(1).max(MAX_CHART_COLOURS).optional(),
+  legend: ChartLegend.optional(),
+  /** The value axis: title, number format, min and max. */
+  axis: ChartAxis.optional(),
+  /** Values written on the marks (true) or none (false). */
+  labels: z.boolean().optional(),
 }).strict();
 export type SheetChart = z.infer<typeof SheetChart>;
+
+/** A sheet chart's look, as the widgets system's chart options (only what it sets). */
+export function sheetChartOptions(chart: Pick<SheetChart, 'colors' | 'legend' | 'axis' | 'labels'>): ChartOptions | undefined {
+  const options: ChartOptions = {
+    ...(chart.colors === undefined ? {} : { colors: chart.colors }), ...(chart.legend === undefined ? {} : { legend: chart.legend }),
+    ...(chart.axis === undefined || Object.keys(chart.axis).length === 0 ? {} : { axis: chart.axis }), ...(chart.labels === undefined ? {} : { labels: chart.labels }),
+  };
+  return Object.keys(options).length === 0 ? undefined : options;
+}
 
 /** The largest row and column a sheet may use (Excel's own limits). */
 export const MAX_ROW = 1_048_576;
@@ -362,11 +386,10 @@ export function chartVisual(type: SheetChartType): { visual: string; style: stri
   switch (type) {
     case 'pie': return { visual: 'part', style: 'pie' };
     case 'doughnut': return { visual: 'part', style: 'doughnut' };
-    case 'line': return { visual: 'category', style: 'line' };
-    case 'area': return { visual: 'category', style: 'area' };
-    case 'stacked': return { visual: 'category', style: 'stacked' };
-    case 'horizontal': return { visual: 'category', style: 'horizontal' };
-    case 'bar': return { visual: 'category', style: 'bar' };
+    // every other type is a style of the category chart by the same name
+    case 'bar': case 'stacked': case 'percent': case 'horizontal': case 'stacked-horizontal': case 'line': case 'smooth': case 'area':
+    case 'waterfall': case 'pareto': case 'mixed': case 'radar': case 'labels':
+      return { visual: 'category', style: type };
   }
 }
 
@@ -374,23 +397,41 @@ export function chartVisual(type: SheetChartType): { visual: string; style: stri
  * The inline widget spec that draws a chart over a sheet's range: its source is `artifacts/sheet_table` with the
  * artifact and range pinned, so the widgets system reads the range (live) and draws it like any other widget.
  */
-export function sheetChartSpec(id: string, range: string, type: SheetChartType, title: string): {
-  title: string; source: string; visuals: Array<{ visual: string; style: string; bind: Record<string, string[]> }>;
+export function sheetChartSpec(id: string, range: string, type: SheetChartType, title: string, options?: ChartOptions): {
+  title: string; source: string; visuals: Array<{ visual: string; style: string; bind: Record<string, string[]>; options?: ChartOptions }>;
   args: Record<string, { show: 'pinned'; value: { literal: string } }>; presets: never[];
 } {
   // the table names its columns by place (c1, c2, …; their headers are their labels), so the binding is known from the
-  // range alone: the first column holds the categories, the rest the values (a pie takes the first value column)
+  // range alone: the first column holds the categories, the rest the values (a pie, a waterfall and a pareto take the
+  // first value column)
   const area = parseRange(range)?.area;
   const width = area === undefined ? 2 : Math.max(2, Math.min(area.right - area.left + 1, 26));
   const values = Array.from({ length: width - 1 }, (_, at) => tableColumn(at + 1));
   const visual = chartVisual(type);
-  const bind = visual.visual === 'part' ? { itemName: [tableColumn(0)], value: values.slice(0, 1) } : { x: [tableColumn(0)], y: values };
+  const single = type === 'waterfall' || type === 'pareto';
+  const bind = visual.visual === 'part' ? { itemName: [tableColumn(0)], value: values.slice(0, 1) } : { x: [tableColumn(0)], y: single ? values.slice(0, 1) : values };
   return {
     title, source: SHEET_TABLE_FN,
-    visuals: [{ ...visual, bind }, { visual: 'table', style: 'table', bind: {} }],
+    visuals: [{ ...visual, bind, ...(options === undefined ? {} : { options }) }, { visual: 'table', style: 'table', bind: {} }],
     args: { id: { show: 'pinned', value: { literal: id } }, range: { show: 'pinned', value: { literal: range } } },
     presets: [],
   };
+}
+
+/** The categories a radar chart reads well with (the widgets system's radar axes). */
+const RADAR_CATEGORIES = { min: 3, max: 16 } as const;
+
+/** Why a chart can't draw its range as asked (too few columns or categories for its type, an axis upside down); none when it can. */
+export function sheetChartProblem(chart: Pick<SheetChart, 'type' | 'axis'>, area: { top: number; left: number; bottom: number; right: number }): string | undefined {
+  const values = area.right - area.left;
+  const categories = area.bottom - area.top;
+  if (chart.type === 'mixed' && values < 2) { return 'A mixed chart draws the first number column as bars and the others as lines: give it two number columns or more (A1:C7), or pick bar or line.'; }
+  if (chart.type === 'radar' && (categories < RADAR_CATEGORIES.min || categories > RADAR_CATEGORIES.max)) {
+    return `A radar needs ${String(RADAR_CATEGORIES.min)} to ${String(RADAR_CATEGORIES.max)} categories (rows under the header); this range has ${String(categories)}.`;
+  }
+  const axis = chart.axis;
+  if (axis?.min !== undefined && axis.max !== undefined && axis.min >= axis.max) { return `The axis min (${String(axis.min)}) must be below its max (${String(axis.max)}).`; }
+  return undefined;
 }
 
 /** A chart's range with its sheet named, for the widget (a range without a sheet is on the chart's own sheet). */

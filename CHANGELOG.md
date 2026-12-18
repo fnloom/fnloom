@@ -21,6 +21,22 @@ same version.
   colour. Inserting, deleting and sorting move all of it; a value written inside a merged range is a check error.
   The grid asks the hub for each cell's look under the rules (`artifacts/sheet_looks`); the picture of a range draws
   the same looks. Dropdowns and protection have no look in a picture; star icons are Excel's three symbols in the file.
+- **Sheet charts in more types, and charts in their own colours**: artifacts/sheet_chart draws 100% stacked
+  (`percent`), stacked sideways, bars with their values (`labels`), smooth lines, waterfalls, paretos, bars with a line
+  (`mixed`) and radars as well as bars, lines, areas, pies and doughnuts, and takes a look: `colors` (the series'
+  colours in order), `legend` (top, bottom, right or none), `axis` (the value axis's title, number format such as
+  `$#,##0` or `0.0%`, min and max) and `labels` (values written on the bars, points or slices). A mixed chart over one
+  number column, a radar with too few or many categories, or an axis whose min isn't below its max is refused with why.
+  A ```widget fence with "sheet" takes the same look, and the chart draws with it under the sheet, in the sheet's
+  picture and in documents and decks. The look is the widgets system's: a widget visual's `options` (`ChartOptions`)
+  apply to every chart family (colours and legend everywhere, the axis on charts with a value axis, labels on bars,
+  lines, areas, pies and radars), in the app and in pictures drawn on the server, and widgets/make_widget sets them
+  when the person asks ("in our brand colours, legend on top, in dollars"). Widgets saved before draw as they did.
+  `chartLook(visual)` (`@fnloom/system-widgets`) says what a chart resolves to (its mark, direction, grouping, colours,
+  legend, axis and labels) for code that draws the same chart elsewhere. Core's `OfferedVisual` carries `options` and
+  the SDK's `VisualView` hands them to a visual. `charts:shots` shoots charts drawn with a look with
+  `FNLOOM_SHOTS_LOOKS=true`.
+
 - **Fixed: "Systems changed" under a message with nothing in it**: when the hub restarted, an fs instance reconnecting
   was asked for its folders before it had started on its config, answered none, and that was kept on its row; the
   answer with its folders that came a moment later could even be dropped (both were compared before either was

@@ -140,6 +140,7 @@ const INSTRUCTIONS = [
   '1. Call source. It shows the source\'s args (and which the pager and the range drive), real sample rows with what each column is, the visuals that draw them best first with their styles and default bindings, the row actions and drills.',
   '2. Call propose with the whole widget. Its schema only lets you name what source showed: the visuals that draw this result, the columns each channel may bind, the args and their typed values.',
   '   - choice: the visual the person asked for, else the first one listed (it ranks best). Bind a channel only where the default binding is wrong for the request.',
+  '   - choice.options: a chart\'s look, only what the request asks for: colors (the series\' colours in order, #rrggbb, for "in our brand blue and orange"), legend (top, bottom, right, or none to hide it), axis (the value axis: title, format such as $#,##0 or 0.0% or {value} kg, min, max) and labels (true writes each value on its bar, point or slice). Leave it out otherwise: every chart has good defaults.',
   '   - more: the other visuals worth switching to (always keep table).',
   '   - args: a plan for every arg. A chip (show: control) for what the person will change, with plain words and choices when the values are few (an optional arg gets an "Any" choice with no value);',
   '     pinned for what the request fixes (a record type, "only open tasks"); hidden for what nobody needs to see (only an arg with a default). Dates may be relative ({"relative": "today-7d"}), so a saved widget stays current.',

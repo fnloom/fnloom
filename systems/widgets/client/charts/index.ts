@@ -12,7 +12,7 @@ import ChartVisual from './ChartVisual.vue';
 type Defs = WidgetsContract['defs'];
 
 /** Every prop a visual is drawn with (`VisualView`, and the system's client), declared so none falls through as an attribute. */
-const VIEW_PROPS = ['table', 'facts', 'bind', 'style', 'palette', 'title', 'opener', 'system'] as const;
+const VIEW_PROPS = ['table', 'facts', 'bind', 'style', 'palette', 'title', 'opener', 'options', 'system'] as const;
 
 /**
  * A family's component: it declares the view's props (a visual's `style` is the style picked, which an undeclared
@@ -20,7 +20,7 @@ const VIEW_PROPS = ['table', 'facts', 'bind', 'style', 'palette', 'title', 'open
  */
 export function chartComponent(family: ChartFamily): Component<VisualView & WithSystem<Defs>> {
   return markRaw(defineComponent((props: VisualView & WithSystem<Defs>, { emit }) => () => h(ChartVisual, {
-    table: props.table, facts: props.facts, bind: props.bind, chartStyle: props.style, palette: props.palette, title: props.title, opener: props.opener, family,
+    table: props.table, facts: props.facts, bind: props.bind, chartStyle: props.style, palette: props.palette, title: props.title, opener: props.opener, options: props.options, family,
     onDrill: (row: number) => { emit('drill', row); }, onRange: (range: { from: string; to: string }) => { emit('range', range); },
     // the props' types are VisualView's (the setup's signature); the names only keep them from falling through
     // eslint-disable-next-line vue/require-prop-types -- typed by the setup function's VisualView, checked by vue-tsc
