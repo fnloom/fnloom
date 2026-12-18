@@ -1,5 +1,5 @@
 /**
- * The plan's own matching (for `hub/ctx_plan`, which another lane builds on this): for each
+ * The plan's own matching (for `hub/plan`, which another lane builds on this): for each
  * question a plan raises, the existing context item that already is that question, if any, so a question appears once
  * however many branches raise it. It is the one search that sees `pending_plan` items (open plan questions) besides
  * those in use and those ruled out; normal search never does. Each question's nearest items (by meaning, no threshold)

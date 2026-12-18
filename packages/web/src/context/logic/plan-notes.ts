@@ -1,5 +1,5 @@
 /**
- * A plan's people-only notes as its viewer shows them (`hub/ctx_plan_knob` and the `planNotes` endpoint): the knob menu
+ * A plan's people-only notes as its viewer shows them (`hub/plan_knob` and the `planNotes` endpoint): the knob menu
  * and the words of each knob, what a question's notes add (why, repercussions, each option's pros, cons and
  * repercussions, pictures, files and links, comparisons, a recommendation, a park), the last knob a question's Undo
  * takes back, and a staged item beside the item it matched. Pure, so it is tested alone; the components draw it.

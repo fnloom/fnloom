@@ -1,5 +1,5 @@
 /**
- * The plan viewer's knobs (`hub/ctx_plan_knob`), with a scripted Plan model: each knob's change to the question and its
+ * The plan viewer's knobs (`hub/plan_knob`), with a scripted Plan model: each knob's change to the question and its
  * item, the knob use kept with the question as it was, undo from it, a broken-up question's parts settling the tree,
  * a parked question out of the decisions to make now, the refusals; and the model a plan may ask for by name.
  */
@@ -194,7 +194,7 @@ describe('the knobs', () => {
     const who = r.by(await r.read(), 'Who will use it?');
     const none = await r.use(who.name, { knob: 'research' });
     expect(none.research).toBeUndefined();
-    const research = r.planRuns.add(QualifiedName.parse('hub/ctx_plan_research'), { run: r.run, sources: { context: 'all' }, systems: [{ system: 'web' }], target: 'shared', guidance: 'Check prices.', focus: 'hub/plan.q-other' }, {});
+    const research = r.planRuns.add(QualifiedName.parse('hub/plan_research'), { run: r.run, sources: { context: 'all' }, systems: [{ system: 'web' }], target: 'shared', guidance: 'Check prices.', focus: 'hub/plan.q-other' }, {});
     await r.plans.updatePlan(r.run, ALICE, (plan) => ({ ...plan, research: [{ run: research.id, status: 'done', cost: 0, time: 0, questions: [] }] }));
     const result = await r.use(who.name, { knob: 'research' });
     expect(result.research).toEqual({ run: r.run, sources: { context: 'all' }, systems: [{ system: 'web' }], target: 'shared', guidance: 'Check prices.', focus: who.name });

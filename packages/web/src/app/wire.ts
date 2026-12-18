@@ -107,7 +107,7 @@ export function createStores(win: Window): Stores {
     probe: new HttpMcpProbe((url, init) => win.fetch(url, init)),
   });
   const runtime = chat.renderers.runtime;
-  // the hub's own result renderers: a plan's card (`hub/ctx_plan`, and the card of planning deeper)
+  // the hub's own result renderers: a plan's card (`hub/plan`, and the card of planning deeper)
   runtime.register(HUB_CLIENT);
   const resources = new ResourcesStore({
     api: api.resources, events: api.resourceEvents, sender: new XhrFileSender(), fetch: (url, init) => win.fetch(url, init),

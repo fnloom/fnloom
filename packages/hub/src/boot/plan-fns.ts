@@ -1,6 +1,7 @@
 /**
- * The plan fns: `hub/ctx_plan` makes a plan (its run's result is the plan),
- * `hub/ctx_plan_get` reads one as it is now, `hub/ctx_answer` answers its questions and `hub/ctx_plan_expand` plans
+ * The plan fns: `hub/plan` makes a plan (its run's result is the plan; with `research`, the plan's research starts
+ * under it once it is done, waiting on its approval card: `questions/research-start.ts`),
+ * `hub/plan_get` reads one as it is now, `hub/ctx_answer` answers its questions and `hub/plan_expand` plans
  * deeper or re-plans; the last two change the plan run's saved result. Each runs `ContextPlans` as the run's person,
  * the same operation the Context page's endpoints run. Planning reports its progress on its run's card.
  *
@@ -9,10 +10,10 @@
  * its person, within its research's limits: `plan_stage` up to its `staged` items, `plan_questions` up to its
  * `questions`; with a focus, `plan_read` reads that question and `plan_stage` names it as what an item informs.
  *
- * `hub/ctx_plan_knob` (`questions/knobs.ts`) uses one of the plan viewer's knobs on a question, as the run's person; a
- * model asked for by `hub/ctx_plan` or `hub/ctx_plan_expand` (`model`) is checked before the run starts.
+ * `hub/plan_knob` (`questions/knobs.ts`) uses one of the plan viewer's knobs on a question, as the run's person; a
+ * model asked for by `hub/plan` or `hub/plan_expand` (`model`) is checked before the run starts.
  *
- * `hub/ctx_plan_research` (`questions/research.ts`) checks its args (again when the person edits them on its card),
+ * `hub/plan_research` (`questions/research.ts`) checks its args (again when the person edits them on its card),
  * shows its card, and runs the plan agent.
  */
 import { ContextAnswerArgs, ContextPlanArgs, ContextPlanExpandArgs, ContextPlanGetArgs, PlanAnnotateArgs, PlanKnobArgs, PlanQuestionsArgs, PlanReadArgs, PlanResearchArgs, PlanStageArgs, PlanUnstageArgs, type PlanQuestionsResult } from '@fnloom/core';
@@ -52,7 +53,7 @@ function asking(ctx: HubFnCtx) {
   return { actor: ctx.request.run.user.id, run: ctx.request.run.id };
 }
 
-/** What `hub/ctx_plan_research` runs with: the research service, and the store its run's turn and chat are read from. */
+/** What `hub/plan_research` runs with: the research service, and the store its run's turn and chat are read from. */
 export interface ResearchFnDeps {
   readonly research: () => PlanResearch;
   readonly store: () => HubStore;
@@ -61,13 +62,21 @@ export interface ResearchFnDeps {
 /** Register the plan fns, the plan agent's tools when staging is built (it needs context owners), and research. */
 export function registerPlanFns(fns: HubFns, plans: () => ContextPlans, staging?: () => StagedContext | undefined, research?: ResearchFnDeps, knobs?: () => PlanKnobs): void {
   // a model asked for (`model`) is checked before the run starts: one the hub offers that may be used, or a category
-  fns.register(hub.fns.ctx_plan, (args, ctx) => refusing(() => plans().plan(ContextPlanArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))), (args) => plans().checkModel(ContextPlanArgs.parse(args).model));
-  fns.register(hub.fns.ctx_plan_get, (args, ctx) => plans().get(ContextPlanGetArgs.parse(args), { actor: ctx.request.run.user.id }));
+  // with `research`, its options are checked too (all but the plan itself), so a wrong group or system is refused
+  // before planning spends anything; the research starts once the plan is done (`questions/research-start.ts`)
+  fns.register(hub.fns.plan, (args, ctx) => refusing(() => plans().plan(ContextPlanArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))), async (args, asker) => {
+    const asked = ContextPlanArgs.parse(args);
+    const problems = await plans().checkModel(asked.model);
+    if (asked.research === undefined) return problems;
+    if (research === undefined) return [...problems, { path: 'research', message: 'this hub can\'t research plans' }];
+    return [...problems, ...await research.research().checkOptions(asked.research, asker.actor)];
+  });
+  fns.register(hub.fns.plan_get, (args, ctx) => plans().get(ContextPlanGetArgs.parse(args), { actor: ctx.request.run.user.id }));
   fns.register(hub.fns.ctx_answer, (args, ctx) => plans().answer(ContextAnswerArgs.parse(args), { actor: ctx.request.run.user.id }));
-  fns.register(hub.fns.ctx_plan_expand, (args, ctx) => refusing(() => plans().expand(ContextPlanExpandArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))), (args) => plans().checkModel(ContextPlanExpandArgs.parse(args).model));
+  fns.register(hub.fns.plan_expand, (args, ctx) => refusing(() => plans().expand(ContextPlanExpandArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))), (args) => plans().checkModel(ContextPlanExpandArgs.parse(args).model));
   if (knobs !== undefined) {
     // the plan viewer's knobs: one question of the plan, as the run's person; the Plan role's model writes what changes
-    fns.register(hub.fns.ctx_plan_knob, (args, ctx) => refusing(() => knobs().use(PlanKnobArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))));
+    fns.register(hub.fns.plan_knob, (args, ctx) => refusing(() => knobs().use(PlanKnobArgs.parse(args), { actor: ctx.request.run.user.id }, runCtx(ctx))));
   }
   if (staging === undefined) return;
   const staged = (): StagedContext => {
@@ -112,7 +121,7 @@ export function registerPlanFns(fns: HubFns, plans: () => ContextPlans, staging?
   });
   if (research === undefined) return;
   // its own check runs before anyone is asked, and again on args the person edits on its card
-  fns.register(hub.fns.ctx_plan_research, (args, ctx) => refusing(async () => {
+  fns.register(hub.fns.plan_research, (args, ctx) => refusing(async () => {
     const asked = PlanResearchArgs.parse(args);
     const store = research.store();
     const run = await store.table('runs').get(ctx.request.run.id);
@@ -126,7 +135,7 @@ export function registerPlanFns(fns: HubFns, plans: () => ContextPlans, staging?
     const session = ctx.request.run.session === undefined ? undefined : await store.table('sessions').get(ctx.request.run.session);
     return research.research().run(resolved, { run, turn, session, signal: ctx.signal, progress: (report) => { ctx.progress(report); } });
   }), (args, asker) => research.research().check(PlanResearchArgs.parse(args), asker.actor));
-  fns.registerPreview(hub.fns.ctx_plan_research, async (run, user) => {
+  fns.registerPreview(hub.fns.plan_research, async (run, user) => {
     const parsed = PlanResearchArgs.safeParse(run.args);
     if (!parsed.success) return { refused: { status: 'invalid-input', invalid: { source: 'validation', problems: [{ path: '', message: 'the research args don\'t fit' }] } } };
     const resolved = await research.research().resolve(parsed.data, user.id);

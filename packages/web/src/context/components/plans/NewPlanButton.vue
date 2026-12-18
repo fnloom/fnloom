@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The Context page's "New plan": a dialog for what is to be planned, then a new chat where `hub/ctx_plan` runs as the
+ * The Context page's "New plan": a dialog for what is to be planned, then a new chat where `hub/plan` runs as the
  * person's own run, so its progress and its card (answered · open · decisions to make now) show there. The model that
  * writes its questions is the Plan role's unless the person picks another (`PlanModelField`).
  */
@@ -27,7 +27,7 @@ async function start(): Promise<void> {
   busy.value = true;
   try {
     const words = description.value.trim();
-    await openChat({ chat, push: (to) => router.push(to) }, { title: `Plan: ${words.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: hub.fns.ctx_plan.name, args: { description: words, ...(model.value === '' ? {} : { model: model.value }) } } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: `Plan: ${words.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: hub.fns.plan.name, args: { description: words, ...(model.value === '' ? {} : { model: model.value }) } } });
     open.value = false;
     description.value = '';
     model.value = '';

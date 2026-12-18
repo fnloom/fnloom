@@ -90,5 +90,5 @@ export type PlanAnnotateResult = z.infer<typeof PlanAnnotateResult>;
  */
 export const PLAN_AGENT_TAG = 'plan-agent';
 
-/** The fn a plan's research runs as (`hub/ctx_plan_research`): the plan agent's tools find their plan through it. */
-export const PLAN_RESEARCH_FN = 'hub/ctx_plan_research';
+/** The fn a plan's research runs as (`hub/plan_research`): the plan agent's tools find their plan through it. */
+export const PLAN_RESEARCH_FN = 'hub/plan_research';

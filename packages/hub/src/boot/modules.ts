@@ -45,6 +45,7 @@ import { ChatMessageIndex } from '../chat/message-index.ts';
 import { registerLlmFns } from './llm-fns.ts';
 import { llmFnDepsOf } from '../api/web/llm-fns.ts';
 import { registerPlanFns } from './plan-fns.ts';
+import { startResearchWithPlans } from '../questions/research-start.ts';
 import { planApprovalOf, registerPlanApproveFns } from './plan-approve-fns.ts';
 import type { PlanApproval } from '../questions/approve.ts';
 import { HUB_INFO } from './info.ts';
@@ -303,7 +304,7 @@ const chatModule: ModuleFactory<'chat'> = ({ hub, hubActor }) => {
 export function registerHubContract(
   module: {
     readonly hubFns: ExecutionModule['hubFns']; readonly handlers: Pick<ExecutionModule['handlers'], 'askPerson'>;
-    readonly runs?: Pick<ExecutionModule['runs'], 'sealArgsWith' | 'get' | 'wait' | 'cancel' | 'progress' | 'stream' | 'start'>;
+    readonly runs?: Pick<ExecutionModule['runs'], 'sealArgsWith' | 'get' | 'wait' | 'cancel' | 'progress' | 'stream' | 'start' | 'onSettled'>;
   },
   hub: HubServices,
   extensionFns?: ModuleContext['extensionFns'],
@@ -359,6 +360,8 @@ export function registerHubContract(
     person: () => (person ??= personOperations(hub)), explore: () => (explore ??= exploreOperations(hub)), adminReads: () => (adminReads ??= adminReadOperations(hub)),
   });
   registerPlanFns(module.hubFns, () => hub.resources.questions.plans, () => hub.resources.questions.staging, { research: () => planResearchOf(hub), store: () => hub.store }, () => hub.resources.questions.knobs);
+  // a plan made with `research` starts its research once it is written (its card asks the person first)
+  if (module.runs !== undefined) startResearchWithPlans({ runs: module.runs, plans: () => hub.resources.questions.plans, log: () => hub.log });
   registerDataFns(module.hubFns, { data: () => hub.data, access: (actor) => hub.access.scope(actor) });
   // the hub data query (`hub/records_*`): types, queries written in words and saved as `hub/data.<name>`, their runs
   registerDataQueryFns(module.hubFns, {
@@ -373,7 +376,7 @@ export function registerHubContract(
   registerContextFns(module.hubFns, () => hub.resources);
   let tables: TableService | undefined;
   registerTableFns(module.hubFns, () => (tables ??= tableServiceOf(hub)));
-  // approving a plan's staged context: its stale sources are read again as the person (`hub/ctx_plan_approve`)
+  // approving a plan's staged context: its stale sources are read again as the person (`hub/plan_approve`)
   let approval: PlanApproval | undefined;
   registerPlanApproveFns(module.hubFns, { approval: () => (approval ??= planApprovalOf(hub)), tables: () => (tables ??= tableServiceOf(hub)), services: () => hub });
   registerMcpFns(module.hubFns, { tokens: () => hub.mcp.tokens, settings: hub.settings.mcpEnv });

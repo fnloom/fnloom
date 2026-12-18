@@ -5,7 +5,7 @@
  * lines), the items it matched, and for an update or a conflict the choice Keep old / Use new / Keep both (Keep old by
  * default). A row a re-check flagged (its source or class changed since it was staged) says so with the diff, and is
  * approved as it is now when ticked again. The footer approves the ticked items, every new one, or every one with its
- * default; the approval runs as the person's own run (`hub/ctx_plan_approve`, undone with its turn). Items already
+ * default; the approval runs as the person's own run (`hub/plan_approve`, undone with its turn). Items already
  * decided are listed below, each with what became of it.
  *
  * From the plan's people-only notes (`notes`, read for the viewer): each item's quotes and attachments, and for an
@@ -93,7 +93,7 @@ async function approve(kind: 'selected' | 'new' | 'all'): Promise<void> {
   if (kind === 'selected' && (args.items ?? []).length === 0) return;
   busy.value = kind;
   try {
-    const outcome = await runs.run(hub.fns.ctx_plan_approve.name, Json.parse(args));
+    const outcome = await runs.run(hub.fns.plan_approve.name, Json.parse(args));
     if (!outcome.ok) { toasts.error("Couldn't approve the plan", outcome.problem); return; }
     const result = PlanApproveResult.safeParse(outcome.output);
     if (!result.success) { toasts.error("Couldn't read what the approval did"); return; }

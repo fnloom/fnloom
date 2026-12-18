@@ -232,7 +232,7 @@ export type ImageForwardEvent = z.infer<typeof ImageForwardEvent>;
  * (aeye's `ai.decide`) for typed answers: suggestions when set to it, `ctx_crawl`'s links, and systems' `decide`.
  * `metadata`: fills context items' metadata (their question, when they apply, who asked) and splits an item that
  * answers several questions; without a model of its own (a setting, or `FNLOOM_METADATA_MODEL`) it uses the decide
- * role's model when that model can chat, else the chat role's. `plan`: `hub/ctx_plan`'s model, which lists the
+ * role's model when that model can chat, else the chat role's. `plan`: `hub/plan`'s model, which lists the
  * questions a plan needs answered and the options for each; it has no default.
  * `plan_agent`: the plan agent (`hub/plan_agent`), which researches a plan with read fns and stages cited context into
  * it (a model that uses tools); without a model of its own (or one pinned in its settings) it uses the chat role's.

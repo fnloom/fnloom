@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { IconName, Outcome, Tone } from '../../ui/index.ts';
 
 /**
- * The Context page's tabs: every item, and Review (admins). Plans (`hub/ctx_plan`) join here as `plans` when they
+ * The Context page's tabs: every item, and Review (admins). Plans (`hub/plan`) join here as `plans` when they
  * land: add the value, its tab in `ContextPage.vue`'s `tabs`, and its panel in the page's tab slot. Sources is a locked
  * tab, for admins, about context sources (a feature fnloom Pro adds, `pro/`) while no extension brings them.
  */

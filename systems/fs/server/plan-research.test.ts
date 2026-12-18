@@ -1,7 +1,7 @@
 /**
  * A plan's research end to end: a hub started the real way (`startHub`, every real module, a SQLite file) with a
  * scripted model, and the fs system paired over a real WebSocket link with a fixture folder. An admin's plan agent
- * settings are laid over `hub/plan_agent` (a new version, and back with Reset). `hub/ctx_plan_research` waits on its
+ * settings are laid over `hub/plan_agent` (a new version, and back with Reset). `hub/plan_research` waits on its
  * card; edits that change a locked arg or name a group the person can't add to are refused, and one narrowing it to
  * one fs instance, picking the model, with more minutes than the admin allows is taken (a model the hub doesn't offer is refused) (checked again, the minutes lowered). The scripted
  * plan agent then loads fs's fns, tries a write (refused: research only reads), reads the fixture file, reads again past
@@ -97,7 +97,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A finished plan (`hub/ctx_plan`'s run and its result) with one open question. */
+/** A finished plan (`hub/plan`'s run and its result) with one open question. */
 async function planRun(): Promise<RunId> {
   const now = Date.now();
   const plan = ContextPlan.parse({
@@ -107,7 +107,7 @@ async function planRun(): Promise<RunId> {
   });
   const id = mintId('run');
   const run: Run = {
-    id, fn: QualifiedName.parse('hub/ctx_plan'), fnVersion: '1', kind: 'native', system: SystemName.parse('hub'), root: id, turn: mintId('turn'), key: id, actor: ADA, caller: ADA,
+    id, fn: QualifiedName.parse('hub/plan'), fnVersion: '1', kind: 'native', system: SystemName.parse('hub'), root: id, turn: mintId('turn'), key: id, actor: ADA, caller: ADA,
     args: { description: plan.description }, status: 'done', outcome: { status: 'done', result: Json.parse(plan) }, allowed: { cancel: true, pause: false, background: true },
     cost: 0, totalCost: 0, priority: 'normal', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: now,
   };
@@ -155,10 +155,10 @@ describe('a plan\'s research on a running hub', () => {
     const plan = await planRun();
     const target = personGroupId(ADA);
     const args = { run: plan, sources: { context: 'all' }, systems: [{ system: 'fs' }], target, limits: { perSource: { fs: { calls: 1 } } } };
-    const started = await startPersonRun(running.services, { id: ADA, kind: 'user', name: 'Ada', email: 'ada@example.com', role: 'admin' }, { fn: QualifiedName.parse('hub/ctx_plan_research'), args: Json.parse(args) });
+    const started = await startPersonRun(running.services, { id: ADA, kind: 'user', name: 'Ada', email: 'ada@example.com', role: 'admin' }, { fn: QualifiedName.parse('hub/plan_research'), args: Json.parse(args) });
     const card = await cardOf(started.run);
     // the card may be edited, all but the plan and its question (the app is served that with the card)
-    expect((await running.services.catalog.fn(QualifiedName.parse('hub/ctx_plan_research')))?.decl.editable).toEqual({ lock: ['run', 'focus'] });
+    expect((await running.services.catalog.fn(QualifiedName.parse('hub/plan_research')))?.decl.editable).toEqual({ lock: ['run', 'focus'] });
     expect(card.preview?.parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n')).toContain('Reads with: fs');
 
     // an edit may not change the plan, nor stage where the person can't add

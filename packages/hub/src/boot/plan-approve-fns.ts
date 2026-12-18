@@ -1,5 +1,5 @@
 /**
- * `hub/ctx_plan_approve`: approving a plan's staged context (`questions/approve.ts`), as the run's person and filed
+ * `hub/plan_approve`: approving a plan's staged context (`questions/approve.ts`), as the run's person and filed
  * under the run, so undoing the run (its turn) puts every item and the plan back. A person's own call (the Staged tab,
  * a `!` run: the caller is the person) writes with the person's own rights; a model's call carries its run, so what it
  * adds outside the person's own groups waits for a manager, as every model write does. A stale item's web pages and
@@ -41,9 +41,9 @@ export interface PlanApproveFnsDeps {
   readonly services: () => Pick<HubServices, 'store' | 'resources'>;
 }
 
-/** Register `hub/ctx_plan_approve` and its undo. */
+/** Register `hub/plan_approve` and its undo. */
 export function registerPlanApproveFns(fns: HubFns, deps: PlanApproveFnsDeps): void {
-  fns.register(hub.fns.ctx_plan_approve, async (args, ctx) => {
+  fns.register(hub.fns.plan_approve, async (args, ctx) => {
     const actor = await deps.services().store.table('actors').get(ctx.request.run.user.id);
     const user = actor?.kind === 'user' ? UserView.parse(actor) : undefined;
     const reread: Reread | undefined = user === undefined ? undefined : (run: Run, signal) => deps.tables().readAs({ fn: run.fn, args: recordOf(run.args), ...(run.instance === undefined ? {} : { on: run.instance }) }, user, signal);
@@ -58,7 +58,7 @@ export function registerPlanApproveFns(fns: HubFns, deps: PlanApproveFnsDeps): v
       throw error;
     }
   });
-  fns.registerUndo(hub.fns.ctx_plan_approve, PLAN_APPROVE_UNDO, async (payload, undo) => {
+  fns.registerUndo(hub.fns.plan_approve, PLAN_APPROVE_UNDO, async (payload, undo) => {
     const parsed = PlanApproveUndo.parse(payload);
     const by = undo.info.user.id;
     await deps.services().resources.owners.undoRun(parsed.run, by);

@@ -49,11 +49,11 @@ export function contextApi(hub: Hub) {
     sweep: hub.caller('sweepContext'),
     exportGroup: hub.caller('exportContextGroup'),
     importGroup: hub.caller('importContextGroup'),
-    // plans (`hub/ctx_plan`): the list, one plan as it is now (or as markdown), answering one, and searching within one
+    // plans (`hub/plan`): the list, one plan as it is now (or as markdown), answering one, and searching within one
     plans: hub.caller('contextPlans', { lastOnly: true }),
     plan: hub.caller('contextPlan'),
     answerPlan: hub.caller('answerPlan'),
-    // research (`hub/ctx_plan_research`): what its form may offer; the plan agent's settings (admins)
+    // research (`hub/plan_research`): what its form may offer; the plan agent's settings (admins)
     researchChoices: hub.caller('planResearchChoices', { dedupe: true }),
     planNotes: hub.caller('planNotes', { lastOnly: true }),
     planAgent: hub.caller('planAgent'),

@@ -1,5 +1,5 @@
 /**
- * `hub/ctx_plan`'s planner and plans, with a scripted plan model and decision model: the
+ * `hub/plan`'s planner and plans, with a scripted plan model and decision model: the
  * loop and each of its limits, questions reused across branches and plans, the DAG it builds, what it costs; answering
  * (one and several options, the person's words, re-answering) and what that rules out or brings back; planning deeper
  * and re-planning; and the markdown export.
@@ -45,7 +45,7 @@ async function rig(script: Script, same: (a: string, b: string) => boolean = (a,
   };
   for (let i = 0; i < 400; i += 1) r.chat.answer(answer);
   const plans = r.questions.plans;
-  /** Make a plan as a run of hub/ctx_plan would, keeping it as the run's result. */
+  /** Make a plan as a run of hub/plan would, keeping it as the run's result. */
   const make = async (description: string, limits?: Parameters<typeof plans.plan>[0]['limits'], controller = new AbortController()) => {
     const run = r.planRuns.add(PLAN_FN, { description });
     const plan = await plans.plan({ description, ...(limits === undefined ? {} : { limits }) }, { actor: ALICE }, { run: run.id, signal: controller.signal });
@@ -427,7 +427,7 @@ describe('planning deeper', () => {
     const r = await rig(TREE);
     const { run, plan } = await r.make('Build a tracker.', { depth: 1 });
     const db = by(plan, 'Which database should it use?');
-    const grown = await r.plans.expand({ run, under: db.name, limits: { depth: 1 } }, { actor: ALICE }, { run: r.planRuns.add(q('hub/ctx_plan_expand'), {}).id, signal: signal() });
+    const grown = await r.plans.expand({ run, under: db.name, limits: { depth: 1 } }, { actor: ALICE }, { run: r.planRuns.add(q('hub/plan_expand'), {}).id, signal: signal() });
     const names = grown.plan.questions.map((question) => question.question);
     expect(names).toEqual(expect.arrayContaining(['How will backups be taken?', 'Which Postgres host?', 'Where will the file live?']));
     expect(names).not.toContain('How do people sign in?');
@@ -446,7 +446,7 @@ describe('planning deeper', () => {
       if (!answeredMeanwhile) { answeredMeanwhile = true; await r.plans.answer({ run, answers: [{ question: users.name, picked: ['Everyone'] }] }, { actor: BOB }); }
       return original(input);
     };
-    const grown = await r.plans.expand({ run, under: by(plan, 'Which database should it use?').name, limits: { depth: 1 } }, { actor: ALICE }, { run: r.planRuns.add(q('hub/ctx_plan_expand'), {}).id, signal: signal() });
+    const grown = await r.plans.expand({ run, under: by(plan, 'Which database should it use?').name, limits: { depth: 1 } }, { actor: ALICE }, { run: r.planRuns.add(q('hub/plan_expand'), {}).id, signal: signal() });
     expect(by(grown.plan, 'Who will use it?').picked).toEqual(['o2']);
     expect(grown.plan.revision).toBe(2);
   });
@@ -459,7 +459,7 @@ describe('planning deeper', () => {
     await r.plans.answer({ run, answers: [{ question: db.name, picked: ['Postgres'] }] }, { actor: ALICE });
     // the host question now offers something else, raising a new question
     script.options['Which Postgres host?'] = [{ label: 'Managed', raises: ['Which region?'] }];
-    const replanned = await r.plans.expand({ run, under: db.name, replan: true, limits: { depth: 2 } }, { actor: ALICE }, { run: r.planRuns.add(q('hub/ctx_plan_expand'), {}).id, signal: signal() });
+    const replanned = await r.plans.expand({ run, under: db.name, replan: true, limits: { depth: 2 } }, { actor: ALICE }, { run: r.planRuns.add(q('hub/plan_expand'), {}).id, signal: signal() });
     expect(by(replanned.plan, 'Which Postgres host?').options.map((option) => option.label)).toEqual(['Managed']);
     expect(replanned.plan.questions.map((question) => question.question)).toContain('Which region?');
     expect(by(replanned.plan, 'Which database should it use?').picked).toEqual(['o1']);

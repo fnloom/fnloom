@@ -59,10 +59,10 @@ function rig(fail?: () => Error) {
 describe('the plan fns', () => {
   it('make, read, answer and expand a plan as the run\'s person, reporting progress on the run', async () => {
     const { seen, progress, call, run } = rig();
-    expect(await call('ctx_plan', { description: 'A trip to Rome' })).toMatchObject({ status: 'done', result: { description: 'A trip', stop: 'complete' } });
-    expect(await call('ctx_plan_get', { run: PLAN_RUN })).toMatchObject({ status: 'done', result: { run: PLAN_RUN } });
+    expect(await call('plan', { description: 'A trip to Rome' })).toMatchObject({ status: 'done', result: { description: 'A trip', stop: 'complete' } });
+    expect(await call('plan_get', { run: PLAN_RUN })).toMatchObject({ status: 'done', result: { run: PLAN_RUN } });
     expect(await call('ctx_answer', { run: PLAN_RUN, answers: [] })).toMatchObject({ status: 'done', result: { run: PLAN_RUN, changed: [] } });
-    expect(await call('ctx_plan_expand', { run: PLAN_RUN, replan: true })).toMatchObject({ status: 'done', result: { run: PLAN_RUN, plan: { revision: 0 } } });
+    expect(await call('plan_expand', { run: PLAN_RUN, replan: true })).toMatchObject({ status: 'done', result: { run: PLAN_RUN, plan: { revision: 0 } } });
     expect(seen.map((one) => [one.op, one.actor])).toEqual([['plan', ADA], ['get', ADA], ['answer', ADA], ['expand', ADA]]);
     expect(seen[0]).toMatchObject({ args: { description: 'A trip to Rome' }, run });
     expect(seen[3]).toMatchObject({ args: { run: PLAN_RUN, replan: true }, run });
@@ -71,12 +71,12 @@ describe('the plan fns', () => {
 
   it('refuse with the reason when a model isn\'t set or the model gave nothing, and fail plainly otherwise', async () => {
     const notReady = rig(() => new PlanNotReady('Set the Plan model first.'));
-    expect(await notReady.call('ctx_plan', { description: 'A trip' })).toEqual({ status: 'failed', error: withFields({ code: PLAN_NOT_READY, message: 'Set the Plan model first.' }) });
-    expect(await notReady.call('ctx_plan_expand', { run: PLAN_RUN })).toMatchObject({ status: 'failed', error: { code: PLAN_NOT_READY } });
+    expect(await notReady.call('plan', { description: 'A trip' })).toEqual({ status: 'failed', error: withFields({ code: PLAN_NOT_READY, message: 'Set the Plan model first.' }) });
+    expect(await notReady.call('plan_expand', { run: PLAN_RUN })).toMatchObject({ status: 'failed', error: { code: PLAN_NOT_READY } });
     const failed = rig(() => new PlanFailed('The model wrote no questions.'));
-    expect(await failed.call('ctx_plan', { description: 'A trip' })).toMatchObject({ status: 'failed', error: { code: 'plan-failed', message: 'The model wrote no questions.' } });
+    expect(await failed.call('plan', { description: 'A trip' })).toMatchObject({ status: 'failed', error: { code: 'plan-failed', message: 'The model wrote no questions.' } });
     const broken = rig(() => new Error('database gone'));
-    const outcome = await broken.call('ctx_plan', { description: 'A trip' });
+    const outcome = await broken.call('plan', { description: 'A trip' });
     expect(outcome).toMatchObject({ status: 'failed', error: { message: containing('database gone') } });
     expect(outcome.status === 'failed' ? outcome.error.code : undefined).not.toBe(PLAN_NOT_READY);
   });

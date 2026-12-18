@@ -5,8 +5,17 @@ same version.
 
 ## Unreleased
 
+- **Plan and research in one go**: `hub/plan` takes an optional `research` (the options `hub/plan_research` takes,
+  without the plan: what it reads with and searches, where it stages, its model and limits), checked before planning.
+  The plan comes back at once and its research starts under it, waiting on its approval card as usual (change what it
+  reads before you approve); the plan's card says when research waits for you, runs, and how it went. `research.model`
+  is the plan agent's, `model` still the planner's. **Renamed:** the plan fns dropped `ctx_`: `hub/ctx_plan` is now
+  `hub/plan`, and `hub/ctx_plan_get`, `_expand`, `_research`, `_approve` and `_knob` are `hub/plan_get`,
+  `hub/plan_expand`, `hub/plan_research`, `hub/plan_approve` and `hub/plan_knob`. No aliases: the store migration
+  renames the old names in stored runs (plans), chat messages, sessions, policies, approvals and item switches on the
+  first start ([Plan before you build](docs/using.md#plan-before-you-build)).
 - **Planning is first class in a chat**: ask the assistant to plan, think through or design something and it makes a
-  plan right away (`hub/ctx_plan` is in every chat's tools, and a new hub item, **Planning**, tells the chat when to
+  plan right away (`hub/plan` is in every chat's tools, and a new hub item, **Planning**, tells the chat when to
   plan, how you answer it, how research and approving work). It tells you to press **Open** on the plan's card, and the
   card now has **Research** too. The plan agent and the chat agents are never offered to a model to call any more (no
   search, API listing or load finds them; naming one says what to call instead), and the plan agent is no longer
@@ -21,15 +30,15 @@ same version.
 - **Change a plan's questions in place**: each open question of a plan has a **Change** menu: more options, condense,
   break it up, simpler words, research just this question, not now / I don't know yet (parked: open, but out of the
   decisions to make now), and a recommendation with reasons (it never picks). A spinner shows while it works, and
-  **Undo** puts the question back as it was (`hub/ctx_plan_knob`, people only). Under each question: why it matters,
+  **Undo** puts the question back as it was (`hub/plan_knob`, people only). Under each question: why it matters,
   what follows, each option's pros and cons, pictures, files (opened on the Files page at their lines), links and a
   before/after slider (drag it or use the arrow keys), from notes chats and search never read
   ([Plan before you build](docs/using.md#plan-before-you-build)).
 - **Staged context, side by side**: an update or a conflict shows the item it matched beside it, what context says now
   against what was found, with quotes from its sources; a re-check's diff stays after a reload; approving offers
   **Undo**.
-- **Pick the plan model**: New plan and Plan deeper take a model of your own (`model` on `hub/ctx_plan` and
-  `hub/ctx_plan_expand`; a model you may use or a category, checked before the run starts), else the Plan role's.
+- **Pick the plan model**: New plan and Plan deeper take a model of your own (`model` on `hub/plan` and
+  `hub/plan_expand`; a model you may use or a category, checked before the run starts), else the Plan role's.
 - **Research a plan**: **Research** in a plan runs the plan agent, which reads with the systems you choose (the web, one
   machine's files, any system's read fns), searches the context you choose, and stages what the plan needs and your
   context lacks, each piece citing its source, into a group you pick, on the model you pick (else its own). Its card
@@ -58,7 +67,7 @@ same version.
   keep both, then approve the ones you ticked, every new one, or all. Items staged over a week ago are checked again
   first and wait for you when their source changed. Approving answers the questions the new context answers and writes
   the plan's summary item linked to all of it; the **Context** tab searches within the plan, and agents can too
-  (`hub/ctx_plan_approve`, `hub/ctx_search { plan }`). Undoing the approval's turn puts everything back.
+  (`hub/plan_approve`, `hub/ctx_search { plan }`). Undoing the approval's turn puts everything back.
 - **A run you start in a chat waits for you**: a plan from the Context page, Plan deeper, Run again, a widget or page
   opened in a chat, or a `!` run no longer leaves the chat stuck "waiting for" its agent, and never calls the agent on its
   own (no cost). The chat rests with the run's card until you say something; the agent then reads the run as usual.

@@ -1,5 +1,5 @@
 /**
- * Plans (`hub/ctx_plan`) in the app: the Context page's Plans list and the plan modal that a
+ * Plans (`hub/plan`) in the app: the Context page's Plans list and the plan modal that a
  * chat card or the list opens. The open plan is read from the hub (its run's saved result, as it is now); answering
  * sends one question's picks and words and shows the plan the hub answers with. A live context event (a plan item
  * changed) reloads the list and the open plan quietly. Planning itself (a new plan, planning deeper, research) runs as a

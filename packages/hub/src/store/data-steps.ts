@@ -110,8 +110,11 @@ export const HUB_DATA_STEPS = {
    * already means Restore backup of the copy made before 0.12.0, which holds them.
    */
   claudeHubMcpSecrets: { id: 'link.claude-hub-mcp-secrets', rev: 1, kind: 'expand', since: '0.13.0' },
-  /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
-  fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
+  /**
+   * Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above).
+   * Rev 2: the plan fns lost their `ctx_` (`hub/ctx_plan` → `hub/plan`, …), and chat messages' run parts are renamed too.
+   */
+  fnNames: { id: 'store.fn-names', rev: 2, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
 
 /** The code each recorded step runs, fingerprinted by the test that checks a changed step raised its rev. */

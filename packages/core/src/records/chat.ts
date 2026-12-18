@@ -105,7 +105,7 @@ export const Session = z.object({
   subagentOf: RunId.optional(),
   subagent: SubagentScope.optional(),
   /**
-   * The plan agent's own chat (`hub/ctx_plan_research`): the plan it researches and what its research may do. Set with
+   * The plan agent's own chat (`hub/plan_research`): the plan it researches and what its research may do. Set with
    * `subagent` (it is a subagent of the research run); its own tools find their plan here, and the hub holds it to reads.
    */
   plan: PlanScope.optional(),

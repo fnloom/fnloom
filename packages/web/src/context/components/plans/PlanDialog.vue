@@ -13,7 +13,7 @@
  *
  * The plan's people-only notes are read beside it (`ContextPlansStore.notes`): each question shows its own (a
  * recommendation, why it matters, pictures, files, a before/after slider, each option's pros and cons) and offers the
- * knob menu; a knob runs as the person's own run (`hub/ctx_plan_knob`) with a spinner on that question, then a toast
+ * knob menu; a knob runs as the person's own run (`hub/plan_knob`) with a spinner on that question, then a toast
  * with Undo. "Research this more" opens the research form on that question, filled from the plan's last research. The
  * Staged tab shows each item's quotes, attachments and the item it matched, side by side. "Plan deeper" uses the model
  * picked above the outline (blank: the Plan role's).
@@ -80,7 +80,7 @@ async function runKnob(args: PlanKnobArgs): Promise<void> {
   if (plans.knobbing.value !== undefined) return;
   plans.knobbing.value = { question: args.question, knob: args.knob };
   try {
-    const outcome = await runs.run(hub.fns.ctx_plan_knob.name, Json.parse(args));
+    const outcome = await runs.run(hub.fns.plan_knob.name, Json.parse(args));
     if (!outcome.ok) { toasts.error(args.knob === 'undo' ? "Couldn't undo that" : "Couldn't change the question", outcome.problem); return; }
     const result = PlanKnobResult.safeParse(outcome.output);
     if (!result.success) { toasts.error("Couldn't read what the knob did"); return; }

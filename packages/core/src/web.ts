@@ -1064,8 +1064,8 @@ export const contextSourcesSlice = spec({
 });
 
 /**
- * Context plans (`hub/ctx_plan`): the Context page's list, one plan as it is now (or as markdown), and answering one.
- * Everyone who can see context may; each runs the operation its hub fn runs (`hub/ctx_plan_get`, `hub/ctx_answer`).
+ * Context plans (`hub/plan`): the Context page's list, one plan as it is now (or as markdown), and answering one.
+ * Everyone who can see context may; each runs the operation its hub fn runs (`hub/plan_get`, `hub/ctx_answer`).
  * A plan is made, planned deeper and researched by running its fn in a chat, so its progress shows on its card; the
  * research form reads what it may offer first (`planResearchChoices`). Admins read and change the plan agent's settings
  * (`planAgent`, `setPlanAgent`: what `hub/plan_agent_get` and `hub/plan_agent_set` run).

@@ -1105,7 +1105,7 @@ export class MockChat {
     this.runs.set(sub.id, { ...this.run(sub.id), startedAt: now - 70_000 });
     const agent = this.#run(chat.id, turn, QualifiedName.parse('hub/chat'), {}, AGENT, sub.id, 'running');
     this.runs.set(agent.id, { ...this.run(agent.id), kind: 'hub/llm', startedAt: now - 69_000 });
-    const plan = this.#run(chat.id, turn, QualifiedName.parse('hub/ctx_plan'), { goal: 'The refund flow' }, AGENT, undefined, 'running');
+    const plan = this.#run(chat.id, turn, QualifiedName.parse('hub/plan'), { goal: 'The refund flow' }, AGENT, undefined, 'running');
     this.runs.set(plan.id, { ...this.run(plan.id), background: true, startedAt: now - 108_000, text: going('active', 'Matching questions to context…') });
     this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'streaming', createdAt: now - 100_000, runs: [digest.id, plan.id], parts: [{ type: 'text', text: 'Digesting the payment docs now; the context plan runs in the background.' }] });
   }
@@ -1322,14 +1322,14 @@ export class MockChat {
    * Build 9: the chat a Claude session was started from, with two runs the claude system proposed for the person (a
    * tool Claude wants to use, and a question with a form) waiting in it; the waiting runs, for the session's record.
    */
-  /** A chat where the agent made a plan (`hub/ctx_plan`): the person's request, the plan's run with its result, the reply. */
+  /** A chat where the agent made a plan (`hub/plan`): the person's request, the plan's run with its result, the reply. */
   seedPlan(description: string, plan: Json): { chat: SessionId; run: RunId } {
     const now = this.#now();
     const chat = this.create('Plan the weekly report');
     this.sessions.set(chat.id, { ...chat, updatedAt: now - 5_000 });
     const turn = mintId('turn');
     this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 120_000, parts: [{ type: 'text', text: 'Help me plan moving our weekly report out of the spreadsheet.' }] });
-    const run = this.#run(chat.id, turn, QualifiedName.parse('hub/ctx_plan'), { description }, AGENT);
+    const run = this.#run(chat.id, turn, QualifiedName.parse('hub/plan'), { description }, AGENT);
     this.runs.set(run.id, { ...run, status: 'done', startedAt: now - 110_000, endedAt: now - 16_000, cost: 0.084, totalCost: 0.084, outcome: { status: 'done', result: plan } });
     this.#add(chat.id, {
       turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 15_000, runs: [run.id],
@@ -1339,7 +1339,7 @@ export class MockChat {
   }
 
   /**
-   * A plan's research waiting for approval (`hub/ctx_plan_research`): the hub's own card, with what it would read and
+   * A plan's research waiting for approval (`hub/plan_research`): the hub's own card, with what it would read and
    * where it would stage, and its fields to change before it starts (`edit`, the plan and its question locked).
    */
   seedResearch(plan: RunId, args: Json, preview: Approval['preview'], argsType: Approval['edit']): { chat: SessionId; run: RunId } {
@@ -1348,7 +1348,7 @@ export class MockChat {
     this.sessions.set(chat.id, { ...chat, updatedAt: now - 4_000 });
     const turn = mintId('turn');
     this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 60_000, parts: [{ type: 'text', text: `Research plan ${plan}: check the spreadsheet API's limits and our report folder.` }] });
-    const run = this.#run(chat.id, turn, QualifiedName.parse('hub/ctx_plan_research'), args, AGENT, undefined, 'awaiting-approval');
+    const run = this.#run(chat.id, turn, QualifiedName.parse('hub/plan_research'), args, AGENT, undefined, 'awaiting-approval');
     this.runs.set(run.id, run);
     const approval = fixture(Approval, { id: mintId('approval'), run: run.id, fn: run.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: now - 50_000, preview, ...(argsType === undefined ? {} : { edit: argsType }) });
     this.approvals.set(approval.id, { approval, resume: () => { this.#settle(chat.id, run.id, 'done'); } });

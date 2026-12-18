@@ -1,5 +1,5 @@
 /**
- * Approving a plan (`hub/ctx_plan_approve`, without the agent): staged items written through `StagedContext` become
+ * Approving a plan (`hub/plan_approve`, without the agent): staged items written through `StagedContext` become
  * context per the person's choice (add, keep old, use new, keep both, discard), wait for a manager where the group's
  * rules say so, are checked again when staged long ago, answer the research questions they inform, and are linked to
  * the plan and its summary item; a search within the plan finds what was added and relied on, never what was dropped;
@@ -80,7 +80,7 @@ async function rig(options: { readonly ratings?: Ratings; readonly target?: Cont
     await r.store.table('context').put({ ...rest, status: question.status });
   }
   const target = options.target ?? personGroupId(ALICE);
-  const research = runRow({ fn: 'hub/ctx_plan_research', args: { run: planRun.id, sources: { context: 'all' }, systems: 'all', target } });
+  const research = runRow({ fn: 'hub/plan_research', args: { run: planRun.id, sources: { context: 'all' }, systems: 'all', target } });
   const web = runRow({ fn: 'web/fetch', parent: research.id, args: { url: DOCS }, result: { text: PAGE } });
   const tool = runRow({ fn: 'hub/plan_stage', parent: research.id });
   for (const run of [research, web, tool]) await r.store.table('runs').put(run);

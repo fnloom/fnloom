@@ -42,8 +42,8 @@ export const ContextOrigin = z.discriminatedUnion('type', [
     source: z.string().regex(/^csr_.+$/).optional(),
   }),
   /**
-   * Found by a plan's research (`hub/ctx_plan_research`) and staged into the plan's target group: the plan (its
-   * `hub/ctx_plan` run), the research run that staged it, and the sources it cites (at least one; quotes and
+   * Found by a plan's research (`hub/plan_research`) and staged into the plan's target group: the plan (its
+   * `hub/plan` run), the research run that staged it, and the sources it cites (at least one; quotes and
    * screenshots of them are people-only notes, `context-notes.ts`). Named `hub/plan.s-<hash>`.
    */
   z.object({ type: z.literal('plan'), plan: RunId, research: RunId, sources: z.array(Provenance).min(1).max(20) }),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The Context page's Plans tab: every plan (each a run of `hub/ctx_plan`), newest first, with its counts; one still
- * being made says so. Open shows the plan modal; planning deeper from here starts a chat where `hub/ctx_plan_expand`
+ * The Context page's Plans tab: every plan (each a run of `hub/plan`), newest first, with its counts; one still
+ * being made says so. Open shows the plan modal; planning deeper from here starts a chat where `hub/plan_expand`
  * runs, so its progress shows on a card.
  */
 import type { QualifiedName, RunId } from '@fnloom/core';
@@ -30,7 +30,7 @@ async function deeper(under: QualifiedName | undefined, model?: string): Promise
   if (run === undefined) return;
   opened.value = undefined;
   try {
-    await openChat({ chat, push: (to) => router.push(to) }, { title: 'Plan deeper', run: { fn: hub.fns.ctx_plan_expand.name, args: { run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) } } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: 'Plan deeper', run: { fn: hub.fns.plan_expand.name, args: { run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) } } });
   } catch (error) {
     toasts.error("Couldn't plan deeper", error instanceof Error ? error.message : undefined);
   }

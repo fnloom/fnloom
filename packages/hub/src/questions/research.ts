@@ -1,5 +1,5 @@
 /**
- * A plan's research (`hub/ctx_plan_research`): the plan agent (`hub/plan_agent`) reads with the read fns of the systems
+ * A plan's research (`hub/plan_research`): the plan agent (`hub/plan_agent`) reads with the read fns of the systems
  * chosen and stages, into the target group, the cited context the plan needs that context does not hold yet.
  *
  * 1. **Check** (the fn's own check, run again on args the person edited on the approval card): the plan exists and is
@@ -17,7 +17,7 @@
 import type { Logger } from '@ayepi/log';
 import {
   formatCost, PlanResearchResult, PlanScope, researchLimits,
-  type ActorId, type ApprovalPreview, type ContextPlan, type InputProblem, type InstanceName, type ModelChoice, type PlanAgentDef, type PlanResearchArgs, type PlanResearchChoices,
+  type ActorId, type ApprovalPreview, type ContextPlan, type InputProblem, type InstanceName, type ModelChoice, type PlanAgentDef, type PlanResearchArgs, type PlanResearchChoices, type PlanResearchOptions,
   type PlanResearchSystem, type PlanResearchStop, type ProgressReport, type QualifiedName, type ResolvedLimits, type ResolvedResearchLimits, type Run, type RunSettled, type Session, type SessionInstances,
   type StagedClass, type SubagentResolvedLimits, type SystemName, type Turn,
 } from '@fnloom/core';
@@ -100,6 +100,15 @@ export class PlanResearch {
     return 'problems' in resolved ? resolved.problems : [];
   }
 
+  /**
+   * The problems of research options given before there is a plan (`research` of `hub/plan`), each with its path under
+   * `research`: what the research's own check finds that doesn't need the plan (groups, target, systems, model).
+   */
+  async checkOptions(options: PlanResearchOptions, actor: ActorId): Promise<InputProblem[]> {
+    const worked = await this.#options(options, actor);
+    return worked.problems.map((problem) => ({ ...problem, path: problem.path === '' ? 'research' : `research.${problem.path}` }));
+  }
+
   /** The call worked out, or its problems. */
   async resolve(args: PlanResearchArgs, actor: ActorId): Promise<ResolvedResearch | { readonly problems: InputProblem[] }> {
     const problems: InputProblem[] = [];
@@ -111,6 +120,16 @@ export class PlanResearch {
     }
     const question = args.focus === undefined ? undefined : plan.questions.find((one) => one.name === args.focus);
     if (args.focus !== undefined && question === undefined) problems.push({ path: 'focus', message: `${args.focus} is not a question of this plan` });
+    const { searches, target, systems, model, problems: more } = await this.#options(args, actor);
+    problems.push(...more);
+    if (problems.length > 0) return { problems };
+    const limits = researchLimits(args.limits, await this.#deps.def());
+    return { args, plan, ...(question === undefined ? {} : { focus: { name: question.name, question: question.question } }), systems, searches, target, limits, ...(model === undefined ? {} : { model }) };
+  }
+
+  /** What a research reads, searches and stages into, and its model, worked out against what the person may use; or the problems. */
+  async #options(args: PlanResearchOptions, actor: ActorId): Promise<Pick<ResolvedResearch, 'searches' | 'target' | 'systems' | 'model'> & { readonly problems: InputProblem[] }> {
+    const problems: InputProblem[] = [];
     // groups: those searched must be ones the person sees; the target one they may add to
     const owners = this.#deps.owners();
     const who = { actor };
@@ -161,9 +180,7 @@ export class PlanResearch {
       if ('problem' in found) problems.push({ path: 'model', message: found.problem });
       else model = found.choice;
     }
-    if (problems.length > 0) return { problems };
-    const limits = researchLimits(args.limits, await this.#deps.def());
-    return { args, plan, ...(question === undefined ? {} : { focus: { name: question.name, question: question.question } }), systems, searches, target, limits, ...(model === undefined ? {} : { model }) };
+    return { problems, searches, target, systems, ...(model === undefined ? {} : { model }) };
   }
 
   /** The approval card: what it reads with, what it searches, where it stages, and its limits. */

@@ -294,7 +294,7 @@ export class PlanDouble {
   }
 
   /**
-   * `hub/ctx_plan_knob` as the hub answers it, its model's words fixed: more options adds one, condense merges the last
+   * `hub/plan_knob` as the hub answers it, its model's words fixed: more options adds one, condense merges the last
    * two, break it up makes two questions, simpler words prefix the question, a recommendation names the first option.
    */
   knob(args: PlanKnobArgs, by: ActorId): PlanKnobResult {
@@ -451,7 +451,7 @@ export class PlanDouble {
   }
 
   /**
-   * `hub/ctx_plan_approve` as the hub answers it, simply: each item decided by its choice (its default when none), the
+   * `hub/plan_approve` as the hub answers it, simply: each item decided by its choice (its default when none), the
    * summary item named; an item staged over a week ago and not confirmed waits, flagged as changed.
    */
   approve(args: PlanApproveArgs, by: ActorId): PlanApproveResult {

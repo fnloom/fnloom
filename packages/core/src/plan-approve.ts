@@ -1,5 +1,5 @@
 /**
- * Approving a plan (`hub/ctx_plan_approve`): the person says, per staged item, what becomes of it, and the hub adds the
+ * Approving a plan (`hub/plan_approve`): the person says, per staged item, what becomes of it, and the hub adds the
  * context, links it to the plan and writes the plan's own summary item, in one run that can be undone.
  *
  * - **Choices** (`PlanApproveChoice`): `add` (a new item goes into context), `keep_old` (an existing item it updates or
@@ -34,9 +34,9 @@ export function defaultApproveChoice(kind: StagedClass): PlanApproveChoice {
   }
 }
 
-/** `hub/ctx_plan_approve`: approve a plan's staged context, item by item or all at once. */
+/** `hub/plan_approve`: approve a plan's staged context, item by item or all at once. */
 export const PlanApproveArgs = z.object({
-  run: RunId.describe('The plan: the id of the hub/ctx_plan run that made it.'),
+  run: RunId.describe('The plan: the id of the hub/plan run that made it.'),
   items: z.array(z.object({
     name: QualifiedName.describe('A staged item of the plan, by its context name (`hub/plan.s-…`).'),
     choice: PlanApproveChoice.optional().describe('What becomes of it: `add`, `keep_old`, `use_new`, `keep_both` or `discard`; its default when left out (new: add; updates or conflicts: keep_old; duplicate: discard).'),

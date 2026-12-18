@@ -171,7 +171,7 @@ describe('where a running run shows', () => {
 
   it('a background chip has a menu with the run’s Stop and Go to it', async () => {
     const fakes = stores({ children: { runs: 2, subagents: 1 } });
-    const runs = [run({ id: 'run_1', fn: 'hub/ctx_plan', status: 'running', background: true, startedAt: T0 - 108_000 })];
+    const runs = [run({ id: 'run_1', fn: 'hub/plan', status: 'running', background: true, startedAt: T0 - 108_000 })];
     const strip = mount(BackgroundStrip, { props: { runs, now: T0 }, attachTo: document.body, ...provide(fakes) });
     await strip.get('[data-testid=background-menu]').trigger('click');
     await flushPromises();

@@ -1,5 +1,5 @@
 /**
- * Approving a plan (`hub/ctx_plan_approve`): what its research staged becomes context, the plan's other implied changes
+ * Approving a plan (`hub/plan_approve`): what its research staged becomes context, the plan's other implied changes
  * are made, and everything is linked to the plan, so carrying the plan out (or trying again) reads the same context.
  * It runs as the person, in one run, and every write to context goes through context owners (`persist`, with the run),
  * so undoing the run puts every item back; the plan's own changes are put back by `undo` (`PlanApproveUndo`).

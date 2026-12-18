@@ -72,8 +72,8 @@ describe('the plan viewer\'s notes and knobs in the app', () => {
       const started = fakes.chat.api.startRun.calls.at(-1)?.[0];
       const fn = started?.fn ?? '';
       const who = IDS.actor.parse('act_ada');
-      const result = fn === 'hub/ctx_plan_knob' ? Json.parse(context.plans.knob(PlanKnobArgs.parse(started?.args), who))
-        : fn === 'hub/ctx_plan_approve' ? Json.parse(context.plans.approve(PlanApproveArgs.parse(started?.args), who)) : 'ok';
+      const result = fn === 'hub/plan_knob' ? Json.parse(context.plans.knob(PlanKnobArgs.parse(started?.args), who))
+        : fn === 'hub/plan_approve' ? Json.parse(context.plans.approve(PlanApproveArgs.parse(started?.args), who)) : 'ok';
       return Promise.resolve(runRecord({ id, fn: QualifiedName.parse(fn), status: 'done', outcome: { status: 'done', result } }));
     });
     const r = createAppRouter(fakes.stores.session, createMemoryHistory());
@@ -129,12 +129,12 @@ describe('the plan viewer\'s notes and knobs in the app', () => {
     const { chat, context, stores } = await start('/context?tab=plans');
     await click('[data-testid="plan-row-open"]');
     await chooseKnob(PLAN_Q.ready, 'Condense');
-    expect(chat.api.startRun.calls.at(-1)?.[0]).toEqual({ fn: 'hub/ctx_plan_knob', args: { run: SAMPLE_PLAN_RUN, question: PLAN_Q.ready, knob: 'condense' } });
+    expect(chat.api.startRun.calls.at(-1)?.[0]).toEqual({ fn: 'hub/plan_knob', args: { run: SAMPLE_PLAN_RUN, question: PLAN_Q.ready, knob: 'condense' } });
     expect(document.querySelector(`${question(PLAN_Q.ready)} h3`)?.textContent).toBe('When is it ready?');
     expect(stores.toasts.items.at(-1)).toMatchObject({ title: 'Condensed to 2 options.', action: 'Undo' });
     expect(document.querySelector(`${question(PLAN_Q.ready)} [data-testid="plan-knob-undo"]`)?.textContent).toContain('Undo condense');
     await click(`${question(PLAN_Q.ready)} [data-testid="plan-knob-undo"]`);
-    expect(chat.api.startRun.calls.at(-1)?.[0]).toEqual({ fn: 'hub/ctx_plan_knob', args: { run: SAMPLE_PLAN_RUN, question: PLAN_Q.ready, knob: 'undo' } });
+    expect(chat.api.startRun.calls.at(-1)?.[0]).toEqual({ fn: 'hub/plan_knob', args: { run: SAMPLE_PLAN_RUN, question: PLAN_Q.ready, knob: 'undo' } });
     expect(document.querySelector(`${question(PLAN_Q.ready)} h3`)?.textContent).toBe('When should the report be ready each week?');
     expect(document.querySelector(`${question(PLAN_Q.ready)} [data-testid="plan-knob-undo"]`)).toBeNull();
     expect(context.plans.knobs.map((args) => args.knob)).toEqual(['condense', 'undo']);
@@ -215,7 +215,7 @@ describe('the plan viewer\'s notes and knobs in the app', () => {
     await click(`[data-testid="model-picker"] [data-model="${model.id}"]`);
     expect(document.querySelector('[data-testid="new-plan-model-name"]')?.textContent).toBe(model.name);
     await click('[data-testid="new-plan-start"]');
-    expect(chat.api.invoke.calls.at(-1)?.[0]).toMatchObject({ fn: 'hub/ctx_plan', args: { description: 'Set up a shared calendar.', model: pickedName(model) } });
+    expect(chat.api.invoke.calls.at(-1)?.[0]).toMatchObject({ fn: 'hub/plan', args: { description: 'Set up a shared calendar.', model: pickedName(model) } });
   });
 });
 

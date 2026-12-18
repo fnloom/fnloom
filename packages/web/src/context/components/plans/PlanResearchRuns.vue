@@ -7,7 +7,7 @@ import { formatCost, type ContextPlan } from '@fnloom/core';
 
 defineProps<{ plan: Pick<ContextPlan, 'research'> }>();
 
-const STATUS_WORDS = { running: 'Researching', done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const satisfies Record<ContextPlan['research'][number]['status'], string>;
+const STATUS_WORDS = { waiting: 'Waiting for your approval', running: 'Researching', done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const satisfies Record<ContextPlan['research'][number]['status'], string>;
 </script>
 
 <template>

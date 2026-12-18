@@ -138,7 +138,7 @@ describe('ChatView', () => {
       fakes.chat.api.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({ id, status: 'running' })));
       fakes.chat.api.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [message({ turn: 'trn_plan', parts, runs: ['run_plan'] })] }));
     };
-    const planning = await start('/chat/ses_1', 1440, (fakes) => { ran(fakes, [{ type: 'invocation', run: 'run_plan', fn: 'hub/ctx_plan' }]); });
+    const planning = await start('/chat/ses_1', 1440, (fakes) => { ran(fakes, [{ type: 'invocation', run: 'run_plan', fn: 'hub/plan' }]); });
     expect(planning.app.find('[data-testid=pending-answer]').exists()).toBe(false);
     const asked = await start('/chat/ses_1', 1440, (fakes) => { ran(fakes, [{ type: 'text', text: 'Plan a game system' }]); });
     expect(asked.app.find('[data-testid=pending-answer]').exists()).toBe(true);

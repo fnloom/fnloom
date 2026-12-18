@@ -14,7 +14,7 @@ import { showsRows } from '../../components/tables/tables.ts';
 import { GROUP_KIND, type ViewPrefsStore } from './view-prefs.ts';
 
 /** Fns whose finished card stays open: its result is something the person works on (a plan to answer). */
-export const OPEN_RESULT_FNS: ReadonlySet<string> = new Set(['hub/ctx_plan', 'hub/ctx_plan_expand']);
+export const OPEN_RESULT_FNS: ReadonlySet<string> = new Set(['hub/plan', 'hub/plan_expand']);
 
 /** What a card's default needs to know about its run. */
 export interface CollapsibleRun {

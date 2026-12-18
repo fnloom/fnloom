@@ -1,11 +1,11 @@
 /**
- * Context plans (`hub/ctx_plan`): a decision tree of the questions a request
+ * Context plans (`hub/plan`): a decision tree of the questions a request
  * needs answered before a plan can be made. Each question is a context item (a `pending_plan` item until it is
  * answered, so it appears once however many branches or plans raise it), each with its options, and each option with
  * the questions it raises if it is chosen. A question can sit under several options, so the tree is a DAG.
  *
  * There is no separate plan record: the plan
- * is the saved result of the `hub/ctx_plan` run that made it, and answering, planning deeper and re-planning update
+ * is the saved result of the `hub/plan` run that made it, and answering, planning deeper and re-planning update
  * that result (`RunService.updateResult`), so its chat card always shows the plan as it is now.
  *
  * This module holds the shapes and the rules every reader applies: which questions are still in play once some are
@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { formatCost } from './money.ts';
 import { ContextAskedBy, ContextStatus } from './context-questions.ts';
 import { ContextGroupId } from './context-owners.ts';
-import { StagedClass, StagedMatch, STAGED_CLASSES } from './plan-research.ts';
+import { PlanResearchOptions, StagedClass, StagedMatch, STAGED_CLASSES } from './plan-research.ts';
 import { Provenance } from './provenance.ts';
 import { ActorId, QualifiedName, RunId, Timestamp, Usd } from './primitives.ts';
 
@@ -161,15 +161,18 @@ export const PlanStaged = z.object({
   /** The sources it cites (as on its `plan` origin), for the plan's export. */
   sources: z.array(Provenance).default([]),
   /**
-   * Its last re-check before approval (`hub/ctx_plan_approve`, items older than the plan agent's `recheckDays`): when,
+   * Its last re-check before approval (`hub/plan_approve`, items older than the plan agent's `recheckDays`): when,
    * and whether its source or class changed (then it waits for the person to confirm it; the diff is in its notes).
    */
   recheck: z.object({ at: Timestamp, changed: z.boolean() }).optional(),
 });
 export type PlanStaged = z.infer<typeof PlanStaged>;
 
-/** The research runs' statuses. */
-export const PLAN_RESEARCH_STATUSES = ['running', 'done', 'failed', 'stopped'] as const;
+/**
+ * The research runs' statuses: `waiting` for the person's approval on its card (a research `hub/plan` started), then
+ * `running`, and how it ended (`stopped`: a limit, or it never started: denied, its args refused, cancelled).
+ */
+export const PLAN_RESEARCH_STATUSES = ['waiting', 'running', 'done', 'failed', 'stopped'] as const;
 
 /** One research run of a plan: the question it focused on, how it went, and its summary. */
 export const PlanResearchRun = z.object({
@@ -217,22 +220,26 @@ export type ContextPlanInput = z.input<typeof ContextPlan>;
 
 // ─── Fns and endpoints ────────────────────────────────────────────────────────
 
-/** `hub/ctx_plan`: a plan for a request, within limits. */
-/** The model a planning call may ask for instead of the Plan role's (`hub/ctx_plan`, `hub/ctx_plan_expand`). */
-export const PlanModelArg = z.string().trim().min(1).max(200).describe('The model that writes the questions and options this time: a model the person may use (its id as the hub lists it) or a model category. Leave it out for the Plan role\'s model.');
+/** The model a planning call may ask for instead of the Plan role's (`hub/plan`, `hub/plan_expand`): the planner's. */
+export const PlanModelArg = z.string().trim().min(1).max(200).describe('The model that writes the questions and options this time (the planner\'s, not the research\'s): a model the person may use (its id as the hub lists it) or a model category. Leave it out for the Plan role\'s model.');
 
+/**
+ * `hub/plan`: a plan for a request, within limits; with `research`, the plan's research starts once the plan is
+ * written (`hub/plan_research` under the plan's run, waiting on its approval card).
+ */
 export const ContextPlanArgs = z.object({
   description: z.string().trim().min(1).max(4000).describe('What is to be planned, in the person\'s words with whatever they said about it: the more it says, the better the questions.'),
   limits: PlanLimitsArgs.optional(),
   model: PlanModelArg.optional(),
+  research: PlanResearchOptions.optional(),
 });
 export type ContextPlanArgs = z.infer<typeof ContextPlanArgs>;
 
 /** A plan by the run that made it. */
-export const ContextPlanRef = z.object({ run: RunId.describe('The run of hub/ctx_plan that made the plan (its id, such as run_01HZX3).') });
+export const ContextPlanRef = z.object({ run: RunId.describe('The run of hub/plan that made the plan (its id, such as run_01HZX3).') });
 export type ContextPlanRef = z.infer<typeof ContextPlanRef>;
 
-/** `hub/ctx_plan_get`: a plan as it is now, or its markdown export. */
+/** `hub/plan_get`: a plan as it is now, or its markdown export. */
 export const ContextPlanGetArgs = ContextPlanRef.extend({
   format: z.enum(['plan', 'markdown']).optional().describe('`plan` (the default): the plan itself; `markdown`: the questions, answers and what was ruled out, as markdown to read or share.'),
 });
@@ -273,7 +280,7 @@ export const ContextAnswerResult = z.object({
 });
 export type ContextAnswerResult = z.infer<typeof ContextAnswerResult>;
 
-/** `hub/ctx_plan_expand`: plan deeper under a question (or the whole plan), with its own limits; `replan` writes the options under it again. */
+/** `hub/plan_expand`: plan deeper under a question (or the whole plan), with its own limits; `replan` writes the options under it again. */
 export const ContextPlanExpandArgs = ContextPlanRef.extend({
   under: QualifiedName.optional().describe('The question to plan deeper under, by its context name; leave out to go on with the whole plan.'),
   replan: z.boolean().optional().describe('Write the options of the open questions under it again, taking the answers given since into account (after an answer changed).'),

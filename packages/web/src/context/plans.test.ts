@@ -1,5 +1,5 @@
 /**
- * Plans in the app (`hub/ctx_plan`): the outline and graph logic (pure), the plan's chat card (the hub's own result
+ * Plans in the app (`hub/plan`): the outline and graph logic (pure), the plan's chat card (the hub's own result
  * renderer, through the renderer runtime as the chat mounts it), and the plan modal and the Context page's Plans tab
  * mounted in the app on the sample plan: picking options (several), the person's words, a ruled-out question's reason,
  * the graph, and "New plan".
@@ -15,7 +15,7 @@ import { HUB_CLIENT } from '../chat/state/hub-client.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeStores } from '../test/fakes.ts';
 import {
-  approvedLine, approveSelected, asksChoice, exportName, graphOpening, NODE_H, NODE_W, outlineItems, outlineRows, overlaps, planGraph, planLine, provenanceChip, questionState, ruledOutLine, stagedSections, stagedWaiting,
+  approvedLine, approveSelected, asksChoice, exportName, graphOpening, NODE_H, NODE_W, outlineItems, outlineRows, overlaps, planGraph, planLine, provenanceChip, questionState, researchLine, ruledOutLine, stagedSections, stagedWaiting,
   wrapLabel,
 } from './logic/plans.ts';
 import PlanQuestionRow from './components/plans/PlanQuestionRow.vue';
@@ -166,7 +166,7 @@ describe('a plan\'s staged context', () => {
 });
 
 describe('the plan card in the chat', () => {
-  it('is the hub\'s result renderer for hub/ctx_plan: the description, the counts, and Plan deeper running ctx_plan_expand in the chat', async () => {
+  it('is the hub\'s result renderer for hub/plan: the description, the counts, and Plan deeper running plan_expand in the chat', async () => {
     const invoked: Array<{ fn: string; args: Json }> = [];
     const runtime = new ClientRuntime({
       online: () => true, act: () => Promise.reject(new Error('no actions')), submit: () => Promise.reject(new Error('no forms')), follow: () => Promise.reject(new Error('no deliveries')),
@@ -174,8 +174,8 @@ describe('the plan card in the chat', () => {
     });
     runtime.register(HUB_CLIENT);
     const plan = samplePlan(NOW);
-    const view = runtime.resultView({ fn: QualifiedName.parse('hub/ctx_plan'), kind: undefined, run: SAMPLE_PLAN_RUN, args: { description: plan.description }, result: Json.parse(ContextPlan.parse(plan)), title: 'Plan' });
-    if (view === undefined) throw new Error('the hub has a result renderer for ctx_plan');
+    const view = runtime.resultView({ fn: QualifiedName.parse('hub/plan'), kind: undefined, run: SAMPLE_PLAN_RUN, args: { description: plan.description }, result: Json.parse(ContextPlan.parse(plan)), title: 'Plan' });
+    if (view === undefined) throw new Error('the hub has a result renderer for plan');
     const card = mount(view.component, { props: view.props });
     expect(card.get('[data-testid="plan-card"]').text()).toContain('Move the team\'s weekly report');
     expect(card.get('[data-testid="plan-card-counts"]').text()).toBe('2 answered · 3 open · 2 decisions to make now · 2 ruled out');
@@ -184,11 +184,31 @@ describe('the plan card in the chat', () => {
     await card.get('[data-testid="plan-card-deeper"]').trigger('click');
     await flushPromises();
     // the card's own run goes with it (`invoke`'s run: what ran it, for a rerun's approval)
-    expect(invoked).toEqual([{ fn: 'hub/ctx_plan_expand', args: { run: SAMPLE_PLAN_RUN }, run: SAMPLE_PLAN_RUN }]);
+    expect(invoked).toEqual([{ fn: 'hub/plan_expand', args: { run: SAMPLE_PLAN_RUN }, run: SAMPLE_PLAN_RUN }]);
     // a limit that stopped it says so
-    const limited = runtime.resultView({ fn: QualifiedName.parse('hub/ctx_plan'), kind: undefined, run: SAMPLE_PLAN_RUN, args: { description: plan.description }, result: Json.parse(ContextPlan.parse({ ...plan, stop: 'open_questions' })), title: 'Plan' });
+    const limited = runtime.resultView({ fn: QualifiedName.parse('hub/plan'), kind: undefined, run: SAMPLE_PLAN_RUN, args: { description: plan.description }, result: Json.parse(ContextPlan.parse({ ...plan, stop: 'open_questions' })), title: 'Plan' });
     if (limited === undefined) throw new Error('renderer');
     expect(mount(limited.component, { props: limited.props }).get('[data-testid="plan-card-stop"]').text()).toContain('Stopped at the open-question limit');
+  });
+
+  it('shows the plan\'s latest research: waiting on its card (made with hub/plan\'s research), running, or how it ended', () => {
+    const plan = samplePlan(NOW);
+    const entry = { run: RunId.parse('run_research'), cost: 0, time: 0, questions: [] };
+    expect(researchLine({ research: [] })).toBe('');
+    expect(researchLine({ research: [{ ...entry, status: 'waiting' }] })).toContain('waiting for your approval');
+    expect(researchLine({ research: [{ ...entry, status: 'running' }] })).toBe('Researching this plan…');
+    expect(researchLine({ research: [{ ...entry, status: 'stopped', stop: 'cancelled', summary: 'Not now.' }] })).toBe('Research stopped: Not now.');
+    const runtime = new ClientRuntime({
+      online: () => true, act: () => Promise.reject(new Error('no actions')), submit: () => Promise.reject(new Error('no forms')), follow: () => Promise.reject(new Error('no deliveries')),
+      invoke: () => Promise.reject(new Error('no runs')),
+    });
+    runtime.register(HUB_CLIENT);
+    const waiting = ContextPlan.parse({ ...plan, research: [{ ...entry, status: 'waiting' }] });
+    const view = runtime.resultView({ fn: QualifiedName.parse('hub/plan'), kind: undefined, run: SAMPLE_PLAN_RUN, args: { description: plan.description }, result: Json.parse(waiting), title: 'Plan' });
+    if (view === undefined) throw new Error('renderer');
+    const line = mount(view.component, { props: view.props }).get('[data-testid="plan-card-research"]');
+    expect(line.attributes('data-state')).toBe('waiting');
+    expect(line.text()).toContain('Research is waiting for your approval');
   });
 });
 
@@ -298,7 +318,7 @@ describe('the plan modal and the Plans tab', () => {
     expect(document.querySelector('[data-testid="plan-outline"]')).not.toBeNull();
   });
 
-  it('offers New plan, which starts hub/ctx_plan in a new chat', async () => {
+  it('offers New plan, which starts hub/plan in a new chat', async () => {
     const { chat, router } = await start('/context');
     await click('[data-testid="context-new-plan"]');
     const area = document.querySelector<HTMLTextAreaElement>('[data-testid="new-plan-description"] textarea');
@@ -308,7 +328,7 @@ describe('the plan modal and the Plans tab', () => {
     await flushPromises();
     await click('[data-testid="new-plan-start"]');
     await flushPromises();
-    expect(chat.api.invoke.calls.at(-1)?.[0]).toMatchObject({ fn: 'hub/ctx_plan', args: { description: 'Set up a shared calendar for the team.' } });
+    expect(chat.api.invoke.calls.at(-1)?.[0]).toMatchObject({ fn: 'hub/plan', args: { description: 'Set up a shared calendar for the team.' } });
     await vi.waitFor(() => { expect(router.currentRoute.value.path).toBe('/chat/ses_new'); }, { timeout: 10_000 });
   });
 });

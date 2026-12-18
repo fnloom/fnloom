@@ -1,5 +1,5 @@
 /**
- * Plans (`hub/ctx_plan`) against the mock hub's sample plan: its card in
+ * Plans (`hub/plan`) against the mock hub's sample plan: its card in
  * the chat (answered · open · decisions to make now), the plan modal's outline with answered questions and the ones a
  * pick ruled out gathered into collapsed rows (one opened),
  * its graph, and the Context page's Plans tab with New plan. The desktop shots are at 1280px wide; every shot in light

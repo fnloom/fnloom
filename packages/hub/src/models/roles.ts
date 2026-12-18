@@ -25,7 +25,7 @@ export interface RoleDefaults {
   readonly FNLOOM_TRANSCRIBE_MODEL: string;
   /** The dictation role's model; empty or absent: the browser's own speech recognition (no model call). */
   readonly FNLOOM_DICTATION_MODEL?: string;
-  /** The plan role's model (`hub/ctx_plan`); empty or absent leaves the role off. */
+  /** The plan role's model (`hub/plan`); empty or absent leaves the role off. */
   readonly FNLOOM_PLAN_MODEL?: string;
   /** The decide role's model (a decision model, e.g. typesafe/jev-1.14 on OpenRouter); empty or absent leaves it off. */
   readonly FNLOOM_DECIDE_MODEL?: string;

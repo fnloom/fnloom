@@ -68,7 +68,7 @@ async function rig(ratings: Ratings = {}) {
   });
   const planRun = r.planRuns.add(PLAN_FN, { description: plan.description }, Json.parse(plan));
   const target = personGroupId(ALICE);
-  const research = runRow({ fn: 'hub/ctx_plan_research', args: { run: planRun.id, sources: { context: 'all' }, systems: 'all', target } });
+  const research = runRow({ fn: 'hub/plan_research', args: { run: planRun.id, sources: { context: 'all' }, systems: 'all', target } });
   const web = runRow({ fn: 'web/fetch', parent: research.id, args: { url: DOCS }, result: { text: 'At most 10,000 rows per export.' } });
   const file = runRow({ fn: 'fs/read', parent: research.id, args: { path: 'docs/limits.md' }, system: 'fs', instance: 'laptop' });
   const tool = runRow({ fn: 'hub/plan_stage', parent: research.id });
