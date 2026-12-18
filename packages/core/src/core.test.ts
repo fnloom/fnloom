@@ -6,7 +6,7 @@ import {
   ProviderConfig, ProviderInput, ProviderKind, RunControl, RunControlAction, SessionControlAction, SessionId, isIdKind,
   isHeardSystemStatus, mintId, qualify, runsSlice, settingsSlice, splitName, systemLinkSpec, systemsSlice,
   contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextSlice, contextorSlice, mcpsSlice, metricsSlice, modelsSlice, packagingSlice, resourcesSlice, querySlice, suggestionsSlice, autoPairSlice,
-  accessSlice, connectionsSlice, pickerSlice, calendarSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice, identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, llmFnsSlice, vaultSlice, compactionSlice, chatViewSlice, extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice, hubEventsSlice, chatgptPlanSlice,
+  accessSlice, connectionsSlice, pickerSlice, calendarSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice, identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, modelWaitSlice, llmFnsSlice, vaultSlice, compactionSlice, chatViewSlice, extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice, hubEventsSlice, chatgptPlanSlice,
 } from './index.ts';
 
 describe('ids', () => {
@@ -154,7 +154,7 @@ describe('specs', () => {
       authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
       resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice, querySlice, suggestionsSlice, autoPairSlice,
       accessSlice, connectionsSlice, pickerSlice, calendarSlice, approvalsSlice, registriesSlice, fnsSlice, explorerSlice, reviewSlice, graphSlice, injectionsSlice,
-      identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice,
+      identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, modelWaitSlice,
       llmFnsSlice, vaultSlice, compactionSlice, chatViewSlice, extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice, hubEventsSlice, chatgptPlanSlice,
     ];
     const fromSlices = slices.flatMap((slice) => Object.entries(slice.endpoints));

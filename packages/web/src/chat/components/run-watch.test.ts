@@ -1,5 +1,5 @@
 /**
- * Watching a run live and the run details' overview (2026-12-17, Phil: "the plan fn instance should obviously let me
+ * Watching a run live and the run details' overview (2026-12-17, asked for: "the plan fn instance should obviously let me
  * watch the live chat in some way"; "asked and returned … overtop their section"):
  * - Asked and Returned each sit above their value, full width; the short facts stay a compact list;
  * - what each kind of run offers to watch, said plainly: a plan ("Watch the plan" while it is written, "Open the plan"

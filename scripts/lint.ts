@@ -21,12 +21,15 @@ export const LINT_AREAS: readonly string[] = [...workspaces, 'scripts', 'e2e', '
 /** The heap each area's ESLint gets, in MB. */
 const HEAP_MB = 6_144;
 
+/** Areas whose type-aware run needs more than that: the hub's outgrew 6 GB (out of memory before 0.14.0). */
+const AREA_HEAP_MB: Readonly<Record<string, number>> = { 'packages/hub': 12_288 };
+
 const eslint = join(ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js');
 const extra = process.argv.slice(2);
 const failed: string[] = [];
 for (const area of LINT_AREAS) {
   const started = performance.now();
-  const run = spawnSync(process.execPath, [`--max-old-space-size=${HEAP_MB}`, eslint, area, ...extra], { cwd: ROOT, stdio: 'inherit' });
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${AREA_HEAP_MB[area] ?? HEAP_MB}`, eslint, area, ...extra], { cwd: ROOT, stdio: 'inherit' });
   const took = Math.round(performance.now() - started);
   if (run.status !== 0) { failed.push(area); }
   console.info('lint.area', { area, ok: run.status === 0, took });

@@ -65,7 +65,9 @@ describe('signing in and the systems', () => {
 });
 
 describe('finding things', () => {
-  it('suggests fns from the embedding of a draft message', async () => {
+  it('suggests fns from the embedding of a draft message', async (ctx) => {
+    // suggestions come from the index's search by meaning: skipped without an embedder (no Ollama answering)
+    if (!(await me.hub.call('embedder', {})).meaning) { ctx.skip(); }
     const suggestions = await waitFor('fs/read to be indexed', async () => {
       const found = await me.hub.call('suggest', { session: id(), text: 'show me what is inside a text file', limit: 8 });
       return found.some((s) => s.kind === 'fn' && s.name === fsFn('read')) ? found : undefined;
