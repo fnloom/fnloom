@@ -250,9 +250,11 @@ async function choose(value: string): Promise<void> {
   await keep();
 }
 
-/** Whether a cell has a dropdown (its list validation). */
+/** Whether a cell shows its dropdown's mark: it has a list validation and a value, or it is the picked cell. */
 function listed(row: number, col: number): boolean {
-  return sheet.value !== undefined && validationAt(sheet.value, row, col)?.list !== undefined;
+  if (sheet.value === undefined || validationAt(sheet.value, row, col)?.list === undefined) { return false; }
+  const key = a1({ row, col });
+  return picked.value === key || sheet.value.cells[key] !== undefined;
 }
 
 /** What a tab says on hover: protection, when the sheet has it. */
@@ -363,7 +365,7 @@ const charts = computed(() => (sheet.value?.charts ?? []).map((chart) => ({
 .grid td.listed { padding-right: 16px; }
 .grid td.listed::before { content: '\25BE'; position: absolute; right: 4px; color: var(--text-faint); font-size: 10px; }
 .icon { margin-right: 4px; font-size: 0.85em; }
-.link { color: #1d4ed8; text-decoration: underline; }
+.link { color: var(--accent, #1d4ed8); text-decoration: underline; }
 .sr-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chart { min-width: 0; }
 .named, .problem { margin: 0; font-size: var(--text-sm); }
