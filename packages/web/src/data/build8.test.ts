@@ -309,7 +309,7 @@ describe('item history', () => {
     expect(versions.map((v) => v.text())).toEqual([expect.stringContaining('#3'), expect.stringContaining('#2'), expect.stringContaining('#1')]);
     expect(versions[0]?.text()).toContain('Added while running');
     await versions[0]?.trigger('click');
-    expect(wrapper.text()).toContain('"version": 3');
+    expect(wrapper.text()).toContain('version:3');
   });
 
   it('draws nothing where no history is provided', () => {
