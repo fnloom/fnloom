@@ -732,6 +732,7 @@ export class StoreTurnService implements TurnService {
     });
     if (claimed === undefined || claimed.now.session === undefined) { return false; }
     const { was, now: turn } = claimed;
+    const sessionId = claimed.now.session;
     const held = (await allRows(store.table('messages'), { where: { turn: id } })).filter((message) => message.hold?.state === 'waiting');
     for (const message of held) {
       if (message.hold === undefined) { continue; }
@@ -746,7 +747,7 @@ export class StoreTurnService implements TurnService {
       if (was.owed === true && agent !== undefined) { await this.followUp({ turn: id, agent }); }
       return true;
     }
-    const session = await this.#parts.sessions.save(turn.session, { status: 'running' });
+    const session = await this.#parts.sessions.save(sessionId, { status: 'running' });
     await this.#wake(await runningChat(store, session), turn, answerers);
     return true;
   }
