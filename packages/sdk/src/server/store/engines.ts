@@ -12,7 +12,10 @@
  * (`STORE_DRIVER_MODULES`), and the installer fetches them beside a zip's bundle. The base package ships without
  * `pg`, `tedious` and `tarn`: a system that runs from its source folder gets them from the hub, which installs them
  * into its drivers folder when the store is placed in Postgres or SQL Server (`FNLOOM_STORE_DRIVERS`), and `load`
- * looks there when the system has none of its own.
+ * looks there when the system has none of its own. better-sqlite3 and sqlite-vec are found there the same way: a
+ * built system the hub runs from a folder with no `node_modules` above it (one an extension package carries) gets the
+ * hub's own copies, which the hub links into that folder (`<drivers>/sqlite`) before it starts the system, built for
+ * the Node it runs.
  */
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
@@ -23,7 +26,7 @@ import {
   CompiledQuery, Kysely, MssqlDialect, PostgresDialect, SqliteDialect, SqliteDriver, sql,
   type DatabaseConnection, type Driver, type KyselyPlugin, type MssqlDialectConfig, type PostgresPool,
 } from 'kysely';
-import { STORE_SNAPSHOTS, StoreSnapshotName, type ExternalEngine, type StoreEngine, type StoreMeasure } from '@fnloom/core';
+import { STORE_SNAPSHOTS, STORE_SQLITE_DRIVERS, STORE_SQLITE_LINKS, StoreSnapshotName, type ExternalEngine, type StoreEngine, type StoreMeasure } from '@fnloom/core';
 import { measureExternal, measureSqlite } from './measure.ts';
 import type { HubAccess } from '../link.ts';
 import { LinkDialect } from './link-driver.ts';
@@ -39,6 +42,9 @@ import type { AnyKysely, StorePlace } from './vectors.ts';
  * better-sqlite3 and sqlite-vec always, pg for Postgres, tedious and tarn for SQL Server.
  */
 export const STORE_DRIVER_MODULES = ['better-sqlite3', 'sqlite-vec', 'pg', 'tedious', 'tarn'] as const;
+
+/** The drivers of a store with the system (SQLite with sqlite-vec), which every system with a store lists. */
+export const SQLITE_DRIVER_MODULES = STORE_SQLITE_DRIVERS;
 
 /** An open store connection: Kysely over it, where its tables are, and what its engine can do besides. */
 export interface StoreConnection {
@@ -99,24 +105,29 @@ function resolvedIn(dir: string, name: string): string | undefined {
 
 /**
  * Load one of the store's driver packages: the system's own (beside its bundle, or the repository's), else the one
- * the hub installed in its drivers folder (`drivers`), saying what to do when neither is there.
+ * the hub keeps in its drivers folder (`drivers`), saying what to do when neither is there. SQLite's are looked for
+ * where the hub links its own (`<drivers>/sqlite`, `STORE_SQLITE_LINKS`), which finds the drivers folder's own
+ * `node_modules` next. `importer` is a test's.
  */
-async function load<N extends (typeof STORE_DRIVER_MODULES)[number]>(name: N, drivers?: string): Promise<DriverModules[N]> {
+export async function loadStoreDriver<N extends (typeof STORE_DRIVER_MODULES)[number]>(name: N, drivers?: string, importer: (name: string) => Promise<unknown> = importByName): Promise<DriverModules[N]> {
   let missing: unknown;
   try {
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the package named is the one `DriverModules` describes
-    return await importByName(name) as DriverModules[N];
+    return await importer(name) as DriverModules[N];
   } catch (error) {
     missing = error;
   }
-  const there = drivers === undefined ? undefined : resolvedIn(drivers, name);
+  const sqlite = STORE_SQLITE_DRIVERS.some((driver) => driver === name);
+  const there = drivers === undefined ? undefined : resolvedIn(sqlite ? join(drivers, STORE_SQLITE_LINKS) : drivers, name);
   if (there !== undefined) {
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- as above, from the hub's drivers folder
-    return await importByName(there) as DriverModules[N];
+    return await importer(there) as DriverModules[N];
   }
   const where = drivers === undefined
     ? "list it in system.json's server.external"
-    : `the hub installs it into ${drivers} when the store is placed in that database, so place it again, or run npm install --prefix "${drivers}" ${name}`;
+    : sqlite
+      ? `the hub links its own copy into ${join(drivers, STORE_SQLITE_LINKS)} when it starts a system whose system.json lists it in server.external, so restart the system from the hub`
+      : `the hub installs it into ${drivers} when the store is placed in that database, so place it again, or run npm install --prefix "${drivers}" ${name}`;
   throw new Error(`The store needs the ${name} package, which isn't installed: ${where} (${missing instanceof Error ? missing.message : String(missing)}).`, { cause: missing });
 }
 
@@ -151,10 +162,13 @@ class ImmediateDialect extends SqliteDialect {
   }
 }
 
-/** Open a SQLite file with sqlite-vec loaded, WAL, and a busy timeout. */
-export async function openSqliteFile(file: string): Promise<BetterSqlite3.Database> {
-  const { default: Database } = await load('better-sqlite3');
-  const vec = await load('sqlite-vec');
+/**
+ * Open a SQLite file with sqlite-vec loaded, WAL, and a busy timeout. better-sqlite3 and sqlite-vec are the system's
+ * own, else the hub's in its drivers folder (`drivers`, `FNLOOM_STORE_DRIVERS`).
+ */
+export async function openSqliteFile(file: string, drivers?: string): Promise<BetterSqlite3.Database> {
+  const { default: Database } = await loadStoreDriver('better-sqlite3', drivers);
+  const vec = await loadStoreDriver('sqlite-vec', drivers);
   const database = new Database(file);
   vec.load(database);
   database.pragma('busy_timeout = 5000');
@@ -232,9 +246,9 @@ export function localStorePaths(dataDir: string): LocalStorePaths {
   return { dir, file: join(dir, 'store.db'), snapshots: join(dir, 'snapshots'), backups: join(dir, 'backups'), moving: join(dir, 'moving') };
 }
 
-/** Open any SQLite file as a store connection (a move's copy), without snapshots. */
-export async function openSqliteStore(file: string): Promise<StoreConnection> {
-  const database = await openSqliteFile(file);
+/** Open any SQLite file as a store connection (a move's copy), without snapshots; `drivers` as `openSqliteFile`'s. */
+export async function openSqliteStore(file: string, drivers?: string): Promise<StoreConnection> {
+  const database = await openSqliteFile(file, drivers);
   const { db, plugin } = storeKysely(new ImmediateDialect(database), 'sqlite');
   return {
     db, plugin, place: { engine: 'sqlite' },
@@ -245,11 +259,11 @@ export async function openSqliteStore(file: string): Promise<StoreConnection> {
   };
 }
 
-/** Open the store with the system: SQLite in the data folder. */
-export async function openLocalStore(dataDir: string, now: () => number): Promise<StoreConnection> {
+/** Open the store with the system: SQLite in the data folder; `drivers` as `openSqliteFile`'s. */
+export async function openLocalStore(dataDir: string, now: () => number, drivers?: string): Promise<StoreConnection> {
   const paths = localStorePaths(dataDir);
   await mkdir(paths.dir, { recursive: true });
-  const database = await openSqliteFile(paths.file);
+  const database = await openSqliteFile(paths.file, drivers);
   const { db, plugin } = storeKysely(new ImmediateDialect(database), 'sqlite');
   // Kysely closes the file only once it has used it; a store opened and closed unused is closed here
   const closeLocal = async (): Promise<void> => {
@@ -388,15 +402,15 @@ export async function openExternalStore(engine: ExternalEngine, connection: stri
 
 /** Kysely's Postgres dialect over a `pg` pool. */
 async function postgresDialect(connection: string, drivers?: string): Promise<PostgresDialect> {
-  const pg = await load('pg', drivers);
+  const pg = await loadStoreDriver('pg', drivers);
   return new PostgresDialect({ pool: new pg.default.Pool({ connectionString: connection, max: 10 }) });
 }
 
 /** Kysely's SQL Server dialect over `tedious` connections pooled by `tarn`. */
 async function sqlServerDialect(connection: string, drivers?: string): Promise<MssqlDialect> {
   const parts = SqlServerUrl.parse(connection);
-  const tedious = await load('tedious', drivers);
-  const tarn = await load('tarn', drivers);
+  const tedious = await loadStoreDriver('tedious', drivers);
+  const tarn = await loadStoreDriver('tarn', drivers);
   return new MssqlDialect({
     tarn: { ...tarn, options: { min: 0, max: 10 } },
     tedious: {

@@ -44,6 +44,7 @@ import type { InstallInput, LinkService, PairingService, Supervisor } from './in
 import { KEY_FILE, makeKeyPair, randomToken } from './keys.ts';
 import { packageHome, type Installer, type SystemPackage } from './process.ts';
 import type { InstanceKeeper } from './status.ts';
+import type { StoreDrivers } from '../stores/drivers.ts';
 import type { SystemStores } from '../stores/service.ts';
 
 /**
@@ -122,6 +123,11 @@ export interface SupervisorOptions {
   readonly settings: SupervisorSettings;
   /** Where an installed instance's store lives (`InstallInput.store`): checked before installing, kept before it starts. */
   readonly stores?: Pick<SystemStores, 'check' | 'place'>;
+  /**
+   * The hub's store drivers (`stores/drivers.ts`): before an instance starts, the SQLite drivers its `system.json`
+   * lists are linked into the drivers folder when its own folder has none (a built system an extension carries).
+   */
+  readonly drivers?: Pick<StoreDrivers, 'ensureSqlite'>;
 }
 
 /** One running process. */
@@ -370,6 +376,13 @@ export class ProcessSupervisor implements Supervisor {
       return;
     }
     if (installed.status === 'disabled') { this.#crashes.forget(key); }
+    // a store's SQLite drivers, when its folder has none: the hub's own, linked in (a failure leaves the store to say so)
+    const cwd = installed.command.cwd;
+    if (cwd !== undefined) {
+      await this.#options.drivers?.ensureSqlite(cwd).catch((error: unknown) => {
+        this.#options.log.warn('supervisor.drivers.failed', { system: ref.system, instance: ref.instance, error: messageOf(error) });
+      });
+    }
     const gate = this.#options.network.gate(await this.#allowed(ref), (refusal) => { this.#refusedHost(ref, refusal.host, `${refusal.host}:${String(refusal.port)}`); });
     const url = await gate.start();
     let process: SupervisedProcess;

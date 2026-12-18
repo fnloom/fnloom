@@ -56,7 +56,7 @@ export interface StoreKeeperParts {
    * store in memory, or in a folder of its own. The other placements still open on the real engines.
    */
   readonly connectLocal?: () => Promise<StoreConnection>;
-  /** The hub's drivers folder (`FNLOOM_STORE_DRIVERS`): a store in Postgres or SQL Server finds its driver there when the system has none. */
+  /** The hub's drivers folder (`FNLOOM_STORE_DRIVERS`): a store finds its driver there (SQLite's, Postgres', SQL Server's) when the system has none. */
   readonly drivers?: string | undefined;
   /** How often a ready store's tables are counted again for the Storage panel (`STORE_MEASURE_EVERY`). */
   readonly measureEvery?: number;
@@ -347,7 +347,7 @@ export class StoreKeeper {
   #connect(open: StoreOpen): Promise<StoreConnection> {
     const { dataDir, hub, now, signal, decl, connectLocal, drivers } = this.#parts;
     switch (open.placement) {
-      case 'system': return connectLocal === undefined ? openLocalStore(dataDir, now) : connectLocal();
+      case 'system': return connectLocal === undefined ? openLocalStore(dataDir, now, drivers) : connectLocal();
       case 'hub': return openHubStore(hub, signal);
       case 'external': return openExternalStore(open.engine, open.connection, open.schema, decl.vectors, drivers);
     }

@@ -11,14 +11,23 @@
  *
  * Nothing is installed when the driver already resolves from the system's own folder or the drivers folder. A system
  * the hub didn't install (it runs elsewhere) brings its own; the hub can't install into its machine.
+ *
+ * A store with the system needs SQLite's drivers (better-sqlite3 and sqlite-vec, which carry native code), and every
+ * system with a store lists them in its `server.external`. A zip gets them installed beside its bundle, and a system
+ * that runs from a checkout or the package's `systems/` resolves them from the `node_modules` above it; a built system
+ * run from a folder with nothing above it (one an extension package carries) has neither. For it, before the supervisor
+ * starts it, the hub links its own copies into `<drivers>/sqlite/node_modules` (`ensureSqlite`, `STORE_SQLITE_LINKS`,
+ * apart from the folder npm installs into, so an install never prunes them): the very ones the hub loads, so they are
+ * built for the Node that runs the system (the hub's), and nothing is downloaded. A link left by an older hub
+ * (its folder gone, or another version's) is pointed at this hub's copy again.
  */
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, realpath, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { STORE_ENGINE_DRIVERS, STORE_DRIVER_RANGES, instanceLabel, type ExternalEngine, type InstanceRecord, type InstanceRef } from '@fnloom/core';
+import { STORE_ENGINE_DRIVERS, STORE_DRIVER_RANGES, STORE_SQLITE_DRIVERS, STORE_SQLITE_LINKS, instanceLabel, type ExternalEngine, type InstanceRecord, type InstanceRef } from '@fnloom/core';
 import { readManifest } from '../link/process.ts';
 
 /** The refusal code when the hub couldn't install a driver an external store needs. */
@@ -35,10 +44,28 @@ export interface StoreDriversOptions {
   readonly dir: string;
   readonly installer: DriverInstaller;
   readonly log: Logger;
+  /** Where the hub's own copy of a SQLite driver is (default `hubPackageDir`): a test's. */
+  readonly hubPackage?: (name: SqliteDriver) => string | undefined;
 }
 
 /** The engine's name as an admin knows it. */
 const ENGINE_NAME: Readonly<Record<ExternalEngine, string>> = { postgres: 'Postgres', sqlserver: 'SQL Server' };
+
+/** SQLite's drivers, which a store with the system loads and every system with a store lists in `server.external`. */
+export type SqliteDriver = (typeof STORE_SQLITE_DRIVERS)[number];
+
+/** The folder of a package the hub itself loads (its own copy, built for the Node it runs on); undefined without one. */
+export function hubPackageDir(name: string): string | undefined {
+  let at: string;
+  try {
+    at = dirname(createRequire(import.meta.url).resolve(name));
+  } catch {
+    return undefined;
+  }
+  // up from its entry to its own package.json (sqlite-vec's exports leave its package.json out of resolve)
+  while (!existsSync(join(at, 'package.json')) && dirname(at) !== at) { at = dirname(at); }
+  return at;
+}
 
 /** Whether a package resolves from a folder, as Node would resolve it for code in that folder. */
 function resolvesFrom(dir: string, name: string): boolean {
@@ -78,6 +105,46 @@ export class StoreDrivers {
     const run = this.#queue.then(() => this.#install(ref, engine, specs));
     this.#queue = run.catch(() => undefined);
     await run;
+  }
+
+  /**
+   * Make sure a system the hub runs from `systemDir` can load the SQLite drivers its `system.json` lists in
+   * `server.external`: nothing when they resolve from its folder; otherwise the hub's own copies are linked into
+   * `<drivers>/sqlite/node_modules` (a junction on Windows), where the SDK looks next (`FNLOOM_STORE_DRIVERS`). A
+   * folder there that isn't a link (an admin's own install) is left alone. Returns the drivers it linked.
+   */
+  async ensureSqlite(systemDir: string): Promise<SqliteDriver[]> {
+    const listed = await readManifest(systemDir).then((manifest) => Object.keys(manifest.server.external)).catch((): string[] => []);
+    const needed = STORE_SQLITE_DRIVERS.filter((name) => listed.includes(name) && !resolvesFrom(systemDir, name));
+    if (needed.length === 0) { return []; }
+    const run = this.#queue.then(() => this.#linkSqlite(needed));
+    this.#queue = run.catch(() => undefined);
+    return await run;
+  }
+
+  async #linkSqlite(names: readonly SqliteDriver[]): Promise<SqliteDriver[]> {
+    const { dir, log } = this.#options;
+    const own = this.#options.hubPackage ?? hubPackageDir;
+    const linked: SqliteDriver[] = [];
+    for (const name of names) {
+      const target = own(name);
+      if (target === undefined) {
+        log.warn('stores.drivers.sqlite-missing', { package: name, error: 'the hub has no copy of its own to link' });
+        continue;
+      }
+      const link = join(dir, STORE_SQLITE_LINKS, 'node_modules', name);
+      const [at, wanted] = await Promise.all([realpath(link).catch(() => undefined), realpath(target)]);
+      if (at === wanted) { continue; }
+      const found = await lstat(link).catch(() => undefined);
+      if (found !== undefined && !found.isSymbolicLink()) { continue; }
+      // only the link itself goes (unlink, else rmdir for a junction): never what it points at
+      if (found !== undefined) { await unlink(link).catch(() => rmdir(link)); }
+      await mkdir(dirname(link), { recursive: true });
+      await symlink(wanted, link, process.platform === 'win32' ? 'junction' : 'dir');
+      linked.push(name);
+      log.info('stores.drivers.linked', { package: name, from: wanted, into: link });
+    }
+    return linked;
   }
 
   async #install(ref: InstanceRef, engine: ExternalEngine, specs: readonly string[]): Promise<void> {

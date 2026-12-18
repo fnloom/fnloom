@@ -47,6 +47,8 @@ export interface StoreMoverParts {
   readonly log: ScopedLog;
   readonly now: () => number;
   readonly signal: AbortSignal;
+  /** The hub's drivers folder (`FNLOOM_STORE_DRIVERS`), where SQLite's drivers are found when the system has none. */
+  readonly drivers?: string | undefined;
 }
 
 /** What a finished copy carried. */
@@ -220,12 +222,12 @@ export class StoreMover {
       targetFile = sourceFile;
       copied = { tables: 0, rows: 0, bytes: (await stat(sourceFile)).size };
     } else {
-      const source = sqliteFrom ? await openSqliteStore(sourceFile) : await this.#parts.keeper.connect(from);
+      const source = sqliteFrom ? await openSqliteStore(sourceFile, this.#parts.drivers) : await this.#parts.keeper.connect(from);
       let target: StoreConnection | undefined;
       try {
         if (sqliteTo) {
           targetFile = join(paths.moving, 'target.db');
-          target = await openSqliteStore(targetFile);
+          target = await openSqliteStore(targetFile, this.#parts.drivers);
         } else {
           target = await this.#parts.keeper.connect(to);
         }
@@ -245,7 +247,7 @@ export class StoreMover {
   /** A whole copy of the store with the system (`VACUUM INTO`), from its file, which the keeper has closed. */
   async #vacuumLocal(dest: string): Promise<void> {
     const paths = localStorePaths(this.#parts.dataDir);
-    const database = await openSqliteFile(paths.file);
+    const database = await openSqliteFile(paths.file, this.#parts.drivers);
     try {
       database.prepare('vacuum into ?').run(dest);
     } finally {

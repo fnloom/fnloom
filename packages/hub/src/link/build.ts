@@ -189,7 +189,7 @@ export function buildSystems(options: SystemsOptions) {
   const output = new MemorySystemOutput({ bus, clock });
   const supervisor = new ProcessSupervisor({
     store, log, clock, links: connections, pairing, config, instances, launcher: options.launcher, installer, network: grantedNetwork(grants, bus, async (system) => (await allRows(store.table('connections'), { where: { system } }))
-      .flatMap((row) => (row.status === 'connected' && row.server !== undefined ? [row.server] : []))), stores,
+      .flatMap((row) => (row.status === 'connected' && row.server !== undefined ? [row.server] : []))), stores, drivers,
     settings: {
       systemsDir: settings.hub.FNLOOM_SYSTEMS_DIR, hubLink: linkUrl(settings.hub.FNLOOM_URL), stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, storeDrivers: drivers.dir,
       backoff: settings.link.FNLOOM_RESTART_BACKOFF, perHour: settings.link.FNLOOM_RESTARTS_PER_HOUR, maxBackoff: settings.link.FNLOOM_RESTART_BACKOFF_MAX,

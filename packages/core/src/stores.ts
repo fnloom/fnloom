@@ -70,6 +70,16 @@ export const STORE_ENGINE_DRIVERS = { postgres: ['pg'], sqlserver: ['tedious', '
 /** A driver package's name. */
 export type StoreDriverModule = (typeof STORE_ENGINE_DRIVERS)[ExternalEngine][number];
 
+/** SQLite's drivers (sqlite-vec loaded into better-sqlite3), which a store with the system loads. */
+export const STORE_SQLITE_DRIVERS = ['better-sqlite3', 'sqlite-vec'] as const;
+
+/**
+ * The folder, inside the hub's drivers folder (`FNLOOM_STORE_DRIVERS`), where the hub links its own SQLite drivers for
+ * a system that has none of its own (`<drivers>/sqlite/node_modules/<name>`). It is apart from the Postgres and SQL
+ * Server drivers npm installs into the drivers folder itself, so an install there never touches the links.
+ */
+export const STORE_SQLITE_LINKS = 'sqlite';
+
 /** The versions of the drivers the hub installs when a system's `system.json` doesn't name its own. */
 export const STORE_DRIVER_RANGES: Readonly<Record<StoreDriverModule, string>> = { pg: '^8.23.1', tedious: '^20.0.0', tarn: '^3.0.2' };
 

@@ -10763,8 +10763,9 @@ const SYSTEM_ENV = {
   supervised: 'FNLOOM_SUPERVISED',
   restartCode: 'FNLOOM_RESTART_CODE',
   /**
-   * The hub's folder of database drivers (`pg`, `tedious`, `tarn`), which it installs when a store is placed in
-   * Postgres or SQL Server: a store that opens there loads them from it when the system has none of its own.
+   * The hub's folder of store drivers: Postgres' and SQL Server's (`pg`, `tedious`, `tarn`), which it installs when
+   * a store is placed in one, and SQLite's (`better-sqlite3`, `sqlite-vec`), the hub's own, linked in before it starts
+   * a system that has none: a store loads its driver from it when the system has none of its own.
    */
   storeDrivers: 'FNLOOM_STORE_DRIVERS',
   /**

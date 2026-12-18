@@ -3,18 +3,21 @@
  * a second start a no-op, a changed or missing one refused, a failing one put back from its snapshot), the portable
  * column types, vectors, and the keeper holding calls until the store is ready.
  */
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ApiError } from '@ayepi/core';
 import { store, system, type StoreDb, type SystemStore } from '@fnloom/sdk';
-import { LINK_PROTOCOL, SystemPackageManifest, type MigrationId, type StoreStatusReport } from '@fnloom/core';
+import { LINK_PROTOCOL, STORE_SQLITE_LINKS, SystemPackageManifest, type MigrationId, type StoreStatusReport } from '@fnloom/core';
 import { packageProblems } from '../package.ts';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { ScopedLog, systemLogger } from '../log.ts';
 import type { HubAccess, HubLink } from '../link.ts';
-import { localStorePaths, openLocalStore, pruneSnapshots, restoreSnapshot, type StoreConnection } from './engines.ts';
+import { SQLITE_DRIVER_MODULES, loadStoreDriver, localStorePaths, openLocalStore, pruneSnapshots, restoreSnapshot, type StoreConnection } from './engines.ts';
 import { StoreKeeper, systemStore } from './keeper.ts';
 import { MigrationFailed, MigrationRefused, migration, runMigrations, type Migration } from './migrations.ts';
 import { PortablePlugin, t } from './portable.ts';
@@ -240,6 +243,54 @@ describe('putting a snapshot back', () => {
     await expect(restoreSnapshot(paths.file, paths.snapshots, 'missing.db')).rejects.toThrow();
     const again = await open();
     expect(await notesOf(systemStore(again.db, again.place)).selectFrom('notes').select('id').execute()).toEqual([{ id: 'kept' }]);
+  });
+});
+
+/** The folder a package this test resolves is in (sqlite-vec's exports leave out its package.json). */
+function packageDir(name: string): string {
+  let at = dirname(createRequire(import.meta.url).resolve(name));
+  while (!existsSync(join(at, 'package.json')) && dirname(at) !== at) { at = dirname(at); }
+  return at;
+}
+
+describe("a store's SQLite drivers", () => {
+  /** An importer for a system with no drivers of its own: a bare name isn't found, a resolved file is. */
+  const calls: string[] = [];
+  const bundled = (name: string): Promise<unknown> => {
+    calls.push(name);
+    return name.startsWith('file:') ? import(/* @vite-ignore */ name) : Promise.reject(new Error(`Cannot find package '${name}'`));
+  };
+  beforeEach(() => { calls.length = 0; });
+
+  it("come from the hub's drivers folder when the system has none of its own", async () => {
+    const drivers = join(dir, 'store-drivers');
+    await mkdir(join(drivers, STORE_SQLITE_LINKS, 'node_modules'), { recursive: true });
+    const links = SQLITE_DRIVER_MODULES.map((name) => join(drivers, STORE_SQLITE_LINKS, 'node_modules', name));
+    try {
+      for (const [i, name] of SQLITE_DRIVER_MODULES.entries()) { await symlink(packageDir(name), links[i] ?? '', process.platform === 'win32' ? 'junction' : 'dir'); }
+      const { default: Database } = await loadStoreDriver('better-sqlite3', drivers, bundled);
+      const vec = await loadStoreDriver('sqlite-vec', drivers, bundled);
+      expect(calls).toEqual(['better-sqlite3', expect.stringMatching(/^file:.*better-sqlite3/), 'sqlite-vec', expect.stringMatching(/^file:.*sqlite-vec/)]);
+      const database = new Database(':memory:');
+      vec.load(database);
+      expect(z.object({ v: z.string() }).parse(database.prepare('select vec_version() as v').get()).v).toMatch(/^v/);
+      database.close();
+    } finally {
+      // the links themselves, before the folder is removed: never what they point at
+      for (const link of links) { await unlink(link).catch(() => undefined); }
+    }
+  });
+
+  it("are the system's own first, without looking in the drivers folder", async () => {
+    const own = (name: string): Promise<unknown> => { calls.push(name); return import(/* @vite-ignore */ name); };
+    await expect(loadStoreDriver('better-sqlite3', join(dir, 'nowhere'), own)).resolves.toHaveProperty('default');
+    expect(calls).toEqual(['better-sqlite3']);
+  });
+
+  it('say what to do when neither the system nor the drivers folder has them', async () => {
+    const drivers = join(dir, 'empty-drivers');
+    await expect(loadStoreDriver('sqlite-vec', drivers, bundled)).rejects.toThrow(/The store needs the sqlite-vec package.*links its own copy into .*empty-drivers.sqlite.*restart the system/);
+    await expect(loadStoreDriver('better-sqlite3', undefined, bundled)).rejects.toThrow(/list it in system\.json's server\.external/);
   });
 });
 

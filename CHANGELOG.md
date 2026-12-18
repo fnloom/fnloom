@@ -5,6 +5,7 @@ same version.
 
 ## Unreleased
 
+- A system with a store that runs from a folder with no `node_modules` above it (Google Drive, Dropbox, Gmail and Outlook mail from an Enterprise package) starts again: before it starts, the hub links its own better-sqlite3 and sqlite-vec (built for the Node that runs the system) into `<store-drivers>/sqlite`, and the SDK loads SQLite's drivers from the hub's drivers folder when the system has none, as it does Postgres' and SQL Server's.
 - PowerPoint decks follow the schema strictly (no content types for missing slide masters, no stray third axis id on 2D charts), and their theme colours are the deck's.
 - **Decks get their own look**: artifacts/deck_style takes eight themes (light, dark, classic, midnight, paper, bold,
   ocean, forest) and, over a theme, an `accent`, `background` (a colour or `gradient:#a,#b`), `text` colour, `font` and

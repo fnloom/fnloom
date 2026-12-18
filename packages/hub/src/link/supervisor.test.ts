@@ -11,7 +11,7 @@ import { StoredKeyPair } from './keys.ts';
 import { NodeInstaller, packageHome, readManifest, type Installer, type SystemPackage } from './process.ts';
 import { FakeLauncher, FakeNetwork, FakeSystem, RIG_SETTINGS, linkRig, systemJson, type LinkRig } from './rig.ts';
 import { RESTART_CODE, SYSTEM_ENV } from '@fnloom/sdk/server';
-import { ProcessSupervisor } from './supervisor.ts';
+import { ProcessSupervisor, type SupervisorOptions } from './supervisor.ts';
 import { addSource } from '../api/admin-ops.ts';
 
 /** Writes a system.json for the source's version instead of running npm or git. */
@@ -39,10 +39,10 @@ let dir: string;
 let launcher: FakeLauncher;
 const SHOP = SystemName.parse('shop');
 
-function supervisor(name = 'shop', perHour = 2, installer = new FakeInstaller(name), systemsDir = dir, stopTimeout = 50, storeDrivers?: string) {
+function supervisor(name = 'shop', perHour = 2, installer = new FakeInstaller(name), systemsDir = dir, stopTimeout = 50, storeDrivers?: string, drivers?: SupervisorOptions['drivers']) {
   return new ProcessSupervisor({
     store: rig.store, log: rig.log, clock: () => rig.time.now, links: rig.links, pairing: rig.pairing, config: rig.config, instances: rig.instances,
-    launcher, installer, network: new FakeNetwork(),
+    launcher, installer, network: new FakeNetwork(), ...(drivers === undefined ? {} : { drivers }),
     settings: { systemsDir, hubLink: 'ws://hub:4300/link', stopTimeout, backoff: 5, perHour, maxBackoff: 300_000, ...(storeDrivers === undefined ? {} : { storeDrivers }) },
   });
 }
@@ -137,6 +137,18 @@ describe('installing', () => {
     const sup = supervisor('shop', 2, new FakeInstaller('shop'), dir, 50, relative(process.cwd(), join(dir, 'store-drivers')));
     await sup.install({ source: { package: '@x/shop', version: '1.0.0' }, by: ADMIN });
     expect(launcher.last.command.env[SYSTEM_ENV.storeDrivers]).toBe(join(dir, 'store-drivers'));
+  });
+
+  it("has a store's SQLite drivers linked for the folder it runs before each start, and starts it when that fails", async () => {
+    const asked: Array<{ dir: string; launched: number }> = [];
+    const drivers = { ensureSqlite: (cwd: string) => { asked.push({ dir: cwd, launched: launcher.launched.length }); return asked.length === 1 ? Promise.resolve([]) : Promise.reject(new Error('disk full')); } };
+    const sup = supervisor('shop', 2, new FakeInstaller('shop'), dir, 50, undefined, drivers);
+    const installed = await sup.install({ source: { package: '@x/shop', version: '1.0.0' }, by: ADMIN });
+    expect(asked).toEqual([{ dir: installed.command.cwd, launched: 0 }]);
+    launcher.last.exit(1, 'boom');
+    await settle(20);
+    expect(asked).toHaveLength(2);
+    expect(launcher.launched).toHaveLength(2);
   });
 
   it('runs a folder source in place', async () => {

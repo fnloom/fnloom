@@ -27,8 +27,9 @@ export const SYSTEM_ENV = {
   supervised: 'FNLOOM_SUPERVISED',
   restartCode: 'FNLOOM_RESTART_CODE',
   /**
-   * The hub's folder of database drivers (`pg`, `tedious`, `tarn`), which it installs when a store is placed in
-   * Postgres or SQL Server: a store that opens there loads them from it when the system has none of its own.
+   * The hub's folder of store drivers: Postgres' and SQL Server's (`pg`, `tedious`, `tarn`), which it installs when
+   * a store is placed in one, and SQLite's (`better-sqlite3`, `sqlite-vec`), the hub's own, linked in before it starts
+   * a system that has none: a store loads its driver from it when the system has none of its own.
    */
   storeDrivers: 'FNLOOM_STORE_DRIVERS',
   /**
@@ -114,7 +115,7 @@ export const sdkEnv = env({
    * before it is refused.
    */
   FNLOOM_STORE_HOLD: z.number().int().min(0).default(STORE_HOLD),
-  /** For a store in Postgres or SQL Server: the folder the hub installed their drivers in, tried when the system has none. */
+  /** The folder the hub keeps store drivers in (SQLite's, Postgres', SQL Server's), tried when the system has none. */
   [SYSTEM_ENV.storeDrivers]: z.string().min(1).optional(),
   /** Which copy of the system this process is: `main` unless it is one of a fleet. */
   [SYSTEM_ENV.instance]: InstanceName.default(MAIN_INSTANCE),

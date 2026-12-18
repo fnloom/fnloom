@@ -302,6 +302,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     const store = this.#store;
     const mover = store === undefined || decl === undefined ? undefined : new StoreMover({
       decl, keeper: store, dataDir: place.dataDir, hub: hubAccess, log: this.#log, now: this.#deps.now ?? Date.now, signal: this.#stop.signal,
+      drivers: this.#env[SYSTEM_ENV.storeDrivers],
     });
     this.#events = new SystemEvents({
       system: this.name, declared: this.#contract.defs.events, listens: this.#contract.defs.listens, hub: hubAccess, log: this.#log,
