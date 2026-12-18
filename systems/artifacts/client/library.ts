@@ -10,6 +10,8 @@ import { QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type Data
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { imageEmbeds, resolveImageEmbeds } from '@fnloom/system-images';
 import { z } from 'zod';
+import type { Look } from '../shared/deck-look.ts';
+import { readFront, slideView, type SlideView, type ViewBrand } from './deck-view.ts';
 import { LIBRARY_PAGE, splitFences, readWidgetFence, type ArtifactKind, type CellInput, type ArtifactValue, type CheckResult, type DocPiece, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
 
 /** The type the page reads. */
@@ -53,22 +55,25 @@ export function downloadsOf(kind: ArtifactKind): Array<{ format: ExportFormat; l
   }
 }
 
-/** One slide as the browser shows it: its id, layout, Markdown (directives taken out) and notes. */
+/** One slide as the browser shows it: its id, layout, Markdown (directives taken out), notes and how it is laid out. */
 export interface PreviewSlide {
   readonly id: string;
   readonly layout: string;
   readonly markdown: string;
   readonly notes: string;
+  readonly view: SlideView;
 }
 
 /** A deck's look from its front matter, as the preview draws it. */
 export interface PreviewDeck {
   readonly theme: string;
   readonly size: string;
+  readonly look: Look;
+  readonly brand: ViewBrand;
   readonly slides: PreviewSlide[];
 }
 
-const DIRECTIVE = /^\s*<!--\s*(slide|layout|notes|column)\s*:?([\s\S]*?)-->\s*$/;
+const DIRECTIVE = /^\s*<!--\s*(slide|layout|notes|column|background|dim|color|align)\s*:?([\s\S]*?)-->\s*$/;
 
 /**
  * A deck split into slides the way the server reads it: front matter first, slides between lines that are only ---
@@ -79,6 +84,7 @@ export function deckSlides(source: string): PreviewDeck {
   let theme = 'light';
   let size = '16:9';
   const front = /^---\n([\s\S]*?)\n---\n?/.exec(body);
+  const read = readFront(front?.[1] ?? '');
   if (front !== null) {
     theme = /^theme:\s*["']?(\w+)/m.exec(front[1] ?? '')?.[1] ?? theme;
     size = /^size:\s*["']?(\d+:\d+)/m.exec(front[1] ?? '')?.[1] ?? size;
@@ -96,18 +102,21 @@ export function deckSlides(source: string): PreviewDeck {
     let id = `s${String(index + 1)}`;
     let layout = 'content';
     const notes: string[] = [];
-    const text = lines.join('\n').replace(/<!--([\s\S]*?)-->/g, (comment) => {
+    const style: Record<string, string> = {};
+    const raw = lines.join('\n').replace(/<!--([\s\S]*?)-->/g, (comment) => {
       const directive = DIRECTIVE.exec(comment);
-      if (directive === null) { return comment; }
+      if (directive === null || directive[1] === 'column') { return comment; }
       const value = (directive[2] ?? '').trim();
       if (directive[1] === 'slide') { id = value || id; }
       if (directive[1] === 'layout') { layout = value || layout; }
       if (directive[1] === 'notes') { notes.push(value); }
-      return directive[1] === 'column' ? '\n\n' : '';
+      if (directive[1] === 'background' || directive[1] === 'dim' || directive[1] === 'color' || directive[1] === 'align') { style[directive[1]] = value; }
+      return '';
     });
-    return { id, layout, markdown: text.trim(), notes: notes.join('\n') };
+    const text = raw.replace(/<!--\s*column\s*-->/g, '\n\n');
+    return { id, layout, markdown: text.trim(), notes: notes.join('\n'), view: slideView(raw.trim(), layout, style, read.look) };
   }).filter((slide) => slide.markdown !== '' || slide.notes !== '');
-  return { theme, size, slides };
+  return { theme, size, look: read.look, brand: read.brand, slides };
 }
 
 /** One piece a preview draws: Markdown (with Mermaid fences the app draws), or a widget to run. */
