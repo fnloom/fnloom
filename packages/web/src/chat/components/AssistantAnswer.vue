@@ -28,7 +28,7 @@ import { groupPieces, mergeReasoning, needsPerson, splitAlone, type GroupedPiece
 import { denseLatest, denseSummary } from '../logic/dense.ts';
 import DenseLine from './DenseLine.vue';
 import type { HeldSystem } from '../logic/held.ts';
-import { runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
+import { runResult, runShows, THINKING, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
 import { answerPieces, type AnswerPiece, type AnswerSegment } from '../logic/thread.ts';
 import AttachmentCard from './AttachmentCard.vue';
@@ -249,8 +249,13 @@ const denseShows = computed(() => {
   if (props.streaming || answerRuns.value.length > 0 || reasoned.value) { denseKept = true; }
   return denseKept;
 });
+/** What the live turn waits on now, from its status line, when it says more than that the agent is thinking (the dense line says it). */
+const liveNote = computed(() => {
+  const lead = props.statusLine?.lead;
+  return lead === undefined || lead === '' || lead === THINKING ? undefined : lead;
+});
 const dense = computed(() => ({
-  summary: denseSummary(answerRuns.value, { reasoned: reasoned.value, streaming: props.streaming }),
+  summary: denseSummary(answerRuns.value, { reasoned: reasoned.value, streaming: props.streaming, note: liveNote.value }),
   latest: denseLatest(answerRuns.value),
   status: answerRuns.value.length === 0 ? undefined : (answerRuns.value.find(needsPerson) ?? answerRuns.value.find((run) => run.status === 'running') ?? answerRuns.value.at(-1))?.status,
 }));

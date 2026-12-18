@@ -48,6 +48,15 @@ describe('the dense summary', () => {
     expect(denseSummary([])).toBe('');
   });
 
+  it('says what the live turn waits on instead of only "Working…"', () => {
+    const waiting = 'Waiting for the model to answer (20 s)';
+    expect(denseSummary([], { streaming: true, note: waiting })).toBe(waiting);
+    expect(denseSummary([run({ fn: 'fs/read_file' })], { streaming: true, note: waiting })).toBe(`Read file · ${waiting}`);
+    // a finished answer says what it did, never what it waited on
+    expect(denseSummary([run({ fn: 'fs/read_file' })], { note: waiting })).toBe('Read file');
+    expect(denseSummary([], { streaming: true, note: '' })).toBe('Working…');
+  });
+
   it('names the latest fn with its live words, or one waiting on the person first', () => {
     const asking = run({ fn: 'fs/write_file', status: 'awaiting-approval' });
     expect(denseLatest([asking, run({ fn: 'fs/read_file', status: 'running' })])).toMatchObject({ status: 'awaiting-approval', busy: true });

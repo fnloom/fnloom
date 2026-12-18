@@ -72,10 +72,14 @@ const failedForGood = (run: Pick<RunView, 'status' | 'retried'>): boolean => run
 /**
  * The one summary of what an answer did, from its runs in call order: each fn's calls as its phrase, in the order
  * first called, joined ("Searched 3 files, edited 2 files and ran command"), the failures counted. With no runs:
- * "Thought it through" when it reasoned, "Working…" while it is still arriving, else nothing.
+ * "Thought it through" when it reasoned, "Working…" while it is still arriving, else nothing. While it arrives, `note` is
+ * what the turn waits on now, from its status line ("Waiting for the model to answer (20 s)", "The model didn't answer
+ * in 2 min: trying again in 2s"): said instead of "Working…", or after the summary, so the line never says only that
+ * it works while nothing happens.
  */
-export function denseSummary(runs: readonly Pick<RunView, 'fn' | 'status' | 'retried'>[], how: { readonly reasoned?: boolean; readonly streaming?: boolean } = {}): string {
-  if (runs.length === 0) return how.streaming === true ? (how.reasoned === true ? 'Thinking…' : 'Working…') : how.reasoned === true ? 'Thought it through' : '';
+export function denseSummary(runs: readonly Pick<RunView, 'fn' | 'status' | 'retried'>[], how: { readonly reasoned?: boolean; readonly streaming?: boolean; readonly note?: string | undefined } = {}): string {
+  const note = how.streaming === true && how.note !== undefined && how.note !== '' ? how.note : undefined;
+  if (runs.length === 0) return note ?? (how.streaming === true ? (how.reasoned === true ? 'Thinking…' : 'Working…') : how.reasoned === true ? 'Thought it through' : '');
   const counts = new Map<QualifiedName, number>();
   for (const run of runs) { counts.set(run.fn, (counts.get(run.fn) ?? 0) + 1); }
   const phrases = [...counts].map(([fn, count]) => fnPhrase(fnLabel(fn), count));
@@ -83,7 +87,8 @@ export function denseSummary(runs: readonly Pick<RunView, 'fn' | 'status' | 'ret
   const joined = named.length === 1 ? named[0] ?? '' : `${named.slice(0, -1).join(', ')} and ${named.at(-1) ?? ''}`;
   const failed = runs.filter(failedForGood).length;
   const text = `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`;
-  return failed === 0 ? text : `${text} · ${failed} failed`;
+  const done = failed === 0 ? text : `${text} · ${failed} failed`;
+  return note === undefined ? done : `${done} · ${note}`;
 }
 
 /** The latest fn as the line shows it: its words now ("Reading notes.md…", "Read notes.md") and status. */
