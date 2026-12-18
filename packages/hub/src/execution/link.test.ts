@@ -316,7 +316,8 @@ describe('the run fns', () => {
     const target = await r.module.runs.start(input(turn, 'fs/read', { path: 'a' }));
     await until(() => fs.requests.length === 1, 'the target to run');
     const status = await r.module.runs.start({ ...input(turn, 'hub/run_status', { run: target.run }), key: 's' });
-    expect(await status.settled).toMatchObject({ status: 'done', result: { status: 'running', note: expect.any(String) as unknown } });
+    const anyNote: unknown = expect.any(String);
+    expect(await status.settled).toMatchObject({ status: 'done', result: { status: 'running', note: anyNote } });
     const waiting = await r.module.runs.start({ ...input(turn, 'hub/run_wait', { run: target.run }), key: 'w' });
     release({ status: 'done', result: 'text' });
     expect(await waiting.settled).toEqual({ status: 'done', result: { status: 'done', result: 'text' } });
