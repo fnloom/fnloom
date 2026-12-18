@@ -137,6 +137,8 @@ function back(): void { view.host.go({ page: 'library', path: [] }); }
 function openItem(id: string): void { view.host.go({ page: 'library', path: [id] }); }
 
 const widget = (embed: WidgetEmbed) => library.widget(embed);
+/** The open sheet's cells' looks under its rules, from the hub. */
+const looks = (sheet: string) => (openId.value === undefined ? Promise.resolve({ problem: 'Nothing is open.' }) : library.looks(openId.value, sheet));
 
 /** Set one cell of the open sheet; the problem when it didn't keep. */
 async function setCell(sheet: string, cell: string, input: CellInput | null): Promise<string | undefined> {
@@ -329,7 +331,7 @@ async function restore(from: number): Promise<void> {
         <pre v-if="diffText !== ''" class="diff" :aria-label="`Changes since version ${String(diffOf)}`">{{ diffText }}</pre>
       </div>
       <section v-if="opened.value.kind === 'sheet'" class="grid-view" aria-label="Sheet">
-        <ArtifactPreview :id="opened.id" kind="sheet" :source="opened.value.source" :widget="widget" :set-cell="readOnly ? undefined : setCell" />
+        <ArtifactPreview :id="opened.id" kind="sheet" :source="opened.value.source" :widget="widget" :looks="looks" :set-cell="readOnly ? undefined : setCell" />
       </section>
       <template v-else>
         <div class="tabs" role="tablist" aria-label="Show">
