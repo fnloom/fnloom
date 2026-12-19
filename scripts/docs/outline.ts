@@ -191,7 +191,7 @@ export const OUTLINE: readonly Topic[] = [
     exports: ['FakeHub', 'FakeHubOptions', 'FakeProcess', 'TEST_USER', 'TEST_PLACE', 'NO_ASKS', 'HubBody', 'SystemBody', 'streamOf', 'liveEnv', 'liveModels', 'expectType', 'Equal', 'Simplify', 'MemoryKeyStore', 'MemoryJournal', 'FakeHubFns', 'KeptFn', 'FakeHubWidgets', 'HUB_WIDGET_FNS', 'FakeTableSource',
       'FakeModelLink', 'fakeHubAi', 'replyChunks', 'FakeModelOptions', 'FakeReply', 'checkContextFolder', 'contextFolderLinks', 'CheckedContext', 'KnownNames',
       'testHub', 'TestSystem', 'TestHubOptions', 'callFn', 'CallNotDone', 'TestCall', 'TestRun', 'TestOutcome', 'HubCalls', 'FnNameOf', 'FnArgsOf', 'FnResultOf', 'KindNameOf', 'KindPayloadOf', 'KindProps',
-      'mockModel', 'toolCall', 'ScriptStep', 'examplesChecked', 'DIALECT_MODELS', 'ModelRecording', 'RecordedModelLink', 'RecordingOptions', 'realModel', 'RealModelTest', 'liveTurn', 'OpenRouterModelLink', 'OpenRouterOptions',
+      'mockModel', 'toolCall', 'ScriptStep', 'examplesChecked', 'DIALECT_MODELS', 'ModelRecording', 'RecordedModelLink', 'RecordingOptions', 'realModel', 'RealModelTest', 'RealModelOptions', 'liveTurn', 'OpenRouterModelLink', 'OpenRouterOptions',
       'preview', 'PreviewOptions', 'SavedShot', 'renderHtml', 'galleryHtml', 'PreviewIndex', 'PREVIEW_INDEX', 'PREVIEW_THEMES', 'PreviewTheme', 'contextFolder', 'TestedContext', 'OtherNames', 'kitEnv',
       'scratchFolder', 'ScratchFolder', 'ScratchOptions', 'FakeRecords', 'StoredTypeDecl', 'FakeStoreEndpoints', 'FakeEmit',
       'NO_STORE', 'testStore', 'localStoreConnect', 'openMemoryStore', 'StoreConnection', 'WORK_BACKEND_CHECKS', 'WorkBackendCheck', 'WorkBackendMaker', 'CheckClock'],

@@ -7,7 +7,7 @@ summary: "Kinds and agents: reference: kind, KindDef, KindImpl, KindEstimateInpu
 question: "What are the exact signatures and options of kind, KindDef, KindImpl, KindEstimateInput, KindCheckCtx, KindRunCtx and 19 more?"
 when: "When code uses kind, KindDef, KindImpl, KindEstimateInput, KindCheckCtx, KindRunCtx and 19 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-19"
 parent: "fs/authoring.kinds-agents.reference"
 next: "fs/authoring.kinds-agents.reference.authoringtoolinput"
 suggest: "none"
@@ -436,6 +436,8 @@ interface AuthoringAgentInput<S, D> {
   readonly fixes?: number;
   /** Model rounds; `FNLOOM_AUTHORING_ROUNDS` when absent. */
   readonly rounds?: number;
+  /** Failed tool calls told back to the model before its tools are taken away; `FNLOOM_AUTHORING_TOOL_ERRORS` when absent. */
+  readonly toolErrors?: number;
   /** The most tokens one model step may write; `FNLOOM_AUTHORING_MAX_TOKENS` when absent. */
   readonly maxTokens?: number;
   /** `find: false`: the agent is handed what it builds on, so it starts in `inspect` (no find tools, no `reuse`). */

@@ -10,6 +10,7 @@ import { AI } from '@aeye/ai';
 import type { Request } from '@aeye/core';
 import { models } from '@aeye/models';
 import { OpenRouterProvider } from '@aeye/openrouter';
+import type { ModelSchema } from '@aeye/schema';
 import { mintId, type HubModelInfo, type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type LlmForward, type LlmForwardChunk, type ModelForward, type ModelForwardResult } from '@fnloom/core';
 import type { ModelLink } from '../server/llm.ts';
 import { AnswerDecoder, chunkToWire, requestFromWire } from '../server/llm-wire.ts';
@@ -32,6 +33,11 @@ export interface OpenRouterOptions {
   readonly models: readonly string[];
   /** The most tokens one reply may have when the request sets none (default: no cap, as the hub's gateway). */
   readonly maxTokens?: number;
+  /**
+   * Schema rules for some models in place of the ones `@aeye/models` gives them, by OpenRouter id: for a model whose
+   * provider rejects the schemas aeye plans for it (a test says why where it sets them).
+   */
+  readonly schemas?: Readonly<Record<string, ModelSchema>>;
 }
 
 /** A `ModelLink` that runs forwarded chat requests on free OpenRouter models. Only chat: other modalities are refused. */
@@ -47,7 +53,12 @@ export class OpenRouterModelLink implements ModelLink {
     if (options.models.length === 0) { throw new Error('OpenRouterModelLink needs at least one model.'); }
     this.#options = options;
     const openrouter = new OpenRouterProvider({ apiKey: options.key });
-    this.#ai = AI.with().providers({ openrouter }).create({ models });
+    const schemas = options.schemas ?? {};
+    const known = models.map((model) => {
+      const schema = schemas[model.id];
+      return schema === undefined ? model : { ...model, schema };
+    });
+    this.#ai = AI.with().providers({ openrouter }).create({ models: known });
   }
 
   async *llm(forward: LlmForward, signal?: AbortSignal): AsyncGenerator<LlmForwardChunk> {

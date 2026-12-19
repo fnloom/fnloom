@@ -1,5 +1,5 @@
 /**
- * The live tests' tunables (`*.live.test.ts` and the e2e suite): which OpenRouter models they call, and the key. One slice, so no test holds a model id of its own.
+ * The live tests' tunables (`*.live.test.ts` and the e2e suite): which OpenRouter models they call, and the key. One slice, so a test names a model of its own only when it is meant for one (`realModel.it`'s options).
  */
 import { env } from '@ayepi/env';
 import { z } from 'zod';

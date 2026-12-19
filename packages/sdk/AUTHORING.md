@@ -5918,6 +5918,8 @@ interface AuthoringAgentInput<S, D> {
   readonly fixes?: number;
   /** Model rounds; `FNLOOM_AUTHORING_ROUNDS` when absent. */
   readonly rounds?: number;
+  /** Failed tool calls told back to the model before its tools are taken away; `FNLOOM_AUTHORING_TOOL_ERRORS` when absent. */
+  readonly toolErrors?: number;
   /** The most tokens one model step may write; `FNLOOM_AUTHORING_MAX_TOKENS` when absent. */
   readonly maxTokens?: number;
   /** `find: false`: the agent is handed what it builds on, so it starts in `inspect` (no find tools, no `reuse`). */
@@ -6171,7 +6173,24 @@ const · `import { authoringEnv } from '@fnloom/sdk/server'`
 The authoring agents' tunables.
 
 ```ts
-const authoringEnv: Env<EnvOutput<{}, { readonly FNLOOM_AUTHORING_FIXES: z.ZodDefault<z.ZodCoercedNumber<unknown>>; readonly FNLOOM_AUTHORING_ROUNDS: z.ZodDefault<z.ZodCoercedNumber<unknown>>; readonly FNLOOM_AUTHORING_MAX_TOKENS: z.ZodDefault<z.ZodCoercedNumber<unknown>>; }>>;
+const authoringEnv = env({
+  /** How many failed checks an authoring agent may fix before it gives up. */
+  FNLOOM_AUTHORING_FIXES: z.coerce.number().int().min(0).default(3),
+  /** The most model rounds one authoring run takes. */
+  FNLOOM_AUTHORING_ROUNDS: z.coerce.number().int().min(2).default(24),
+  /**
+   * How many failed tool calls (args that don't parse, a tool that throws) one authoring run tells back to the model
+   * before its tools are taken away. aeye's default is 2 for the whole run, so a model that wrote a draft's args wrong
+   * twice and then hit any other error ended in words, with nothing saved.
+   */
+  FNLOOM_AUTHORING_TOOL_ERRORS: z.coerce.number().int().min(0).default(8),
+  /**
+   * The most tokens one model step of an authoring run may write (its `maxTokens`). A draft is a few thousand tokens at
+   * most; without a cap a stuck model once wrote 65k tokens of whitespace into one call over four minutes. A step that
+   * reaches it comes back to the model as that call's error (the hub's stream guard), so it writes a smaller call.
+   */
+  FNLOOM_AUTHORING_MAX_TOKENS: z.coerce.number().int().min(256).default(16_000),
+});
 ```
 
 ## 14. Settings and attachments
@@ -19401,10 +19420,11 @@ Refers to: [`HubModelInfo`](#core-hubmodelinfo).
 const · `import { realModel } from '@fnloom/sdk/testing'`
 
 A real free model (OpenRouter, `OPENROUTER_API_KEY`; the models of `FNLOOM_LIVE_MODEL` and
-`FNLOOM_LIVE_FALLBACKS`). `realModel.it` declares a test that calls it: marked `real`, skipped without a key.
+`FNLOOM_LIVE_FALLBACKS`, or the test's own). `realModel.it` declares a test that calls it: marked `real`, skipped
+without a key.
 
 ```ts
-const realModel: { link(): OpenRouterModelLink | undefined; available(): boolean; it(name: string, body: RealModelTest, timeout?: number): void; };
+const realModel: { link(options?: RealModelOptions): OpenRouterModelLink | undefined; available(): boolean; it(name: string, body: RealModelTest, timeout?: number, options?: RealModelOptions): void; };
 ```
 
 #### `RealModelTest`
@@ -19415,6 +19435,21 @@ A test body that gets the real model.
 
 ```ts
 type RealModelTest = (model: OpenRouterModelLink, context: TestContext) => Promise<void> | void;
+```
+
+#### `RealModelOptions`
+
+interface · `import { RealModelOptions } from '@fnloom/sdk/testing'`
+
+Which real models a test calls, when not the live tests' own (`FNLOOM_LIVE_MODEL` and `FNLOOM_LIVE_FALLBACKS`).
+
+```ts
+interface RealModelOptions {
+  /** The models to try, first choice first (OpenRouter ids). */
+  readonly models?: readonly string[];
+  /** Schema rules for some of them in place of aeye's (`OpenRouterOptions.schemas`). */
+  readonly schemas?: OpenRouterOptions['schemas'];
+}
 ```
 
 #### `liveTurn`
@@ -19467,6 +19502,11 @@ interface OpenRouterOptions {
   readonly models: readonly string[];
   /** The most tokens one reply may have when the request sets none (default: no cap, as the hub's gateway). */
   readonly maxTokens?: number;
+  /**
+   * Schema rules for some models in place of the ones `@aeye/models` gives them, by OpenRouter id: for a model whose
+   * provider rejects the schemas aeye plans for it (a test says why where it sets them).
+   */
+  readonly schemas?: Readonly<Record<string, ModelSchema>>;
 }
 ```
 

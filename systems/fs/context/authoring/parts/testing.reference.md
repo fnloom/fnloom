@@ -7,7 +7,7 @@ summary: "Signatures and options for testing."
 question: "What are the exact signatures and options in the API of testing?"
 when: "When writing code for testing and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-19"
 parent: "fs/authoring.testing"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -19,13 +19,13 @@ choices:
     when: "Pick this for FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns,…"
   - to: "fs/authoring.testing.reference.testsystem"
     when: "Pick this for TestSystem, TestHubOptions, callFn, CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall,…"
-  - to: "fs/authoring.testing.reference.preview"
-    when: "Pick this for preview, PreviewOptions, SavedShot, renderHtml, galleryHtml, PreviewIndex, PREVIEW_INDEX, PREVIEW_THEMES, PreviewTheme, contextFolder, TestedContext, OtherNames, kitEnv, scratchFolder,…"
+  - to: "fs/authoring.testing.reference.openrouteroptions"
+    when: "Pick this for OpenRouterOptions, preview, PreviewOptions, SavedShot, renderHtml, galleryHtml, PreviewIndex, PREVIEW_INDEX, PREVIEW_THEMES, PreviewTheme, contextFolder, TestedContext, OtherNames,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [FakeHub](context:fs/authoring.testing.reference.fakehub)
 - [FakeHubOptions … testHub](context:fs/authoring.testing.reference.fakehuboptions)
-- [TestSystem … OpenRouterOptions](context:fs/authoring.testing.reference.testsystem)
-- [preview … CheckClock](context:fs/authoring.testing.reference.preview)
+- [TestSystem … OpenRouterModelLink](context:fs/authoring.testing.reference.testsystem)
+- [OpenRouterOptions … CheckClock](context:fs/authoring.testing.reference.openrouteroptions)

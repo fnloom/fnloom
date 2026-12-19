@@ -1,7 +1,8 @@
 /**
  * The authoring agent on aeye through a scripted hub model: its tools open stage by stage (find, then inspect, then
  * draft), a failed check moves it to fix and a clean one offers save, the saved fn is the answer, a fix past the cap
- * gives up with the last problems, and `Disclosure` keeps what was seen and loaded per level.
+ * gives up with the last problems, failed tool calls go back to the model (up to `FNLOOM_AUTHORING_TOOL_ERRORS`), and
+ * `Disclosure` keeps what was seen and loaded per level.
  */
 import { mintId, type LlmForward, type LlmForwardChunk } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +83,19 @@ describe('the authoring agent', () => {
     expect(told).toContain('draft.tag: Expected a string, got number.');
     // the double-encoded draft was read as its JSON, checked clean and saved
     expect(session.log.map((step) => step.tool)).toEqual(['search', 'load', 'draft', 'save']);
+  });
+
+  it('keeps its tools past aeye\'s two failed calls, so a draft written wrong a few times is still saved', async () => {
+    const bad = callTool('draft', { draft: { tag: 5 } });
+    const script = [
+      callTool('search', { text: 'x' }), callTool('load', { name: 'Note' }), bad, bad, callTool('load', {}), bad,
+      callTool('draft', { draft: { tag: 'work' } }), callTool('save', {}), replyChunks('Saved.'),
+    ];
+    const link = new FakeModelLink({ reply: () => script.shift() ?? replyChunks('done') });
+    const { result } = await notesAgent().run(await fakeHubAi(link), 'Notes', { tags: ['work'] });
+    expect(result).toEqual(SAVED);
+    // every step offered tools, the one after the fourth failed call too
+    expect(offered(link.forwards[6])).toEqual(['draft', 'search']);
   });
 
   it('caps every model step at FNLOOM_AUTHORING_MAX_TOKENS', async () => {

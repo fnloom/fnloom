@@ -32,6 +32,12 @@ export const authoringEnv = env({
   /** The most model rounds one authoring run takes. */
   FNLOOM_AUTHORING_ROUNDS: z.coerce.number().int().min(2).default(24),
   /**
+   * How many failed tool calls (args that don't parse, a tool that throws) one authoring run tells back to the model
+   * before its tools are taken away. aeye's default is 2 for the whole run, so a model that wrote a draft's args wrong
+   * twice and then hit any other error ended in words, with nothing saved.
+   */
+  FNLOOM_AUTHORING_TOOL_ERRORS: z.coerce.number().int().min(0).default(8),
+  /**
    * The most tokens one model step of an authoring run may write (its `maxTokens`). A draft is a few thousand tokens at
    * most; without a cap a stuck model once wrote 65k tokens of whitespace into one call over four minutes. A step that
    * reaches it comes back to the model as that call's error (the hub's stream guard), so it writes a smaller call.
@@ -353,6 +359,8 @@ export interface AuthoringAgentInput<S, D> {
   readonly fixes?: number;
   /** Model rounds; `FNLOOM_AUTHORING_ROUNDS` when absent. */
   readonly rounds?: number;
+  /** Failed tool calls told back to the model before its tools are taken away; `FNLOOM_AUTHORING_TOOL_ERRORS` when absent. */
+  readonly toolErrors?: number;
   /** The most tokens one model step may write; `FNLOOM_AUTHORING_MAX_TOKENS` when absent. */
   readonly maxTokens?: number;
   /** `find: false`: the agent is handed what it builds on, so it starts in `inspect` (no find tools, no `reuse`). */
@@ -402,6 +410,7 @@ export interface AuthoringAgent<S, D> {
 export function authoringAgent<S, D>(def: AuthoringAgentInput<S, D>): AuthoringAgent<S, D> {
   const fixCap = def.fixes ?? authoringEnv.get('FNLOOM_AUTHORING_FIXES');
   const rounds = def.rounds ?? authoringEnv.get('FNLOOM_AUTHORING_ROUNDS');
+  const toolErrors = def.toolErrors ?? authoringEnv.get('FNLOOM_AUTHORING_TOOL_ERRORS');
   const maxTokens = def.maxTokens ?? authoringEnv.get('FNLOOM_AUTHORING_MAX_TOKENS');
   const names = { draft: def.toolNames?.draft ?? 'draft', save: def.toolNames?.save ?? 'save' };
   const guide = stageGuide(names);
@@ -504,6 +513,8 @@ export function authoringAgent<S, D>(def: AuthoringAgentInput<S, D>): AuthoringA
         // and no step writes past the cap: a stuck model ends there, its call failing back to it (the hub's stream guard)
         config: () => (session.going ? { maxTokens, toolChoice: 'required' } : { maxTokens }),
         toolIterations: rounds,
+        // each failed call goes back to the model with what was wrong (aeye allows these rounds on top of the others)
+        toolRetries: toolErrors,
         toolExecution: 'sequential',
         // no model named: the hub picks (its stand-in has every capability), never aeye among the hub's whole list,
         // whose free entries may not all say they take tools

@@ -7,7 +7,7 @@ summary: "Kinds and agents: reference: AuthoringToolInput, AuthoringSession, Aut
 question: "What are the exact signatures and options of AuthoringToolInput, AuthoringSession, AuthoringStage, AUTHORING_STAGES, ShowArgs, AuthoringText and 8 more?"
 when: "When code uses AuthoringToolInput, AuthoringSession, AuthoringStage, AUTHORING_STAGES, ShowArgs, AuthoringText and 8 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-19"
 parent: "fs/authoring.kinds-agents.reference"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -224,5 +224,22 @@ const · `import { authoringEnv } from '@fnloom/sdk/server'`
 The authoring agents' tunables.
 
 ```ts
-const authoringEnv: Env<EnvOutput<{}, { readonly FNLOOM_AUTHORING_FIXES: z.ZodDefault<z.ZodCoercedNumber<unknown>>; readonly FNLOOM_AUTHORING_ROUNDS: z.ZodDefault<z.ZodCoercedNumber<unknown>>; readonly FNLOOM_AUTHORING_MAX_TOKENS: z.ZodDefault<z.ZodCoercedNumber<unknown>>; }>>;
+const authoringEnv = env({
+  /** How many failed checks an authoring agent may fix before it gives up. */
+  FNLOOM_AUTHORING_FIXES: z.coerce.number().int().min(0).default(3),
+  /** The most model rounds one authoring run takes. */
+  FNLOOM_AUTHORING_ROUNDS: z.coerce.number().int().min(2).default(24),
+  /**
+   * How many failed tool calls (args that don't parse, a tool that throws) one authoring run tells back to the model
+   * before its tools are taken away. aeye's default is 2 for the whole run, so a model that wrote a draft's args wrong
+   * twice and then hit any other error ended in words, with nothing saved.
+   */
+  FNLOOM_AUTHORING_TOOL_ERRORS: z.coerce.number().int().min(0).default(8),
+  /**
+   * The most tokens one model step of an authoring run may write (its `maxTokens`). A draft is a few thousand tokens at
+   * most; without a cap a stuck model once wrote 65k tokens of whitespace into one call over four minutes. A step that
+   * reaches it comes back to the model as that call's error (the hub's stream guard), so it writes a smaller call.
+   */
+  FNLOOM_AUTHORING_MAX_TOKENS: z.coerce.number().int().min(256).default(16_000),
+});
 ```

@@ -3,6 +3,17 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+- An authoring agent (`make_api`, code, queries, hooks, schedules, widgets, inputs) keeps its tools after a model's
+  calls fail: up to `FNLOOM_AUTHORING_TOOL_ERRORS` (default 8) calls whose args don't parse or whose tool throws go back
+  to the model with what was wrong. It was aeye's 2 for the whole run, so a model that wrote a draft's args wrong twice
+  and then hit one more error answered in words and nothing was saved ("stopped in the … stage without saving"). An
+  agent can set its own with `toolErrors`.
+- Testing: `realModel.it(name, body, timeout, { models, schemas })` runs a live test on its own models, with schema
+  rules in place of aeye's for any of them (`OpenRouterOptions.schemas`). The `make_api` live test runs on Gemini 3.8
+  Flash and answers the fake service's host lookup itself (it failed every time adding the service, on any model).
+
 ## 0.14.0 (2026-12-18)
 
 Plans you can research, watch live and approve, approvals you can change before they run (with systems' own cards),

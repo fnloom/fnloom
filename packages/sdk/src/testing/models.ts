@@ -13,7 +13,7 @@ import { FakeModelLink, replyChunks, streamOf, type FakeReply } from '../server/
 import { deferredProblems } from '../server/llm-wire.ts';
 import { liveEnv, liveModels } from '../server/live.ts';
 import type { ModelLink } from '../server/llm.ts';
-import { OpenRouterModelLink } from './openrouter.ts';
+import { OpenRouterModelLink, type OpenRouterOptions } from './openrouter.ts';
 
 declare module 'vitest' {
   interface TaskMeta {
@@ -152,15 +152,25 @@ export function liveTurn(ms = 240_000): { deadline: number; budget: { cost: numb
 /** A test body that gets the real model. */
 export type RealModelTest = (model: OpenRouterModelLink, context: TestContext) => Promise<void> | void;
 
+/** Which real models a test calls, when not the live tests' own (`FNLOOM_LIVE_MODEL` and `FNLOOM_LIVE_FALLBACKS`). */
+export interface RealModelOptions {
+  /** The models to try, first choice first (OpenRouter ids). */
+  readonly models?: readonly string[];
+  /** Schema rules for some of them in place of aeye's (`OpenRouterOptions.schemas`). */
+  readonly schemas?: OpenRouterOptions['schemas'];
+}
+
 /**
  * A real free model (OpenRouter, `OPENROUTER_API_KEY`; the models of `FNLOOM_LIVE_MODEL` and
- * `FNLOOM_LIVE_FALLBACKS`). `realModel.it` declares a test that calls it: marked `real`, skipped without a key.
+ * `FNLOOM_LIVE_FALLBACKS`, or the test's own). `realModel.it` declares a test that calls it: marked `real`, skipped
+ * without a key.
  */
 export const realModel = {
   /** The real model link, or undefined without a key. */
-  link(): OpenRouterModelLink | undefined {
+  link(options: RealModelOptions = {}): OpenRouterModelLink | undefined {
     const key = liveEnv.get('OPENROUTER_API_KEY');
-    return key === undefined || key === '' ? undefined : new OpenRouterModelLink({ key, models: liveModels() });
+    if (key === undefined || key === '') { return undefined; }
+    return new OpenRouterModelLink({ key, models: options.models ?? liveModels(), ...(options.schemas === undefined ? {} : { schemas: options.schemas }) });
   },
   /** Whether real-model tests run here (a key is set). */
   available(): boolean {
@@ -168,8 +178,8 @@ export const realModel = {
     return key !== undefined && key !== '';
   },
   /** A test that calls a real model: skipped without a key, marked `real`, two minutes long by default. */
-  it(name: string, body: RealModelTest, timeout = 120_000): void {
-    const link = realModel.link();
+  it(name: string, body: RealModelTest, timeout = 120_000, options: RealModelOptions = {}): void {
+    const link = realModel.link(options);
     it(name, { meta: { real: true }, skip: link === undefined, timeout }, async (context) => {
       if (link === undefined) { context.skip('No OPENROUTER_API_KEY.'); return; }
       await body(link, context);
