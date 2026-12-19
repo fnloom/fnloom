@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "database",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Query and change SQL databases (SQLite, Postgres, SQL Server): every table is a type, and every query asked for is kept as a fn for next time.",
   "title": "Database",
   "categories": [

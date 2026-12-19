@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "fs",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Files and a shell over chosen folders, served as resources. Run one instance per machine to reach a fleet of them.",
   "protocol": 1,
   "server": {
