@@ -11,8 +11,8 @@
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.18.0",
-    "@aeye/schema": "^0.18.0",
+    "@aeye/gin": "^0.18.1",
+    "@aeye/schema": "^0.18.1",
     "@ayepi/core": "^0.11.0",
     "@ayepi/env": "^0.11.0",
     "@ayepi/work": "^0.11.0",
