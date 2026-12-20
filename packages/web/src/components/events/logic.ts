@@ -49,15 +49,15 @@ export function payloadRows(payload: Readonly<Record<string, Json>> | undefined,
   return [...rows, ...rest];
 }
 
-/** What the person filters the log by. */
+/** What the person filters the log by (its four words are the feed's `v-model`s, written in place). */
 export interface EventFilters {
   /** An event name or pattern (`tasks/*`, `*\/mail.received`). */
-  readonly event: string;
-  readonly system: string;
+  event: string;
+  system: string;
   /** Who caused it (admins: anyone's id). */
-  readonly actor: string;
+  actor: string;
   /** Words in titles. */
-  readonly text: string;
+  text: string;
   /** The subject, when the page is about one thing. */
   readonly subject?: EventSubjectRef | undefined;
 }

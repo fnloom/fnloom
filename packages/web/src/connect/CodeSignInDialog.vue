@@ -7,7 +7,7 @@
  * stands, and "Waiting…" turns into "Connected as …". Cancel stops the hub waiting; closing while it waits cancels too.
  */
 import type { CodeSignIn, CodeSignInStatus, ConnectionId, ConnectionView } from '@fnloom/core';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import QrCode from '../components/QrCode.vue';
 import type { Outcome } from '../state/loaded.ts';
 import { UiButton, UiDialog, UiIcon, UiSpinner } from '../ui/index.ts';
@@ -33,7 +33,8 @@ const now = useNow();
 const code = ref<CodeSignIn | undefined>(undefined);
 const state = ref<CodeSignInStatus['status'] | 'starting'>('starting');
 const problem = ref('');
-const connection = ref<ConnectionView | undefined>(undefined);
+/** The account signed in to: replaced whole, never changed in place (a deep `ref` of it is too deep a type for TypeScript 7). */
+const connection = shallowRef<ConnectionView | undefined>(undefined);
 const copied = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Counts the codes asked for, so an answer for an earlier one is dropped. */

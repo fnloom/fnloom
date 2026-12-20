@@ -12,7 +12,7 @@
  * - **save:** the clean form is kept in the hub as the person's own `input/form` fn, so the next request reuses it.
  */
 import type { Json, FnSearchPage, FnSearchQuery } from '@fnloom/core';
-import { expectType, type Equal } from '@fnloom/sdk';
+import { expectType, type Equal, type Simplify } from '@fnloom/sdk';
 import { authoringAgent, authoringTool, type AuthoredFn, type AuthoringSession, type ShowArgs } from '@fnloom/sdk/server';
 import { a } from '@aeye/schema';
 import type { z } from 'zod';
@@ -194,10 +194,20 @@ export const FormDraftSchema = FieldTypes.result(a.object({
 /** A form as the agent drafts it (its draft tool's args): read as a form once checked. */
 export type FormDraft = a.infer<typeof FormDraftSchema>;
 
+/** The keys of `T` that may be absent. */
+type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T];
+
+/**
+ * `T` with `undefined` taken out of its optional fields (`a?: T`, not `a?: T | undefined`): zod's input allows an
+ * optional field written as `undefined`, the draft's schema leaves it out. TypeScript 5.9's `Equal` reads the two as
+ * the same, TypeScript 7's (rightly, under `exactOptionalPropertyTypes`) does not.
+ */
+type ExactOptional<T> = Simplify<{ [K in Exclude<keyof T, OptionalKeys<T>>]: T[K] } & { [K in OptionalKeys<T>]?: Exclude<T[K], undefined> }>;
+
 // the inferred field type is the hand-written one, and the draft's other parts are the form's own
 type DraftedField = FormDraft['type']['props'][string]['type'];
 expectType<Equal<DraftedField, FieldTypeDraft>>(true);
-expectType<Equal<Omit<FormDraft, 'type'>, Omit<z.input<typeof InputFormSchema>, 'type'>>>(true);
+expectType<Equal<Omit<FormDraft, 'type'>, ExactOptional<Omit<z.input<typeof InputFormSchema>, 'type'>>>>(true);
 
 // the drafted field types are exactly the ones the chat draws
 expectType<Equal<FieldTypeDraft['name'], (typeof FIELD_TYPES)[number]>>(true);

@@ -201,15 +201,18 @@ export function modelsFor(role: ModelRole, models: readonly ModelInfo[]): { read
   return { able: byName.filter((m) => m.capabilities.includes(capability)), other: byName.filter((m) => !m.capabilities.includes(capability)) };
 }
 
-/** A role's editor: dictation's engine, the model (an id) and its pinned provider, a language, and the decide threshold. */
+/**
+ * A role's editor: dictation's engine, the model (an id) and its pinned provider, a language, and the decide threshold.
+ * Its fields are the dialog's `v-model`s, so they are written in place (not readonly).
+ */
 export interface RoleDraft {
-  readonly engine: DictationEngine['engine'];
-  readonly model: string;
+  engine: DictationEngine['engine'];
+  model: string;
   /** The pinned provider; '' for any that offers the model. */
-  readonly provider: ProviderId;
-  readonly language: string;
+  provider: ProviderId;
+  language: string;
   /** The decide role's threshold as typed, 0 to 1. */
-  readonly threshold: string;
+  threshold: string;
 }
 
 /** Whether a role has a language hint (the decide roles read no audio or images; the image role makes pictures from words). */

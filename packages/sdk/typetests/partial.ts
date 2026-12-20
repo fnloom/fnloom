@@ -4,7 +4,9 @@
 
 import { expectType, g, partialOf, type Equal, type Infer } from '@fnloom/sdk';
 
-// partialOf makes every field optional and keeps the ones already optional
+// partialOf makes every field optional and keeps the ones already optional. An optional gin field's value is
+// `T | undefined` (`g.optional`'s), so the key may also be written as `undefined`: TypeScript 7 tells that apart from
+// `a?: T` under `exactOptionalPropertyTypes`, TypeScript 5.9's `Equal` does not.
 const fields = partialOf({ a: g.text(), b: g.field(g.num(), { docs: 'b' }), c: g.optional(g.bool()) });
 const partial = g.obj(fields);
-expectType<Equal<Infer<typeof partial>, { a?: string; b?: number; c?: boolean }>>(true);
+expectType<Equal<Infer<typeof partial>, { a?: string | undefined; b?: number | undefined; c?: boolean | undefined }>>(true);

@@ -39,7 +39,7 @@ const ACTION_WORDS: Record<ContextChangeRecord['action'], string> = {
 const home = computed(() => props.groups.find((group) => group.id === props.record.group));
 const target = ref('');
 const elsewhere = computed(() => props.groups.filter((group) => group.id !== props.record.group && (group.level === 'add' || group.level === 'manage')).map((group) => ({ value: group.id, label: groupPath(group) })));
-const picked = ref<string[]>([]);
+const picked = ref<readonly string[]>([]);
 const changes = computed(() => props.history?.items ?? []);
 const waiting = computed(() => (props.proposals?.items ?? []).filter((one) => one.status === 'open'));
 const latest = computed(() => changes.value[0]?.id);
