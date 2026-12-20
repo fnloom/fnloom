@@ -26,10 +26,19 @@ const AREA_HEAP_MB: Readonly<Record<string, number>> = { 'packages/hub': 12_288 
 
 const eslint = join(ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js');
 const extra = process.argv.slice(2);
+/**
+ * `--cache` (`npm run lint:cached`): each area keeps its own ESLint cache under `node_modules/.cache/eslint`, by file
+ * content, so a rerun lints only the files that changed. A type-aware rule's result for an unchanged file is not
+ * redone when a file it imports changes, so `npm run lint` (no cache) stays the check.
+ */
+const cached = extra.includes('--cache');
+const cacheArgs = (area: string): string[] => cached
+  ? ['--cache-strategy', 'content', '--cache-location', join(ROOT, 'node_modules', '.cache', 'eslint', area.replaceAll('/', '-'))]
+  : [];
 const failed: string[] = [];
 for (const area of LINT_AREAS) {
   const started = performance.now();
-  const run = spawnSync(process.execPath, [`--max-old-space-size=${AREA_HEAP_MB[area] ?? HEAP_MB}`, eslint, area, ...extra], { cwd: ROOT, stdio: 'inherit' });
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${AREA_HEAP_MB[area] ?? HEAP_MB}`, eslint, area, ...extra, ...cacheArgs(area)], { cwd: ROOT, stdio: 'inherit' });
   const took = Math.round(performance.now() - started);
   if (run.status !== 0) { failed.push(area); }
   console.info('lint.area', { area, ok: run.status === 0, took });

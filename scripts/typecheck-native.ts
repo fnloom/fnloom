@@ -19,7 +19,7 @@
  * Extra arguments go to the compiler (`npm run typecheck:fast -- --verbose`).
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -80,6 +80,23 @@ function selected(all: Project[]): Project[] {
 
 const OUT = join(ROOT, `.types-${mode}`);
 const projects = selected(graph());
+
+/**
+ * A new worktree starts from the main checkout's build of the same mode, when it has one: its paths are relative, so
+ * the compiler only rechecks what differs between the two (a fresh checkout's newer file times cost a pass that
+ * updates them, not a rebuild).
+ */
+function seedFromMainCheckout(): void {
+  if (existsSync(OUT)) { return; }
+  const common = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' });
+  if (common.status !== 0) { return; }
+  const main = dirname(resolve(ROOT, common.stdout.trim()));
+  const from = join(main, `.types-${mode}`);
+  if (resolve(main) === resolve(ROOT) || !existsSync(from)) { return; }
+  cpSync(from, OUT, { recursive: true, preserveTimestamps: true });
+  console.info('typecheck.native.seeded', { from });
+}
+seedFromMainCheckout();
 
 /** Writes a file only when its text changed, so an unchanged config keeps its time and the build stays up to date. */
 function writeIfChanged(file: string, text: string): void {

@@ -21,20 +21,23 @@ Thanks for helping. Bug reports, fixes, new premade systems and docs are all wel
 ## Faster checks while working
 
 `npm run check` is the gate (CI and releases run it). While working, these give a quicker answer; run the full check
-before you hand a change in.
+before you hand a change in. For scale, `npm run typecheck` takes ~7 min from nothing and ~6 min after a change to
+core's exports on the same machine, and the whole test suite about an hour.
 
-| Script | What it checks | On BagEnd (8 cores) |
+| Script | What it checks | Time (8-core Windows machine) |
 | --- | --- | --- |
-| `npm run typecheck:fast` | TypeScript 7 (`tsc -b`, the Go compiler) over every project that doesn't build on the web app: core, sdk, hub, build, updater, cli and the systems without Vue pages. `.vue` files are not read (a `.vue` import is the SDK's shim). | ~35 s from nothing, 1–2 s after a change that stays in one project |
-| `npm run typecheck:fast:vue` | Every project, `.vue` included: the repository's vue-tsc on [typescript-native-bridge](https://www.npmjs.com/package/typescript-native-bridge) (tsgo's checker behind the classic API). It doesn't build incrementally yet, so every run is a full one. | ~2.5 min |
-| `npm run typecheck:vue-mapper` | Experimental: every project, `.vue` included, by TypeScript 7 with Vue's content mapper (Vue Language Tools 4 alpha). It reports more in templates than vue-tsc 3 does. | ~45 s from nothing, ~7 s after |
-| `npm run test:changed` | The unit and web tests whose files import what changed since the last commit (`npm run test:changed -- main` for everything since `main`). | |
-| `npm run test:related -- <files>` | The tests that import the files given. | |
+| `npm run typecheck:fast` | TypeScript 7 (`tsc -b`, the Go compiler) over every project that doesn't build on the web app: core, sdk, hub, build, updater, cli and the systems without Vue pages. `.vue` files are not read (a `.vue` import is the SDK's shim). | ~37 s from nothing; ~2 s after a change inside the hub; ~33 s after a change to core's exports |
+| `npm run typecheck:fast:vue` | Every project, `.vue` included: the repository's vue-tsc on [typescript-native-bridge](https://www.npmjs.com/package/typescript-native-bridge) (tsgo's checker behind the classic API). It doesn't build incrementally yet (bridge 23 writes build info its own builder reads as out of date), so every run is a full one. | ~2.6 min, every run |
+| `npm run typecheck:vue-mapper` | Experimental: every project, `.vue` included, by TypeScript 7 with Vue's content mapper (Vue Language Tools 4 alpha). It reports more in templates than vue-tsc 3 does (13 more today). | ~47 s from nothing; ~7 s after a change inside the hub |
+| `npm run test:changed` | The unit and web tests whose files import what changed since the last commit (`npm run test:changed -- main` for everything since `main`). A change to `package.json`, the lockfile or the Vitest config runs every test, and a change to a file most code imports (core's) runs most of them. | ~22 s for a file of the tasks system's server (6 test files); ~1.5 s with nothing changed |
+| `npm run test:related -- <files>` | The tests that import the files given (for agents: the files they touched). | the same |
+| `npm run lint:cached` | `npm run lint` with an ESLint cache per area (`node_modules/.cache/eslint`, by file content): a rerun lints only the files that changed. A type-aware rule's answer for an unchanged file isn't redone when a file it imports changes, so `npm run lint` stays the check. | First run as `npm run lint` (the web app ~13 min, the hub ~3 min); after that ~3 s an area, ~8–10 s for an area with a changed file |
 
 TypeScript 7 and the bridge are installed on their own in `tools/native-ts` (the first run installs them); the
 repository's TypeScript stays 5.9, which vue-tsc, typescript-eslint and the editor use. Each fast typecheck builds into
 a folder of its own (`.types-server/`, `.types-vue/`, `.types-mapper/`), so it never makes `npm run typecheck` start
-over. TypeScript 7's checker differs from 5.9's in a few places; the fast typechecks report these, `npm run typecheck`
+over. In a new worktree, the first run copies the main checkout's folder for the same check when it has one, so it
+rechecks only what differs (with every file's time new, `typecheck:fast` then takes ~3 s, not ~37 s). TypeScript 7's checker differs from 5.9's in a few places; the fast typechecks report these, `npm run typecheck`
 does not:
 
 - `packages/sdk/typetests/partial.ts` and `systems/input/server/authoring.ts`: an `Equal<…>` of an object with optional
