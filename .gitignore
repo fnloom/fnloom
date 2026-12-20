@@ -50,3 +50,5 @@ scripts/guidance-leaks.test.ts
 .site-shots/
 # other dev data folders (npm run dev with FNLOOM_DATA=.harness-<name>)
 .harness-*/
+# npm run typecheck:fast / :fast:vue / vue-mapper: each its own build folder
+.types-*/

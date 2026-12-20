@@ -1,0 +1,10 @@
+{
+  "name": "fnloom-native-ts",
+  "private": true,
+  "description": "TypeScript 7 (the Go compiler, tsc 7) and Vue's content mapper for `npm run typecheck:fast`. Installed on their own, beside the repository's TypeScript 5.9, which vue-tsc, typescript-eslint and the editor still use.",
+  "devDependencies": {
+    "@vue/content-mapper": "4.0.0-alpha.15",
+    "typescript": "7.1.2",
+    "typescript-native-bridge": "6.0.3-bridge.23.tsgo.7.0.2"
+  }
+}
