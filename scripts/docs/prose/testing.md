@@ -82,11 +82,14 @@ tests that call real services (a model, an API) in `*.live.test.ts` files, marke
 them, `npm test` skips them.
 
 **Compile-time tests.** For a mistake the types must refuse, write it under `// @ts-expect-error <why>`: if it ever
-compiles, `npm run typecheck` fails. `expectType<Equal<A, B>>(true)` asserts two types are the same. The SDK's own
-compile-time tests are the source of **Common mistakes**.
+compiles, `npm run typecheck` fails. `expectType<Equal<A, B>>(true)` asserts two types are the same: write the type
+the value really has (an optional gin or zod field is `a?: T | undefined`, which TypeScript 7 tells from `a?: T`). The
+SDK's own compile-time tests are the source of **Common mistakes**.
 
 **Before you finish:** `npm run typecheck` (every project, the new system included once it is in the root
-`tsconfig.json` references), `npx vitest run systems/<name>`, and `npm run lint`.
+`tsconfig.json` references; TypeScript 7, seconds once warm), `npx vitest run systems/<name>`, and
+`npm run lint -- systems/<name>` (cached). `npm run check` runs the full versions (`typecheck:stock`, `lint:full`, every
+test) before a change is handed in.
 
 A context you build by hand (for a unit test of a lifecycle hook or a fn without the fake hub) needs `ctx.propose`
 and `ctx.decide`: spread `NO_ASKS` beside `TEST_PLACE`. Proposing then fails and the decision model answers `off`;

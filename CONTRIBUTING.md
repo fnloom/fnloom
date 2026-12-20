@@ -14,37 +14,40 @@ Thanks for helping. Bug reports, fixes, new premade systems and docs are all wel
 1. Node.js 22.21 or newer. `npm ci`, then copy `.env.example` to `.env` and set the admin account.
 2. Keep each change focused, with tests. Behavior that can be checked without a browser gets a unit, component or
    API-level test; only layout, focus and real rendering get browser tests.
-3. Run `npm run check` (manifest and docs checks, typecheck, lint, unit tests with coverage). It must pass.
+3. Run `npm run check` (manifest and docs checks, both typechecks, the full lint, every unit test with coverage). It
+   must pass.
 4. In the product's words (UI, docs, fn descriptions), use plain words a customer would use, US spelling, and call
    the things models call **fns**.
 
-## Faster checks while working
+## Checks while working
 
-`npm run check` is the gate (CI and releases run it). While working, these give a quicker answer; run the full check
-before you hand a change in. For scale, `npm run typecheck` takes ~7 min from nothing and ~6 min after a change to
-core's exports on the same machine, and the whole test suite about an hour.
+The everyday scripts are the quick ones: `npm run typecheck`, `npm run lint` and `npm test` answer in seconds once
+warm. `npm run check` runs the full versions (and `npm run build`, which releases run, the full typecheck), so run it
+before you hand a change in.
 
 | Script | What it checks | Time (8-core Windows machine) |
 | --- | --- | --- |
-| `npm run typecheck:fast` | TypeScript 7 (`tsc -b`, the Go compiler) over every project that doesn't build on the web app: core, sdk, hub, build, updater, cli and the systems without Vue pages. `.vue` files are not read (a `.vue` import is the SDK's shim). | ~37 s from nothing; ~2 s after a change inside the hub; ~33 s after a change to core's exports |
-| `npm run typecheck:fast:vue` | Every project, `.vue` included: the repository's vue-tsc on [typescript-native-bridge](https://www.npmjs.com/package/typescript-native-bridge) (tsgo's checker behind the classic API). It doesn't build incrementally yet (bridge 23 writes build info its own builder reads as out of date), so every run is a full one. | ~2.6 min, every run |
-| `npm run typecheck:vue-mapper` | Experimental: every project, `.vue` included, by TypeScript 7 with Vue's content mapper (Vue Language Tools 4 alpha). It reports more in templates than vue-tsc 3 does (13 more today). | ~47 s from nothing; ~7 s after a change inside the hub |
-| `npm run test:changed` | The unit and web tests whose files import what changed since the last commit (`npm run test:changed -- main` for everything since `main`). A change to `package.json`, the lockfile or the Vitest config runs every test, and a change to a file most code imports (core's) runs most of them. | ~22 s for a file of the tasks system's server (6 test files); ~1.5 s with nothing changed |
-| `npm run test:related -- <files>` | The tests that import the files given (for agents: the files they touched). | the same |
-| `npm run lint:cached` | `npm run lint` with an ESLint cache per area (`node_modules/.cache/eslint`, by file content): a rerun lints only the files that changed. A type-aware rule's answer for an unchanged file isn't redone when a file it imports changes, so `npm run lint` stays the check. | First run as `npm run lint` (the web app ~13 min, the hub ~3 min); after that ~3 s an area, ~8–10 s for an area with a changed file |
+| `npm run typecheck` | Every project, `.vue` files included, by TypeScript 7 (`tsc -b`, the Go compiler, incremental) with Vue's content mapper (Vue Language Tools 4). It reports everything `typecheck:stock` does, and a little more in templates (a `v-model` on a readonly field, an attribute an element or component doesn't have). | ~44 s from nothing; ~1.4 s with nothing changed; ~2 s after a change inside the hub; ~7 s after a change to a web page; ~44 s after a change to core's exports |
+| `npm run typecheck:server` | TypeScript 7 over the projects without Vue only (core, sdk, hub, build, updater, cli and the systems without Vue pages; a `.vue` import is the SDK's shim). | ~37 s from nothing; ~2 s after a change inside the hub |
+| `npm run typecheck:stock` | `vue-tsc -b` on TypeScript 5.9, every project: the typecheck `npm run check` and `npm run build` run. | ~7 min from nothing; 2.5–6 min after a change |
+| `npm run typecheck:bridge` | Every project by the repository's vue-tsc on [typescript-native-bridge](https://www.npmjs.com/package/typescript-native-bridge) (tsgo's checker behind the classic API): the fallback if the content mapper (an alpha) misbehaves. Not incremental yet. | ~2.6 min, every run |
+| `npm test` | The unit and web tests whose files import what changed since the last commit (`npm test -- main` for everything since `main`). A change to `package.json`, the lockfile or the Vitest config runs every test, and a change to a file most code imports (core's) runs most of them. | ~22 s for a file of the tasks system's server (6 test files); ~1.5 s with nothing changed |
+| `npm run test:related -- <files>` | The tests that import the files given (for agents: the files they touched; it ignores a `package.json` change). | the same |
+| `npm run test:full` | Every unit and web test (`npm run coverage`, which `npm run check` runs, is the same with coverage). | about an hour |
+| `npm run lint` | ESLint with a cache per area (`node_modules/.cache/eslint`, by file content): a rerun lints only the files that changed. Name areas to lint only those: `npm run lint -- packages/hub scripts`. A type-aware rule's answer for an unchanged file isn't redone when a file it imports changes, so `npm run lint:full` stays the check. | First run as `lint:full` (the web app ~13 min, the hub ~3 min); after that ~3 s an area, ~8–10 s for an area with a changed file |
+| `npm run lint:full` | ESLint with no cache, every area: the lint `npm run check` runs. | ~20–25 min (the web app ~12.5 min, the hub ~3 min) |
 
-TypeScript 7 and the bridge are installed on their own in `tools/native-ts` (the first run installs them); the
-repository's TypeScript stays 5.9, which vue-tsc, typescript-eslint and the editor use. Each fast typecheck builds into
-a folder of its own (`.types-server/`, `.types-vue/`, `.types-mapper/`), so it never makes `npm run typecheck` start
-over. In a new worktree, the first run copies the main checkout's folder for the same check when it has one, so it
-rechecks only what differs (with every file's time new, `typecheck:fast` then takes ~3 s, not ~37 s). TypeScript 7's checker differs from 5.9's in a few places; the fast typechecks report these, `npm run typecheck`
-does not:
+TypeScript 7, its Vue content mapper and the bridge are installed on their own in `tools/native-ts` (the first run
+installs them); the repository's TypeScript stays 5.9, which vue-tsc, typescript-eslint and the editor use. Each
+TypeScript 7 typecheck builds into a folder of its own (`.types-mapper/`, `.types-server/`, `.types-vue/`), so it never
+makes `typecheck:stock` (`.types/`) start over. In a new worktree, the first run copies the main checkout's folder for
+the same check when it has one, so it rechecks only what differs.
 
-- `packages/sdk/typetests/partial.ts` and `systems/input/server/authoring.ts`: an `Equal<…>` of an object with optional
-  fields (`a?: string` against `a?: string | undefined` under `exactOptionalPropertyTypes`).
-- `packages/web/src/chat/components/PartList.vue` (a generic component's `part`, narrowed by `v-else-if`, passed to
-  `emit`) and `packages/web/src/connect/CodeSignInDialog.vue` (assigning to a `ref<ConnectionView | undefined>`:
-  instantiation too deep), with the `vue` and `vue-mapper` checks.
+TypeScript 7 is stricter than 5.9 in a few places, and the code is written to pass both: an `Equal<…>` tells
+`a?: T` from `a?: T | undefined` under `exactOptionalPropertyTypes` (assert the type the value really has), a generic
+component's prop isn't narrowed by a `v-if` on its tag (use a type guard), and a deep `ref` of a large type can be
+too deep to instantiate (use `shallowRef` for a value that is replaced whole). An HTML attribute Vue's element types
+don't list is declared beside the code that uses it (`packages/web/src/html-attributes.d.ts`).
 
 ## Dev sign-in links
 

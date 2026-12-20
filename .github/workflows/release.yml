@@ -81,7 +81,7 @@ jobs:
       - name: No enterprise code or internal notes
         run: npx tsx scripts/no-enterprise.ts --check
 
-      - name: Build (typecheck and the web app)
+      - name: Build (the full stock typecheck and the web app)
         run: npm run build
 
       - name: No raw NUL bytes (source and built output)

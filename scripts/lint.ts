@@ -1,9 +1,10 @@
 /**
- * `npm run lint`: ESLint over the whole repository, one area at a time (each workspace, then `scripts`, `e2e`,
- * `ui-tests` and the root config), each in a process of its own. Type-aware rules load a TypeScript program per
- * project, and the whole tree in one process runs out of memory; one area at a time keeps each small and lets the
- * memory go between them. Extra arguments go to every run (`npm run lint -- --fix`). Exits 1 when any area has
- * problems.
+ * `npm run lint` (cached) and `npm run lint:full`: ESLint over the whole repository, one area at a time (each
+ * workspace, then `scripts`, `e2e`, `ui-tests` and the root config), each in a process of its own. Type-aware rules
+ * load a TypeScript program per project, and the whole tree in one process runs out of memory; one area at a time
+ * keeps each small and lets the memory go between them. Arguments that name areas lint only those
+ * (`npm run lint -- packages/hub scripts`); the others go to every run (`npm run lint -- --fix`). Exits 1 when any
+ * area has problems.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -25,18 +26,22 @@ const HEAP_MB = 6_144;
 const AREA_HEAP_MB: Readonly<Record<string, number>> = { 'packages/hub': 12_288 };
 
 const eslint = join(ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js');
-const extra = process.argv.slice(2);
+const args = process.argv.slice(2);
+/** The areas named on the command line (every one when none is), and the arguments for ESLint. */
+const named = args.filter((arg) => LINT_AREAS.includes(arg));
+const areas = named.length > 0 ? named : LINT_AREAS;
+const extra = args.filter((arg) => !LINT_AREAS.includes(arg));
 /**
- * `--cache` (`npm run lint:cached`): each area keeps its own ESLint cache under `node_modules/.cache/eslint`, by file
- * content, so a rerun lints only the files that changed. A type-aware rule's result for an unchanged file is not
- * redone when a file it imports changes, so `npm run lint` (no cache) stays the check.
+ * `--cache` (`npm run lint`, the default): each area keeps its own ESLint cache under `node_modules/.cache/eslint`,
+ * by file content, so a rerun lints only the files that changed. A type-aware rule's result for an unchanged file is
+ * not redone when a file it imports changes, so `npm run lint:full` (no cache) is the check `npm run check` runs.
  */
 const cached = extra.includes('--cache');
 const cacheArgs = (area: string): string[] => cached
   ? ['--cache-strategy', 'content', '--cache-location', join(ROOT, 'node_modules', '.cache', 'eslint', area.replaceAll('/', '-'))]
   : [];
 const failed: string[] = [];
-for (const area of LINT_AREAS) {
+for (const area of areas) {
   const started = performance.now();
   const run = spawnSync(process.execPath, [`--max-old-space-size=${AREA_HEAP_MB[area] ?? HEAP_MB}`, eslint, area, ...extra, ...cacheArgs(area)], { cwd: ROOT, stdio: 'inherit' });
   const took = Math.round(performance.now() - started);
