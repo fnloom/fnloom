@@ -140,7 +140,7 @@ export function isExternal(id: string, external: readonly string[]): boolean {
   return id.startsWith('node:') || builtinModules.includes(id) || named.some((name) => id === name || id.startsWith(`${name}/`));
 }
 
-/** The heap (MB) a typecheck with project references gets: what the repo's `npm run typecheck` gives `vue-tsc -b`. */
+/** The heap (MB) a typecheck with project references gets: what the repo's `npm run typecheck:stock` gives `vue-tsc -b`. */
 const REFERENCES_HEAP_MB = 22_528;
 
 /**
@@ -152,7 +152,7 @@ const REFERENCES_HEAP_MB = 22_528;
  *
  * The projects referenced are built from source when their output is missing (a fresh checkout), and some are large:
  * `packages/hub` alone takes over 13 GB, far past Node's default heap. So a build with references gets the heap the
- * repo's own typecheck gets (`npm run typecheck`); it's a limit, not an allocation.
+ * repo's own stock typecheck gets (`npm run typecheck:stock`); it's a limit, not an allocation.
  */
 async function compilerFor(dir: string): Promise<string[]> {
   const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');

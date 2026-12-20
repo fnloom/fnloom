@@ -1,22 +1,23 @@
 /**
- * The fast typechecks: the same project graph as `npm run typecheck` (the root tsconfig's references), checked by
- * TypeScript 7's Go compiler instead of TypeScript 5.9 in Node. `npm run typecheck` (vue-tsc on TypeScript 5.9) stays
- * the check that `npm run check` and releases trust; these are for the quick loop while working.
+ * The typechecks on TypeScript 7 (the Go compiler): the same project graph as `npm run typecheck:stock` (the root
+ * tsconfig's references, vue-tsc on TypeScript 5.9), much faster and incremental. `npm run check` and releases run
+ * the stock one too: these report everything it does (and, for `mapper`, a little more in templates).
  *
- * - `server` (`npm run typecheck:fast`): `tsc 7 -b` over the projects without Vue — core, sdk, hub, build, updater,
- *   cli, calendar-kit, every system's `shared` and `server` (and schedule's `typetests`), the SDK's type tests and
- *   `scripts`. A `.vue` import there reads as the SDK's shim (`packages/sdk/src/client-ui/vue-shim.d.ts`).
- * - `vue` (`npm run typecheck:fast:vue`): every project, Vue's included, by the repository's vue-tsc on
- *   typescript-native-bridge (the classic TypeScript API with tsgo's checker in-process).
- * - `mapper` (`npm run typecheck:vue-mapper`, experimental): every project by `tsc 7 -b --runExternalCode` with Vue's
- *   content mapper (Vue Language Tools 4 alpha), `.vue` files included.
+ * - `mapper` (`npm run typecheck`, the default): every project, `.vue` files included, by `tsc 7 -b --runExternalCode`
+ *   with Vue's content mapper (Vue Language Tools 4, an alpha).
+ * - `server` (`npm run typecheck:server`): `tsc 7 -b` over the projects without Vue only — core, sdk, hub, build,
+ *   updater, cli, calendar-kit, every system's `shared` and `server` (and schedule's `typetests`) and `scripts`. A
+ *   `.vue` import there reads as the SDK's shim (`packages/sdk/src/client-ui/vue-shim.d.ts`).
+ * - `vue` (`npm run typecheck:bridge`, the fallback if the content mapper misbehaves): every project, Vue's included,
+ *   by the repository's vue-tsc 3 on typescript-native-bridge (the classic TypeScript API with tsgo's checker
+ *   in-process). Not incremental yet, so slower.
  *
  * Each mode builds into a folder of its own (`.types-<mode>/`), so its `.tsbuildinfo` stays warm beside the others':
  * a compiler that finds another version's build info rebuilds the project from nothing. The configs it builds are
- * written there too, each extending the project's own `tsconfig.json` with only its output folder (and, for `server`,
- * a system's `include`) changed. TypeScript 7 and the bridge are installed on their own in `tools/native-ts` (the
+ * written there too, each extending the project's own `tsconfig.json` with only its output folder changed (and, for
+ * `server`, the SDK's `.vue` shim added). TypeScript 7 and the bridge are installed on their own in `tools/native-ts` (the
  * repository's TypeScript stays 5.9 for vue-tsc, typescript-eslint and the editor); the first run installs them.
- * Extra arguments go to the compiler (`npm run typecheck:fast -- --verbose`).
+ * Extra arguments go to the compiler (`npm run typecheck -- --verbose`).
  */
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

@@ -624,11 +624,14 @@ why).
 
 | Command | What it does |
 |---|---|
-| `npm run typecheck` | `vue-tsc -b` with a 12 GB heap (the full build runs out of memory at the default): every project reference (core, sdk, sdk typetests, hub, web, systems, scripts, types) |
-| `npm test` | vitest `unit` (Node) and `web` (happy-dom) projects; no live network |
+| `npm run typecheck` | `scripts/typecheck-native.ts mapper`: TypeScript 7 (`tsc -b`, incremental) over every project reference (core, sdk, sdk typetests, hub, web, systems, scripts, types), `.vue` files by Vue's content mapper (Vue Language Tools 4). The quick check while working; `npm run typecheck:server` checks only the projects without Vue. CONTRIBUTING, "Checks while working" |
+| `npm run typecheck:stock` | `vue-tsc -b` (TypeScript 5.9) with a 22 GB heap limit (the full build runs out of memory at the default) over the same projects: the typecheck `npm run check` and `npm run build` (so releases) run |
+| `npm test` | vitest `unit` (Node) and `web` (happy-dom) projects, only the test files that import what changed since the last commit (`--changed`; `npm test -- main` for everything since `main`); no live network. `npm run test:related -- <files>` for the tests of given files |
+| `npm run test:full` | every `unit` and `web` test (`npm run coverage`, which `npm run check` runs, is the same with coverage) |
 | `npm run test:live` | `*.live.test.ts`: OpenRouter with `OPENROUTER_API_KEY` and a free model (`liveEnv`); the OpenAI, Anthropic and Google providers only for those named in `FNLOOM_LIVE_PROVIDERS` (they spend real money) |
 | `npm run coverage` | tests with v8 coverage |
-| `npm run lint` | `scripts/lint.ts`: ESLint (strict type-checked, no `any`, no casts, Vue), one area (each workspace, `scripts`, `e2e`, `ui-tests`) per process so the type-aware rules fit in memory |
+| `npm run lint` | `scripts/lint.ts --cache`: ESLint (strict type-checked, no `any`, no casts, Vue), one area (each workspace, `scripts`, `e2e`, `ui-tests`) per process so the type-aware rules fit in memory, with a cache per area so a rerun lints only changed files; `npm run lint -- packages/hub` for named areas |
+| `npm run lint:full` | the same with no cache: the lint `npm run check` runs |
 | `npm run web:manifest` | regenerate the web app's manifest from `hubWebSpec` |
 | `npm run dev` | `scripts/dev.ts` over `scripts/stack.ts`: builds the web app, starts the hub (serving it) on `FNLOOM_PORT` (4300) bound to `0.0.0.0`, signs in as the admin from `.env`, pairs fs and (with `TAVILY_API_KEY` set) the web system with one-time tokens the first time, configures fs with this repository as its root. Data in `FNLOOM_DATA` (`.harness` for a checkout; `fnloom start` uses `~/.fnloom`). Keeps `FNLOOM_WORKERS_LOCAL` workers beside the hub. `FNLOOM_DEV_ONLY=hub,fs` runs a subset of `web` (the build), `hub`, `fs`, `web-system`, `input`, `widgets`, `artifacts`, `images`, `code`, `calendar`, `claude`, `ollama`, `schedule`, `tasks`, `api` and `database` (schedule, api and database only when listed; `.env.example` says what each needs) |
 | `npm run live` | `scripts/live.ts` over the same `scripts/run-stack.ts`: bundles the hub (with the linked libraries) with esbuild and builds the web app into `.live/<commit>/` (`<commit>-<time>` for a tree with changes), then runs them with plain Node and nothing watched, on the same port, data and settings as `npm run dev`. Systems run from source, unwatched. README, "Running a stable stack" |
