@@ -41,7 +41,7 @@ function fold(value: string): void {
         <UiButton class="all" size="sm" variant="ghost" icon-right="arrow-right" @click="emit('all', facet.value)">Show all</UiButton>
       </header>
       <template v-if="!folded.has(facet.value)">
-        <UiSkeleton v-if="groups.get(facet.value)?.loading.value && !groups.get(facet.value)?.value.value" shape="block" :height="120" />
+        <UiSkeleton v-if="groups.get(facet.value)?.loading.value && !groups.get(facet.value)?.value.value" shape="block" :size="120" />
         <p v-else-if="groups.get(facet.value)?.problem.value" class="problem">{{ groups.get(facet.value)?.problem.value }}</p>
         <ul v-else class="cards">
           <li v-for="record in groups.get(facet.value)?.value.value?.items ?? []" :key="record.uri">

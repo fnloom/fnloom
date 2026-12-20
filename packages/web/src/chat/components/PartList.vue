@@ -20,6 +20,8 @@ import MentionChip from './MentionChip.vue';
 
 /** A mention among the parts given. */
 type Mention = Extract<P, { type: 'mention' }>;
+/** Whether a part is a mention (a guard, not `part.type === 'mention'`: TypeScript 7 doesn't narrow the generic `P` by its tag). */
+const isMention = (part: P): part is Mention => part.type === 'mention';
 
 const props = defineProps<{
   parts: readonly P[];
@@ -46,7 +48,7 @@ function saveFile(uri: ResourceUri, name: string): void {
     <template v-for="(part, i) in inline" :key="i">
       <span v-if="part.type === 'text'" class="text">{{ part.text }}</span>
       <MentionChip
-        v-else-if="part.type === 'mention'" :label="part.label" :provider="part.provider"
+        v-else-if="isMention(part)" :label="part.label" :provider="part.provider"
         @hover="emit('hover', part, $event)" @leave="emit('leave')" @open="emit('open', part, $event)"
       />
       <span v-else-if="part.type === 'command'" class="command" data-testid="command-chip" :title="part.context">

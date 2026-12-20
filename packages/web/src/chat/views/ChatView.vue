@@ -195,7 +195,8 @@ const panelKind = computed(() => (url.top.value === 'panel' && url.panel.value !
 /** The open panel's width: each kind of panel its own, saved; shown within the window's limits. */
 const panelWidth = computed({
   get: () => panelWidthIn(panelKind.value === undefined ? PANEL_WIDTH.reset : layout.panelWidth(panelKind.value), viewport.value),
-  set: (width: number) => { if (panelKind.value !== undefined) { layout.setPanelWidth(panelKind.value, width); } },
+  // the panel's width model may be unset (`number | undefined`); only a width is kept
+  set: (width: number | undefined) => { if (panelKind.value !== undefined && width !== undefined) { layout.setPanelWidth(panelKind.value, width); } },
 });
 const runView = computed(() => {
   const id = url.run.value;
