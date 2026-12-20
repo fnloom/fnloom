@@ -82,6 +82,7 @@
     "test:live": "vitest run --project live",
     "coverage": "vitest run --project unit --project web --coverage",
     "lint": "tsx scripts/lint.ts",
+    "lint:cached": "tsx scripts/lint.ts --cache",
     "web:manifest": "tsx scripts/web-manifest.ts",
     "env:example": "tsx scripts/env-example.ts",
     "docs:authoring": "tsx scripts/docs/authoring.ts",
