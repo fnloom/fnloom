@@ -18,6 +18,31 @@ Thanks for helping. Bug reports, fixes, new premade systems and docs are all wel
 4. In the product's words (UI, docs, fn descriptions), use plain words a customer would use, US spelling, and call
    the things models call **fns**.
 
+## Faster checks while working
+
+`npm run check` is the gate (CI and releases run it). While working, these give a quicker answer; run the full check
+before you hand a change in.
+
+| Script | What it checks | On BagEnd (8 cores) |
+| --- | --- | --- |
+| `npm run typecheck:fast` | TypeScript 7 (`tsc -b`, the Go compiler) over every project that doesn't build on the web app: core, sdk, hub, build, updater, cli and the systems without Vue pages. `.vue` files are not read (a `.vue` import is the SDK's shim). | ~35 s from nothing, 1–2 s after a change that stays in one project |
+| `npm run typecheck:fast:vue` | Every project, `.vue` included: the repository's vue-tsc on [typescript-native-bridge](https://www.npmjs.com/package/typescript-native-bridge) (tsgo's checker behind the classic API). It doesn't build incrementally yet, so every run is a full one. | ~2.5 min |
+| `npm run typecheck:vue-mapper` | Experimental: every project, `.vue` included, by TypeScript 7 with Vue's content mapper (Vue Language Tools 4 alpha). It reports more in templates than vue-tsc 3 does. | ~45 s from nothing, ~7 s after |
+| `npm run test:changed` | The unit and web tests whose files import what changed since the last commit (`npm run test:changed -- main` for everything since `main`). | |
+| `npm run test:related -- <files>` | The tests that import the files given. | |
+
+TypeScript 7 and the bridge are installed on their own in `tools/native-ts` (the first run installs them); the
+repository's TypeScript stays 5.9, which vue-tsc, typescript-eslint and the editor use. Each fast typecheck builds into
+a folder of its own (`.types-server/`, `.types-vue/`, `.types-mapper/`), so it never makes `npm run typecheck` start
+over. TypeScript 7's checker differs from 5.9's in a few places; the fast typechecks report these, `npm run typecheck`
+does not:
+
+- `packages/sdk/typetests/partial.ts` and `systems/input/server/authoring.ts`: an `Equal<…>` of an object with optional
+  fields (`a?: string` against `a?: string | undefined` under `exactOptionalPropertyTypes`).
+- `packages/web/src/chat/components/PartList.vue` (a generic component's `part`, narrowed by `v-else-if`, passed to
+  `emit`) and `packages/web/src/connect/CodeSignInDialog.vue` (assigning to a `ref<ConnectionView | undefined>`:
+  instantiation too deep), with the `vue` and `vue-mapper` checks.
+
 ## Dev sign-in links
 
 So nobody has to remember a dev hub's passwords, a dev hub takes sign-in links that sign a person in without one.
