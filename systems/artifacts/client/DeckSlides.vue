@@ -8,7 +8,7 @@
  * and its speaker notes are under it. Fonts are the deck's when the device has them, else a close stand-in: the exact
  * look of a slide (Typst's own, as in the PDF and PNG) is the page's Exact look.
  */
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { titleOn } from '../shared/deck-look.ts';
 import { cssFill, type SlideView, type ViewBlock } from './deck-view.ts';
 import { deckSlides } from './library.ts';
@@ -24,6 +24,21 @@ const slides = computed(() => deck.value.slides.slice(0, props.limit ?? deck.val
 const ratio = computed(() => (deck.value.size === '4:3' ? '4 / 3' : '16 / 9'));
 /** The width the slide's CSS pixels are measured against (the HTML export's slide width). */
 const basis = computed(() => (deck.value.size === '4:3' ? 960 : 1280));
+
+/** The slide width a live chart keeps its own size at; on a narrower one (a phone) it shrinks with the slide. */
+const CHART_BASIS = 1000;
+const root = ref<HTMLElement | null>(null);
+const chartZoom = ref(1);
+let sized: ResizeObserver | undefined;
+onMounted(() => {
+  if (root.value === null || typeof ResizeObserver === 'undefined') { return; }
+  sized = new ResizeObserver(([entry]) => {
+    const width = entry?.contentRect.width ?? 0;
+    if (width > 0) { chartZoom.value = Math.min(1, Math.round((width / CHART_BASIS) * 100) / 100); }
+  });
+  sized.observe(root.value);
+});
+onBeforeUnmount(() => { sized?.disconnect(); });
 
 /** A slide's colours and fonts as CSS variables (the document preview inside reads the app's own variables). */
 function faceStyle(view: SlideView): Record<string, string> {
@@ -41,6 +56,9 @@ function faceStyle(view: SlideView): Record<string, string> {
     '--deck-stripe': look.stripe,
     '--deck-scale': String(look.scale),
     '--deck-basis': String(basis.value),
+    // the app's other colours (a chart's, a button's) follow the slide's light or dark, not the page's
+    colorScheme: look.dark ? 'dark' : 'light',
+    '--surface': look.base,
     '--text': look.text,
     '--text-dim': look.dim,
     '--text-faint': look.dim,
@@ -84,7 +102,7 @@ function branded(layout: string): boolean {
 </script>
 
 <template>
-  <div class="deck" :class="`theme-${deck.theme}`" data-testid="deck-slides">
+  <div ref="root" class="deck" :style="{ '--deck-chart-zoom': String(chartZoom) }" :class="`theme-${deck.theme}`" data-testid="deck-slides">
     <figure v-for="(slide, index) in slides" :key="`${slide.id}:${String(index)}`" class="slide" :data-slide="slide.id">
       <div class="face" :class="[`layout-${slide.layout}`, `align-${slide.view.align}`]" :style="faceStyle(slide.view)">
         <div v-if="slide.view.backdrop" class="picture backdrop" :class="`fit-${slide.view.backdrop.fit}`" data-testid="deck-backdrop">
@@ -184,6 +202,7 @@ function branded(layout: string): boolean {
 .slide .face .picture.fit-contain :deep(img), .slide .face .logo :deep(img) { object-fit: contain; }
 .picture :deep(*:not(img)), .logo :deep(*:not(img)) { position: static; }
 .picture :deep(.corner), .logo :deep(.corner) { display: none; }
+.content :deep(.widget) { zoom: var(--deck-chart-zoom); }
 .dim { position: absolute; inset: 0; background: #000; }
 .box { padding: 0.6em 0.8em; border-radius: 0.45em; display: grid; gap: 0.4em; }
 .callout { padding: 0.4em 0.65em; border-left: 0.2em solid var(--c); border-radius: 0.25em; background: var(--f); text-align: left; }

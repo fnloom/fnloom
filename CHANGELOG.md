@@ -165,6 +165,12 @@ same version.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.
+- **Uploads on the Artifacts page are read.** A system couldn't read a file the hub keeps, so every upload there failed;
+  now it can, for the person whose run asks and only what they may read. An upload the hub is too busy for is sent again.
+- **A chart whose look sets only some of its parts is drawn**; it showed an error.
+- **Charts on the page**: a sheet's charts have their titles, and one on a slide takes the slide's colours and size, where a
+  light slide in the dark app had pale labels and a phone showed only its top.
+- What a fn refuses on a system's page is said in its own words, and a hub picture that didn't arrive is asked for again.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
 
 ## 0.14.3 (2026-12-23)

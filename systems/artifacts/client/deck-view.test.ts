@@ -87,6 +87,9 @@ describe('the slide view', () => {
       props: { source: DECK },
       slots: { default: (props: { markdown: string }) => h('div', { class: 'md' }, props.markdown) },
     });
+    // what is drawn on a slide reads the slide's colours, not the page's
+    const faces = view.findAll('.face').map((one) => one.attributes('style') ?? '');
+    expect(faces.every((one) => /--surface: #[0-9a-f]{6}/i.test(one))).toBe(true);
     expect(view.findAll('[data-testid=deck-split]')).toHaveLength(2);
     expect(view.findAll('[data-testid=deck-backdrop]')).toHaveLength(1);
     expect(view.find('[data-testid=deck-callout]').text()).toContain('Careful');
