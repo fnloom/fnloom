@@ -11,7 +11,7 @@ import { reject } from '@ayepi/core';
 import { Json, QualifiedName, ResourceRecord, SystemPackageManifest, mintId, type RunSettled } from '@fnloom/core';
 import { eventDecl, hub, manifestOf } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { artifacts } from '../shared/index.ts';
 import { artifactsEvents } from '../shared/events.ts';
@@ -248,6 +248,37 @@ describe('artifacts', () => {
     if (drawn.outcome.status === 'done') { expect(JSON.stringify(drawn.outcome.result)).toMatch(/hub\/resource_send/); }
     if (drawn.outcome.status === 'done') { expect(drawn.outcome.expose).toContainEqual(expect.objectContaining({ fn: 'hub/resource_send' })); }
     expect(drawn.hubCalls.calls.map((call) => call.fn)).toContain('widgets/draw');
+  });
+
+  it('says how many pages a document has when its picture was already kept, also from before a restart', async () => {
+    const { kit: running, seen } = await start();
+    const id = (await running.call('create', { kind: 'document', title: 'Two', source: '# One\n\n::pagebreak\n\n# Two\n' })).result.artifact.id;
+    const first = (await running.call('render', { id })).result;
+    expect(first.pages).toBe(2);
+    const again = (await running.call('render', { id })).result;
+    expect([again.pages, again.images]).toEqual([2, first.images]);
+    expect(seen.imports).toBe(1);
+    // kept by an earlier process: only the uri is known, so the pages are counted again and nothing is kept twice
+    vi.spyOn(seen.kept, 'get').mockReturnValue({ size: 9 });
+    expect((await running.call('render', { id, page: 2 })).result).toMatchObject({ pages: 2, images: [{ page: 2, width: first.images[0]?.width, height: first.images[0]?.height }] });
+    expect(seen.imports).toBe(1);
+  });
+
+  it('writes a document for the app\'s View, saved or not, and sends a font once', async () => {
+    const { kit: running, seen } = await start();
+    const source = '---\r\ntheme: report\r\n---\r\n\r\n# One\r\n\r\nText with *slant*.\r\n\r\n![A](hub://resources/a.png){width=50%}\r\n';
+    const { html, fonts } = (await running.call('preview', { source })).result;
+    expect(html).toContain('<h1 id="one">One</h1>');
+    expect(html).toContain('data-live="picture" data-source="hub://resources/a.png"');
+    expect(html).not.toMatch(/<script|@font-face/);
+    expect(fonts.map((font) => font.name)).toEqual(['Lora 400', 'Lora 700', 'Lora 400i']);
+    expect(fonts.every((font) => font.css?.startsWith('@font-face') === true)).toBe(true);
+    const second = (await running.call('preview', { source, have: ['Lora 400', 'Lora 400i'] })).result;
+    expect(second.html).toBe(html);
+    expect(second.fonts.map((font) => font.css === undefined)).toEqual([true, false, true]);
+    expect((await running.call('preview', { source: '# Plain' })).result.fonts).toEqual([]);
+    // it asks the hub for nothing: the app draws the pictures, diagrams and widgets
+    expect(seen.calls).toEqual([]);
   });
 
   it('draws diagrams with the browser when it answers, without it otherwise, and says which types need it', async () => {

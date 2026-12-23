@@ -56,8 +56,15 @@ export interface Italics {
  * about 185 kB). None for the others: Inter is large (most of a megabyte), so an HTML file names it with the system's
  * sans as its stand-in.
  */
-export function fontFaceCss(family: string, { italic, boldItalic }: Italics): string[] {
+export function fontFaceCss(family: string, italics: Italics): string[] {
+  return fontFaces(family, italics).map((face) => face.css);
+}
+
+/** The same rules, each with its face's name ("Lora 400i"), so a preview is sent only the ones it hasn't got. */
+export function fontFaces(family: string, { italic, boldItalic }: Italics): Array<{ readonly name: string; readonly css: string }> {
   const used = new Set(['400', '700', ...(italic ? ['400i'] : []), ...(boldItalic ? ['700i'] : [])]);
-  return Object.entries(DECK_TTF[family] ?? {}).filter(([face]) => used.has(face)).map(([face, base64]) =>
-    `@font-face { font-family: "${family}"; font-weight: ${face.slice(0, 3)};${face.endsWith('i') ? ' font-style: italic;' : ''} src: url(data:font/ttf;base64,${base64}) format("truetype"); }`);
+  return Object.entries(DECK_TTF[family] ?? {}).filter(([face]) => used.has(face)).map(([face, base64]) => ({
+    name: `${family} ${face}`,
+    css: `@font-face { font-family: "${family}"; font-weight: ${face.slice(0, 3)};${face.endsWith('i') ? ' font-style: italic;' : ''} src: url(data:font/ttf;base64,${base64}) format("truetype"); }`,
+  }));
 }
