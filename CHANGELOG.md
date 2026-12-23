@@ -142,6 +142,20 @@ same version.
 - New fns `artifacts/templates`, `artifacts/template_slots`, `artifacts/from_template` and `artifacts/template_set`; the
   chat looks for a template before writing something you make often. Templates keep versions, share and copy like any
   artifact, and an artifact remembers the template and version it was made from.
+- **Office files become templates**: **Upload** on the Templates tab, or `artifacts/import` with `as: "template"`, for Word,
+  PowerPoint and Excel files and their templates (`.dotx`, `.potx`, `.xltx`). By default only the look is kept (`uses:
+  "look"`), none of the words; with `uses: "both"` all of it, and Word merge fields and `{{name}}` written in the text or a
+  cell become declared slots.
+- **Use a look** on an open document, deck or sheet (`artifacts/apply_look`) puts a template's look on it, or some `parts` of
+  it, without changing a word, and can be taken off again. A document's look is its page, fonts, colours, logo, header,
+  footer and numbered headings; a deck's its size, theme, colours, fonts, logo and footer; a sheet's its column widths,
+  table looks, tab colours and gridlines. Pages and diagrams are refused with the reason.
+- **Office templates to download**: `artifacts/export` makes `dotx`, `potx` and `xltx`. A template's slots are merge fields in
+  Word, for its Mailings, and `{{name}}` text in PowerPoint and Excel; what repeats or depends on a value stays text in
+  Word too, which has no field for it. A picture slot is a grey picture named after its slot. All of them are slots again
+  when the file is imported.
+- **A picture slot** is filled by uploading a picture or picking one of your images; it asked for an address. The slot
+  editor has each slot's **sample value**, used in the template's picture.
 - Diagrams drawn without the browser show Mermaid's character codes (`#34;`) as the characters.
 
 ### Fixes

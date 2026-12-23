@@ -27,6 +27,11 @@ Any artifact can be a template: slots such as `{{client}}` and `{{#each items}}`
 Templates tab shows each one filled with sample values; use it by filling in a form, or let the agent write it from the
 chat and the template's guide. Shared templates are there for everyone.
 
+Bring your company's own: upload a Word, PowerPoint or Excel file or template to keep only its look, or all of it with
+its merge fields and `{{name}}` as slots. **Use a look** puts a template's look on a document, deck or sheet you already
+have, without changing its words. Templates download as Office templates (.dotx, .potx, .xltx), with real merge fields
+in Word.
+
 ## What it needs
 
 - Nothing to set up. The Web system draws its Mermaid diagrams (flowcharts, sequence diagrams and more); Widgets and
@@ -42,7 +47,7 @@ library, copied and deleted. Each is seen by whoever sees the artifact.
 
 - Exports, by kind: a document as PDF, Word, HTML, Markdown or a PNG of a page; a diagram as SVG, PNG, PDF or
   Mermaid; a sheet as Excel, CSV, JSON or a PNG of a range; a deck as PDF, PowerPoint, HTML, Markdown or a PNG of a
-  slide; a page as HTML, PDF or PNG.
+  slide; a page as HTML, PDF or PNG. Documents, decks and sheets also as Word, PowerPoint and Excel templates.
 - Imports: Word, OpenDocument text, RTF, EPUB, PDF and Markdown files become documents; PowerPoint and OpenDocument
   presentations decks; Excel, OpenDocument and CSV spreadsheets sheets; HTML files pages; Mermaid files diagrams. Each
   import says what it kept, changed and left out. Files of old Office versions (.doc, .ppt, .xls) are refused.

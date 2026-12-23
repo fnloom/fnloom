@@ -640,7 +640,20 @@ happens, each message with who wrote it.
   a guide. It is then in the **Templates** tab, where **Use template** asks for the values in a form, or **Fill with the
   agent** opens a chat with a copy and the agent fills it from what you say; in any chat, "make an invoice from my
   template" does the same. In a sheet, put `{{#each items}}` in the row's first cell and `{{/each}}` in its last, and write
-  sums over it as a range (`=SUM(B2:B2)`): they grow with the rows. Share a template to let others use it.
+  sums over it as a range (`=SUM(B2:B2)`): they grow with the rows. Share a template to let others use it. Each slot can
+  have a sample value, which the template's picture shows, and a slot for a picture lets you upload one or pick one of
+  your images.
+  **Your company's Office templates:** **Upload** on the **Templates** tab takes a Word, PowerPoint or Excel file (or one
+  of their templates: `.dotx`, `.potx`, `.xltx`) and asks what to keep. **Only its look** keeps its fonts, colours, page,
+  logo, header and footer and none of its words, to write your own in. **The whole file** keeps its text too, and Word's
+  merge fields and any `{{name}}` written in it become slots; look over their types, which are told from their names.
+  **Use a look** on an open document, deck or sheet puts a template's look on it without changing a word. You see it at
+  once, and **Take it off** brings back what was there. For a sheet the look is its column widths, table looks and tab
+  colours; pages and diagrams have none to take.
+  A template downloads as an Office template too (**Word template**, **PowerPoint template**, **Excel template**). In the
+  Word one the slots are merge fields, ready for Word's Mailings; what repeats or depends on a value stays written as
+  `{{#each items}}`, since Word has no field for it, and so do all slots in PowerPoint and Excel. Uploaded again, they are
+  slots again. Ask the agent for any other document, deck or sheet "as a Word template" to get one with its text in it.
 - **Charts:** every chart comes from the widgets system, which `fnloom system install database` installs with it.
   When a fn returns rows, the result's 3-dot menu → **Settings** offers the charts that fit them (bars, lines, pies,
   calendars, timelines, networks, trees, gauges, candles, ranges, profiles, progress and more, each with its styles).
