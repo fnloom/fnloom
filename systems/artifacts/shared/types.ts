@@ -14,12 +14,12 @@ export type ArtifactKind = Infer<typeof Kind>;
 export const BuiltKind = g.enum(BUILT_KINDS);
 
 /** The export formats, by kind. */
-export const DOCUMENT_FORMATS = ['pdf', 'docx', 'html', 'md', 'png'] as const;
+export const DOCUMENT_FORMATS = ['pdf', 'docx', 'html', 'md', 'png', 'dotx'] as const;
 export const DIAGRAM_FORMATS = ['svg', 'png', 'pdf', 'mmd'] as const;
-export const SHEET_FORMATS = ['xlsx', 'csv', 'png', 'json'] as const;
-export const DECK_FORMATS = ['pdf', 'pptx', 'png', 'html', 'md'] as const;
+export const SHEET_FORMATS = ['xlsx', 'csv', 'png', 'json', 'xltx'] as const;
+export const DECK_FORMATS = ['pdf', 'pptx', 'png', 'html', 'md', 'potx'] as const;
 export const PAGE_FORMATS = ['html', 'pdf', 'png'] as const;
-export const FORMATS = ['pdf', 'docx', 'html', 'md', 'png', 'svg', 'mmd', 'xlsx', 'csv', 'json', 'pptx'] as const;
+export const FORMATS = ['pdf', 'docx', 'html', 'md', 'png', 'svg', 'mmd', 'xlsx', 'csv', 'json', 'pptx', 'dotx', 'potx', 'xltx'] as const;
 export const Format = g.enum(FORMATS);
 export type ExportFormat = Infer<typeof Format>;
 
@@ -32,6 +32,11 @@ export function formatsOf(kind: ArtifactKind): readonly ExportFormat[] {
   return PAGE_FORMATS;
 }
 
+/** Office's own template files, each with the format it is written as. */
+export const OFFICE_TEMPLATES = { dotx: 'docx', potx: 'pptx', xltx: 'xlsx' } as const satisfies Partial<Record<ExportFormat, ExportFormat>>;
+export type OfficeTemplate = keyof typeof OFFICE_TEMPLATES;
+export const isOfficeTemplate = (format: ExportFormat): format is OfficeTemplate => Object.hasOwn(OFFICE_TEMPLATES, format);
+
 /** The largest source kept, in characters. */
 export const MAX_SOURCE = 1_000_000;
 
@@ -39,6 +44,11 @@ export const MAX_SOURCE = 1_000_000;
 
 /** What a template gives: its content to copy, only its look, or both. */
 export const TEMPLATE_USES = ['content', 'look', 'both'] as const;
+
+/** The parts of an artifact's look: a document has page to numbering, a deck page to logo and footer, a sheet the last ones and colors. */
+export const LOOK_PARTS = ['page', 'type', 'colors', 'logo', 'header', 'footer', 'numbering', 'widths', 'tables'] as const;
+export const LookPartName = g.enum(LOOK_PARTS);
+export type LookPart = Infer<typeof LookPartName>;
 
 /** What makes an artifact a template. Its slots are a gin object type's definition, checked when it is set. */
 export const TemplateShape = g.obj({

@@ -258,7 +258,7 @@ export function phrasing(inlines: readonly Inline[], context: InlineContext, whe
       case 'comment': return [];
       case 'math': return one.tex.trim() === '' ? [] : [{ node: [{ type: 'inlineMath', value: mathLine(one.tex, where) }] }];
       case 'field':
-        if (one.field === 'merge') { return [{ text: `«${cleanText(one.name)}»`, marks: {} }]; }
+        if (one.field === 'merge') { return [{ text: `«${cleanText(one.name)}»`, marks: marksOf(one.look ?? {}, undefined, context, where) }]; }
         context.report.add('dropped', 'field', { how: 'page numbers in the text' });
         return [];
     }

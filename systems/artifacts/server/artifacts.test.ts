@@ -347,6 +347,52 @@ describe('artifacts', () => {
     expect(running.records('Artifact')).toEqual([]);
   }, 60_000);
 
+  it('makes a template of a Word file, only its look or whole with its slots, and one gives its look to a document', async () => {
+    const { kit: running, seen } = await start({ files: { 'report.docx': { bytes: wordFile('report.docx') }, 'letter.dotx': { bytes: wordFile('letter.dotx') } } });
+    const sourceOf = (id: string) => Stored.parse(running.records('Artifact').find((record) => record.id === id)?.value).source;
+    const look = (await running.call('import', { uri: 'hub://resources/uploads/letter.dotx', as: 'template' })).result;
+    expect(look).toMatchObject({ artifact: { title: 'letter', about: 'The look of letter.dotx.', template: { uses: 'look' } }, check: { errors: 0 }, slots: [], lost: [] });
+    expect(look.report.kept.join(' ')).toMatch(/page setup.*fonts and text size/);
+    expect(sourceOf(look.artifact.id)).toMatch(/theme: classic/);
+    expect(sourceOf(look.artifact.id)).not.toContain('Quay');
+    // one made from it has the look and starts empty
+    const made = (await running.call('from_template', { template: look.artifact.id, title: 'Offer: spring' })).result;
+    expect(sourceOf(made.artifact.id)).toMatch(/^---\n(?=[\s\S]*theme: classic)(?=[\s\S]*title: "Offer: spring")[\s\S]*\n---\n\s*$/);
+    // a whole one: its slots go out as merge fields and come back as they were
+    const source = '---\ntitle: Letter to {{client.name}}\naccent: "#7c2d12"\nfooter: "{{company}} · {page}"\n---\n\nDear **{{client.name}}**, by {{date due "D MMM YYYY"}}: {{money total "EUR"}}.\n\n| Item | Price |\n| --- | --- |\n{{#each items}}\n| {{name}} | {{price}} |\n{{/each}}\n\n{{photo}}\n';
+    const { id } = (await running.call('create', { kind: 'document', title: 'Letter', source })).result.artifact;
+    await running.call('template_set', { id, template: { slots: { name: 'obj', props: {
+      client: { type: { name: 'obj', props: { name: { type: { name: 'text' } } } } }, company: { type: { name: 'text' } }, due: { type: { name: 'date' } }, total: { type: { name: 'artifacts/Money' } }, photo: { type: { name: 'artifacts/Picture' } },
+      items: { type: { name: 'list', generic: { V: { name: 'obj', props: { name: { type: { name: 'text' } }, price: { type: { name: 'artifacts/Money' } } } } } } },
+    } } } });
+    const file = (await running.call('export', { id, format: 'dotx' })).result;
+    expect(file).toMatchObject({ mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template' });
+    expect(seen.kept.size).toBeGreaterThan(0);
+    // the look goes on a document: its words stay, its title too, and undo puts the look back
+    const report = (await running.call('import', { uri: 'hub://resources/uploads/report.docx' })).result.artifact;
+    const before = sourceOf(report.id);
+    const put = await running.run('apply_look', { id: report.id, from: look.artifact.id });
+    if (put.outcome.status !== 'done') { throw new Error(JSON.stringify(put.outcome)); }
+    expect(put.outcome.result.applied).toEqual(expect.arrayContaining(['type']));
+    const after = sourceOf(report.id);
+    expect(after).toMatch(/theme: classic/);
+    expect(after.split(/^---$/m).slice(2)).toEqual(before.split(/^---$/m).slice(2));
+    expect(await running.hub.peer().call('undo', { run: running.hub.runInfo(QualifiedName.parse('artifacts/apply_look')), fn: 'apply_look', kind: 'native', payload: put.outcome.undo ?? null })).toMatchObject({ status: 'undone' });
+    expect(sourceOf(report.id)).toBe(before);
+    // one made from a template takes the template's look again without being told which
+    const again = (await running.call('apply_look', { id: made.artifact.id })).result;
+    expect(again.applied).toEqual([]);
+    expect(again.skipped.join(' ')).toMatch(/the same already/);
+    const refused = async (args: { id: string; from?: string; parts?: Array<'tables'> }) => (await running.run('apply_look', args)).outcome;
+    expect(await refused({ id: report.id })).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'from', message: matching(/wasn't made from a template/) }] } });
+    expect(await refused({ id: report.id, from: id, parts: ['tables'] })).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'parts' }] } });
+    const flow = (await running.call('create', { kind: 'diagram', title: 'Flow', source: FLOW })).result.artifact.id;
+    expect(await refused({ id: flow, from: look.artifact.id })).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'id', message: matching(/no look of its own/) }] } });
+    expect(await refused({ id: report.id, from: flow })).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'from', message: matching(/two of a kind/) }] } });
+    expect((await running.run('import', { uri: 'hub://resources/uploads/letter.dotx', uses: 'look' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'uses' }] } });
+    expect((await running.run('import', { uri: 'hub://resources/uploads/app.html', as: 'template' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'uses', message: matching(/page_edit.*both/) }] } });
+  }, 60_000);
+
   it('takes a file\'s comments as notes when asked, and reads a web page as a document or a page', async () => {
     const page = { bytes: Buffer.from('<title>Tides</title><nav>Menu</nav><h1>Tides</h1><p>High at <b>six</b>.</p>'), mime: 'text/html' };
     const { kit: running } = await start({ files: { 'report.docx': { bytes: wordFile('report.docx') }, 'tides.html': page, 'other.md': { bytes: Buffer.from('::: tip\nHi\n:::\n'), mime: 'text/markdown' } } });

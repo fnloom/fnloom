@@ -1,5 +1,5 @@
 /** What a parser's adapter is given and gives: the seam that lets one format change parsers. */
-import type { TableShape } from './docx-look.ts';
+import type { MergeFields, TableShape } from './docx-look.ts';
 import type { ImportLimits } from './limits.ts';
 import type { PictureStore } from './pictures.ts';
 import type { ReportBuilder } from './report.ts';
@@ -8,7 +8,7 @@ import type { ImportFormat, ImportTree } from './tree.ts';
 /** What reading the file's own parts found, for what the parser doesn't say. */
 export interface AdapterFacts {
   readonly tables?: readonly TableShape[];
-  readonly mergeFields?: ReadonlySet<string>;
+  readonly mergeFields?: MergeFields;
   readonly commented?: ReadonlyMap<string, string>;
   /** The named style each automatic one is based on. */
   readonly styles?: ReadonlyMap<string, string>;

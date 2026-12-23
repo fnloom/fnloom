@@ -84,6 +84,8 @@ function reportIssue(issue: OfficeIssue, { report }: AdapterInput): void {
 class Reader {
   readonly #ast: OfficeParserAST;
   readonly #input: AdapterInput;
+  /** How often each merge field was met. */
+  readonly #met = new Map<string, number>();
   readonly #files: ReadonlyMap<string, OfficeAttachment>;
   readonly #notes = new Map<string, Note>();
   readonly #comments = new Map<string, Comment>();
@@ -326,7 +328,12 @@ class Reader {
     // a merge field reads as «Name»; so may a quotation, so only the names the file has
     return text.split(/(«[^«»]+»)/).filter((piece) => piece !== '').map((piece) => {
       const name = /^«\s*(.+?)\s*»$/.exec(piece)?.[1];
-      return name !== undefined && mergeFields.has(name) ? { kind: 'field', field: 'merge', name } : run(piece);
+      const formats = name === undefined ? undefined : mergeFields.get(name);
+      if (name === undefined || formats === undefined) { return run(piece); }
+      const at = this.#met.get(name) ?? 0;
+      this.#met.set(name, at + 1);
+      const format = formats[at] ?? formats[0];
+      return { kind: 'field', field: 'merge', name, ...(format === undefined ? {} : { format }), ...(Object.keys(look).length === 0 ? {} : { look }) };
     });
   }
 

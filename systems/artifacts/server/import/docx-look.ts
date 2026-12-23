@@ -8,6 +8,7 @@ import type { Document, Element } from 'domhandler';
 import { textContent } from 'domutils';
 import type { Unzipped } from 'fflate';
 import { hexColor, type LogoCorner } from '../../shared/deck-look.ts';
+import { readMergeField } from '../merge-fields.ts';
 import { readXml, type Budget } from './limits.ts';
 import { at, find, fontHints, isOn, kids, mainPart, nearBlack, num, pageSetup, pickedAccent, readTheme, relations, walk, type Relation, type Theme } from './ooxml.ts';
 import type { LookHints, PageSetup, RunningLine } from './tree.ts';
@@ -22,6 +23,9 @@ export interface TableShape {
   readonly header: number;
 }
 
+/** A file's merge fields by name, each with how it writes its value every time it stands in the text, in order. */
+export type MergeFields = ReadonlyMap<string, ReadonlyArray<string | undefined>>;
+
 /** What a look reader gives beside the look. */
 export interface LookFacts {
   readonly look: LookHints;
@@ -35,7 +39,7 @@ export interface LookFacts {
 export interface DocxFacts extends LookFacts {
   /** In the order they start in the file (a table in a cell after the one around it). */
   readonly tables: readonly TableShape[];
-  readonly mergeFields: ReadonlySet<string>;
+  readonly mergeFields: MergeFields;
   /** The words each comment is on, by its id. */
   readonly commented: ReadonlyMap<string, string>;
   readonly trackedChanges: number;
@@ -50,7 +54,8 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
   const rels = relations(parts, main, budget);
   const linked = (type: string) => { const path = rels.find((rel) => rel.type === type)?.path; return path === undefined ? undefined : readXml(parts, path, budget); };
   const styles = new Styles(linked('styles'), readTheme(linked('theme')));
-  const body = readBody(readXml(parts, main, budget));
+  const doc = readXml(parts, main, budget);
+  const body = readBody(doc);
   const running = readRunning(parts, body.sections, rels, budget);
   const first = body.sections[0];
   const accent = styles.accent();
@@ -66,7 +71,7 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
       ...(styles.numbered() || numbersHeadings(linked('numbering')) ? { numbered: true } : {}), ...(body.toc ? { toc: true } : {}),
     },
     ...(running.logo === undefined ? {} : { logo: running.logo }),
-    tables: body.tables, mergeFields: body.mergeFields, commented: body.commented, trackedChanges: body.changes, diagrams: body.diagrams, objects: body.objects,
+    tables: body.tables, mergeFields: mergeFieldsIn(doc), commented: body.commented, trackedChanges: body.changes, diagrams: body.diagrams, objects: body.objects,
   };
 }
 
@@ -151,7 +156,6 @@ function numbersHeadings(doc: Document | undefined): boolean {
 interface BodyFacts {
   readonly sections: Element[];
   readonly tables: TableShape[];
-  readonly mergeFields: Set<string>;
   readonly commented: Map<string, string>;
   changes: number;
   diagrams: number;
@@ -159,13 +163,26 @@ interface BodyFacts {
   toc: boolean;
 }
 
+/** The merge fields of a part, in order. */
+function mergeFieldsIn(doc: Document | Element | undefined): Map<string, Array<string | undefined>> {
+  const found = new Map<string, Array<string | undefined>>();
+  const field = (instruction: string) => {
+    const merge = readMergeField(instruction);
+    if (merge !== undefined) { found.set(merge.name, [...found.get(merge.name) ?? [], merge.format]); }
+  };
+  let instruction = '';
+  for (const one of walk(doc)) {
+    if (one.name === 'w:fldSimple') { field(one.attribs['w:instr'] ?? ''); }
+    if (one.name === 'w:instrText') { instruction += textContent(one); }
+    if (one.name === 'w:fldChar') { if (one.attribs['w:fldCharType'] !== 'begin') { field(instruction); } instruction = ''; }
+  }
+  return found;
+}
+
 /** What one walk over the body finds. */
 function readBody(doc: Document | undefined): BodyFacts {
-  const found: BodyFacts = { sections: [], tables: [], mergeFields: new Set(), commented: new Map(), changes: 0, diagrams: 0, objects: 0, toc: false };
+  const found: BodyFacts = { sections: [], tables: [], commented: new Map(), changes: 0, diagrams: 0, objects: 0, toc: false };
   const field = (instruction: string) => {
-    const merge = /^\s*MERGEFIELD\s+(?:"([^"]+)"|(\S+))/i.exec(instruction);
-    const name = merge?.[1] ?? merge?.[2];
-    if (name !== undefined) { found.mergeFields.add(name); }
     if (/^\s*TOC\b/i.test(instruction)) { found.toc = true; }
   };
   /** The instruction being read: Word may split one over several runs. */
@@ -229,7 +246,8 @@ function sectionPage(section: Element): PageSetup | undefined {
 }
 
 /** The header and footer most pages have (the first section's that has one), and the picture in them. */
-function readRunning(parts: Unzipped, sections: readonly Element[], rels: readonly Relation[], budget: Budget): { look: Pick<LookHints, 'header' | 'footer'>; logo?: { path: string; corner: LogoCorner } } {
+function readRunning(parts: Unzipped, sections: readonly Element[], rels: readonly Relation[], budget: Budget): { look: Pick<LookHints, 'header' | 'footer' | 'mergeFields'>; logo?: { path: string; corner: LogoCorner } } {
+  const fields: Record<string, string> = {};
   const read = (which: 'header' | 'footer'): { line?: RunningLine | undefined; logo?: { path: string; corner: LogoCorner } } => {
     for (const section of sections) {
       const id = kids(section, `w:${which}Reference`).find((one) => (one.attribs['w:type'] ?? 'default') === 'default')?.attribs['r:id'];
@@ -240,6 +258,7 @@ function readRunning(parts: Unzipped, sections: readonly Element[], rels: readon
       const picture = pictureIn(root);
       const media = picture === undefined ? undefined : relations(parts, path, budget).find((rel) => rel.id === picture.id)?.path;
       if (line === undefined && media === undefined) { continue; }
+      for (const [name, formats] of mergeFieldsIn(root)) { fields[name] = formats[0] ?? ''; }
       return { line, ...(media === undefined ? {} : { logo: { path: media, corner: `${which === 'header' ? 'top' : 'bottom'}-${picture?.right === true ? 'right' : 'left'}` } }) };
     }
     return {};
@@ -248,7 +267,7 @@ function readRunning(parts: Unzipped, sections: readonly Element[], rels: readon
   const footer = read('footer');
   const logo = header.logo ?? footer.logo;
   return {
-    look: { ...(header.line === undefined ? {} : { header: header.line }), ...(footer.line === undefined ? {} : { footer: footer.line }) },
+    look: { ...(header.line === undefined ? {} : { header: header.line }), ...(footer.line === undefined ? {} : { footer: footer.line }), ...(Object.keys(fields).length === 0 ? {} : { mergeFields: fields }) },
     ...(logo === undefined ? {} : { logo }),
   };
 }

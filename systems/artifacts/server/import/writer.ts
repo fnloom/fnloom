@@ -15,11 +15,21 @@ export interface WriteOptions {
   readonly comments: CommentsMode;
 }
 
+/** What a file said of its slots. */
+export interface ImportedSlots {
+  /** Slots that stand for a picture. */
+  readonly pictures: readonly string[];
+  /** The names Word had for them, where a slot couldn't have the same: what the form asks with. */
+  readonly names: Readonly<Record<string, string>>;
+}
+
 /** What a writer gives: the artifact's source, and the tree's report with what this format couldn't say added. */
 export interface WrittenImport {
   readonly source: string;
   /** The title the file itself shows. */
   readonly title?: string;
+  /** What is known of the slots taken from a file made a template (`slots.ts`), beside what their names say. */
+  readonly slots?: ImportedSlots;
   readonly report: ImportReport;
 }
 

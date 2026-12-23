@@ -56,7 +56,7 @@ export type Inline =
   | { readonly kind: 'math'; readonly tex: string }
   /** A page number, or a mail-merge field by its name (a template's slot). */
   | { readonly kind: 'field'; readonly field: 'page' | 'pages' }
-  | { readonly kind: 'field'; readonly field: 'merge'; readonly name: string };
+  | { readonly kind: 'field'; readonly field: 'merge'; readonly name: string; /** How it writes its value, as a slot does (`date {} "D MMM YYYY"`). */ readonly format?: string; readonly look?: RunLook };
 
 export interface Heading {
   readonly kind: 'heading';
@@ -206,6 +206,8 @@ export interface LookHints {
   readonly page?: PageSetup;
   readonly header?: RunningLine;
   readonly footer?: RunningLine;
+  /** The merge fields in them, each `«name»` there, with how it writes its value ('' for as it is). */
+  readonly mergeFields?: Readonly<Record<string, string>>;
   /** The first page has a header and footer of its own (often none). */
   readonly differentFirstPage?: true;
   /** The text's own style has both edges straight. */
