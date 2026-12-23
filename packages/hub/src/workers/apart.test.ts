@@ -22,7 +22,7 @@ const saying = (words: RegExp): unknown => expect.stringMatching(words);
 const LINE = 'A line of ordinary text, long enough to be a sentence in a report.';
 const FILES = {
   docx: { fine: wordFile(['Hello there']), large: () => wordFile(Array.from({ length: 80_000 }, (_, i) => `${i} ${LINE}`)) },
-  excel: { fine: workbookFile({ A: [['name'], ['Hello there']] }), large: () => workbookFile({ A: Array.from({ length: 200_000 }, (_, i) => [i, LINE, `${i} ${LINE}`]) }) },
+  excel: { fine: workbookFile({ A: [['name'], ['Hello there']] }), large: () => workbookFile({ A: Array.from({ length: 400_000 }, (_, i) => [i, LINE, `${i} ${LINE}`]) }) },
   pdf: { fine: pdfFile([['Hello there']]), large: () => pdfFile(Array.from({ length: 50 }, (_, p) => Array.from({ length: 8_000 }, (_line, i) => `${p} ${i} ${LINE}`))) },
 };
 const convert = (type: string) => ({ type, location: `hub://resources/a.${type}`, name: `a.${type}`, maxRows: 100 });
