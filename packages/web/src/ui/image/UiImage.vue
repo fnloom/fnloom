@@ -8,7 +8,7 @@
  */
 import { ResourceUri, type ContentRef, type Markup, type RunId, type SessionId } from '@fnloom/core';
 import { RESOURCE_LINK, type ImageWhere } from '@fnloom/sdk';
-import { computed, inject, ref, shallowRef, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import UiIcon from '../UiIcon.vue';
 import UiImageViewer from '../UiImageViewer.vue';
 import UiModal from '../UiModal.vue';
@@ -54,7 +54,7 @@ const asResource = (src: string): ResourceUri | undefined => (RESOURCE_LINK.test
 const shownSrc = ref('');
 /** The hub resource it is: given, or its `src` when that is a resource's uri. */
 const resource = computed(() => props.uri ?? asResource(props.src));
-watch(() => props.src, async (src) => {
+async function find(src: string): Promise<void> {
   failed.value = false;
   const uri = asResource(src);
   if (uri === undefined) { shownSrc.value = src; return; }
@@ -65,7 +65,24 @@ watch(() => props.src, async (src) => {
   } catch {
     failed.value = true;
   }
+}
+/** The waits before a hub picture that didn't arrive is asked for again: a busy hub turns some requests away. */
+const AGAIN = [1000, 3000, 8000] as const;
+let tries = 0;
+let again: ReturnType<typeof setTimeout> | undefined;
+watch(() => props.src, async (src) => {
+  clearTimeout(again);
+  tries = 0;
+  await find(src);
 }, { immediate: true });
+onBeforeUnmount(() => { clearTimeout(again); });
+function onError(): void {
+  const wait = AGAIN[tries];
+  if (asResource(props.src) === undefined || wait === undefined) { failed.value = true; return; }
+  tries += 1;
+  shownSrc.value = '';
+  again = setTimeout(() => { void find(props.src); }, wait);
+}
 const large = ref(false);
 const menuOpen = ref(false);
 const corner = ref<HTMLElement | null>(null);
@@ -121,7 +138,7 @@ const label = computed(() => {
       <span v-if="shownSrc === '' && !failed" class="placeholder" aria-hidden="true" />
       <span v-else-if="failed" class="broken"><UiIcon name="image" :size="size === 'thumb' ? 18 : 24" /><span v-if="size !== 'thumb'">The picture couldn't be loaded</span></span>
       <span v-else class="frame">
-        <img :src="shownSrc" :alt="alt" loading="lazy" referrerpolicy="no-referrer" draggable="false" @load="onLoad" @error="failed = true" />
+        <img :src="shownSrc" :alt="alt" loading="lazy" referrerpolicy="no-referrer" draggable="false" @load="onLoad" @error="onError" />
         <!-- eslint-disable-next-line vue/no-v-html -- core's markupSvg, which escapes every text it writes -->
         <span v-if="svg !== ''" class="marks" aria-hidden="true" v-html="svg" />
       </span>
