@@ -17,6 +17,7 @@ arg the model sees should never be any JSON unless nothing else fits.
 | `g.list(item, { minLength?, maxLength? })` | `T[]` | |
 | `g.obj({ key: type, … })` | `{ key: … }` | an `optional` field is an optional key |
 | `g.optional(t)` | `T \| undefined` (key may be absent) | for "may be left out" |
+| `g.optional(g.nullable(t))` | `T \| null \| undefined` | for a change where `null` removes the value and an absent key leaves it (say so in the docs). At any other optional, a `null` reads as absent |
 | `g.nullable(t)` | `T \| null` | for "present but empty" |
 | `g.enum(['a', 'b'])` | `'a' \| 'b'` | |
 | `g.literal('x')` | `'x'` | |

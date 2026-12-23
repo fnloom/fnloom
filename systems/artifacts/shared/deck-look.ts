@@ -267,6 +267,11 @@ export function boxColors(tone: string, look: Look): { fill: string; text: strin
   return { fill: look.code, text: look.text };
 }
 
+/** The look inside a panel: its own text colour, and links in it when the accent can't be read on its fill. */
+export function panelLook(look: Look, colors: { readonly fill: string; readonly text: string }): Look {
+  return { ...look, text: colors.text, accent: contrast(look.accent, colors.fill) >= MIN_CONTRAST ? look.accent : colors.text };
+}
+
 
 // ─── The slide dialect ───
 

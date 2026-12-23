@@ -114,8 +114,24 @@ export function excelIconSets(rules: readonly SheetRuleEntry[]): string[] {
   return [...rules].reverse().flatMap((entry) => (entry.rule.kind === 'icons' ? [ICONS[entry.rule.set].excel] : []));
 }
 
-/** A model that evaluates rules, from a built model with every sheet's rules added (the first listed on top). */
-export function withRules(model: Model, book: Workbook, problems: Array<{ sheet?: string; where?: string; message: string }> = []): UserModel {
+/** Each comparison in a formula. */
+const FORMULA_OPS: Readonly<Record<'>' | '>=' | '<' | '<=' | '=' | '!=', string>> = { '>': '>', '>=': '>=', '<': '<', '<=': '<=', '=': '=', '!=': '<>' };
+
+/**
+ * A rule as it is evaluated here. IronCalc's compare rule only compares with a number: one with text or a formula is
+ * the formula it stands for, on the range's first cell (the file keeps the compare rule, which Excel evaluates).
+ */
+function evaluatedRule(rule: SheetRule, first: string): SheetRule {
+  if (rule.kind !== 'compare') { return rule; }
+  const [low, high] = [operand(rule.value), operand(rule.value2 ?? rule.value)];
+  const plain = (text: string) => /^[-+]?\d+(?:\.\d+)?$/.test(text);
+  if (plain(low) && (rule.op !== 'between' || plain(high))) { return rule; }
+  const formula = rule.op === 'between' ? `=AND(${first}>=${low},${first}<=${high})` : `=${first}${FORMULA_OPS[rule.op]}${low}`;
+  return { kind: 'formula', formula, style: rule.style };
+}
+
+/** A model with every sheet's rules added (the first listed on top): to save as a file, or (`evaluating`) to work out their looks. */
+export function withRules(model: Model, book: Workbook, evaluating = false, problems: Array<{ sheet?: string; where?: string; message: string }> = []): UserModel {
   const user = UserModel.fromBytes(model.toBytes());
   user.pauseEvaluation();
   book.sheets.forEach((sheet, index) => {
@@ -126,7 +142,7 @@ export function withRules(model: Model, book: Workbook, problems: Array<{ sheet?
         continue;
       }
       try {
-        user.addConditionalFormatting(index, entry.range, cfRuleOf(entry.rule));
+        user.addConditionalFormatting(index, entry.range, cfRuleOf(evaluating ? evaluatedRule(entry.rule, a1({ row: range.area.top, col: range.area.left })) : entry.rule));
       } catch (error) {
         problems.push({ sheet: sheet.name, where: `${sheet.name}!${entry.range}`, message: `The ${entry.rule.kind} rule on ${sheet.name}!${entry.range} can't be added: ${error instanceof Error ? error.message : String(error)}.` });
       }

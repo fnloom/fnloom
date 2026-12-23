@@ -15,12 +15,12 @@ import type { FnSignature } from './index.ts';
  */
 export function fnSignature(fn: QualifiedName, args: Type, returns: Type, scope?: TypeScope, unknownKeys: 'refuse' | 'strip' = 'refuse'): FnSignature {
   const at = scope === undefined ? {} : { scope };
-  const model: Bundle<object, HarnessGrammarArgs> = ginBundle<object>(args, { ...at, includeDocs: 'all', unknownKeys });
+  const model: Bundle<object, HarnessGrammarArgs> = ginBundle<object>(args, { ...at, includeDocs: 'all', unknownKeys, nullIsAbsent: true });
   const output: Bundle<unknown, HarnessGrammarArgs> = ginBundle(returns, { ...at, includeDocs: 'all' });
   let jsonSchema: Record<string, unknown> | undefined;
   return {
     fn, args, returns, ...at,
-    check: (value: unknown): GinCheck<Json> => checkGinValue<Json>(args, value, { ...at, unknownKeys }),
+    check: (value: unknown): GinCheck<Json> => checkGinValue<Json>(args, value, { ...at, unknownKeys, nullIsAbsent: true }),
     argsFor: (names?: FnNameSpelling): Bound<object> => model.bind(args.registry, names),
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- typed by the caller, as the gin type's values
     returnsFor: <T>(names?: FnNameSpelling): Bound<T> => output.bind(returns.registry, names) as Bound<T>,
@@ -47,7 +47,7 @@ export function jsonSchemaOf<T>(bound: Bound<T>): Record<string, unknown> {
 }
 
 /** Whether a value is a JSON object (not null, not a list). */
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

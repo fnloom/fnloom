@@ -6,8 +6,8 @@
 import { createRegistry } from '@aeye/gin';
 import { LENIENT } from '@aeye/schema';
 import { describe, expect, it } from 'vitest';
-import { ginValueCheck, HarnessGrammar } from './gin-a.ts';
-import { defineHarnessTypes, harnessRegistry, RecordType } from './gin-record.ts';
+import { checkGinValue, ginValueCheck, HarnessGrammar } from './gin-a.ts';
+import { defineHarnessTypes, harnessRegistry, RecordType, takesNull } from './gin-record.ts';
 
 const registry = harnessRegistry();
 const record = (def: object) => registry.parse(def);
@@ -82,5 +82,42 @@ describe('record<V>', () => {
     expect(defineHarnessTypes(defineHarnessTypes(elsewhere))).toBe(elsewhere);
     expect(elsewhere.typeClass(RecordType.NAME)).toBe(RecordType);
     expect(elsewhere.parse({ name: 'record', generic: { V: { name: 'bool' } } }).toCode()).toBe('record<bool>');
+  });
+});
+
+describe('optional', () => {
+  const removable = registry.obj({ note: registry.optional(registry.nullable(registry.text())), limit: registry.optional(registry.num()) });
+  /** What a fn gets of args, for the type as built, as parsed again from its definition, and copied. */
+  const read = (value: unknown): unknown[] => [removable, registry.parse(removable.toJSON()), removable.clone()].map((type): unknown => type.parse(value).toLogical());
+
+  it('keeps a null its type takes, and reads any other null as absent', () => {
+    for (const got of read({ note: null, limit: null })) { expect(got).toEqual({ note: null, limit: undefined }); }
+    for (const got of read({})) { expect(got).toEqual({ note: undefined, limit: undefined }); }
+    for (const got of read({ note: 'Hi', limit: 3 })) { expect(got).toEqual({ note: 'Hi', limit: 3 }); }
+    // and on the wire: the null is sent, an absent field is left out
+    expect(removable.parse({ note: null }).encodeLogical()).toEqual({ note: null });
+    expect(removable.parse({}).encodeLogical()).toEqual({});
+  });
+
+  it('knows which types take null, and keeps it when joined or in a union', () => {
+    const text = registry.text();
+    const either = registry.or([text, registry.null()]);
+    expect([text, registry.nullable(text), registry.null(), either].map(takesNull)).toEqual([false, true, true, true]);
+    expect(registry.optional(either).parse(null).raw).toBeNull();
+    const joined = registry.optional(registry.nullable(text)).or(registry.optional(registry.nullable(text)));
+    expect(joined.parse(null).raw).toBeNull();
+    expect(registry.optional(text).or(text).parse(null).raw).toBeUndefined();
+    expect(registry.parse({ name: 'optional' }).parse(null).raw).toBeUndefined();
+  });
+
+  it('checks args with a null at an unused optional as if it were left out, when asked', () => {
+    const args = { note: null, limit: null };
+    expect(checkGinValue(removable, args, { nullIsAbsent: true })).toEqual({ ok: true, value: { note: null } });
+    expect(args).toEqual({ note: null, limit: null });
+    expect(checkGinValue(removable, args)).toMatchObject({ ok: false, problems: [{ path: 'limit' }] });
+    expect(checkGinValue(removable, { note: 3, limit: null }, { nullIsAbsent: true })).toMatchObject({ ok: false, problems: [{ path: 'note' }] });
+    // what a model is shown is the same either way
+    const shown = (nullIsAbsent: boolean) => ginValueCheck(removable, { nullIsAbsent }).render(LENIENT).jsonSchema;
+    expect(shown(true)).toEqual(shown(false));
   });
 });

@@ -169,6 +169,11 @@ export interface ModeTool {
   readonly description: string;
   readonly instructions?: string | undefined;
   readonly schema: Bindable<object>;
+  /**
+   * `false` when its args tell null from absent (`explicitNull`): a strict dialect that has no way to leave a field out
+   * writes null for one the model doesn't use, which such a fn would take as "remove it".
+   */
+  readonly strict?: false;
   readonly spec: LlmToolSpec;
 }
 

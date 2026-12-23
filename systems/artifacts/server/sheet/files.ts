@@ -15,15 +15,13 @@ import { str } from '../markdown/typst.ts';
 import { MIMES, normalizeSvg, type Made, type Outside } from '../pipeline.ts';
 import { compileTypst, svgToPng } from '../render/offload.ts';
 import { shadowName } from '../render/typst.ts';
-import { buildModel, evaluate, fromCsv, looksLikeCsv, toCsv, toXlsx, xlsxNotes, type Evaluated } from './engine.ts';
+import { buildModel, evaluate, fromCsv, looksLikeCsv, PLAIN_WIDTH, toCsv, toXlsx, xlsxNotes, type Evaluated } from './engine.ts';
 import { ruleLooks, withRules, type RuleLook } from './rules.ts';
 import { findRange, findSheet } from './ops.ts';
 
 /** The most rows and columns a picture of a range shows. */
 export const PICTURE_ROWS = 80;
 export const PICTURE_COLS = 26;
-/** A column's width when the sheet sets none, in pixels. */
-const PLAIN_WIDTH = 90;
 
 /**
  * A sheet's source as it is kept: our JSON, evaluated and written one row per line. CSV text becomes a one-sheet
@@ -141,7 +139,7 @@ export function sheetRuleLooks(book: Workbook, index: number, area?: Area): Map<
   if (sheet === undefined || (sheet.rules ?? []).length === 0) { return new Map(); }
   const model = buildModel(book);
   model.evaluate();
-  return ruleLooks(withRules(model, book), book, index, area);
+  return ruleLooks(withRules(model, book, true), book, index, area);
 }
 
 /** A range of a sheet as a PNG (the whole used area, with the sheet's charts under it, when no range is named). */
