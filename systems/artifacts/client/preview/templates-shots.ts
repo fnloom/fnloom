@@ -1,6 +1,7 @@
 /**
  * `npm run preview:templates -w @fnloom/system-artifacts`: shoot the Artifacts page's template views (the gallery, the
- * form, the agent's, the slot editor, one opened) at phone and desktop sizes into `client/preview/shots/` (or
+ * form, the agent's, the slot editor, one opened, uploading a file, putting a look on) at phone and desktop sizes, light
+ * and dark, into `client/preview/shots/` (or
  * `ARTIFACTS_PREVIEW_SHOTS`), checking the web app's layout rules. The sheet's picture is the one the system draws.
  * Exits non-zero on any problem.
  */
@@ -15,7 +16,8 @@ import { z } from 'zod';
 import { layoutProblems, VIEWPORTS } from '../../../../packages/web/e2e/harness.ts';
 import { makeSheetFile, normalizeSheet } from '../../server/sheet/index.ts';
 import { sampled } from '../../server/templates.ts';
-import { TEMPLATES } from './host.ts';
+import { applyLook } from '../../server/look.ts';
+import { LOOKS, TEMPLATES } from './host.ts';
 
 const previewEnv = env({
   /** The port the preview is served on while shooting. */
@@ -27,7 +29,12 @@ const previewEnv = env({
 const settings = previewEnv.parse();
 const root = fileURLToPath(new URL('.', import.meta.url));
 const shots = settings.ARTIFACTS_PREVIEW_SHOTS === '' ? fileURLToPath(new URL('./shots/', import.meta.url)) : `${resolve(settings.ARTIFACTS_PREVIEW_SHOTS)}/`;
-const VIEWS = ['gallery', 'use', 'agent', 'edit', 'template'] as const;
+const VIEWS = ['gallery', 'use', 'agent', 'edit', 'template', 'upload', 'look', 'look-only', 'picture', 'samples'] as const;
+/** What a view waits for before its picture, and what is pressed first. */
+const READY: Readonly<Partial<Record<(typeof VIEWS)[number], string>>> = {
+  gallery: '[data-testid="template-card"]', edit: '[data-testid="slot-row"]', samples: '[data-testid="slot-row"]', upload: '[data-testid="templates-upload"]', look: '[data-testid="look-choice"]', picture: '[data-testid="picture-input"]',
+};
+const PRESS: Readonly<Partial<Record<(typeof VIEWS)[number], string>>> = { upload: '[data-testid="templates-upload"]', look: '[data-id="rec_01JTPL0000000000000000007"]' };
 
 /** The sheet template's picture, as the hub gives it. */
 async function sheetPicture(): Promise<string> {
@@ -41,6 +48,19 @@ async function sheetPicture(): Promise<string> {
   return `data:image/png;base64,${Buffer.from(made.bytes).toString('base64')}`;
 }
 
+/** The sample deck in the look of each deck template, by the template's id. */
+function dressed(): Record<string, string> {
+  const Deck = z.object({ kind: z.string(), source: z.string(), isTemplate: z.boolean().default(false) });
+  const decks = [...TEMPLATES, ...LOOKS].map((one) => ({ id: one.id, ...Deck.parse(one.value) })).filter((one) => one.kind === 'deck');
+  const plain = decks.find((one) => !one.isTemplate);
+  if (plain === undefined) { throw new Error('There is no ordinary deck in the samples.'); }
+  return Object.fromEntries(decks.filter((one) => one.isTemplate).map((one) => {
+    const look = applyLook('deck', plain.source, one.source);
+    if (!look.ok) { throw new Error(look.problem); }
+    return [one.id, look.source];
+  }));
+}
+
 await mkdir(shots, { recursive: true });
 const picture = await sheetPicture();
 const server = await createServer({ root, configFile: false, plugins: [vue()], logLevel: 'warn', server: { host: '127.0.0.1', port: settings.ARTIFACTS_PREVIEW_PORT, strictPort: true } });
@@ -49,18 +69,21 @@ const browser = await puppeteer.launch({ headless: settings.ARTIFACTS_PREVIEW_HE
 let failed = 0;
 try {
   for (const view of VIEWS) {
-    for (const size of ['phone', 'desktop'] as const) {
+    for (const [size, scheme] of [['phone', 'light'], ['phone', 'dark'], ['desktop', 'light'], ['desktop', 'dark']] as const) {
       const page = await browser.newPage();
-      page.on('pageerror', (error) => { failed += 1; console.error('preview.error', { view, size, message: error instanceof Error ? error.message : String(error) }); });
-      await page.evaluateOnNewDocument(`globalThis.__name = (fn) => fn; globalThis.sheetPicture = ${JSON.stringify(picture)};`);
+      page.on('pageerror', (error) => { failed += 1; console.error('preview.error', { view, size, scheme, message: error instanceof Error ? error.message : String(error) }); });
+      await page.evaluateOnNewDocument(`globalThis.__name = (fn) => fn; globalThis.sheetPicture = ${JSON.stringify(picture)}; globalThis.dressed = ${JSON.stringify(dressed())};`);
+      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
       await page.setViewport(VIEWPORTS[size]);
       // the first load waits for Vite to bundle the page's dependencies
       await page.goto(`http://127.0.0.1:${String(settings.ARTIFACTS_PREVIEW_PORT)}/?view=${view}`, { waitUntil: 'networkidle0', timeout: 180_000 });
-      await page.waitForSelector(view === 'gallery' ? '[data-testid="template-card"]' : view === 'edit' ? '[data-testid="slot-row"]' : '[data-testid="artifact-preview"]', { timeout: 60_000 });
+      await page.waitForSelector(READY[view] ?? '[data-testid="artifact-preview"]', { timeout: 60_000 });
+      const press = PRESS[view];
+      if (press !== undefined) { await page.click(press); }
       await new Promise((done) => setTimeout(done, 1_500));
       const problems = await layoutProblems(page);
-      await page.screenshot({ path: `${shots}${view}-${size}.png`, fullPage: true });
-      for (const problem of problems) { failed += 1; console.error('preview.layout', { view, size, ...problem }); }
+      await page.screenshot({ path: `${shots}${view}-${size}${scheme === 'dark' ? '-dark' : ''}.png`, fullPage: true });
+      for (const problem of problems) { failed += 1; console.error('preview.layout', { view, size, scheme, ...problem }); }
       await page.close();
     }
   }
