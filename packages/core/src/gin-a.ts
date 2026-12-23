@@ -143,7 +143,7 @@ export function ginA(type: Type, opts: GinAOptions = {}): AnySchema {
     const made = at.defineA(schema);
     if (!(made instanceof OptionalType)) return made;
     // the schema gin just made (making the inner type's again would double the work at every nested optional)
-    const wrapper: Schema = made;
+    const wrapper: AnySchema = made;
     const [inner] = wrapper.children();
     return inner === undefined ? made : made.with({ inner: nullIsAbsent(inner) });
   };
