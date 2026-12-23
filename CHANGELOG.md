@@ -69,7 +69,12 @@ same version.
   to edit there; the check says which can't be, and those stay a picture or the text as written. An equation the PDF
   can't set no longer stops the whole file.
 - **A section can be named by its id** (`#results`) wherever its heading path is asked for.
-- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text.
+- **Code has the same colours** in the View and an HTML file as in a PDF.
+- **Exports, tidied**: in a PDF, the title of a callout or box and the caption of a diagram stay on the page of what they
+  belong to; in Word, callouts in a row stay apart, the contents list shows the headings' numbers from the start, and
+  every picture has its alt text. `\color{red}{x}` colours only `x` in every format.
+- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text, and
+  the alt text of pictures there.
 
 ### Files become documents
 
@@ -139,6 +144,13 @@ same version.
   background of their own (in that slide's colors); the text starts under a title that wraps; links are in the accent
   color; a quote isn't dimmed; charts have larger labels; callouts take less room. Links in an accent panel can be read
   (in PDF, PNG and HTML too).
+- **PowerPoint files use fonts every Office has**, on Windows and Mac: Arial, Georgia, Trebuchet MS, Arial Narrow and
+  Consolas for the deck's Inter, Lora, Nunito, Barlow Condensed and DejaVu Sans Mono, in the theme, charts and tables too.
+  They named the deck's own fonts, which most computers don't have. Text is measured in those fonts: what follows a table
+  no longer covers its last rows, long titles keep their room, and a slide that fits in the deck's font and not in
+  Office's has its text a little smaller. A big number in a serif deck is in Times New Roman, whose digits all stand on
+  the line. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
+  keep theirs.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.

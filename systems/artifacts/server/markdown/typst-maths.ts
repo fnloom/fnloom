@@ -5,6 +5,7 @@
  */
 
 import { tex2typst } from 'tex2typst';
+import { readTex } from './tex.ts';
 
 /** What the maths is in Typst's own markup, or why it can't be. */
 export type TypstMaths = { readonly typst: string } | { readonly problem: string };
@@ -16,7 +17,7 @@ const SAME_NAME = new Set('arccos arcsin arctan arg cos cosh cot coth csc csch c
 const SIZES = /\\(?:limits|nolimits|middle|[bB]igg?[lrm]?)(?![a-zA-Z])\s*/g;
 
 /** Commands with another spelling `tex2typst` knows. */
-const SPELLED: ReadonlyMap<string, string> = new Map([['cfrac', 'dfrac'], ['stackrel', 'overset'], ['color', 'textcolor']]);
+const SPELLED: ReadonlyMap<string, string> = new Map([['cfrac', 'dfrac'], ['stackrel', 'overset']]);
 
 /** Commands around one group, drawn by Typst's own functions. */
 const AROUND: ReadonlyMap<string, (inner: string) => string> = new Map([
@@ -54,6 +55,21 @@ function regrouped(tex: string, names: Iterable<string>, write: (name: string, i
   const end = groupEnd(tex, open);
   if (end === undefined) { return tex; }
   return `${tex.slice(0, found.index)}${write(found[1] ?? '', tex.slice(open + 1, end - 1))}${regrouped(tex.slice(end), all, write)}`;
+}
+
+/** The TeX with each `\color{red}` that is a switch written around what it colours: the rest of its group, cell or line. */
+function switched(tex: string): string {
+  const found = /\\color\s*(\{[^{}]*\})/.exec(tex);
+  if (found === null) { return tex; }
+  const start = found.index + found[0].length;
+  let depth = 0;
+  let end = tex.length;
+  for (const { 0: piece, index } of tex.slice(start).matchAll(/\\(?:[a-zA-Z]+|.)|[{}&]/gs)) {
+    if (depth === 0 && ['}', '&', '\\\\', '\\right', '\\end'].includes(piece)) { end = start + index; break; }
+    if (['{', '\\left', '\\begin'].includes(piece)) { depth += 1; }
+    if (['}', '\\right', '\\end'].includes(piece)) { depth -= 1; }
+  }
+  return `${tex.slice(0, found.index)}\\textcolor${found[1] ?? ''}{${switched(tex.slice(start, end))}}${switched(tex.slice(end))}`;
 }
 
 /** The commands asked about so far, and whether `tex2typst` has a word of its own for each. */
@@ -95,5 +111,5 @@ function converted(tex: string): string {
 
 /** LaTeX maths as Typst writes it. */
 export function typstMaths(tex: string): TypstMaths {
-  try { return { typst: converted(tex.trim()) }; } catch (error) { return { problem: error instanceof Error ? error.message : String(error) }; }
+  try { return { typst: converted(switched(readTex(tex.trim()))) }; } catch (error) { return { problem: error instanceof Error ? error.message : String(error) }; }
 }

@@ -11,9 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { ViteBuilder } from '@fnloom/build';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readImport, useFileJobs } from '../systems/artifacts/server/import/offload.ts';
-import { FileProcess } from '../systems/artifacts/server/import/process.ts';
+import { ImportProcess } from '../systems/artifacts/server/import/process.ts';
 import { pdfWithNamedFont, scannedPdf } from '../systems/artifacts/server/import/test-fixtures/pdfs.ts';
-import { FILE_ROLE } from '../systems/artifacts/server/import/role.ts';
 import { blockText, type ImportTree } from '../systems/artifacts/server/import/tree.ts';
 
 const server = join(import.meta.dirname, '..', 'systems', 'artifacts', 'server');
@@ -25,14 +24,16 @@ let dir: string;
 beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'fnloom-import-')));
   const entry = join(dir, 'entry.js');
-  await writeFile(entry, `import { serveFileJob } from ${JSON.stringify(join(server, 'import', 'child.ts').replaceAll('\\', '/'))};\nif (process.argv[2] === '${FILE_ROLE}') { serveFileJob(JSON.parse(process.argv[3])); }\n`);
+  // The entry lies outside the repo, so it names both modules by their full path.
+  const from = (...path: string[]): string => JSON.stringify(join(import.meta.dirname, '..', ...path).replaceAll('\\', '/'));
+  await writeFile(entry, `import { fileRole } from ${from('packages', 'sdk', 'src', 'server', 'file-process', 'index.ts')};\nimport { serveImportJob } from ${from('systems', 'artifacts', 'server', 'import', 'child.ts')};\nconst settings = fileRole();\nif (settings !== undefined) { serveImportJob(settings); }\n`);
   await new ViteBuilder({ probeTimeout: 10_000, probeEnv: {} }).bundleServer({ entry, outDir: join(dir, 'out'), fileName: 'import.mjs', external: ['@resvg/resvg-js'] });
 }, 180_000);
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
 /** What the bundled process reads of a file. */
 async function read(name: string, bytes?: Uint8Array): Promise<ImportTree> {
-  useFileJobs(new FileProcess({ entry: pathToFileURL(join(dir, 'out', 'import.mjs')) }));
+  useFileJobs(new ImportProcess({ entry: pathToFileURL(join(dir, 'out', 'import.mjs')) }));
   return readImport(name, bytes ?? new Uint8Array(await readFile(join(fixtures, name))), { cache: join(dir, 'cache') });
 }
 const wordsOf = ({ content }: ImportTree): string => (content.kind === 'document' ? blockText(content.blocks) : '');

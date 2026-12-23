@@ -91,6 +91,10 @@ export interface FileProcessOptions {
   readonly heapMb?: number;
   /** All the memory the process may hold (default: 1.5 GB more than its heap). */
   readonly memoryMb?: number;
+  /** The largest job taken, its plain data and its bytes apart (default: 16 MB and 512 MB). */
+  readonly jobSize?: FrameLimits;
+  /** The largest answer taken (default: 64 MB and 512 MB). */
+  readonly answerSize?: FrameLimits;
   /** Told when a process was stopped, died or couldn't start, for the log. */
   readonly onStopped?: (why: string) => void;
   /** Starts the process; tests give their own. */
@@ -100,7 +104,7 @@ export interface FileProcessOptions {
 /** Whether a process that ended without an answer ran out of memory, by what it printed or by who ended it. */
 function outOfMemory(signal: NodeJS.Signals | null, printed: string): boolean {
   // a SIGKILL that isn't ours is the kernel's, for memory
-  return signal === 'SIGKILL' || printed.includes(OVER_MEMORY) || /heap limit|out of memory|allocation failed|bad_alloc/i.test(printed);
+  return signal === 'SIGKILL' || printed.includes(OVER_MEMORY) || /heap limit|out of memory|allocation failed|allocation of \d+ bytes failed|bad_alloc/i.test(printed);
 }
 
 /** Node's flags for the process: this one's (the loader, the network guard, its permissions), but not what is for this one alone. */
@@ -140,8 +144,8 @@ export class FileProcess implements FileJobs {
   async #do(job: unknown, signal: AbortSignal | undefined): Promise<unknown> {
     const isStopped = (): boolean => this.#stop.signal.aborted || (signal?.aborted ?? false);
     if (isStopped()) { throw new FileProcessError('stopped'); }
-    const { timeout = TIMEOUT, heapMb = HEAP_MB, memoryMb = heapMb + BESIDE_MB, args = [], onStopped, start = spawn } = this.#options;
-    const settings: ChildSettings = { parent: process.pid, time: timeout + GRACE, memoryMb, job: JOB, answer: ANSWER };
+    const { timeout = TIMEOUT, heapMb = HEAP_MB, memoryMb = heapMb + BESIDE_MB, args = [], jobSize = JOB, answerSize = ANSWER, onStopped, start = spawn } = this.#options;
+    const settings: ChildSettings = { parent: process.pid, time: timeout + GRACE, memoryMb, job: jobSize, answer: answerSize };
     let child: ChildProcess;
     try {
       child = start(process.execPath, [...flagsOf(heapMb), fileURLToPath(this.#options.entry), ...args, FILE_ROLE, JSON.stringify(settings)], {
@@ -194,7 +198,7 @@ export class FileProcess implements FileJobs {
     return new Promise((done, fail) => {
       const pipe = child.stdio[ANSWER_PIPE];
       if (!(pipe instanceof Readable)) { return; }
-      const frame = new FrameReader(ANSWER);
+      const frame = new FrameReader(this.#options.answerSize ?? ANSWER);
       let first = true;
       pipe.on('error', () => undefined);
       pipe.on('data', (chunk: Buffer) => {

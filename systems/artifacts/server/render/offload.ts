@@ -12,7 +12,7 @@ import { checkMermaidHere, type MermaidCheck } from '../mermaid/check.ts';
 import { drawPure as drawPureHere } from '../mermaid/draw.ts';
 import { svgToPngHere, type Png } from './png.ts';
 import { RenderTimedOut, type JobError, type RenderPool } from './pool.ts';
-import { compileTypstHere, TypstFailed, type TypstOutput } from './typst.ts';
+import { colorCodeHere, compileTypstHere, TypstFailed, type CodeBlock, type CodePiece, type TypstOutput } from './typst.ts';
 
 let pool: RenderPool | undefined;
 /** How long a drawing or compile may take (ms): `ARTIFACTS_RENDER_TIMEOUT`. */
@@ -26,6 +26,7 @@ export function useRenderPool(next: RenderPool | undefined, timeout?: number): v
 
 const Problem = z.object({ message: z.string(), line: z.number().exactOptional(), severity: z.enum(['error', 'warning']) });
 const Bytes = z.instanceof(Uint8Array);
+const Pieces = z.array(z.array(z.object({ text: z.string(), color: z.string().exactOptional() })));
 const Check = z.union([z.object({ ok: z.literal(true), type: z.string() }), z.object({ ok: z.literal(false), message: z.string(), line: z.number().exactOptional() })]);
 const PngValue = z.object({ bytes: Bytes, width: z.number(), height: z.number() });
 const TypstValue = z.object({ pdf: Bytes, pages: z.number(), svgs: z.array(z.string()), warnings: z.array(Problem) });
@@ -68,6 +69,11 @@ export function drawPure(source: string): Promise<string> {
 export function svgToPng(svg: string, options: { width?: number | undefined; background?: string | undefined } = {}): Promise<Png> {
   const given = { ...(options.width === undefined ? {} : { width: options.width }), ...(options.background === undefined ? {} : { background: options.background }) };
   return run('svgToPng', [svg, given], () => svgToPngHere(svg, given), PngValue, { late: `Drawing the picture took longer than ${seconds(limit)}, so it was stopped: make it smaller.` });
+}
+
+/** Colour code as a PDF has it (see `colorCodeHere`). */
+export function colorCode(blocks: readonly CodeBlock[]): Promise<CodePiece[][]> {
+  return run('colorCode', [blocks], () => colorCodeHere(blocks), Pieces, { late: `Colouring the code took longer than ${seconds(limit)}, so it was stopped.` });
 }
 
 /** Compile a Typst document with these files mapped by name (see `compileTypstHere`); a failed compile throws `TypstFailed`. */
