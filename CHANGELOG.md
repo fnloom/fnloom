@@ -32,6 +32,19 @@ same version.
 - **In the text**: `::pagebreak` (or `{break=page}` after a heading), `:::landscape` … `:::` for wide content, callouts
   (`> [!note]`, as in decks), `::toc`, and `:mark[…]`, `:kbd[…]` and `:span[…]{color=accent}`. Pandoc's and VitePress's
   spellings (`::: note`, `::: {.callout-note}`, `\newpage`) are read too, with a warning that shows the form to write.
+- **Pictures, diagrams and widgets** take a width and height, an alignment, a caption and an id in braces after them
+  (`![Plan](… "Ground floor"){width=60% #plan}`, `` ```mermaid {width=50% caption="…"} ``); captions are numbered
+  (Figure 1, Table 1; in Word with Word's own caption fields). `float=right` puts one beside the text, which runs on below
+  it, in PDF, Word and HTML.
+- **Tables** (`:::table{look=striped widths="3,1,1" caption="Costs"}`): the decks' looks, column widths, header rows, and
+  merged cells (a cell that is only `<` joins the one on its left, only `^` the one above).
+- **Boxes, columns, alignment and spacing**: `:::box{tone=accent}`, `:::columns` with `::colbreak`, `:::center`, `:::right`,
+  `:::left`, `:::justify`, `:::block{lineHeight=1.2 space=tight}` and `::space{size=2em}`.
+- **The Markdown export reads well anywhere**: layout becomes plain Markdown (captions and numbers as text, contents as
+  links, merged cells repeated). `artifacts/export` with `markdown: "source"` gives the document exactly as it is kept. A
+  document without layout exports unchanged.
+- **`artifacts/doc_outline`** also gives each section's id, whether it starts a page and its figures, tables and callouts, and
+  lists everything with an id. The check names merges that don't fit, sizes and names nothing reads, and ids used twice.
 - **Word files in named styles**: a document with a look of its own exports with Word's styles (Normal, Heading 1 to 6,
   Title, Quote, Code, Callout…), sections, header and footer, page number fields and a contents field, so it can be
   restyled in Word in one place. HTML gets the same page setup when printed.

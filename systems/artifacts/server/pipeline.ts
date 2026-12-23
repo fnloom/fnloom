@@ -12,6 +12,7 @@ import { browserOnly } from './check.ts';
 import { toDocx, mathKey, type DocxAssets, type DocxPicture } from './markdown/docx.ts';
 import { escapeHtml, toHtml, type HtmlAssets } from './markdown/html.ts';
 import { parseDoc, walkTree, type ParsedDoc } from './markdown/parse.ts';
+import { toPlainMarkdown } from './markdown/plain.ts';
 import { toTypst, str, type Asset, type DocAssets } from './markdown/typst.ts';
 import { drawsWithoutBrowser } from './mermaid/draw.ts';
 import { compileTypst, drawPure, svgToPng } from './render/offload.ts';
@@ -27,6 +28,8 @@ export interface Drawing {
   readonly width: number;
   readonly height: number;
   readonly caption?: string;
+  /** When its data was read, in words: kept beside a caption the document gives it. */
+  readonly stamp?: string;
 }
 
 /** A drawing, or why there is none. */
@@ -150,7 +153,7 @@ export async function makeEmbeds(doc: ParsedDoc, outside: Outside): Promise<Embe
         const read = readWidgetFence(code.value);
         if (!read.ok) { fences.set(offset, { problem: read.problem }); continue; }
         work.push(outside.widget(read.embed, { width: 800, height: 400 }).then((drawn) => {
-          fences.set(offset, 'problem' in drawn ? { problem: `${widgetTitle(read.embed)}: ${drawn.problem}` } : { ...normalizeSvg(drawn.svg), caption: `${read.embed.title ?? drawn.title} · data as of ${readWhen(drawn.readAt)}` });
+          fences.set(offset, 'problem' in drawn ? { problem: `${widgetTitle(read.embed)}: ${drawn.problem}` } : { ...normalizeSvg(drawn.svg), caption: `${read.embed.title ?? drawn.title} · data as of ${readWhen(drawn.readAt)}`, stamp: `data as of ${readWhen(drawn.readAt)}` });
         }));
       }
     } else if (node.type === 'image') {
@@ -180,6 +183,11 @@ function typstExt(mime: string): string | undefined {
   return TYPST_PICTURES.get(mime);
 }
 
+/** A drawing's own words, for its caption. */
+function captionsOf(drawn: Drawing): { caption?: string; stamp?: string } {
+  return { ...(drawn.caption === undefined ? {} : { caption: drawn.caption }), ...(drawn.stamp === undefined ? {} : { stamp: drawn.stamp }) };
+}
+
 /** Pixels to points. */
 const PT = 0.75;
 
@@ -199,7 +207,7 @@ export async function typstOf(doc: ParsedDoc, embeds: Embeds, raster: boolean): 
   for (const [offset, drawn] of embeds.fences) {
     if ('problem' in drawn) { fences.set(offset, drawn); continue; }
     const name = raster ? map((await svgToPng(drawn.svg, { width: Math.min(2400, Math.round(drawn.width * 2)) })).bytes, 'png') : map(encoder.encode(drawn.svg), 'svg');
-    fences.set(offset, { name, width: drawn.width * PT, height: drawn.height * PT, ...(drawn.caption === undefined ? {} : { caption: drawn.caption }) });
+    fences.set(offset, { name, width: drawn.width * PT, height: drawn.height * PT, ...captionsOf(drawn) });
   }
   const images = new Map<string, Asset>();
   for (const [url, read] of embeds.images) {
@@ -243,7 +251,7 @@ async function docxAssets(embeds: Embeds): Promise<DocxAssets> {
   for (const [offset, drawn] of embeds.fences) {
     if ('problem' in drawn) { fences.set(offset, drawn); continue; }
     const png = await svgToPng(drawn.svg, { width: Math.min(2400, Math.round(drawn.width * 2)) });
-    fences.set(offset, { bytes: png.bytes, type: 'png', width: png.width, height: png.height, ...(drawn.caption === undefined ? {} : { caption: drawn.caption }) });
+    fences.set(offset, { bytes: png.bytes, type: 'png', width: png.width, height: png.height, ...captionsOf(drawn) });
   }
   const images = new Map<string, DocxPicture>();
   for (const [url, read] of embeds.images) {
@@ -287,7 +295,7 @@ export function pictureSize(bytes: Uint8Array, mime: string): { width: number; h
 
 /** The HTML file's embeds: SVG inline, pictures as data URLs. */
 function htmlAssets(embeds: Embeds): HtmlAssets {
-  const fences: HtmlAssets['fences'] = new Map([...embeds.fences].map(([offset, drawn]) => [offset, 'problem' in drawn ? drawn : { svg: drawn.svg, ...(drawn.caption === undefined ? {} : { caption: drawn.caption }) }]));
+  const fences: HtmlAssets['fences'] = new Map([...embeds.fences].map(([offset, drawn]) => [offset, 'problem' in drawn ? drawn : { svg: drawn.svg, ...captionsOf(drawn) }]));
   const images: HtmlAssets['images'] = new Map([...embeds.images].map(([url, read]) => [url, 'problem' in read ? read : { dataUrl: `data:${read.mime};base64,${Buffer.from(read.bytes).toString('base64')}` }]));
   return { fences, images };
 }
@@ -299,7 +307,7 @@ async function diagramPdf(drawing: Drawing): Promise<Uint8Array> {
   return (await compileTypst(`#set page(width: auto, height: auto, margin: 16pt)\n#image(${str(`/${name}`)}, width: ${String(drawing.width * PT)}pt)\n`, new Map([[name, bytes]]))).pdf;
 }
 
-/** Make a file of an artifact. `page` is for a document's or deck's PNG, `width` for any PNG, `range` and `sheet` for a sheet's. A render over its time limit is a problem, not a crash. */
+/** Make a file of an artifact. `page` is for a document's or deck's PNG, `width` for any PNG, `range` and `sheet` for a sheet's, `markdown` for a document's (plain, or its source as it is). A render over its time limit is a problem, not a crash. */
 export async function makeFile(input: Parameters<typeof makeFileNow>[0], outside: Outside): Promise<Made | { problem: string }> {
   try {
     return await makeFileNow(input, outside);
@@ -309,7 +317,7 @@ export async function makeFile(input: Parameters<typeof makeFileNow>[0], outside
   }
 }
 
-async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined }, outside: Outside): Promise<Made | { problem: string }> {
+async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }, outside: Outside): Promise<Made | { problem: string }> {
   const { kind, source, format } = input;
   const type = MIMES[format];
   if (kind === 'sheet') { return makeSheetFile({ id: input.id ?? '', title: input.title, source, format, range: input.range, sheet: input.sheet, width: input.width }, outside); }
@@ -334,7 +342,7 @@ async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: stri
     if (format === 'pdf') { return { bytes: await diagramPdf(drawn), ...type, pages: 1, notes }; }
     return { problem: `A diagram exports as svg, png, pdf or mmd, not ${format}.` };
   }
-  if (format === 'md') { return { bytes: encoder.encode(source), ...type, notes: [] }; }
+  if (format === 'md') { return { bytes: encoder.encode(input.markdown === 'source' ? source : toPlainMarkdown(parseDoc(source))), ...type, notes: [] }; }
   if (format === 'svg' || format === 'mmd') { return { problem: `A document exports as pdf, docx, html, md or png, not ${format}.` }; }
   const doc = parseDoc(source);
   const embeds = await makeEmbeds(doc, outside);

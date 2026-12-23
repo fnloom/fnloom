@@ -5,24 +5,30 @@
  * Word-perfect: no tracked changes or comments. A document with a look or page of its own is set in named styles (Normal,
  * Heading 1 to 6, Title, Subtitle, Quote, Code, Caption, Callout…), so it is restyled in Word in one place, with its
  * paper, margins, columns, running header and footer, page numbers and landscape pages as Word's sections, and its
- * contents as Word's own field. One without exports as documents always have.
+ * contents as Word's own field. One without exports as documents always have. Pictures keep the size they ask for
+ * against the text's width, stand beside the text as Word's own floating pictures, and are numbered with Word's own
+ * caption fields; columns are Word's sections; boxes are a shaded cell; merged cells are Word's.
  */
 import {
-  AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, HeadingLevel, ImageRun, LevelFormat, LevelSuffix, LineRuleType, Packer, PageNumber,
-  PageOrientation, Paragraph, SectionType, ShadingType, Tab, Table, TableCell, TableOfContents, TableRow, TableBorders, TabStopType, TextRun, VerticalAlignSection, WidthType,
-  type IParagraphStyleOptions, type IRunOptions, type ISectionOptions, type IStylesOptions, type ParagraphChild,
+  AlignmentType, Bookmark, BorderStyle, Column, ColumnBreak, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, HeadingLevel, HorizontalPositionAlign, HorizontalPositionRelativeFrom, ImageRun, LevelFormat, LevelSuffix, LineRuleType, OverlapType,
+  Packer, PageNumber, PageOrientation, Paragraph, RelativeHorizontalPosition, SectionType, ShadingType, SimpleField, Tab, Table, TableAnchorType, TableCell, TableLayoutType, TableOfContents, TableRow,
+  TableBorders, TabStopType, TextRun, TextWrappingSide, TextWrappingType, VerticalAlignSection, VerticalAlignTable, VerticalPositionRelativeFrom, WidthType,
+  type IBorderOptions, type IParagraphOptions, type IParagraphStyleOptions, type IRunOptions, type ISectionOptions, type ISectionPropertiesOptions, type IStylesOptions, type ParagraphChild,
 } from 'docx';
 import type { Definition, FootnoteDefinition, Heading, PhrasingContent, Root, RootContent, Table as MdTable } from 'mdast';
 import type { ContainerDirective, TextDirective } from 'mdast-util-directive';
-import { CALLOUT_LOOKS, hexColor, mix, type FontKey } from '../../shared/deck-look.ts';
+import { CALLOUT_LOOKS, hexColor, mix, type CalloutKind, type FontKey } from '../../shared/deck-look.ts';
 import { RUNNING_SIDES, TOC_DEPTH, points, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
+import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import { headingsOf, isUnnumbered, startsPage, tocDepth, type Headings } from './headings.ts';
+import { boxOf, columnsOf, docColors, settingOf, spaceOf, type Columns, type TextSetting } from './layout.ts';
 import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
+import { tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** A picture for Word: PNG or JPEG bytes and its size in pixels. */
-export type DocxPicture = { readonly bytes: Uint8Array; readonly type: 'png' | 'jpg'; readonly width: number; readonly height: number; readonly caption?: string } | { readonly problem: string };
+export type DocxPicture = { readonly bytes: Uint8Array; readonly type: 'png' | 'jpg'; readonly width: number; readonly height: number; readonly caption?: string; readonly stamp?: string } | { readonly problem: string };
 
 /** The pictures a document needs: fences by start offset, images by URL, maths by `display:tex` or `inline:tex`. */
 export interface DocxAssets {
@@ -30,6 +36,10 @@ export interface DocxAssets {
   readonly images: ReadonlyMap<string, DocxPicture>;
   readonly maths: ReadonlyMap<string, DocxPicture>;
 }
+
+/** A picture there is, and a size in pixels. */
+type Drawn = Exclude<DocxPicture, { problem: string }>;
+interface PictureSize { readonly width: number; readonly height: number }
 
 /** The key a maths picture is kept under. */
 export function mathKey(tex: string, display: boolean): string {
@@ -60,10 +70,14 @@ interface Look {
 /** What a section holds. */
 type Block = Paragraph | Table | TableOfContents;
 
-/** Blocks on pages that lie the same way. */
+/** Blocks on pages that lie the same way, in the same columns. */
 interface Stretch {
   readonly landscape: boolean;
   readonly blocks: Block[];
+  /** Its own text columns (`:::columns`); the gap in points. */
+  readonly columns?: { readonly count: number; readonly gap: number; readonly widths?: readonly number[] };
+  /** Whether it goes on where the one before it ended, on the same page. */
+  readonly continues?: boolean;
 }
 
 /** The document's look, headings and front matter, as every part of the writer reads them. */
@@ -81,6 +95,16 @@ function hex(color: string): string {
   return color.replace('#', '').toUpperCase();
 }
 
+/** A paragraph as tall as it says (in points) and no taller, with nothing in it but what floats from it. */
+function spacer(height: number, children: ParagraphChild[] = []): Paragraph {
+  return new Paragraph({ spacing: { before: 0, after: 0, line: Math.max(20, Math.min(31680, Math.round(height * TWIPS))), lineRule: LineRuleType.EXACT }, children });
+}
+
+/** An id as Word names bookmarks: letters, digits and underscores, at most 40. */
+export function bookmarkName(id: string): string {
+  return id.replace(/\W/g, '_').slice(0, 40);
+}
+
 /** The space after a table, which has none of its own (and Word joins two tables with nothing between them). */
 function gap(): Paragraph {
   return new Paragraph({ spacing: { before: 0, after: 0, line: 160, lineRule: LineRuleType.EXACT }, children: [] });
@@ -91,6 +115,13 @@ const HEADING_NUMBERS = 'headings';
 const TWIPS = 20;
 /** Pixels at 96 dpi in a point. */
 const PIXELS = 96 / 72;
+/** Drawing units (EMU) in a point. */
+const EMU = 12700;
+/** The space between a floating picture and its text, in points. */
+const FLOAT_GAP = 13;
+/** The space inside a box, in twentieths of a point. */
+const BOX_PAD = 200;
+const ALIGN = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED } as const;
 
 /** The converter over one tree. */
 class DocxWriter {
@@ -104,8 +135,14 @@ class DocxWriter {
   readonly #styled: boolean;
   /** The widest a picture is drawn on the pages being written. */
   #widest = MAX_WIDTH;
-  /** Whether a callout was written (its style is then there). */
+  /** Whether a callout or a caption was written (its style is then there). */
   callouts = false;
+  captions = false;
+  readonly #figures: Figures;
+  /** How runs look in the container being written: its text's colour. */
+  #run: Look = {};
+  /** How paragraphs are set in the container being written. */
+  #set: Pick<IParagraphOptions, 'alignment' | 'spacing'> = {};
   /** One numbering instance per ordered list, so each restarts at its start. */
   #lists = 0;
 
@@ -113,6 +150,7 @@ class DocxWriter {
     this.#assets = assets;
     this.#doc = doc;
     this.#styled = doc.look.styled;
+    this.#figures = figuresOf(tree, doc.look);
     const found = definitionsOf(tree);
     this.#defs = found.defs;
     this.#notes = found.notes;
@@ -121,41 +159,62 @@ class DocxWriter {
   get listCount(): number { return this.#lists; }
 
   blocks(nodes: readonly RootContent[], indent = 0): Block[] {
-    return nodes.flatMap((node) => this.block(node, indent));
+    return separateFloats(nodes).flatMap((node) => this.block(node, indent));
   }
 
   /**
-   * The document's own blocks, in stretches of upright and landscape pages. A page break is a property of the
+   * The document's own blocks, in stretches of upright and landscape pages and of text in columns. A page break is a property of the
    * paragraph after it, so no empty paragraph is left behind; `broken` starts the first block on a new page.
    */
   stretches(nodes: readonly RootContent[], broken = false): Stretch[] {
     const out: Stretch[] = [{ landscape: false, blocks: [] }];
     let pending = broken;
-    const flow = (list: readonly RootContent[]): void => {
-      for (const node of list) {
+    const flow = (list: readonly RootContent[], landscape: boolean): void => {
+      for (const node of separateFloats(list)) {
         if (node.type === 'leafDirective' && node.name === 'pagebreak') { pending = true; continue; }
-        if (node.type === 'containerDirective' && node.name === 'landscape') {
+        if (node.type === 'containerDirective' && node.name === 'landscape' && !landscape) {
           out.push({ landscape: true, blocks: [] });
           this.#fit(true);
           pending = false;
-          flow(labelled(node).content);
+          flow(labelled(node).content, true);
           out.push({ landscape: false, blocks: [] });
           this.#fit(false);
           pending = false;
           continue;
         }
+        if (node.type === 'containerDirective' && node.name === 'columns') {
+          const columns = columnsOf(node);
+          const space = points(columns.gap, this.#size());
+          out.push({ landscape, continues: !pending, columns: { count: columns.count, gap: space, ...(columns.widths === undefined ? {} : { widths: columns.widths }) }, blocks: this.inColumns(columns, space) });
+          out.push({ landscape, continues: true, blocks: [] });
+          pending = false;
+          continue;
+        }
         const breaks = pending || (node.type === 'heading' && startsPage(node, this.#doc.look));
-        const made = breaks && node.type === 'heading' ? [this.heading(node, true)] : breaks && node.type === 'paragraph' ? [this.paragraph(node.children, 0, true)] : this.block(node, 0);
+        const plain = node.type === 'paragraph' && !this.isFigure(node);
+        const made = breaks && node.type === 'heading' ? [this.heading(node, true)] : breaks && node.type === 'paragraph' && plain ? [this.paragraph(node.children, 0, true)] : this.block(node, 0);
         if (made.length === 0) { continue; }
         // a table or a figure can't start a page by itself: a line of no height before it does
-        if (breaks && node.type !== 'heading' && node.type !== 'paragraph') { out.at(-1)?.blocks.push(new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT }, children: [] })); }
+        if (breaks && node.type !== 'heading' && !plain) { out.at(-1)?.blocks.push(new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT }, children: [] })); }
         out.at(-1)?.blocks.push(...made);
         pending = false;
       }
     };
     this.#fit(false);
-    flow(nodes);
-    return out.filter((stretch, index) => stretch.blocks.length > 0 || (index === 0 && out.length === 1));
+    flow(nodes, false);
+    const kept = out.filter((stretch, index) => stretch.blocks.length > 0 || (index === 0 && out.length === 1));
+    // Word evens columns out only when a section comes after them
+    const last = kept.at(-1);
+    return last?.columns === undefined ? kept : [...kept, { landscape: last.landscape, continues: true, blocks: [gap()] }];
+  }
+
+  /** What columns hold, one after another with Word's column breaks between them. */
+  inColumns({ count, pieces, widths }: Columns, space: number): Block[] {
+    const room = this.#widest - space * PIXELS * (count - 1);
+    return pieces.flatMap((piece, index): Block[] => [
+      ...(index === 0 ? [] : [new Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT }, children: [new ColumnBreak()] })]),
+      ...this.within(room * (widths?.[index % count] ?? 1 / count), () => this.blocks(piece)),
+    ]);
   }
 
   /** Pictures at most as wide as the text on these pages. */
@@ -169,15 +228,15 @@ class DocxWriter {
     if (isPhrasing(node)) { return node.type === 'html' ? [] : [new Paragraph({ children: this.phrase(node, {}) })]; }
     switch (node.type) {
       case 'heading': return [this.heading(node, false)];
-      case 'paragraph': return [this.paragraph(node.children, indent)];
+      case 'paragraph': return this.figureOf(node) ?? [this.paragraph(node.children, indent)];
       case 'thematicBreak': return [new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'BBBBBB', space: 1 } }, children: [] })];
       case 'blockquote': return node.children.flatMap((child) => (child.type === 'paragraph' ? [this.quoted(child.children)] : this.block(child, indent)));
       case 'list': return this.list(node, indent);
-      case 'code': return this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
+      case 'code': return this.figureOf(node) ?? this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
       case 'math': return [this.mathParagraph(node.value)];
       case 'table': return this.#styled ? [this.table(node), gap()] : [this.table(node)];
       case 'containerDirective': return this.container(node, indent);
-      case 'leafDirective': return node.name === 'toc' ? this.contents(node.children, tocDepth(attribute(node, 'depth'), TOC_DEPTH)) : [];
+      case 'leafDirective': return node.name === 'space' ? [spacer(points(spaceOf(node), this.#size()))] : node.name === 'toc' ? this.contents(node.children, tocDepth(attribute(node, 'depth'), TOC_DEPTH)) : [];
       case 'yaml': case 'definition': case 'footnoteDefinition': case 'listItem': case 'tableRow': case 'tableCell': return [];
     }
   }
@@ -185,15 +244,96 @@ class DocxWriter {
   heading(node: Heading, breaks: boolean): Paragraph {
     return new Paragraph({
       heading: HEADINGS[Math.min(node.depth, 6) - 1] ?? HeadingLevel.HEADING_6, ...(breaks ? { pageBreakBefore: true } : {}),
-      ...(this.#doc.look.numbered && isUnnumbered(node) ? { numbering: false } : {}), children: this.inline(node.children, {}),
+      ...(this.#doc.look.numbered && isUnnumbered(node) ? { numbering: false } : {}), ...(this.#set.alignment === undefined ? {} : { alignment: this.#set.alignment }),
+      // the paragraph's own mark colours its number
+      ...(this.#run.color === undefined ? {} : { run: { color: this.#run.color } }), children: this.inline(node.children, this.#run),
     });
   }
 
-  /** A callout: paragraphs in the Callout style in its kind's colours, or a shaded cell around anything else. */
+  /** The text's size, in points. */
+  #size(): number {
+    return this.#styled ? this.#doc.look.size : 11;
+  }
+
+  /** Text with its own alignment and spacing. */
+  setting({ align, lineHeight, space }: TextSetting, write: () => Block[]): Block[] {
+    const before = this.#set;
+    const spacing = { ...before.spacing, ...(lineHeight === undefined ? {} : { line: Math.round((lineHeight / 1.2) * 240) }), ...(space === undefined ? {} : { after: Math.round(points(space, this.#size()) * TWIPS) }) };
+    this.#set = { ...before, ...(align === undefined ? {} : { alignment: ALIGN[align] }), ...(Object.keys(spacing).length === 0 ? {} : { spacing }) };
+    const blocks = write();
+    this.#set = before;
+    return blocks;
+  }
+
+  /** Blocks in one cell of their own: a fill, a bar, or nothing drawn (columns inside something else). */
+  cell(blocks: readonly Block[], look: { readonly fill?: string; readonly bar?: string; readonly pad: number; readonly width?: number }): TableCell {
+    const none = { style: BorderStyle.NONE, size: 0, color: 'auto' };
+    const inner = blocks.filter((part): part is Paragraph | Table => !(part instanceof TableOfContents));
+    return new TableCell({
+      borders: { top: none, right: none, bottom: none, left: look.bar === undefined ? none : { style: BorderStyle.SINGLE, size: 24, color: look.bar } },
+      ...(look.fill === undefined ? {} : { shading: { type: ShadingType.CLEAR, fill: look.fill, color: 'auto' } }),
+      margins: { top: look.pad === 0 ? 0 : 100, bottom: look.pad === 0 ? 0 : 100, left: look.pad, right: look.pad },
+      ...(look.width === undefined ? {} : { width: { size: Math.round(look.width * 100), type: WidthType.PERCENTAGE } }),
+      // a cell ends with a paragraph
+      children: [...inner, ...(inner.length === 0 || inner.at(-1) instanceof Table ? [new Paragraph({ children: [] })] : [])],
+    });
+  }
+
+  /** Write with pictures at most `width` pixels wide. */
+  within<T>(width: number, write: () => T): T {
+    const before = this.#widest;
+    this.#widest = Math.max(20, Math.floor(width));
+    const made = write();
+    this.#widest = before;
+    return made;
+  }
+
+  /** A filled panel: one shaded cell. */
+  box(node: ContainerDirective): Block[] {
+    const { label, content } = labelled(node);
+    const { fill, text } = boxOf(node, this.#doc.look);
+    const before = this.#run;
+    // on a dark fill every run says its colour, headings and links too
+    this.#run = text === undefined ? {} : { color: hex(text) };
+    const blocks = this.within(this.#widest - 2 * (BOX_PAD / TWIPS) * PIXELS, () => this.setting(settingOf(node), () => [
+      ...(label.length === 0 ? [] : [new Paragraph({ ...this.#set, children: this.inline(label, { ...this.#run, strong: true }) })]), ...this.blocks(content),
+    ]));
+    this.#run = before;
+    return [new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders: TableBorders.NONE, rows: [new TableRow({ children: [this.cell(blocks, { fill: hex(fill), pad: BOX_PAD })] })] }), gap()];
+  }
+
+  /** Columns inside something else, where Word can't start a section: cells side by side, or the text on its own when it doesn't break. */
+  columnCells(node: ContainerDirective): Block[] {
+    const { count, pieces, widths } = columnsOf(node);
+    if (pieces.length < 2) { return this.blocks(pieces[0] ?? []); }
+    const share = (index: number) => widths?.[index] ?? 1 / count;
+    const rows = Array.from({ length: Math.ceil(pieces.length / count) }, (_unused, y) => new TableRow({
+      children: Array.from({ length: count }, (_none, x) => this.within(this.#widest * share(x) - 12, () => this.cell(this.blocks(pieces[y * count + x] ?? []), { pad: 100, width: share(x) }))),
+    }));
+    return [new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED, borders: TableBorders.NONE, rows }), gap()];
+  }
+
+  /** A container: a table, a box, columns, set text, or a callout (paragraphs in the Callout style in its kind's colours, or a shaded cell around anything else). */
   container(node: ContainerDirective, indent: number): Block[] {
     const { label, content } = labelled(node);
     const callout = calloutName(node);
-    if (callout === undefined) { return this.blocks(node.children, indent); }
+    if (callout === undefined) {
+      switch (node.name) {
+        case 'table': return this.tableBlock(node, indent);
+        case 'box': return this.box(node);
+        case 'columns': return this.columnCells(node);
+        case 'block': case 'center': case 'right': case 'left': case 'justify': return this.setting(settingOf(node), () => this.blocks(node.children, indent));
+        default: return this.blocks(node.children, indent);
+      }
+    }
+    const run = this.#run;
+    this.#run = {};
+    const made = this.callout(callout, label, content);
+    this.#run = run;
+    return made;
+  }
+
+  callout(callout: CalloutKind, label: readonly PhrasingContent[], content: readonly RootContent[]): Block[] {
     this.callouts = true;
     const { color, label: word } = CALLOUT_LOOKS[callout];
     const bar = { left: { style: BorderStyle.SINGLE, size: 24, color: hex(color), space: 8 } };
@@ -224,12 +364,12 @@ class DocxWriter {
 
   /** A quoted paragraph: indented, with a bar on its left. */
   quoted(children: readonly PhrasingContent[]): Paragraph {
-    if (this.#styled) { return new Paragraph({ style: 'Quote', children: this.inline(children, {}) }); }
-    return new Paragraph({ indent: { left: 480 }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'CCCCCC', space: 8 } }, children: this.inline(children, { em: true }) });
+    if (this.#styled) { return new Paragraph({ style: 'Quote', children: this.inline(children, this.#run) }); }
+    return new Paragraph({ indent: { left: 480 }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'CCCCCC', space: 8 } }, children: this.inline(children, { ...this.#run, em: true }) });
   }
 
   paragraph(children: readonly PhrasingContent[], indent: number, breaks = false): Paragraph {
-    return new Paragraph({ ...(breaks ? { pageBreakBefore: true } : {}), ...(this.#styled && children.length === 1 && children[0]?.type === 'image' ? { alignment: AlignmentType.CENTER } : {}), ...(indent > 0 ? { indent: { left: indent * 360 } } : {}), children: this.inline(children, {}) });
+    return new Paragraph({ ...(breaks ? { pageBreakBefore: true } : {}), ...(this.#styled && children.length === 1 && children[0]?.type === 'image' ? { alignment: AlignmentType.CENTER } : {}), ...(indent > 0 ? { indent: { left: indent * 360 } } : {}), ...this.#set, children: this.inline(children, this.#run) });
   }
 
   list(node: Extract<RootContent, { type: 'list' }>, level: number): Paragraph[] {
@@ -237,13 +377,13 @@ class DocxWriter {
     const instance = ordered ? ++this.#lists : 0;
     return node.children.flatMap((item) => item.children.flatMap((child, index): Paragraph[] => {
       if (child.type === 'list') { return this.list(child, level + 1); }
-      if (child.type !== 'paragraph') { return this.block(child, level + 1).filter((part): part is Paragraph => part instanceof Paragraph); }
+      if (child.type !== 'paragraph' || this.isFigure(child)) { return this.block(child, level + 1).filter((part): part is Paragraph => part instanceof Paragraph); }
       const box = index === 0 && item.checked !== null && item.checked !== undefined ? [new TextRun(item.checked ? '☑ ' : '☐ ')] : [];
-      const runs = [...box, ...this.inline(child.children, {})];
-      if (index > 0) { return [new Paragraph({ indent: { left: (level + 1) * 360 }, children: runs })]; }
+      const runs = [...box, ...this.inline(child.children, this.#run)];
+      if (index > 0) { return [new Paragraph({ indent: { left: (level + 1) * 360 }, ...this.#set, children: runs })]; }
       return [ordered
-        ? new Paragraph({ numbering: { reference: NUMBERED, level: Math.min(level, 8), instance }, children: runs })
-        : new Paragraph({ bullet: { level: Math.min(level, 8) }, children: runs })];
+        ? new Paragraph({ numbering: { reference: NUMBERED, level: Math.min(level, 8), instance }, ...this.#set, children: runs })
+        : new Paragraph({ bullet: { level: Math.min(level, 8) }, ...this.#set, children: runs })];
     }));
   }
 
@@ -256,6 +396,88 @@ class DocxWriter {
     return [new Paragraph({
       shading: { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' },
       children: lines.flatMap((line, index) => [new TextRun({ text: line, font: MONO, size: 19, ...(index > 0 ? { break: 1 } : {}) })]),
+    })];
+  }
+
+  /** Whether a paragraph is a picture with a size, side or caption. */
+  isFigure(node: RootContent): boolean {
+    const image = onlyImage(node);
+    return image !== undefined && this.#figures.has(image);
+  }
+
+  /** A picture, diagram or widget at its size, on its side, with its caption; undefined when it has none of that. */
+  figureOf(node: RootContent): Block[] | undefined {
+    const own = onlyImage(node) ?? (node.type === 'code' ? node : undefined);
+    const figure = own === undefined ? undefined : this.#figures.get(own);
+    if (own === undefined || figure === undefined) { return undefined; }
+    const what = own.type === 'image' ? own.alt ?? '' : own.lang === 'mermaid' ? 'Diagram' : 'Widget';
+    const picture = own.type === 'image' ? this.#assets.images.get(own.url) : this.#assets.fences.get(own.position?.start.offset ?? -1);
+    const { placement } = figure;
+    const side = placement.align ?? (this.#set.alignment === AlignmentType.RIGHT ? 'right' : this.#set.alignment === AlignmentType.LEFT ? 'left' : 'center');
+    if (picture === undefined || 'problem' in picture) { return [...this.figure(picture, what || 'Picture'), ...this.caption(figure, undefined, side)]; }
+    const size = this.sized(picture, placement, placement.float === undefined ? 1 : FLOAT_SHARE);
+    const caption = this.caption(figure, picture, placement.float === undefined ? side : 'center');
+    if (placement.float === undefined) {
+      return [new Paragraph({ alignment: ALIGN[side], ...(caption.length === 0 ? {} : { keepNext: true }), children: [this.pictureRun(picture, size, what)] }), ...caption];
+    }
+    return caption.length === 0 ? [this.floatingPicture(picture, size, what, placement.float)] : [this.floatingFigure(this.pictureRun(picture, size, what), size.width, caption, placement.float)];
+  }
+
+  /** Word's own floating picture, from a line of no height before the text it stands beside. */
+  floatingPicture(picture: Drawn, size: PictureSize, alt: string, side: 'left' | 'right'): Paragraph {
+    const near = Math.round(FLOAT_GAP * EMU);
+    const left = side === 'left';
+    return spacer(1, [new ImageRun({
+      type: picture.type, data: picture.bytes, transformation: size, altText: { title: alt, description: alt, name: alt || 'Picture' },
+      floating: {
+        horizontalPosition: { relative: HorizontalPositionRelativeFrom.COLUMN, align: left ? HorizontalPositionAlign.LEFT : HorizontalPositionAlign.RIGHT },
+        verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: 0 },
+        wrap: { type: TextWrappingType.SQUARE, side: TextWrappingSide.BOTH_SIDES }, margins: { top: 0, bottom: Math.round(near / 2), left: left ? 0 : near, right: left ? near : 0 },
+      },
+    })]);
+  }
+
+  /** A floating picture with a caption: a table of one cell, which text runs beside too. */
+  floatingFigure(run: ImageRun, pixels: number, caption: readonly Paragraph[], side: 'left' | 'right'): Table {
+    const near = Math.round(FLOAT_GAP * TWIPS);
+    const width = Math.round((pixels / PIXELS) * TWIPS);
+    const left = side === 'left';
+    return new Table({
+      width: { size: width, type: WidthType.DXA }, columnWidths: [width], layout: TableLayoutType.FIXED, borders: TableBorders.NONE,
+      float: {
+        horizontalAnchor: TableAnchorType.TEXT, verticalAnchor: TableAnchorType.TEXT, relativeHorizontalPosition: left ? RelativeHorizontalPosition.LEFT : RelativeHorizontalPosition.RIGHT, absoluteVerticalPosition: 1,
+        leftFromText: left ? 0 : near, rightFromText: left ? near : 0, topFromText: 0, bottomFromText: Math.round(near / 2), overlap: OverlapType.NEVER,
+      },
+      rows: [new TableRow({ children: [this.cell([new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 60 }, keepNext: true, children: [run] }), ...caption], { pad: 0 })] })],
+    });
+  }
+
+  /** A picture's size in pixels: what it asks for against the text's width, keeping its shape, else its own size up to `most` of the width. */
+  sized(picture: Drawn, { width, height }: Placement, most: number): PictureSize {
+    const shape = picture.width / Math.max(1, picture.height);
+    const wanted = [
+      ...(width === undefined ? [] : ['share' in width ? this.#widest * width.share : points(width.length, this.#size()) * PIXELS]),
+      ...(height === undefined ? [] : [points(height, this.#size()) * PIXELS * shape]),
+    ];
+    const wide = Math.max(1, Math.min(...(wanted.length === 0 ? [picture.width / 2, this.#widest * most] : wanted), this.#widest));
+    return { width: Math.round(wide), height: Math.max(1, Math.round(wide / shape)) };
+  }
+
+  pictureRun(picture: Drawn, size: PictureSize, alt: string): ImageRun {
+    return new ImageRun({ type: picture.type, data: picture.bytes, transformation: size, altText: { title: alt, description: alt, name: alt || 'Picture' } });
+  }
+
+  /** A caption in Word's caption style, its number Word's own field (so Word renumbers it, and lists of figures find it). */
+  caption(figure: Figure | undefined, picture: { readonly caption?: string; readonly stamp?: string } | undefined, side: 'left' | 'center' | 'right', keepNext = false): Paragraph[] {
+    const { label, text } = captionOf(figure, picture);
+    if (label === undefined && text === undefined) { return []; }
+    this.captions = true;
+    const [word = '', number = ''] = label?.split(' ') ?? [];
+    const named = label === undefined ? [] : [this.run(`${word} `, this.#run), new SimpleField(`SEQ ${word} \\* ARABIC`, number)];
+    const id = figure?.id;
+    return [new Paragraph({
+      style: 'Caption', alignment: ALIGN[side], ...(keepNext ? { keepNext: true } : {}),
+      children: [...(id === undefined || named.length === 0 ? named : [new Bookmark({ id: bookmarkName(id), children: named })]), ...(text === undefined ? [] : [this.run(label === undefined ? text : `: ${text}`, this.#run)])],
     })];
   }
 
@@ -292,7 +514,7 @@ class DocxWriter {
         const cell = row.children[index];
         const side = align[index];
         return new TableCell({
-          ...(rowIndex === 0 ? { shading: { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' } } : {}),
+          ...(rowIndex === 0 ? { shading: { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' } } : this.#run.color === undefined ? {} : { shading: { type: ShadingType.CLEAR, fill: 'FFFFFF', color: 'auto' } }),
           ...(this.#styled ? { margins: { top: 60, bottom: 60, left: 100, right: 100 } } : {}),
           children: [new Paragraph({
             ...(this.#styled ? { style: 'TableText' } : {}),
@@ -303,6 +525,56 @@ class DocxWriter {
       }),
     }));
     return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows });
+  }
+
+  /** A `:::table`: its caption, its look, column widths, header rows and merged cells. */
+  tableBlock(node: ContainerDirective, indent: number): Block[] {
+    const spec = tableOf(node);
+    if (spec === undefined) { return this.blocks(node.children, indent); }
+    const side = this.#set.alignment === AlignmentType.CENTER ? 'center' : this.#set.alignment === AlignmentType.RIGHT ? 'right' : 'left';
+    return [...this.caption(this.#figures.get(node), undefined, side, true), this.gridTable(spec), gap(), ...this.blocks(spec.rest, indent)];
+  }
+
+  gridTable({ grid, look, widths }: TableSpec): Table {
+    const colors = docColors(this.#doc.look);
+    const line = (size: number, color: string): IBorderOptions => ({ style: BorderStyle.SINGLE, size, color: hex(color) });
+    const none: IBorderOptions = { style: BorderStyle.NONE, size: 0, color: 'auto' };
+    // these looks draw only the lines under their rows
+    const open = look === 'striped' || look === 'minimal';
+    const all = look === 'grid' ? line(8, colors.rule) : line(4, look === undefined ? '#bebebe' : colors.rule);
+    const under = (y: number): IBorderOptions => {
+      if (y === grid.header - 1) { return look === 'minimal' ? line(10, colors.text) : line(8, colors.rule); }
+      return look === 'minimal' ? line(4, colors.rule) : none;
+    };
+    // text in a dark box's table stays readable: cells without a fill of their own are white
+    const plain = this.#run.color === undefined ? undefined : 'FFFFFF';
+    const fillOf = (y: number): string | undefined => {
+      if (y < grid.header) { return look === 'minimal' ? plain : hex(look === 'accent-header' ? colors.accent : colors.code); }
+      return look === 'striped' && (y - grid.header) % 2 === 1 ? hex(colors.stripe) : plain;
+    };
+    const rows = grid.rows.map((row, y) => new TableRow({
+      tableHeader: y < grid.header, cantSplit: true,
+      children: row.map((cell) => {
+        const header = y < grid.header;
+        const side = grid.align[cell.column];
+        const fill = fillOf(y);
+        return new TableCell({
+          ...(fill === undefined ? {} : { shading: { type: ShadingType.CLEAR, fill, color: 'auto' } }), margins: { top: 60, bottom: 60, left: 100, right: 100 },
+          ...(cell.columns > 1 ? { columnSpan: cell.columns } : {}), ...(cell.rows > 1 ? { rowSpan: cell.rows, verticalAlign: VerticalAlignTable.CENTER } : {}),
+          ...(open ? { borders: { top: none, left: none, right: none, bottom: under(y + cell.rows - 1) } } : {}),
+          children: [new Paragraph({
+            ...(this.#styled ? { style: 'TableText' } : {}), ...(side === undefined || side === 'left' ? {} : { alignment: ALIGN[side] }), ...(header ? { keepNext: true } : {}),
+            children: cell.node === undefined ? [] : this.inline(cell.node.children, header ? { strong: true, ...(look === 'accent-header' ? { color: hex(colors.onAccent) } : {}) } : {}),
+          })],
+        });
+      }),
+    }));
+    const total = (this.#widest / PIXELS) * TWIPS;
+    return new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE }, rows,
+      borders: open ? TableBorders.NONE : { top: all, bottom: all, left: all, right: all, insideHorizontal: all, insideVertical: all },
+      ...(widths === undefined ? {} : { columnWidths: widths.map((width) => Math.round(width * total)), layout: TableLayoutType.FIXED }),
+    });
   }
 
   inline(nodes: readonly PhrasingContent[], look: Look): ParagraphChild[] {
@@ -324,14 +596,14 @@ class DocxWriter {
       case 'emphasis': return this.inline(node.children, { ...look, em: true });
       case 'strong': return this.inline(node.children, { ...look, strong: true });
       case 'delete': return this.inline(node.children, { ...look, struck: true });
-      case 'inlineCode': return [this.#styled ? this.run(node.value, look, { style: 'InlineCode' }) : this.run(node.value, look, { font: MONO, shading: { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' } })];
+      case 'inlineCode': return [this.#styled ? this.run(node.value, look, { style: 'InlineCode', ...(this.#run.color === undefined ? {} : { color: '1F2328' }) }) : this.run(node.value, look, { font: MONO, shading: { type: ShadingType.CLEAR, fill: 'F3F4F6', color: 'auto' }, ...(this.#run.color === undefined ? {} : { color: '1F2328' }) })];
       case 'break': return [new TextRun({ text: '', break: 1 })];
       case 'link': return [new ExternalHyperlink({ link: node.url, children: this.linkRuns(node.children, { ...look, link: true }) })];
       case 'linkReference': {
         const def = this.#defs.get(node.identifier);
         return def === undefined ? this.inline(node.children, look) : [new ExternalHyperlink({ link: def.url, children: this.linkRuns(node.children, { ...look, link: true }) })];
       }
-      case 'image': return this.inlineImage(node.url, node.alt ?? '');
+      case 'image': return this.inlineImage(node.url, node.alt ?? '', placementOf(node.data?.attributes?.values ?? {}));
       case 'imageReference': return this.inlineImage(this.#defs.get(node.identifier)?.url, node.alt ?? '');
       case 'inlineMath': {
         const picture = this.#assets.maths.get(mathKey(node.value, false));
@@ -369,9 +641,10 @@ class DocxWriter {
     return nodes.flatMap((node) => this.phrase(node, look)).filter((child): child is TextRun => child instanceof TextRun);
   }
 
-  inlineImage(url: string | undefined, alt: string): ParagraphChild[] {
+  inlineImage(url: string | undefined, alt: string, placement: Placement = {}): ParagraphChild[] {
     const picture = url === undefined ? undefined : this.#assets.images.get(url);
     if (picture === undefined || 'problem' in picture) { return [this.run(`[${alt || 'picture'}]`, { em: true }, { color: '666666' })]; }
+    if (placement.width !== undefined || placement.height !== undefined) { return [this.pictureRun(picture, this.sized(picture, placement, 1), alt)]; }
     return [this.imageRun(picture)];
   }
 }
@@ -390,6 +663,23 @@ const CALLOUT_STYLE: IParagraphStyleOptions = {
   id: 'Callout', name: 'Callout', basedOn: 'Normal', quickFormat: true,
   paragraph: { indent: { left: 200, right: 120 }, spacing: { before: 0, after: 0, line: 300 } },
 };
+
+/** The caption style of a document without a look of its own. */
+const CAPTION_STYLE: IParagraphStyleOptions = { id: 'Caption', name: 'caption', basedOn: 'Normal', quickFormat: true, run: { size: 19, color: '666666' }, paragraph: { alignment: AlignmentType.CENTER, spacing: { after: 160 } } };
+
+/** A stretch's text columns, as Word's section has them (`width` is the text's, in points). */
+function sectionColumns(columns: Stretch['columns'], width: number): Pick<ISectionPropertiesOptions, 'column'> {
+  if (columns === undefined) { return {}; }
+  const space = Math.round(columns.gap * TWIPS);
+  const { count, widths } = columns;
+  const room = width * TWIPS - space * (count - 1);
+  return { column: { count, space, ...(widths === undefined ? {} : { equalWidth: false, children: widths.map((part, index) => new Column({ width: Math.round(part * room), ...(index < count - 1 ? { space } : {}) })) }) } };
+}
+
+/** Whether a stretch goes on under the one before it, on the same page. */
+function goesOn(stretch: Stretch, before: Stretch | undefined): boolean {
+  return stretch.continues === true && before !== undefined && before.landscape === stretch.landscape;
+}
 
 /** The named styles of a document with a look of its own. */
 function namedStyles(look: DocLook, headings: Headings): IStylesOptions {
@@ -500,12 +790,19 @@ function lookSections(title: Paragraph[], stretches: readonly Stretch[], front: 
     sections.push({ properties: { page: page(false), titlePage: first }, ...running(false, first), children: title });
     start = [];
   }
-  for (const stretch of stretches) {
+  // a title over text in columns stands in a section of its own
+  const titled = start.length > 0 && stretches[0]?.columns !== undefined;
+  if (titled) {
+    sections.push({ properties: { page: page(false), titlePage: first }, ...running(false, first), children: start });
+    start = [];
+  }
+  for (const [index, stretch] of stretches.entries()) {
     const opens = sections.length === 0 && first;
+    const under = goesOn(stretch, titled && index === 0 ? { landscape: false, blocks: [] } : stretches[index - 1]);
     sections.push({
       properties: {
-        page: page(stretch.landscape), ...(opens ? { titlePage: true } : {}), ...(look.columns > 1 ? { column: { count: look.columns, space: 480 } } : {}),
-        ...(sections.length === 1 && !look.titlePage && look.columns > 1 && title.length > 0 && !stretch.landscape ? { type: SectionType.CONTINUOUS } : {}),
+        page: page(stretch.landscape), ...(opens ? { titlePage: true } : {}), ...(stretch.columns !== undefined ? sectionColumns(stretch.columns, textWidth(look, stretch.landscape)) : look.columns > 1 ? { column: { count: look.columns, space: 480 } } : {}),
+        ...(sections.length === 1 && !look.titlePage && look.columns > 1 && title.length > 0 && !stretch.landscape ? { type: SectionType.CONTINUOUS } : {}), ...(under ? { type: SectionType.CONTINUOUS } : {}),
       },
       ...running(stretch.landscape, opens), children: [...start, ...stretch.blocks],
     });
@@ -516,6 +813,13 @@ function lookSections(title: Paragraph[], stretches: readonly Stretch[], front: 
 
 /** A landscape stretch's page in a document without a page setup of its own. */
 const LANDSCAPE_PAGE = { page: { size: { orientation: PageOrientation.LANDSCAPE } } };
+
+/** A stretch's section in a document without a page setup of its own: nothing for upright text, as it always was. */
+function plainSection(stretch: Stretch, before: Stretch | undefined, title: Paragraph[] = []): ISectionOptions {
+  // the widths of A4 with 2.5 cm margins, which such a document has
+  const own = { ...(stretch.landscape ? LANDSCAPE_PAGE : {}), ...sectionColumns(stretch.columns, stretch.landscape ? 700 : 451), ...(goesOn(stretch, before) ? { type: SectionType.CONTINUOUS } : {}) };
+  return { ...(Object.keys(own).length === 0 ? {} : { properties: own }), children: [...title, ...stretch.blocks] };
+}
 
 /** Write a parsed document as a Word file. */
 export async function toDocx(tree: Root, front: FrontMatter, title: string, assets: DocxAssets): Promise<Uint8Array> {
@@ -532,15 +836,17 @@ export async function toDocx(tree: Root, front: FrontMatter, title: string, asse
   const stretches = writer.stretches(tree.children, look.titlePage && contents.length > 0);
   const [opening, ...later] = stretches;
   // the contents go before the body, on upright pages
-  const all = contents.length === 0 ? stretches : opening?.landscape === false ? [{ landscape: false, blocks: [...contents, ...opening.blocks] }, ...later] : [{ landscape: false, blocks: contents }, ...stretches];
-  const [only = { landscape: false, blocks: [] }, ...others] = all;
+  const all = contents.length === 0 ? stretches : opening?.landscape === false && opening.columns === undefined ? [{ landscape: false, blocks: [...contents, ...opening.blocks] }, ...later] : [{ landscape: false, blocks: contents }, ...stretches];
+  const [first] = all;
+  const upright: Stretch = { landscape: false, blocks: [] };
+  const apart = titleBlock.length > 0 && first !== undefined && (first.landscape || first.columns !== undefined);
   const sections: ISectionOptions[] = look.styled ? lookSections(titleBlock, all, front, look)
-    : only.landscape && titleBlock.length > 0 ? [{ children: titleBlock }, ...all.map((stretch) => ({ ...(stretch.landscape ? { properties: LANDSCAPE_PAGE } : {}), children: stretch.blocks }))]
-      : [only, ...others].map((stretch, index) => ({ ...(stretch.landscape ? { properties: LANDSCAPE_PAGE } : {}), children: [...(index === 0 ? titleBlock : []), ...stretch.blocks] }));
+    : apart ? [{ children: titleBlock }, ...all.map((stretch, index) => plainSection(stretch, index === 0 ? upright : all[index - 1]))]
+      : (all.length === 0 ? [upright] : all).map((stretch, index) => plainSection(stretch, all[index - 1], index === 0 ? titleBlock : []));
   const doc = new Document({
     title,
     ...(front.author === undefined ? {} : { creator: front.author }),
-    styles: look.styled ? namedStyles(look, headings) : { default: { document: { run: { font: front.theme === 'modern' ? 'Inter' : 'Cambria', size: 22 } } }, ...(writer.callouts ? { paragraphStyles: [CALLOUT_STYLE] } : {}) },
+    styles: look.styled ? namedStyles(look, headings) : { default: { document: { run: { font: front.theme === 'modern' ? 'Inter' : 'Cambria', size: 22 } } }, ...(writer.callouts || writer.captions ? { paragraphStyles: [...(writer.callouts ? [CALLOUT_STYLE] : []), ...(writer.captions ? [CAPTION_STYLE] : [])] } : {}) },
     numbering: {
       config: [{
         reference: NUMBERED,

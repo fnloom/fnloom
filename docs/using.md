@@ -596,7 +596,10 @@ happens, each message with who wrote it.
   limits, notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
   A document can have its own page and look: a theme (classic, modern, report, memo) with your accent, fonts and
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
-  numbered headings ("make it a formal report with a title page and page numbers"). The Word file keeps them as
+  numbered headings ("make it a formal report with a title page and page numbers"). In the
+  text: pictures at a size, on a side with the text beside them, with numbered captions; tables with a look, column
+  widths and merged cells; coloured boxes, columns, alignment and spacing. A Markdown export turns all of that into
+  plain Markdown that reads well anywhere; ask for the source to keep it exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
   (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
