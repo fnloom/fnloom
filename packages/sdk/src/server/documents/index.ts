@@ -4,19 +4,26 @@
  * CVE-2024-22363) and `pdf-parse` (a pdf.js from 2018), so neither is installed. These take their place under the same
  * ids and give the same versions: a table per block of rows of each sheet, and a pdf's text page by page.
  *
- * Both read untrusted files, so each document has a budget (`DOCUMENT_LIMITS`): what it unpacks to, its cells, pages
- * and text, and its time. One that can't be read is a `DocumentError` saying why and what to do.
+ * Word documents are read by the library's converter, once their parts are counted (`docx.ts`).
+ *
+ * They read untrusted files, so each document has a budget (`DOCUMENT_LIMITS`): what it unpacks to, its cells, pages
+ * and text, and its time. One that can't be read is a `DocumentError` saying why and what to do. Give the registry
+ * `apart` (a `FileProcess` on your own entry) and packed files are read outside your process (`apart.ts`).
  */
 import {
   descendants, detectDelimiter, parseDelimited, parseHtml, sniffText, tablesFromRows, textContent,
   type HtmlElement, type ResourceConverter, type ResourceInput, type ResourceRegistry,
 } from '@aeye/resources';
 import { createDefaultResourceRegistry } from '@aeye/resources/default';
+import type { FileJobs } from '../file-process/index.ts';
+import { readingApart } from './apart.ts';
+import { checkedDocx } from './docx.ts';
 import { DOCUMENT_LIMITS, DocumentBudget, DocumentError, type DocumentLimits } from './limits.ts';
 import { readPdf } from './pdf.ts';
 import { decodeText, isBinary } from './text.ts';
 import { readWorkbook, type SheetRows } from './workbook.ts';
 
+export { readsApart, serveDocumentJob } from './apart.ts';
 export { DOCUMENT_LIMITS, DocumentError, type DocumentLimits } from './limits.ts';
 
 /** The ids of the library's converters these replace; what those made before is still current. */
@@ -105,7 +112,20 @@ export function pdfConverter(limits: DocumentLimits = DOCUMENT_LIMITS): Resource
   };
 }
 
-/** The library's default registry, with workbooks and pdfs read by the converters here. */
-export function createDocumentRegistry(limits: DocumentLimits = DOCUMENT_LIMITS): ResourceRegistry {
-  return createDefaultResourceRegistry().registerConverter(workbookConverter(limits)).registerConverter(pdfConverter(limits));
+/** The library's converter of Word documents, given only what is within the limits. */
+function docxConverter(converter: ResourceConverter, limits: DocumentLimits): ResourceConverter {
+  return {
+    ...converter,
+    convert: async (source, context) => converter.convert({ ...source, input: checkedDocx(await bytesOf(source.input), new DocumentBudget(limits, context.options.signal)) }, context),
+  };
+}
+
+/**
+ * The library's default registry, with workbooks and pdfs read by the converters here. `apart`: what reads packed files
+ * (Word, Excel, PDF, zip) in a process of their own; without it they are read in this process.
+ */
+export function createDocumentRegistry(limits: DocumentLimits = DOCUMENT_LIMITS, options: { readonly apart?: FileJobs } = {}): ResourceRegistry {
+  const registry = createDefaultResourceRegistry().registerConverter(workbookConverter(limits)).registerConverter(pdfConverter(limits));
+  for (const converter of registry.getConverters('docx')) { registry.registerConverter(docxConverter(converter, limits)); }
+  return options.apart === undefined ? registry : readingApart(registry, options.apart, bytesOf);
 }

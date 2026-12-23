@@ -29,6 +29,8 @@ export interface PdfPictures {
 
 /** The largest bitmap made into a PNG, in pixels, so one odd page can't take all the memory. */
 const MAX_PIXELS = 40_000_000;
+/** The most a stream that isn't a picture (a table of objects) unpacks to, in bytes. */
+const MAX_STREAM = 64 * 1024 * 1024;
 
 /** A pdf value as far as this reads one: numbers, names, refs, dicts, arrays and strings. */
 type Value = number | boolean | null | { readonly name: string } | { readonly ref: number } | { readonly dict: Dict } | { readonly array: Value[] } | { readonly text: string };
@@ -237,7 +239,7 @@ function decodeStream(dict: Dict, raw: Uint8Array): Uint8Array | undefined {
   if (filters.length === 0) { return raw; }
   if (filters.length === 1 && (filters[0] === 'FlateDecode' || filters[0] === 'Fl')) {
     try {
-      const inflated = new Uint8Array(inflateSync(raw));
+      const inflated = new Uint8Array(inflateSync(raw, { maxOutputLength: MAX_STREAM }));
       const params = dictOf(dict.get('DecodeParms'));
       const predictor = params?.get('Predictor');
       if (typeof predictor === 'number' && predictor >= 10) {
@@ -340,15 +342,16 @@ function channelsOf(space: Value | undefined, found: ReadonlyMap<number, PdfObje
   return undefined;
 }
 
-/** A bitmap's samples, plain rows, or `undefined` when its filters aren't ones this reads. */
-function samples(object: PdfObject, rowBytes: number, pixelBytes: number): Uint8Array | undefined {
+/** A bitmap's samples, plain rows, `height` of them, or `undefined` when its filters aren't ones this reads. */
+function samples(object: PdfObject, rowBytes: number, pixelBytes: number, height: number): Uint8Array | undefined {
   const dict = dictOf(object.value);
   if (dict === undefined || object.stream === undefined) { return undefined; }
   const filters = filtersOf(dict);
   if (filters.length > 1 || (filters.length === 1 && filters[0] !== 'FlateDecode' && filters[0] !== 'Fl')) { return undefined; }
   let data: Uint8Array;
   try {
-    data = filters.length === 0 ? object.stream : new Uint8Array(inflateSync(object.stream));
+    // its rows (each led by a filter byte), with room for the padding some writers leave behind them
+    data = filters.length === 0 ? object.stream : new Uint8Array(inflateSync(object.stream, { maxOutputLength: 2 * (rowBytes + 1) * height + 65_536 }));
   } catch {
     return undefined;
   }
@@ -386,13 +389,13 @@ function bitmapPng(object: PdfObject, dict: Dict, width: number, height: number,
   if (channels === undefined || typeof bits !== 'number' || ![1, 2, 4, 8].includes(bits) || (channels === 3 && bits !== 8)) { return undefined; }
   const rowBytes = Math.ceil((width * channels * bits) / 8);
   const pixelBytes = Math.max(1, (channels * bits) / 8);
-  const data = samples(object, rowBytes, pixelBytes);
+  const data = samples(object, rowBytes, pixelBytes, height);
   if (data === undefined || data.length < rowBytes * height) { return undefined; }
   const pixels = data.slice(0, rowBytes * height);
   const maskObject = found.get(refOf(dict.get('SMask')) ?? -1);
   const maskDict = dictOf(maskObject?.value);
   if (maskObject !== undefined && maskDict !== undefined && bits === 8 && maskDict.get('Width') === width && maskDict.get('Height') === height && maskDict.get('BitsPerComponent') === 8) {
-    const alpha = samples(maskObject, width, 1);
+    const alpha = samples(maskObject, width, 1, height);
     if (alpha !== undefined && alpha.length >= width * height) {
       for (let i = 0; i < width * height; i++) {
         const a = alpha[i] ?? 255;

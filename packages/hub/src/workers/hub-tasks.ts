@@ -10,6 +10,10 @@
  * - **Falls back to the hub.** With workers off (the admin's switch, or `FNLOOM_WORKERS=off`), for work smaller than
  *   `FNLOOM_WORKER_MIN_BYTES`, or when no worker is connected, the task runs in the hub as it always did. A person
  *   waiting gives a busy pool `FNLOOM_WORKER_INLINE_AFTER` before the hub runs it itself; background work waits.
+ * - **Packed files stay out of the hub.** A task that reads a Word, Excel or PDF file (`tasksApart`) goes to a free worker
+ *   whatever its size, else to a process of its own (`apart.ts`), and is refused when neither can start; it never runs in
+ *   the hub. One that ended its reader is remembered by the file's hash and this version, so it isn't read again on every
+ *   restart or crawl; a changed file, a newer fnloom or trying its dead letter again reads it afresh.
  * - **Pausing a pool** (Admin › Workers) holds its queued tasks where they are (on every hub); a person waiting has
  *   theirs run in the hub instead.
  * - **Retries.** A worker that goes away mid-task, or runs past `FNLOOM_WORKER_TASK_TIMEOUT`, has its lease ended (a
@@ -32,12 +36,14 @@ import type { Logger } from '@ayepi/log';
 import { createWork, defineWork, WorkDelayError, type Doer, type PubSub, type Queue, type Store, type WorkContext } from '@ayepi/work';
 import type { Json, Priority, ProgressReport, WorkerDeadLetter, WorkerTasksView } from '@fnloom/core';
 import { z } from 'zod';
+import { FileProcessError, type FileJobs } from '@fnloom/sdk/server/file-process';
 import { priorityRank } from '../execution/limits.ts';
 import { during } from '../metrics/loop.ts';
-import { CPU_POOL, leaseHeldOf, WorkerCancelled, WorkerLost, WorkerReleased, WorkerTaskFailed, type DispatchResult, type TaskInputRef, type TaskProgress, type WorkerBroker } from './broker.ts';
+import { hubFileProcess, runApart } from './apart.ts';
+import { CPU_POOL, leaseHeldOf, WorkerCancelled, WorkerLost, WorkerReleased, WorkerTaskFailed, WorkerTimedOut, type DispatchResult, type TaskInputRef, type TaskProgress, type WorkerBroker } from './broker.ts';
 import type { WorkersTuning } from './env.ts';
 import type { Blob } from './protocol.ts';
-import { DOCUMENT_ERROR, HUB_TASKS, TaskRefused, type HubTaskName } from './tasks.ts';
+import { DOCUMENT_ERROR, HUB_TASKS, TASK_VERSION, TaskRefused, tasksApart, type HubTaskName } from './tasks.ts';
 
 /** A task only a test registers (`registerTask`). */
 export type TestTaskName = `test/${string}`;
@@ -56,6 +62,14 @@ const ORPHAN_TTL = 60 * 60_000;
 const ELSEWHERE_DELAY = 1_000;
 /** A task that ended its worker this many times is poison. */
 const POISON_LOSSES = 2;
+/** The kind of a task whose input ended what ran it: it isn't tried again until someone asks for that. */
+export const POISON = 'Poison';
+/** The kind of a task that must run apart from the hub when no process could be started for it. */
+export const NO_PROCESS = 'NoProcess';
+/** How long an input that ended its reader is remembered. */
+const BROKE_TTL = 30 * 24 * 60 * 60_000;
+/** How long someone waits for a busy worker before a packed file gets a process of its own. */
+const APART_AFTER = 1_000;
 /** How often a run's progress is written, at most. */
 const RUN_PROGRESS_EVERY = 1_000;
 /** Error kinds that mean the input can't be done: not worth keeping as a dead letter to try again. */
@@ -176,6 +190,8 @@ export interface HubTasksOptions {
     /** A finished attempt (a result, or a failure), with the compute it took: every attempt is charged. */
     task?(event: { task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined; wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined; failed?: boolean | undefined }): void;
   } | undefined;
+  /** What runs a task that must stay out of the hub when no worker takes it (default: a process of its own). */
+  readonly apart?: FileJobs & { close(): void };
   /** Report a run's progress (a task tagged with the run reports through it). */
   readonly runProgress?: (run: string, report: ProgressReport) => void;
 }
@@ -193,6 +209,7 @@ export class HubTasks {
   readonly #mine = new Map<string, readonly string[]>();
   /** Progress listeners of this hub's callers, by stash or job id. */
   readonly #listeners = new Map<string, (progress: TaskProgress) => void>();
+  readonly #apart: FileJobs & { close(): void };
   /** Workers lost per task, on this hub. */
   readonly #lost = new Map<string, number>();
   readonly #counts = { onWorkers: 0, inHub: 0, failed: 0, cancelled: 0, retried: 0, resumed: 0 };
@@ -204,6 +221,7 @@ export class HubTasks {
   constructor(options: HubTasksOptions) {
     this.#o = options;
     const { settings } = options;
+    this.#apart = options.apart ?? hubFileProcess({ heapMb: settings.FNLOOM_WORKER_MEMORY, onStopped: (why) => { options.log.warn('workers.apart.stopped', { why }); } });
     this.#def = defineWork('worker', (job: TaskJob, ctx) => this.#finish(job, ctx), {
       retry: { attempts: settings.FNLOOM_WORKER_ATTEMPTS, base: 500, max: 10_000 },
       doer: cappedDoer(() => this.#capacity()),
@@ -243,26 +261,28 @@ export class HubTasks {
     const pool = request.pool ?? CPU_POOL;
     const interactive = priorityRank(request.priority ?? 'normal') >= priorityRank('interactive');
     if (request.signal?.aborted === true) throw new TaskFailed('the task was cancelled', 'Cancelled');
-    // nothing to hand out to, too small to be worth a hop, or a paused pool someone is waiting on: the hub does it
-    if (!this.#handsOut() || size < settings.FNLOOM_WORKER_MIN_BYTES || (interactive && this.#o.paused?.(pool) === true)) {
+    const apart = tasksApart(task, input, request.bytes);
+    if (apart) await this.#refuseBroke(task, request.hashes);
+    const tags = [`task:${task}`, 'kind:cpu', `pool:${pool}`, ...(request.tags ?? [])];
+    const run = request.tags?.find((tag) => tag.startsWith('run:'))?.slice('run:'.length);
+    const priority = priorityRank(request.priority ?? 'normal');
+    const job: TaskJob = {
+      task, input, boot: this.#o.boot, interactive, pool, tags, priority,
+      ...(request.hashes === undefined ? {} : { hashes: [...request.hashes] }),
+      ...(request.key === undefined || request.hashes === undefined ? {} : { key: request.key }),
+      ...(request.label === undefined ? {} : { label: request.label }), ...(run === undefined ? {} : { run }),
+    };
+    // nothing to hand out to, too small to be worth a hop, or a paused pool someone is waiting on: done here
+    if (!this.#handsOut() || (!apart && size < settings.FNLOOM_WORKER_MIN_BYTES) || (interactive && this.#o.paused?.(pool) === true)) {
       const bytes = request.bytes ?? await Promise.all((request.hashes ?? []).map((hash) => this.#o.content.bytes(hash)));
-      return { ...await this.#inline(task, input, bytes, request.signal ?? new AbortController().signal), ranOn: 'hub' };
+      return { ...await this.#here(job, bytes, request.signal ?? new AbortController().signal), ranOn: 'hub' };
     }
     if (request.key !== undefined) {
       const kept = await this.#kept(request.key);
       if (kept !== undefined) return kept;
     }
     const stash = request.bytes === undefined ? undefined : randomUUID();
-    if (stash !== undefined && request.bytes !== undefined) this.#inputs.set(stash, request.bytes);
-    const tags = [`task:${task}`, 'kind:cpu', `pool:${pool}`, ...(request.tags ?? [])];
-    const run = request.tags?.find((tag) => tag.startsWith('run:'))?.slice('run:'.length);
-    const priority = priorityRank(request.priority ?? 'normal');
-    const job: TaskJob = {
-      task, input, boot: this.#o.boot, interactive, pool, tags, priority,
-      ...(request.hashes === undefined ? {} : { hashes: [...request.hashes] }), ...(stash === undefined ? {} : { stash }),
-      ...(request.key === undefined || request.hashes === undefined ? {} : { key: request.key }),
-      ...(request.label === undefined ? {} : { label: request.label }), ...(run === undefined ? {} : { run }),
-    };
+    if (stash !== undefined && request.bytes !== undefined) { this.#inputs.set(stash, request.bytes); job.stash = stash; }
     const listen = randomUUID();
     if (request.onProgress !== undefined) { this.#listeners.set(listen, request.onProgress); job.listen = listen; }
     const handle = this.#work.enqueue(this.#def(job), { priority, tags });
@@ -299,7 +319,7 @@ export class HubTasks {
         this.#o.log.warn('workers.direct.failed', { task, error: error instanceof Error ? error.message : String(error) });
       }
     }
-    return { ...await this.#inline(task, input, bytes, signal), ranOn: 'hub' };
+    return { ...await this.#here({ task, input, boot: this.#o.boot, interactive: true }, bytes, signal), ranOn: 'hub' };
   }
 
   /** Whether tasks go to the queue for workers now: the pool exists and the admin's switch is on. */
@@ -380,6 +400,8 @@ export class HubTasks {
     const { job } = parsed.data;
     if (job.hashes === undefined) throw new TaskFailed('This task can\'t be tried again: its input was only in the memory of the hub that asked for it.', 'Gone');
     await dead.remove({ tags: [`dead:${id}`] });
+    // asked for: a file that ended its reader is read again
+    for (const hash of job.hashes) await this.#o.ports.store.delete?.(brokeKey(job.task, hash));
     const { stash: _stash, listen: _listen, ...rest } = job;
     const fresh: TaskJob = { ...rest, boot: this.#o.boot, interactive: false };
     const handle = this.#work.enqueue(this.#def(fresh), { priority: job.priority ?? priorityRank('background'), tags: job.tags ?? [`task:${job.task}`, 'kind:cpu', `pool:${job.pool ?? CPU_POOL}`] });
@@ -424,6 +446,7 @@ export class HubTasks {
   }
 
   async stop(): Promise<void> {
+    this.#apart.close();
     await this.#work.stop();
     for (const kept of this.#outputs.values()) clearTimeout(kept.timer);
     this.#outputs.clear();
@@ -492,6 +515,7 @@ export class HubTasks {
       ? local.map((bytes) => ({ bytes, size: bytes.length }))
       : (job.hashes ?? []).map((hash) => ({ hash, path: o.contentPath?.(hash), load: () => o.content.bytes(hash) }));
     const bytesOf = async (): Promise<Uint8Array[]> => (mine && local !== undefined ? [...local] : Promise.all((job.hashes ?? []).map((hash) => o.content.bytes(hash))));
+    const apart = tasksApart(job.task, job.input, local);
     this.#running += 1;
     const started = Date.now();
     const bytesIn = inputs.reduce((sum, one) => sum + (one.bytes?.length ?? one.size ?? 0), 0);
@@ -510,39 +534,41 @@ export class HubTasks {
       let ranOn: 'worker' | 'hub' = 'worker';
       try {
         made = this.#handsOut() ? await o.broker?.run(job.task, job.input, inputs, {
-          wait: job.interactive ? o.settings.FNLOOM_WORKER_INLINE_AFTER : Infinity, timeout: o.settings.FNLOOM_WORKER_TASK_TIMEOUT, signal: ctx.signal,
+          wait: !job.interactive ? Infinity : apart ? Math.min(APART_AFTER, o.settings.FNLOOM_WORKER_INLINE_AFTER) : o.settings.FNLOOM_WORKER_INLINE_AFTER, timeout: o.settings.FNLOOM_WORKER_TASK_TIMEOUT, signal: ctx.signal,
           pool: job.pool ?? CPU_POOL, item: ctx.id, onProgress: (progress) => { this.#progress(job, listen, progress); },
         }) : undefined;
       } catch (error) {
         if (error instanceof WorkerReleased) throw new WorkDelayError({ delay: 0 });
         chargeFailed(error, 'worker');
-        if (error instanceof WorkerLost) {
+        if (apart && (error instanceof WorkerLost || error instanceof WorkerTimedOut)) {
+          // it may have ended its worker: it isn't given another, a process of its own reads it now
+          o.log.warn('workers.task.lost', { task: job.task, item: ctx.id, apart });
+        } else if (error instanceof WorkerLost) {
           const lost = (this.#lost.get(ctx.id) ?? 0) + 1;
           this.#lost.set(ctx.id, lost);
           o.log.warn('workers.task.lost', { task: job.task, item: ctx.id, lost });
           if (lost >= POISON_LOSSES) {
             this.#lost.delete(ctx.id);
             const message = `This couldn't be done: running ${job.task} ended its worker ${lost} times (it may need more memory than a worker has, or the file is damaged).`;
-            await this.#bury(job, message, 'Poison', ctx.attempt);
+            await this.#bury(job, message, POISON, ctx.attempt);
             o.events?.poisoned?.({ task: job.task, item: ctx.id, pool: job.pool ?? CPU_POOL, error: message, ...(job.run === undefined ? {} : { run: job.run }) });
-            return ctx.result<JobValue>({ output: null, boot: job.boot, ranOn: 'worker', kind: 'Poison', error: message });
+            return ctx.result<JobValue>({ output: null, boot: job.boot, ranOn: 'worker', kind: POISON, error: message });
           }
           throw error;
-        }
-        if (error instanceof WorkerTaskFailed && !error.retry) {
+        } else if (error instanceof WorkerTaskFailed && !error.retry) {
           const kind = error.kind ?? 'WorkerTaskFailed';
           await this.#bury(job, error.message, kind, ctx.attempt);
           return ctx.result<JobValue>({ output: null, boot: job.boot, ranOn: 'worker', error: error.message, kind });
+        } else {
+          // the last try failed: kept as a dead letter
+          if (!(error instanceof WorkerCancelled) && ctx.attempt >= o.settings.FNLOOM_WORKER_ATTEMPTS) await this.#bury(job, error instanceof Error ? error.message : String(error), error instanceof Error ? error.name : 'WorkerTaskFailed', ctx.attempt);
+          throw error;
         }
-        if (error instanceof WorkerCancelled) throw error;
-        // the last try failed: kept as a dead letter
-        if (ctx.attempt >= o.settings.FNLOOM_WORKER_ATTEMPTS) await this.#bury(job, error instanceof Error ? error.message : String(error), error instanceof Error ? error.name : 'WorkerTaskFailed', ctx.attempt);
-        throw error;
       }
       if (made === undefined) {
         ranOn = 'hub';
         try {
-          made = await this.#inline(job.task, job.input, await bytesOf(), ctx.signal);
+          made = await this.#here(job, await bytesOf(), ctx.signal, ctx);
         } catch (error) {
           chargeFailed(error, 'hub');
           if (error instanceof TaskFailed) return ctx.result<JobValue>({ output: null, boot: job.boot, ranOn, error: error.message, kind: error.kind });
@@ -661,6 +687,33 @@ export class HubTasks {
     return parsed.success ? parsed.data : undefined;
   }
 
+  /** Run a task no worker takes: in a process of its own when it reads a packed file, else in the hub. */
+  async #here(job: TaskJob, bytes: readonly Uint8Array[], signal: AbortSignal, ctx?: WorkContext): Promise<{ readonly output: Json; readonly blobs: readonly Blob[] }> {
+    if (!tasksApart(job.task, job.input, bytes)) return this.#inline(job.task, job.input, bytes, signal);
+    this.#counts.inHub += 1;
+    try {
+      return await runApart(this.#apart, job.task, job.input, bytes, signal);
+    } catch (error) {
+      if (error instanceof TaskRefused) throw new TaskFailed(error.message, error.kind);
+      if (!(error instanceof FileProcessError)) throw error;
+      // the hub is stopping: a queued one is done by the next hub
+      if (error.why === 'stopped') throw signal.aborted ? new TaskFailed('the task was cancelled', 'Cancelled') : error;
+      if (!error.broke) throw new TaskFailed(error.message, NO_PROCESS);
+      for (const hash of job.hashes ?? []) await this.#o.ports.store.set(brokeKey(job.task, hash), error.message, BROKE_TTL);
+      await this.#bury(job, error.message, POISON, ctx?.attempt ?? 1);
+      this.#o.events?.poisoned?.({ task: job.task, item: ctx?.id ?? job.hashes?.[0] ?? job.task, pool: job.pool ?? CPU_POOL, error: error.message, ...(job.run === undefined ? {} : { run: job.run }) });
+      throw new TaskFailed(error.message, POISON);
+    }
+  }
+
+  /** Refuse an input that ended its reader before, with why. */
+  async #refuseBroke(task: string, hashes: readonly string[] = []): Promise<void> {
+    for (const hash of hashes) {
+      const why = await this.#o.ports.store.get(brokeKey(task, hash));
+      if (why !== undefined) throw new TaskFailed(why, POISON);
+    }
+  }
+
   /** Run a task in the hub, under its name (so a hold it causes says what it was). */
   async #inline(task: string, input: Json, bytes: readonly Uint8Array[], signal: AbortSignal): Promise<{ readonly output: Json; readonly blobs: readonly Blob[] }> {
     const def = HUB_TASKS.get(task);
@@ -711,6 +764,11 @@ function safeJson(text: string | undefined): unknown {
 /** The key a result is kept under. */
 function keptKey(key: string): string {
   return `fnloom:worker:result:${key}`;
+}
+
+/** The key an input that ended its reader is remembered under, for this version of fnloom. */
+function brokeKey(task: string, hash: string): string {
+  return `fnloom:worker:broke:${TASK_VERSION}:${task}:${hash}`;
 }
 
 /** The key that marks a queue item ended (answered, or failed for good), so no late result is kept for it. */

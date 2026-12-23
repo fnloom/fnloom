@@ -1,7 +1,7 @@
 /**
  * The hub's worker tasks: pure functions from a little JSON and some bytes to a little JSON and some bytes, registered
- * by name. The same function runs on a worker process (`worker-main.ts`) and, when no worker answers, in the hub
- * (`hub-tasks.ts`), so a task never behaves differently for where it ran.
+ * by name. The same function runs on a worker process (`worker-main.ts`) and, when no worker answers, in the hub, or for
+ * a packed file (`tasksApart`) in a process of its own (`apart.ts`), so a task never behaves differently for where it ran.
  *
  * - `hub/convert`: a resource's raw bytes to its converted version (`@aeye/resources`: PDF, Word, spreadsheets, HTML),
  *   as the JSON the forms store keeps, with its kind, converter, length and tokens. `declined` when no converter takes it.
@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { CONVERTED_VERSION_MIME, ConvertedVersion, FormKind, ResourceStat, type Json } from '@fnloom/core';
 import { versionText } from '@aeye/resources/versions';
-import { DocumentError } from '@fnloom/sdk/server/documents';
+import { DocumentError, readsApart } from '@fnloom/sdk/server/documents';
 import { z } from 'zod';
 
 /** A value checked as JSON (what a task's output is). */
@@ -97,13 +97,29 @@ export type ConvertOutput = z.infer<typeof ConvertOutput>;
 /** The kind of the refusal of a document that can't be read; its message says why, for the person who added it. */
 export const DOCUMENT_ERROR = 'DocumentError';
 
+/** The most a converted version may be, in bytes of its JSON: the hub reads it whole whenever it is shown or cut. */
+export const MAX_VERSION_BYTES = 64 * 1024 * 1024;
+
 /** The converted version as stored: its JSON, its text's length and its tokens. */
 export function convertedForm(version: ConvertedVersion, converter: string): { readonly output: ConvertOutput; readonly blob: Blob } {
   const text = versionText(version);
+  const bytes = utf8(JSON.stringify(version));
+  if (bytes.length > MAX_VERSION_BYTES) throw new TaskRefused('It holds more text than can be kept of one file: split it into smaller files.', DOCUMENT_ERROR);
   return {
     output: { kind: version.kind, converter, chars: text.length, tokens: estimateTokens(text) },
-    blob: { bytes: utf8(JSON.stringify(version)), mime: CONVERTED_VERSION_MIME },
+    blob: { bytes, mime: CONVERTED_VERSION_MIME },
   };
+}
+
+/**
+ * Whether a task reads a packed file from outside (Word, Excel, PDF): it runs on a worker or in a process of its own,
+ * never in the hub, whatever its size. By what the file is said to be and, given its bytes, by what they are.
+ */
+export function tasksApart(task: string, input: unknown, blobs: readonly Uint8Array[] = []): boolean {
+  if (task === 'hub/pdf-pictures') return true;
+  if (task !== 'hub/convert') return false;
+  const parsed = ConvertInput.safeParse(input);
+  return !parsed.success || readsApart(parsed.data.type, blobs[0]);
 }
 
 const convertTask: WorkerTaskDef = {

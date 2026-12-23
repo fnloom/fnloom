@@ -1,4 +1,4 @@
-/** Documents for tests: small real .xlsx files, made of the parts given or of plain rows, and small real pdfs. */
+/** Documents for tests: small real .xlsx files, made of the parts given or of plain rows, and small real .docx files and pdfs. */
 import { strToU8, zipSync } from 'fflate';
 
 /** A cell's value. */
@@ -61,6 +61,19 @@ export function workbookOf({ sheets, strings = '', styles = '', properties = '' 
 /** A workbook with one sheet per entry, each a header row then its rows. */
 export function workbookFile(sheets: Readonly<Record<string, ReadonlyArray<readonly CellValue[]>>>): Uint8Array {
   return workbookOf({ sheets: Object.entries(sheets).map(([name, rows]) => [name, rowsXml(rows)] as const) });
+}
+
+const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/** A Word document of these paragraphs. */
+export function wordFile(paragraphs: readonly string[]): Uint8Array {
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
+  const body = paragraphs.map((text) => `<w:p><w:r><w:t>${escaped(text)}</w:t></w:r></w:p>`).join('');
+  return zipSync({
+    '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+    '_rels/.rels': strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="${rel}" Target="word/document.xml"/></Relationships>`),
+    'word/document.xml': strToU8(`<w:document xmlns:w="${WORD}"><w:body>${body}</w:body></w:document>`),
+  });
 }
 
 /** Pdf text with its special characters escaped. */

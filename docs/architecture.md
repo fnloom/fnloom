@@ -330,7 +330,7 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   own entry started with `worker` (`main.ts worker`, `workers/worker-main.ts`), which loads the task code and nothing
   of the web server or store. The launcher owns them, not the hub, so a hub restart doesn't end them: they reconnect.
   `FNLOOM_WORKERS=off` starts none; an admin's switch (Admin › Workers, the `workers` hub option) turns their use off.
-  Either way, work runs in the hub as it always did.
+  Either way, other work runs in the hub; reading a packed file never does (**Files read apart**).
 - **Leasing through the hub.** Workers never open the database. A task is queued on the job queue's ports
   (`worker.cpu`, a named queue in the same store), with the run queue's priority rank and tags (`type:worker`,
   `task:`, `kind:cpu`, `pool:<pool>`, and the caller's `run:` tag); a hub leases it and hands it to an idle worker over
@@ -342,6 +342,13 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
 - **Falling back.** Work under `FNLOOM_WORKER_MIN_BYTES`, with workers off, or with no worker connected runs in the
   hub. A person waiting gives a busy pool `FNLOOM_WORKER_INLINE_AFTER` before the hub runs it itself; background work
   waits for a worker.
+- **Files read apart.** A Word, Excel, PDF or other packed file (by its declared type or by its first bytes, so its
+  name doesn't matter: `readsApart` in `@fnloom/sdk/server/documents`) is never parsed in the hub's process, whatever
+  its size. A free worker reads it, else a process of its own (`workers/apart.ts`, over `FileProcess` in
+  `@fnloom/sdk/server/file-process`: memory and time limits, a scrubbed environment, one file and it ends). When
+  neither can start, the file is refused with the reason. A file that stopped its reader is remembered by content in the
+  work store and not read again until its content changes, fnloom is updated, or an admin chooses **Try again** on
+  Admin › Workers. The fs and web systems read such files the same way.
 - **Leases, retries, cancelling.** Each task on a worker is under a lease. The hub ends it when the task is cancelled,
   runs past `FNLOOM_WORKER_TASK_TIMEOUT`, or its worker goes away; a result that comes on an ended lease is refused
   (counted, logged, told to the worker). A worker that goes away mid-task means the task is tried again; a task that
@@ -366,7 +373,8 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   worker process (`STUCK_EXIT`), and whoever runs it starts it again.
 - **Pools and slots.** A worker serves the pools its token names (`cpu`: the hub's own tasks) and runs up to its
   `slots` tasks at once; the hub leases from the queue only as many tasks as its workers have slots (`cappedDoer`).
-  Pausing a pool holds the `pool:<name>` tag on the queue (every hub); a person's task in a paused pool runs in the hub.
+  Pausing a pool holds the `pool:<name>` tag on the queue (every hub); a person's task in a paused pool runs in the hub
+  (or, for a packed file, in a process of its own).
   Tasks that fail for good (poison, the last attempt, a worker's refusal) go to the `worker.dead` named queue as dead
   letters, listed and tried again from Admin › Workers (only those whose input is content by hash).
 - **Data access.** A local worker started under the permission model may read the content folder; the hub hands it
