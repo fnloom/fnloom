@@ -197,12 +197,12 @@ class Reader {
 
   #heading(node: NodeOf<'heading'>): Block[] {
     const { metadata } = node;
-    const style = metadata?.style?.toLowerCase();
+    const style = this.#style(metadata?.style);
     return this.#inParagraph(node.children ?? [node], (inlines) => {
       const words = clip(textOf(node), 60);
       if (words !== '' && !this.#inSlide()) { this.#where = `under "${words}"`; }
       return [{
-        kind: 'heading', level: Math.min(6, Math.max(1, metadata?.level ?? 1)), ...(style === 'title' ? { role: 'title' as const } : {}),
+        kind: 'heading', level: Math.min(6, Math.max(1, metadata?.level ?? 1)), ...(style === 'title' || style === 'subtitle' ? { role: style } : {}),
         // a heading's own boldness and colour are its style's
         inlines: inlines.map((one) => one.kind === 'text' ? plainRun(one) : one), ...alignment(metadata?.alignment), ...anchors(metadata?.anchorIds),
       }];
@@ -213,13 +213,18 @@ class Reader {
     return this.#ast.type === 'pptx' || this.#ast.type === 'odp';
   }
 
+  /** A paragraph's named style, in one spelling. */
+  #style(name: string | undefined): string {
+    return (this.#input.facts.styles?.get(name ?? '') ?? name ?? '').toLowerCase().replace(/_20_|\s/g, '');
+  }
+
   #paragraph(node: NodeOf<'paragraph'>): Block[] {
     const { metadata } = node;
-    const style = metadata?.style?.toLowerCase().replace(/_20_|\s/g, '') ?? '';
+    const style = this.#style(metadata?.style);
     // the lines of a table of contents: we make our own
     if (/^(toc|contents)(\d|heading)/.test(style)) { this.#toc = true; return []; }
     return this.#inParagraph(node.children ?? [], (inlines) => {
-      if (style === 'subtitle') { return [{ kind: 'heading', level: 2, role: 'subtitle', inlines: inlines.map((one) => one.kind === 'text' ? plainRun(one) : one), ...alignment(metadata?.alignment) }]; }
+      if (style === 'title' || style === 'subtitle') { return [{ kind: 'heading', level: style === 'title' ? 1 : 2, role: style, inlines: inlines.map((one) => one.kind === 'text' ? plainRun(one) : one), ...alignment(metadata?.alignment) }]; }
       if (inlines.length > 0 && inlines.every((one) => one.kind === 'break' || (one.kind === 'text' && (one.look?.code === true || one.text.trim() === '')))) {
         return [{ kind: 'code', text: inlines.map((one) => one.kind === 'text' ? one.text : '\n').join('') }];
       }
