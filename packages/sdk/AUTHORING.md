@@ -468,7 +468,7 @@ Say in one or two sentences what this system is for and who would use it.
     "@vue/test-utils": "^2.4.6",
     "happy-dom": "^20.14.6",
     "typescript": "~5.9",
-    "vite": "^8.3.6",
+    "vite": "^8.4.5",
     "vitest": "^5.1.0"
   }
 }
