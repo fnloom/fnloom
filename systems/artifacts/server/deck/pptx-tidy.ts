@@ -3,7 +3,8 @@
  * [Content_Types].xml names a slide master per slide though there is one (an Override whose part doesn't exist), and
  * 2D bar, line and area charts list a third axis id that no axis defines (a chart type holds exactly the ids of its
  * axes). The theme's colour scheme becomes the deck's (text, background, secondary text, panels, accent), so
- * PowerPoint's theme colours match the slides. Every other part is kept as written. The file is a zip (fflate).
+ * PowerPoint's theme colours match the slides. Each slide's title, a plain text box to pptxgenjs, becomes the title
+ * placeholder of its layout, so PowerPoint's outline, its slide list and a screen reader name the slide by it. Every other part is kept as written. The file is a zip (fflate).
  */
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped } from 'fflate';
 import type { Look } from '../../shared/deck-look.ts';
@@ -42,8 +43,38 @@ export function themeInLook(xml: string, look: Look): string {
   });
 }
 
-/** The file with its content types and charts as the schema has them, and its theme in the deck's colours. */
-export function tidyPptx(bytes: Uint8Array, look: Look): Uint8Array {
+/** What a slide's title is called while pptxgenjs writes it, for `titled` to find. */
+export const TITLE_NAME = 'Title';
+
+/** A slide with its title as the placeholder of its layout's (its own place, font and colours stay on it). */
+export function titled(xml: string): string {
+  // pptxgenjs describes a picture without a description by a file name of its own
+  return xml.replaceAll(' descr="preencoded.png"', ' descr=""').replace(new RegExp(`(<p:cNvPr id="\\d+" name="${TITLE_NAME}">(?:(?!</p:nvSpPr>)[\\s\\S])*?)<p:cNvSpPr[^>]*/>\\s*<p:nvPr>\\s*</p:nvPr>`), '$1<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr>');
+}
+
+/** Where a title stands, in inches. */
+export interface TitleBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** A layout (or the master) with the title placeholder its slides' titles belong to, in the deck's look. */
+export function withTitlePlaceholder(xml: string, look: Look, box: TitleBox): string {
+  const emu = (inches: number) => String(Math.round(inches * 914_400));
+  // the font is named as pptxgenjs names it on the slides: PowerPoint picks its stand-in by the first mention
+  const font = look.heading.ppt.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const shape = '<p:sp><p:nvSpPr><p:cNvPr id="1001" name="Title Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>'
+    + `<p:spPr><a:xfrm><a:off x="${emu(box.x)}" y="${emu(box.y)}"/><a:ext cx="${emu(box.w)}" cy="${emu(box.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`
+    + '<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"/>'
+    + `<a:lstStyle><a:lvl1pPr algn="l"><a:defRPr sz="${String(Math.round(32 * look.scale) * 100)}" b="1" kern="1200"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:latin typeface="${font}" pitchFamily="34" charset="0"/><a:ea typeface="${font}" pitchFamily="34" charset="-122"/><a:cs typeface="${font}" pitchFamily="34" charset="-120"/></a:defRPr></a:lvl1pPr></a:lstStyle>`
+    + '<a:p><a:r><a:rPr lang="en-US"/><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>';
+  return /<p:ph\b[^>]*type="title"/.test(xml) ? xml : xml.replace(/<\/p:grpSpPr>/, (end) => `${end}${shape}`);
+}
+
+/** The file with its content types and charts as the schema has them, its titles as titles, and its theme in the deck's colours. */
+export function tidyPptx(bytes: Uint8Array, look: Look, title: TitleBox): Uint8Array {
   const files = unzipSync(bytes);
   const edit = (name: string, change: (xml: string) => string) => {
     const part = files[name];
@@ -55,6 +86,8 @@ export function tidyPptx(bytes: Uint8Array, look: Look): Uint8Array {
   edit('[Content_Types].xml', (xml) => dropDanglingOverrides(xml, files));
   for (const name of Object.keys(files)) {
     if (/^ppt\/charts\/chart\d+\.xml$/.test(name)) { edit(name, dropUndefinedAxisIds); }
+    if (/^ppt\/slides\/slide\d+\.xml$/.test(name)) { edit(name, titled); }
+    if (/^ppt\/(?:slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/.test(name)) { edit(name, (xml) => withTitlePlaceholder(xml, look, title)); }
     if (name === 'ppt/theme/theme1.xml') { edit(name, (xml) => themeInLook(xml, look)); }
   }
   return zipSync(files, { level: 6 });
