@@ -83,6 +83,26 @@ describe('the importer', () => {
     expect(put).toHaveBeenCalledWith('http://files.test/a.docx', expect.any(File), expect.any(Function), expect.any(AbortSignal));
     expect(await over.read(URI)).toMatchObject({ ok: true });
     expect(ran).toEqual([{ fn: 'hub/resource_import', args: { content, name: 'a.docx' } }, { fn: 'artifacts/import', args: { uri: URI } }]);
+    await over.read(URI, 'both');
+    expect(ran.at(-1)?.args).toEqual({ uri: URI, as: 'template', uses: 'both' });
+  });
+});
+
+describe('files that become templates', () => {
+  it('are told apart, with the slots found in them, and only a whole one can be tidied', async () => {
+    const keeps: Array<string | undefined> = [];
+    const answer = { ok: true, output: { artifact: { id: 'rec_a', title: 'Letter', kind: 'document' }, report: REPORT, slots: [{ path: 'client' }, { path: 'items' }, { path: 'items[].name' }] } } as const;
+    const importer = new Importer({ upload: () => Promise.resolve(URI), read: (_uri, keep) => { keeps.push(keep); return Promise.resolve(answer); } }, () => undefined);
+    await importer.add([file('a.dotx')], 'both');
+    await importer.add([file('b.dotx')], 'look');
+    await importer.add([file('c.docx')]);
+    expect(keeps).toEqual(['both', 'look', undefined]);
+    const cards = mount(ImportCards, { props: { jobs: importer.jobs.value, components } }).findAll('[data-testid=import-card]');
+    expect(cards.map((card) => [card.find('[data-testid=import-slots]').exists(), card.find('[data-testid=import-tidy]').exists()])).toEqual([[false, true], [false, false], [true, true]]);
+    expect(cards[2]?.get('[data-testid=import-slots]').text()).toMatch(/^2 slots to fill: client, items\./);
+    expect(cards[1]?.text()).toContain('Look only');
+    const none = mount(ImportCards, { props: { jobs: [{ id: 1, name: 'a.dotx', state: 'done', progress: 1, keeps: 'both', slots: [] }], components } });
+    expect(none.get('[data-testid=import-slots]').text()).toContain('No slots found');
   });
 });
 

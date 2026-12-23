@@ -54,9 +54,15 @@ export interface DownloadChoice {
   readonly markdown?: 'source';
 }
 
-/** The downloads a kind offers, in the order shown. */
-export function downloadsOf(kind: ArtifactKind): DownloadChoice[] {
-  const plain = formatsShown(kind).map(({ format, label }): DownloadChoice => ({ id: format, format, label }));
+/** Office's own template files, by the kind that makes each. */
+const OFFICE: Readonly<Partial<Record<ArtifactKind, DownloadChoice>>> = {
+  document: { id: 'dotx', format: 'dotx', label: 'Word template' }, deck: { id: 'potx', format: 'potx', label: 'PowerPoint template' }, sheet: { id: 'xltx', format: 'xltx', label: 'Excel template' },
+};
+
+/** The downloads a kind offers, in the order shown; a template's start with its Office template file. */
+export function downloadsOf(kind: ArtifactKind, template = false): DownloadChoice[] {
+  const office = template ? OFFICE[kind] : undefined;
+  const plain = [...(office === undefined ? [] : [office]), ...formatsShown(kind).map(({ format, label }): DownloadChoice => ({ id: format, format, label }))];
   return kind === 'document' ? [...plain, { id: 'md-source', format: 'md', label: 'Markdown (source)', markdown: 'source' }] : plain;
 }
 
@@ -243,6 +249,9 @@ const Previewed = z.object({ html: z.string(), fonts: z.array(z.object({ name: z
 const Exported = z.object({ uri: ResourceUri, name: z.string() });
 const Problem = z.object({ severity: z.enum(['error', 'warning']), message: z.string(), line: z.number().optional(), where: z.string().optional() });
 const Written = z.object({ artifact: z.object({ version: z.number() }), check: z.object({ ok: z.boolean(), errors: z.number(), warnings: z.number(), problems: z.array(Problem) }) });
+const Applied = z.object({ applied: z.array(z.string()), skipped: z.array(z.string()) });
+/** A look that was put on an artifact. */
+export interface LookPut { readonly ok: true; readonly version: number; readonly check: CheckResult; readonly applied: readonly string[]; readonly skipped: readonly string[] }
 const Drawn = z.object({ title: z.string(), problem: z.string().optional() });
 const Shared = z.object({ shared: z.object({ id: z.string() }), updated: z.boolean() });
 const Copied = z.object({ artifact: z.object({ id: z.string() }) });
@@ -340,6 +349,15 @@ export class Library {
   /** Set an artifact's template settings (null: no longer a template) against the version read. */
   async setTemplate(id: string, template: TemplateValue | null, expect: number): Promise<{ ok: true; version: number; check: CheckResult } | { ok: false; problem: string }> {
     return this.#written(await this.#hub.run(fnName('artifacts/template_set'), { id, template: template === null ? null : jsonOf(template), expect }));
+  }
+
+  /** Put a template's look on an artifact, against the version read; what changed and what was left, or why not. */
+  async applyLook(id: string, from: string, expect: number): Promise<LookPut | { ok: false; problem: string }> {
+    const outcome = await this.#hub.run(fnName('artifacts/apply_look'), { id, from, expect });
+    const written = this.#written(outcome);
+    if (!written.ok || !outcome.ok) { return written.ok ? { ok: false, problem: 'The look gave no result.' } : written; }
+    const { applied, skipped } = Applied.parse(outcome.output);
+    return { ...written, applied, skipped };
   }
 
   /** One artifact (the person's own, else a shared copy), or undefined when it is gone (or the id isn't one). */

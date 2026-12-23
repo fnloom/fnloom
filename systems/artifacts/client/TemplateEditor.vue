@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * "Save as template" on an open artifact: the slots found in its source (client, items), each with its type and the
- * words the form asks with, the guide the agent follows, its category and what it gives. Saving keeps them on the
+ * words the form asks with and a sample value to show, the guide the agent follows, its category and what it gives. Saving keeps them on the
  * artifact as a new version; "Stop being a template" takes them off again.
  */
 import type { PageHost } from '@fnloom/sdk';
@@ -9,13 +9,15 @@ import { computed, ref, shallowRef } from 'vue';
 import type { CheckResult, TemplateValue } from '../shared/index.ts';
 import type { Library, Opened } from './library.ts';
 import SlotRows from './SlotRows.vue';
-import { draftProblem, draftsOf, openSlots, slotsOf, startSlots, type SlotDraft } from './templates.ts';
+import { draftProblem, draftsOf, openSlots, previewOf, slotsOf, startSlots, type SlotDraft } from './templates.ts';
 
 const props = defineProps<{ opened: Opened; version: number; library: Library; host: PageHost }>();
 const emit = defineEmits<{ saved: [check: CheckResult]; cancel: [] }>();
 const { Input, Textarea, Select, Button, Banner } = props.host.components;
 const had = props.opened.value.template;
-const rows = shallowRef<readonly SlotDraft[]>(draftsOf(startSlots(props.opened.value)));
+/** The rows it opens with: its slots, the ones its source has beside them, and its sample values. */
+const fresh = () => draftsOf(startSlots(props.opened.value), had?.preview);
+const rows = shallowRef<readonly SlotDraft[]>(fresh());
 const guide = ref(had?.guide ?? '');
 const category = ref(had?.category ?? '');
 const uses = ref<string>(had?.uses ?? 'both');
@@ -42,9 +44,11 @@ async function save(template: TemplateValue | null): Promise<void> {
   }
 }
 function keep(): void {
+  // {} takes the samples off; leaving them out would keep the ones there are
+  const preview = previewOf(rows.value, had?.preview) ?? (had?.preview === undefined ? undefined : {});
   void save({
     uses: USES.find((one) => one.value === uses.value)?.value ?? 'both', slots: slotsOf(rows.value), guide: guide.value.trim(), category: category.value.trim().toLowerCase(),
-    ...(had?.preview === undefined ? {} : { preview: had.preview }),
+    ...(preview === undefined ? {} : { preview }),
   });
 }
 </script>
@@ -53,7 +57,7 @@ function keep(): void {
   <section class="editor" aria-label="Template" data-testid="template-editor">
     <header>
       <h2>{{ had === undefined ? 'Save as template' : 'Template settings' }}</h2>
-      <p>New artifacts are made from it. In the source, write <code v-pre>{{client}}</code> where a value goes, and <code v-pre>{{#each items}}…{{/each}}</code> around what repeats.</p>
+      <p>New artifacts are made from it. In the source, write <code v-pre>{{client}}</code> where a value goes, and <code v-pre>{{#each items}}…{{/each}}</code> around what repeats. A sample is what the template shows until someone fills it in.</p>
     </header>
     <Banner v-if="problem !== ''" tone="danger">{{ problem }}</Banner>
     <div class="group">
@@ -62,7 +66,7 @@ function keep(): void {
       <p v-else class="none" data-testid="template-no-slots">None. Without slots it is copied, and the agent writes it by the guide below.</p>
       <p v-if="open.length > 0" class="none" data-testid="template-open-slots">
         Left as written, not filled: {{ open.join(', ') }}.
-        <Button size="sm" variant="ghost" @click="rows = draftsOf(startSlots(opened.value))">Put them back</Button>
+        <Button size="sm" variant="ghost" @click="rows = fresh()">Put them back</Button>
       </p>
       <p v-if="wrong !== ''" class="wrong" role="alert">{{ wrong }}</p>
     </div>

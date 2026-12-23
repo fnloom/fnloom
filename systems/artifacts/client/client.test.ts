@@ -395,15 +395,28 @@ describe('the Artifacts page', () => {
     Object.defineProperty(input.element, 'files', { value: [new File([], 'empty.docx')] });
     await input.trigger('change');
     expect(wrapper.get('[role=alert]').text()).toBe('This file is empty.');
-    // a template is made from an artifact, not a file
+    // on the Templates tab a file becomes a template, once it is said what to keep of it
     query['library'] = 'templates';
     await flushPromises();
-    for (const gone of ['artifacts-upload', 'artifacts-files', 'import-cards']) { expect(wrapper.find(`[data-testid=${gone}]`).exists()).toBe(false); }
-    await zone.trigger('dragover', { dataTransfer: { types: ['Files'], files: [] } });
-    expect(zone.classes()).not.toContain('dragging');
+    for (const gone of ['artifacts-upload', 'artifacts-files', 'import-cards', 'template-upload']) { expect(wrapper.find(`[data-testid=${gone}]`).exists()).toBe(false); }
+    await zone.trigger('drop', { dataTransfer: { types: ['Files'], files: [new File(['x'], 'letterhead.dotx')] } });
+    expect(wrapper.get('[data-testid=template-upload]').text()).toContain('letterhead.dotx');
+    expect(wrapper.find('[data-testid=import-card]').exists()).toBe(false);
+    await wrapper.get('[data-testid=template-keeps-look]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid=import-card]').text()).toContain('letterhead.dotx');
+    expect(wrapper.find('[data-testid=template-upload]').exists()).toBe(false);
+    // without a file yet, the answer opens the picker
+    await wrapper.get('[data-testid=templates-upload]').trigger('click');
+    const files = wrapper.get<HTMLInputElement>('[data-testid=template-files-both]');
+    const asked = vi.spyOn(files.element, 'click').mockImplementation(() => undefined);
+    await wrapper.get('[data-testid=template-keeps-both]').trigger('click');
+    expect(asked).toHaveBeenCalled();
+    await wrapper.get('[data-testid=template-upload-cancel]').trigger('click');
+    expect(wrapper.find('[data-testid=template-upload]').exists()).toBe(false);
     query['library'] = '';
     await flushPromises();
-    expect(wrapper.find('[data-testid=import-cards]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid=import-card]').map((card) => card.text()).join()).not.toContain('letterhead');
   });
 
   it('says when an artifact is gone', async () => {
@@ -421,6 +434,7 @@ describe('phase B in the client: sheets, decks, pages and sharing', () => {
     expect(downloadsOf('sheet').map((choice) => choice.format)).toEqual(['xlsx', 'csv', 'png', 'json']);
     expect(downloadsOf('deck').map((choice) => choice.label)).toEqual(['PowerPoint', 'PDF', 'HTML', 'Markdown']);
     expect(downloadsOf('page').map((choice) => choice.format)).toEqual(['html', 'pdf', 'png']);
+    expect((['document', 'deck', 'sheet', 'page'] as const).map((kind) => downloadsOf(kind, true)[0]?.format)).toEqual(['dotx', 'potx', 'xltx', 'html']);
     const deck = deckSlides(DECK_SOURCE);
     expect(deck).toMatchObject({ theme: 'dark', size: '4:3' });
     expect(deck.slides.map((slide) => [slide.id, slide.layout])).toEqual([['intro', 'title'], ['s2', 'content']]);

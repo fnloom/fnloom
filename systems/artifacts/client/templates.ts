@@ -6,7 +6,7 @@
 import { isJsonObject, type Json } from '@fnloom/core';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
 import { fillText } from '../shared/slot-fill.ts';
-import { own, readSlots, requiredSlots, sampleOf, slotTypes } from '../shared/slots.ts';
+import { own, readSlots, requiredSlots, sampleOf, slotTypes, words } from '../shared/slots.ts';
 import type { ArtifactValue, TemplateValue } from '../shared/types.ts';
 
 /** The types the slot editor offers, in words. */
@@ -34,6 +34,8 @@ export interface SlotDraft {
   readonly options: string;
   /** A list's or group's fields. */
   readonly fields: readonly SlotDraft[];
+  /** What it shows as a sample, as typed ('' for one made up); a list's fields show its first item's. */
+  readonly sample: string;
   /** The definition it was read from, kept while its type isn't changed (its limits, its default). */
   readonly was: { readonly type: SlotChoice; readonly def: Json; readonly prop: Json } | undefined;
 }
@@ -71,16 +73,65 @@ function choicesIn(text: string): string[] {
   return [...new Set(text.split(',').map((one) => one.trim()).filter((one) => one !== ''))];
 }
 
-/** The editor's rows of a slots definition. */
-export function draftsOf(slots: Json | undefined): SlotDraft[] {
+/** A sample value as the editor's field shows it. */
+function sampleText(value: Json | undefined): string {
+  if (Array.isArray(value)) { return value.every((one) => typeof one !== 'object') ? value.map(String).join(', ') : ''; }
+  return value === undefined || value === null || typeof value === 'object' ? '' : String(value);
+}
+
+/** What was typed as a type's sample value, or undefined when it isn't one. */
+function sampleValue(type: SlotChoice, text: string): Json | undefined {
+  const typed = text.trim();
+  switch (type) {
+    case 'num': case 'money': return Number.isFinite(Number(typed)) ? Number(typed) : undefined;
+    case 'bool': return typed === 'true';
+    case 'date': return /^\d{4}-\d{2}-\d{2}$/.test(typed) && !Number.isNaN(Date.parse(typed)) ? typed : undefined;
+    case 'timestamp': return Number.isNaN(Date.parse(typed)) ? undefined : new Date(typed).toISOString();
+    case 'texts': return choicesIn(typed);
+    case 'text': case 'long': case 'markdown': case 'enum': case 'image': return text;
+    case 'list': case 'obj': case 'json': return undefined;
+  }
+}
+
+/** What stands in for a slot without a sample of its own, for its field's hint. */
+export function madeUp(draft: SlotDraft): string {
+  return sampleText(sampleOf(slotTypes({ name: 'obj', props: { [draft.name]: { type: defOf(draft) } } }).root.fields?.get(draft.name) ?? { kind: 'text' }, draft.name));
+}
+
+/** The sample values of the rows, over the ones the template had: what no row shows (a list's later items, data) stays. */
+export function previewOf(drafts: readonly SlotDraft[], had: Json | undefined): Json | undefined {
+  const values = Object.fromEntries(drafts.flatMap((draft): Array<[string, Json]> => {
+    const before = own(had, draft.name);
+    const value = sampleFor(draft, before);
+    return value === undefined ? [] : [[draft.name, value]];
+  }));
+  return Object.keys(values).length === 0 ? undefined : values;
+}
+
+function sampleFor(draft: SlotDraft, before: Json | undefined): Json | undefined {
+  // a type that was changed has no use for what the old one showed
+  const kept = draft.was === undefined || draft.was.type === draft.type ? before : undefined;
+  if (draft.type === 'obj') { return previewOf(draft.fields, kept); }
+  if (draft.type === 'list') {
+    const [head, ...rest] = Array.isArray(kept) ? kept : [];
+    const first = previewOf(draft.fields, head);
+    return first === undefined ? (rest.length === 0 ? undefined : rest) : [first, ...rest];
+  }
+  if (draft.type === 'json' || (kept !== undefined && sampleText(kept) === draft.sample)) { return kept; }
+  return draft.sample.trim() === '' ? undefined : sampleValue(draft.type, draft.sample);
+}
+
+/** The editor's rows of a slots definition, with the template's sample values. */
+export function draftsOf(slots: Json | undefined, preview?: Json): SlotDraft[] {
   const props = own(slots, 'props');
   if (!isJsonObject(props)) { return []; }
   return Object.entries(props).map(([name, prop]): SlotDraft => {
     const { def, required } = bare(own(prop, 'type'));
     const type = choiceOf(def);
     const docs = own(prop, 'docs');
+    const sample = own(preview, name);
     return {
-      name, type, required, label: typeof docs === 'string' ? docs : '', options: optionsOf(def), fields: type === 'list' || type === 'obj' ? draftsOf(fieldsDef(def)) : [],
+      name, type, required, label: typeof docs === 'string' ? docs : '', options: optionsOf(def), fields: type === 'list' || type === 'obj' ? draftsOf(fieldsDef(def), type === 'obj' ? sample : Array.isArray(sample) ? sample[0] : undefined) : [], sample: type === 'list' || type === 'obj' ? '' : sampleText(sample),
       was: def === undefined ? undefined : { type, def, prop },
     };
   });
@@ -113,12 +164,16 @@ export function slotsOf(drafts: readonly SlotDraft[]): { [key: string]: Json } {
   };
 }
 
+/** The types whose sample has to be written one way. */
+const SAMPLED: ReadonlySet<SlotChoice> = new Set(['num', 'money', 'date', 'timestamp']);
+
 /** Why the rows can't be saved yet, or ''. */
 export function draftProblem(drafts: readonly SlotDraft[], within = ''): string {
   for (const draft of drafts) {
     const path = `${within}${draft.name}`;
     if (draft.type === 'enum' && choicesIn(draft.options).length === 0) { return `Give ${path} its choices, separated by commas.`; }
     if ((draft.type === 'list' || draft.type === 'obj') && draft.fields.length === 0) { return `${path} has no slots of its own in the source: make it a list of words, or write some first.`; }
+    if (draft.sample.trim() !== '' && SAMPLED.has(draft.type) && sampleValue(draft.type, draft.sample) === undefined) { return `The sample for ${path} isn't a ${draft.type === 'date' ? 'date like 2026-03-01' : draft.type === 'timestamp' ? 'date and time like 2026-03-01T09:00' : 'number'}.`; }
     const inner = draftProblem(draft.fields, `${path}.`);
     if (inner !== '') { return inner; }
   }

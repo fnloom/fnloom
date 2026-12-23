@@ -21,6 +21,8 @@ const title = ref('');
 const busy = ref<'form' | 'agent' | ''>('');
 const problem = ref('');
 const sample = computed(() => sampleSource(props.template.value, props.template.value.source));
+/** It gives only its look: nothing in it is copied. */
+const lookOnly = computed(() => settings.value?.uses === 'look');
 const name = computed(() => (title.value.trim() === '' ? props.template.value.title : title.value.trim()));
 
 /** Do one thing at a time, saying why when it fails. */
@@ -51,19 +53,19 @@ const ask = (): Promise<void> => doing('agent', () => props.host.openChat({ titl
     <div class="fill">
       <Input v-model="title" label="Name" :placeholder="template.value.title" data-testid="template-title" />
       <div class="agent">
-        <p>{{ how.formFirst ? 'Rather not fill this in? A chat opens with a copy, and the agent fills it from what you tell it.' : 'The agent writes it with you: a chat opens with a copy to work on.' }}</p>
-        <Button :variant="how.formFirst ? 'secondary' : 'primary'" icon="sparkles" :loading="busy === 'agent'" data-testid="template-agent" @click="ask">Fill with the agent</Button>
+        <p>{{ how.formFirst ? 'Rather not fill this in? A chat opens with a copy, and the agent fills it from what you tell it.' : lookOnly ? 'The agent writes it with you, in this look: a chat opens to say what it is about.' : 'The agent writes it with you: a chat opens with a copy to work on.' }}</p>
+        <Button :variant="how.formFirst ? 'secondary' : 'primary'" icon="sparkles" :loading="busy === 'agent'" data-testid="template-agent" @click="ask">{{ lookOnly ? 'Write with the agent' : 'Fill with the agent' }}</Button>
       </div>
       <Form v-if="how.form" :type="settings?.slots" submit-label="Make it" @submit="make" @cancel="emit('cancel')" />
       <div v-else class="buttons">
         <Button variant="ghost" @click="emit('cancel')">Cancel</Button>
-        <Button variant="secondary" icon="copy" :loading="busy === 'form'" data-testid="template-copy" @click="make({})">Copy it as it is</Button>
+        <Button variant="secondary" :icon="lookOnly ? 'plus' : 'copy'" :loading="busy === 'form'" data-testid="template-copy" @click="make({})">{{ lookOnly ? 'Start empty' : 'Copy it as it is' }}</Button>
       </div>
       <Banner v-if="problem !== ''" tone="danger" data-testid="template-problem">{{ problem }}</Banner>
     </div>
     <section class="look" aria-label="How it looks">
       <div class="bar">
-        <span class="label">{{ how.form ? 'With sample values' : 'The template' }}</span>
+        <span class="label">{{ lookOnly ? 'Its look, on words made up to show it' : how.form ? 'With sample values' : 'The template' }}</span>
         <Button size="sm" variant="ghost" icon="edit" data-testid="template-open" @click="emit('open')">Open the template</Button>
       </div>
       <TemplateThumb v-if="template.value.kind === 'sheet'" class="picture" :template="template" :draw="draw" />

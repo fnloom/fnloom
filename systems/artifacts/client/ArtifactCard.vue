@@ -95,7 +95,7 @@ async function download(format: ExportFormat): Promise<void> {
         <component :is="parts.Button" v-if="chat" size="sm" variant="secondary" icon="edit" data-testid="artifact-card-open" @click="open">Open</component>
         <template v-if="chat">
           <component
-            :is="parts.Button" v-for="choice in downloadsOf(artifact.kind).slice(0, 2)" :key="choice.format"
+            :is="parts.Button" v-for="choice in downloadsOf(artifact.kind, artifact.template !== undefined).slice(0, 2)" :key="choice.format"
             size="sm" variant="ghost" icon="download" :loading="busy === choice.format" :disabled="busy !== '' && busy !== choice.format"
             :data-testid="`artifact-card-${choice.format}`" @click="download(choice.format)"
           >
