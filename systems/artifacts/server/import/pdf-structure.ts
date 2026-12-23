@@ -25,8 +25,6 @@ export interface PdfStructure {
   readonly bareFirstPage: boolean;
   /** Pages with no words, only pictures. */
   readonly scanned: readonly number[];
-  /** How many pages were scanned and have their words laid under the picture. */
-  readonly underlaid: number;
   readonly toc: boolean;
   /** The size and font most words have, and the page's margins, in points. */
   readonly size?: number;
@@ -122,7 +120,6 @@ class Structure {
   readonly #size: number | undefined;
   readonly #colour: string | undefined;
   #toc = false;
-  #underlaid = 0;
   /** How many notes were put in place. */
   #noted = 0;
 
@@ -160,7 +157,7 @@ class Structure {
     const headingFont = most(headings, (run) => run.formatting?.font);
     const headingColour = most(headings, (run) => run.formatting?.color ?? '#000000');
     return {
-      content: this.#content(), ...lines, scanned, underlaid: this.#underlaid, toc: this.#toc,
+      content: this.#content(), ...lines, scanned, toc: this.#toc,
       ...(this.#size === undefined ? {} : { size: this.#size }), ...(font === undefined ? {} : { font }), ...(headingFont === undefined ? {} : { headingFont }),
       ...(headingColour === undefined || headingColour === '#000000' ? {} : { headingColour }), ...(margins === undefined ? {} : { margins }),
     };
@@ -189,7 +186,7 @@ class Structure {
       const area = widthOf(page) * heightOf(page);
       const whole = (node: OfficeContentNode) => wordsOf(node) === '' && pictures(node).some(({ bounds }) => bounds !== undefined && bounds.width * bounds.height > area * WHOLE);
       const kept = nodes.filter((node) => !whole(node));
-      if (kept.length < nodes.length && words.length > 40) { page.children = kept; this.#underlaid += 1; }
+      if (kept.length < nodes.length && words.length > 40) { page.children = kept; }
       return [];
     });
   }

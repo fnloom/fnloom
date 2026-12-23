@@ -47,12 +47,15 @@ const Answer = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), error: z.object({ name: z.string(), message: z.string(), why: z.enum(REFUSALS).optional() }) }),
 ]);
 
-const TOO_MUCH = 'Reading this file takes more memory than an import may use, so it was stopped.';
-const TOO_SLOW = 'Reading this file took too long, so it was stopped.';
+/** The refusal of a file that took too much; a PDF can be taken in parts. */
+function tooMuch(why: 'memory' | 'too-slow', job: FileJob): ImportRefused {
+  const said = why === 'memory' ? 'Reading this file takes more memory than an import may use, so it was stopped.' : 'Reading this file took too long, so it was stopped.';
+  return new ImportRefused(why, job.job === 'read' && /\.pdf$/i.test(job.name) ? `${said} Import some of its pages at a time (pages: "1-100").` : said);
+}
 
 /** An error answer as an error again: a refusal with its reason. */
-function errorOf({ name, message, why }: { name: string; message: string; why?: (typeof REFUSALS)[number] | undefined }): Error {
-  if (why === 'memory') { return new ImportRefused(why, TOO_MUCH); }
+function errorOf({ name, message, why }: { name: string; message: string; why?: (typeof REFUSALS)[number] | undefined }, job: FileJob): Error {
+  if (why === 'memory') { return tooMuch(why, job); }
   return why === undefined ? Object.assign(new Error(message), { name }) : new ImportRefused(why, message);
 }
 
@@ -121,7 +124,7 @@ export class FileProcess implements FileJobs {
       for (const part of frameOf(job)) { child.stdin?.write(part); }
       const answer = await Promise.race([answered, ended.then(() => undefined, (error: unknown) => { throw this.#notStarted(error, job); })]);
       if (answer !== undefined) {
-        if (!answer.ok) { throw errorOf(answer.error); }
+        if (!answer.ok) { throw errorOf(answer.error, job); }
         return answer.value;
       }
       const { code, signal } = await ended;
@@ -130,8 +133,8 @@ export class FileProcess implements FileJobs {
       if (!ready && !late && !outOfMemory(signal, printed)) { throw this.#notStarted(/^.*Error.*$/m.exec(printed)?.[0] ?? `it ended with ${signal ?? `code ${String(code)}`}`, job); }
       const why = late ? `it ran over ${String(timeout)} ms` : outOfMemory(signal, printed) ? 'it ran out of memory' : `it ended with ${signal ?? `code ${String(code)}`}`;
       onStopped?.(why, job.job);
-      if (late) { throw new ImportRefused('too-slow', TOO_SLOW); }
-      throw outOfMemory(signal, printed) ? new ImportRefused('memory', TOO_MUCH) : new ImportRefused('unreadable', 'Reading this file failed: the reader broke off. The file may be damaged; saving it anew in its own program can help.');
+      if (late) { throw tooMuch('too-slow', job); }
+      throw outOfMemory(signal, printed) ? tooMuch('memory', job) : new ImportRefused('unreadable', 'Reading this file failed: the reader broke off. The file may be damaged; saving it anew in its own program can help.');
     } finally {
       clearTimeout(timer);
       child.kill('SIGKILL');

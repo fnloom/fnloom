@@ -45,7 +45,8 @@ describe('a file read in a process of its own', () => {
 
   it('is stopped when it takes longer than it may', async () => {
     use({ timeout: 1 });
-    await expect(readImport('a.docx', await structureDocx())).rejects.toMatchObject({ name: 'ImportRefused', why: 'too-slow' });
+    await expect(readImport('a.docx', await structureDocx())).rejects.toMatchObject({ name: 'ImportRefused', why: 'too-slow', message: matching(/stopped\.$/) });
+    await expect(readImport('a.pdf', RTF)).rejects.toMatchObject({ why: 'too-slow', message: matching(/some of its pages/) });
   }, 180_000);
 
   it('is stopped when it takes too much memory', async () => {
