@@ -9,7 +9,8 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SystemName } from '@fnloom/core';
+import { SANDBOX_PAGE_CSP, SANDBOX_PAGE_PATH, SystemName } from '@fnloom/core';
+import { SandboxPageRoute } from './sandbox-page.ts';
 import { appCsp, ClientBuildRoute, secureResponse, WebAppRoute, type FileRoute } from './serve.ts';
 
 /** Serve routes on a free local port the way the HTTP front does: the security headers first. */
@@ -73,6 +74,34 @@ describe('the app page', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(directives(res.headers.get('content-security-policy')).get('frame-ancestors')).toEqual(["'none'"]);
+  });
+});
+
+describe('the sandbox page', () => {
+  let site: Awaited<ReturnType<typeof serveRoutes>>;
+  beforeAll(async () => { site = await serveRoutes([new SandboxPageRoute()]); });
+  afterAll(async () => { await site.close(); });
+
+  it('has an opaque origin, no network and a policy of its own, and only the app may frame it', async () => {
+    const res = await fetch(`${site.url}${SANDBOX_PAGE_PATH}`);
+    expect(res.status).toBe(200);
+    const csp = directives(res.headers.get('content-security-policy'));
+    expect(csp.get('sandbox')).toEqual(['allow-scripts']);
+    expect(csp.get('frame-ancestors')).toEqual(["'self'"]);
+    expect(csp.get('default-src')).toEqual(["'none'"]);
+    expect(csp.get('connect-src')).toEqual(["'none'"]);
+    expect(SANDBOX_PAGE_CSP).not.toMatch(/https?:|\*|unsafe-eval/);
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('answers only a read of its own path, the same for everybody', async () => {
+    const [one, other] = [await fetch(`${site.url}${SANDBOX_PAGE_PATH}`), await fetch(`${site.url}${SANDBOX_PAGE_PATH}?x=<b>1</b>`)];
+    expect(await one.text()).toBe(await other.text());
+    const head = await fetch(`${site.url}${SANDBOX_PAGE_PATH}`, { method: 'HEAD' });
+    expect(Number(head.headers.get('content-length'))).toBeGreaterThan(0);
+    expect((await fetch(`${site.url}${SANDBOX_PAGE_PATH}`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(`${site.url}${SANDBOX_PAGE_PATH}/x`)).status).toBe(404);
   });
 });
 

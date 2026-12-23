@@ -49,6 +49,8 @@ export default defineConfig({
       // SSO: a provider button's start, and the redirect back from the provider; the hub answers both. `xfwd` tells the
       // hub the host the browser used (X-Forwarded-Host), so a start here bounces to FNLOOM_URL, where the provider comes back
       '/auth/sso': { target: hub, changeOrigin: true, xfwd: true },
+      // the sandbox page, which runs HTML with scripts under a policy of its own
+      '/sandbox': { target: hub, changeOrigin: true },
       // the install manifest, which carries the hub's display name
       '/manifest.webmanifest': { target: hub, changeOrigin: true },
       '/ws': { target: hub.replace('http', 'ws'), ws: true },

@@ -47,7 +47,9 @@ import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import { setDocStyle } from './markdown/style.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramOutline, diagramText } from './mermaid/draw.ts';
+import { toLiveHtml } from './markdown/html.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
+import { Recent } from './recent.ts';
 import { makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
@@ -327,6 +329,13 @@ function outsideOf(ctx: PipelineCtx, settings: ArtifactsSettings): Outside {
   };
 }
 
+/** How many pages a picture's document has, and its size in pixels. */
+interface DrawnFacts {
+  readonly pages: number;
+  readonly width: number | undefined;
+  readonly height: number | undefined;
+}
+
 /** Build the artifacts implementation. */
 export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsContract['defs']> {
   // the settings a run uses: the config's over the machine's, current from the last start or config change
@@ -564,8 +573,13 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     };
   }
 
-  /** Make a file of an artifact, or find it kept already; keep it as a hub resource. */
-  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made } | { problem: string }> {
+  /** What a kept picture is, by its uri: how many pages its document has, and its size. */
+  const pictures = new Recent<DrawnFacts>(5_000, () => 1);
+  /** Documents written lately for the app's View. */
+  const previews = new Recent<ReturnType<typeof toLiveHtml>>(30_000_000, ({ html }) => html.length);
+
+  /** Make a file of an artifact, or find it kept already; keep it as a hub resource. A picture says how many pages its document has. */
+  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made; drawn?: DrawnFacts } | { problem: string }> {
     const value = record.value;
     const type = MIMES[format];
     // a document or deck with a widget, or a sheet picture with charts, is made again every time: its data is read now
@@ -578,16 +592,27 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     });
     const name = outputName(value.title, key, type.ext);
     const uri = outputUri(record.id, name);
+    const make = (): ReturnType<typeof makeFile> => makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
+    const factsOf = (made: Made): DrawnFacts => ({ pages: made.pages ?? 1, width: made.width, height: made.height });
     if (!live) {
       const parsed = ResourceUri.safeParse(uri);
       const kept = parsed.success ? await ctx.resources.stat(parsed.data).catch(() => undefined) : undefined;
-      if (kept !== undefined) { return { uri: kept.uri, name, mime: type.mime, size: kept.size ?? 0 }; }
+      if (kept !== undefined) {
+        // the picture is kept, not how many pages it is one of: after a restart that is worked out once more
+        const drawn = format !== 'png' ? undefined : await pictures.get(uri, async () => {
+          const made = await make();
+          if ('problem' in made) { throw new Error(made.problem); }
+          return factsOf(made);
+        }).catch(() => undefined);
+        return { uri: kept.uri, name, mime: type.mime, size: kept.size ?? 0, ...(drawn === undefined ? {} : { drawn }) };
+      }
     }
-    const made = await makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
+    const made = await make();
     if ('problem' in made) { return made; }
+    if (!live && format === 'png') { void pictures.get(uri, () => Promise.resolve(factsOf(made))); }
     const content = await deps.uploads.upload(ctx.signal, made.bytes, made.mime);
     const imported = ResourceRecord.parse(await ctx.fns.importResource({ content, name, path: outputPath(record.id) }));
-    return { uri: imported.uri, name, mime: made.mime, size: made.bytes.byteLength, made };
+    return { uri: imported.uri, name, mime: made.mime, size: made.bytes.byteLength, made, drawn: factsOf(made) };
   }
 
   return {
@@ -708,15 +733,25 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const kept = await keep(ctx, drawn, format, { page: args.page ?? 1, width, range: args.range, sheet: args.sheet });
           if ('problem' in kept) { return ctx.fail('caller', `${record.value.title} could not be drawn: ${kept.problem}`); }
           ctx.expose(hub.fns.resource_send);
-          const made = kept.made;
-          const pages = made?.pages ?? 1;
+          const { made, drawn: facts } = kept;
+          const pages = facts?.pages ?? 1;
           const page = Math.min(args.page ?? 1, pages);
           const note = [
             `Look at it with hub/resource_send and uri ${kept.uri}.`,
             ...(args.page !== undefined && args.page > pages ? [`It has ${String(pages)} pages, so page ${String(pages)} was drawn.`] : []),
             ...(made?.notes ?? []),
           ].join(' ');
-          return ctx.done({ images: [{ uri: kept.uri, page, width: made?.width ?? width, height: made?.height ?? Math.round(width * 1.414) }], pages, check: checked, note });
+          return ctx.done({ images: [{ uri: kept.uri, page, width: facts?.width ?? width, height: facts?.height ?? Math.round(width * 1.414) }], pages, check: checked, note });
+        },
+      },
+      preview: {
+        async run(args, ctx) {
+          const { html, fonts } = await previews.get(renderKey({ preview: args.source }), () => Promise.resolve().then(() => {
+            const doc = parseDoc(args.source.replace(/\r\n/g, '\n'));
+            return toLiveHtml(doc.tree, doc.front, doc.front.title ?? 'Document');
+          }));
+          const have = new Set(args.have);
+          return ctx.done({ html, fonts: fonts.map(({ name, css }) => (have.has(name) ? { name } : { name, css })) });
         },
       },
       export: {

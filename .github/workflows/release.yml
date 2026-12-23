@@ -155,7 +155,7 @@ jobs:
   update-review:
     if: github.ref_type == 'tag'
     runs-on: [self-hosted, Windows]
-    timeout-minutes: 15
+    timeout-minutes: 60
     outputs:
       review: ${{ steps.needs.outputs.review }}
     steps:
@@ -192,7 +192,7 @@ jobs:
       (needs.second-review.result == 'success' || (needs.update-review.outputs.review != 'true' && needs.second-review.result == 'skipped'))
     runs-on: [self-hosted, Windows]
     environment: release-sign
-    timeout-minutes: 20
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:

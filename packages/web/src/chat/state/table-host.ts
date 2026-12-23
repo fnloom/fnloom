@@ -75,15 +75,16 @@ export function settledRun(thread: Pick<ThreadStore, 'runs' | 'ensureRun'>, run:
 }
 
 /**
- * A chat thread's host for system renderers: the thread's ask, waiting on its runs (`settledRun`), and putting a
- * picture the hub holds in its composer (`attach`, no upload).
+ * A chat thread's host for system renderers: the thread's ask, waiting on its runs (`settledRun`), putting a picture the
+ * hub holds in its composer (`attach`, no upload), and quiet reads.
  */
-export function threadChatHost(deps: Pick<ThreadTableDeps, 'thread' | 'ask'> & { navigate(path: string): void; attach: ChatHost['attach'] }): ChatHost {
+export function threadChatHost(deps: Pick<ThreadTableDeps, 'thread' | 'ask'> & { data: Pick<DataStore, 'readFn'>; navigate(path: string): void; attach: ChatHost['attach'] }): ChatHost {
   return {
     ask: (text, send) => deps.ask(text, send),
     settled: (run, waiting) => settledRun(deps.thread, run, waiting),
     navigate: (path) => { deps.navigate(path); },
     attach: (picture, options) => deps.attach(picture, options),
+    read: (fn, args) => deps.data.readFn(fn, args),
   };
 }
 

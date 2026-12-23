@@ -2,32 +2,18 @@
  * How a page artifact (model-written HTML that may run scripts) is shown: in a sandboxed frame whose origin is opaque
  * (`allow-scripts` without `allow-same-origin`), so its scripts can't read the app's storage, cookies or DOM, can't
  * navigate the app, open windows, submit forms or download; and under a Content Security Policy that allows nothing
- * from the network, so it can't send what it sees anywhere. The policy goes into the page itself as the first element
- * of its head, before anything the page says, so nothing in the page can loosen it (a later policy can only narrow
- * it). Pure string work: this runs in the browser and on the server (the headless browser draws the same page).
+ * from the network, so it can't send what it sees anywhere. In the app the frame is the hub's sandbox page, whose
+ * response carries both (`@fnloom/core`'s `sandbox-page.ts`); the policy also goes into the page itself as the first
+ * element of its head, before anything the page says, so nothing in the page can loosen it (a later policy can only
+ * narrow it), and the picture the headless browser draws of the page is held to it too.
  */
+import { SANDBOX_PAGE_CSP, SANDBOX_PAGE_SANDBOX } from '@fnloom/core';
 
-/** The frame's sandbox: scripts may run, nothing else (no same origin, forms, popups, top navigation, modals or downloads). */
-export const PAGE_SANDBOX = 'allow-scripts';
+/** The frame's sandbox: scripts may run, nothing else. */
+export const PAGE_SANDBOX = SANDBOX_PAGE_SANDBOX;
 
-/**
- * The page's policy: its own inline styles and scripts, pictures, fonts and media only as data: or blob: URLs, and no
- * connections, frames, workers, form posts or base URL. `'unsafe-eval'` is left out: a page that needs `eval` or
- * `new Function` is rare, and leaving it out closes one more way to run text fetched or typed in.
- */
-export const PAGE_CSP = [
-  'default-src \'none\'',
-  'script-src \'unsafe-inline\'',
-  'style-src \'unsafe-inline\'',
-  'img-src data: blob:',
-  'font-src data:',
-  'media-src data: blob:',
-  'connect-src \'none\'',
-  'form-action \'none\'',
-  'base-uri \'none\'',
-  'frame-src \'none\'',
-  'worker-src \'none\'',
-].join('; ');
+/** The page's policy: inline styles and scripts, `data:` and `blob:` pictures and media, and no network. */
+export const PAGE_CSP = SANDBOX_PAGE_CSP;
 
 /** The policy as a meta element. */
 export const PAGE_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}">`;

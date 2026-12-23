@@ -1,16 +1,47 @@
 /**
- * The frame a page artifact runs in: sandboxed to scripts only (never the app's origin), its policy first in the
- * page's head and on the frame, no permissions, no channel to the app (no message listener, nothing posted), heights to
- * pick, and Reload drawing it afresh.
+ * The frame a page artifact runs in: the hub's sandbox page, sandboxed to scripts only (never the app's origin), its
+ * policy first in the page's head and on the frame, no permissions; the page posted into it once, on its first load,
+ * and nothing ever listened for; a page that leaves its frame started again, or closed when it left at once; an older
+ * hub's page as `srcdoc`; heights to pick, and Reload drawing it afresh. What a browser makes of it is checked in
+ * `e2e/sandbox-page.browser.test.ts`.
  */
 import { APP_COMPONENTS, type SharedComponents } from '@fnloom/sdk';
-import { mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SANDBOX_PAGE_PATH } from '@fnloom/core';
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, type Component } from 'vue';
 import { PAGE_CSP, PAGE_CSP_META } from '../shared/sandbox.ts';
 import PageFrame from './PageFrame.vue';
+import { forgetSandboxPage } from './sandbox-page.ts';
 
-afterEach(() => { vi.restoreAllMocks(); });
+/** Answer the app's question whether the hub serves the sandbox page. */
+function hubServes(policy: string): ReturnType<typeof vi.fn> {
+  forgetSandboxPage();
+  const ask = vi.fn(() => Promise.resolve(new Response(null, { headers: { 'content-security-policy': policy } })));
+  vi.stubGlobal('fetch', ask);
+  return ask;
+}
+beforeEach(() => { hubServes(`${PAGE_CSP}; sandbox allow-scripts; frame-ancestors 'self'`); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+const mountPage = (html: string) => mount(PageFrame, { props: { html } });
+
+/** A frame with its window's `postMessage` watched, whose loads are fired by hand. */
+async function shown(html: string): Promise<{ wrapper: ReturnType<typeof mountPage>; post: () => ReturnType<typeof vi.fn>; load: () => Promise<void> }> {
+  const wrapper = mountPage(html);
+  await flushPromises();
+  const posts = new WeakMap<Element, ReturnType<typeof vi.fn>>();
+  const post = (): ReturnType<typeof vi.fn> => {
+    const frame = wrapper.get('iframe').element;
+    const known = posts.get(frame);
+    if (known !== undefined) { return known; }
+    const made = vi.fn();
+    Object.defineProperty(frame, 'contentWindow', { value: { postMessage: made } });
+    posts.set(frame, made);
+    return made;
+  };
+  return { wrapper, post, load: async () => { post(); await wrapper.get('iframe').trigger('load'); } };
+}
 
 const PAGE = '<!doctype html><html><head><title>App</title></head><body><button onclick="n++">+</button><script>let n = 0;</script></body></html>';
 
@@ -26,30 +57,73 @@ const components: SharedComponents = {
 };
 
 describe('PageFrame', () => {
-  it('runs the page sandboxed to scripts only, with the policy first in its head and on the frame', () => {
+  it('frames the hub\'s sandbox page, sandboxed to scripts only, with the policy on the frame', async () => {
     const wrapper = mount(PageFrame, { props: { html: PAGE, title: 'Tip app' } });
+    expect(wrapper.find('iframe').exists()).toBe(false);
+    await flushPromises();
     const frame = wrapper.get('[data-testid="page-frame-iframe"]');
-    expect(frame.attributes('sandbox')).toBe('allow-scripts');
-    expect(frame.attributes('sandbox')).not.toContain('allow-same-origin');
-    expect(frame.attributes('csp')).toBe(PAGE_CSP);
-    expect(frame.attributes('allow')).toBe('');
-    expect(frame.attributes('referrerpolicy')).toBe('no-referrer');
-    expect(frame.attributes('title')).toBe('Tip app');
-    const srcdoc = frame.attributes('srcdoc') ?? '';
-    expect(srcdoc.startsWith(`<!doctype html><html><head>${PAGE_CSP_META}<title>App</title>`)).toBe(true);
+    expect(frame.attributes()).toMatchObject({ src: SANDBOX_PAGE_PATH, sandbox: 'allow-scripts', csp: PAGE_CSP, allow: '', referrerpolicy: 'no-referrer', title: 'Tip app' });
+    expect(frame.attributes('srcdoc')).toBeUndefined();
   });
 
-  it('opens no channel to the app: no message listener, nothing posted', () => {
+  it('sends the page once, on the first load, with the policy first in its head, and listens for nothing', async () => {
     const listen = vi.spyOn(window, 'addEventListener');
-    const post = vi.spyOn(window, 'postMessage');
-    const wrapper = mount(PageFrame, { props: { html: PAGE } });
-    void wrapper.get('[data-testid="page-frame-reload"]').trigger('click');
+    const { post, load } = await shown(PAGE);
+    expect(post()).not.toHaveBeenCalled();
+    await load();
+    expect(post().mock.calls).toEqual([[`<!doctype html><html><head>${PAGE_CSP_META}${PAGE.slice(PAGE.indexOf('<title>'))}`, '*']]);
+    await load();
+    expect(post()).toHaveBeenCalledTimes(1);
     expect(listen.mock.calls.filter(([type]) => type === 'message')).toEqual([]);
-    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('starts a page that leaves its frame again in a new one, and posts nothing into what it left for', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { wrapper, post, load } = await shown(PAGE);
+    await load();
+    await load();
+    const first = wrapper.get('iframe').element;
+    const posted = post();
+    vi.advanceTimersByTime(5_000);
+    await load();
+    expect(posted).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('iframe').element).not.toBe(first);
+    await load();
+    expect(post()).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a page that leaves as soon as it starts, until Reload', async () => {
+    const { wrapper, load } = await shown(PAGE);
+    for (let i = 0; i < 3; i += 1) { await load(); }
+    expect(wrapper.find('iframe').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="page-frame-left"]').text()).toContain('Reload');
+    await wrapper.get('[data-testid="page-frame-reload"]').trigger('click');
+    expect(wrapper.find('iframe').exists()).toBe(true);
+  });
+
+  it('draws changed HTML in a new frame', async () => {
+    const { wrapper, post, load } = await shown(PAGE);
+    await load();
+    const first = wrapper.get('iframe').element;
+    await wrapper.setProps({ html: '<p>Changed</p>' });
+    expect(wrapper.get('iframe').element).not.toBe(first);
+    await load();
+    expect(post().mock.calls[0]?.[0]).toContain('<p>Changed</p>');
+  });
+
+  it('shows the page as srcdoc, and says so, when an older hub has no sandbox page', async () => {
+    const ask = hubServes("default-src 'self'; script-src 'self'");
+    const wrapper = mount(PageFrame, { props: { html: PAGE } });
+    mount(PageFrame, { props: { html: PAGE } });
+    await flushPromises();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('iframe').attributes('srcdoc')).toContain(PAGE_CSP_META);
+    expect(wrapper.get('iframe').attributes('sandbox')).toBe('allow-scripts');
+    expect(wrapper.text()).toContain('without its scripts');
   });
 
   it('picks a height and reloads the page as a new frame, with plain buttons', async () => {
-    const wrapper = mount(PageFrame, { props: { html: PAGE } });
+    const { wrapper } = await shown(PAGE);
     const first = wrapper.get('iframe').element;
     await wrapper.get('[data-testid="page-frame-height-l"]').trigger('click');
     expect(wrapper.classes()).toContain('h-l');
@@ -60,6 +134,7 @@ describe('PageFrame', () => {
 
   it('uses the app\'s buttons when given, and only Reload when compact', async () => {
     const wrapper = mount(PageFrame, { props: { html: PAGE }, global: { provide: { [APP_COMPONENTS]: components } } });
+    await flushPromises();
     await wrapper.get('[data-testid="page-frame-height-s"]').trigger('click');
     expect(wrapper.classes()).toContain('h-s');
     const first = wrapper.get('iframe').element;

@@ -36,7 +36,8 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.mode !== 'navigate' || event.request.method !== 'GET') { return; }
+  // a frame's document (a PDF, the sandbox page) is never the offline page
+  if (event.request.mode !== 'navigate' || event.request.method !== 'GET' || event.request.destination !== 'document') { return; }
   event.respondWith(offlineFallback(() => fetch(event.request), async () => (await caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE })) ?? Response.error(), updating));
 });
 

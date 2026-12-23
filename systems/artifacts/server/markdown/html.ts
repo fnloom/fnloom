@@ -3,19 +3,24 @@
  * the file needs no fonts), diagrams and widgets as inline SVG, pictures as data URLs, and one small stylesheet. It
  * fetches nothing when opened. A document's page setup becomes print CSS (`@page`: size, margins, running header and
  * footer), so printing it from a browser gives its pages; its look becomes a second stylesheet over the first.
+ *
+ * `toLiveHtml` writes the same document for the app's View: the same markup and styles, with the pictures, diagrams and
+ * widgets left as places the app draws them live (`live.ts`), and its fonts apart, so the app asks for each only once.
  */
 import katex from 'katex';
 import type { Definition, FootnoteDefinition, Heading, Image, PhrasingContent, Root, RootContent, Table } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import { CALLOUT_LOOKS, hexColor, mix } from '../../shared/deck-look.ts';
 import { PAPERS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
-import { fontData } from '../render/fonts.ts';
+import { readWidgetFence } from '../../shared/embeds.ts';
+import { fontFaceCss, fontFaces, type Italics } from '../render/fonts.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
 import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf } from './layout.ts';
+import { LIVE_STYLE, liveBox, liveLookStyle, livePicture } from './live.ts';
 import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
-import { tableOf, type TableSpec } from './tables.ts';
+import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** What the HTML embeds: SVG for fences by start offset, data URLs for pictures by their URL. */
@@ -120,11 +125,15 @@ function firstPageCss(look: DocLook): string {
   return boxes.length === 0 ? '' : `@page :first { ${boxes.join(' ')} }\n`;
 }
 
-/** The stylesheet of a document with a look or page of its own. */
-function lookStyle(front: FrontMatter, look: DocLook): string {
+/** The font families a look is set in. */
+function familiesOf(look: DocLook): string[] {
+  return [...new Set([look.font.name, look.heading.name])];
+}
+
+/** The stylesheet of a document with a look or page of its own; its fonts are embedded unless they go apart (`undefined`). */
+function lookStyle(front: FrontMatter, look: DocLook, italics: Italics | undefined): string {
   const paper = PAPERS[look.paper].css;
-  const families = [...new Set([look.font.name, look.heading.name])];
-  const faces = families.flatMap((family) => Object.entries(fontData(family) ?? {}).map(([weight, base64]) => `@font-face { font-family: "${family}"; font-weight: ${weight}; src: url(data:font/ttf;base64,${base64}) format("truetype"); }\n`)).join('');
+  const faces = (italics === undefined ? [] : familiesOf(look).flatMap((family) => fontFaceCss(family, italics))).map((rule) => `${rule}\n`).join('');
   // on a screen text is a little larger than on paper: 11pt reads as 16px
   const screen = Math.round((look.size / 11) * 160) / 10;
   const scaled = look.scale.map((scale, index) => `h${String(index + 1)}:not(.title) { font-size: ${String(scale)}em; }`).join(' ');
@@ -150,6 +159,11 @@ ${look.columns > 1 ? `@media print, (min-width: 60rem) { main { columns: ${Strin
 /** A part as a percentage. */
 function percent(share: number): string {
   return `${String(Math.round(share * 10000) / 100)}%`;
+}
+
+/** Table columns by their parts of the width. */
+function columnsHtml(widths: readonly number[]): string {
+  return `<colgroup>${widths.map((width) => `<col style="width: ${percent(width)}">`).join('')}</colgroup>`;
 }
 
 function widthCss({ width }: Placement): string | undefined {
@@ -181,10 +195,17 @@ class HtmlWriter {
   /** The document's look and headings; none for a slide. */
   readonly #doc: { readonly look: DocLook; readonly headings: Headings; readonly linked: boolean } | undefined;
   readonly #figures: Figures;
+  /** Whether pictures, diagrams and widgets are left as places the app draws them. */
+  readonly #live: boolean;
   /** Whether anything needs the directives' stylesheet. */
   directives = false;
+  /** The italics its text uses. */
+  italics: Italics = { italic: false, boldItalic: false };
+  #bold = 0;
+  #italic = 0;
 
-  constructor(tree: Root, assets: HtmlAssets, doc?: { look: DocLook; headings: Headings; linked: boolean }) {
+  constructor(tree: Root, assets: HtmlAssets, doc?: { look: DocLook; headings: Headings; linked: boolean }, live = false) {
+    this.#live = live;
     this.#assets = assets;
     this.#doc = doc;
     this.#figures = doc === undefined ? new Map() : figuresOf(tree, doc.look);
@@ -232,7 +253,7 @@ class HtmlWriter {
     if (breaks) { this.directives = true; }
     const number = entry?.number === undefined ? '' : `<span class="number">${entry.number}</span> `;
     const tag = `h${String(node.depth)}`;
-    return `<${tag}${id}${breaks ? ' class="starts-page"' : ''}>${number}${this.inline(node.children)}</${tag}>`;
+    return `<${tag}${id}${breaks ? ' class="starts-page"' : ''}>${number}${this.bold(() => this.inline(node.children))}</${tag}>`;
   }
 
   container(node: ContainerDirective): string {
@@ -284,15 +305,20 @@ class HtmlWriter {
   gridTable({ grid, look, widths }: TableSpec, figure: Figure | undefined): string {
     const caption = this.captionHtml(figure);
     const colors = docColors(this.look);
-    const style = [...(widths === undefined ? [] : ['width: 100%']), ...(look === 'accent-header' ? [`--a: ${colors.accent}`, `--o: ${colors.onAccent}`] : [])];
+    const style = ['width: 100%', ...(look === 'accent-header' ? [`--a: ${colors.accent}`, `--o: ${colors.onAccent}`] : [])];
     const rows = grid.rows.map((row, y) => `<tr>${row.map((cell) => {
       const tag = y < grid.header ? 'th' : 'td';
       const side = grid.align[cell.column];
       return `<${tag}${cell.columns > 1 ? ` colspan="${String(cell.columns)}"` : ''}${cell.rows > 1 ? ` rowspan="${String(cell.rows)}"` : ''}${side === undefined ? '' : ` style="text-align:${side}"`}>${cell.node === undefined ? '' : this.inline(cell.node.children)}</${tag}>`;
     }).join('')}</tr>`);
     const head = rows.slice(0, grid.header).join('');
-    return `<table${figure?.id === undefined ? '' : ` id="${escapeHtml(figure.id)}"`}${look === undefined ? '' : ` class="table-${look}"`}${style.length === 0 ? '' : ` style="${style.join('; ')}"`}>${caption === '' ? '' : `<caption>${caption}</caption>`}`
-      + `${widths === undefined ? '' : `<colgroup>${widths.map((width) => `<col style="width: ${percent(width)}">`).join('')}</colgroup>`}${head === '' ? '' : `<thead>${head}</thead>`}<tbody>${rows.slice(grid.header).join('')}</tbody></table>`;
+    return this.wide(`<table${figure?.id === undefined ? '' : ` id="${escapeHtml(figure.id)}"`}${look === undefined ? '' : ` class="table-${look}"`} style="${style.join('; ')}">${caption === '' ? '' : `<caption>${caption}</caption>`}`
+      + `${columnsHtml(widths)}${head === '' ? '' : `<thead>${head}</thead>`}<tbody>${rows.slice(grid.header).join('')}</tbody></table>`);
+  }
+
+  /** A table in the app scrolls sideways when the screen is narrower than it. */
+  wide(table: string): string {
+    return this.#live ? `<div class="wide">${table}</div>` : table;
   }
 
   /** A figure's caption line; '' when it has none. */
@@ -314,7 +340,7 @@ class HtmlWriter {
     const width = widthCss(placement);
     const own100 = float !== undefined && width !== undefined;
     const size = float === undefined ? sizeCss(placement) : sizeCss({ ...(own100 ? { width: { share: 1 } } : {}), ...(placement.height === undefined ? {} : { height: placement.height }) });
-    const picture = own.type === 'image' ? this.image(own.url, own.alt ?? '', size) : fence === undefined ? this.code(own.lang ?? undefined, own.value, own.position?.start.offset ?? -1) : size === '' ? fence.svg : sizedSvg(fence.svg, size);
+    const picture = own.type === 'image' ? this.image(own.url, own.alt ?? '', size) : this.#live ? this.liveFence(own.lang ?? '', own.value, own100 ? '100%' : width) : fence === undefined ? this.code(own.lang ?? undefined, own.value, own.position?.start.offset ?? -1) : size === '' ? fence.svg : sizedSvg(fence.svg, size);
     const caption = this.captionHtml(figure, fence);
     const classes = [...(float === undefined ? align === undefined || align === 'center' ? [] : [`align-${align}`] : [`float-${float}`])];
     const style = float === undefined ? '' : own100 ? `width: ${width}` : `max-width: ${percent(FLOAT_SHARE)}`;
@@ -347,11 +373,13 @@ class HtmlWriter {
     const wanted = attribute(node, 'color');
     const color = wanted === 'accent' ? this.#doc?.look.accent : hexColor(wanted);
     const size = SPAN_SIZES[attribute(node, 'size') ?? ''];
-    const style = [...(color === undefined ? [] : [`color: ${color}`]), ...(size === undefined ? [] : [`font-size: ${String(size)}em`])].join('; ');
-    return `<span${classesOf(node).includes('smallcaps') ? ' class="smallcaps"' : ''}${style === '' ? '' : ` style="${style}"`}>${text}</span>`;
+    const style = [...(color === undefined ? [] : [this.#live ? `--x: ${color}` : `color: ${color}`]), ...(size === undefined ? [] : [`font-size: ${String(size)}em`])].join('; ');
+    const classes = [...(classesOf(node).includes('smallcaps') ? ['smallcaps'] : []), ...(this.#live && color !== undefined ? ['tint'] : [])];
+    return `<span${classes.length === 0 ? '' : ` class="${classes.join(' ')}"`}${style === '' ? '' : ` style="${style}"`}>${text}</span>`;
   }
 
   code(lang: string | undefined, value: string, offset: number): string {
+    if (this.#live && (lang === 'mermaid' || lang === 'widget')) { return `<figure>${this.liveFence(lang, value, undefined)}</figure>`; }
     if (lang === 'mermaid' || lang === 'widget') {
       const asset = this.#assets.fences.get(offset);
       if (asset === undefined || 'problem' in asset) {
@@ -360,7 +388,13 @@ class HtmlWriter {
       return `<figure>${asset.svg}${asset.caption === undefined ? '' : `<figcaption>${escapeHtml(asset.caption)}</figcaption>`}</figure>`;
     }
     const cls = lang === undefined || lang === '' ? '' : ` class="language-${escapeHtml(lang)}"`;
-    return `<pre><code${cls}>${escapeHtml(value)}</code></pre>`;
+    return `<pre${this.#live ? ' data-live="code"' : ''}><code${cls}>${escapeHtml(value)}</code></pre>`;
+  }
+
+  /** The place of a diagram or widget the app draws. */
+  liveFence(lang: string, value: string, width: string | undefined): string {
+    const read = lang === 'widget' ? readWidgetFence(value) : undefined;
+    return read?.ok === false ? `<div class="missing">${escapeHtml(read.problem)}</div>` : liveBox(lang === 'widget' ? 'widget' : 'diagram', value, width);
   }
 
   table(node: Table): string {
@@ -370,7 +404,9 @@ class HtmlWriter {
       return `<${tag}${side === null || side === undefined ? '' : ` style="text-align:${side}"`}>${this.inline(cell.children)}</${tag}>`;
     }).join('')}</tr>`;
     const [head, ...rows] = node.children;
-    return `<table>${head === undefined ? '' : `<thead>${row(head, 'th')}</thead>`}<tbody>${rows.map((one) => row(one, 'td')).join('')}</tbody></table>`;
+    // in a document with a look a table spans the text, as in every other format
+    const spans = this.#doc?.look.styled === true;
+    return this.wide(`<table${spans ? ' style="width: 100%"' : ''}>${spans ? columnsHtml(contentWidths(gridOf(node))) : ''}${head === undefined ? '' : `<thead>${row(head, 'th')}</thead>`}<tbody>${rows.map((one) => row(one, 'td')).join('')}</tbody></table>`);
   }
 
   math(tex: string, display: boolean): string {
@@ -378,6 +414,7 @@ class HtmlWriter {
   }
 
   image(url: string | undefined, alt: string, size = ''): string {
+    if (this.#live && url !== undefined) { return livePicture(url, alt, size); }
     const asset = url === undefined ? undefined : this.#assets.images.get(url);
     if (asset === undefined || 'problem' in asset) { return `<span class="missing">${escapeHtml(asset === undefined ? `${alt || 'Picture'}: not included` : asset.problem)}</span>`; }
     return `<img src="${asset.dataUrl}" alt="${escapeHtml(alt)}"${size === '' ? '' : ` style="${size}"`}>`;
@@ -388,6 +425,23 @@ class HtmlWriter {
     return this.image(node.url, node.alt ?? '', sizeCss(placementOf(node.data?.attributes?.values ?? {})));
   }
 
+  /** Write what is set in bold, or in italics, noting which faces that takes. */
+  bold(write: () => string): string {
+    this.#bold += 1;
+    if (this.#italic > 0) { this.italics = { italic: true, boldItalic: true }; }
+    const text = write();
+    this.#bold -= 1;
+    return text;
+  }
+
+  slanted(write: () => string): string {
+    this.#italic += 1;
+    this.italics = { italic: true, boldItalic: this.italics.boldItalic || this.#bold > 0 };
+    const text = write();
+    this.#italic -= 1;
+    return text;
+  }
+
   inline(nodes: readonly PhrasingContent[]): string {
     return nodes.map((node) => this.phrase(node)).join('');
   }
@@ -395,8 +449,8 @@ class HtmlWriter {
   phrase(node: PhrasingContent): string {
     switch (node.type) {
       case 'text': return escapeHtml(node.value);
-      case 'emphasis': return `<em>${this.inline(node.children)}</em>`;
-      case 'strong': return `<strong>${this.inline(node.children)}</strong>`;
+      case 'emphasis': return `<em>${this.slanted(() => this.inline(node.children))}</em>`;
+      case 'strong': return `<strong>${this.bold(() => this.inline(node.children))}</strong>`;
       case 'delete': return `<del>${this.inline(node.children)}</del>`;
       case 'inlineCode': return `<code>${escapeHtml(node.value)}</code>`;
       case 'break': return '<br>';
@@ -431,9 +485,10 @@ class HtmlWriter {
 }
 
 /** The title, subtitle, byline, logo and abstract of a document with a look of its own. */
-function lookTitle(front: FrontMatter, look: DocLook, byline: string, assets: HtmlAssets): string {
-  const logo = front.logo === undefined ? undefined : assets.images.get(front.logo);
+function lookTitle(front: FrontMatter, look: DocLook, byline: string, assets: HtmlAssets, live: boolean): string {
+  const logo = front.logo === undefined || live ? undefined : assets.images.get(front.logo);
   const parts = [
+    ...(live && front.logo !== undefined ? [`<div>${livePicture(front.logo, 'Logo', '', 'logo')}</div>`] : []),
     ...(logo === undefined || 'problem' in logo ? [] : [`<img class="logo" src="${logo.dataUrl}" alt="Logo">`]),
     ...(front.title === undefined ? [] : [`<h1 class="title">${escapeHtml(front.title)}</h1>`]),
     ...(front.subtitle === undefined ? [] : [`<p class="subtitle">${escapeHtml(front.subtitle)}</p>`]),
@@ -446,22 +501,36 @@ function lookTitle(front: FrontMatter, look: DocLook, byline: string, assets: Ht
 
 /** Write a parsed document as one HTML file. */
 export function toHtml(tree: Root, front: FrontMatter, title: string, assets: HtmlAssets): string {
+  return write(tree, front, title, assets, false).html;
+}
+
+/** Nothing is drawn for the app: it draws pictures, diagrams and widgets itself. */
+const NOTHING_DRAWN: HtmlAssets = { fences: new Map(), images: new Map() };
+
+/** Write a parsed document for the app's View, with the fonts it is set in apart. */
+export function toLiveHtml(tree: Root, front: FrontMatter, title: string): { readonly html: string; readonly fonts: ReadonlyArray<{ readonly name: string; readonly css: string }> } {
+  return write(tree, front, title, NOTHING_DRAWN, true);
+}
+
+function write(tree: Root, front: FrontMatter, title: string, assets: HtmlAssets, live: boolean): { html: string; fonts: Array<{ name: string; css: string }> } {
   const look = resolveDocLook(front);
   // headings get ids where something links to them
-  const linked = look.toc !== undefined || [...walkTree(tree)].some((node) => node.type === 'leafDirective' && node.name === 'toc');
-  const writer = new HtmlWriter(tree, assets, { look, headings: headingsOf(tree, look), linked });
+  const linked = live || look.toc !== undefined || [...walkTree(tree)].some((node) => node.type === 'leafDirective' && node.name === 'toc');
+  const writer = new HtmlWriter(tree, assets, { look, headings: headingsOf(tree, look), linked }, live);
   const body = writer.blocks(tree.children);
   const byline = [front.author, front.date].filter((part): part is string => part !== undefined).map(escapeHtml).join(' · ');
   const contents = look.toc === undefined ? '' : writer.contents(escapeHtml(look.toc.title), look.toc.depth);
-  const head = look.styled ? `${lookTitle(front, look, byline, assets)}${contents === '' ? '' : `${contents}\n`}<main>\n` : front.title === undefined ? '' : `<h1 class="title">${escapeHtml(front.title)}</h1>${byline === '' ? '' : `<p class="byline">${byline}</p>`}\n`;
-  return `<!doctype html>
+  const head = look.styled ? `${lookTitle(front, look, byline, assets, live)}${contents === '' ? '' : `${contents}\n`}<main>\n` : front.title === undefined ? '' : `<h1 class="title">${escapeHtml(front.title)}</h1>${byline === '' ? '' : `<p class="byline">${byline}</p>`}\n`;
+  const own = look.styled ? lookStyle(front, look, live ? undefined : writer.italics) : '';
+  const fonts = live && look.styled ? familiesOf(look).flatMap((family) => fontFaces(family, writer.italics)) : [];
+  const html = `<!doctype html>
 <html lang="${escapeHtml(look.lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;${look.styled ? ' font-src data:;' : ''} style-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${STYLE}${look.styled || writer.directives ? DIRECTIVE_STYLE : ''}${look.styled ? lookStyle(front, look) : ''}</style>
+<style>${STYLE}${look.styled || live || writer.directives ? DIRECTIVE_STYLE : ''}${own}${live ? `${LIVE_STYLE}${look.styled ? liveLookStyle(look) : ''}` : ''}</style>
 </head>
 <body>
 ${head}${body}
@@ -469,6 +538,7 @@ ${writer.footnotes()}${look.styled ? '\n</main>' : ''}
 </body>
 </html>
 `;
+  return { html, fonts };
 }
 
 /** A tree's blocks as HTML without the page around them (a slide's body), with its footnotes after. */

@@ -7,23 +7,14 @@ same version.
 
 ### Security
 
-- **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
-  CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
-  `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
-  with `pdfjs-dist` 6.5; workbooks with a small reader of our own over `fflate` and `numfmt`, which gives the same tables
-  and number formats. Text from PDFs keeps the spaces between columns that used to run together.
-- **Each document has limits**: what it may unpack to (512 MB), its cells, pages and text, and two minutes to read it.
-- **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
-  a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
-  programs export, still read.)
 - **A file imported into an artifact is read in a process of its own**, with limits on its time, its heap and all the
   memory it holds. One made to hang, fill the memory or crash its reader is refused in plain words and ends only that
   process, where it could end the whole artifacts system before. The system may start processes for this (`system.json`:
   `childProcess`); where it can't, files aren't imported.
-- **Updated for their security fixes**: `vite` 8.4.5 (a development server open to the network could be made to run code),
-  `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23, `tedious` 20.6 and `dompurify`.
-- For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
-  these readers; use it instead of `createDefaultResourceRegistry()`.
+- **When you update the artifacts system**: the marketplace's review now says it asks to "start other programs, start
+  worker threads"; the first is new, and confirming the update allows it. The system starts again and keeps working, but
+  as with any changed contract, what is new or changed (importing files, reading scans and tidying, asking a model and
+  asking for your OK) stays off until an admin approves it on the system's page under **Admin › Systems**.
 
 ### Documents with a page and look of their own
 
@@ -41,7 +32,8 @@ same version.
   (Figure 1, Table 1; in Word with Word's own caption fields). `float=right` puts one beside the text, which runs on below
   it, in PDF, Word and HTML.
 - **Tables** (`:::table{look=striped widths="3,1,1" caption="Costs"}`): the decks' looks, column widths, header rows, and
-  merged cells (a cell that is only `<` joins the one on its left, only `^` the one above).
+  merged cells (a cell that is only `<` joins the one on its left, only `^` the one above). These, and every table in a
+  document with a look, span the text with the same columns in PDF, Word and HTML.
 - **Boxes, columns, alignment and spacing**: `:::box{tone=accent}`, `:::columns` with `::colbreak`, `:::center`, `:::right`,
   `:::left`, `:::justify`, `:::block{lineHeight=1.2 space=tight}` and `::space{size=2em}`.
 - **The Markdown export reads well anywhere**: layout becomes plain Markdown (captions and numbers as text, contents as
@@ -53,6 +45,20 @@ same version.
   Title, Quote, Code, Callout…), sections, header and footer, page number fields and a contents field, so it can be
   restyled in Word in one place. HTML gets the same page setup when printed.
 - A picture of a page is as wide as that page when a document has upright and landscape pages.
+- **The View tab shows a document as its exports look**: its theme, fonts, title, contents, tables, boxes and columns, in the
+  app's light or dark, where it used to show directives as text. Widgets and diagrams are live as before, pictures open
+  large with their actions, code has Copy, wide tables scroll sideways, and links to a heading (the contents too) go there.
+  The chat's card and templates show documents the same way: the text at once, then the page in its place. The document
+  runs in a frame with no scripts and no network.
+- **A Pages tab** shows a document's real pages, one under another, as last saved (in place of Exact look, which other
+  kinds keep).
+- **Markdown (source)** among a document's downloads keeps it exactly as it is, layout and all.
+- Pages of a document are drawn from one typesetting, so the ones after the first come several times faster, and a picture
+  kept from before says how many pages its document has.
+- For system authors: a renderer in a chat can read quietly (`inject(CHAT_HOST).read?.(fn, args)`): a read fn's output as
+  the person, with no run in the chat.
+- **Real italics**: the fonts carried with the artifacts system (Inter, Lora, Nunito, Barlow Condensed) now have their
+  italics and bold italics, so *this* is slanted in a PDF, a deck and an HTML file too.
 - Documents without any of this export exactly as before.
 
 ### Files become documents
@@ -77,10 +83,14 @@ same version.
   what it cost. The pictures, the text as read and the tidied text are versions of their own, so either can be undone.
 - **A report with every import**: what was kept, what was kept in another form, and what was left out, with how many and
   where. A document's comments are listed there; `comments: "notes"` puts them in the text instead, `"drop"` leaves
-  them out. `lost` stays, with the same lines as the report's `dropped`.
+  them out. `lost` stays, with the same lines as the report's `dropped`. For a PDF it counts links within the file and
+  formulas made plain text, pictures taken from beside the text and tables whose merged cells may stand apart, and under
+  **Check against the file** names what no PDF tells (highlights, underlines, the colour of single words, text boxes).
+- **Letters the hub can't draw are said**: Chinese, Japanese, Korean, Thai and other scripts need a font on the machine
+  the hub runs on for Pages, PDF and pictures; an import whose letters would be empty boxes there says which.
 - **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
   so and what to do.
-- A document with a link that has an `&` in it can be drawn as a picture again (Exact look, `artifacts/render`).
+- A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).
 - Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
 
 ### Artifacts: templates
@@ -101,6 +111,11 @@ same version.
 
 ### Fixes
 
+- **HTML pages made in a chat run their scripts again.** The hub's own content security policy also applied to the frame a
+  page is shown in and stopped every script, so buttons and games did nothing. Pages now run in a small document of
+  the hub's (`/sandbox/page`) with a policy of its own: scripts run, with no network, no sign-in and no way to reach the
+  app, and the app's own policy is as strict as before. A page that leaves its frame is started again. Reverse
+  proxies that pass only some paths to the hub need `/sandbox/` too.
 - **"null removes it" does.** Fns that take a null to remove something never got it, so nothing was removed:
   `artifacts/deck_style`, `deck_brand`, `deck_replace_slide`, `deck_insert_slide`, `sheet_layout` (`tab`) and
   `sheet_annotate`, and `hub/session_update`, `connection_update`, `vault_share`, `ctx_group_update`, `ctx_decide`,
@@ -116,6 +131,45 @@ same version.
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
+
+## 0.14.2 (2026-12-23)
+
+A security release: Excel files and PDFs people upload are read with maintained parsers, each document has limits on what
+reading it may cost, and dependencies are updated for their security fixes. Old `.xls` workbooks (Excel 97-2003) are no
+longer read.
+
+### Security
+
+- **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
+  CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
+  `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
+  with `pdfjs-dist` 6.5; workbooks with a small reader of our own over `fflate` and `numfmt`, which gives the same tables
+  and number formats. Text from PDFs keeps the spaces between columns that used to run together.
+- **Each document has limits**: what a workbook may unpack to (512 MB), its cells (ten million), a PDF's pages (20,000),
+  the text (100 million characters), and two minutes to read it. One past a limit is refused, and reading it says why.
+- **Updated for their security fixes**: `vite` 8.3.8 (a development server open to the network could be made to run code),
+  `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23.4 and `tedious` 20.6.0 (denial of service) and
+  `dompurify` 3.5.2 (a way around one of its sanitizing options).
+- **Update Node.js too**: run fnloom on Node 22.23.4, 24.22.1 or 26.12.1, or a later version of the same line. Earlier ones
+  have a flaw in Node's own Brotli decoder (CVE-2026-111497) that no fnloom release can fix. The desktop app comes with
+  its own Node, 24.22.3.
+
+### Changed
+
+- **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
+  a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
+  programs export, still read.)
+- For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
+  these readers; use it instead of `createDefaultResourceRegistry()`.
+
+### Fixes
+
+- The resource browser's loading placeholder for a group is as tall as it was meant to be.
+
+### Development
+
+- `npm run typecheck` (TypeScript 7), `npm run lint` (cached) and `npm test` (what changed) are the quick checks while
+  working; `typecheck:stock`, `lint:full` and `test:full` are the full ones (CONTRIBUTING.md).
 
 ## 0.14.1 (2026-12-19)
 

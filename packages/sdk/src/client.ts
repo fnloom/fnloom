@@ -132,6 +132,12 @@ export interface ChatHost {
    * reads) and a note. False when it couldn't.
    */
   attach(picture: ContentRef | ResourceUri, options?: AttachOptions): Promise<boolean>;
+  /**
+   * Read a read fn's output as the person, outside the chat: no run shows in it and the agent isn't told, so a
+   * renderer can fetch what it draws. A fn that isn't a read is refused, and a failed one rejects. Absent on a chat
+   * with no hub to read from (a preview of a renderer).
+   */
+  readonly read?: ((fn: QualifiedName, args: Readonly<Record<string, Json>>) => Promise<Json>) | undefined;
 }
 
 /** What `attach` puts with a picture: its file name, marks on it, and words for the composer. */

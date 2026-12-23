@@ -78,7 +78,7 @@ describe('the chat host system renderers get (CHAT_HOST)', () => {
     const asked: Array<[string, boolean]> = [];
     const paths: string[] = [];
     const attached: unknown[] = [];
-    const chat = threadChatHost({ thread, ask: (text, send) => { asked.push([text, send]); return Promise.resolve(true); }, navigate: (path) => { paths.push(path); }, attach: (picture) => { attached.push(picture); return Promise.resolve(true); } });
+    const chat = threadChatHost({ thread, data: { readFn: (fn, args) => Promise.resolve({ fn, args: { ...args } }) }, ask: (text, send) => { asked.push([text, send]); return Promise.resolve(true); }, navigate: (path) => { paths.push(path); }, attach: (picture) => { attached.push(picture); return Promise.resolve(true); } });
     const started = await thread.invoke(FN, { order: 'o1' });
     expect(started).toBe(RUN);
     let outcome: unknown;
@@ -96,6 +96,7 @@ describe('the chat host system renderers get (CHAT_HOST)', () => {
     expect(paths).toEqual(['/s/widgets/saved?q=widgets%2Fx']);
     expect(await chat.attach(ResourceUri.parse('hub://resources/uploads/2026-12-03/cat.png'))).toBe(true);
     expect(attached).toEqual(['hub://resources/uploads/2026-12-03/cat.png']);
+    expect(await chat.read?.(FN, { order: 'o1' })).toEqual({ fn: FN, args: { order: 'o1' } });
   });
 });
 

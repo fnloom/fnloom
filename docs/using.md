@@ -583,8 +583,8 @@ happens, each message with who wrote it.
   keeps them); the finished pictures stay.
 - **Documents, diagrams, sheets, decks and pages:** `fnloom system install artifacts` adds the artifacts system: ask
   for a report, plan, letter, diagram, budget or tracker spreadsheet, slide deck, or a small web page or tool to keep,
-  and it lands in your **Artifacts** page. There you edit the source beside a live preview (a deck as slides, a web
-  page running in a locked-down frame with no network), edit a spreadsheet in a simple grid (click a cell, type a
+  and it lands in your **Artifacts** page. There you see it live (a document as its exports look, a deck as slides, a web
+  page running in a locked-down frame with no network), edit its source, edit a spreadsheet in a simple grid (click a cell, type a
   value or a formula, Enter; a dropdown cell offers its choices and refuses anything else), see versions, and download: documents as PDF, Word, HTML or Markdown; diagrams as SVG,
   PNG or PDF; sheets as Excel (XLSX), CSV or a picture; decks as PowerPoint (editable), PDF or HTML; pages as HTML.
   **Share** puts a copy in the shared library everyone sees (switch the page to **Shared**); others use **Copy to
@@ -598,8 +598,10 @@ happens, each message with who wrote it.
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
   numbered headings ("make it a formal report with a title page and page numbers"). In the
   text: pictures at a size, on a side with the text beside them, with numbered captions; tables with a look, column
-  widths and merged cells; coloured boxes, columns, alignment and spacing. A Markdown export turns all of that into
-  plain Markdown that reads well anywhere; ask for the source to keep it exactly as it is. The Word file keeps them as
+  widths and merged cells; coloured boxes, columns, alignment and spacing. **View** shows the document as its
+  exports look, in the app's light or dark, with its charts and diagrams live, pictures that open large and links and
+  contents that work; **Pages** shows the real pages of the PDF, as last saved. The **Markdown** download turns the layout
+  into plain Markdown that reads well anywhere; **Markdown (source)** keeps the document exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
   OpenDocument, RTF, EPUB, PDF and Markdown files become documents, Excel and CSV files sheets, HTML files pages, Mermaid

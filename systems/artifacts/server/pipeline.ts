@@ -20,6 +20,7 @@ import { RenderTimedOut } from './render/pool.ts';
 import { shadowName, type TypstOutput } from './render/typst.ts';
 import { makeDeckFile } from './deck/make.ts';
 import { makePageFile } from './page/make.ts';
+import { Recent } from './recent.ts';
 import { makeSheetFile } from './sheet/files.ts';
 
 /** An SVG drawing and its size in CSS pixels. */
@@ -221,10 +222,15 @@ export async function typstOf(doc: ParsedDoc, embeds: Embeds, raster: boolean): 
   return { source: typst.source, files, problems: typst.problems };
 }
 
+/** Documents set lately for page pictures: each page is asked for on its own, and setting sets them all. */
+const setLately = new Recent<TypstOutput>(60_000_000, (out) => out.pdf.byteLength + out.svgs.reduce((sum, svg) => sum + svg.length, 0));
+
 /** Compile a document to Typst's outputs (`raster`: for page pictures). */
 export async function compileDoc(doc: ParsedDoc, embeds: Embeds, raster: boolean): Promise<TypstOutput & { problems: string[] }> {
   const { source, files, problems } = await typstOf(doc, embeds, raster);
-  return { ...(await compileTypst(source, files)), problems };
+  // a file's name is made from what is in it, so the source and the names say all there is
+  const out = raster ? await setLately.get(`${[...files.keys()].join(' ')}\n${source}`, () => compileTypst(source, files)) : await compileTypst(source, files);
+  return { ...out, problems };
 }
 
 /** A maths formula drawn by Typst as a PNG (Word holds maths as pictures). */
