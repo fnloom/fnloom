@@ -7,6 +7,7 @@ import type { Document, Element } from 'domhandler';
 import { isTag, textContent } from 'domutils';
 import { parseDocument } from 'htmlparser2';
 import katex from 'katex';
+import { readTex } from './tex.ts';
 
 /** The equation's inner markup (inside `m:oMath`), or why Word can't have it. */
 export type Omml = { readonly omml: string } | { readonly problem: string };
@@ -290,7 +291,7 @@ const REFUSED = '#fe01fd';
 export function ommlOf(tex: string, display: boolean, color?: string): Omml {
   let mathml: string;
   try {
-    mathml = katex.renderToString(tex.trim(), { displayMode: display, output: 'mathml', throwOnError: true, strict: 'ignore', errorColor: REFUSED });
+    mathml = katex.renderToString(readTex(tex.trim()), { displayMode: display, output: 'mathml', throwOnError: true, strict: 'ignore', errorColor: REFUSED });
   } catch (error) {
     return { problem: `it can't be read (${(error instanceof Error ? error.message : String(error)).replace(/^KaTeX parse error:\s*/, '').split('\n')[0] ?? ''})` };
   }

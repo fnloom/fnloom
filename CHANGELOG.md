@@ -69,7 +69,12 @@ same version.
   to edit there; the check says which can't be, and those stay a picture or the text as written. An equation the PDF
   can't set no longer stops the whole file.
 - **A section can be named by its id** (`#results`) wherever its heading path is asked for.
-- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text.
+- **Code has the same colours** in the View and an HTML file as in a PDF.
+- **Exports, tidied**: in a PDF, the title of a callout or box and the caption of a diagram stay on the page of what they
+  belong to; in Word, callouts in a row stay apart, the contents list shows the headings' numbers from the start, and
+  every picture has its alt text. `\color{red}{x}` colours only `x` in every format.
+- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text, and
+  the alt text of pictures there.
 
 ### Files become documents
 
