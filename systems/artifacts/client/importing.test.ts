@@ -12,7 +12,7 @@ import { defineComponent, h, nextTick, type Component } from 'vue';
 import { z } from 'zod';
 import ImportCards from './ImportCards.vue';
 import ImportReport from './ImportReport.vue';
-import { canTidy, cantImport, Importer, importHub, IMPORT_EXTENSIONS, MAX_FILE, Report, waitingWords, type ImportHub, type ImportJob, type ReportView } from './importing.ts';
+import { canTidy, cantImport, HubBusy, Importer, importHub, IMPORT_EXTENSIONS, MAX_FILE, Report, waitingWords, type ImportHub, type ImportJob, type ReportView } from './importing.ts';
 
 const REPORT: ReportView = { kept: ['3 headings', '2 pictures'], approximated: ['1 chart: kept as its numbers'], dropped: ['1 comment: Bea: Is it audited?'], pictures: 2 };
 const URI = ResourceUri.parse('hub://resources/uploads/2026-12-22/a.docx');
@@ -83,6 +83,17 @@ describe('the importer', () => {
     expect(put).toHaveBeenCalledWith('http://files.test/a.docx', expect.any(File), expect.any(Function), expect.any(AbortSignal));
     expect(await over.read(URI)).toMatchObject({ ok: true });
     expect(ran).toEqual([{ fn: 'hub/resource_import', args: { content, name: 'a.docx' } }, { fn: 'artifacts/import', args: { uri: URI } }]);
+
+    // a hub too busy for it is asked again, a few times; any other failure is said at once
+    const busy = vi.fn(() => Promise.resolve()).mockRejectedValueOnce(new HubBusy()).mockRejectedValueOnce(new HubBusy());
+    expect(await importHub({ hub, runs }, busy, [1, 1]).upload(file('a.docx'), () => undefined, new AbortController().signal)).toBe(URI);
+    expect(busy).toHaveBeenCalledTimes(3);
+    const never = vi.fn(() => Promise.reject(new HubBusy()));
+    await expect(importHub({ hub, runs }, never, [1, 1]).upload(file('a.docx'), () => undefined, new AbortController().signal)).rejects.toThrow(/busy right now/);
+    expect(never).toHaveBeenCalledTimes(3);
+    const full = vi.fn(() => Promise.reject(new Error('The upload failed (507).')));
+    await expect(importHub({ hub, runs }, full, [1, 1]).upload(file('a.docx'), () => undefined, new AbortController().signal)).rejects.toThrow('507');
+    expect(full).toHaveBeenCalledTimes(1);
   });
 });
 
