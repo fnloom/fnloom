@@ -9,7 +9,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import { directive } from 'micromark-extension-directive';
 import type { Construct, Extension, State } from 'micromark-util-types';
 import { CALLOUTS, CALLOUT_MARK, calloutKind, type CalloutKind } from '../../shared/deck-look.ts';
-import { liftHeading, liftImages } from './attributes.ts';
+import { liftFence, liftHeading, liftImages } from './attributes.ts';
 
 /** Inline directives: `:kbd[Ctrl+S]`. */
 export const INLINE_NAMES: readonly string[] = ['span', 'ref', 'cite', 'kbd', 'mark'];
@@ -18,7 +18,7 @@ export const LEAF_NAMES: readonly string[] = ['pagebreak', 'toc', 'space', 'colb
 /** Container directives: `:::landscape` … `:::`. */
 export const CONTAINER_NAMES: readonly string[] = [...CALLOUTS, 'landscape', 'table', 'center', 'right', 'left', 'justify', 'block', 'columns', 'box'];
 /** Names the format has that no exporter draws yet: their content shows plainly, and the check says so. */
-export const PLANNED_NAMES: ReadonlySet<string> = new Set(['table', 'center', 'right', 'left', 'justify', 'block', 'columns', 'box', 'space', 'colbreak', 'bibliography', 'ref', 'cite']);
+export const PLANNED_NAMES: ReadonlySet<string> = new Set(['bibliography', 'ref', 'cite']);
 
 /** A construct that holds only when `allow` accepts it, else is not there at all (its text is parsed as before). */
 function only(construct: Construct, name: string, allow: (name: string, seen: ReadonlySet<string>) => boolean): Construct {
@@ -104,21 +104,21 @@ function labelOf(title: string): Paragraph {
 /** Whether a node is a parent the walk below goes into. */
 type Parented = Root | Extract<RootContent, { children: unknown[] }>;
 
-/** A block's callout form: a quote that starts with a marker as its container, a container with its title as its label. */
+/** A block's callout form: a quote that starts with a marker as its container, a callout or box with its `title` as its label. */
 function asCallout(node: RootContent): ContainerDirective | undefined {
   if (node.type === 'blockquote') {
     const callout = calloutOf(node);
     if (callout === undefined) { return undefined; }
     return { type: 'containerDirective', name: callout.callout, attributes: {}, children: [...(callout.title === '' ? [] : [labelOf(callout.title)]), ...callout.nodes], ...(node.position === undefined ? {} : { position: node.position }) };
   }
-  if (node.type === 'containerDirective' && calloutName(node) !== undefined) {
+  if (node.type === 'containerDirective' && (calloutName(node) !== undefined || node.name === 'box')) {
     const title = attribute(node, 'title');
     if (title !== undefined && labelled(node).label.length === 0) { return { ...node, children: [labelOf(title), ...node.children] }; }
   }
   return undefined;
 }
 
-/** Finish a parsed tree in place: attribute braces lifted off headings and pictures, callouts as one kind of node. */
+/** Finish a parsed tree in place: attribute braces lifted off headings, pictures and fences, callouts as one kind of node. */
 export function finishTree(node: Parented, source: string): void {
   const children: RootContent[] = node.children;
   for (const [index, child] of children.entries()) {
@@ -126,6 +126,7 @@ export function finishTree(node: Parented, source: string): void {
     if (callout !== undefined) { children[index] = callout; }
     const now = callout ?? child;
     if (now.type === 'heading') { liftHeading(now, source); }
+    if (now.type === 'code') { liftFence(now); }
     if (now.type === 'paragraph' || now.type === 'heading') { liftImages(now.children, source); }
     if ('children' in now) { finishTree(now, source); }
   }

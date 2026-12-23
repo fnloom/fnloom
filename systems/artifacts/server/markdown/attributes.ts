@@ -1,8 +1,8 @@
 /**
- * Attribute braces as Pandoc writes them: `{#id .class key=value key="two words"}` at the end of a heading or right
- * after a picture. Strict: braces that hold anything else are text.
+ * Attribute braces as Pandoc writes them: `{#id .class key=value key="two words"}` at the end of a heading, right
+ * after a picture, or after a diagram's or widget's fence name. Strict: braces that hold anything else are text.
  */
-import type { Heading, PhrasingContent } from 'mdast';
+import type { Code, Heading, PhrasingContent } from 'mdast';
 
 /** What a pair of braces says. */
 export interface Attributes {
@@ -14,6 +14,7 @@ export interface Attributes {
 declare module 'mdast' {
   interface HeadingData { attributes?: Attributes }
   interface ImageData { attributes?: Attributes }
+  interface CodeData { attributes?: Attributes }
 }
 
 const ONE = /\s*(?:#([A-Za-z][\w:.-]*)|\.([A-Za-z][\w-]*)|([A-Za-z][\w-]*)=(?:"([^"]*)"|'([^']*)'|([^\s"'{}=]+)))(?=\s|$)/y;
@@ -62,4 +63,14 @@ export function liftImages(children: PhrasingContent[], source: string): void {
     if (next.value === '') { children.splice(index + 1, 1); }
     image.data = { ...image.data, attributes };
   }
+}
+
+/** Attributes on a diagram's or widget's fence (```` ```mermaid {width=60%} ````). */
+export function liftFence(node: Code): void {
+  const match = /^(mermaid|widget)\s*(?:\{([^{}]*)\})?$/.exec(`${node.lang ?? ''} ${node.meta ?? ''}`.trim());
+  const attributes = match === null ? undefined : readAttributes(match[2] ?? '');
+  if (attributes === undefined) { return; }
+  // the braces may stand right after the name, which is then only the name
+  node.lang = match?.[1] ?? null;
+  node.data = { ...node.data, attributes };
 }
