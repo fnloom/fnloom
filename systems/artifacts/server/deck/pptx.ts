@@ -17,6 +17,7 @@ import { plainText } from '../markdown/parse.ts';
 import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
+import { excelFormat } from '../sheet/xlsx-charts.ts';
 import { designLook, type Segment } from './design.ts';
 import type { MadeSlide, ReadPicture, SheetChart, SheetCharts } from './make.ts';
 import type { DeckFront } from './parse.ts';
@@ -427,15 +428,6 @@ class SlideWriter {
     this.segments(segments, box, room, options.extra ?? {}, options.numbered === true);
     this.flushText(box, options.extra ?? {});
   }
-}
-
-/** A chart axis format as an Excel number format: a spreadsheet format as it is, a `{value} kg` template quoted around. */
-function excelFormat(format: string | undefined): string | undefined {
-  if (format === undefined || format.trim() === '') { return undefined; }
-  if (!format.includes('{value}')) { return format; }
-  const quote = (text: string) => (text === '' ? '' : `"${text.replace(/"/g, '')}"`);
-  const [before = '', after = ''] = format.split('{value}');
-  return `${quote(before)}#,##0.##${quote(after)}`;
 }
 
 /** A picture placed over an area, covering it (cropped) or contained in it. */

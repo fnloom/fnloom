@@ -20,6 +20,7 @@ import { bordersOf, formatLayers, hiddenOf, layLook, linkTarget, mergeAreas, run
 import { numberFormat, type CellBorder } from '../../shared/sheet-style.ts';
 import { ReportBuilder } from '../import/report.ts';
 import { excelIconSets, readRules, withRules, type ResolveColour } from './rules.ts';
+import { chartNotes, chartParts } from './xlsx-charts.ts';
 import { addExtras, MAX_UNLOCKED_CELLS, readExtras, type SheetExtras } from './xlsx-extras.ts';
 
 /** IronCalc's cell type for an error value. */
@@ -315,11 +316,12 @@ export function xlsxNotes(book: Workbook): string[] {
   const notes: string[] = [];
   if (book.sheets.some((sheet) => (sheet.rules ?? []).some((entry) => entry.rule.kind === 'icons' && entry.rule.set === 'stars'))) { notes.push('Star icons are written as Excel\'s three-symbol icon set (Excel\'s basic icon sets have no stars).'); }
   if (book.sheets.some((sheet) => (sheet.validations ?? []).some((validation) => Array.isArray(validation.list) && validation.list.join(',').length > 255))) { notes.push('A dropdown list longer than 255 characters is left out of the XLSX: keep its items in a range and point the list at it.'); }
+  notes.push(...chartNotes(book));
   if (book.sheets.filter((sheet) => (sheet.tables ?? []).filter((table) => table.filter === true).length > 1).length > 0) { notes.push('A sheet has filter buttons on one range only in Excel: the first table with filter has them.'); }
   return notes;
 }
 
-/** The workbook as an XLSX file (with every formula's value cached, so viewers show numbers before recalculating). */
+/** The workbook as an XLSX file, its charts as Excel's own (with every formula's value cached, so viewers show numbers before recalculating). */
 export function toXlsx(book: Workbook): Uint8Array {
   const model = buildModel(book);
   model.evaluate();
@@ -330,7 +332,11 @@ export function toXlsx(book: Workbook): Uint8Array {
     saver.saveToXlsx(file);
     return new Uint8Array(readFileSync(file));
   });
-  return addExtras(bytes, book.sheets.map(extrasOf), PLAIN_WIDTH);
+  const evaluated = book.sheets.some((sheet) => (sheet.charts ?? []).length > 0) ? evaluate(book) : undefined;
+  return addExtras(bytes, book.sheets.map((sheet) => {
+    const [extras, charts] = [extrasOf(sheet), evaluated === undefined ? [] : chartParts(evaluated, sheet)];
+    return charts.length === 0 ? extras : { ...extras, charts };
+  }), PLAIN_WIDTH);
 }
 
 /** An IronCalc border style as ours. */

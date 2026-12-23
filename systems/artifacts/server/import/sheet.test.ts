@@ -3,10 +3,10 @@
  * one as OpenDocument, charts whose numbers don't stand as ours do, and files made to do harm.
  */
 import { readFileSync } from 'node:fs';
-import { strToU8 } from 'fflate';
+import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { SheetData, Workbook } from '../../shared/sheet.ts';
-import { checkSheet, evaluate, rangeTable, sourceOf, toXlsx } from '../sheet/index.ts';
+import { SHEET_CHARTS, type SheetData, type Workbook } from '../../shared/sheet.ts';
+import { checkSheet, evaluate, rangeTable, sourceOf, toXlsx, xlsxNotes } from '../sheet/index.ts';
 import { answerOf, treeBook, treeFile } from './files.ts';
 import { odfFormula } from './ods.ts';
 import { ImportRefused } from './limits.ts';
@@ -68,9 +68,9 @@ describe('a workbook Excel saved', () => {
     expect(read.report.dropped).toEqual([]);
   });
 
-  it('comes back from our own export with its cells, rules and limits', async () => {
+  it('comes back from our own export with its cells, rules, limits and charts', async () => {
     const [before, after] = [sheetOf(read.book, 'Budget'), sheetOf((await imported('again.xlsx', toXlsx(read.book))).book, 'Budget')];
-    for (const part of ['cells', 'merges', 'rules', 'validations', 'notes', 'links', 'frozen', 'widths'] as const) { expect(after[part], part).toEqual(before[part]); }
+    for (const part of ['cells', 'merges', 'rules', 'validations', 'notes', 'links', 'frozen', 'widths', 'charts'] as const) { expect(after[part], part).toEqual(before[part]); }
   });
 });
 
@@ -102,6 +102,49 @@ describe('an OpenDocument spreadsheet', () => {
     expect(odfFormula('of:=SUM({1;2|3;4})*$$Rate')).toBe('=SUM({1,2;3,4})*Rate');
     expect(odfFormula('of:=COM.MICROSOFT.IFS([.A1]>1;2)')).toBe('=IFS(A1>1,2)');
     expect(odfFormula('of:=[\'file:///secret.ods\'#$Sheet1.A1]')).toBeUndefined();
+  });
+});
+
+describe('charts in our own export', () => {
+  const cells = { A1: 'Month', B1: 'Plan & <more>', C1: 'Actual', D1: 'Note', A2: 'January', B2: 5, C2: '=B2*2', D2: 'x', A3: 'February', B3: 7, C3: '=B3*2', D3: 'y', A4: 'March', B4: 6, C4: 9 };
+  const book = (charts: SheetData['charts']): Workbook => ({ sheets: [{ name: 'Year\'s plan', cells, styles: { 'B2:C3': { format: '$#,##0' } }, notes: { B2: 'A note' }, ...(charts === undefined ? {} : { charts }) }] });
+  const parts = (bytes: Uint8Array) => Object.fromEntries(Object.entries(unzipSync(bytes)).map(([name, held]) => [name, strFromU8(held)]));
+
+  it('come back in their kinds, with their ranges, titles, colours, axes and labels', async () => {
+    const plain = SHEET_CHARTS.filter((type) => !['waterfall', 'pareto', 'labels'].includes(type));
+    const charts = plain.map((type) => ({ title: `As <${type}>`, range: type === 'pie' || type === 'doughnut' ? 'A1:B4' : 'A1:C4', type }));
+    const styled = { title: 'Weights', range: 'A1:C4', type: 'bar' as const, colors: ['#2f6fdf', '#f2a33a'], legend: 'top' as const, axis: { title: 'Weight', format: '{value} kg', min: 0, max: 20 }, labels: true };
+    const { book: back, report } = await imported('a.xlsx', toXlsx(book([...charts, styled])));
+    const found = sheetOf(back, 'Year\'s plan').charts ?? [];
+    expect(found.slice(0, -1).map(({ title, range, type }) => ({ title, range, type }))).toEqual(charts);
+    expect(found.slice(0, -1).every((chart) => chart.colors === undefined && chart.axis === undefined)).toBe(true);
+    expect(found.at(-1)).toEqual(styled);
+    expect(report.approximated).toEqual([]);
+  });
+
+  it('follow the sheet\'s cells and hold what they say now, beside its notes', () => {
+    const files = parts(toXlsx(book([{ title: 'Plan', range: 'A1:D3', type: 'bar' }, { title: 'Trend', range: 'A:C', type: 'line' }])));
+    const chart = files['xl/charts/chart1.xml'] ?? '';
+    expect(chart).toContain('<c:f>\'Year\'s plan\'!$C$2:$C$3</c:f>'.replace('Year\'s', 'Year\'\'s'));
+    expect(chart).toContain('<c:pt idx="1"><c:v>14</c:v></c:pt>');
+    expect(chart).toContain('<c:v>Plan &amp; &lt;more&gt;</c:v>');
+    expect(chart).toContain('sourceLinked="1"');
+    // the column of words is no series
+    expect(chart).not.toContain('$D$2');
+    expect(files['xl/charts/chart2.xml']).toContain('$B$2:$B$4');
+    const sheet = files['xl/worksheets/sheet1.xml'] ?? '';
+    expect(sheet.indexOf('<drawing ')).toBeGreaterThan(0);
+    expect(sheet.indexOf('<drawing ')).toBeLessThan(sheet.indexOf('<legacyDrawing '));
+    expect(files['[Content_Types].xml']).toContain('/xl/charts/chart2.xml');
+  });
+
+  it('are plain columns for a waterfall and a pareto, which the export says, and left out where there is nothing to draw', () => {
+    const made = book([{ title: 'Steps', range: 'A1:C3', type: 'waterfall' }, { title: 'Words', range: 'D1:D3', type: 'bar' }]);
+    const files = parts(toXlsx(made));
+    expect(files['xl/charts/chart1.xml']).toContain('<c:barDir val="col"/>');
+    expect(files['xl/charts/chart2.xml']).toBeUndefined();
+    expect(xlsxNotes(made).join(' ')).toContain('"Steps"');
+    expect(Object.keys(parts(toXlsx(book(undefined)))).some((name) => name.includes('chart'))).toBe(false);
   });
 });
 

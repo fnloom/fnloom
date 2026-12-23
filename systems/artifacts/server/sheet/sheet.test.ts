@@ -370,7 +370,7 @@ describe('sheet files', () => {
     const source = normalizeSheet(writeWorkbook({ ...BUDGET, sheets: [{ ...BUDGET.sheets[0] ?? { name: 'Budget', cells: {} }, charts: [{ title: 'Costs', range: 'A1:B3', type: 'bar' }] }, { name: 'Two', cells: { A1: 1 } }] }));
     const input = { id: 'rec_1', title: 'Budget', source };
     const xlsx = await makeSheetFile({ ...input, format: 'xlsx' }, outside());
-    expect('bytes' in xlsx && xlsx.notes[0]).toContain('Charts');
+    expect('bytes' in xlsx && xlsx.notes.join(' ')).not.toContain('Charts');
     const csv = await makeSheetFile({ ...input, format: 'csv' }, outside());
     expect('bytes' in csv && new TextDecoder().decode(csv.bytes)).toContain('Total,1650.5');
     expect('bytes' in csv && csv.notes[0]).toContain('one sheet');

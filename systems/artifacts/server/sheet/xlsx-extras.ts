@@ -1,7 +1,7 @@
 /**
  * What IronCalc's XLSX writer doesn't write, added to its file afterwards, and read back from a file on import: merged
  * cells, data validation (dropdowns and input rules), notes (cell comments, with the VML drawing Excel shows them
- * with), the filter buttons of a table, sheet protection with its editable cells unlocked, the tab's colour, and cell
+ * with), charts, the filter buttons of a table, sheet protection with its editable cells unlocked, the tab's colour, and cell
  * indents. Each part goes where the worksheet schema puts it (its elements have a fixed order), so Excel, LibreOffice
  * and Google Sheets open the file without repairing it. The file is a zip (fflate); the parts are XML, read with
  * htmlparser2 in XML mode and written as text.
@@ -13,6 +13,7 @@ import { parseDocument } from 'htmlparser2';
 import { a1, areaText, parseCell, parseRange, type Area, type CellInput } from '../../shared/sheet.ts';
 import { dateSerial, serialDate } from '../../shared/sheet-look.ts';
 import type { SheetValidation } from '../../shared/sheet-style.ts';
+import { drawingXml, type ChartPartXml } from './xlsx-charts.ts';
 
 /** The order of a worksheet's elements (CT_Worksheet). */
 const ORDER = [
@@ -25,6 +26,8 @@ type Part = (typeof ORDER)[number];
 
 const REL_COMMENTS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
 const REL_VML = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing';
+const REL_DRAWING = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing';
+const REL_CHART = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
 /** IronCalc writes a column's width as its pixels over this; Excel shows a width as that many digits (7 pixels each). */
@@ -72,6 +75,8 @@ export interface SheetExtras {
   readonly indent?: ReadonlyMap<string, number>;
   /** The Excel names of the sheet's icon sets, in the order its rules are in the file (IronCalc writes every set as arrows). */
   readonly iconSets?: readonly string[];
+  /** The sheet's charts, as Excel's own. */
+  readonly charts?: readonly ChartPartXml[];
 }
 
 /** Text safe in XML. */
@@ -267,7 +272,13 @@ export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras |
   const xfs = cellXfs(styles);
   const added: string[] = [];
   const patched = new Map<string, number>();
-  let comments = 0;
+  let [comments, drawings, charts] = [0, 0, 0];
+  const linkIn = (path: string, type: string, target: string) => {
+    const file = relsPath(path);
+    const made = addRel(files[file] === undefined ? undefined : strFromU8(files[file]), type, target);
+    files[file] = strToU8(made.text);
+    return made.id;
+  };
   sheets.forEach((extras, index) => {
     const path = paths[index];
     if (path === undefined || files[path] === undefined) { return; }
@@ -317,14 +328,25 @@ export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras |
       const n = String(comments);
       files[`xl/comments${n}.xml`] = strToU8(commentsXml(extras.notes));
       files[`xl/drawings/vmlDrawing${n}.vml`] = strToU8(vmlXml(extras.notes));
-      const relsFile = relsPath(path);
-      const withComments = addRel(files[relsFile] === undefined ? undefined : strFromU8(files[relsFile]), REL_COMMENTS, `../comments${n}.xml`);
-      const withVml = addRel(withComments.text, REL_VML, `../drawings/vmlDrawing${n}.vml`);
-      files[relsFile] = strToU8(withVml.text);
-      doc = placePart(doc, 'legacyDrawing', `<legacyDrawing r:id="${withVml.id}"/>`);
-      if (!/xmlns:r="/.test(/<worksheet[^>]*>/.exec(doc)?.[0] ?? '')) { doc = doc.replace('<worksheet', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'); }
+      linkIn(path, REL_COMMENTS, `../comments${n}.xml`);
+      doc = placePart(doc, 'legacyDrawing', `<legacyDrawing r:id="${linkIn(path, REL_VML, `../drawings/vmlDrawing${n}.vml`)}"/>`);
       types = addTypes(types, [['vml', 'application/vnd.openxmlformats-officedocument.vmlDrawing']], [[`/xl/comments${n}.xml`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml']]);
     }
+    if (extras.charts !== undefined && extras.charts.length > 0) {
+      drawings += 1;
+      const drawing = `xl/drawings/drawing${String(drawings)}.xml`;
+      const parts = extras.charts.map((chart) => {
+        charts += 1;
+        const name = `charts/chart${String(charts)}.xml`;
+        files[`xl/${name}`] = strToU8(chart.xml);
+        types = addTypes(types, [], [[`/xl/${name}`, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml']]);
+        return linkIn(drawing, REL_CHART, `../${name}`);
+      });
+      files[drawing] = strToU8(drawingXml(extras.charts, parts));
+      types = addTypes(types, [], [[`/${drawing}`, 'application/vnd.openxmlformats-officedocument.drawing+xml']]);
+      doc = placePart(doc, 'drawing', `<drawing r:id="${linkIn(path, REL_DRAWING, `../drawings/drawing${String(drawings)}.xml`)}"/>`);
+    }
+    if (/ r:id="/.test(doc) && !/xmlns:r="/.test(/<worksheet[^>]*>/.exec(doc)?.[0] ?? '')) { doc = doc.replace('<worksheet', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'); }
     files[path] = strToU8(doc);
   });
   if (added.length > 0) {

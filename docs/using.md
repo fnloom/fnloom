@@ -593,7 +593,7 @@ happens, each message with who wrote it.
   sheet, document or deck come from the widgets system. A sheet can look finished, and the look goes into its picture
   and its Excel file: number formats, fonts, borders, merged titles, banded tables with totals and filter buttons,
   colours that follow the values (colour scales, data bars, icons, over-limit cells in red), dropdowns and input
-  limits, notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
+  limits, charts (Excel's own, over the same cells), notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
   A document can have its own page and look: a theme (classic, modern, report, memo) with your accent, fonts and
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
   numbered headings ("make it a formal report with a title page and page numbers"). In the
@@ -614,7 +614,7 @@ happens, each message with who wrote it.
   `.ods` without the colours that follow the values). A formula we can't work out keeps its last value. Macros are never
   run, and nothing outside the file is fetched. Save an old `.ppt` or `.xls` as `.pptx` or `.xlsx` first.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
-  (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
+  (even a gradient), text and title colours, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such
   as three columns, a comparison, a big number and an agenda. Ask for them in words ("dark theme in our brand orange,
   logo bottom right"). The PowerPoint file names the deck's fonts, so a computer without them shows a close stand-in.

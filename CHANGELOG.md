@@ -73,6 +73,15 @@ same version.
   colours come along, and a formula our engine can't work out keeps its last value. **OpenDocument spreadsheets**
   (`.ods`) come with values, formulas, merges, formats, names, notes, dropdowns and charts. Old `.xls` and binary `.xlsb`
   files say to save them as `.xlsx`.
+- **A sheet's charts are in its Excel file**, as Excel's own over the same cells, in their kind, colours, axis and labels, so
+  they follow the numbers there and come back when the file is imported (a waterfall and a pareto as plain columns).
+- **Charts on a dark deck are drawn on the slide's background**, with axes, legends and captions that read there, in PDF,
+  PNG, PowerPoint and HTML; they stood in a white box.
+- A deck's tables are as wide as the slide in every format, their columns sized by what they hold; and slide titles have
+  more room under them where the slide has it to spare.
+- **`titleColor`** in a deck's look (`artifacts/deck_style`) gives the slide titles a colour of their own; imported decks keep
+  theirs. An import also says when a background became one colour in place of a gradient, picture or pattern.
+- A chart fence takes `"asOf": false`, which leaves out the "data as of" line; imported charts have it.
 - A deck exported to PowerPoint has real title placeholders (its outline view and screen readers find them), and its
   pictures carry their descriptions.
 - A sheet's chart whose first column is years or dates is drawn as a chart; it was drawn as a table.

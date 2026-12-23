@@ -3,6 +3,7 @@
  * which of our charts it is, its look in our terms, and its series with the ranges and the numbers they were saved
  * with. Read for presentations and spreadsheets alike; nothing it points to outside the file is followed.
  */
+import { CHART_COLOURS } from '@fnloom/system-widgets';
 import type { Document, Element, ParentNode } from 'domhandler';
 import { textContent } from 'domutils';
 import { hexColor } from '../../shared/deck-look.ts';
@@ -131,6 +132,15 @@ function legendOf(chart: Element | undefined): ChartStyle['legend'] {
   return place === 't' ? 'top' : place === 'b' ? 'bottom' : 'right';
 }
 
+/** A format of plain numbers with words around (`General" kg"`) as our template (`{value} kg`), and any other as it is. */
+function templateOf(format: string): string {
+  const match = /^(?:"([^"{}]*)")?general(?:"([^"{}]*)")?$/i.exec(format);
+  return match === null || (match[1] ?? match[2]) === undefined ? format : `${match[1] ?? ''}{value}${match[2] ?? ''}`;
+}
+
+/** Whether colours are the ones our charts have when nobody chose any: a chart of ours that came back. */
+const isPlain = (colors: readonly string[]) => colors.every((colour, index) => colour === CHART_COLOURS[index % CHART_COLOURS.length]);
+
 /** The value axis's title, format and ends. */
 function axisOf(plot: Element | undefined, values: Element | undefined): ChartStyle['axis'] {
   // a scatter chart has two value axes: the second is the upright one
@@ -138,7 +148,7 @@ function axisOf(plot: Element | undefined, values: Element | undefined): ChartSt
   const format = down(axis, 'numFmt');
   const cached = [...walk(values)].find((one) => local(one) === 'formatCode');
   const code = format?.attribs['sourceLinked'] === '1' && cached !== undefined ? textContent(cached) : format?.attribs['formatCode'];
-  const section = code?.split(';')[0]?.trim() ?? '';
+  const section = templateOf(code?.split(';')[0]?.trim() ?? '');
   const title = words(down(axis, 'title')).slice(0, 80);
   const min = num(down(axis, 'scaling/min'), 'val');
   const max = num(down(axis, 'scaling/max'), 'val');
@@ -184,7 +194,7 @@ export function readChart(doc: Document | undefined, named: NamedColour): ChartP
   const title = said !== '' ? said : down(chart, 'title') !== undefined && series.length === 1 ? series[0]?.name : undefined;
   return {
     ...(type === undefined ? {} : { type }), ...(how === undefined ? {} : { how }), ...(title === undefined ? {} : { title: title.slice(0, 120) }),
-    style: { ...(colors.length === 0 || colors.length < colours.length ? {} : { colors }), ...(legend === undefined ? {} : { legend }), ...(axis === undefined ? {} : { axis }), ...(labels ? { labels: true } : {}) },
+    style: { ...(colors.length < colours.length || isPlain(colors) ? {} : { colors }), ...(legend === undefined ? {} : { legend }), ...(axis === undefined ? {} : { axis }), ...(labels ? { labels: true } : {}) },
     series,
   };
 }
