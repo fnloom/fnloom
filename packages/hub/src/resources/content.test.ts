@@ -25,6 +25,16 @@ async function rig(options: { answers?: boolean } = {}) {
 }
 
 describe('resources as message content', () => {
+  it('tells a model why a workbook can\'t be read, never sending it as an empty text', async () => {
+    const r = await rig();
+    const old = ResourceUri.parse('file://main/budget.xls');
+    r.raw.serve({ stat: statOf(old, { format: 'excel', mime: 'application/vnd.ms-excel' }), bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) });
+    const parts = await r.content.parts(old, model(['chat']), who);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ type: 'text', name: 'budget.xls' });
+    expect(parts[0]?.content).toContain('save it as .xlsx or CSV');
+  });
+
   it('sends an image as an image to a model that sees', async () => {
     const r = await rig();
     const [part] = await r.content.parts(r.image, model(['chat', 'vision']), who);

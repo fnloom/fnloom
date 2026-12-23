@@ -114,6 +114,9 @@ export class FormMessageContent implements MessageContent {
         const count = primary.version.pages.length;
         return await this.#pictures(record, model, Array.from({ length: Math.min(count, PICTURE_PAGES) }, (_, i) => i + 1), count);
       }
+      // a file that can't be read says why, never an empty text
+      const problem = primary.text === '' ? this.#o.forms.problem(record) : undefined;
+      if (problem !== undefined) { throw new Error(problem); }
       return [this.#text(record, primary.text, primary.form)];
     } catch (error) {
       this.#o.log.warn('resources.content.fallback', { uri, model: model.id, error: messageOf(error) });

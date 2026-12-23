@@ -121,6 +121,8 @@ export interface FormService {
    * model-made one when `make` allows), or the raw text.
    */
   primary(uri: ResourceUri, who: Asking, options?: { make?: boolean; signal?: AbortSignal }): Promise<PrimaryText>;
+  /** What is wrong with a snapshot's file, when converting it said so (a password, an old format), in words for a person. */
+  problem(record: ResourceRecord & { readonly raw: ContentRef }): string | undefined;
   /** The text of a form (a converted version's text, a description, a transcript). */
   text(form: FormRecord): Promise<string>;
   /** A converted form's version, parsed with its schema. */

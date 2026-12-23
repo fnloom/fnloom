@@ -1,6 +1,8 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { ResourceChange } from '@fnloom/core';
 import { createDefaultResourceRegistry } from '@aeye/resources/default';
+import { createDocumentRegistry } from '@fnloom/sdk/server/documents';
+import { pdfFile, workbookFile } from '@fnloom/sdk/server/documents/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AeyeDocuments, linkPath, plainText, toResourceLink } from './documents.ts';
 import { FileService } from './files.ts';
@@ -242,6 +244,16 @@ describe('AeyeDocuments', () => {
     await writeFile(`${tmp.path}/broken.pdf`, 'not really a pdf');
     await expect(documents.read(`${tmp.path}/broken.pdf`)).rejects.toThrow();
     expect(await readFile(`${tmp.path}/broken.pdf`, 'utf8')).toBe('not really a pdf');
+  });
+
+  it('reads workbooks and pdfs, and says why one can\'t be read', async () => {
+    const documents = new AeyeDocuments(createDocumentRegistry());
+    await writeFile(`${tmp.path}/book.xlsx`, workbookFile({ Q1: [['item', 'cost'], ['desk', 120]] }));
+    expect((await documents.read(`${tmp.path}/book.xlsx`)).text).toContain('| desk | 120 |');
+    await writeFile(`${tmp.path}/report.pdf`, pdfFile([['Page one'], ['Page two']]));
+    expect(await documents.read(`${tmp.path}/report.pdf`)).toMatchObject({ format: 'pdf', text: 'Page one\n\nPage two' });
+    await writeFile(`${tmp.path}/old.xls`, new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+    await expect(documents.read(`${tmp.path}/old.xls`)).rejects.toThrow('save it as .xlsx or CSV');
   });
 
   it('tells text bytes from binary ones', () => {

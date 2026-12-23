@@ -3,6 +3,22 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### Security
+
+- **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
+  CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
+  `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
+  with `pdfjs-dist` 6.5; workbooks with a small reader of our own over `fflate` and `numfmt`, which gives the same tables
+  and number formats. Text from PDFs keeps the spaces between columns that used to run together.
+- **Each document has limits**: what it may unpack to (512 MB), its cells, pages and text, and two minutes to read it.
+- **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
+  a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
+  programs export, still read.)
+- For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
+  these readers; use it instead of `createDefaultResourceRegistry()`.
+
 ## 0.14.1 (2026-12-19)
 
 Fixes for data fns on Postgres, chats and agents on Gemini models, and authoring agents that gave up after a few failed

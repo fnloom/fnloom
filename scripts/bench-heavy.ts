@@ -18,7 +18,7 @@ import { performance } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
 import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
 import { createLogger } from '@ayepi/log';
-import * as XLSX from 'xlsx';
+import { workbookFile } from '@fnloom/sdk/server/documents/testing';
 import { WorkerBroker } from '../packages/hub/src/workers/broker.ts';
 import { workersEnv } from '../packages/hub/src/workers/env.ts';
 import { HubTasks } from '../packages/hub/src/workers/hub-tasks.ts';
@@ -66,9 +66,8 @@ try {
   if (!broker.serves('hub/convert')) throw new Error('the worker did not connect');
 
   if (wanted('sheet')) {
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(Array.from({ length: 50_000 }, (_, i) => ({ id: i, name: `Item ${i}`, group: `G${i % 37}`, qty: i % 91, price: (i * 7) % 1000 / 10, a: `a${i}`, b: i * 3, c: `c${i % 11}`, d: i % 2 === 0, e: `row ${i}` }))), 'Sheet');
-    const bytes = new Uint8Array(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
+    const items = Array.from({ length: 50_000 }, (_, i) => [i, `Item ${i}`, `G${i % 37}`, i % 91, (i * 7) % 1000 / 10, `a${i}`, i * 3, `c${i % 11}`, i % 2 === 0, `row ${i}`]);
+    const bytes = workbookFile({ Sheet: [['id', 'name', 'group', 'qty', 'price', 'a', 'b', 'c', 'd', 'e'], ...items] });
     const input = { type: 'excel', location: 'bench.xlsx', name: 'bench.xlsx', maxRows: 5_000 };
     for (const [where, on] of [['in the hub', false], ['on a worker', true]] as const) {
       onWorkers = on;

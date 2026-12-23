@@ -21,6 +21,7 @@ import {
   CONVERTED_VERSION_MIME, ConvertedKind, ConvertedVersion, isConvertedKind, messageOf, mimeOfName, sniffMime, UNKNOWN_MIME, type ContentRef, type FormKind, type FormOffer, type FormRecord, type MadeFormKind,
   type ResourceForms, type ResourceRecord, type ResourceUri,
 } from '@fnloom/core';
+import { DocumentError } from '@fnloom/sdk/server/documents';
 import type { ContentStore } from '../api/index.ts';
 import { allRows } from '../store/rows.ts';
 import type { PrimaryText } from '../index/index.ts';
@@ -29,8 +30,8 @@ import type { ResourcesEnv } from './env.ts';
 import type { Asking, Converters, FormModels, FormService } from './index.ts';
 import type { ChatInstanceReads } from './chat-instances.ts';
 import type { RawReader } from './raw.ts';
-import type { HubTasks } from '../workers/hub-tasks.ts';
-import { ConvertOutput, TASK_VERSION } from '../workers/tasks.ts';
+import { TaskFailed, type HubTasks } from '../workers/hub-tasks.ts';
+import { ConvertOutput, DOCUMENT_ERROR, TASK_VERSION } from '../workers/tasks.ts';
 import { estimateTokens, familyOfStat, isHubUri, kindsOf, madeKindsFor, primaryOf, textOf } from './rules.ts';
 
 /** A resource record whose raw content is in the store. */
@@ -46,6 +47,11 @@ const PRIORITY: Readonly<Record<Urgency, number>> = { interactive: 1, background
 interface ConvertFor {
   readonly who?: Asking | undefined;
   readonly signal?: AbortSignal | undefined;
+}
+
+/** What is wrong with a file, from the error of a converter that says so in words for the person who added it (`DocumentError`). */
+function problemOf(error: unknown): string | undefined {
+  return error instanceof DocumentError || (error instanceof TaskFailed && error.kind === DOCUMENT_ERROR) ? error.message : undefined;
 }
 
 /** How many declined conversions are remembered (raw hash and type), oldest forgotten first. */
@@ -94,8 +100,8 @@ export class StoreFormService implements FormService {
   readonly #fetching = new Map<string, Promise<Snapshot>>();
   readonly #converting = new Map<string, Promise<FormRecord | undefined>>();
   readonly #making = new Map<string, Promise<FormRecord>>();
-  /** Raw hashes and types whose converters declined (or failed): their raw text is the LLM-ready form. */
-  readonly #declined = new Set<string>();
+  /** Raw hashes and types whose converters declined (or failed): their raw text is the LLM-ready form. With what is wrong with it, when that was said. */
+  readonly #declined = new Map<string, string | undefined>();
 
   constructor(options: StoreFormServiceOptions) {
     this.#o = options;
@@ -140,7 +146,8 @@ export class StoreFormService implements FormService {
     const form = isConvertedKind(kind) ? await this.#converted(record, 'interactive', { who }) : await this.#made(record, kind, who);
     if (form?.kind !== kind) {
       const has = kindsOf(await this.#current(record));
-      throw reject(404, 'NO_FORM', `${uri} has no ${kind} form${has.length === 0 ? '' : ` (it has ${has.join(', ')})`}`);
+      const problem = isConvertedKind(kind) ? this.problem(record) : undefined;
+      throw reject(404, 'NO_FORM', `${uri} has no ${kind} form${has.length === 0 ? '' : ` (it has ${has.join(', ')})`}${problem === undefined ? '' : `. ${problem}`}`);
     }
     await this.#note(record, await this.#current(record));
     return form;
@@ -164,6 +171,10 @@ export class StoreFormService implements FormService {
     } finally {
       await this.#note(record, await this.#current(record));
     }
+  }
+
+  problem(record: Snapshot): string | undefined {
+    return this.#declined.get(this.#declinedKey(record.raw.hash, this.#typeOf(record)));
   }
 
   async text(form: FormRecord): Promise<string> {
@@ -213,18 +224,20 @@ export class StoreFormService implements FormService {
     const { hash } = record.raw;
     const found = (await allRows(this.#o.store.table('forms'), { where: { hash } })).find((form) => isConvertedKind(form.kind) && current.includes(form.converter));
     if (found !== undefined) { return found; }
-    const declined = `${hash}:${type}:${current.join(',')}`;
+    const declined = this.#declinedKey(hash, type);
     if (this.#declined.has(declined)) { return undefined; }
     return this.#once(this.#converting, `${hash}:${type}`, urgency, async () => {
       const { content, store, clock, log } = this.#o;
+      let problem: string | undefined;
       let made: { readonly kind: string; readonly converter: string; readonly json: Uint8Array; readonly chars: number; readonly tokens: number } | undefined;
       try {
         made = await this.#convert(record, type, urgency, purpose);
       } catch (error) {
         log.warn('resources.convert.failed', { uri: record.uri, hash, type, error: messageOf(error) });
+        problem = problemOf(error);
         made = undefined;
       }
-      if (made === undefined) { this.#decline(declined); return undefined; }
+      if (made === undefined) { this.#decline(declined, problem); return undefined; }
       const form: FormRecord = {
         hash, kind: ConvertedKind.parse(made.kind), converter: made.converter, content: await content.put(made.json, CONVERTED_VERSION_MIME),
         chars: made.chars, tokens: made.tokens, createdAt: clock(),
@@ -309,11 +322,16 @@ export class StoreFormService implements FormService {
     return this.#o.content.read(ref, 0, ref.size);
   }
 
-  /** Remember a declined conversion, forgetting the oldest past the cap. */
-  #decline(key: string): void {
-    this.#declined.add(key);
+  /** What a declined conversion is remembered by: the content, its type and the converters asked. */
+  #declinedKey(hash: string, type: string): string {
+    return `${hash}:${type}:${this.#o.converters.current(type).join(',')}`;
+  }
+
+  /** Remember a declined conversion (and what was wrong with the file, when that was said), forgetting the oldest past the cap. */
+  #decline(key: string, problem: string | undefined): void {
+    this.#declined.set(key, problem);
     if (this.#declined.size > DECLINED_KEPT) {
-      const [oldest] = this.#declined;
+      const [oldest] = this.#declined.keys();
       if (oldest !== undefined) { this.#declined.delete(oldest); }
     }
   }

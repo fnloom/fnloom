@@ -1,4 +1,5 @@
 import type { ConvertedVersion } from '@fnloom/core';
+import { pdfFile, workbookFile } from '@fnloom/sdk/server/documents/testing';
 import { describe, expect, it } from 'vitest';
 import { capTables, LIBRARY_CONVERTER, RegistryConverters, tableRowCounts } from './converters.ts';
 import { bytes } from './testing.ts';
@@ -23,6 +24,17 @@ describe('converting with @aeye/resources', () => {
     if (made?.version.kind !== 'table') { return; }
     expect(made.version.tables[0]?.rows).toHaveLength(3);
     expect(tableRowCounts(made.version)).toEqual([5]);
+  });
+
+  it('makes tables of a workbook and pages of a pdf with our own converters, under the library\'s ids', async () => {
+    const book = await converters.convert({ bytes: workbookFile({ Q1: [['item', 'cost'], ['desk', 120], ['lamp', 30], ['chair', 80], ['rug', 60]] }), type: 'excel', location: 'hub://resources/a.xlsx', name: 'a.xlsx' });
+    expect(book?.converter).toBe(`${LIBRARY_CONVERTER}:workbook-tables`);
+    expect(converters.current('excel')).toEqual([book?.converter]);
+    expect(book?.version).toMatchObject({ kind: 'table', tables: [{ name: 'Q1', headers: ['item', 'cost'], rows: [['desk', '120'], ['lamp', '30'], ['chair', '80']] }], metadata: { sheets: ['Q1'], tableRows: [4] } });
+    const pdf = await converters.convert({ bytes: pdfFile([['One'], ['Two']]), type: 'pdf', location: 'hub://resources/a.pdf', name: 'a.pdf' });
+    expect(pdf?.converter).toBe(`${LIBRARY_CONVERTER}:pdf-pages`);
+    expect(converters.current('pdf')).toEqual([pdf?.converter]);
+    expect(pdf?.version).toMatchObject({ kind: 'pages', pages: ['One', 'Two'], metadata: { pageCount: 2 } });
   });
 
   it('leaves raw text formats alone', async () => {

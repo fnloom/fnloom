@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeFiles, ViteBuilder } from '@fnloom/build';
 import { SystemName } from '@fnloom/core';
-import { createDefaultResourceRegistry } from '@aeye/resources/default';
+import { createDocumentRegistry } from '@fnloom/sdk/server/documents';
 import { AllowlistProxy, CrashPolicy, RESTART_CODE, endpointOf, loggedHost, placeFolders, rendererFolder, scrubbedEnv, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { SNAPSHOT_DEFAULTS, fs } from '../shared/index.ts';
 import { CommandChanges } from './changes.ts';
@@ -125,7 +125,7 @@ const server = createFsImpl({
   comments: new CommentStore({ folder: join(dataDir, 'comment-photos') }),
   filesGit: new GitView({ exec: gitExec, timeout: settings.FS_GIT_WORK_TIMEOUT }),
   metrics,
-  documents: new AeyeDocuments(createDefaultResourceRegistry()),
+  documents: new AeyeDocuments(createDocumentRegistry()),
   restarter,
   watch: watchFolder,
   changes,

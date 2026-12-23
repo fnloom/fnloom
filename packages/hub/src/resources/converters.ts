@@ -1,12 +1,12 @@
 /**
- * Converting raw content with `@aeye/resources`: one shared registry (`createDefaultResourceRegistry`) for the whole
- * hub, so a markdown page looks the same whichever path read it. A converted version is the library's own
+ * Converting raw content with `@aeye/resources`: one shared registry for the whole hub (`createDocumentRegistry`, which
+ * reads workbooks and pdfs with our own converters), so a markdown page looks the same whichever path read it. A converted version is the library's own
  * `ResourceVersion` (core's `ConvertedVersion`), stored as JSON. Tables are capped at `FNLOOM_TABLE_ROWS` rows each,
  * with the real counts kept in the version's metadata (`TableCounts`), so a huge sheet never fills a form.
  */
 import { CODE_TYPES, type ResourceRegistry, type ResourceSource } from '@aeye/resources';
-import { createDefaultResourceRegistry } from '@aeye/resources/default';
 import { type CodeFormat, type ConvertedVersion, Section } from '@fnloom/core';
+import { createDocumentRegistry } from '@fnloom/sdk/server/documents';
 import { z } from 'zod';
 import type { Converters } from './index.ts';
 
@@ -37,7 +37,7 @@ export function capTables(version: ConvertedVersion, maxRows: number): Converted
 export interface RegistryConvertersOptions {
   /** Rows kept per table (`FNLOOM_TABLE_ROWS`). */
   readonly maxRows: number;
-  /** The registry to convert with (default: the library's built-ins). */
+  /** The registry to convert with (default: `createDocumentRegistry`'s). */
   readonly registry?: ResourceRegistry;
 }
 
@@ -47,7 +47,7 @@ export class RegistryConverters implements Converters {
   readonly #maxRows: number;
 
   constructor(options: RegistryConvertersOptions) {
-    this.#registry = options.registry ?? createDefaultResourceRegistry();
+    this.#registry = options.registry ?? createDocumentRegistry();
     this.#maxRows = options.maxRows;
   }
 

@@ -154,8 +154,14 @@ export class FormReader implements ResourceReader {
     const wanted = asked ?? record.primary ?? 'raw';
     if (wanted === 'raw' || hasForm(record, wanted, forms)) { return { form: wanted }; }
     const instead = record.primary ?? kindsOf(forms)[0];
-    if (instead === undefined) { throw reject(404, 'NO_FORM', lacking(record.uri, wanted, forms, offers)); }
+    if (instead === undefined) { throw reject(404, 'NO_FORM', `${lacking(record.uri, wanted, forms, offers)} ${this.#problem(record)}`.trimEnd()); }
     return { form: instead, note: insteadNote(record.uri, wanted, instead, forms) };
+  }
+
+  /** What is wrong with a resource's file, as a sentence to go before what can be done about it; empty when nothing is known. */
+  #problem(record: ResourceRecord): string {
+    const problem = record.raw === undefined ? undefined : this.#o.forms.problem({ ...record, raw: record.raw });
+    return problem === undefined ? '' : `${problem} `;
   }
 
   /** A picked form's text, the raw text of binary content giving way to a form the resource has (or a refusal naming them). */
@@ -165,8 +171,8 @@ export class FormReader implements ResourceReader {
     const instead = kindsOf(forms)[0];
     const read = instead === undefined ? undefined : await this.#formText(record, instead, forms, who);
     if (instead === undefined || read === undefined) {
-      const raw = (await this.#o.forms.snapshot(record.uri, who)).raw;
-      throw reject(422, 'NOT_TEXT', `${record.uri} is ${raw.mime}, not text. ${lacking(record.uri, 'raw', forms, offers)}`);
+      const snapshot = await this.#o.forms.snapshot(record.uri, who);
+      throw reject(422, 'NOT_TEXT', `${record.uri} is ${snapshot.raw.mime}, not text. ${this.#problem(snapshot)}${lacking(record.uri, 'raw', forms, offers)}`);
     }
     return { chosen: read, note: insteadNote(record.uri, asked ?? 'raw', instead, forms) };
   }

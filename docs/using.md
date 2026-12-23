@@ -915,6 +915,10 @@ fnloom Enterprise adds sign-in through your company's provider and more than 10 
 
 ## Big files and workers
 
+Excel workbooks read as tables (`.xlsx`, `.xlsm`; save an old `.xls` as `.xlsx` or CSV first) and PDFs as the text of each page.
+A file with a password, or one past the limits of what is read at once (512 MB unpacked, ten million cells, 20,000 pages,
+two minutes), isn't read, and reading it says why.
+
 Converting a large spreadsheet, PDF or Word file, reading the pages of a scanned PDF, and packing or unpacking a
 system happen in worker processes beside the hub, so chats and pages keep answering meanwhile. `fnloom start` keeps two
 (one on a machine with 4 cores or fewer, `FNLOOM_WORKERS_LOCAL`), and they keep running when the hub restarts; when
