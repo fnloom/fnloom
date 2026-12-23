@@ -172,6 +172,7 @@ function fakeSystem(): { system: SystemClient<ArtifactsContract['defs']>; runs: 
     deck_outline: start('deck_outline'), deck_read_slide: start('deck_read_slide'), deck_replace_slide: start('deck_replace_slide'), deck_insert_slide: start('deck_insert_slide'),
     deck_move_slide: start('deck_move_slide'), deck_remove_slide: start('deck_remove_slide'), deck_notes: start('deck_notes'), deck_style: start('deck_style'), deck_brand: start('deck_brand'),
     page_outline: start('page_outline'), page_read: start('page_read'), page_edit: start('page_edit'),
+    templates: start('templates'), template_slots: start('template_slots'), from_template: start('from_template'), template_set: start('template_set'),
   };
   // the config page's checks answer nothing here (config.test.ts gives its own)
   const unanswered = <R>(): Delivery<R> => { const result = Promise.reject(new Error('no config actions here')); result.catch(() => undefined); return { id: undefined, status: 'failed', result }; };
@@ -370,6 +371,15 @@ describe('the Artifacts page', () => {
     Object.defineProperty(input.element, 'files', { value: [new File([], 'empty.docx')] });
     await input.trigger('change');
     expect(wrapper.get('[role=alert]').text()).toBe('This file is empty.');
+    // a template is made from an artifact, not a file
+    query['library'] = 'templates';
+    await flushPromises();
+    for (const gone of ['artifacts-upload', 'artifacts-files', 'import-cards']) { expect(wrapper.find(`[data-testid=${gone}]`).exists()).toBe(false); }
+    await zone.trigger('dragover', { dataTransfer: { types: ['Files'], files: [] } });
+    expect(zone.classes()).not.toContain('dragging');
+    query['library'] = '';
+    await flushPromises();
+    expect(wrapper.find('[data-testid=import-cards]').exists()).toBe(true);
   });
 
   it('says when an artifact is gone', async () => {

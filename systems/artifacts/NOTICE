@@ -1,3 +1,7 @@
+The artifacts system's Typst functions for text beside a picture and for columns (server/markdown/flow.typ.ts) are
+adapted from the wrap-it package 0.1.1 by Nathan Jessurun (https://github.com/ntjess/wrap-it), which is dedicated to the
+public domain under the Unlicense (https://unlicense.org).
+
 The artifacts system carries these fonts in its bundle (server/render/inter.gen.ts and deck-fonts.gen.ts), each
 under the SIL Open Font License, Version 1.1, whose text follows.
 

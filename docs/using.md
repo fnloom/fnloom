@@ -596,7 +596,10 @@ happens, each message with who wrote it.
   limits, notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
   A document can have its own page and look: a theme (classic, modern, report, memo) with your accent, fonts and
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
-  numbered headings ("make it a formal report with a title page and page numbers"). The Word file keeps them as
+  numbered headings ("make it a formal report with a title page and page numbers"). In the
+  text: pictures at a size, on a side with the text beside them, with numbered captions; tables with a look, column
+  widths and merged cells; coloured boxes, columns, alignment and spacing. A Markdown export turns all of that into
+  plain Markdown that reads well anywhere; ask for the source to keep it exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
   OpenDocument, RTF, EPUB, PDF and Markdown files become documents, Excel and CSV files sheets, HTML files pages, Mermaid
@@ -609,6 +612,12 @@ happens, each message with who wrote it.
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such
   as three columns, a comparison, a big number and an agenda. Ask for them in words ("dark theme in our brand orange,
   logo bottom right"). The PowerPoint file names the deck's fonts, so a computer without them shows a close stand-in.
+  **Templates:** open something you make often, write `{{client}}` where a value goes and `{{#each items}}…{{/each}}` around
+  what repeats (or ask the chat to), and pick **Save as template**: check each slot's type, what to ask for it, and add
+  a guide. It is then in the **Templates** tab, where **Use template** asks for the values in a form, or **Fill with the
+  agent** opens a chat with a copy and the agent fills it from what you say; in any chat, "make an invoice from my
+  template" does the same. In a sheet, put `{{#each items}}` in the row's first cell and `{{/each}}` in its last, and write
+  sums over it as a range (`=SUM(B2:B2)`): they grow with the rows. Share a template to let others use it.
 - **Charts:** every chart comes from the widgets system, which `fnloom system install database` installs with it.
   When a fn returns rows, the result's 3-dot menu → **Settings** offers the charts that fit them (bars, lines, pies,
   calendars, timelines, networks, trees, gauges, candles, ranges, profiles, progress and more, each with its styles).

@@ -13,7 +13,7 @@
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "typescript": "~5.9",
-    "vite": "^8.3.6",
+    "vite": "^8.4.5",
     "zod": "^4.6.7"
   },
   "peerDependencies": {

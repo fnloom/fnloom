@@ -124,7 +124,7 @@ describe('artifacts', () => {
     expect(artifacts.name).toBe(packageManifest.name);
     const manifest = await manifestOf(artifacts, { version: '0.1.0' });
     expect(manifest.types.find((type) => type.name === 'Artifact')?.records).toMatchObject({ shape: 'table', owner: 'person', search: { text: ['title', 'about', 'text'], embed: true } });
-    expect(manifest.groups?.map((group) => group.name)).toEqual(['artifacts', 'documents', 'diagrams', 'sheets', 'decks', 'pages']);
+    expect(manifest.groups?.map((group) => group.name)).toEqual(['artifacts', 'documents', 'diagrams', 'sheets', 'decks', 'pages', 'templates']);
     expect(manifest.fns.map((fn) => fn.name)).toContain('doc_replace_section');
   });
 
@@ -580,7 +580,7 @@ describe('artifacts events', () => {
   it('declares every event with a valid sample, and no record events for its types', async () => {
     for (const [name, def] of Object.entries(artifactsEvents)) { expect(eventDecl(name, def).name).toBe(name); }
     const manifest = await manifestOf(artifacts, { version: '0.1.0' });
-    expect(manifest.types.map((type) => type.records?.events)).toEqual([false, false]);
+    expect(manifest.types.filter((type) => type.records !== undefined).map((type) => type.records?.events)).toEqual([false, false]);
   });
 
   it('tells an artifact made, changed once per run in a while, broken, reverted, exported, shared, copied and deleted', async () => {

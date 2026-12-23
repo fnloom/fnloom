@@ -105,6 +105,8 @@ export function pictureNodes(place: PicturePlace, context: InlineContext, where:
     ...(place.float !== undefined ? [`float=${place.float}`] : extra.align === undefined ? [] : [`align=${extra.align}`]),
     ...(caption === undefined || caption.numbered ? [] : ['.unnumbered']),
   ];
+  // a caption shows only on a picture with attributes when nothing else in the document has any
+  if (caption !== undefined && attributes.length === 0) { attributes.push('width=100%'); }
   return [{ type: 'image', url: uri, alt, ...(caption === undefined ? {} : { title: caption.text }) }, ...(attributes.length === 0 ? [] : [raw(`{${attributes.join(' ')}}`)])];
 }
 

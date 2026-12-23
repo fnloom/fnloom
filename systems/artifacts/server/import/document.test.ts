@@ -97,6 +97,11 @@ describe('a tree written as a document', () => {
     expect(write(picture, caption('Figure 3: The "plan"'), caption('Table 1. Costs'), table)).toBe('![Plan](hub://resources/artifacts/rec_1/p.png "The \\"plan\\""){width=50% align=center}\n\n:::table{caption="Costs"}\n| A |\n| - |\n| b |\n:::\n');
     expect(write(picture, caption('The plan'))).toContain('"The plan"){width=50% align=center .unnumbered}');
     expect(write(caption('About nothing'))).toBe('About nothing\n');
+    // pictures in one line show no caption, so with one each stands alone; without a size a caption still needs attributes to show
+    const two: Block = { kind: 'paragraph', align: 'center', inlines: [{ kind: 'picture', picture: 'a.png' }, text(' '), { kind: 'picture', picture: 'b.png' }] };
+    expect(write(two, caption('Figure 1: Both'))).toBe('![](hub://resources/artifacts/rec_1/a.png){align=center}\n\n![](hub://resources/artifacts/rec_1/b.png "Both"){align=center}\n');
+    expect(write(two)).toBe(':::center\n![](hub://resources/artifacts/rec_1/a.png) ![](hub://resources/artifacts/rec_1/b.png)\n:::\n');
+    expect(write(para({ kind: 'picture', picture: 'a.png' }), caption('Figure 1: One'))).toBe('![](hub://resources/artifacts/rec_1/a.png "One"){width=100%}\n');
   });
 
   it('turns pages, sets columns and breaks pages as the file does', () => {
@@ -178,6 +183,8 @@ describe('files as documents', { timeout: 90_000 }, () => {
     expect((await written('lists.docx', word('lists.docx'))).source).toContain('1. Boats\n   1. Sail\n   2. Motor\n      1. Small\n2. Berths\n\nBetween the lists.\n\n1. Open\n   1. Lift the lid\n2. Close\n\n> A quoted line.\n>\n> It goes on.');
     // a template reads as the document it makes
     expect((await written('letter.dotx', word('letter.dotx'))).source).toContain('margins:\n  x: 3.18cm\n  y: 2.54cm\ntheme: classic');
+    // its text's style has both edges straight, which that theme does by itself
+    expect((await written('letter.dotx', word('letter.dotx'))).source).not.toContain('justify');
     expect((await written('report.rtf', word('report.rtf'))).source).toContain('Fees rose by twelve percent[^1].');
   });
 
@@ -196,10 +203,16 @@ describe('files as documents', { timeout: 90_000 }, () => {
   it('makes documents that check clean and draw as HTML and PDF', async () => {
     const { source } = await written('report.docx', word('report.docx'));
     const check = await checkSource('document', source, { mermaid: () => Promise.resolve({ ok: true, type: 'x' }) }, 50);
-    expect(check.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
+    // only what a wide page's heading can't be: a section of its own
+    expect(check.problems.map((problem) => problem.message)).toEqual([expect.stringMatching(/^The heading "Wide" is inside :::landscape/)]);
     const { tree, front } = parseDoc(source);
     const html = toHtml(tree, front, 'Harbour review', { fences: new Map(), images: new Map([['hub://resources/artifacts/rec_1/picture-1.png', { dataUrl: 'data:image/png;base64,AA' }]]) });
     expect(html).toContain('<h1 class="title">Harbour review</h1>');
+    // what the writer says is what the exporters draw: a merged cell, widths, captions, a picture beside the text, centred words, a box, a wide page
+    expect(html).toMatch(/<td[^>]*colspan="2"[^>]*>30<\/td>/);
+    expect(html).toMatch(/Table 1<\/[a-z]+>: What was spent/);
+    expect(html).toMatch(/Figure 1<\/[a-z]+>: Boats by month/);
+    for (const drawn of [/<col [^>]*width/, /float: ?right|float-right/, /class="align-center"><p>Centred words/, /class="box[^>]*>\s*<p>Remember the tide tables/, /<section class="landscape">/]) { expect(html).toMatch(drawn); }
     expect(html).toContain('Words that look like *markup* # and [links](x) and :mark[this] and $5 to $6');
     expect(html).toContain('<p>::pagebreak</p>');
     const nothing = () => Promise.resolve(undefined);

@@ -3,7 +3,11 @@
  * returns the new source or a problem in words for the caller (an unknown key lists the keys there are). Keys come
  * from structure, so a key a model read from the outline still names the same section after edits elsewhere.
  */
-import { nodesIn, parseDoc, plainText, ROOT_SECTION, wordCount, type DocSection, type ParsedDoc } from './parse.ts';
+import { resolveDocLook } from '../../shared/doc-look.ts';
+import { calloutName } from './directives.ts';
+import { floats, labelsOf, onlyImage, type Label } from './figures.ts';
+import { headingsOf, startsPage } from './headings.ts';
+import { nodesIn, parseDoc, plainText, ROOT_SECTION, walkTree, wordCount, type DocSection, type ParsedDoc } from './parse.ts';
 
 /** An op's outcome: the new source, or why it can't be done. */
 export type OpResult = { readonly ok: true; readonly source: string } | { readonly ok: false; readonly problem: string };
@@ -72,6 +76,35 @@ export function outline(source: string): { title: string | undefined; words: num
   const words = doc.tree.children.reduce((sum, node) => sum + wordCount(plainText(node)), 0);
   const firstH1 = doc.sections.find((section) => section.level === 1)?.heading;
   return { title: doc.front.title ?? firstH1, words, sections, preamble };
+}
+
+/** What a section holds beyond its words; only what there is. */
+export interface SectionDetails {
+  readonly id?: string;
+  /** Whether it starts on a new page. */
+  readonly pageBreak?: true;
+  readonly figures?: number;
+  readonly tables?: number;
+  readonly callouts?: number;
+}
+
+/** The details of a document's outline: each section's id, page break and counts (in the order of its sections), and everything with an id. */
+export function outlineDetails(source: string): { sections: SectionDetails[]; labels: Label[] } {
+  const doc = parseDoc(source);
+  const look = resolveDocLook(doc.front);
+  const { children } = doc.tree;
+  const sections = doc.sections.map((section): SectionDetails => {
+    const own = nodesIn(doc, section.headingEnd, section.ownEnd).flatMap((node) => [...walkTree(node)]);
+    const at = children.findIndex((node) => node.type === 'heading' && node.position?.start.offset === section.start);
+    const heading = children[at];
+    const before = children[at - 1];
+    const breaks = (heading?.type === 'heading' && startsPage(heading, look)) || (before?.type === 'leafDirective' && before.name === 'pagebreak');
+    const figures = own.filter((node) => (node.type === 'code' && (node.lang === 'mermaid' || node.lang === 'widget')) || (node.type === 'paragraph' && (onlyImage(node) !== undefined || node.children.some((child) => child.type === 'image' && floats(child))))).length;
+    const tables = own.filter((node) => node.type === 'table').length;
+    const callouts = own.filter((node) => node.type === 'containerDirective' && calloutName(node) !== undefined).length;
+    return { ...(section.id === undefined ? {} : { id: section.id }), ...(breaks ? { pageBreak: true } : {}), ...(figures === 0 ? {} : { figures }), ...(tables === 0 ? {} : { tables }), ...(callouts === 0 ? {} : { callouts }) };
+  });
+  return { sections, labels: labelsOf(doc.tree, look, headingsOf(doc.tree, look)) };
 }
 
 /** One section's Markdown, with its sub-sections or not. */

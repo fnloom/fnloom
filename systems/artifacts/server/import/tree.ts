@@ -206,6 +206,8 @@ export interface LookHints {
   readonly footer?: RunningLine;
   /** The first page has a header and footer of its own (often none). */
   readonly differentFirstPage?: true;
+  /** The text's own style has both edges straight. */
+  readonly justify?: true;
   /** Headings are numbered (1, 1.1). */
   readonly numbered?: true;
   /** The file has a table of contents, left out of the blocks (we make our own). */

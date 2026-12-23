@@ -130,7 +130,7 @@ class Writer {
     const justified = paragraphs.filter((block) => block.align === 'justify').length;
     const logoUri = title?.logo ?? (look.logo === undefined ? undefined : this.#options.pictureUri(look.logo.picture));
     const front = frontMatterOf(this.#tree, {
-      title: title?.title, subtitle: title?.subtitle, titlePage: title?.ownPage === true, page: base, landscape: !portrait, columns, justify: justified * 2 > paragraphs.length, logo: logoUri,
+      title: title?.title, subtitle: title?.subtitle, titlePage: title?.ownPage === true, page: base, landscape: !portrait, columns, justify: look.justify === true ? !paragraphs.some((block) => block.align === 'left') : justified * 2 > paragraphs.length, logo: logoUri,
     }, this.#report);
     const body = markdownOf([...nodes, ...notes]);
     return { source: `${front.text}${body}`, ...(title === undefined ? {} : { title: title.title }), report: this.#report.done() };
@@ -230,7 +230,8 @@ class Writer {
       const notes = this.#remarks(block);
       if (nodes.length === 0 && notes.length === 0) { continue; }
       if (broken) { broken = false; breakBefore(nodes.length > 0 ? nodes : notes); }
-      const align = sideOf(block);
+      // pictures given a line each say their side themselves
+      const align = nodes.length > 1 && picturesOnly(block) !== undefined ? undefined : sideOf(block);
       if (block.kind === 'paragraph' && block.role === 'quote') { if (aligned !== undefined) { end(); } (quoted ??= []).push(...nodes); if (notes.length > 0) { end(); out.push(...notes); } continue; }
       if (align !== undefined && !isPageBreak(nodes[0])) {
         if (aligned?.align !== align) { end(); aligned = { align, nodes: [] }; }
@@ -283,10 +284,13 @@ class Writer {
       return children.length === 0 ? [] : [{ type: 'paragraph', children }];
     }
     const align = block.align === 'center' || block.align === 'right' ? block.align : undefined;
+    // pictures side by side stand in one line, which shows no caption: with one, each has a line of its own
+    if (pictures.length > 1 && (caption !== undefined || pictures.some((picture) => picture.caption !== undefined))) {
+      return pictures.flatMap((picture, index) => this.#paragraph({ kind: 'paragraph', inlines: [picture], ...(align === undefined ? {} : { align }) }, index === pictures.length - 1 ? caption : undefined));
+    }
     const children = pictures.flatMap((picture, index): PhrasingContent[] => {
       const own = picture.caption === undefined ? undefined : captionOf([{ kind: 'text', text: picture.caption }]);
-      const last = index === pictures.length - 1;
-      return [...(index === 0 ? [] : [{ type: 'text' as const, value: ' ' }]), ...pictureNodes(picture, this.#context, 'text', { align: pictures.length === 1 ? align : undefined, caption: last ? caption ?? own : own })];
+      return [...(index === 0 ? [] : [{ type: 'text' as const, value: ' ' }]), ...pictureNodes(picture, this.#context, 'text', { align: pictures.length === 1 ? align : undefined, caption: caption ?? own })];
     });
     return children.length === 0 ? [] : [{ type: 'paragraph', children }];
   }
@@ -376,7 +380,7 @@ function columnsOf(part: Part): number {
 
 /** The side a block's text is on, when a container must say so (a picture alone says it itself). */
 function sideOf(block: Block): 'center' | 'right' | undefined {
-  const align: Align | undefined = block.kind === 'paragraph' && block.role !== 'quote' && picturesOnly(block) === undefined ? block.align : undefined;
+  const align: Align | undefined = block.kind === 'paragraph' && block.role !== 'quote' && picturesOnly(block)?.length !== 1 ? block.align : undefined;
   return align === 'center' || align === 'right' ? align : undefined;
 }
 
