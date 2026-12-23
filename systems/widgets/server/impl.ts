@@ -209,7 +209,8 @@ export function createWidgetsImpl(deps: WidgetsDeps): SystemImpl<WidgetsContract
       },
       draw: {
         async run(input, ctx) {
-          const checked = DrawWidgetArgs.safeParse(input);
+          // as plain JSON: what a spec leaves out (a part of a chart's look) comes as undefined, which its result can't hold
+          const checked = DrawWidgetArgs.safeParse(jsonOf(input));
           if (!checked.success) { return ctx.invalid(checked.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }))); }
           const args = checked.data;
           if ((args.widget === undefined) === (args.spec === undefined)) { return ctx.invalid('Give either widget (a saved widget fn) or spec (a widget written inline), not both.'); }
