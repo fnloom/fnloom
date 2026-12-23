@@ -16,6 +16,8 @@ same version.
 - **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
   a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
   programs export, still read.)
+- **Updated for their security fixes**: `vite` 8.4.5 (a development server open to the network could be made to run code),
+  `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23, `tedious` 20.6 and `dompurify`.
 - For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
   these readers; use it instead of `createDefaultResourceRegistry()`.
 
