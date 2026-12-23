@@ -7,7 +7,7 @@ summary: "The system folder and the template: systems/template/.gitignore, syste
 question: "What does the system folder and the template say about systems/template/.gitignore, systems/template/README.md, systems/template/client/ConfigForm.vue, systems/template/client/config.test.ts,…?"
 when: "When the work needs what the system folder and the template says about systems/template/.gitignore, systems/template/README.md, systems/template/client/ConfigForm.vue, systems/template/client/config.test.ts,…."
 askedBy: "system"
-lastModified: "2026-12-19"
+lastModified: "2026-12-23"
 parent: "fs/authoring.folder"
 next: "fs/authoring.folder.systems-template-server-impl-ts"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -339,8 +339,8 @@ Say in one or two sentences what this system is for and who would use it.
   },
   "dependencies": {
     "@ayepi/env": "^0.11.0",
-    "@fnloom/core": "^0.14.1 || 0.0.0",
-    "@fnloom/sdk": "^0.14.1 || 0.0.0",
+    "@fnloom/core": "^0.14.2 || 0.0.0",
+    "@fnloom/sdk": "^0.14.2 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
   },
@@ -350,7 +350,7 @@ Say in one or two sentences what this system is for and who would use it.
     "@vue/test-utils": "^2.4.6",
     "happy-dom": "^20.14.6",
     "typescript": "~5.9",
-    "vite": "^8.3.6",
+    "vite": "^8.4.5",
     "vitest": "^5.1.0"
   }
 }

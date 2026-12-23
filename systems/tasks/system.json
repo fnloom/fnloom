@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "tasks",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Tasks for people and agents: boards, plans with parents and dependencies, ready work in parallel levels, claims, done checks, estimates that learn, and the critical path.",
   "title": "Tasks",
   "categories": [
