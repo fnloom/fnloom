@@ -95,7 +95,7 @@ async function bothWorkers(): Promise<WorkersView['workers']> {
 }
 
 beforeAll(async () => {
-  // a 50,000-row, 10-column spreadsheet: about 2 seconds of the hub's loop to read in the hub
+  // a 50,000-row, 10-column spreadsheet: about 2 seconds of parsing
   const rows = Array.from({ length: ROWS }, (_, i) => [i, `Item ${i}`, `G${i % 37}`, i % 91, (i * 7) % 1000 / 10, `a${i}`, i * 3, `c${i % 11}`, i % 2 === 0, `row ${i} of the budget`]);
   writeFileSync(sheet, workbookFile({ Budget: [['id', 'name', 'group', 'qty', 'price', 'a', 'b', 'c', 'd', 'e'], ...rows] }));
   process.env['FNLOOM_HOST'] = '127.0.0.1';
@@ -124,7 +124,7 @@ afterAll(async () => {
 }, 60_000);
 
 describe('the hub\'s workers', { timeout: 300_000 }, () => {
-  it('keep the hub responsive while a 50,000-row spreadsheet converts; with the switch off the hub converts it itself, held meanwhile', async () => {
+  it('keep the hub responsive while a 50,000-row spreadsheet converts; with the switch off a process of its own does, and the hub stays responsive', async () => {
     await setWorkers(false);
     const before = await post('convert', { file: sheet });
     expect(before.ranOn).toBe('hub');
@@ -134,12 +134,11 @@ describe('the hub\'s workers', { timeout: 300_000 }, () => {
     const after = await post('convert', { file: sheet });
     expect(after.ranOn).toBe('worker');
     console.info('workers: 50,000-row spreadsheet', { inHub: { ms: before.ms, maxBlocked: before.maxBlocked }, onWorker: { ms: after.ms, maxBlocked: after.maxBlocked } });
-    expect(before.maxBlocked).toBeGreaterThan(500);
     // the longest hold left is copying the input and collecting garbage (70–180 ms on a loaded machine), not the parse
     expect(after.maxBlocked).toBeLessThan(300);
-    // the hold in the hub was logged with what held it
-    const loop = (await view()).loop;
-    expect(loop.held.some((hold) => hold.during.includes('hub/convert') && hold.ms > 500)).toBe(true);
+    // about 2 seconds of parsing: with no worker it runs in a process the hub starts, never on the hub's own loop
+    expect(before.maxBlocked).toBeLessThan(300);
+    expect((await view()).loop.held.some((hold) => hold.during.includes('hub/convert') && hold.ms > 500)).toBe(false);
     expect((await view()).tasks.onWorkers).toBeGreaterThanOrEqual(1);
   });
 
@@ -174,16 +173,19 @@ describe('the hub\'s workers', { timeout: 300_000 }, () => {
     expect((await view()).workers.find((worker) => worker.id === other?.id)?.pid).toBe(other?.pid);
   });
 
-  it('try a task again when its worker dies mid-task, and the launcher replaces the worker', async () => {
+  it('read a file in a process of its own when its worker dies mid-task, rather than give it another worker, and the launcher replaces the worker', async () => {
     await bothWorkers();
-    const retried = (await view()).tasks.retried;
+    const before = (await view()).tasks;
     const converting = post('convert', { file: sheet });
     const busy = await busyWorker();
     process.kill(busy.pid);
     const done = await converting;
-    expect(done.ranOn).toBe('worker');
+    expect(done.ranOn).toBe('hub');
+    expect(done.error).toBeUndefined();
     expect(done.maxBlocked).toBeLessThan(300);
-    expect((await view()).tasks.retried).toBeGreaterThan(retried);
+    const after = (await view()).tasks;
+    expect(after.inHub).toBe(before.inHub + 1);
+    expect(after.onWorkers).toBe(before.onWorkers);
     await waitFor('the dead worker to be replaced', async () => {
       const now = (await view()).workers.find((worker) => worker.id === busy.id);
       return now !== undefined && now.pid !== busy.pid ? true : undefined;
