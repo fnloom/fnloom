@@ -44,7 +44,7 @@ export function encode<T>(type: GinType<T>, value: T, what: string): Checked<Jso
  * text, which gin refused) gives the paths; when it finds none, gin's own message is the problem.
  */
 export function inputProblems(type: GinType, value: unknown, fallback: string): InputProblem[] {
-  const checked = ginValueCheck(type).render(LENIENT).parse(value, { inPlace: false, repair: false });
+  const checked = ginValueCheck(type, { nullIsAbsent: true }).render(LENIENT).parse(value, { inPlace: false, repair: false });
   if (checked.ok || checked.issues.length === 0) { return [{ path: '', message: fallback }]; }
   return checked.issues.map((issue) => ({ path: dottedPath(issue.codePath), message: issue.message }));
 }

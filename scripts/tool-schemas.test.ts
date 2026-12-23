@@ -9,7 +9,7 @@ import { plainDeferred } from '@aeye/schema';
 import { hub, manifestOf } from '@fnloom/sdk';
 import { QualifiedName } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { fnModeTool } from '../packages/hub/src/contextor/modes.ts';
+import { explicitNull, fnModeTool } from '../packages/hub/src/contextor/modes.ts';
 import { CatalogFnViews } from '../packages/hub/src/contextor/views.ts';
 import { agentTool, PendingCalls } from '../packages/hub/src/execution/tools.ts';
 import { database } from '../systems/database/shared/index.ts';
@@ -118,6 +118,28 @@ describe('tool schemas', () => {
     }
     expect(checked).toBeGreaterThan(50);
     expect(found).toEqual([]);
+  });
+
+  it('take a null at every arg whose docs give null a meaning, and tell it from the arg left out', async () => {
+    const { catalog, manifests } = await catalogOfEverything();
+    const promised: string[] = [];
+    const broken: string[] = [];
+    for (const manifest of manifests) {
+      for (const fn of manifest.fns) {
+        const name = `${manifest.name}/${fn.name}`;
+        if (await catalog.fn(QualifiedName.parse(name)) === undefined) { continue; }
+        const { argsJsonSchema } = await catalog.signature(QualifiedName.parse(name));
+        const properties = isNode(argsJsonSchema['properties']) ? argsJsonSchema['properties'] : {};
+        for (const [arg, node] of Object.entries(properties)) {
+          if (!isNode(node) || typeof node['description'] !== 'string' || !/\bnull\b(?! clears)/.test(node['description'])) { continue; }
+          promised.push(`${name} ${arg}`);
+          const field = { properties: { [arg]: node }, required: [], $defs: argsJsonSchema['$defs'] };
+          if (!explicitNull(field)) { broken.push(`${name} ${arg}: ${node['description']}`); }
+        }
+      }
+    }
+    expect(broken).toEqual([]);
+    expect(promised).toEqual(expect.arrayContaining(['artifacts/sheet_annotate note', 'artifacts/deck_brand logo', 'artifacts/deck_replace_slide background']));
   });
 
   it('let the chat model create and edit saved queries only by describing them, never with query JSON', async () => {

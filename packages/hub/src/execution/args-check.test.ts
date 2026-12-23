@@ -4,12 +4,12 @@
  * run (its system gone, an error, the deadline) lets the call go on to its approval as before; and the check's own
  * calls are held to reads of the deps it declares, never waiting for anyone.
  */
-import { fn, g } from '@fnloom/sdk';
-import { ActorId, PolicyId, SystemName, type Json, type QualifiedName, type Turn } from '@fnloom/core';
+import { fn, g, hub } from '@fnloom/sdk';
+import { ActorId, jsonOf, PolicyId, SystemName, type Json, type QualifiedName, type Turn } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RunInput } from './index.ts';
 import { CHECK_CALL_CODE } from './runs.ts';
-import { ALICE, executionRig, settle, testSettings, type ExecutionRig, type TestSystem } from './testing.ts';
+import { ALICE, executionRig, settle, testSettings, until, type ExecutionRig, type TestSystem } from './testing.ts';
 
 const write = fn({ description: 'Insert rows.', args: g.obj({ table: g.text() }), returns: g.num() });
 const read = fn({ description: 'Read a table.', args: g.obj({ table: g.text() }), returns: g.text(), tags: ['read'] });
@@ -44,6 +44,25 @@ async function checkCall(r: ExecutionRig, turn: Turn, run: string, name: Qualifi
   const started = await r.module.runs.start(input(turn, name, { table: 'orders' }, { parent: run, key, caller: FS_ACTOR }));
   return started.settled;
 }
+
+describe('a run\'s args', () => {
+  it('keep a null the fn gives a meaning, and leave out one at an arg that takes none', async () => {
+    const { r, fs } = await started();
+    const label = r.catalog.add('fs', 'label', fn({ description: 'Label a file.', args: g.obj({ path: g.text(), label: g.optional(g.nullable(g.text())), limit: g.optional(g.num()) }), returns: g.text() }));
+    const turn = await r.turn();
+    const { settled } = await r.module.runs.start(input(turn, label.name, { path: 'a', label: null, limit: null }));
+    await settled;
+    expect(fs.requests.map((request) => request.args)).toEqual([{ path: 'a', label: null }]);
+    // the hub's own fns read theirs the same way
+    const seen: Json[] = [];
+    const ref = hub.fns.ctx_injection_set;
+    r.catalog.add('hub', 'ctx_injection_set', fn({ description: 'Set it.', args: ref.args, returns: ref.returns, tags: ['read'] }));
+    r.module.hubFns.register(ref, (args) => { seen.push(jsonOf(args)); return new Promise(() => undefined); });
+    await r.module.runs.start(input(turn, ref.name, { agent: 'hub/chat', context: 'input/asking', on: null, order: null }, { key: 'hub' }));
+    await until(() => seen.length > 0);
+    expect(seen).toEqual([{ agent: 'hub/chat', context: 'input/asking', order: null }]);
+  });
+});
 
 describe('a fn that checks its args before approval', () => {
   it('runs the check before the policies: problems settle the run as invalid input and no approval is made', async () => {

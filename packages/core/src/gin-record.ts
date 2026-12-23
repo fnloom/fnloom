@@ -5,10 +5,13 @@
  * object was wanted there. A `record` value schema is `a.record(V)` (`valueA`), whose JSON schema is an object with
  * `additionalProperties` of `V` (pairs for a model that can't write open objects), and its values stay plain JSON objects (as `any`'s do): a fn gets what was sent.
  *
+ * It also defines `optional` again, so that a field that is optional and nullable tells null from absent
+ * (`KeepsNullOptional`).
+ *
  * Every registry the harness parses types with defines it (`harnessRegistry`, or `defineHarnessTypes` on one made
  * elsewhere). A registry without it can't read a type that uses it, so make registries here.
  */
-import { createRegistry, Type, TypeError as GinTypeError, Value, type CodeOptions, type CompatOptions, type Registry, type Rnd, type TypeDef, type TypeScope } from '@aeye/gin';
+import { createRegistry, OptionalType, OrType, Type, TypeError as GinTypeError, Value, type CodeOptions, type CompatOptions, type Registry, type Rnd, type TypeDef, type TypeScope } from '@aeye/gin';
 import { a, type AnySchema } from '@aeye/schema';
 
 /** What a gin type's value schema takes. */
@@ -135,9 +138,45 @@ export class RecordType extends Type<Plain, Record<string, never>> {
   }
 }
 
-/** Define the harness's own gin types (`record`) on a registry; returns it. */
+/** Whether a type has `null` among its own values: a `nullable`, `null`, or a union with one of them. */
+export function takesNull(type: Type): boolean {
+  if (type instanceof OrType) return type.variants.some(takesNull);
+  return type.name === 'nullable' || type.name === 'null';
+}
+
+/**
+ * gin's `optional`, except that a `null` its inner type takes is kept. gin reads `null` at any optional as absent, so a
+ * field typed `optional<nullable<T>>` ("null removes it, absent leaves it") never got the null. An optional whose inner
+ * type doesn't take null still reads one as absent: some models write null for every arg they don't use.
+ */
+class KeepsNullOptional<T> extends OptionalType<T> {
+  static override from(json: TypeDef, scope: TypeScope): OptionalType {
+    return new KeepsNullOptional(scope, json.generic?.['T'] === undefined ? scope.registry.any() : scope.parse(json.generic['T']));
+  }
+
+  override parse(json: unknown, scope?: TypeScope): Value<T | undefined> {
+    if (json !== null || !takesNull(this.inner)) return super.parse(json, scope);
+    return new Value<T | undefined>(this, this.inner.parse(null, scope).raw);
+  }
+
+  override or(other: Type<T | undefined>): Type<T | undefined> {
+    const either = super.or(other);
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- gin's join of two optionals of T is one
+    return either instanceof OptionalType ? new KeepsNullOptional<T>(this.scope, either.inner as Type<T>) : either;
+  }
+
+  override clone(): OptionalType<T> {
+    return new KeepsNullOptional(this.scope, this.inner.clone());
+  }
+}
+
+/** Define the harness's own gin types (`record`, and an `optional` that keeps a null its type takes) on a registry; returns it. */
 export function defineHarnessTypes<R extends Registry>(registry: R): R {
-  if (registry.typeClass(RecordType.NAME) === undefined) registry.define(RecordType);
+  if (registry.typeClass(RecordType.NAME) !== undefined) return registry;
+  registry.define(RecordType);
+  registry.define(KeepsNullOptional);
+  const optional = registry.optional.bind(registry);
+  registry.optional = <T>(inner: Type<T>): OptionalType<T> => new KeepsNullOptional<T>(optional(inner).scope, inner);
   return registry;
 }
 

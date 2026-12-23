@@ -25,8 +25,8 @@ export interface FnSignature {
   readonly scope?: TypeScope;
   /**
    * The args check every caller uses (a run's, a policy's, a claim's, static `run`'s): the code shape (`LENIENT`),
-   * unknown keys refused, an object or list sent as a string of its JSON repaired; its problems by dotted path and
-   * `@aeye/schema`'s message.
+   * unknown keys refused, an object or list sent as a string of its JSON repaired, a null at an optional arg that
+   * doesn't take null left out; its problems by dotted path and `@aeye/schema`'s message.
    */
   check(args: unknown): GinCheck<Json>;
   /** The args as a model is shown them, with every doc and unknown keys refused, fn-name fields spelled by `names`. */
