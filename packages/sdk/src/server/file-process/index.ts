@@ -9,5 +9,6 @@
  * ```
  */
 export { serveFileJob } from './child.ts';
+export type { FrameLimits } from './frame.ts';
 export { FileJobError, FileProcess, FileProcessError, type FileFailure, type FileJobs, type FileProcessOptions } from './process.ts';
 export { FILE_ROLE, fileRole, type ChildSettings } from './role.ts';

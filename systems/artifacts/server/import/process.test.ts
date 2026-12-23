@@ -8,9 +8,8 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { strToU8 } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FrameReader, FrameTooBig, frameOf } from './frame.ts';
 import { readImport, smallPage, useFileJobs } from './offload.ts';
-import { FileProcess, type FileProcessOptions } from './process.ts';
+import { ImportProcess, type ImportProcessOptions } from './process.ts';
 import { readImportHere } from './read.ts';
 import { longDocx, notesDocx, picturesDocx, structureDocx } from './test-fixtures/golden.ts';
 
@@ -20,11 +19,13 @@ const RTF = strToU8('{\\rtf1\\ansi Still here.\\par}');
 /** A matcher for text matching a pattern, typed as what it stands in for. */
 const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
 
-let files: FileProcess | undefined;
+let files: ImportProcess | undefined;
 let stopped: string[] = [];
-function use(options: Partial<FileProcessOptions> = {}): void {
-  stopped = [];
-  files = new FileProcess({ entry: new URL('../main.ts', import.meta.url), onStopped: (why) => { stopped.push(why); }, ...options });
+/** Which job each stop was told for. */
+let jobs: string[] = [];
+function use(options: Partial<ImportProcessOptions> = {}): void {
+  [stopped, jobs] = [[], []];
+  files = new ImportProcess({ entry: new URL('../main.ts', import.meta.url), onStopped: (why, job) => { stopped.push(why); jobs.push(job); }, ...options });
   useFileJobs(files);
 }
 afterEach(() => { useFileJobs(undefined); files?.close(); files = undefined; });
@@ -68,6 +69,7 @@ describe('a file read in a process of its own', () => {
     expect(broken).toMatchObject({ status: 'rejected', reason: { name: 'ImportRefused', why: 'too-slow' } });
     expect(next).toMatchObject({ status: 'fulfilled', value: { format: 'rtf' } });
     expect(stopped).toEqual(['it ran over 5000 ms']);
+    expect(jobs).toEqual(['read']);
   }, 180_000);
 
   it('is not read at all where no process can be started', async () => {
@@ -100,25 +102,4 @@ describe('a file read in a process of its own', () => {
     parent.kill('SIGKILL');
     await expect.poll(alive, { timeout: 10_000 }).toBe(false);
   }, 180_000);
-});
-
-describe('a frame', () => {
-  const value = { ok: true, value: { text: 'é\n', files: [new Uint8Array([1, 2, 3]), Buffer.from([4])], none: new Uint8Array() } };
-
-  it('comes back as it was, however it is cut', () => {
-    const bytes = Buffer.concat(frameOf(value));
-    for (const size of [1, 3, 7, bytes.length]) {
-      const reader = new FrameReader({ json: 1_000, bytes: 100 });
-      let got: { readonly value: unknown } | undefined;
-      for (let at = 0; at < bytes.length; at += size) { expect(got).toBeUndefined(); got = reader.push(bytes.subarray(at, at + size)); }
-      expect(got?.value).toEqual({ ok: true, value: { text: 'é\n', files: [new Uint8Array([1, 2, 3]), new Uint8Array([4])], none: new Uint8Array() } });
-    }
-  });
-
-  it('larger than its reader takes is not read', () => {
-    const [head, json, ...rest] = frameOf(value);
-    expect(() => new FrameReader({ json: 10, bytes: 100 }).push(head ?? new Uint8Array())).toThrow(FrameTooBig);
-    expect(rest).toHaveLength(3);
-    expect(() => new FrameReader({ json: 1_000, bytes: 3 }).push(Buffer.concat([head ?? new Uint8Array(), json ?? new Uint8Array()]))).toThrow(FrameTooBig);
-  });
 });

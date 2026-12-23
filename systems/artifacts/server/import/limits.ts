@@ -7,7 +7,7 @@
 import type { Document } from 'domhandler';
 import { strFromU8, unzipSync, type Unzipped } from 'fflate';
 import { parseDocument } from 'htmlparser2';
-import type { FrameLimits } from './frame.ts';
+import type { FrameLimits } from '@fnloom/sdk/server/file-process';
 
 export interface ImportLimits {
   /** The file itself, in bytes. */

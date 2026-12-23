@@ -9,13 +9,12 @@
  */
 import { join } from 'node:path';
 import { isMainThread, workerData } from 'node:worker_threads';
-import { ChildSettings, FILE_ROLE } from './import/role.ts';
 import { RENDER_WORKER_ROLE } from './render/pool.ts';
 
 /** Serve the system; `entry` is the module the render worker runs (the system's entry, main.ts or its bundle). */
 async function serveArtifacts(entry: URL): Promise<void> {
   // loaded here, not at the top, so the render worker (which starts this file too) loads only what it renders with
-  const [{ loggedHost, placeFolders, rendererFolder, serve }, { artifacts }, { artifactsEnv }, { createArtifactsImpl }, { MermaidChecker }, { RunUploads }, { reviveRenderError, useRenderPool }, { RenderPool }, { useFileJobs }, { FileProcess }, { SpendApprovals }] = await Promise.all([
+  const [{ loggedHost, placeFolders, rendererFolder, serve }, { artifacts }, { artifactsEnv }, { createArtifactsImpl }, { MermaidChecker }, { RunUploads }, { reviveRenderError, useRenderPool }, { RenderPool }, { useFileJobs }, { ImportProcess }, { SpendApprovals }] = await Promise.all([
     import('@fnloom/sdk/server'), import('../shared/index.ts'), import('./env.ts'), import('./impl.ts'), import('./mermaid/check.ts'), import('./outputs.ts'), import('./render/offload.ts'), import('./render/pool.ts'), import('./import/offload.ts'), import('./import/process.ts'), import('./import/spend.ts'),
   ]);
   const settings = artifactsEnv.parse();
@@ -34,7 +33,7 @@ async function serveArtifacts(entry: URL): Promise<void> {
     useRenderPool(undefined, settings.ARTIFACTS_RENDER_TIMEOUT);
   }
 
-  const files = new FileProcess({ entry, onStopped: (why, job) => { log.warn('artifacts.import.stopped', { job, why }); } });
+  const files = new ImportProcess({ entry, onStopped: (why, job) => { log.warn('artifacts.import.stopped', { job, why }); } });
   useFileJobs(files);
 
   const mermaid = new MermaidChecker(settings.ARTIFACTS_MERMAID_TIMEOUT);
@@ -77,8 +76,12 @@ async function serveArtifacts(entry: URL): Promise<void> {
 const role: unknown = isMainThread || typeof workerData !== 'object' || workerData === null ? undefined : Reflect.get(workerData, 'role');
 if (role === RENDER_WORKER_ROLE) {
   (await import('./render/worker.ts')).serveRenderJobs();
-} else if (isMainThread && process.argv[2] === FILE_ROLE) {
-  (await import('./import/child.ts')).serveFileJob(ChildSettings.parse(JSON.parse(process.argv[3] ?? '')));
 } else {
-  await serveArtifacts(new URL(import.meta.url));
+  const { fileRole } = await import('@fnloom/sdk/server/file-process');
+  const reading = isMainThread ? fileRole() : undefined;
+  if (reading === undefined) {
+    await serveArtifacts(new URL(import.meta.url));
+  } else {
+    (await import('./import/child.ts')).serveImportJob(reading);
+  }
 }

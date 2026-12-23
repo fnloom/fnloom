@@ -8,6 +8,8 @@ const BREAKS: Readonly<Record<string, () => unknown>> = {
   heap: () => { for (;;) { held.push({ x: held.length, y: [1, 2, 3] }); } },
   // outside the heap, where its limit doesn't reach
   bytes: () => { for (;;) { held.push(Buffer.alloc(32 * 1024 * 1024, 1)); } },
+  // a file nested deeper than its reader can follow
+  deep: function deep(): unknown { return [deep()]; },
   length: () => 'x'.repeat(2 ** 30),
   crash: () => { process.abort(); },
   exit: () => process.exit(7),
