@@ -9,12 +9,20 @@
  * so its check comes back and it can be undone); the exact look (Render), the versions with their changes and
  * Restore, downloads, Share (a copy into the shared library) and, for a shared copy, Copy to mine. Widgets and sheet
  * charts draw live here.
+ *
+ * The Templates tab (`?library=templates`) is a gallery of the person's templates and the shared ones, by category
+ * (`?category=`); `/s/artifacts/library/use/<id>` makes an artifact from one (a form of its slots, or the agent). "Save as
+ * template" on an open artifact is the slot editor (`?template=edit`); a template's View shows its sample values.
  */
 import type { ResourceUri } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { ARTIFACT_KINDS, type ArtifactKind, type ArtifactsContract, type CellInput, type CheckResult, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
+import TemplateEditor from './TemplateEditor.vue';
+import TemplateGallery from './TemplateGallery.vue';
+import { sampleSource } from './templates.ts';
+import UseTemplate from './UseTemplate.vue';
 import { checkLine, downloadsOf, kindLabel, Library, libraryHub, type LibraryScope, type Opened, type VersionRow } from './library.ts';
 
 const view = defineProps<PageViewOf<ArtifactsContract>>();
@@ -24,14 +32,18 @@ const search = view.host.query.bind('q');
 const kindFilter = view.host.query.bind('kind');
 const scopeQuery = view.host.query.bind('library');
 const scope = computed<LibraryScope>(() => (scopeQuery.value === 'shared' ? 'shared' : 'mine'));
-const openId = computed(() => view.path[0]);
+/** The template being used (`library/use/<id>`), and the artifact opened. */
+const useId = computed(() => (view.path[0] === 'use' ? view.path[1] : undefined));
+const openId = computed(() => (useId.value === undefined ? view.path[0] : undefined));
+const templatesTab = computed(() => scopeQuery.value === 'templates');
+const category = view.host.query.bind('category');
 /** The open artifact's tab: View (the default) or Source. */
 const tabQuery = view.host.query.bind('tab');
 const tab = computed<'view' | 'source'>(() => (tabQuery.value === 'source' ? 'source' : 'view'));
 const TABS: ReadonlyArray<{ value: 'view' | 'source'; label: string; icon: string }> = [{ value: 'view', label: 'View', icon: 'eye' }, { value: 'source', label: 'Source', icon: 'code' }];
 
 // ─── The list ───
-const items = ref<readonly Opened[]>([]);
+const items = shallowRef<readonly Opened[]>([]);
 const loading = ref(true);
 const loaded = ref(false);
 const problem = ref('');
@@ -39,7 +51,14 @@ const KINDS: ReadonlyArray<{ value: ArtifactKind | ''; label: string }> = [
   { value: '', label: 'All' }, { value: 'document', label: 'Documents' }, { value: 'diagram', label: 'Diagrams' }, { value: 'sheet', label: 'Sheets' },
   { value: 'deck', label: 'Decks' }, { value: 'page', label: 'Pages' },
 ];
-const SCOPES: ReadonlyArray<{ value: LibraryScope; label: string }> = [{ value: 'mine', label: 'Mine' }, { value: 'shared', label: 'Shared' }];
+const SCOPES: ReadonlyArray<{ value: LibraryScope | 'templates'; label: string }> = [{ value: 'mine', label: 'Mine' }, { value: 'shared', label: 'Shared' }, { value: 'templates', label: 'Templates' }];
+const tabOpen = computed(() => (templatesTab.value ? 'templates' : scope.value));
+/** What an empty list says, by what is shown. */
+const EMPTY: Readonly<Record<LibraryScope | 'templates', { title: string; body: string }>> = {
+  mine: { title: 'No artifacts yet', body: 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep.' },
+  shared: { title: 'Nothing shared yet', body: 'Open one of your artifacts and Share it to put a copy here for everyone.' },
+  templates: { title: 'No templates yet', body: 'Open an artifact you make again and again and pick Save as template, or ask for one in a chat.' },
+};
 const ICONS: Readonly<Record<ArtifactKind, string>> = { document: 'file', diagram: 'graph', sheet: 'grid', deck: 'image', page: 'globe' };
 
 /** The kind filter as a kind, or every kind. */
@@ -50,7 +69,8 @@ function kindOf(value: string | undefined): ArtifactKind | '' {
 async function loadList(): Promise<void> {
   loading.value = true;
   try {
-    items.value = await library.list(search.value, kindOf(kindFilter.value), scope.value);
+    const kind = kindOf(kindFilter.value);
+    items.value = templatesTab.value ? await library.templates(search.value, kind) : await library.list(search.value, kind, scope.value);
     problem.value = '';
     loaded.value = true;
   } catch (error) {
@@ -59,14 +79,14 @@ async function loadList(): Promise<void> {
     loading.value = false;
   }
 }
-watch(() => [search.value, kindFilter.value, scopeQuery.value, openId.value] as const, () => { if (openId.value === undefined) { void loadList(); } }, { immediate: true });
+watch(() => [search.value, kindFilter.value, scopeQuery.value, openId.value, useId.value] as const, () => { if (openId.value === undefined && useId.value === undefined) { void loadList(); } }, { immediate: true });
 
 function when(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 // ─── One artifact ───
-const opened = ref<Opened | undefined>(undefined);
+const opened = shallowRef<Opened | undefined>(undefined);
 const draft = ref('');
 const version = ref(0);
 const check = ref<CheckResult | undefined>(undefined);
@@ -95,7 +115,7 @@ async function loadOne(id: string): Promise<void> {
     openProblem.value = error instanceof Error ? error.message : 'Couldn\'t open the artifact.';
   }
 }
-watch(openId, (id) => { if (id !== undefined) { void loadOne(id); } }, { immediate: true });
+watch(() => openId.value ?? useId.value, (id) => { if (id !== undefined) { void loadOne(id); } }, { immediate: true });
 // the preview follows the editor a moment after typing stops
 // back on View, it shows what was typed at once
 watch(tab, (now) => { if (now === 'view') { shown.value = draft.value; } });
@@ -105,10 +125,15 @@ watch(draft, (text) => {
 });
 // the preview draws library images (`images:<id>`) as their current pictures
 const drawn = ref('');
-watch(shown, async (text) => {
+let asked = '';
+watch([shown, () => opened.value?.value.template], async () => {
+  // a template is shown as it looks with its sample values
+  const value = opened.value?.value;
+  const text = value === undefined ? shown.value : sampleSource(value, shown.value);
+  asked = text;
   drawn.value = text;
   const resolved = await library.withImages(text).catch(() => text);
-  if (shown.value === text) { drawn.value = resolved; }
+  if (asked === text) { drawn.value = resolved; }
 }, { immediate: true });
 
 async function save(): Promise<void> {
@@ -178,6 +203,22 @@ async function copyToMine(): Promise<void> {
   } finally {
     sharing.value = false;
   }
+}
+
+// ── Templates ──
+const templateQuery = view.host.query.bind('template');
+const editing = computed(() => templateQuery.value === 'edit' && !readOnly.value);
+function useTemplate(id: string): void { view.host.go({ page: 'library', path: ['use', id] }); }
+function toTemplates(): void { view.host.go({ page: 'library', path: [], query: { library: 'templates' } }); }
+/** A template's picture, drawn by the hub with its sample values. */
+const drawTemplate = async (id: string): Promise<ResourceUri> => (await library.render(id, 1)).uri;
+/** The slot editor saved: read the artifact again (the hub tidies what it keeps) and show its check. */
+async function templateSaved(checked: CheckResult): Promise<void> {
+  templateQuery.value = '';
+  const current = opened.value;
+  if (current === undefined) { return; }
+  await loadOne(current.id);
+  check.value = checked;
 }
 
 // ─── Downloads ───
@@ -254,11 +295,17 @@ async function restore(from: number): Promise<void> {
 </script>
 
 <template>
-  <Frame v-if="openId === undefined" keep-title title="Artifacts" description="Your documents, diagrams, sheets, decks and pages, and what people shared. Open one to edit it beside a live preview, see its versions, download or share it." width="wide">
+  <Frame v-if="useId !== undefined" :title="opened === undefined ? 'New from a template' : `New from ${opened.value.title}`" :description="opened?.value.about" width="wide" keep-title>
+    <Banner v-if="openProblem !== ''" tone="danger">{{ openProblem }}</Banner>
+    <Banner v-else-if="opened !== undefined && opened.value.template === undefined" tone="warn">This artifact is no longer a template.</Banner>
+    <UseTemplate v-else-if="opened" :key="opened.id" :template="opened" :library="library" :host="view.host" :draw="drawTemplate" @made="openItem" @open="openItem(opened.id)" @cancel="toTemplates" />
+  </Frame>
+
+  <Frame v-else-if="openId === undefined" keep-title title="Artifacts" description="Your documents, diagrams, sheets, decks and pages, and what people shared. Open one to edit it beside a live preview, see its versions, download or share it." width="wide">
     <div class="bar">
       <Input v-model="search.value" type="search" icon="search" label="Search artifacts" placeholder="Search artifacts" hide-label clearable data-testid="artifacts-search" />
       <div class="kinds" role="group" aria-label="Library">
-        <Button v-for="choice in SCOPES" :key="choice.value" size="sm" :variant="scope === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-library-${choice.value}`" @click="scopeQuery.value = choice.value === 'mine' ? '' : choice.value">{{ choice.label }}</Button>
+        <Button v-for="choice in SCOPES" :key="choice.value" size="sm" :variant="tabOpen === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-library-${choice.value}`" @click="scopeQuery.value = choice.value === 'mine' ? '' : choice.value">{{ choice.label }}</Button>
       </div>
       <div class="kinds" role="group" aria-label="Kind">
         <Button v-for="choice in KINDS" :key="choice.value" size="sm" :variant="(kindFilter.value ?? '') === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-kind-${choice.value || 'all'}`" @click="kindFilter.value = choice.value">{{ choice.label }}</Button>
@@ -266,11 +313,12 @@ async function restore(from: number): Promise<void> {
     </div>
     <LoadState
       :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="file"
-      :empty-title="search.value.trim() !== '' ? 'No artifacts match' : scope === 'shared' ? 'Nothing shared yet' : 'No artifacts yet'"
-      :empty-body="search.value.trim() !== '' ? 'Try other words, or clear the search.' : scope === 'shared' ? 'Open one of your artifacts and Share it to put a copy here for everyone.' : 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep.'"
+      :empty-title="search.value.trim() !== '' ? `No ${templatesTab ? 'templates' : 'artifacts'} match` : EMPTY[tabOpen].title"
+      :empty-body="search.value.trim() !== '' ? 'Try other words, or clear the search.' : EMPTY[tabOpen].body"
       @retry="loadList()"
     >
-      <ul class="list" :class="{ dim: loading }" data-testid="artifacts-list">
+      <TemplateGallery v-if="templatesTab" :items="items" :category="category.value" :draw="drawTemplate" @use="useTemplate" @category="category.value = $event" />
+      <ul v-else class="list" :class="{ dim: loading }" data-testid="artifacts-list">
         <li v-for="item in items" :key="item.id">
           <button type="button" class="row" data-testid="artifact-row" :data-id="item.id" @click="openItem(item.id)">
             <Icon :name="ICONS[item.value.kind]" :size="16" class="lead" />
@@ -279,6 +327,7 @@ async function restore(from: number): Promise<void> {
               <span v-if="item.value.about !== ''" class="about" :title="item.value.about">{{ item.value.about }}</span>
               <span class="meta">
                 <Badge tone="neutral">{{ kindLabel(item.value.kind) }}</Badge>
+                <Badge v-if="item.value.template !== undefined" tone="neutral">Template</Badge>
                 <Badge v-if="item.shared !== undefined" tone="accent">Shared</Badge>
                 <span v-if="item.value.errors > 0" class="errors">{{ item.value.errors }} {{ item.value.errors === 1 ? 'error' : 'errors' }}</span>
                 <span class="when">{{ when(item.updatedAt) }}</span>
@@ -298,11 +347,15 @@ async function restore(from: number): Promise<void> {
         <Badge tone="neutral">{{ kindLabel(opened.value.kind) }}</Badge>
         <span class="version" data-testid="artifact-version">version {{ version }}</span>
         <Badge v-if="readOnly" tone="accent" data-testid="artifact-shared">Shared copy</Badge>
+        <Badge v-if="opened.value.template !== undefined" tone="neutral" data-testid="artifact-template">Template</Badge>
+        <Button v-if="opened.value.madeFrom !== undefined" size="sm" variant="ghost" icon="layers" data-testid="artifact-made-from" @click="openItem(opened.value.madeFrom.template)">Its template</Button>
         <span class="spacer" />
+        <Button v-if="opened.value.template !== undefined" size="sm" variant="secondary" icon="plus" data-testid="artifact-use" @click="useTemplate(opened.id)">Use template</Button>
         <Button v-if="!readOnly && opened.value.kind !== 'sheet'" size="sm" variant="primary" icon="check" :loading="saving" :disabled="!changed" data-testid="artifact-save" @click="save">Save</Button>
         <Button v-if="readOnly" size="sm" variant="primary" icon="copy" :loading="sharing" data-testid="artifact-copy" @click="copyToMine">Copy to mine</Button>
         <Button v-else size="sm" variant="ghost" icon="users" :loading="sharing" data-testid="artifact-share" @click="share">Share</Button>
         <Button v-if="!readOnly" size="sm" variant="ghost" icon="clock" data-testid="artifact-versions" @click="showVersions">Versions</Button>
+        <Button v-if="!readOnly" size="sm" variant="ghost" icon="layers" :disabled="changed" data-testid="artifact-save-template" @click="templateQuery.value = editing ? '' : 'edit'">{{ opened.value.template === undefined ? 'Save as template' : 'Template settings' }}</Button>
         <Button size="sm" variant="ghost" icon="eye" :loading="pictureBusy" data-testid="artifact-render" @click="render">Exact look</Button>
         <Button
           v-for="choice in downloadsOf(opened.value.kind)" :key="choice.format" size="sm" variant="ghost" icon="download"
@@ -312,6 +365,7 @@ async function restore(from: number): Promise<void> {
         </Button>
       </div>
       <p v-if="saveProblem !== ''" class="failed" role="alert">{{ saveProblem }}</p>
+      <TemplateEditor v-if="editing" :key="`${opened.id}:${String(version)}`" :opened="opened" :version="version" :library="library" :host="view.host" @saved="templateSaved" @cancel="templateQuery.value = ''" />
       <div v-if="check" class="check" :class="{ bad: check.errors > 0 }" data-testid="artifact-page-check">
         {{ checkLine(check) }}
         <ul v-if="check.problems.length > 0">
@@ -348,6 +402,7 @@ async function restore(from: number): Promise<void> {
             <textarea v-model="draft" spellcheck="false" :readonly="readOnly" data-testid="artifact-source" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
           </label>
           <section v-if="tab === 'view'" class="live" aria-label="View" data-testid="artifact-view">
+            <span v-if="opened.value.template?.slots !== undefined" class="label sample">Shown with sample values</span>
             <div class="sheet">
               <ArtifactPreview :id="opened.id" :kind="opened.value.kind" :source="drawn" :widget="widget" />
             </div>
@@ -406,6 +461,7 @@ async function restore(from: number): Promise<void> {
 .panes { display: grid; min-height: 60vh; }
 .editor { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-1); min-width: 0; }
 .live { display: grid; min-width: 0; }
+.sample { padding-bottom: var(--space-1); }
 .label { color: var(--text-faint); font-size: var(--text-xs); }
 textarea {
   width: 100%; min-height: 60vh; resize: vertical; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);

@@ -2,7 +2,7 @@
  * The artifacts system's shapes, as gin (the one source of each type): the kinds, the stored record, the view fns
  * return, a check's problems, and what the shared fns give back.
  */
-import { g, hub, type Infer } from '@fnloom/sdk';
+import { g, hub, json, type Infer } from '@fnloom/sdk';
 
 /** Every artifact kind: documents and diagrams (phase A), sheets, decks and pages (phase B). */
 export const ARTIFACT_KINDS = ['document', 'diagram', 'sheet', 'deck', 'page'] as const;
@@ -35,6 +35,45 @@ export function formatsOf(kind: ArtifactKind): readonly ExportFormat[] {
 /** The largest source kept, in characters. */
 export const MAX_SOURCE = 1_000_000;
 
+// ── Templates ──
+
+/** What a template gives: its content to copy, only its look, or both. */
+export const TEMPLATE_USES = ['content', 'look', 'both'] as const;
+
+/** What makes an artifact a template. Its slots are a gin object type's definition, checked when it is set. */
+export const TemplateShape = g.obj({
+  slots: g.field(g.optional(json()), { docs: 'The slots, as a gin object type: a field per slot.' }),
+  guide: g.field(g.optional(g.text({ maxLength: 2000 })), { docs: 'How to fill or extend it.' }),
+  uses: g.enum(TEMPLATE_USES),
+  category: g.optional(g.text({ maxLength: 40 })),
+  preview: g.field(g.optional(json()), { docs: 'Sample values, for its picture and its check.' }),
+});
+export type TemplateValue = Infer<typeof TemplateShape>;
+
+/** The template an artifact was made from: which, at which version, with which values. */
+export const MadeFromShape = g.obj({ template: g.text(), version: g.num({ min: 1, whole: true }), values: g.optional(json()) });
+
+/** The fields templates add to a stored artifact (absent on every other one, so older records read as they are). */
+const templateFields = {
+  template: g.optional(TemplateShape),
+  /** True when it has a `template`: the field lists filter by (written by the system). */
+  isTemplate: g.optional(g.bool()),
+  madeFrom: g.optional(MadeFromShape),
+};
+
+/** One slot of a template, as fns list it. */
+export const SlotInfo = g.obj({
+  path: g.field(g.text(), { docs: 'Its path; a list\'s fields are items[].name.' }),
+  type: g.enum(['text', 'markdown', 'num', 'money', 'date', 'timestamp', 'bool', 'enum', 'image', 'json', 'list', 'obj']),
+  docs: g.text(),
+  required: g.bool(),
+});
+
+/** A template, as `templates` lists it. */
+export const TemplateInfo = g.obj({
+  uses: g.enum(TEMPLATE_USES), category: g.optional(g.text()), guide: g.optional(g.text()), slots: g.list(SlotInfo),
+});
+
 /** The stored record's fields. */
 const artifactFields = {
   kind: g.field(Kind, { docs: 'document (Markdown), diagram (Mermaid), sheet (JSON cells), deck (Markdown slides) or page (HTML).' }),
@@ -47,6 +86,7 @@ const artifactFields = {
   madeBy: g.optional(g.text()),
   errors: g.num({ min: 0, whole: true }),
   warnings: g.num({ min: 0, whole: true }),
+  ...templateFields,
 };
 
 /** The stored record's value. */
@@ -78,6 +118,10 @@ export const ArtifactView = g.obj({
   size: g.num({ min: 0, whole: true }),
   /** For a copy in the shared library: the artifact it came from and who shared it. */
   shared: g.optional(g.obj({ from: g.text(), by: g.text() })),
+  /** For a template: what it gives, its category and how many slots it has. */
+  template: g.optional(g.obj({ uses: g.enum(TEMPLATE_USES), category: g.optional(g.text()), slots: g.num({ min: 0, whole: true }) })),
+  /** For one made from a template: which, at which version. */
+  madeFrom: g.optional(g.obj({ template: g.text(), version: g.num({ min: 1, whole: true }) })),
 });
 export type ArtifactViewValue = Infer<typeof ArtifactView>;
 

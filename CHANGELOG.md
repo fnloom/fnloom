@@ -18,6 +18,7 @@ same version.
   programs export, still read.)
 - For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
   these readers; use it instead of `createDefaultResourceRegistry()`.
+
 ### Documents with a page and look of their own
 
 - **Page setup**: a document's front matter sets its paper (a4, letter, legal, a5), orientation, margins, text columns,
@@ -34,6 +35,22 @@ same version.
   restyled in Word in one place. HTML gets the same page setup when printed.
 - A picture of a page is as wide as that page when a document has upright and landscape pages.
 - Documents without any of this export exactly as before.
+
+### Artifacts: templates
+
+- **Save any artifact as a template** and make new ones from it: a document, deck, page, diagram or sheet with slots
+  written where values go. The Artifacts page has a **Templates** tab (a picture of each filled with sample values, by
+  kind and category); **Use template** asks for the slots in a form, or **Fill with the agent** opens a chat with a copy
+  to write. **Save as template** finds the slots in the text and lets you set each one's type, what the form asks and a
+  guide for the agent.
+- **Slots**, the same in every kind: `{{client.name}}`, `{{#each items}}…{{/each}}`, `{{#if discount}}…{{else}}…{{/if}}`,
+  and `money`, `date`, `number`, `upper`, `lower`, `list` and `json` to format. Only declared slots are filled; each value
+  is escaped for where it lands, so it stays text (never markup, a script or a formula). In a sheet a slot on its own is a
+  number, date or yes/no, and a repeated row takes its sums, charts, named ranges and formats with it.
+- New fns `artifacts/templates`, `artifacts/template_slots`, `artifacts/from_template` and `artifacts/template_set`; the
+  chat looks for a template before writing something you make often. Templates keep versions, share and copy like any
+  artifact, and an artifact remembers the template and version it was made from.
+- Diagrams drawn without the browser show Mermaid's character codes (`#34;`) as the characters.
 
 ## 0.14.1 (2026-12-19)
 

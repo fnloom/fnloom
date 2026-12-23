@@ -13,6 +13,14 @@ change is checked, drawn as a picture, and can be exported.
   inputs."
 - "Turn the brief into a five-slide deck and export it as PowerPoint."
 - "Give the deck a dark theme in our brand orange, our logo bottom right, and a big-number slide for the 42%."
+- "Save this invoice as a template, with the client, the due date and the lines as slots."
+- "Make this month's invoice for Acme from my template."
+
+## Templates
+
+Any artifact can be a template: slots such as `{{client}}` and `{{#each items}}` mark what changes, in every kind. The
+Templates tab shows each one filled with sample values; use it by filling in a form, or let the agent write it from the
+chat and the template's guide. Shared templates are there for everyone.
 
 ## What it needs
 

@@ -45,6 +45,8 @@ const ANY_JSON: Readonly<Record<string, string>> = {
   'database/run_query args.*': "values of the saved query's own args (an object of them by name), checked against them",
   'hub/records_run_query args.*': "values of the saved query's own args (its params, sort and page, an object of them by name), different for every saved query; the hub checks them against that query's args type (argProblems) before it runs",
   'widgets/make_widget args.*': "values of the widget's own args (an object of them by name), checked against them",
+  'artifacts/from_template values.*': "values of the template's own slots (an object of them by name), different for every template, checked against its slots' type",
+  'artifacts/template_set template.preview.*': "sample values of the template's own slots, as for artifacts/from_template",
   'schedule/add args': "fixed args of the fn it schedules (an object of them by name, which strict schemas send as key/value pairs), checked against that fn's args",
   'schedule/change args': "fixed args of the fn it schedules, as for schedule/add, checked against that fn's args",
   'hooks/save_hook definition': "a whole hook (its gin programs are JSON of gin's own grammar, which make_hook's agent writes), checked by the hook's zod shape and the kind's check",

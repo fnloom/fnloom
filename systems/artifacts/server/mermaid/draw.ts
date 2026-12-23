@@ -149,9 +149,22 @@ export function flattenSvg(svg: string): string {
   return out;
 }
 
+/** Mermaid's codes for characters (`#34;`, `#quot;`), which the pure renderer writes as they are, as `write` gives each. */
+function codes(text: string, write: (code: string) => string): string {
+  return text.replace(/#(\d{1,6}|quot|amp|lt|gt|nbsp);/g, (_whole, code: string) => write(code));
+}
+
+/** A label with Mermaid's codes as the characters they stand for. */
+function decoded(label: string): string {
+  const named: Readonly<Record<string, string>> = { quot: '"', amp: '&', lt: '<', gt: '>', nbsp: ' ' };
+  return codes(label, (code) => named[code] ?? (Number(code) <= 0x10FFFF ? String.fromCodePoint(Number(code)) : ''));
+}
+
 /** A diagram drawn by the pure renderer as plain SVG. */
 export function drawPure(source: string): string {
-  return flattenSvg(renderMermaidSVG(source, { bg: DIAGRAM_COLORS.bg, fg: DIAGRAM_COLORS.fg, accent: DIAGRAM_COLORS.accent, font: SANS }));
+  const svg = flattenSvg(renderMermaidSVG(source, { bg: DIAGRAM_COLORS.bg, fg: DIAGRAM_COLORS.fg, accent: DIAGRAM_COLORS.accent, font: SANS }));
+  // only in text: a colour in a style (#112233;) is not a code
+  return svg.replace(/(<(?:text|tspan)\b[^>]*>)([^<]+)/g, (_whole, tag: string, text: string) => `${tag}${codes(text, (code) => (code === 'nbsp' ? '&#160;' : /^\d/.test(code) ? `&#${code};` : `&${code};`))}`);
 }
 
 /** A diagram's parts, for `diagram_outline`. */
@@ -182,8 +195,8 @@ export function diagramOutline(source: string): DiagramOutline {
     walk(graph.subgraphs);
     return {
       type, lines,
-      nodes: [...graph.nodes.values()].map((node) => ({ id: node.id, label: node.label, shape: node.shape })),
-      edges: graph.edges.map((edge) => ({ from: edge.source, to: edge.target, ...(edge.label === undefined || edge.label === '' ? {} : { label: edge.label }) })),
+      nodes: [...graph.nodes.values()].map((node) => ({ id: node.id, label: decoded(node.label), shape: node.shape })),
+      edges: graph.edges.map((edge) => ({ from: edge.source, to: edge.target, ...(edge.label === undefined || edge.label === '' ? {} : { label: decoded(edge.label) }) })),
       groups,
     };
   } catch (error) {
