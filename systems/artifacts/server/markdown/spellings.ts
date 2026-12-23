@@ -1,7 +1,8 @@
 /**
  * Other tools' spellings of our directives, read as ours: `::: note`, `::: warning A title` (VitePress),
  * `::: {.callout-note title="A title"}` (Pandoc, Quarto), containers nested with the same number of colons,
- * `[text]{.smallcaps}` spans, `\newpage`. The source is rewritten line by line before it is parsed, and positions in
+ * `[text]{.smallcaps}` spans, `\newpage`, citations as Pandoc writes them (`[@smith04, p. 3]`) and an equation's id after
+ * its closing `$$`. The source is rewritten line by line before it is parsed, and positions in
  * the tree are mapped back, so what is kept is never changed. Each rewrite leaves a note the check shows as a warning
  * with the form to write. A source with nothing to rewrite is parsed as it is.
  */
@@ -97,13 +98,51 @@ function nests(fence: Fence): boolean {
 }
 
 /** What might be another spelling, tested before anything is parsed. */
-const MAYBE = /^[ \t]*:{3,}|\]\{[^{}\n]+\}|^[ \t]*\\(?:newpage|pagebreak)[ \t]*$|^[ \t]*::(?:page-break|newpage|column-break|contents)\b/m;
+const MAYBE = /^[ \t]*:{3,}|\]\{[^{}\n]+\}|^[ \t]*\\(?:newpage|pagebreak)[ \t]*$|^[ \t]*::(?:page-break|newpage|column-break|contents)\b|\[@[^\s\]]/m;
 /** What a bracketed span may be, by its class. */
 const SPAN_CLASSES: Readonly<Record<string, string>> = { mark: 'mark', highlight: 'mark', kbd: 'kbd' };
+/** A citation as Pandoc writes it; read only where the front matter has sources. */
+const CITED = /(?<![\]!\\\w])\[(@[^\s\][@,;]+(?:[^\][\n]*))\](?![[(])/g;
 const SPAN = /(?<![\]!\\\w])\[([^[\]\n]+)\]\{([^{}\n]+)\}/g;
 
-/** Read a source's other spellings as ours. `verbatim` gives the ranges that are code, maths or HTML, where nothing is read. */
-export function normaliseSpellings(source: string, verbatim: () => ReadonlyArray<readonly [number, number]>): Spelled {
+/** An equation whose closing `$$` carries its braces, as Quarto writes it: Markdown wouldn't end the equation there. */
+const CLOSED_WITH_ID = /^[ \t]*\$\$[ \t]*\{[^{}\n]+\}[ \t]*\r?$/m;
+
+/** Move the braces after an equation's closing `$$` to its opening one. */
+function equationIds(source: string): Spelled {
+  if (!CLOSED_WITH_ID.test(source)) { return { source, notes: [], restore: () => undefined }; }
+  const edits: Edit[] = [];
+  const notes: SyntaxNote[] = [];
+  let at = 0;
+  let fence: string | undefined;
+  let opened: { end: number; line: number; bare: boolean } | undefined;
+  for (const [index, text] of source.split('\n').entries()) {
+    const start = at;
+    const line = text.replace(/\r$/, '');
+    at += text.length + 1;
+    const marks = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence !== undefined) { if (marks?.startsWith(fence) === true) { fence = undefined; } continue; }
+    if (opened === undefined && marks !== undefined) { fence = marks; continue; }
+    const math = /^[ \t]*\$\$[ \t]*(\{[^{}]+\})?[ \t]*$/.exec(line);
+    if (math === null) { continue; }
+    if (opened === undefined) { opened = { end: start + line.length, line: index + 1, bare: math[1] === undefined }; continue; }
+    if (math[1] !== undefined && opened.bare) {
+      edits.push({ start: opened.end, end: opened.end, text: ` ${math[1]}` }, { start: start + line.indexOf('$$') + 2, end: start + line.length, text: '' });
+      notes.push({ severity: 'warning', line: index + 1, message: `The ${math[1]} after the equation's closing $$ is read as if it stood after the opening one: write it there ($$ ${math[1]}), where every Markdown reader ends the equation.` });
+    }
+    opened = undefined;
+  }
+  return edited(source, edits, notes);
+}
+
+/** Read a source's other spellings as ours. `verbatim` gives the ranges of a source that are code, maths or HTML, where nothing is read. */
+export function normaliseSpellings(written: string, verbatim: (source: string) => ReadonlyArray<readonly [number, number]>): Spelled {
+  const equations = equationIds(written);
+  const rest = otherSpellings(equations.source, () => verbatim(equations.source));
+  return { source: rest.source, notes: [...equations.notes, ...rest.notes], restore: (tree) => { rest.restore(tree); equations.restore(tree); } };
+}
+
+function otherSpellings(source: string, verbatim: () => ReadonlyArray<readonly [number, number]>): Spelled {
   if (!MAYBE.test(source)) { return { source, notes: [], restore: () => undefined }; }
   const skip = verbatim();
   const skipped = (at: number) => skip.some(([from, to]) => at >= from && at < to);
@@ -196,6 +235,19 @@ export function normaliseSpellings(source: string, verbatim: () => ReadonlyArray
     edits.push({ start: match.index, end: match.index + match[0].length, text });
     notes.push({ severity: 'warning', line: source.slice(0, match.index).split('\n').length, message: `${match[0]} is read as ${text}: write it that way.` });
   }
+  if (/^---\r?\n(?:(?!---).*\n)*references:/.test(source)) {
+    for (const match of source.matchAll(CITED)) {
+      if (skipped(match.index)) { continue; }
+      const text = `:cite[${(match[1] ?? '').replace(/(^|;\s*)@/g, '$1')}]`;
+      edits.push({ start: match.index, end: match.index + match[0].length, text });
+      notes.push({ severity: 'warning', line: source.slice(0, match.index).split('\n').length, message: `${match[0]} is read as ${text}: write it that way.` });
+    }
+  }
+  return edited(source, edits, notes);
+}
+
+/** A source with its edits made, and the way back. */
+function edited(source: string, edits: Edit[], notes: readonly SyntaxNote[]): Spelled {
   if (edits.length === 0) { return { source, notes, restore: () => undefined }; }
   // an edit inside another (a span in a fence's label) goes with the outer one
   const ordered = edits.sort((a, b) => a.start - b.start || b.end - a.end).filter((edit, index, all) => !all.slice(0, index).some((outer) => outer.end > edit.start));

@@ -5,6 +5,7 @@
  * first keys (title, author, date, paper a4 or letter, theme classic or modern) is `styled: false`: it exports as it
  * always has, and nothing here is applied.
  */
+import type { CitationStyle, Source } from './sources.ts';
 import { DECK_FONTS, FONT_FACES, contrast, hexColor, MIN_CONTRAST, type DeckFont, type FontFace, type FontKey } from './deck-look.ts';
 
 /** The looks a document may have. */
@@ -99,17 +100,21 @@ export interface FrontMatter {
   readonly headerOnFirstPage?: boolean;
   /** A language tag (en, en-GB, fr). */
   readonly lang?: string;
+  /** How the text cites its sources. */
+  readonly citations?: CitationStyle;
+  /** The sources the text cites. */
+  readonly references?: readonly Source[];
 }
 
-/** The front matter keys a document reads. */
+/** The front matter keys that set something; `references` holds the sources. */
 export const FRONT_KEYS = [
   'title', 'subtitle', 'author', 'date', 'paper', 'orientation', 'margins', 'theme', 'accent', 'font', 'headingFont', 'size', 'lineHeight', 'paragraphSpace', 'justify',
-  'columns', 'numbered', 'titlePage', 'logo', 'abstract', 'toc', 'pageBreakBefore', 'header', 'footer', 'numbers', 'headerOnFirstPage', 'lang',
+  'columns', 'numbered', 'titlePage', 'logo', 'abstract', 'toc', 'pageBreakBefore', 'header', 'footer', 'numbers', 'headerOnFirstPage', 'lang', 'citations',
 ] as const satisfies ReadonlyArray<keyof FrontMatter>;
 export type FrontKey = (typeof FRONT_KEYS)[number];
 
-/** The keys documents had from the start: with only these (and their first values) a document exports as it always has. */
-const FIRST_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'paper', 'theme']);
+/** The keys that aren't a look: those documents had from the start (with only these, and their first values, a document exports as it always has), and how it cites. */
+const FIRST_KEYS: ReadonlySet<string> = new Set(['title', 'author', 'date', 'paper', 'theme', 'citations']);
 
 const LENGTH = /^(\d+(?:\.\d+)?|\.\d+)\s*(pt|mm|cm|in|em|px)$/i;
 /** Each absolute unit in points. */

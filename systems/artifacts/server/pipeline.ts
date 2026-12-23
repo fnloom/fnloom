@@ -9,6 +9,8 @@ import type { Code, Image, Root } from 'mdast';
 import { readWidgetFence, widgetTitle, type WidgetEmbed } from '../shared/embeds.ts';
 import { isOfficeTemplate, OFFICE_TEMPLATES, type ArtifactKind, type ExportFormat, type TemplateValue } from '../shared/types.ts';
 import { browserOnly } from './check.ts';
+import { ommlOf } from './markdown/omml.ts';
+import { typstMaths } from './markdown/typst-maths.ts';
 import { toDocx, mathKey, type DocxAssets, type DocxPicture } from './markdown/docx.ts';
 import { escapeHtml, toHtml, type HtmlAssets } from './markdown/html.ts';
 import { parseDoc, walkTree, type ParsedDoc } from './markdown/parse.ts';
@@ -17,7 +19,7 @@ import { toTypst, str, type Asset, type DocAssets } from './markdown/typst.ts';
 import { drawsWithoutBrowser } from './mermaid/draw.ts';
 import { compileTypst, drawPure, svgToPng } from './render/offload.ts';
 import { RenderTimedOut } from './render/pool.ts';
-import { shadowName, type TypstOutput } from './render/typst.ts';
+import { shadowName, TypstFailed, type TypstOutput } from './render/typst.ts';
 import { makeDeckFile } from './deck/make.ts';
 import { makePageFile } from './page/make.ts';
 import { Recent } from './recent.ts';
@@ -201,7 +203,7 @@ const PT = 0.75;
  * its fonts, so it stays vector); for page pictures they go in as PNG, since a picture of a page draws an embedded
  * SVG without fonts.
  */
-export async function typstOf(doc: ParsedDoc, embeds: Embeds, raster: boolean): Promise<{ source: string; files: Map<string, Uint8Array>; problems: string[] }> {
+export async function typstOf(doc: ParsedDoc, embeds: Embeds, raster: boolean, refused: ReadonlySet<string>): Promise<{ source: string; files: Map<string, Uint8Array>; problems: string[] }> {
   const files = new Map<string, Uint8Array>();
   const map = (bytes: Uint8Array, ext: string): string => {
     const name = shadowName(bytes, ext);
@@ -221,7 +223,7 @@ export async function typstOf(doc: ParsedDoc, embeds: Embeds, raster: boolean): 
     const size = pictureSize(read.bytes, read.mime);
     images.set(url, ext === undefined ? { problem: `The picture ${url} is ${read.mime}, which PDFs can't hold: use PNG, JPEG, GIF, WebP or SVG.` } : { name: map(read.bytes, ext), width: size.width * PT, height: size.height * PT });
   }
-  const assets: DocAssets = { fences, images };
+  const assets: DocAssets = { fences, images, refused };
   const typst = toTypst(doc.tree, doc.front, assets);
   return { source: typst.source, files, problems: typst.problems };
 }
@@ -231,13 +233,33 @@ const setLately = new Recent<TypstOutput>(60_000_000, (out) => out.pdf.byteLengt
 
 /** Compile a document to Typst's outputs (`raster`: for page pictures). */
 export async function compileDoc(doc: ParsedDoc, embeds: Embeds, raster: boolean): Promise<TypstOutput & { problems: string[] }> {
-  const { source, files, problems } = await typstOf(doc, embeds, raster);
-  // a file's name is made from what is in it, so the source and the names say all there is
-  const out = raster ? await setLately.get(`${[...files.keys()].join(' ')}\n${source}`, () => compileTypst(source, files)) : await compileTypst(source, files);
-  return { ...out, problems };
+  const set = async (refused: ReadonlySet<string>): Promise<TypstOutput & { problems: string[] }> => {
+    const { source, files, problems } = await typstOf(doc, embeds, raster, refused);
+    // a file's name is made from what is in it, so the source and the names say all there is
+    const out = raster ? await setLately.get(`${[...files.keys()].join(' ')}\n${source}`, () => compileTypst(source, files)) : await compileTypst(source, files);
+    return { ...out, problems };
+  };
+  try { return await set(new Set()); } catch (error) {
+    // one equation Typst refuses must not cost the whole document: those are found, and shown as they were written
+    const refused = error instanceof TypstFailed ? await refusedMaths(embeds.maths) : new Set<string>();
+    if (refused.size === 0) { throw error; }
+    return set(refused);
+  }
 }
 
-/** A maths formula drawn by Typst as a PNG (Word holds maths as pictures). */
+/** The maths Typst can't set, each tried on its own. */
+async function refusedMaths(maths: Embeds['maths']): Promise<Set<string>> {
+  const refused = new Set<string>();
+  const tried = new Map(maths.map(({ tex, display }) => [`${display ? 'display' : 'inline'}:${tex}`, tex]));
+  for (const [key, tex] of tried) {
+    const made = typstMaths(tex);
+    if ('problem' in made) { continue; }
+    try { await compileTypst(`$${made.typst}$`); } catch { refused.add(key); }
+  }
+  return refused;
+}
+
+/** A maths formula drawn by Typst as a PNG, for the ones Word can't hold as an equation. */
 export async function mathPng(tex: string, display: boolean): Promise<DocxPicture> {
   const root: Root = { type: 'root', children: [display ? { type: 'math', value: tex } : { type: 'paragraph', children: [{ type: 'inlineMath', value: tex }] }] };
   const typst = toTypst(root, {}, { fences: new Map(), images: new Map() });
@@ -255,7 +277,7 @@ export async function mathPng(tex: string, display: boolean): Promise<DocxPictur
   }
 }
 
-/** The Word file's pictures: fences and SVG pictures drawn as PNG, maths drawn by Typst. */
+/** The Word file's pictures: fences and SVG pictures drawn as PNG, and the maths Word has no form for drawn by Typst. */
 async function docxAssets(embeds: Embeds): Promise<DocxAssets> {
   const fences = new Map<number, DocxPicture>();
   for (const [offset, drawn] of embeds.fences) {
@@ -280,7 +302,7 @@ async function docxAssets(embeds: Embeds): Promise<DocxAssets> {
   const maths = new Map<string, DocxPicture>();
   for (const math of embeds.maths) {
     const key = mathKey(math.tex, math.display);
-    if (!maths.has(key)) { maths.set(key, await mathPng(math.tex, math.display)); }
+    if (!maths.has(key) && 'problem' in ommlOf(math.tex, math.display)) { maths.set(key, await mathPng(math.tex, math.display)); }
   }
   return { fences, images, maths };
 }

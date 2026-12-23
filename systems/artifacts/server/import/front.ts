@@ -24,6 +24,9 @@ export interface FrontFacts {
   readonly justify: boolean;
   /** Where the logo was kept. */
   readonly logo?: string | undefined;
+  /** What the text cites, and how. */
+  readonly references?: Record<string, unknown> | undefined;
+  readonly citations?: 'numeric' | undefined;
 }
 
 const PAPER_NAMES: readonly DocPaper[] = ['a4', 'letter', 'legal', 'a5'];
@@ -99,7 +102,7 @@ export function frontMatterOf(tree: ImportTree, facts: FrontFacts, report: Repor
   const header = runningOf(look.header, facts.title, name);
   const footer = runningOf(look.footer, facts.title, name);
   const paged = RUNNING_SIDES.some((side) => /\{pages?\}/.test(`${header?.[side] ?? ''}${footer?.[side] ?? ''}`));
-  const values: Partial<Record<FrontKey, unknown>> = {
+  const values: Partial<Record<FrontKey | 'references', unknown>> = {
     title: facts.title, subtitle: facts.subtitle,
     // a book says who wrote it; another file's author is whoever's computer it was made on
     author: tree.format === 'epub' && facts.title !== undefined ? tree.author : undefined,
@@ -108,12 +111,13 @@ export function frontMatterOf(tree: ImportTree, facts: FrontFacts, report: Repor
     header, footer, numbers: !paged && footer === undefined && SAYS_RUNNING.has(tree.format) ? false : undefined,
     headerOnFirstPage: header !== undefined && look.differentFirstPage !== true ? true : undefined,
     lang: tree.language === undefined || /^en(?:-US)?$/i.test(tree.language) ? undefined : tree.language,
+    citations: facts.citations, references: facts.references,
   };
   return written(values);
 }
 
 /** The keys as a block, without any the document would refuse. */
-function written(values: Partial<Record<FrontKey, unknown>>): { text: string; front: FrontMatter } {
+function written(values: Partial<Record<FrontKey | 'references', unknown>>): { text: string; front: FrontMatter } {
   const set = setYaml(undefined, values);
   if ('problem' in set || set.yaml === '') { return { text: '', front: {} }; }
   const { front, problems } = readFront(set.yaml);

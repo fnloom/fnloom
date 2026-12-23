@@ -6,6 +6,7 @@
 import { strFromU8, strToU8, type Unzipped } from 'fflate';
 import type { AdapterFacts, ImportAdapter } from './adapter.ts';
 import { readDocxLook, type LookFacts } from './docx-look.ts';
+import { isSourcePart } from './docx-refs.ts';
 import { IMPORT_LIMITS, ImportRefused, megabytes, openZip, type ImportLimits } from './limits.ts';
 import { readWithOfficeParser } from './officeparser.ts';
 import { isMarkup } from './ooxml.ts';
@@ -69,12 +70,12 @@ export function formatOf(name: string, bytes: Uint8Array, limits: ImportLimits =
 }
 
 /** What a file's own parts say, by format; nothing for the formats that have no look reader. */
-function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, report: ReportBuilder): { facts: AdapterFacts; look: LookFacts } | undefined {
+function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, report: ReportBuilder): { facts: AdapterFacts; look: LookFacts; sources?: ImportTree['sources'] } | undefined {
   const budget = { elements: limits.elements };
   if (format === 'docx') {
     const found = readDocxLook(parts, budget);
     report.add('approximated', 'tracked-change', { count: found.trackedChanges, how: 'taken as accepted' });
-    return { facts: found, look: found };
+    return { facts: found, look: found, ...(found.sources.length === 0 ? {} : { sources: found.sources }) };
   }
   if (format === 'pptx') {
     const found = readPptxLook(parts, budget);
@@ -108,7 +109,7 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   const asked = options.pages === undefined ? undefined : pagesAsked(options.pages);
   const report = new ReportBuilder();
   const pictures = new PictureStore(limits, report);
-  const own = isZip(bytes) && (format === 'docx' || format === 'pptx') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
+  const own = isZip(bytes) && (format === 'docx' || format === 'pptx') ? readLook(format, openZip(bytes, limits, (path) => isMarkup(path) || (format === 'docx' && isSourcePart(path))), limits, report) : undefined;
   const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(asked === undefined ? {} : { pages: asked.range }), ...(options.cache === undefined ? {} : { cache: options.cache }) });
   if (asked !== undefined && asked.first > (tree.pages ?? LAST)) { throw new ImportRefused('pages', `This file has ${String(tree.pages)} page${tree.pages === 1 ? '' : 's'}, so there is no page ${String(asked.first)}.`); }
 
@@ -121,7 +122,7 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   for (const font of new Set([look.fontName, look.headingFontName])) {
     if (font !== undefined) { report.add('approximated', 'font', { how: 'the nearest of ours is used', where: font }); }
   }
-  return { ...tree, content: ownBackgrounds(tree.content, look), format, look, pictures: pictures.all(), report: report.done() };
+  return { ...tree, ...(own?.sources === undefined ? {} : { sources: own.sources }), content: ownBackgrounds(tree.content, look), format, look, pictures: pictures.all(), report: report.done() };
 }
 
 /** A deck's slides without the backgrounds that are only the deck's. */

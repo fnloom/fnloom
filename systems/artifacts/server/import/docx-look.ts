@@ -9,6 +9,8 @@ import { textContent } from 'domutils';
 import type { Unzipped } from 'fflate';
 import { hexColor, type LogoCorner } from '../../shared/deck-look.ts';
 import { readMergeField } from '../merge-fields.ts';
+import type { Source } from '../../shared/sources.ts';
+import { readReferences, readWordSources, type FieldLink } from './docx-refs.ts';
 import { readXml, type Budget } from './limits.ts';
 import { at, find, fontHints, isOn, kids, mainPart, nearBlack, num, pageSetup, pickedAccent, readTheme, relations, walk, type Relation, type Theme } from './ooxml.ts';
 import type { LookHints, PageSetup, RunningLine } from './tree.ts';
@@ -43,6 +45,10 @@ export interface DocxFacts extends LookFacts {
   /** The words each comment is on, by its id. */
   readonly commented: ReadonlyMap<string, string>;
   readonly trackedChanges: number;
+  readonly equations: readonly string[];
+  readonly fields: ReadonlyMap<string, readonly FieldLink[]>;
+  /** What the text cites. */
+  readonly sources: readonly Source[];
 }
 
 /** Twips in a point. */
@@ -72,6 +78,7 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
     },
     ...(running.logo === undefined ? {} : { logo: running.logo }),
     tables: body.tables, mergeFields: mergeFieldsIn(doc), commented: body.commented, trackedChanges: body.changes, diagrams: body.diagrams, objects: body.objects,
+    ...readReferences(doc), sources: readWordSources(parts, budget),
   };
 }
 

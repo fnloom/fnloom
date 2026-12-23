@@ -10,16 +10,19 @@
  */
 import type { Heading, Image, Root, RootContent, PhrasingContent, Table, List, FootnoteDefinition, Definition, AlignType } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import { tex2typst } from 'tex2typst';
+import type { Math as MathBlock } from 'mdast-util-math';
 import { CALLOUT_LOOKS, hexColor, mix, type FontFace } from '../../shared/deck-look.ts';
 import { PAPERS as SHEETS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
-import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
+import type { Piece } from './citations.ts';
+import { captionOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import { FLOW_TYPST } from './flow.typ.ts';
 import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf, type TextAlign, type TextSetting } from './layout.ts';
 import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
+import { References } from './references.ts';
 import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
+import { typstMaths, type TypstMaths } from './typst-maths.ts';
 
 /**
  * A picture the caller made for a node: its mapped name and its size in points, or why there is none. `caption` is a
@@ -31,6 +34,8 @@ export type Asset = { readonly name: string; readonly width: number; readonly he
 export interface DocAssets {
   readonly fences: ReadonlyMap<number, Asset>;
   readonly images: ReadonlyMap<string, Asset>;
+  /** Maths Typst turned out to refuse, as `display:tex` or `inline:tex`: shown as it was written. */
+  readonly refused?: ReadonlySet<string>;
 }
 
 /** A Typst document and the maths that could not be read. */
@@ -63,6 +68,11 @@ export function preamble(front: FrontMatter): string {
 /** Text escaped for Typst markup: every character that can start markup gets a backslash. */
 export function escapeText(text: string): string {
   return text.replace(/[\\*_`#$@<>[\]~/=+\-"'^]/g, (char) => `\\${char}`);
+}
+
+/** Written pieces one after the other: a `;`, a `(` or a `.name` right after a call would belong to the call, so it's escaped. */
+function joined(pieces: readonly string[]): string {
+  return pieces.reduce((before, piece) => (/\]$/.test(before) && /^(?:[;(]|\.\p{L})/u.test(piece) ? `${before}\\${piece}` : `${before}${piece}`), '');
 }
 
 /** A Typst string literal. */
@@ -155,6 +165,13 @@ function columnShares(widths: readonly number[]): string {
   return `(${widths.map((width) => `${String(round(width * 100))}fr`).join(', ')}${widths.length === 1 ? ',' : ''})`;
 }
 
+/** A document's look, headings and references. */
+interface TypstLook {
+  readonly look: DocLook;
+  readonly headings: Headings;
+  readonly references: References;
+}
+
 /** The converter over one tree. */
 class Writer {
   readonly problems: string[] = [];
@@ -162,8 +179,10 @@ class Writer {
   readonly #notes: Map<string, FootnoteDefinition>;
   readonly #assets: DocAssets;
   /** The document's look and headings; none for a slide or a fragment. */
-  readonly #doc: { readonly look: DocLook; readonly headings: Headings } | undefined;
+  readonly #doc: TypstLook | undefined;
   readonly #figures: Figures;
+  /** The labels written: Typst takes each only once when something leads to it. */
+  readonly #labels = new Set<string>();
   /** How the container being written lines its text up; pictures stand the same way. */
   #align: TextAlign | undefined;
   /** Whether the container being written has light text on a dark fill. */
@@ -171,10 +190,10 @@ class Writer {
   /** Whether something needs the functions of `flow.typ.ts`. */
   flows = false;
 
-  constructor(tree: Root, assets: DocAssets, doc?: { look: DocLook; headings: Headings }) {
+  constructor(tree: Root, assets: DocAssets, doc?: TypstLook) {
     this.#assets = assets;
     this.#doc = doc;
-    this.#figures = doc === undefined ? new Map() : figuresOf(tree, doc.look);
+    this.#figures = doc?.references.figures ?? new Map();
     const found = definitionsOf(tree);
     this.#defs = found.defs;
     this.#notes = found.notes;
@@ -226,6 +245,13 @@ class Writer {
     return `#flow-beside(${side}, ${width}, [${picture}])[${body}]`;
   }
 
+  /** The label after an element, once for each id. */
+  label(id: string | undefined): string {
+    if (id === undefined || this.#labels.has(id)) { return ''; }
+    this.#labels.add(id);
+    return ` #label(${str(id)})`;
+  }
+
   block(node: RootContent, top = false): string {
     if (isPhrasing(node)) { return this.phrase(node); }
     switch (node.type) {
@@ -240,7 +266,7 @@ class Writer {
         if (figure !== undefined) { return this.figure(figure, this.#assets.fences.get(offset), node.lang === 'mermaid' ? 'Diagram' : 'Widget'); }
         return this.onPaper(() => this.code(node.lang ?? undefined, node.value, offset), node.lang === 'mermaid' || node.lang === 'widget' ? 'padded' : 'own');
       }
-      case 'math': return this.math(node.value, true);
+      case 'math': return this.equation(node);
       case 'table': return this.onPaper(() => this.table(node), 'flush');
       case 'containerDirective': return this.container(node, top);
       case 'leafDirective': return this.leaf(node, top);
@@ -250,9 +276,10 @@ class Writer {
 
   heading(node: Heading, top: boolean): string {
     // its number is the one every format shows, not Typst's own count
-    const number = this.#doc?.headings.entries.get(node)?.number;
+    const { number, id } = this.#doc?.headings.entries.get(node) ?? {};
+    const label = this.#doc?.references.isTarget(id, node) === true ? this.label(id) : '';
     const breaks = top && this.#doc !== undefined && startsPage(node, this.#doc.look) ? '#pagebreak(weak: true)\n' : '';
-    return `${breaks}#heading(level: ${String(node.depth)}${number === undefined ? '' : `, numbering: (..) => ${str(number)}`})${content(this.inline(node.children))}`;
+    return `${breaks}#heading(level: ${String(node.depth)}${number === undefined ? '' : `, numbering: (..) => ${str(number)}`})${content(this.inline(node.children))}${label}`;
   }
 
   container(node: ContainerDirective, top: boolean): string {
@@ -262,7 +289,7 @@ class Writer {
       if (this.#dark) { return this.onPaper(() => this.container(node, top), 'own'); }
       const { color, label: word } = CALLOUT_LOOKS[callout];
       const title = `#text(fill: ${rgb(color)}, weight: "bold")${content(label.length === 0 ? word : this.inline(label))}`;
-      return `#block(width: 100%, fill: ${rgb(mix('#ffffff', color, 0.08))}, stroke: (left: 3pt + ${rgb(color)}), inset: (left: 12pt, rest: 9pt), radius: (right: 3pt))[${[title, this.blocks(inner)].filter((text) => text !== '').join('\n\n')}]`;
+      return `#block(width: 100%, fill: ${rgb(mix('#ffffff', color, 0.08))}, stroke: (left: 3pt + ${rgb(color)}), inset: (left: 12pt, rest: 9pt), radius: (right: 3pt))[${[title, this.blocks(inner)].filter((text) => text !== '').join('\n\n')}]${this.label(attribute(node, 'id'))}`;
     }
     switch (node.name) {
       case 'landscape': return top ? `#page(flipped: true)[\n${this.blocks(inner, true)}\n]` : this.blocks(node.children, top);
@@ -338,7 +365,7 @@ class Writer {
     const figure = this.#figures.get(node);
     const caption = this.caption(figure, undefined, this.#align === 'center' || this.#align === 'right' ? this.#align : 'left');
     const table = this.onPaper(() => this.gridTable(spec), 'flush');
-    const id = figure?.id === undefined ? '' : ` #label(${str(figure.id)})`;
+    const id = this.label(figure?.id);
     // a caption stays on its table's page
     const drawn = caption === '' ? `${table}${id}` : `#block(below: 0.6em, sticky: true, width: 100%)[${caption}]${id}\n${table}`;
     return [drawn, this.blocks(spec.rest, top)].filter((text) => text !== '').join('\n\n');
@@ -379,7 +406,7 @@ class Writer {
   figure(figure: Figure, asset: Asset | undefined, alt: string): string {
     const { placement, id } = figure;
     const align = placement.align ?? (this.#align === 'justify' || this.#align === undefined ? 'center' : this.#align);
-    const label = id === undefined ? '' : ` #label(${str(id)})`;
+    const label = this.label(id);
     const picture = asset === undefined || 'problem' in asset ? this.picture(asset, alt, true)
       : `#align(${align}, layout(size => image(${str(`/${asset.name}`)}, width: ${widthTypst(placement, asset, 1, 'size.width')}, alt: ${str(alt)})))`;
     const caption = this.caption(figure, asset, align);
@@ -394,11 +421,38 @@ class Writer {
       const title = node.children.length === 0 ? '' : `#strong${content(this.inline(node.children))}\n\n`;
       return `${title}${outlineTypst('', tocDepth(attribute(node, 'depth'), TOC_DEPTH), this.#doc.headings)}`;
     }
+    if (node.name === 'bibliography') { return this.sources(node); }
     return '';
   }
 
-  /** An inline directive: a styled span, a key, a highlight; others show their text. */
+  /** The list of sources, each with the label its citations lead to. */
+  sources(node: LeafDirective): string {
+    const { listed = [], anchored = false } = this.#doc?.references.sources(node) ?? {};
+    if (listed.length === 0) { return ''; }
+    const title = node.children.length === 0 ? '' : `#strong${content(this.inline(node.children))}\n\n`;
+    const entries = listed.map(({ id, mark, text }) => {
+      const words = `#par(justify: false${mark === undefined ? ', hanging-indent: 1.8em' : ''})${content(this.inline(text))}`;
+      const label = anchored ? this.label(id) : '';
+      return mark === undefined ? `#block(width: 100%)[${words}]${label}` : `[${escapeText(mark)}], [#block(width: 100%)[${words}]${label}]`;
+    });
+    return `${title}${listed[0]?.mark === undefined ? entries.join('\n') : `#grid(columns: (auto, 1fr), column-gutter: 0.7em, row-gutter: 0.8em, ${entries.join(', ')})`}`;
+  }
+
+  /** The words of a reference or citation, linked to what they name. */
+  pieces(pieces: readonly Piece[]): string {
+    return joined(pieces.map(({ text, target }) => (target === undefined ? escapeText(text) : `#link(label(${str(target)}))${content(escapeText(text))}`)));
+  }
+
+  /** A link: to a place in the document, or an address. */
+  link(url: string, children: readonly PhrasingContent[]): string {
+    const place = this.#doc?.references.linked(url);
+    return `#link(${place === undefined ? str(url) : `label(${str(place)})`})${content(this.inline(children))}`;
+  }
+
+  /** An inline directive: a reference, a citation, a styled span, a key or a highlight. */
   span(node: TextDirective): string {
+    const pieces = this.#doc?.references.pieces(node);
+    if (pieces !== undefined) { return this.pieces(pieces); }
     const text = this.inline(node.children);
     if (node.name === 'kbd') { return `#box(stroke: 0.5pt + luma(170), fill: luma(248), inset: (x: 3pt), outset: (y: 2.5pt), radius: 2pt)[#text(size: 0.88em)${content(text)}]`; }
     if (node.name === 'mark') { return `#highlight${content(text)}`; }
@@ -467,14 +521,20 @@ class Writer {
     return `#table(\n  columns: ${widths === undefined ? String(columns) : columnShares(widths)},\n  align: (${align},),\n  fill: (_, y) => if y == 0 { luma(240) },\n  ${header}${rows.map(cells).join(',\n  ')}\n)`;
   }
 
+  /** An equation, with its number at the right when it has one. */
+  equation(node: MathBlock): string {
+    const id = node.data?.attributes?.id;
+    const drawn = this.math(node.value, true);
+    if (id === undefined) { return drawn; }
+    const number = this.#doc?.references.equation(node);
+    return `#block(width: 100%)[${number === undefined ? '' : `#set math.equation(numbering: (..) => ${str(`(${String(number)})`)})\n`}${drawn}]${this.label(id)}`;
+  }
+
   math(tex: string, display: boolean): string {
-    try {
-      const converted = tex2typst(tex.trim());
-      return display ? `$ ${converted} $` : `$${converted}$`;
-    } catch (error) {
-      this.problems.push(`The maths "${tex.trim().slice(0, 60)}" can't be read: ${error instanceof Error ? error.message : String(error)}.`);
-      return `#raw(${str(tex)})`;
-    }
+    const made: TypstMaths = this.#assets.refused?.has(`${display ? 'display' : 'inline'}:${tex}`) === true ? { problem: 'Typst refuses it' } : typstMaths(tex);
+    if ('typst' in made) { return display ? `$ ${made.typst} $` : `$${made.typst}$`; }
+    this.problems.push(`The maths "${tex.trim().slice(0, 60)}" can't be read: ${made.problem}.`);
+    return `#raw(${str(tex)})`;
   }
 
   picture(asset: Asset | undefined, alt: string, block: boolean): string {
@@ -499,7 +559,7 @@ class Writer {
   }
 
   inline(nodes: readonly PhrasingContent[]): string {
-    return nodes.map((node) => this.phrase(node)).join('');
+    return joined(nodes.map((node) => this.phrase(node)));
   }
 
   phrase(node: PhrasingContent): string {
@@ -510,10 +570,10 @@ class Writer {
       case 'delete': return `#strike${content(this.inline(node.children))}`;
       case 'inlineCode': return `#raw(${str(node.value)})`;
       case 'break': return '#linebreak()';
-      case 'link': return `#link(${str(node.url)})${content(this.inline(node.children))}`;
+      case 'link': return this.link(node.url, node.children);
       case 'linkReference': {
         const def = this.#defs.get(node.identifier);
-        return def === undefined ? this.inline(node.children) : `#link(${str(def.url)})${content(this.inline(node.children))}`;
+        return def === undefined ? this.inline(node.children) : this.link(def.url, node.children);
       }
       case 'image': return this.inlineImage(node);
       case 'imageReference': {
@@ -580,7 +640,7 @@ function lookTitle(front: FrontMatter, look: DocLook, assets: DocAssets): string
 export function toTypst(tree: Root, front: FrontMatter, assets: DocAssets): TypstDoc {
   const look = resolveDocLook(front);
   const headings = headingsOf(tree, look);
-  const writer = new Writer(tree, assets, { look, headings });
+  const writer = new Writer(tree, assets, { look, headings, references: new References(tree, front, look, headings) });
   const meta = front.title === undefined ? '' : `#set document(title: ${str(front.title)}${front.author === undefined ? '' : `, author: ${str(front.author)}`})\n`;
   const body = writer.blocks(tree.children, true);
   const flow = writer.flows ? FLOW_TYPST : '';

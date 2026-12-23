@@ -5,6 +5,7 @@
  * and bytes): pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
  */
 import type { DeckFont, Fill, LogoCorner } from '../../shared/deck-look.ts';
+import type { Source } from '../../shared/sources.ts';
 import type { ImportReport } from './report.ts';
 
 /** The formats read into a tree (their template and macro kinds are read as these). */
@@ -67,13 +68,16 @@ export interface Heading {
   readonly align?: Align;
   /** The names links inside the file use for it. */
   readonly anchors?: readonly string[];
+  /** Left out of the headings' numbers, in a file that numbers them. */
+  readonly unnumbered?: true;
 }
 
 export interface TextBlock {
   readonly kind: 'paragraph';
   readonly inlines: readonly Inline[];
   readonly align?: Align;
-  readonly role?: 'quote' | 'caption';
+  /** `source`: an entry of the list of what the text cites. */
+  readonly role?: 'quote' | 'caption' | 'source';
   readonly anchors?: readonly string[];
 }
 
@@ -261,6 +265,8 @@ export interface ImportTree {
   readonly pages?: number;
   /** Its structure was worked out from where words stand, not said by the file (a PDF without tags). */
   readonly guessed?: true;
+  /** What the text cites, as the file keeps it. */
+  readonly sources?: readonly Source[];
   readonly look: LookHints;
   /** What reading the file kept, approximated and dropped; a writer adds what its format can't say. */
   readonly report: ImportReport;

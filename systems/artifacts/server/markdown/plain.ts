@@ -1,19 +1,21 @@
 /**
  * A document as plain Markdown that reads well anywhere: directives, attribute braces and page setup become what plain
  * Markdown can say. The title page becomes a heading and a byline, contents a list of links, heading numbers, captions
- * and figure numbers text, merged cells repeat what they hold, a box or columns only their content. What was plain
+ * and figure numbers text, merged cells repeat what they hold, a box or columns only their content; references and
+ * citations their words, and the list of sources a paragraph for each. What was plain
  * already is copied from the source as it was written, and a document with nothing to change is its source unchanged.
  */
 import type { Heading, Image, PhrasingContent, Root, RootContent, Table, TableCell, TableRow } from 'mdast';
-import type { ContainerDirective, TextDirective } from 'mdast-util-directive';
+import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import { gfmToMarkdown } from 'mdast-util-gfm';
-import { mathToMarkdown } from 'mdast-util-math';
+import { mathToMarkdown, type Math as MathBlock } from 'mdast-util-math';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { TOC_DEPTH, resolveDocLook, type DocLook } from '../../shared/doc-look.ts';
 import { attribute, calloutName, labelled } from './directives.ts';
-import { captionLine, figuresOf, onlyImage, separateFloats, type Figure, type Figures } from './figures.ts';
+import { captionLine, onlyImage, separateFloats, type Figure, type Figures } from './figures.ts';
 import { headingsOf, tocDepth, type Headings } from './headings.ts';
 import { isPhrasing, plainText, walkTree, type ParsedDoc } from './parse.ts';
+import { References } from './references.ts';
 import { tableOf, type TableSpec } from './tables.ts';
 
 const text = (value: string): PhrasingContent => ({ type: 'text', value });
@@ -36,12 +38,23 @@ class Plain {
   readonly #look: DocLook;
   readonly #headings: Headings;
   readonly #figures: Figures;
+  readonly #references: References;
+  /** What a link to each heading is, as GitHub and most viewers name it. */
+  readonly #anchors: ReadonlyMap<Heading, string>;
 
   constructor(doc: ParsedDoc) {
     this.#source = doc.source;
     this.#look = resolveDocLook(doc.front);
     this.#headings = headingsOf(doc.tree, this.#look);
-    this.#figures = figuresOf(doc.tree, this.#look);
+    this.#references = new References(doc.tree, doc.front, this.#look, this.#headings);
+    this.#figures = this.#references.figures;
+    const used = new Map<string, number>();
+    this.#anchors = new Map([...this.#headings.entries].map(([node, entry]): [Heading, string] => {
+      const id = anchor(entry.number === undefined ? entry.text : `${entry.number} ${entry.text}`);
+      const seen = used.get(id) ?? 0;
+      used.set(id, seen + 1);
+      return [node, `#${id}${seen === 0 ? '' : `-${String(seen)}`}`];
+    }));
   }
 
   /** Whether a block says something plain Markdown can't. */
@@ -51,8 +64,16 @@ class Plain {
       // a callout written as a quote is Markdown other tools read
       if (one.type === 'containerDirective') { return calloutName(one) === undefined || this.#source[one.position?.start.offset ?? -1] !== '>'; }
       if (one.type === 'heading') { return one.data?.attributes !== undefined || this.#headings.entries.get(one)?.number !== undefined; }
+      if (one.type === 'math') { return one.data?.attributes !== undefined; }
+      if (one.type === 'link' || one.type === 'definition') { return this.address(one.url) !== one.url; }
       return (one.type === 'image' || one.type === 'code') && (one.data?.attributes !== undefined || this.#figures.has(one));
     });
+  }
+
+  /** A link's address: to a heading, by the name plain Markdown gives it. */
+  address(url: string): string {
+    const heading = this.#references.placeOf(this.#references.linked(url));
+    return heading?.type === 'heading' ? this.#anchors.get(heading) ?? url : url;
   }
 
   /** The body: each block as it was written, or lowered. */
@@ -79,8 +100,10 @@ class Plain {
       case 'footnoteDefinition': return [{ ...node, children: this.contained(node.children) }];
       case 'table': return [{ ...node, children: node.children.map((row) => ({ ...row, children: row.children.map((cell) => ({ ...cell, children: this.inline(cell.children) })) })) }];
       case 'containerDirective': return this.container(node);
-      case 'leafDirective': return node.name === 'toc' ? this.contents(plainText(node), tocDepth(attribute(node, 'depth'), TOC_DEPTH)) : [];
-      case 'math': case 'thematicBreak': case 'definition': case 'yaml': case 'listItem': case 'tableRow': case 'tableCell': return [node];
+      case 'math': return [this.equation(node)];
+      case 'definition': return [{ ...node, url: this.address(node.url) }];
+      case 'leafDirective': return node.name === 'bibliography' ? this.sources(node) : node.name === 'toc' ? this.contents(plainText(node), tocDepth(attribute(node, 'depth'), TOC_DEPTH)) : [];
+      case 'thematicBreak': case 'yaml': case 'listItem': case 'tableRow': case 'tableCell': return [node];
     }
   }
 
@@ -101,6 +124,19 @@ class Plain {
   caption(figure: Figure | undefined): RootContent[] {
     const line = captionLine(figure);
     return line === '' ? [] : [paragraph({ type: 'emphasis', children: [text(line)] })];
+  }
+
+  /** An equation, its number as LaTeX's own tag. */
+  equation(node: MathBlock): MathBlock {
+    const number = this.#references.equation(node);
+    return { type: 'math', value: number === undefined || node.value.includes('\\tag') ? node.value : `${node.value}\n\\tag{${String(number)}}` };
+  }
+
+  /** The list of sources, a paragraph each. */
+  sources(node: LeafDirective): RootContent[] {
+    const { listed } = this.#references.sources(node);
+    if (listed.length === 0) { return []; }
+    return [...(node.children.length === 0 ? [] : [paragraph({ type: 'strong', children: this.inline(node.children) })]), ...listed.map(({ mark, text: words }) => paragraph(...(mark === undefined ? [] : [text(`${mark} `)]), ...words))];
   }
 
   container(node: ContainerDirective): RootContent[] {
@@ -136,13 +172,9 @@ class Plain {
   /** The contents as a list of links. */
   contents(title: string, depth: number): RootContent[] {
     const { base, entries } = this.#headings;
-    const used = new Map<string, number>();
-    const items = [...entries.values()].flatMap((entry) => {
+    const items = [...entries].flatMap(([node, entry]) => {
       const words = entry.number === undefined ? entry.text : `${entry.number} ${entry.text}`;
-      const id = anchor(words);
-      const seen = used.get(id) ?? 0;
-      used.set(id, seen + 1);
-      return entry.depth < base + depth ? [`${'  '.repeat(entry.depth - base)}- [${words.replace(/[[\]\\]/g, '\\$&')}](#${id}${seen === 0 ? '' : `-${String(seen)}`})`] : [];
+      return entry.depth < base + depth ? [`${'  '.repeat(entry.depth - base)}- [${words.replace(/[[\]\\]/g, '\\$&')}](${this.#anchors.get(node) ?? '#'})`] : [];
     });
     if (items.length === 0) { return []; }
     // written as it is: links whose targets must not be escaped
@@ -153,13 +185,22 @@ class Plain {
     return nodes.flatMap((node): PhrasingContent[] => {
       if (node.type === 'textDirective') { return this.span(node); }
       if (node.type === 'image') { return [node.data?.attributes === undefined ? node : this.image(node)]; }
-      if (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete' || node.type === 'link' || node.type === 'linkReference') { return [{ ...node, children: this.inline(node.children) }]; }
+      if (node.type === 'emphasis' || node.type === 'strong' || node.type === 'delete' || node.type === 'linkReference') { return [{ ...node, children: this.inline(node.children) }]; }
+      if (node.type === 'link') { return [{ ...node, url: this.address(node.url), children: this.inline(node.children) }]; }
       return [node];
     });
   }
 
-  /** An inline directive: a key as code, others their text. */
+  /** An inline directive: a reference or citation in words (linked to a heading), a key as code, others their text. */
   span(node: TextDirective): PhrasingContent[] {
+    const pieces = this.#references.pieces(node);
+    if (pieces !== undefined) {
+      return pieces.map(({ text: words, target }): PhrasingContent => {
+        const heading = this.#references.placeOf(target);
+        const url = heading?.type === 'heading' ? this.#anchors.get(heading) : undefined;
+        return url === undefined ? text(words) : { type: 'link', url, children: [text(words)] };
+      });
+    }
     return node.name === 'kbd' ? [{ type: 'inlineCode', value: plainText(node) }] : this.inline(node.children);
   }
 }
