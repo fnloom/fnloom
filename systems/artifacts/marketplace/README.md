@@ -6,6 +6,7 @@ change is checked, drawn as a picture, and can be exported.
 ## What you can ask
 
 - "Write a one-page project brief from this thread."
+- "Make the brief a formal report: a title page, contents, numbered headings and page numbers in the footer."
 - "Draw the order flow as a sequence diagram."
 - "Make a spreadsheet of these expenses with totals per month and a chart."
 - "Make it a tracker: a Status dropdown, overdue rows in red, a banded table with filters, and lock everything but the

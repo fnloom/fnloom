@@ -3,6 +3,25 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### Documents with a page and look of their own
+
+- **Page setup**: a document's front matter sets its paper (a4, letter, legal, a5), orientation, margins, text columns,
+  a header and footer with `{title}`, `{date}`, `{page}` and `{pages}`, page numbers, a title page (subtitle, logo and
+  abstract), a table of contents, numbered headings and a page break before each chapter; and its look: four themes
+  (classic, modern, report, memo) with your own accent, fonts, text size and spacing.
+- **`artifacts/doc_style`** sets them (and `remove` takes them out); it refuses what the document couldn't use and an
+  accent too pale to read.
+- **In the text**: `::pagebreak` (or `{break=page}` after a heading), `:::landscape` … `:::` for wide content, callouts
+  (`> [!note]`, as in decks), `::toc`, and `:mark[…]`, `:kbd[…]` and `:span[…]{color=accent}`. Pandoc's and VitePress's
+  spellings (`::: note`, `::: {.callout-note}`, `\newpage`) are read too, with a warning that shows the form to write.
+- **Word files in named styles**: a document with a look of its own exports with Word's styles (Normal, Heading 1 to 6,
+  Title, Quote, Code, Callout…), sections, header and footer, page number fields and a contents field, so it can be
+  restyled in Word in one place. HTML gets the same page setup when printed.
+- A picture of a page is as wide as that page when a document has upright and landscape pages.
+- Documents without any of this export exactly as before.
+
 ## 0.14.1 (2026-12-19)
 
 Fixes for data fns on Postgres, chats and agents on Gemini models, and authoring agents that gave up after a few failed

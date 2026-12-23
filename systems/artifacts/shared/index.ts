@@ -7,7 +7,8 @@
  *
  * - **Shared fns**: create, read, list, search, edit, rewrite, check, render, export, import, versions, diff, revert,
  *   remove, share, unshare, copy. Every write returns the artifact's check.
- * - **Document ops**: an outline and section reads, replaces, inserts and moves by section key (the heading path).
+ * - **Document ops**: an outline and section reads, replaces, inserts and moves by section key (the heading path), and
+ *   its page and look (paper, margins, theme, header and footer, contents…) in its front matter.
  * - **Diagram ops**: an outline of a diagram's nodes and edges.
  * - **Sheet ops** by A1 range on IronCalc: outline, read a grid, set, clear, fill, rows, columns, format, sheets, names,
  *   sort, charts (drawn by widgets), check with assertions, and a range as a table for charts.
@@ -25,6 +26,7 @@ import { web } from '@fnloom/system-web';
 import { images } from '@fnloom/system-images';
 import { ResultTable } from '@fnloom/core';
 import { ginAs } from '@fnloom/sdk';
+import { FRONT_KEYS } from './doc-look.ts';
 import { SHEET_CHARTS } from './sheet.ts';
 import { BORDER_SIDES, BORDER_STYLES, CELL_FONTS, COMPARE_OPS, ICON_SETS, TABLE_LOOKS } from './sheet-style.ts';
 import {
@@ -85,6 +87,44 @@ const SlideLookArgs = {
   color: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'The slide\'s text colour, #rrggbb. null removes it.' }),
   align: g.field(g.optional(g.nullable(g.enum(['left', 'center']))), { docs: 'left or center. null removes it.' }),
 };
+/** A document's header or footer line, set on doc_style. */
+const RunningLineArg = g.optional(g.or([
+  g.text({ minLength: 1, maxLength: 300 }),
+  g.obj({ left: g.optional(g.text({ maxLength: 300 })), center: g.optional(g.text({ maxLength: 300 })), right: g.optional(g.text({ maxLength: 300 })) }),
+]));
+/** A length: 2cm, 0.75in, 12pt, 0.8em. */
+const LengthArg = g.text({ minLength: 2, maxLength: 12 });
+/** A document's page and look, set on doc_style: its front matter keys. */
+const DocStyleArgs = {
+  title: g.field(g.optional(g.text({ minLength: 1, maxLength: 300 })), { docs: 'The title shown at the top (or on the title page).' }),
+  subtitle: g.optional(g.text({ minLength: 1, maxLength: 300 })),
+  author: g.optional(g.text({ minLength: 1, maxLength: 300 })),
+  date: g.field(g.optional(g.text({ minLength: 1, maxLength: 60 })), { docs: 'The date as it should read.' }),
+  abstract: g.field(g.optional(g.text({ minLength: 1, maxLength: 5000 })), { docs: 'A paragraph under the title.' }),
+  logo: g.field(g.optional(g.text({ minLength: 1, maxLength: 500 })), { docs: 'A picture over the title: its resource uri (hub://…).' }),
+  titlePage: g.field(g.optional(g.bool()), { docs: 'The title, subtitle, byline, logo and abstract on a page of their own.' }),
+  toc: g.field(g.optional(g.or([g.bool(), g.obj({ depth: g.optional(g.num({ min: 1, max: 6, whole: true })), title: g.optional(g.text({ maxLength: 100 })) })])), { docs: 'A table of contents after the title: true, or {depth, title}.' }),
+  theme: g.field(g.optional(g.enum(['classic', 'modern', 'report', 'memo'])), { docs: 'classic (serif), modern (sans), report (serif text, coloured headings, a rule under the title) or memo (compact sans).' }),
+  accent: g.field(g.optional(g.text({ minLength: 4, maxLength: 7 })), { docs: 'Headings, links and rules: #rrggbb, dark enough for white paper.' }),
+  font: g.field(g.optional(g.enum(['sans', 'serif', 'mono', 'rounded', 'condensed'])), { docs: 'The text\'s font.' }),
+  headingFont: g.field(g.optional(g.enum(['sans', 'serif', 'mono', 'rounded', 'condensed'])), { docs: 'The headings\' font.' }),
+  size: g.field(g.optional(g.or([g.num({ min: 6, max: 30 }), LengthArg])), { docs: 'The text size in points: 11, or "11pt".' }),
+  lineHeight: g.field(g.optional(g.or([g.num({ min: 1, max: 3 }), g.enum(['tight', 'normal', 'relaxed'])])), { docs: 'tight, normal, relaxed or a number (1.4).' }),
+  paragraphSpace: g.field(g.optional(LengthArg), { docs: 'The space between paragraphs: 0.8em, 6pt.' }),
+  justify: g.field(g.optional(g.bool()), { docs: 'Both edges of the text straight.' }),
+  paper: g.optional(g.enum(['a4', 'letter', 'legal', 'a5'])),
+  orientation: g.optional(g.enum(['portrait', 'landscape'])),
+  margins: g.field(g.optional(g.or([LengthArg, g.obj({ x: g.optional(LengthArg), y: g.optional(LengthArg) })])), { docs: 'narrow, normal, wide, a length (2cm), or {x: left and right, y: top and bottom}.' }),
+  columns: g.field(g.optional(g.num({ min: 1, max: 4, whole: true })), { docs: 'Text columns on each page.' }),
+  numbered: g.field(g.optional(g.bool()), { docs: 'Number the headings: 1, 1.1, 1.2.' }),
+  pageBreakBefore: g.field(g.optional(g.num({ min: 1, max: 6, whole: true })), { docs: 'Start a page at every heading of this level or higher (1: every # heading).' }),
+  header: g.field(RunningLineArg, { docs: 'A line at the top of each page: text (at the left), or {left, center, right}. {title}, {subtitle}, {author}, {date}, {page} and {pages} are filled in.' }),
+  footer: g.field(RunningLineArg, { docs: 'The same at the bottom; text alone is centered: "Page {page} of {pages}".' }),
+  numbers: g.field(g.optional(g.bool()), { docs: 'Page numbers in the footer (on unless a header or footer says otherwise).' }),
+  headerOnFirstPage: g.field(g.optional(g.bool()), { docs: 'The header on the first page too (default false).' }),
+  remove: g.field(g.optional(g.list(g.enum(FRONT_KEYS), { minLength: 1 })), { docs: 'Settings to take out, so the theme\'s own show again: ["accent", "footer"].' }),
+  lang: g.field(g.optional(g.text({ minLength: 2, maxLength: 12 })), { docs: 'The text\'s language: en, en-GB, fr.' }),
+};
 /** A CSS selector. */
 const SelectorArg = g.field(g.text({ minLength: 1, maxLength: 500 }), { docs: 'A CSS selector (#id, .class, tag, main h2, [data-x="y"]).' });
 /** How a share or unshare is undone: the shared copy as it was (null when the share made it). */
@@ -142,7 +182,7 @@ export const artifacts = system('artifacts', {
   ].join(' '),
   groups: [
     { name: 'artifacts', title: 'Artifacts', description: 'Make, read, find, change, check, render, export and share the person\'s artifacts.' },
-    { name: 'documents', title: 'Documents', description: 'Read and change a Markdown document by its sections.' },
+    { name: 'documents', title: 'Documents', description: 'Read and change a Markdown document by its sections, and set its page and look.' },
     { name: 'diagrams', title: 'Diagrams', description: 'Read a Mermaid diagram\'s nodes and edges.' },
     { name: 'sheets', title: 'Sheets', description: 'Read and change a spreadsheet by A1 range: cells, formulas, rows, columns, formats, borders, merged cells, conditional formatting, table looks, dropdowns, notes, links, protection, sheets, names, sorting and charts.' },
     { name: 'decks', title: 'Decks', description: 'Read and change a slide deck by slide id: slides, layouts, notes, each slide\'s own background, and the deck\'s look and brand (footer, numbers, logo).' },
@@ -173,7 +213,7 @@ export const artifacts = system('artifacts', {
         instructions: [
           'Use it when the person wants something to keep: a document (report, plan, letter, notes, guide, write-up), a diagram (flowchart, sequence, class, state, ER, gantt, pie, mind map, timeline), a sheet (budget, tracker, table of numbers with formulas), a deck (presentation, slides) or a page (a small web page, calculator, game or tool that runs in the browser). For a quick answer they won\'t keep, just answer in the chat.',
           '`source` is the whole text: Markdown for a document; Mermaid for a diagram (no ``` fence around it); for a sheet our JSON workbook ({"sheets": [{"name": "Budget", "cells": {"A1": "Item", "B1": "Cost", "A2": "Rent", "B2": 1200, "B3": "=SUM(B2:B2)"}}]}), CSV text, or "" for an empty sheet to fill with artifacts/sheet_set; for a deck Markdown slides separated by --- lines (see artifacts/guide); for a page one HTML file with its styles and scripts inline and nothing loaded from the web.',
-          'A document may hold diagrams as ```mermaid fences and widgets as ```widget fences with JSON ({"widget": "widgets/sales_by_month"} for a saved widget, or {"spec": {…}} inline); pictures only as hub resource uris (![chart](hub://resources/…)) or an image of the images library as ![caption](images:<image id>) (always its current picture), never web URLs. Maths as $…$ or $$…$$ (LaTeX). YAML front matter may set title, author, date, paper (a4 or letter) and theme (classic or modern).',
+          'A document may hold diagrams as ```mermaid fences and widgets as ```widget fences with JSON ({"widget": "widgets/sales_by_month"} for a saved widget, or {"spec": {…}} inline); pictures only as hub resource uris (![chart](hub://resources/…)) or an image of the images library as ![caption](images:<image id>) (always its current picture), never web URLs. Maths as $…$ or $$…$$ (LaTeX). YAML front matter may set its title, author, date, theme and page (paper, margins, header, footer, contents…: artifacts/doc_style and artifacts/guide have them).',
           '`title` names it in the library and on exports; `about` is one line on what it is for.',
           'The result has the artifact\'s id (keep it for later changes) and a check: when the check lists errors, fix them now with artifacts/edit. The person sees a card with a preview, Open and Download in the chat; tell them it is in their Artifacts.',
         ].join(' '),
@@ -556,6 +596,25 @@ export const artifacts = system('artifacts', {
         undo: Before,
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000', section: 'Timeline', after: 'start' } }],
         status: phases('Moving {args.section}…', 'Moved {args.section}', 'Moving {args.section} failed', 'Moving sections'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      doc_style: fn({
+        group: 'documents',
+        description: 'Change a document\'s page and look: theme, accent, fonts, text size and spacing, paper, orientation, margins, columns, header, footer and page numbers, a title page, a table of contents, numbered headings and page breaks before chapters.',
+        instructions: [
+          'Use it when the person wants another look, page numbers, a header or footer, a title page, contents, landscape pages or other margins. It sets the document\'s front matter; the text is unchanged. Give only what changes; `remove` names settings to take out.',
+          'A theme sets fonts, sizes and colours together; the other settings change one part of it. Breaks and pages inside the text are written in the Markdown (::pagebreak, {break=page} after a heading, :::landscape): see artifacts/guide.',
+        ].join(' '),
+        args: g.obj({ id: IdArg, ...DocStyleArgs, expect: ExpectArg }),
+        returns: Written,
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JDOC0000000000000000000', theme: 'report', titlePage: true, toc: true, footer: 'Page {page} of {pages}' }, note: 'A formal report.' },
+          { args: { id: 'rec_01JDOC0000000000000000000', margins: 'narrow', header: { left: '{title}', right: '{date}' }, remove: ['accent'] }, note: 'Narrow margins, a header, and the theme\'s own accent again.' },
+        ],
+        status: phases('Restyling {args.id}…', 'Restyled {output.artifact.title}', 'Restyling {args.id} failed', 'Restyling documents'),
         effects: WRITE,
         ungrouped: true,
         tags: ['artifacts', 'write'],
@@ -1228,11 +1287,43 @@ export const artifacts = system('artifacts', {
           '',
           '- CommonMark with tables, task lists (- [ ] / - [x]), strikethrough, footnotes ([^1]).',
           '- Maths as LaTeX: $E = mc^2$ inline, $$ … $$ on its own lines.',
-          '- YAML front matter between --- lines: title, author, date, paper (a4 or letter), theme (classic or modern).',
+          '- YAML front matter between --- lines: title, author, date, theme, and its page and look (below).',
           '- A diagram: a ```mermaid fence with Mermaid in it.',
           '- A widget (a live chart or table): a ```widget fence holding JSON: {"widget": "widgets/sales_by_month", "args": {"region": "West"}} for a saved widget, {"spec": {…a widget spec…}} written inline, or {"sheet": "<a sheet artifact\'s id>", "range": "Budget!A1:B7", "chart": "bar", "title": "Spending"} for a chart of a sheet\'s range (bar, stacked, percent, horizontal, stacked-horizontal, labels, line, smooth, area, pie, doughnut, waterfall, pareto, mixed or radar; with "colors", "legend", "axis" and "labels" as artifacts/sheet_chart takes them). It draws live in the app and is frozen into exports with the data of that moment.',
           '- Pictures only as resources: ![Team photo](hub://resources/uploads/2026-11-30/team.jpg), or an image of the person\'s images library as ![Team photo](images:rec_…), which always shows its current picture. A picture on the web must be kept first with hub/resource_import.',
           '- No raw HTML (it is left out of PDF and Word).',
+          '',
+          '### A document\'s page and look',
+          '',
+          'Plain Markdown is always fine; use these only when the layout matters. Everything is optional. artifacts/doc_style sets the front matter for you.',
+          '',
+          '```',
+          '---',
+          'title: Quarterly review',
+          'subtitle: Results and next steps',
+          'theme: report            # classic, modern, report or memo',
+          'accent: "#1f4e79"        # quote colours',
+          'paper: a4                # a4, letter, legal or a5; orientation: landscape turns every page',
+          'margins: normal          # narrow, normal, wide, 2cm, or {x: 2cm, y: 2.5cm}',
+          'titlePage: true          # the title, subtitle, author, date, logo and abstract on their own page',
+          'toc: true                # contents; or {depth: 2, title: Contents}',
+          'numbered: true           # 1, 1.1, 1.2',
+          'header: {left: "{title}", right: "{date}"}',
+          'footer: "Page {page} of {pages}"',
+          '---',
+          '```',
+          '',
+          'Also: font and headingFont (sans, serif, mono, rounded, condensed), size (11pt), lineHeight (tight, normal, relaxed or 1.4), paragraphSpace (0.8em), justify, columns, logo, abstract, pageBreakBefore (1: every # heading starts a page), numbers (page numbers), headerOnFirstPage, lang.',
+          '',
+          'In the text:',
+          '',
+          '- A page break: ::pagebreak on a line of its own, or {break=page} after a heading (# Appendix {break=page}), which moves with its section.',
+          '- Landscape pages for something wide: :::landscape, the content, then ::: on a line of its own.',
+          '- A callout: a quote starting > [!note], > [!tip], > [!important], > [!warning] or > [!caution], with an optional title after the marker.',
+          '- Contents somewhere else than after the title: ::toc or ::toc{depth=2}.',
+          '- A heading left out of the numbers: ## Sources {.unnumbered}.',
+          '- Words: :mark[highlighted], :kbd[Ctrl+S], :span[small capitals]{.smallcaps}, :span[coloured]{color=accent} (or color="#b91c1c"), :span[fine print]{size=small}.',
+          '- A container that holds another opens and closes with one more colon (:::: around :::).',
           '',
           '## Diagrams',
           '',
@@ -1268,6 +1359,7 @@ export const artifacts = system('artifacts', {
           '',
           '- Small change (a word, a line, a node): artifacts/edit with exact find and replace, copied from artifacts/read.',
           '- A section of a document: artifacts/doc_outline for the keys, artifacts/doc_read_section to read it, then artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section.',
+          '- A document\'s page and look: artifacts/doc_style.',
           '- A sheet: always the sheet_* fns, never edit or rewrite on its JSON.',
           '- Most of it: artifacts/rewrite with the whole new source.',
           '- Pass `expect` with the version you read, so a change the person made in the editor meanwhile isn\'t lost; if it is refused, read again and redo the change.',
