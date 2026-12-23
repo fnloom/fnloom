@@ -276,11 +276,11 @@ function outsideOf(ctx: PipelineCtx, settings: ArtifactsSettings): Outside {
         return absent(error) ? undefined : { problem: error.message };
       }
     },
-    async widget(embed: WidgetEmbed, size) {
+    async widget(embed: WidgetEmbed, size, ground) {
       try {
         const drawn = await ctx.fns.drawWidget({
           ...('widget' in embed ? { widget: embed.widget } : { spec: embed.spec }),
-          ...(embed.args === undefined ? {} : { args: embed.args }), format: 'svg', width: size.width, height: size.height,
+          ...(embed.args === undefined ? {} : { args: embed.args }), format: 'svg', width: size.width, height: size.height, ...(ground === undefined ? {} : { ground }),
         });
         if (drawn.svg === undefined) { return { problem: drawn.problem ?? 'it gave no drawing' }; }
         return { svg: drawn.svg, width: drawn.width ?? size.width, height: drawn.height ?? size.height, title: embed.title ?? drawn.title, readAt: drawn.readAt };

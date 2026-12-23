@@ -9,6 +9,7 @@
  * speaker notes go in the notes. Heights are estimated from the text (PowerPoint lays text out itself), so the
  * check's fullness, measured by Typst, is what says a slide is too full. Maths is kept as its LaTeX text.
  */
+import { chartColoursOn } from '@fnloom/system-widgets';
 import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
 import { boxColors, calloutColors, panelLook, PPT_STAND_INS, readPictureAlt, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
@@ -324,7 +325,7 @@ class SlideWriter {
     };
     this.#slide.addChart(chart.kind, series, {
       x: box.x, y: box.y, w: box.w, h,
-      chartColors: chart.colors.map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 16,
+      chartColors: (fence.colors ?? chartColoursOn(look.base)).map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 16,
       showLegend: legend !== undefined, ...(legend === undefined ? {} : { legendPos: legend }), legendFontSize: CHART_LABELS, legendColor: hex(look.dim), legendFontFace: look.font.ppt,
       ...(chart.labels ? { showValue: !round, showPercent: round, dataLabelFontSize: CHART_LABELS, dataLabelColor: hex(round ? '#ffffff' : look.text), ...(format === undefined || round ? {} : { dataLabelFormatCode: format }) } : {}),
       ...(chart.kind === 'bar' ? { barDir: chart.horizontal ? 'bar' : 'col', barGrouping: chart.grouping === 'percent' ? 'percentStacked' : chart.grouping, ...(chart.grouping === 'clustered' ? {} : { barOverlap: 100 }) } : {}),
