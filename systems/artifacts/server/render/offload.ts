@@ -3,7 +3,9 @@
  * the system's own thread keeps answering the hub while Mermaid loads and parses, a diagram is laid out, a picture
  * drawn or a document typeset; else on this thread (tests, or a hub that doesn't allow the system worker threads).
  * Every job has a time limit and a plain error when it runs over (`RenderTimedOut`): in the worker the job is
- * stopped; on this thread only the wait for it can be.
+ * stopped; on this thread only the wait for it can be. The worker is a thread of this process, so it keeps the system
+ * answering but doesn't shield it: a job that runs out of memory or crashes in native code ends the system, which the
+ * hub starts again. Files from outside are read in processes of their own instead (`import/offload.ts`).
  */
 import { z } from 'zod';
 import { checkMermaidHere, type MermaidCheck } from '../mermaid/check.ts';

@@ -24,6 +24,8 @@ export interface AdapterInput {
   readonly report: ReportBuilder;
   /** A PDF's pages to read (`1-20`); all when left out. */
   readonly pages?: string;
+  /** A folder to keep the files the PDF reader loads in. */
+  readonly cache?: string;
 }
 
 /** A tree without what is gathered around the adapter: the pictures and the report. */

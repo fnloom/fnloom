@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * What an import kept, changed and left out, for the person who gave the file: what was lost first (it is what they
- * must check), then what is there in another form, then what was kept, folded away. Shown on the Artifacts page's
+ * must check), then what is there in another form, then what
+ * this kind of file can't tell us, then what was kept, folded away. Shown on the Artifacts page's
  * import card and under an import's run in the chat.
  */
 import { computed } from 'vue';
@@ -13,6 +14,7 @@ const SHOWN = 5;
 const groups = computed(() => [
   { name: 'dropped', title: 'Left out', lines: props.report.dropped },
   { name: 'approximated', title: 'Kept in another form', lines: props.report.approximated },
+  { name: 'unsure', title: 'Check against the file', lines: props.report.unsure ?? [] },
 ].filter((group) => group.lines.length > 0));
 </script>
 

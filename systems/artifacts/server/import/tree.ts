@@ -1,8 +1,8 @@
 /**
  * What every import is read into before it becomes one of our formats: one typed tree for Word, OpenDocument, RTF, EPUB,
  * HTML, PDF and PowerPoint files. A parser's own tree never leaves its adapter (`officeparser.ts`), so a format can
- * change parsers without the writers noticing. The tree is plain data (it crosses from the import worker as it is):
- * pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
+ * change parsers without the writers noticing. The tree is plain data (it crosses from the process it is read in as JSON
+ * and bytes): pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
  */
 import type { DeckFont, Fill, LogoCorner } from '../../shared/deck-look.ts';
 import type { ImportReport } from './report.ts';
@@ -134,6 +134,8 @@ export type Block =
   /** A text box or frame, where it stood beside the text. */
   | { readonly kind: 'box'; readonly blocks: readonly Block[]; readonly float?: Float; readonly width?: number }
   | { readonly kind: 'rule' }
+  /** A page of a PDF that is only pictures (`Picture.id`), in order from its top: a model that sees may read its words. */
+  | { readonly kind: 'scan'; readonly page: number; readonly pictures: readonly string[] }
   | { readonly kind: 'page-break' }
   /** A section with pages of its own starts here, on a new page. */
   | { readonly kind: 'section'; readonly page: PageSetup };
@@ -253,8 +255,10 @@ export interface ImportTree {
   readonly notes: readonly Note[];
   readonly comments: readonly Comment[];
   readonly pictures: readonly Picture[];
-  /** A PDF's pages that are pictures with no text, by number: only a model that sees (or OCR) can read them. */
-  readonly scanned?: readonly number[];
+  /** How many pages the file has, for a format that has pages. */
+  readonly pages?: number;
+  /** Its structure was worked out from where words stand, not said by the file (a PDF without tags). */
+  readonly guessed?: true;
   readonly look: LookHints;
   /** What reading the file kept, approximated and dropped; a writer adds what its format can't say. */
   readonly report: ImportReport;
@@ -284,7 +288,7 @@ export function blockText(blocks: readonly Block[]): string {
       case 'code': return block.text;
       case 'math': return block.tex;
       case 'chart': return block.title ?? '';
-      case 'rule': case 'page-break': case 'section': return '';
+      case 'rule': case 'page-break': case 'section': case 'scan': return '';
     }
   }).filter((line) => line !== '').join('\n');
 }

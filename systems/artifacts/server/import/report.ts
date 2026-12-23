@@ -5,7 +5,7 @@
  */
 import type { Comment } from './tree.ts';
 
-export const OUTCOMES = ['kept', 'approximated', 'dropped'] as const;
+export const OUTCOMES = ['kept', 'approximated', 'dropped', 'unsure'] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
 /** The kinds of things a report counts, each with its words for one and for several. */
@@ -33,6 +33,11 @@ const THINGS = {
   'speaker-notes': ['slide with speaker notes', 'slides with speaker notes'],
   animation: ['slide with animations', 'slides with animations'],
   page: ['page', 'pages'],
+  scan: ['scanned page', 'scanned pages'],
+  untagged: ['PDF that doesn\'t name its headings, lists and tables', 'PDFs that don\'t name their headings, lists and tables'],
+  spending: ['cost', 'costs'],
+  stretch: ['part of the text', 'parts of the text'],
+  letters: ['script that can\'t be drawn here', 'scripts that can\'t be drawn here'],
   link: ['link', 'links'],
   logo: ['logo', 'logos'],
   style: ['text style', 'text styles'],
@@ -89,6 +94,8 @@ export class ReportBuilder {
 
 /** One item in words: `2 pictures beside the text: made inline (under "Sales")`. */
 export function reportLine(item: ReportItem): string {
+  // it may not have been in the file at all, so there is nothing to count
+  if (item.outcome === 'unsure') { return item.how ?? ''; }
   const [one, several] = THINGS[item.thing];
   const where = item.where === undefined ? '' : ` (${item.where.join(', ')}${item.count > item.where.length && item.where.length === MAX_WHERE ? ', …' : ''})`;
   return `${item.count} ${item.count === 1 ? one : several}${item.how === undefined ? '' : `: ${item.how}`}${where}`;
@@ -97,7 +104,7 @@ export function reportLine(item: ReportItem): string {
 /** The report as the lines `artifacts/import` answers with. */
 export function reportLines(report: ImportReport): Record<Outcome, string[]> {
   const of = (outcome: Outcome) => report.items.filter((item) => item.outcome === outcome).map(reportLine);
-  return { kept: of('kept'), approximated: of('approximated'), dropped: of('dropped') };
+  return { kept: of('kept'), approximated: of('approximated'), dropped: of('dropped'), unsure: of('unsure') };
 }
 
 /** How many comments a report lists. */

@@ -5,6 +5,17 @@ same version.
 
 ## Unreleased
 
+### Security
+
+- **A file imported into an artifact is read in a process of its own**, with limits on its time, its heap and all the
+  memory it holds. One made to hang, fill the memory or crash its reader is refused in plain words and ends only that
+  process, where it could end the whole artifacts system before. The system may start processes for this (`system.json`:
+  `childProcess`); where it can't, files aren't imported.
+- **When you update the artifacts system**: the marketplace's review now says it asks to "start other programs, start
+  worker threads"; the first is new, and confirming the update allows it. The system starts again and keeps working, but
+  as with any changed contract, what is new or changed (importing files, reading scans and tidying, asking a model and
+  asking for your OK) stays off until an admin approves it on the system's page under **Admin › Systems**.
+
 ### Documents with a page and look of their own
 
 - **Page setup**: a document's front matter sets its paper (a4, letter, legal, a5), orientation, margins, text columns,
@@ -57,11 +68,28 @@ same version.
   size, side and caption, links, footnotes, equations, page breaks, landscape pages and columns; and from Word files the
   paper, margins, header and footer, page numbers, fonts and accent. Pictures are kept as resources under the artifact.
   Word came through as plain text before.
+- **Import PDFs with their structure**: headings, columns in reading order, lists, tables, footnotes, links, pictures,
+  captions, landscape pages and paper; running headers and footers become the document's own. A tagged PDF keeps what its
+  tags say; one without them is read by the look of its pages, and the report says so. `pages: "1-20"` reads some of
+  them. Chinese, Japanese and Korean files that only name their fonts, and scans in JPEG 2000, JBIG2 and fax, are read
+  with files the system carries (0.6 MB); nothing is fetched.
+- **Scanned pages** are kept as pictures and read into text by the model in the `ocr` role ("Text in images"), each page
+  in its place; a file with both keeps its real text. `artifacts/doc_read_scans` reads them later, when a model is set.
+- **Tidying** (`tidy: "off" | "auto" | "on"`, `artifacts/doc_tidy`, **Ask the agent to tidy** on the import's card): a
+  model puts headings, lists and tables right a part at a time, and a part that comes back with other words, numbers,
+  links or pictures is thrown away. `auto` does it only when a file came out with little structure.
+- **Asked before it costs**: model work on a document estimated over $0.25 (the artifacts system's **Ask first over**,
+  `ARTIFACTS_ASK_OVER`) waits for the person's OK, runs no further than twice what they agreed to, and the report says
+  what it cost. The pictures, the text as read and the tidied text are versions of their own, so either can be undone.
 - **A report with every import**: what was kept, what was kept in another form, and what was left out, with how many and
   where. A document's comments are listed there; `comments: "notes"` puts them in the text instead, `"drop"` leaves
-  them out. `lost` stays, with the same lines as the report's `dropped`.
+  them out. `lost` stays, with the same lines as the report's `dropped`. For a PDF it counts links within the file and
+  formulas made plain text, pictures taken from beside the text and tables whose merged cells may stand apart, and under
+  **Check against the file** names what no PDF tells (highlights, underlines, the colour of single words, text boxes).
+- **Letters the hub can't draw are said**: Chinese, Japanese, Korean, Thai and other scripts need a font on the machine
+  the hub runs on for Pages, PDF and pictures; an import whose letters would be empty boxes there says which.
 - **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
-  so and what to do. Files are read in a worker with limits on time, memory and what they unpack to.
+  so and what to do.
 - A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).
 - Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
 

@@ -17,7 +17,7 @@ import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type 
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
   artifacts, CellInput, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
-  type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type Workbook, type WrittenValue,
+  type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type WaitingValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
@@ -34,9 +34,14 @@ import { applyEdits } from './edits.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
+import { lettersReport } from './import/letters.ts';
 import { answerOf, checkSize, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
 import { ImportRefused } from './import/limits.ts';
+import { merged, notesOf, readScansOf, tidyOf, type Work, type WorkCtx, type WorkOptions } from './import/model-work.ts';
 import { readImport } from './import/offload.ts';
+import type { ImportReport } from './import/report.ts';
+import { SpendApprovals } from './import/spend.ts';
+import { looksPoor } from './import/tidy.ts';
 import type { Picture } from './import/tree.ts';
 import type { WrittenImport } from './import/writer.ts';
 import { insertAfter, moveSection, outline, outlineDetails, readSection, replaceSection } from './markdown/ops.ts';
@@ -65,6 +70,10 @@ export interface ArtifactsDeps {
   readonly mermaid: { check(source: string): Promise<MermaidCheck> };
   /** Uploads a run's bytes to the hub. */
   readonly uploads: { upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef> };
+  /** The runs people were asked about for their cost (only in memory when left out). */
+  readonly spend?: SpendApprovals;
+  /** A folder files read for an import may be kept in (`import/pdf-assets.ts`). */
+  readonly cache?: string;
 }
 
 /** A record id from a fn's text arg; `undefined` when it can't be one. */
@@ -333,6 +342,7 @@ interface DrawnFacts {
 export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsContract['defs']> {
   // the settings a run uses: the config's over the machine's, current from the last start or config change
   let s = deps.settings;
+  const spend = deps.spend ?? new SpendApprovals();
   const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); };
   const check = (kind: ArtifactKind, source: string): Promise<CheckResult> => checkSource(kind, source, { mermaid: (text) => deps.mermaid.check(text) }, s.ARTIFACTS_CHECK_PROBLEMS);
 
@@ -485,6 +495,36 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const { template: set, ...changes } = next;
     const template = set === undefined ? had : set ?? undefined;
     return write(ctx, { ...rest, ...changes, ...(template === undefined ? {} : { template }) }, { id: record.id, expect: expect ?? record.version, before: record.value, ...(how === undefined ? {} : { how }) });
+  }
+
+  /** What model work on one document is told; its progress is put between two parts of the run's. */
+  const workOptions = (ctx: { readonly progress: { set(part: number, message?: string): void } }, id: string, from = 0, to = 1, spent = 0): WorkOptions => ({
+    id, spend, askOver: s.ARTIFACTS_ASK_OVER, spent, progress: (part, message) => { ctx.progress.set(from + part * (to - from), message); },
+  });
+
+  /** What an imported document's report says of letters that can't be drawn here; an import goes on when they can't be looked at. */
+  async function lettersOf(ctx: Pick<FnCtx<FnTypes>, 'log'>, source: string): Promise<ImportReport> {
+    try { return await lettersReport(source); } catch (error) {
+      ctx.log.warn('artifacts.letters-unchecked', { error: error instanceof Error ? error.message : String(error) });
+      return { items: [] };
+    }
+  }
+
+  /** Do model work on a document and save what came of it; one that changed nothing is saved nowhere. */
+  async function workOn(
+    ctx: WriteCtx & WorkCtx, id: string, expect: number | undefined, work: (source: string, record: RecordId) => Promise<Work>, nothing: string,
+  ): Promise<{ result: WrittenValue & { cost: number; notes: string[]; waiting?: WaitingValue }; undo: BeforeValue } | string> {
+    const record = await load(ctx.data, id);
+    if (typeof record === 'string') { return record; }
+    if (record.value.kind !== 'document') { return `${id} is a ${record.value.kind}, not a document: this fn is for documents.`; }
+    if (expect !== undefined && record.version !== expect) { return `The artifact is at version ${String(record.version)}, not ${String(expect)} (it changed since you read it): read it again and redo your change.`; }
+    const done = await work(record.value.source, record.id);
+    const notes = notesOf(done);
+    const more = { cost: done.cost, notes: notes.length === 0 ? [nothing] : notes, ...(done.waiting === undefined ? {} : { waiting: done.waiting }) };
+    if (done.source === undefined || done.source === record.value.source) { return { result: { artifact: viewOf(record), check: await checkValue(record.value), ...more }, undo: { id: record.id, value: record.value } }; }
+    const { source } = done;
+    const written = await change(ctx, record.id, record.version, 'document', () => ({ source }));
+    return typeof written === 'string' ? written : { result: { ...written.written, ...more }, undo: written.undo };
   }
 
   /** Change an artifact of one kind by `make` on its source; gives the written artifact or the problem. */
@@ -757,19 +797,41 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const valueOf = (source: string, title: string | undefined) => ({
             kind, title: (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           });
-          // a Word, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
+          // a Word, OpenDocument, RTF, EPUB, HTML or PDF file is read whole: its look, its pictures, its notes
           const tree = kind === 'document' && !plain ? treeFile(name, mime) : undefined;
           if (tree !== undefined) {
             try {
               checkSize(stat.size);
-              const read = documentTree(await readImport(tree, await ctx.resources.bytes(uri.data)));
+              ctx.progress.set(0.05, 'Reading the file');
+              const read = documentTree(await readImport(tree, await ctx.resources.bytes(uri.data), { ...(args.pages === undefined ? {} : { pages: args.pages }), ...(deps.cache === undefined ? {} : { cache: deps.cache }) }));
+              if (read.pictures.length > 0) { ctx.progress.set(0.35, `Keeping ${String(read.pictures.length)} picture${read.pictures.length === 1 ? '' : 's'}`); }
               const comments = args.comments ?? 'report';
               const { pictures, ...plainly } = writeWithoutPictures(read, comments);
               const made = await importDocument(ctx, valueOf(plainly.source, plainly.title), pictures, (uris) => documentWriter.write(read, { comments, pictureUri: (id) => uris.get(id) }));
               if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
-              const report = answerOf((made.document ?? plainly).report, made.pictures);
-              ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: read.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
-              return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
+              // each step is saved as a version of its own: the pictures of scanned pages, their text, the tidied text
+              const imported = made.document ?? plainly;
+              let [written, source] = [made.written, imported.source];
+              const { id } = written.artifact;
+              const save = async (work: Work): Promise<void> => {
+                if (work.source === undefined) { return; }
+                const next = work.source;
+                const saved = await change(ctx, id, written.artifact.version, 'document', () => ({ source: next }));
+                if (typeof saved === 'string') { throw new Error(saved); }
+                [written, source] = [saved.written, next];
+              };
+              const scans = await readScansOf(ctx, source, workOptions(ctx, id, 0.5, 0.8));
+              await save(scans);
+              const tidying = args.tidy ?? 'auto';
+              const wanted = tidying === 'on' || (tidying === 'auto' && read.guessed === true && looksPoor(source));
+              // text that isn't read yet is tidied once it is, if anyone wants it
+              const tidied = wanted && scans.waiting === undefined ? await tidyOf(ctx, source, workOptions(ctx, id, 0.8, 0.98, scans.cost), tidying === 'auto') : undefined;
+              if (tidied !== undefined) { await save(tidied); }
+              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures);
+              const cost = scans.cost + (tidied?.cost ?? 0);
+              const waiting = scans.waiting ?? tidied?.waiting;
+              ctx.log.info('artifacts.imported', { id, format: read.format, size: stat.size ?? null, pages: read.pages ?? null, pictures: made.pictures, dropped: report.dropped.length, cost });
+              return ctx.done({ ...written, lost: report.dropped, report, ...(cost === 0 ? {} : { cost }), ...(waiting === undefined ? {} : { waiting }) }, { undo: made.undo });
             } catch (error) {
               if (error instanceof ImportRefused) { return ctx.invalid([{ path: 'uri', message: `${name} can't be imported. ${error.message}` }]); }
               throw error;
@@ -796,7 +858,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (kind === 'document') {
               const normal = normaliseMarkdown(source);
               source = normal.source;
-              changed = answerOf(normal.report, 0).approximated;
+              changed = answerOf(merged(normal.report, await lettersOf(ctx, source)), 0).approximated;
             }
           } else {
             if (kind === 'diagram') { return ctx.invalid([{ path: 'kind', message: 'Only a Mermaid file (.mmd) or text becomes a diagram.' }]); }
@@ -804,12 +866,28 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             source = read.text;
             lost.push('Page layout, fonts, colours, headers and footers, comments and tracked changes are not kept.');
             if (read.truncated) { lost.push(`Only the first ${String(read.text.length)} characters were read; the rest was left out.`); }
-            if (ext === 'pdf' || mime === 'application/pdf') { lost.push('A PDF gives its text only: headings, lists and tables may need tidying.'); }
             if (/!\[[^\]]*\]\((?!hub:|file:)/.test(source)) { lost.push('Pictures inside the file were not kept as resources; their places are marked.'); }
           }
           const written = await write(ctx, valueOf(source, undefined), { before: null, how: 'import' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'uri', message: written }]); }
           return ctx.done({ ...written.written, lost, report: { kept: [], approximated: changed, dropped: lost, pictures: 0 } }, { undo: written.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      doc_read_scans: {
+        async run(args, ctx) {
+          const done = await workOn(ctx, args.id, args.expect, async (source, id) => {
+            const read = await readScansOf(ctx, source, workOptions(ctx, id));
+            return read.source === undefined ? read : { ...read, report: merged(read.report, await lettersOf(ctx, read.source)) };
+          }, 'There is no scanned page in this document that is still a picture.');
+          return typeof done === 'string' ? ctx.invalid([{ path: 'id', message: done }]) : ctx.done(done.result, { undo: done.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      doc_tidy: {
+        async run(args, ctx) {
+          const done = await workOn(ctx, args.id, args.expect, (source, id) => tidyOf(ctx, source, workOptions(ctx, id)), 'There is nothing in this document to tidy.');
+          return typeof done === 'string' ? ctx.invalid([{ path: 'id', message: done }]) : ctx.done(done.result, { undo: done.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
       },

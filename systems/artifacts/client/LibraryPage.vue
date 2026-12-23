@@ -24,7 +24,7 @@ import ArtifactPreview from './ArtifactPreview.vue';
 import { DOCUMENT_READER } from './document-frame.ts';
 import DocumentPages from './DocumentPages.vue';
 import ImportCards from './ImportCards.vue';
-import { Importer, IMPORT_EXTENSIONS, importHub } from './importing.ts';
+import { Importer, IMPORT_EXTENSIONS, importHub, TIDY } from './importing.ts';
 import TemplateEditor from './TemplateEditor.vue';
 import TemplateGallery from './TemplateGallery.vue';
 import { sampleSource } from './templates.ts';
@@ -210,6 +210,14 @@ async function save(): Promise<void> {
 const SOURCE_NAMES: Readonly<Record<ArtifactKind, string>> = { document: 'Markdown', diagram: 'Mermaid', sheet: 'JSON', deck: 'Markdown slides', page: 'HTML' };
 
 function back(): void { view.host.go({ page: 'library', path: [] }); }
+/** Have an imported document tidied, in a chat of its own. */
+async function tidy(artifact: { readonly id: string; readonly title: string }): Promise<void> {
+  try {
+    await view.host.openChat({ title: `Tidy ${artifact.title}`, run: { fn: TIDY, args: { id: artifact.id } } });
+  } catch (error) {
+    view.host.notify.error('Couldn\'t open a chat', error instanceof Error ? error.message : undefined);
+  }
+}
 function openItem(id: string): void { view.host.go({ page: 'library', path: [id] }); }
 
 const widget = (embed: WidgetEmbed) => library.widget(embed);
@@ -370,7 +378,7 @@ async function restore(from: number): Promise<void> {
           <input ref="picker" type="file" multiple hidden :accept="IMPORT_EXTENSIONS.join(',')" aria-label="Files to import" data-testid="artifacts-files" @change="picked">
         </template>
       </div>
-      <ImportCards v-if="imports.length > 0 && !templatesTab" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" />
+      <ImportCards v-if="imports.length > 0 && !templatesTab" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" @look="view.host.goRun($event)" @tidy="tidy" />
       <LoadState
         :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="file"
         :empty-title="search.value.trim() !== '' ? `No ${templatesTab ? 'templates' : 'artifacts'} match` : EMPTY[tabOpen].title"

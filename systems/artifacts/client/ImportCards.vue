@@ -1,15 +1,18 @@
 <script setup lang="ts">
 /**
  * The files being imported on the Artifacts page, a card each: how far its upload is, that it is being read, then the
- * artifact it became with what the import kept, changed and left out (`ImportReport`), or why it was refused.
+ * artifact it became with what the import kept, changed and left out (`ImportReport`) and what may be done next
+ * (`ImportNext`), or why it was refused.
  */
+import type { RunId } from '@fnloom/core';
 import type { SharedComponents } from '@fnloom/sdk';
+import ImportNext from './ImportNext.vue';
 import ImportReport from './ImportReport.vue';
-import type { ImportJob } from './importing.ts';
+import { canTidy, type ImportJob } from './importing.ts';
 import { kindLabel } from './library.ts';
 
 defineProps<{ jobs: readonly ImportJob[]; components: Pick<SharedComponents, 'Badge' | 'Button' | 'Icon'> }>();
-const emit = defineEmits<{ open: [id: string]; remove: [id: number] }>();
+const emit = defineEmits<{ open: [id: string]; remove: [id: number]; look: [run: RunId]; tidy: [artifact: { readonly id: string; readonly title: string }] }>();
 
 /** What a card says of a file on its way. */
 function progressWords(job: ImportJob): string {
@@ -50,6 +53,10 @@ function progressWords(job: ImportJob): string {
         </div>
       </header>
       <ImportReport v-if="job.report" :report="job.report" class="report" />
+      <ImportNext
+        v-if="job.artifact && (job.waiting || canTidy(job.artifact.kind, job.name))" :waiting="job.waiting" :components="components" class="report"
+        @look="job.waiting && emit('look', job.waiting.run)" @tidy="emit('tidy', job.artifact)"
+      />
     </li>
   </ul>
 </template>

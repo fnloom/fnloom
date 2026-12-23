@@ -19,6 +19,7 @@ export function effectiveSettings(machine: ArtifactsSettings, config: ArtifactsC
     ARTIFACTS_READ_LINES: config?.readLines ?? machine.ARTIFACTS_READ_LINES,
     ARTIFACTS_MAX_SOURCE: config?.maxSource ?? machine.ARTIFACTS_MAX_SOURCE,
     ARTIFACTS_CHECK_PROBLEMS: config?.checkProblems ?? machine.ARTIFACTS_CHECK_PROBLEMS,
+    ARTIFACTS_ASK_OVER: config?.askOver ?? machine.ARTIFACTS_ASK_OVER,
   };
 }
 
@@ -26,7 +27,7 @@ export function effectiveSettings(machine: ArtifactsSettings, config: ArtifactsC
 export function machineDefaults(machine: ArtifactsSettings): ArtifactDefaultsValue {
   return {
     useBrowser: machine.ARTIFACTS_USE_BROWSER, browserTimeout: machine.ARTIFACTS_BROWSER_TIMEOUT, renderWidth: machine.ARTIFACTS_RENDER_WIDTH,
-    readLines: machine.ARTIFACTS_READ_LINES, maxSource: machine.ARTIFACTS_MAX_SOURCE, checkProblems: machine.ARTIFACTS_CHECK_PROBLEMS,
+    readLines: machine.ARTIFACTS_READ_LINES, maxSource: machine.ARTIFACTS_MAX_SOURCE, checkProblems: machine.ARTIFACTS_CHECK_PROBLEMS, askOver: machine.ARTIFACTS_ASK_OVER,
   };
 }
 

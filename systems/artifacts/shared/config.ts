@@ -12,6 +12,7 @@ export const ArtifactsConfig = g.obj({
   readLines: g.field(g.optional(g.num({ whole: true, min: 10, max: 2000 })), { docs: 'How many lines of an artifact the chat reads at once when it names no limit (ARTIFACTS_READ_LINES: 400 unless changed).' }),
   maxSource: g.field(g.optional(g.num({ whole: true, min: 1000, max: 5_000_000 })), { docs: 'The largest an artifact may be, in characters (ARTIFACTS_MAX_SOURCE: a million unless changed).' }),
   checkProblems: g.field(g.optional(g.num({ whole: true, min: 1, max: 50 })), { docs: 'How many problems one check lists, errors first (ARTIFACTS_CHECK_PROBLEMS: 6 unless changed).' }),
+  askOver: g.field(g.optional(g.num({ min: 0, max: 1000 })), { docs: 'Ask the person before a model reads scanned pages or tidies a document when it should cost more than this many dollars (ARTIFACTS_ASK_OVER: 0.25 unless changed); 0 asks every time.' }),
 });
 export type ArtifactsConfigValue = Infer<typeof ArtifactsConfig>;
 
@@ -24,7 +25,7 @@ export type RenderersCheckValue = Infer<typeof RenderersCheck>;
 
 /** The machine's settings: what each empty field keeps. */
 export const ArtifactDefaults = g.obj({
-  useBrowser: g.bool(), browserTimeout: g.num({ whole: true }), renderWidth: g.num({ whole: true }), readLines: g.num({ whole: true }), maxSource: g.num({ whole: true }), checkProblems: g.num({ whole: true }),
+  useBrowser: g.bool(), browserTimeout: g.num({ whole: true }), renderWidth: g.num({ whole: true }), readLines: g.num({ whole: true }), maxSource: g.num({ whole: true }), checkProblems: g.num({ whole: true }), askOver: g.num({ min: 0 }),
 });
 export type ArtifactDefaultsValue = Infer<typeof ArtifactDefaults>;
 

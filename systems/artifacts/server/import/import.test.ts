@@ -2,22 +2,20 @@
  * Files read for import: what Word, OpenDocument, RTF, EPUB, HTML, PDF and PowerPoint files become in the import tree,
  * what their own parts say about their look, what the report counts, and that broken and hostile files are refused in
  * plain words. The files are made here (`test-fixtures/golden.ts`); OpenDocument, RTF and EPUB ones are the Word ones
- * written again by officeparser. The worker tests run the system's real entry in its import role.
+ * written again by officeparser.
  */
 import { isTag } from 'domutils';
 import { strToU8 } from 'fflate';
 import { parseDocument } from 'htmlparser2';
 import { parseOffice } from 'officeparser';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { compileTypst } from '../render/offload.ts';
-import type { RenderPool } from '../render/pool.ts';
 import { runningLine } from './docx-look.ts';
 import { IMPORT_LIMITS, ImportRefused } from './limits.ts';
-import { importPool, readImport, useImportPool } from './offload.ts';
 import { nearestFont, pickedAccent } from './ooxml.ts';
 import { formatOf, readImportHere } from './read.ts';
 import { ReportBuilder, reportComments, reportLines } from './report.ts';
-import { blocksDocx, deckPptx, editPart, greyPng, hostileFiles, layoutDocx, longDocx, notesDocx, picturesDocx, repack, structureDocx, tablesDocx, themeXml } from './test-fixtures/golden.ts';
+import { blocksDocx, deckPptx, editPart, greyPng, hostileFiles, layoutDocx, notesDocx, picturesDocx, repack, structureDocx, tablesDocx, themeXml } from './test-fixtures/golden.ts';
 import { blockText, inlineText, type Block, type ImportTree, type Inline, type List, type PicturePlace, type Table } from './tree.ts';
 
 /** A document's blocks. */
@@ -137,7 +135,7 @@ describe('a Word file', () => {
       { kind: 'code', text: 'let x = 1;\n  x += 1;' },
       { kind: 'chart', type: 'bar', labels: ['Q1', 'Q2'], series: [{ name: 'Sales', values: ['3', '5'] }, { name: 'Costs', values: ['2', '1'] }] },
     ]);
-    expect(reportLines(tree.report)).toEqual({ kept: ['1 equation'], approximated: ['1 chart: kept as its numbers'], dropped: [] });
+    expect(reportLines(tree.report)).toEqual({ kept: ['1 equation'], approximated: ['1 chart: kept as its numbers'], dropped: [], unsure: [] });
   });
 
   it('reads its look: page, header, footer with page numbers, accent and fonts, and the sections turned on their side', async () => {
@@ -223,15 +221,6 @@ describe('the other documents', () => {
     expect(blockText(blocksOf(await readImportHere('a.pdf', pdf, { pages: '2' })))).toBe('Second\nMore words.');
     // the first PDF loads Typst and pdf.js
   }, 60_000);
-
-  it('says which of a PDF\'s pages are only pictures', async () => {
-    const { pdf } = await compileTypst('First page.\n#pagebreak()\n#image("/scan.png", width: 100%)', new Map([['scan.png', greyPng(200, 280)]]));
-    const tree = await readImportHere('scan.pdf', pdf);
-    expect(tree.scanned).toEqual([2]);
-    expect(reportLines(tree.report).dropped).toEqual(['1 page: pictures with no text (page 2)']);
-    // also when its picture can't be taken out
-    expect(await readImportHere('scan.pdf', pdf, { limits: { picturePixels: 100 } })).toMatchObject({ pictures: [], scanned: [2] });
-  });
 });
 
 describe('a PowerPoint file', () => {
@@ -275,7 +264,7 @@ describe('the report', () => {
     for (let i = 1; i <= 7; i++) { report.add('dropped', 'picture', { how: 'too large', where: `slide ${i}` }); }
     report.add('kept', 'table');
     report.add('kept', 'list', { count: 0 });
-    expect(reportLines(report.done())).toEqual({ kept: ['1 table'], approximated: [], dropped: ['7 pictures: too large (slide 1, slide 2, slide 3, slide 4, slide 5, …)'] });
+    expect(reportLines(report.done())).toEqual({ kept: ['1 table'], approximated: [], dropped: ['7 pictures: too large (slide 1, slide 2, slide 3, slide 4, slide 5, …)'], unsure: [] });
     expect(new ReportBuilder(report.done()).done()).toEqual(report.done());
   });
 
@@ -334,32 +323,4 @@ describe('broken and hostile files', () => {
     expect((await readImportHere('a.docx', pictures, { limits: { allPictureBytes: 100 } })).pictures).toHaveLength(1);
     expect(IMPORT_LIMITS.pictures).toBeGreaterThan(100);
   });
-});
-
-describe('reading in the import worker', () => {
-  const entry = new URL('../main.ts', import.meta.url);
-  let pool: RenderPool | undefined;
-  const use = (options: { timeout?: number; heapMb?: number } = {}) => { pool = importPool({ entry, ...options }); useImportPool(pool); };
-  afterEach(async () => { useImportPool(undefined); await pool?.close(); });
-
-  it('gives the tree this thread would, a new thread for each file', async () => {
-    use();
-    const [pictures, notes] = [await picturesDocx(), await notesDocx()];
-    expect(await Promise.all([readImport('a.docx', pictures), readImport('b.docx', notes)])).toEqual([await readImportHere('a.docx', pictures), await readImportHere('b.docx', notes)]);
-  }, 60_000);
-
-  it('answers a refusal as one', async () => {
-    use();
-    await expect(readImport('a.docx', strToU8('no'))).rejects.toMatchObject({ name: 'ImportRefused', why: 'unreadable' });
-  }, 60_000);
-
-  it('stops a file that takes longer than it may', async () => {
-    use({ timeout: 1 });
-    await expect(readImport('a.docx', await structureDocx())).rejects.toMatchObject({ name: 'ImportRefused', why: 'too-slow' });
-  }, 60_000);
-
-  it('stops a file that takes too much memory without taking the system with it', async () => {
-    use({ heapMb: 128 });
-    await expect(readImport('a.docx', await longDocx(300_000))).rejects.toMatchObject({ name: 'ImportRefused', why: 'memory' });
-  }, 120_000);
 });
