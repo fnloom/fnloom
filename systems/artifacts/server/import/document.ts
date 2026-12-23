@@ -9,6 +9,8 @@ import { captionOf, chartNodes, layoutOf, namesTable, tableNodes, type Caption }
 import { frontMatterOf, textWidthOf } from './front.ts';
 import { cleanText, mathLine, phrasing, pictureNodes, type InlineContext } from './inlines.ts';
 import { markdownOf, raw } from './markdown.ts';
+import { CITE } from './docx-refs.ts';
+import { headingWords, idFrom, numberedEquation, refOf, SourceBook, type Target } from './refs.ts';
 import { scanName } from './scan-name.ts';
 import { clip, ReportBuilder, reportComments } from './report.ts';
 import { blockText, inlineText, type Align, type Block, type Comment, type Heading, type Inline, type List, type Note, type PageSetup, type PicturePlace, type Table, type TextBlock } from './tree.ts';
@@ -74,6 +76,16 @@ function* inlinesIn(blocks: readonly Block[]): Generator<Inline> {
   }
 }
 
+/** The captions, and the tables that may only hold an equation and its number, wherever they stand. */
+function* captionsAndEquations(blocks: readonly Block[]): Generator<TextBlock | Table> {
+  for (const block of blocks) {
+    if (block.kind === 'paragraph' && block.role === 'caption') { yield block; }
+    if (block.kind === 'table') { yield block; for (const cell of block.rows.flat()) { yield* captionsAndEquations(cell.blocks); } }
+    if (block.kind === 'box' || block.kind === 'callout') { yield* captionsAndEquations(block.blocks); }
+    if (block.kind === 'list') { for (const item of block.items) { yield* captionsAndEquations(item.blocks); } }
+  }
+}
+
 /** Every heading that is a section: those not inside anything. */
 const headingsIn = (blocks: readonly Block[]) => blocks.filter((block): block is Heading => block.kind === 'heading');
 
@@ -92,6 +104,11 @@ class Writer {
   /** The heading ids links in the file lead to, by the file's own names for them. */
   readonly #targets = new Map<string, string>();
   readonly #ids = new Map<Heading, string>();
+  /** What else than headings the text refers to, by the file's names for it, and the ids of the blocks that say it. */
+  readonly #referred = new Map<string, Target>();
+  readonly #captionIds = new Map<Block, string>();
+  readonly #sources: SourceBook;
+  #listed = false;
   /** The names of the notes, in the order they are first referred to. */
   readonly #notes = new Map<string, string>();
   /** The width of the text where blocks are being written, in points: a picture's width is a part of it. */
@@ -102,13 +119,20 @@ class Writer {
     this.#tree = tree;
     this.#options = options;
     this.#report = new ReportBuilder(tree.report);
+    this.#sources = new SourceBook(tree.sources ?? []);
     this.#comments = new Map(tree.comments.map((comment) => [comment.id, comment]));
     const known = new Set(tree.notes.map((note) => note.id));
     this.#width = textWidthOf(tree.look.page);
     const width = () => this.#width;
     this.#context = {
       report: this.#report, comments: options.comments, accent: tree.look.accent, get textWidth() { return width(); }, pictureUri: options.pictureUri,
-      target: (anchor) => this.#targets.get(anchor),
+      target: (anchor) => this.#targets.get(anchor) ?? this.#referred.get(anchor)?.id,
+      gather: (inlines) => this.#sources.gathered(inlines),
+      refer: (link, words, before) => {
+        if (link.startsWith(CITE)) { return this.#sources.cite(link, words); }
+        const target = this.#referred.get(link.slice(1));
+        return link.startsWith('#') && target !== undefined ? refOf(target, words, before) : undefined;
+      },
       note: (id) => {
         if (!known.has(id)) { return undefined; }
         const name = this.#notes.get(id) ?? (ownNames ? id : String(this.#notes.size + 1));
@@ -143,7 +167,7 @@ class Writer {
     const justified = paragraphs.filter((block) => block.align === 'justify').length;
     const logoUri = title?.logo ?? (look.logo === undefined ? undefined : this.#options.pictureUri(look.logo.picture));
     const front = frontMatterOf(this.#tree, {
-      title: title?.title, subtitle: title?.subtitle, titlePage: title?.ownPage === true, page: base, landscape: !portrait, columns, justify: look.justify === true ? !paragraphs.some((block) => block.align === 'left') : justified * 2 > paragraphs.length, logo: logoUri,
+      title: title?.title, subtitle: title?.subtitle, titlePage: title?.ownPage === true, page: base, landscape: !portrait, columns, ...this.#sources.front(), justify: look.justify === true ? !paragraphs.some((block) => block.align === 'left') : justified * 2 > paragraphs.length, logo: logoUri,
     }, this.#report);
     const body = markdownOf([...nodes, ...notes]);
     return { source: `${front.text}${body}`, ...(title === undefined ? {} : { title: title.title }), report: this.#report.done() };
@@ -186,7 +210,20 @@ class Writer {
       for (let count = 2; used.has(id); count += 1) { id = `${words}-${String(count)}`; }
       used.add(id);
       this.#ids.set(heading, id);
-      for (const anchor of anchors) { this.#targets.set(anchor, id); }
+      for (const anchor of anchors) { this.#targets.set(anchor, id); this.#referred.set(anchor, { id, kind: 'heading', words: headingWords(heading.inlines), numbered: this.#tree.look.numbered === true && heading.unnumbered !== true }); }
+    }
+    for (const block of captionsAndEquations(parts.flatMap((part) => part.blocks))) {
+      const equation = block.kind === 'table' ? numberedEquation(block) : undefined;
+      const anchors = (block.kind === 'table' ? equation?.anchors ?? [] : block.anchors ?? []).filter((anchor) => wanted.has(anchor));
+      if (anchors.length === 0) { continue; }
+      const kind = block.kind === 'table' ? 'equation' : namesTable(block.inlines) ? 'table' : 'figure';
+      const caption = block.kind === 'table' ? undefined : captionOf(block.inlines);
+      const words = idFrom(anchors, caption?.text ?? '', kind === 'equation' ? 'eq' : kind === 'table' ? 'tbl' : 'fig');
+      let id = words;
+      for (let count = 2; used.has(id); count += 1) { id = `${words}-${String(count)}`; }
+      used.add(id);
+      this.#captionIds.set(block, id);
+      for (const anchor of anchors) { this.#referred.set(anchor, { id, kind, words: caption?.text ?? '', numbered: caption?.numbered !== false }); }
     }
   }
 
@@ -227,7 +264,7 @@ class Writer {
 
   /** Blocks as nodes, in order: captions go with what they are about, quotes and aligned paragraphs in a row stand together. */
   #flow(blocks: readonly Block[], level: Level): RootContent[] {
-    const captions = captionsIn(blocks);
+    const captions = captionsIn(blocks, this.#captionIds);
     const out: RootContent[] = [];
     let aligned: { align: 'center' | 'right'; nodes: RootContent[] } | undefined;
     let quoted: RootContent[] | undefined;
@@ -238,6 +275,8 @@ class Writer {
     };
     for (const block of blocks) {
       if (captions.used.has(block)) { continue; }
+      // the list of sources is made anew from what is cited
+      if (block.kind === 'paragraph' && block.role === 'source' && !this.#sources.empty) { end(); if (!this.#listed) { out.push(leaf('bibliography')); } this.#listed = true; continue; }
       if (block.kind === 'page-break') { end(); if (level !== 'inside') { broken = out.length > 0; } continue; }
       const nodes = this.#block(block, level, captions.of.get(block));
       const notes = this.#remarks(block);
@@ -292,7 +331,8 @@ class Writer {
     if (children.length === 0) { return nodes; }
     if (block.align !== undefined && block.align !== 'justify') { this.#report.add('approximated', 'heading', { how: 'centred or at the right: headings start at the left' }); }
     const id = level === 'inside' ? undefined : this.#ids.get(block);
-    nodes.push({ type: 'heading', depth: depthOf(block.role === 'subtitle' ? 2 : block.level), children: id === undefined ? children : [...children, raw(` {#${id}}`)] });
+    const marks = [...(id === undefined ? [] : [`#${id}`]), ...(block.unnumbered === true && this.#tree.look.numbered === true ? ['.unnumbered'] : [])];
+    nodes.push({ type: 'heading', depth: depthOf(block.role === 'subtitle' ? 2 : block.level), children: marks.length === 0 ? children : [...children, raw(` {${marks.join(' ')}}`)] });
     return nodes;
   }
 
@@ -327,6 +367,11 @@ class Writer {
 
   /** A table, or what it is only there to lay out: a box, or columns side by side. */
   #table(table: Table, level: Level, caption: Caption | undefined): RootContent[] {
+    const equation = caption === undefined ? numberedEquation(table) : undefined;
+    if (equation !== undefined) {
+      const id = this.#captionIds.get(table);
+      return [{ type: 'math', value: mathLine(equation.tex, 'text'), ...(id === undefined ? {} : { meta: `{#${id}}` }) }];
+    }
     const layout = caption === undefined ? layoutOf(table) : undefined;
     const [row = []] = table.rows;
     if (layout === 'box') {
@@ -406,7 +451,7 @@ function sideOf(block: Block): 'center' | 'right' | undefined {
 }
 
 /** Which blocks are captions of the ones beside them. */
-function captionsIn(blocks: readonly Block[]): { of: ReadonlyMap<Block, Caption>; used: ReadonlySet<Block> } {
+function captionsIn(blocks: readonly Block[], ids: ReadonlyMap<Block, string>): { of: ReadonlyMap<Block, Caption>; used: ReadonlySet<Block> } {
   const of = new Map<Block, Caption>();
   const used = new Set<Block>();
   const takes = (block: Block | undefined): block is Block => block !== undefined && !of.has(block) && (block.kind === 'table' || block.kind === 'chart' || picturesOnly(block) !== undefined);
@@ -417,7 +462,8 @@ function captionsIn(blocks: readonly Block[]): { of: ReadonlyMap<Block, Caption>
     const order = namesTable(block.inlines) ? [after, before] : [before, after];
     const about = order.find((one) => takes(one) && (one.kind === 'table') === namesTable(block.inlines)) ?? order.find(takes);
     if (about === undefined) { continue; }
-    of.set(about, captionOf(block.inlines));
+    const id = ids.get(block);
+    of.set(about, { ...captionOf(block.inlines), ...(id === undefined ? {} : { id }) });
     used.add(block);
   }
   return { of, used };

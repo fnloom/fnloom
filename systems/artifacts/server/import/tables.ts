@@ -12,6 +12,8 @@ import { blockText, inlineText, type Block, type ChartBlock, type Inline, type T
 export interface Caption {
   readonly text: string;
   readonly numbered: boolean;
+  /** The id the text refers to it by. */
+  readonly id?: string | undefined;
 }
 
 /** How much wider than its narrowest column a table's widest must be for its widths to be worth saying. */
@@ -113,7 +115,7 @@ export function layoutOf(table: Table): 'box' | 'columns' | undefined {
 
 /** A caption as a directive's attributes. */
 function captionAttributes(caption: Caption | undefined): Record<string, string> {
-  return caption === undefined ? {} : { caption: caption.text, ...(caption.numbered ? {} : { class: 'unnumbered' }) };
+  return caption === undefined ? {} : { caption: caption.text, ...(caption.numbered ? {} : { class: 'unnumbered' }), ...(caption.id === undefined ? {} : { id: caption.id }) };
 }
 
 /** Whether a table's first row reads as its header though the file doesn't say so: all of it in bold, over rows that aren't. */

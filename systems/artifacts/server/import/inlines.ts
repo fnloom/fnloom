@@ -7,6 +7,7 @@ import type { PhrasingContent } from 'mdast';
 import { contrast } from '../../shared/deck-look.ts';
 import type { CommentsMode, ReportBuilder } from './report.ts';
 import { raw } from './markdown.ts';
+import { LEAD, type Written } from './refs.ts';
 import type { Inline, PicturePlace, RunLook } from './tree.ts';
 
 /** What writing a tree's inlines needs to know of the whole of it. */
@@ -20,6 +21,10 @@ export interface InlineContext {
   readonly pictureUri: (id: string) => string | undefined;
   /** The heading id a link inside the file leads to, or undefined when nothing we write has it. */
   readonly target: (anchor: string) => string | undefined;
+  /** A link inside the file as a reference or citation of ours, when that says what its words do; `before` is the text it follows. */
+  readonly refer: (link: string, words: string, before: string) => Written | undefined;
+  /** A line with its citations each one run. */
+  readonly gather: (inlines: readonly Inline[]) => readonly Inline[];
   /** The name a note is written with (`[^2]`), or undefined when the file has no such note. */
   readonly note: (id: string) => string | undefined;
 }
@@ -87,7 +92,7 @@ function altOf(place: PicturePlace): string {
 /** What a picture is written with beside its size. */
 export interface PictureExtra {
   readonly align?: 'center' | 'right' | undefined;
-  readonly caption?: { readonly text: string; readonly numbered: boolean } | undefined;
+  readonly caption?: { readonly text: string; readonly numbered: boolean; readonly id?: string | undefined } | undefined;
 }
 
 /** A picture where it stands. */
@@ -103,7 +108,7 @@ export function pictureNodes(place: PicturePlace, context: InlineContext, where:
   const attributes = where === 'cell' ? [] : [
     ...(place.width === undefined || place.width <= 0 ? [] : [`width=${percent(place.width, context.textWidth)}`]),
     ...(place.float !== undefined ? [`float=${place.float}`] : extra.align === undefined ? [] : [`align=${extra.align}`]),
-    ...(caption === undefined || caption.numbered ? [] : ['.unnumbered']),
+    ...(caption === undefined || caption.numbered ? [] : ['.unnumbered']), ...(caption?.id === undefined ? [] : [`#${caption.id}`]),
   ];
   // a caption shows only on a picture with attributes when nothing else in the document has any
   if (caption !== undefined && attributes.length === 0) { attributes.push('width=100%'); }
@@ -224,11 +229,22 @@ function tidied(nodes: readonly PhrasingContent[]): PhrasingContent[] {
   return kept;
 }
 
+/** Runs in a row that lead to the same place in the file as one: a field's words may be several. */
+function joinedLinks(inlines: readonly Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const one of inlines) {
+    const last = out.at(-1);
+    if (one.kind === 'text' && last?.kind === 'text' && one.link !== undefined && one.link === last.link && /^(?:#|cite:)/.test(one.link)) { out[out.length - 1] = { ...last, text: last.text + one.text }; } else { out.push(one); }
+  }
+  return out;
+}
+
 /** The marks a run's look asks for, and what of it can't be written, reported. */
 function marksOf(look: RunLook, link: string | undefined, context: InlineContext, where: InlinePlace): Partial<Record<Mark, string>> {
   const { report } = context;
   const url = link === undefined ? undefined : linkOf(link, context);
-  if (link !== undefined && url === undefined) { report.add('dropped', 'link', { how: 'not to a web address or a heading; the words are kept' }); }
+  // a citation whose source the file doesn't keep stays as its words
+  if (link !== undefined && url === undefined && !link.startsWith('cite:')) { report.add('dropped', 'link', { how: 'not to a web address or a heading; the words are kept' }); }
   if (look.underline === true) { report.add('dropped', 'style', { how: 'underlines' }); }
   const pale = look.color !== undefined && contrast(look.color, '#ffffff') < LEAST_CONTRAST;
   // a cell's went with its fill, which is reported on its own
@@ -240,29 +256,40 @@ function marksOf(look: RunLook, link: string | undefined, context: InlineContext
   };
 }
 
+/** An inline as words with marks, or as nodes of its own. */
+function piecesOf(one: Inline, context: InlineContext, where: InlinePlace): Piece[] {
+  switch (one.kind) {
+    case 'text': {
+      const look = one.look ?? {};
+      const marks = marksOf(look, one.link, context, where);
+      if (look.code === true) { const code = cleanText(one.text); return code.trim() === '' ? [{ text: ' ', marks }] : [{ text: code, code: true, marks }]; }
+      if (look.sub !== true && look.sup !== true) { return [{ text: cleanText(one.text), marks }]; }
+      const moved = shifted(cleanText(one.text), look);
+      return 'tex' in moved ? [{ node: [{ type: 'inlineMath', value: moved.tex }] }] : [{ text: moved.text, marks }];
+    }
+    case 'break': return where === 'text' ? [{ node: [{ type: 'break' }] }] : [{ text: ' ', marks: {} }];
+    case 'picture': return [{ node: pictureNodes(one, context, where) }];
+    case 'note': { const name = context.note(one.note); return name === undefined ? [] : [{ node: [{ type: 'footnoteReference', identifier: name, label: name }] }]; }
+    case 'comment': return [];
+    case 'math': return one.tex.trim() === '' ? [] : [{ node: [{ type: 'inlineMath', value: mathLine(one.tex, where) }] }];
+    case 'field':
+      if (one.field === 'merge') { return [{ text: `«${cleanText(one.name)}»`, marks: {} }]; }
+      context.report.add('dropped', 'field', { how: 'page numbers in the text' });
+      return [];
+  }
+}
+
 /** A line's inlines as Markdown's. */
 export function phrasing(inlines: readonly Inline[], context: InlineContext, where: InlinePlace = 'text'): PhrasingContent[] {
-  const pieces: Piece[] = inlines.flatMap((one): Piece[] => {
-    switch (one.kind) {
-      case 'text': {
-        const look = one.look ?? {};
-        const marks = marksOf(look, one.link, context, where);
-        if (look.code === true) { const code = cleanText(one.text); return code.trim() === '' ? [{ text: ' ', marks }] : [{ text: code, code: true, marks }]; }
-        if (look.sub !== true && look.sup !== true) { return [{ text: cleanText(one.text), marks }]; }
-        const moved = shifted(cleanText(one.text), look);
-        return 'tex' in moved ? [{ node: [{ type: 'inlineMath', value: moved.tex }] }] : [{ text: moved.text, marks }];
-      }
-      case 'break': return where === 'text' ? [{ node: [{ type: 'break' }] }] : [{ text: ' ', marks: {} }];
-      case 'picture': return [{ node: pictureNodes(one, context, where) }];
-      case 'note': { const name = context.note(one.note); return name === undefined ? [] : [{ node: [{ type: 'footnoteReference', identifier: name, label: name }] }]; }
-      case 'comment': return [];
-      case 'math': return one.tex.trim() === '' ? [] : [{ node: [{ type: 'inlineMath', value: mathLine(one.tex, where) }] }];
-      case 'field':
-        if (one.field === 'merge') { return [{ text: `«${cleanText(one.name)}»`, marks: {} }]; }
-        context.report.add('dropped', 'field', { how: 'page numbers in the text' });
-        return [];
-    }
-  });
+  const pieces: Piece[] = [];
+  const line = joinedLinks(context.gather(inlines));
+  for (const one of line) {
+    const last = pieces.at(-1);
+    const written = one.kind === 'text' && one.link !== undefined ? context.refer(one.link, one.text, isWords(last) ? last.text : '') : undefined;
+    if (written === undefined) { pieces.push(...piecesOf(one, context, where)); continue; }
+    if (written.lead === true && isWords(last)) { pieces[pieces.length - 1] = { ...last, text: last.text.replace(LEAD, '') }; }
+    pieces.push({ node: [written.node] });
+  }
   const nodes: PhrasingContent[] = [];
   let words: Words[] = [];
   const end = () => { nodes.push(...spans(words, 0, false)); words = []; };

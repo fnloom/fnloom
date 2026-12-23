@@ -10,6 +10,7 @@ import type { BreakMetadata, OfficeAttachment, OfficeContentNode, OfficeIssue, O
 import { hexColor } from '../../shared/deck-look.ts';
 import type { AdaptedTree, AdapterInput } from './adapter.ts';
 import type { TableShape } from './docx-look.ts';
+import { squeezed } from './docx-refs.ts';
 import { ImportRefused, megabytes } from './limits.ts';
 import { EMU, find, fontHints, nearBlack, nearestFont, num, pageSetup, pickedAccent } from './ooxml.ts';
 import { pdfFilesIn } from './pdf-assets.ts';
@@ -93,6 +94,8 @@ class Reader {
   readonly #monoText: boolean;
   /** The shape the file itself gives each table; none when its tables don't line up with the tree's. */
   readonly #shapes: ReadonlyMap<OfficeContentNode, TableShape>;
+  /** Each equation as the file's own markup says it; none when they don't line up with the tree's. */
+  readonly #maths: ReadonlyMap<OfficeContentNode, string>;
   /** What a PDF's pages say, worked out from where its lines stand. */
   readonly #pdf: PdfStructure | undefined;
   #where: string | undefined;
@@ -109,6 +112,9 @@ class Reader {
     this.#monoText = runs.font !== undefined && nearestFont(runs.font) === 'mono';
     const shapes = input.facts.tables ?? [];
     this.#shapes = new Map(shapes.length === runs.tables.length ? runs.tables.flatMap((table, i) => { const shape = shapes[i]; return shape === undefined ? [] : [[table, shape]]; }) : []);
+    const equations = (input.facts.equations ?? []).filter((tex) => tex !== '');
+    const digits = (tex: string | undefined) => tex?.replace(/\D/g, '');
+    this.#maths = new Map(equations.length === runs.maths.length ? runs.maths.flatMap((node, i) => { const tex = equations[i]; return tex === undefined || digits(tex) !== digits(node.text) ? [] : [[node, tex]]; }) : []);
   }
 
   read(): AdaptedTree {
@@ -205,6 +211,9 @@ class Reader {
     let list: Array<NodeOf<'list'>> = [];
     const endList = () => { if (list.length > 0) { blocks.push(...this.#lists(list)); list = []; } };
     for (const node of nodes) {
+      // numbered by nothing: a paragraph or heading taken out of its style's numbers
+      const unlisted = node.type === 'list' && node.metadata?.listId === '0' && this.#input.format === 'docx' ? this.#unlisted(node) : undefined;
+      if (unlisted !== undefined) { endList(); blocks.push(...unlisted); continue; }
       if (node.type === 'list') { list.push(node); continue; }
       endList();
       for (const block of this.#block(node)) {
@@ -218,6 +227,15 @@ class Reader {
     return blocks;
   }
 
+  /** What Word says is in list 0, which is none. */
+  #unlisted(node: NodeOf<'list'>): Block[] {
+    const { metadata } = node;
+    const level = /^heading([1-6])$/.exec(this.#style(metadata?.style))?.[1];
+    return this.#inParagraph(node.children ?? [], (inlines) => level === undefined
+      ? [{ kind: 'paragraph', inlines, ...alignment(metadata?.alignment) }]
+      : [{ kind: 'heading', level: Number(level), inlines: inlines.map((one) => one.kind === 'text' ? plainRun(one) : one), ...alignment(metadata?.alignment), ...anchors(metadata?.anchorIds), unnumbered: true }], node);
+  }
+
   /** One block node (a list is gathered with the ones after it before it gets here). */
   #block(node: OfficeContentNode): Block[] {
     switch (node.type) {
@@ -226,7 +244,7 @@ class Reader {
       case 'table': return this.#table(node);
       case 'break': return this.#break(node.metadata);
       case 'chart': return this.#chart(node);
-      case 'code': return node.metadata?.math === undefined ? [{ kind: 'code', text: node.text ?? '', ...(node.metadata?.language === undefined ? {} : { language: node.metadata.language }) }] : [{ kind: 'math', tex: node.text ?? '' }];
+      case 'code': return node.metadata?.math === undefined ? [{ kind: 'code', text: node.text ?? '', ...(node.metadata?.language === undefined ? {} : { language: node.metadata.language }) }] : [{ kind: 'math', tex: this.#maths.get(node) ?? node.text ?? '' }];
       case 'admonition': return [{ kind: 'callout', tone: node.metadata?.admonitionType ?? 'note', ...(node.metadata?.title === undefined ? {} : { title: node.metadata.title }), blocks: this.#blocks(node.children ?? []) }];
       case 'drawing': return this.#drawing(node);
       case 'page': return this.#page(node);
@@ -275,7 +293,7 @@ class Reader {
       if (inlines.length > 0 && inlines.every((one) => one.kind === 'break' || (one.kind === 'text' && (one.look?.code === true || one.text.trim() === '')))) {
         return [{ kind: 'code', text: inlines.map((one) => one.kind === 'text' ? one.text : '\n').join('') }];
       }
-      const role = style.includes('quote') || metadata?.quoteId !== undefined ? 'quote' as const : style === 'caption' ? 'caption' as const : undefined;
+      const role = style.includes('quote') || metadata?.quoteId !== undefined ? 'quote' as const : style === 'caption' ? 'caption' as const : style === 'bibliography' ? 'source' as const : undefined;
       return [{ kind: 'paragraph', inlines, ...alignment(metadata?.alignment), ...(role === undefined ? {} : { role }), ...anchors(metadata?.anchorIds) }];
     }, node);
   }
@@ -285,7 +303,7 @@ class Reader {
     const blocks: Block[] = [];
     let inlines: Inline[] = [];
     const end = () => {
-      const line = trimmed(inlines);
+      const line = this.#led(trimmed(inlines));
       if (line.length > 0) { blocks.push(...make(line)); }
       inlines = [];
     };
@@ -300,11 +318,33 @@ class Reader {
     return blocks;
   }
 
+  /** A line with the words its fields show leading where those do. */
+  #led(line: Inline[]): Inline[] {
+    const { fields } = this.#input.facts;
+    if (fields === undefined || fields.size === 0) { return line; }
+    const links = fields.get(squeezed(line.map((one) => (one.kind === 'text' ? one.text : '')).join('')));
+    if (links === undefined) { return line; }
+    let at = 0;
+    return line.flatMap((one): Inline[] => {
+      if (one.kind !== 'text') { return [one]; }
+      // cut where a field starts or ends, counting what isn't space
+      const pieces: Array<{ text: string; link: string | undefined }> = [];
+      for (const char of one.text) {
+        const blank = squeezed(char) === '';
+        const last = pieces.at(-1);
+        const link = links.find(({ from, to }) => (blank ? at > from : at >= from) && at < to)?.link;
+        if (last !== undefined && (last.link === link)) { last.text += char; } else { pieces.push({ text: char, link }); }
+        if (!blank) { at += char.length; }
+      }
+      return pieces.map(({ text, link }) => ({ ...one, text, ...(link === undefined ? {} : { link }) }));
+    });
+  }
+
   /** A node as inlines, or undefined when it is a block. */
   #inline(node: OfficeContentNode): Inline[] | undefined {
     if (node.type === 'text') { return node.metadata?.placeholder === true ? [] : [...this.#text(node), ...this.#remarks(node, node.text)]; }
     if (node.type === 'image') { const picture = this.#picture(node); return [...(picture === undefined ? [] : [picture]), ...this.#remarks(node, undefined)]; }
-    if (node.type === 'code') { return node.metadata?.math === undefined ? [{ kind: 'text', text: node.text ?? '', look: { code: true } }] : [{ kind: 'math', tex: node.text ?? '' }]; }
+    if (node.type === 'code') { return node.metadata?.math === undefined ? [{ kind: 'text', text: node.text ?? '', look: { code: true } }] : [{ kind: 'math', tex: this.#maths.get(node) ?? node.text ?? '' }]; }
     if (node.type === 'break') {
       const kind = node.metadata?.breakType ?? 'textWrapping';
       return kind === 'textWrapping' || kind === 'carriageReturn' ? [{ kind: 'break' }] : kind === 'lastRenderedPage' || kind === 'column' ? [] : undefined;
@@ -509,13 +549,15 @@ class Reader {
 }
 
 /** The colour and font most of the text has, and the tables in the order they start. */
-function survey(content: readonly OfficeContentNode[]): { colour: string | undefined; font: string | undefined; tables: OfficeContentNode[] } {
+function survey(content: readonly OfficeContentNode[]): { colour: string | undefined; font: string | undefined; tables: OfficeContentNode[]; maths: OfficeContentNode[] } {
   const colours = new Map<string | undefined, number>();
   const fonts = new Map<string | undefined, number>();
   const tables: OfficeContentNode[] = [];
+  const maths: OfficeContentNode[] = [];
   const stack = content.toReversed();
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     if (node.type === 'table') { tables.push(node); }
+    if (node.type === 'code' && node.metadata?.math !== undefined) { maths.push(node); }
     if (node.type === 'text') {
       const size = node.text?.length ?? 0;
       const colour = hexColor(node.formatting?.color);
@@ -525,7 +567,7 @@ function survey(content: readonly OfficeContentNode[]): { colour: string | undef
     for (const child of node.children?.toReversed() ?? []) { stack.push(child); }
   }
   const most = (counts: Map<string | undefined, number>) => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return { colour: most(colours), font: most(fonts), tables };
+  return { colour: most(colours), font: most(fonts), tables, maths };
 }
 
 /** A node's children, or the node's own text as one when it has none. */
