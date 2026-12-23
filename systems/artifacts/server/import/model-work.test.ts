@@ -7,18 +7,23 @@ import { reject } from '@ayepi/core';
 import { ContentRef, Json, mintId, ResourceRecord, type HubModelInfo, type LlmForward, type LlmForwardChunk } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { artifacts, type ArtifactsConfigValue } from '../../shared/index.ts';
 import { artifactsEnv } from '../env.ts';
 import { createArtifactsImpl } from '../impl.ts';
 import { RunUploads } from '../outputs.ts';
 import { compileTypst } from '../render/offload.ts';
+import { runFileJob } from './jobs.ts';
+import { useFileJobs } from './offload.ts';
 import { greyPng } from './test-fixtures/golden.ts';
 import { pdfOf, scannedPdf } from './test-fixtures/pdfs.ts';
 
 type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
 let kit: Kit | undefined;
+// files are read in this process here; process.test.ts reads them in their own
+beforeAll(() => { useFileJobs({ run: runFileJob }); });
+afterAll(() => { useFileJobs(undefined); });
 afterEach(async () => { await kit?.stop(); kit = undefined; });
 
 const Args = z.record(z.string(), z.unknown());

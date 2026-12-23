@@ -7,7 +7,7 @@ import { formatCost, jsonOf, ResourceUri } from '@fnloom/core';
 import type { FnCtx, FnTypes, Proposals, Resources } from '@fnloom/sdk';
 import type { HarnessAi } from '@fnloom/sdk/server';
 import type { WaitingValue } from '../../shared/index.ts';
-import { smallPage } from '../render/offload.ts';
+import { smallPage } from './offload.ts';
 import { ReportBuilder, reportLines, type ImportReport } from './report.ts';
 import { readScans, scansIn, scanTokens } from './scans.ts';
 import { askerOf, costOf, costWords, roleModel, spendPreview, type Ask, type RoleModel, type SpendApprovals, type Tokens } from './spend.ts';

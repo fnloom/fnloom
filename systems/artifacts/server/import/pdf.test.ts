@@ -175,11 +175,11 @@ describe('a scanned page\'s text', () => {
     expect(capped.left).toHaveLength(4);
   });
 
-  it('is read from a picture made small enough to send', () => {
-    const small = smallPageHere(greyPng(3000, 400)) ?? new Uint8Array();
+  it('is read from a picture made small enough to send', async () => {
+    const small = await smallPageHere(greyPng(3000, 400)) ?? new Uint8Array();
     expect(pictureSize(small)).toEqual({ width: 1600, height: 213 });
     expect(pictureSize(new Uint8Array(Buffer.from('ffd8ffe000040000ffc0000b080064012c01011100', 'hex')))).toEqual({ width: 300, height: 100 });
-    expect(smallPageHere(new Uint8Array(40))).toBeUndefined();
+    expect(await smallPageHere(new Uint8Array(40))).toBeUndefined();
   });
 });
 

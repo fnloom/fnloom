@@ -4,7 +4,6 @@
  * greys, which a page of words loses nothing by and which holds its size down whatever is on it.
  */
 import { crc32, deflateSync } from 'node:zlib';
-import { Resvg } from '@resvg/resvg-js';
 
 /** The width a page is drawn at: a line of small print on A4 stays about 20 pixels high. */
 const WIDTH = 1_600;
@@ -28,12 +27,14 @@ export function pictureSize(bytes: Uint8Array): { width: number; height: number 
 }
 
 /** A page's picture as a grey PNG a model can read; undefined for a picture that can't be drawn. */
-export function smallPageHere(bytes: Uint8Array): Uint8Array | undefined {
+export async function smallPageHere(bytes: Uint8Array): Promise<Uint8Array | undefined> {
   const size = pictureSize(bytes);
   if (size === undefined || size.width === 0 || size.height === 0) { return undefined; }
   const mime = bytes[0] === 0xff ? 'image/jpeg' : 'image/png';
   const scale = Math.min(1, WIDTH / size.width, (WIDTH * TALL) / size.height);
   const [width, height] = [Math.max(1, Math.round(size.width * scale)), Math.max(1, Math.round(size.height * scale))];
+  // loaded here, so the process that reads a file doesn't load it for nothing
+  const { Resvg } = await import('@resvg/resvg-js');
   const drawn = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}"><image width="${String(width)}" height="${String(height)}" preserveAspectRatio="none" href="data:${mime};base64,${Buffer.from(bytes).toString('base64')}"/></svg>`, { font: { loadSystemFonts: false }, background: '#ffffff' }).render();
   const { pixels } = drawn;
   const row = Math.ceil(drawn.width / 2) + 1;

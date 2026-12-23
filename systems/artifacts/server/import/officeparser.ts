@@ -28,12 +28,13 @@ export async function readWithOfficeParser(input: AdapterInput): Promise<Adapted
   try {
     ast = await parseOffice(input.bytes, {
       fileType: format, extractAttachments: true, includeRawContent: true, includeBreakNodes: true, ignoreSlideMasters: true,
-      // never fetch anything, and never start a process: the worker thread's own limits hold a PDF that misbehaves
+      // never fetch anything, and never start a process: the limits on this one (`process.ts`) hold a PDF that misbehaves
       allowRemoteAssets: false, ocr: false,
       // a PDF's links between its own pages say only which page
       ...(format === 'pdf' ? { ignoreInternalLinks: true } : {}),
       decompressionLimits: { maxUncompressedBytes: limits.unpackedBytes, maxZipEntries: limits.parts, maxXmlElements: limits.elements, maxTableCells: limits.tableCells },
-      ...(format === 'pdf' ? { pdfParserConfig: { separateProcess: false, maxImagePixels: limits.picturePixels, ...(input.pages === undefined ? {} : { pageRange: input.pages }), ...(files === undefined ? {} : { pdfCMapUrl: files.maps, pdfDecoderUrl: files.decoders }) } } : {}),
+      ...(format === 'pdf' ? { pdfParserConfig: { separateProcess: false, maxImagePixels: limits.picturePixels, ...(input.pages === undefined ? {} : { pageRange: input.pages }) } } : {}),
+      ...(files === undefined ? {} : { pdfCMapUrl: files.maps, pdfDecoderUrl: files.decoders }),
     });
   } catch (error) {
     throw refusal(error, limits.unpackedBytes);

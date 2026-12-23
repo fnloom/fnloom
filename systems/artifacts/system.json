@@ -28,7 +28,8 @@
     }
   },
   "permissions": {
-    "workers": true
+    "workers": true,
+    "childProcess": true
   },
   "client": {
     "entry": "client/index.ts"

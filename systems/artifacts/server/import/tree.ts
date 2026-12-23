@@ -1,8 +1,8 @@
 /**
  * What every import is read into before it becomes one of our formats: one typed tree for Word, OpenDocument, RTF, EPUB,
  * HTML, PDF and PowerPoint files. A parser's own tree never leaves its adapter (`officeparser.ts`), so a format can
- * change parsers without the writers noticing. The tree is plain data (it crosses from the import worker as it is):
- * pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
+ * change parsers without the writers noticing. The tree is plain data (it crosses from the process it is read in as JSON
+ * and bytes): pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
  */
 import type { DeckFont, Fill, LogoCorner } from '../../shared/deck-look.ts';
 import type { ImportReport } from './report.ts';

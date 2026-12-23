@@ -11,12 +11,14 @@ import { reject } from '@ayepi/core';
 import { Json, QualifiedName, ResourceRecord, SystemPackageManifest, mintId, type RunSettled } from '@fnloom/core';
 import { eventDecl, hub, manifestOf } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { artifacts } from '../shared/index.ts';
 import { artifactsEvents } from '../shared/events.ts';
 import { artifactsEnv } from './env.ts';
 import { bestSection, createArtifactsImpl, searchText } from './impl.ts';
+import { runFileJob } from './import/jobs.ts';
+import { useFileJobs } from './import/offload.ts';
 import { RunUploads } from './outputs.ts';
 import { toXlsx } from './sheet/index.ts';
 
@@ -28,6 +30,9 @@ artifactsEnv.set({ ARTIFACTS_USE_BROWSER: 'true' });
 
 type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
 let kit: Kit | undefined;
+// files are read in this process here; process.test.ts reads them in their own
+beforeAll(() => { useFileJobs({ run: runFileJob }); });
+afterAll(() => { useFileJobs(undefined); });
 afterEach(async () => { await kit?.stop(); kit = undefined; });
 
 const DOC = '# Plan\n\nShip the beta.\n\n## Goals\n\n- Fifty people by March.\n\n## Pricing\n\nThe price is ten dollars a month.\n';

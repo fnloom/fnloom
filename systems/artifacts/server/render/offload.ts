@@ -3,12 +3,13 @@
  * the system's own thread keeps answering the hub while Mermaid loads and parses, a diagram is laid out, a picture
  * drawn or a document typeset; else on this thread (tests, or a hub that doesn't allow the system worker threads).
  * Every job has a time limit and a plain error when it runs over (`RenderTimedOut`): in the worker the job is
- * stopped; on this thread only the wait for it can be.
+ * stopped; on this thread only the wait for it can be. The worker is a thread of this process, so it keeps the system
+ * answering but doesn't shield it: a job that runs out of memory or crashes in native code ends the system, which the
+ * hub starts again. Files from outside are read in processes of their own instead (`import/offload.ts`).
  */
 import { z } from 'zod';
 import { checkMermaidHere, type MermaidCheck } from '../mermaid/check.ts';
 import { drawPure as drawPureHere } from '../mermaid/draw.ts';
-import { smallPageHere } from './page-picture.ts';
 import { svgToPngHere, type Png } from './png.ts';
 import { RenderTimedOut, type JobError, type RenderPool } from './pool.ts';
 import { compileTypstHere, TypstFailed, type TypstOutput } from './typst.ts';
@@ -67,11 +68,6 @@ export function drawPure(source: string): Promise<string> {
 export function svgToPng(svg: string, options: { width?: number | undefined; background?: string | undefined } = {}): Promise<Png> {
   const given = { ...(options.width === undefined ? {} : { width: options.width }), ...(options.background === undefined ? {} : { background: options.background }) };
   return run('svgToPng', [svg, given], () => svgToPngHere(svg, given), PngValue, { late: `Drawing the picture took longer than ${seconds(limit)}, so it was stopped: make it smaller.` });
-}
-
-/** A scanned page's picture small enough to send to a model (see `smallPageHere`). */
-export function smallPage(bytes: Uint8Array): Promise<Uint8Array | undefined> {
-  return run('smallPage', [bytes], () => smallPageHere(bytes), Bytes.optional(), { late: `Reading the page's picture took longer than ${seconds(limit)}, so it was stopped.` });
 }
 
 /** Compile a Typst document with these files mapped by name (see `compileTypstHere`); a failed compile throws `TypstFailed`. */

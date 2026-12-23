@@ -1,6 +1,6 @@
 /**
  * Read a file into an import tree: what kind it is, what its own parts say about its look, and its content through the
- * parser chosen for its format. Runs in the import worker (`offload.ts` sends it there); everything it may cost is in
+ * parser chosen for its format. Runs in a process of its own (`offload.ts` sends it there); everything it may cost is in
  * `ImportLimits`.
  */
 import { strFromU8, strToU8, type Unzipped } from 'fflate';
@@ -99,7 +99,7 @@ function pagesAsked(asked: string): { readonly range: string; readonly first: nu
   return { range: ranges.map(({ start, end }) => (start === end ? String(start) : `${String(start)}-${String(end)}`)).join(','), first: Math.min(...ranges.map(({ start }) => start)) };
 }
 
-/** Read a file on this thread (see `readImport` for the worker). */
+/** Read a file in this process (`readImport` reads it in one of its own). */
 export async function readImportHere(name: string, bytes: Uint8Array, options: ReadOptions = {}): Promise<ImportTree> {
   const limits = { ...IMPORT_LIMITS, ...options.limits };
   if (bytes.length > limits.fileBytes) { throw new ImportRefused('too-big', `This file is ${megabytes(bytes.length)}; files up to ${megabytes(limits.fileBytes)} can be imported.`); }

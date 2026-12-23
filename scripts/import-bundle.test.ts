@@ -1,56 +1,59 @@
 /**
  * The artifacts system reads files for import with officeparser and pdf.js, which its bundle carries (installed, they
  * are about 85 MB, most of it an OCR engine we never run). Both look for files of their own packages when they are
- * there, so this reads real files the way a built system does: the import worker bundled into one file, run from a
+ * there, so this reads real files the way a built system does: the import process's side bundled into one file, run from a
  * folder with nothing installed.
  */
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Worker } from 'node:worker_threads';
 import { ViteBuilder } from '@fnloom/build';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { readImport, useFileJobs } from '../systems/artifacts/server/import/offload.ts';
+import { FileProcess } from '../systems/artifacts/server/import/process.ts';
+import { pdfWithNamedFont, scannedPdf } from '../systems/artifacts/server/import/test-fixtures/pdfs.ts';
+import { FILE_ROLE } from '../systems/artifacts/server/import/role.ts';
+import { blockText, type ImportTree } from '../systems/artifacts/server/import/tree.ts';
 
 const server = join(import.meta.dirname, '..', 'systems', 'artifacts', 'server');
 const fixtures = join(server, 'import', 'test-fixtures');
-/** The most the whole import worker may weigh in the bundle, in bytes: what it is now with a little room. */
+/** The most all of the import's code may weigh in the bundle, in bytes: what it is now with a little room. */
 const MOST = 14_000_000;
-
-const Answer = z.object({ ok: z.boolean(), value: z.object({ format: z.string(), content: z.object({ blocks: z.array(z.unknown()) }), pictures: z.array(z.unknown()) }).optional(), error: z.object({ message: z.string(), problems: z.unknown() }).optional() });
 
 let dir: string;
 beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'fnloom-import-')));
   const entry = join(dir, 'entry.js');
-  await writeFile(entry, `import { serveImportJobs } from ${JSON.stringify(join(server, 'import', 'worker.ts').replaceAll('\\', '/'))};\nserveImportJobs();\n`);
-  await new ViteBuilder({ probeTimeout: 10_000, probeEnv: {} }).bundleServer({ entry, outDir: join(dir, 'out'), fileName: 'worker.mjs', external: [] });
+  await writeFile(entry, `import { serveFileJob } from ${JSON.stringify(join(server, 'import', 'child.ts').replaceAll('\\', '/'))};\nif (process.argv[2] === '${FILE_ROLE}') { serveFileJob(JSON.parse(process.argv[3])); }\n`);
+  await new ViteBuilder({ probeTimeout: 10_000, probeEnv: {} }).bundleServer({ entry, outDir: join(dir, 'out'), fileName: 'import.mjs', external: ['@resvg/resvg-js'] });
 }, 180_000);
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
-/** What the bundled worker answers for a file. */
-async function read(name: string): Promise<z.infer<typeof Answer>> {
-  const bytes = new Uint8Array(await readFile(join(fixtures, name)));
-  const worker = new Worker(pathToFileURL(join(dir, 'out', 'worker.mjs')));
-  try {
-    return Answer.parse(await new Promise((resolve, reject) => { worker.once('message', resolve); worker.once('error', reject); worker.postMessage({ id: 1, job: 'read', args: [name, bytes, {}] }); }));
-  } finally {
-    await worker.terminate();
-  }
+/** What the bundled process reads of a file. */
+async function read(name: string, bytes?: Uint8Array): Promise<ImportTree> {
+  useFileJobs(new FileProcess({ entry: pathToFileURL(join(dir, 'out', 'import.mjs')) }));
+  return readImport(name, bytes ?? new Uint8Array(await readFile(join(fixtures, name))), { cache: join(dir, 'cache') });
 }
+const wordsOf = ({ content }: ImportTree): string => (content.kind === 'document' ? blockText(content.blocks) : '');
 
-describe('the import worker, bundled', () => {
+describe('the import process, bundled', () => {
   it('reads files Word saved, with nothing installed beside it', async () => {
     const report = await read('word-report.docx');
-    expect(report).toMatchObject({ ok: true, value: { format: 'docx' } });
-    expect(report.value?.content.blocks.length).toBeGreaterThan(20);
-    expect(report.value?.pictures).toHaveLength(2);
-    expect(await read('word-report.rtf')).toMatchObject({ ok: true, value: { format: 'rtf' } });
-    expect(await read('word-locked.docx')).toMatchObject({ ok: false, error: { problems: 'password' } });
+    expect(report.content.kind === 'document' ? report.content.blocks.length : 0).toBeGreaterThan(20);
+    expect(report).toMatchObject({ format: 'docx' });
+    expect(report.pictures).toHaveLength(2);
+    expect(await read('word-report.rtf')).toMatchObject({ format: 'rtf' });
+    await expect(read('word-locked.docx')).rejects.toMatchObject({ why: 'password' });
+  }, 120_000);
+
+  it('reads a PDF whose font or scan needs what pdf.js loads beside itself', async () => {
+    expect(await read('word-report-untagged.pdf')).toMatchObject({ format: 'pdf', guessed: true });
+    expect(wordsOf(await read('named.pdf', pdfWithNamedFont('港の記録')))).toBe('港の記録');
+    expect((await read('scan.pdf', scannedPdf('jpx'))).pictures).toHaveLength(1);
   }, 120_000);
 
   it('stays small', async () => {
-    expect((await readFile(join(dir, 'out', 'worker.mjs'))).length).toBeLessThan(MOST);
+    expect((await readFile(join(dir, 'out', 'import.mjs'))).length).toBeLessThan(MOST);
   });
 });
