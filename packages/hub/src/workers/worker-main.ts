@@ -28,7 +28,9 @@ import { availableParallelism, homedir, hostname } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
+import { fileRole } from '@fnloom/sdk/server/file-process';
 import { HUB_INFO } from '../boot/info.ts';
+import { serveTaskJob } from './apart.ts';
 import { readWorkerToken, workerChannel } from './paths.ts';
 import { HubMessage, socketChannel, taskInputs, WORKER_PROTOCOL, wsChannel, type Channel, type TaskFile, type WorkerAuth, type WorkerSays } from './protocol.ts';
 import { HUB_TASKS, TaskRefused } from './tasks.ts';
@@ -448,8 +450,13 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
 /** A switch of hub, from the launcher. */
 const MoveMessage = z.object({ type: z.literal('fnloom.worker.hub'), channel: z.string() });
 
-/** Run a worker until the process ends: SIGTERM drains it; the launcher's IPC channel closing ends it. */
-export function runWorker(env: NodeJS.ProcessEnv = process.env): WorkerHandle {
+/**
+ * Run a worker until the process ends: SIGTERM drains it; the launcher's IPC channel closing ends it. Started by a hub
+ * for one task alone (`apart.ts`), it does that and ends.
+ */
+export function runWorker(env: NodeJS.ProcessEnv = process.env): WorkerHandle | undefined {
+  const one = fileRole();
+  if (one !== undefined) { serveTaskJob(one); return undefined; }
   const settings = WorkerSettings.parse(env);
   const handle = startWorker(settings, {
     log: (event, data = {}) => { console.info(`worker.${event}`, { worker: settings.FNLOOM_WORKER_ID, ...data }); },

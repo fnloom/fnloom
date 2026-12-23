@@ -69,7 +69,7 @@ try {
     const items = Array.from({ length: 50_000 }, (_, i) => [i, `Item ${i}`, `G${i % 37}`, i % 91, (i * 7) % 1000 / 10, `a${i}`, i * 3, `c${i % 11}`, i % 2 === 0, `row ${i}`]);
     const bytes = workbookFile({ Sheet: [['id', 'name', 'group', 'qty', 'price', 'a', 'b', 'c', 'd', 'e'], ...items] });
     const input = { type: 'excel', location: 'bench.xlsx', name: 'bench.xlsx', maxRows: 5_000 };
-    for (const [where, on] of [['in the hub', false], ['on a worker', true]] as const) {
+    for (const [where, on] of [['in its own process', false], ['on a worker', true]] as const) {
       onWorkers = on;
       row(`50,000-row spreadsheet (${(bytes.length / 1_048_576).toFixed(1)} MB)`, where, await measured(() => tasks.run('hub/convert', input, { bytes: [bytes] })));
     }

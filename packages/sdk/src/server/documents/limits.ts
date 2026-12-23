@@ -11,8 +11,10 @@ export class DocumentError extends Error {
 
 /** The most one document may cost to read. */
 export interface DocumentLimits {
-  /** Bytes a workbook's parts may unpack to, in all (a small zip can hold gigabytes). */
+  /** Bytes a workbook's or a Word document's parts may unpack to, in all (a small zip can hold gigabytes). */
   readonly unpacked: number;
+  /** Tags in a Word document's parts, in all: each becomes an object while it is read. */
+  readonly tags: number;
   /** Cells of a workbook, in all. */
   readonly cells: number;
   /** Characters of text, in all (one shared string can be repeated in a million cells). */
@@ -24,7 +26,7 @@ export interface DocumentLimits {
 }
 
 /** The limits documents are read under: far past any real document, and well inside one process's memory. */
-export const DOCUMENT_LIMITS: DocumentLimits = { unpacked: 512 * 1024 * 1024, cells: 10_000_000, chars: 100_000_000, pages: 20_000, time: 120_000 };
+export const DOCUMENT_LIMITS: DocumentLimits = { unpacked: 512 * 1024 * 1024, tags: 2_000_000, cells: 10_000_000, chars: 100_000_000, pages: 20_000, time: 120_000 };
 
 /** How many cells are read between looks at the clock. */
 const CLOCK_EVERY = 4_096;
@@ -35,6 +37,7 @@ export class DocumentBudget {
   readonly #signal: AbortSignal | undefined;
   readonly #end: number;
   #unpacked = 0;
+  #tags = 0;
   #cells = 0;
   #chars = 0;
   #sinceTick = 0;
@@ -65,6 +68,12 @@ export class DocumentBudget {
   unpack(bytes: number): void {
     this.#unpacked += bytes;
     if (this.#unpacked > this.limits.unpacked) { throw new DocumentError(`It unpacks to more than ${Math.round(this.limits.unpacked / 1_048_576)} MB: split it into smaller files.`); }
+  }
+
+  /** `count` more tags. */
+  tags(count: number): void {
+    this.#tags += count;
+    if (this.#tags > this.limits.tags) { throw new DocumentError('It is too long or too heavily formatted to read in one piece: split it into smaller files.'); }
   }
 
   /** One more cell, of `chars` characters. */

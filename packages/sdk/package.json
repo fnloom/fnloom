@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./server": "./src/server/index.ts",
     "./server/testing": "./src/server/testing.ts",
+    "./server/file-process": "./src/server/file-process/index.ts",
     "./server/documents": "./src/server/documents/index.ts",
     "./server/documents/testing": "./src/server/documents/testing.ts",
     "./server/socket-guard": "./src/server/socket-guard.ts",
