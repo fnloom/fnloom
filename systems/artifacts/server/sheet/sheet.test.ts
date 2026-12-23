@@ -174,7 +174,6 @@ describe('the engine', () => {
     expect(other?.frozen).toEqual({ rows: 1 });
     expect(other?.styles?.['A1']).toMatchObject({ italic: true, underline: true, align: 'center', wrap: true });
     expect(back.book.names).toEqual({ Total: 'Budget!$B$4' });
-    expect(back.lost[0]).toContain('Charts');
     expect(evaluate(back.book).sheets[1]?.cells.get('A1')?.value).toBe(3301);
   });
 

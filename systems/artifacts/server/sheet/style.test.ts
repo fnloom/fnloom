@@ -145,7 +145,7 @@ describe('sheet layout: merges, hidden rows and columns, gridlines, tab, freeze,
     // a link looks like one in the file and is only a link here; one with its own colour keeps it
     expect(styles).toContain('FF1D4ED8');
     expect(looks(1, 4)).toEqual({});
-    expect(looks(1, 5)).toEqual({ color: '#FF0000' });
+    expect(looks(1, 5)).toEqual({ color: '#ff0000' });
   });
 
   it('leaves the parts of a file it has nothing to put right in', () => {

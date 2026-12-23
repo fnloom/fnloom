@@ -76,14 +76,19 @@ export function openZip(bytes: Uint8Array, limits: ImportLimits, want: (path: st
   }
 }
 
+/** Take a part's elements off the budget, without parsing it. */
+export function countElements(part: Uint8Array, budget: Budget): void {
+  for (let at = part.indexOf(0x3c); at >= 0; at = part.indexOf(0x3c, at + 1)) {
+    if (part[at + 1] !== 0x2f) { budget.elements -= 1; }
+    if (budget.elements < 0) { throw new ImportRefused('too-big', 'This file holds too much markup, so it was not read.'); }
+  }
+}
+
 /** A part's markup parsed, or undefined when the file has no such part. */
 export function readXml(parts: Unzipped, path: string, budget: Budget): Document | undefined {
   const part = parts[path];
   if (part === undefined) { return undefined; }
   // count the elements first: the tree takes many times the memory of its text
-  for (let at = part.indexOf(0x3c); at >= 0; at = part.indexOf(0x3c, at + 1)) {
-    if (part[at + 1] !== 0x2f) { budget.elements -= 1; }
-    if (budget.elements < 0) { throw new ImportRefused('too-big', 'This file holds too much markup, so it was not read.'); }
-  }
+  countElements(part, budget);
   return parseDocument(strFromU8(part), { xmlMode: true });
 }

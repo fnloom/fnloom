@@ -5,11 +5,11 @@
  * pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
  */
 import type { DeckFont, Fill, LogoCorner, TableLook } from '../../shared/deck-look.ts';
-import type { SheetChart } from '../../shared/sheet.ts';
+import type { SheetChart, Workbook } from '../../shared/sheet.ts';
 import type { ImportReport } from './report.ts';
 
 /** The formats read into a tree (their template and macro kinds are read as these). */
-export const IMPORT_FORMATS = ['docx', 'odt', 'rtf', 'epub', 'html', 'pdf', 'pptx', 'odp'] as const;
+export const IMPORT_FORMATS = ['docx', 'odt', 'rtf', 'epub', 'html', 'pdf', 'pptx', 'odp', 'xlsx', 'ods'] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
 
 export type Align = 'left' | 'center' | 'right' | 'justify';
@@ -263,7 +263,9 @@ export interface Slide {
 }
 
 /** A file's content: a document's blocks in reading order, or a deck's slides. */
-export type ImportContent = { readonly kind: 'document'; readonly blocks: readonly Block[] } | { readonly kind: 'deck'; readonly slides: readonly Slide[] };
+export type ImportContent = { readonly kind: 'document'; readonly blocks: readonly Block[] } | { readonly kind: 'deck'; readonly slides: readonly Slide[] }
+  /** A spreadsheet, read as our workbook at once: there is nothing between the two. */
+  | { readonly kind: 'sheet'; readonly book: Workbook };
 
 /** A file read for import. */
 export interface ImportTree {

@@ -3,6 +3,7 @@
  * read through the hub's Markdown form), a tree written as a document with its pictures kept first, and Markdown
  * written in another tool's spellings put in ours.
  */
+import type { Workbook } from '../../shared/sheet.ts';
 import { misspelledKeys, setYaml } from '../markdown/front.ts';
 import { parseDoc, readSpellings } from '../markdown/parse.ts';
 import { chartWorkbook } from './chart-sheet.ts';
@@ -18,18 +19,21 @@ export type ImportAnswer = Record<Outcome, string[]> & { pictures: number };
 const TREE_FILES: ReadonlySet<string> = new Set(['docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'rtf', 'epub', 'html', 'htm', 'doc', 'dot', 'wps', 'pages']);
 /** The extensions read into a tree for a deck; the old ones only to say why not. */
 const DECK_FILES: ReadonlySet<string> = new Set(['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'odp', 'otp', 'ppt', 'pot', 'pps', 'key']);
+/** The extensions read as a workbook; the old ones only to say why not. */
+const SHEET_FILES: ReadonlySet<string> = new Set(['xlsx', 'xlsm', 'xltx', 'xltm', 'ods', 'ots', 'xls', 'xlt', 'xlsb', 'numbers']);
 /** What a file is by its type, when its name doesn't say. */
 const BY_MIME: ReadonlyArray<readonly [RegExp, string]> = [
   [/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\./, 'docx'], [/^application\/vnd\.ms-word\.(?:document|template)\.macro/, 'docx'],
   [/^application\/vnd\.oasis\.opendocument\.text/, 'odt'], [/^(?:application|text)\/rtf$/, 'rtf'], [/^application\/epub\+zip$/, 'epub'], [/^(?:text\/html|application\/xhtml\+xml)$/, 'html'], [/^application\/msword$/, 'doc'],
   [/^application\/vnd\.openxmlformats-officedocument\.presentationml\./, 'pptx'], [/^application\/vnd\.ms-powerpoint\..*macro/i, 'pptx'], [/^application\/vnd\.oasis\.opendocument\.presentation/, 'odp'], [/^application\/vnd\.ms-powerpoint$/, 'ppt'],
+  [/^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\./, 'xlsx'], [/^application\/vnd\.ms-excel\..*macro/i, 'xlsx'], [/^application\/vnd\.oasis\.opendocument\.spreadsheet/, 'ods'], [/^application\/vnd\.ms-excel$/, 'xls'],
 ];
 
 /** The name a file is read into a tree by (its extension says what it is) and what that tree is of, or undefined when it isn't read into one. */
 export function treeFile(name: string, mime: string): { readonly name: string; readonly kind: ImportContent['kind'] } | undefined {
   const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
-  const kindOf = (ending: string) => DECK_FILES.has(ending) ? 'deck' as const : 'document' as const;
-  if (TREE_FILES.has(extension) || DECK_FILES.has(extension)) { return { name, kind: kindOf(extension) }; }
+  const kindOf = (ending: string) => DECK_FILES.has(ending) ? 'deck' as const : SHEET_FILES.has(ending) ? 'sheet' as const : 'document' as const;
+  if (TREE_FILES.has(extension) || DECK_FILES.has(extension) || SHEET_FILES.has(extension)) { return { name, kind: kindOf(extension) }; }
   const type = mime.split(';')[0]?.trim().toLowerCase() ?? '';
   const found = BY_MIME.find(([pattern]) => pattern.test(type))?.[1];
   return found === undefined ? undefined : { name: `${name}.${found}`, kind: kindOf(found) };
@@ -40,16 +44,25 @@ export function checkSize(size: number | undefined): void {
   if (size !== undefined && size > IMPORT_LIMITS.fileBytes) { throw new ImportRefused('too-big', `This file is ${megabytes(size)}; files up to ${megabytes(IMPORT_LIMITS.fileBytes)} can be imported.`); }
 }
 
+/** What a tree is, to say why a file isn't what its name says. */
+const CALLED: Readonly<Record<ImportContent['kind'], string>> = { document: 'a document', deck: 'a presentation', sheet: 'a spreadsheet' };
+
 /** A tree that is a document, else why not. */
 export function documentTree(tree: ImportTree): TreeOf<'document'> {
-  if (tree.content.kind !== 'document') { throw new ImportRefused('unsupported', 'This file is a presentation inside, not a document.'); }
+  if (tree.content.kind !== 'document') { throw new ImportRefused('unsupported', `This file is ${CALLED[tree.content.kind]} inside, not a document.`); }
   return { ...tree, content: tree.content };
 }
 
 /** A tree that is a deck, else why not. */
 export function deckTree(tree: ImportTree): TreeOf<'deck'> {
-  if (tree.content.kind !== 'deck') { throw new ImportRefused('unsupported', 'This file is a document inside, not a presentation.'); }
+  if (tree.content.kind !== 'deck') { throw new ImportRefused('unsupported', `This file is ${CALLED[tree.content.kind]} inside, not a presentation.`); }
   return { ...tree, content: tree.content };
+}
+
+/** The workbook a tree is, else why not. */
+export function treeBook(tree: ImportTree): Workbook {
+  if (tree.content.kind !== 'sheet') { throw new ImportRefused('unsupported', `This file is ${CALLED[tree.content.kind]} inside, not a spreadsheet.`); }
+  return tree.content.book;
 }
 
 /** The workbook of a deck's charts, and where each one's numbers are in it; undefined when no chart of it is drawn by ours. */

@@ -4,7 +4,7 @@
  * bar), which the grid asks the hub for and the picture of a range draws. Rules apply in the order they are listed:
  * the first one listed has the highest priority, as in a spreadsheet's rule list.
  */
-import { UserModel, type CfRule, type CfRuleInput, type Cfvo, type Dxf, type Icon, type IconThreshold, type Model, type ValueOperator } from '@ironcalc/nodejs';
+import { UserModel, type CfRule, type CfRuleInput, type Cfvo, type Color, type Dxf, type Icon, type IconThreshold, type Model, type ValueOperator } from '@ironcalc/nodejs';
 import { a1, MAX_COL, MAX_ROW, parseRange, usedArea, type Area, type Workbook } from '../../shared/sheet.ts';
 import { longColour } from '../../shared/sheet-look.ts';
 import { COMPARE_OPS, type RuleStyle, type SheetRule, type SheetRuleEntry } from '../../shared/sheet-style.ts';
@@ -198,13 +198,14 @@ export function ruleLooks(user: UserModel, book: Workbook, index: number, area?:
   return looks;
 }
 
-/** A colour IronCalc gives (a theme colour is left out). */
-function hexOf(color: unknown): string | undefined {
-  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : undefined;
-}
+/** A colour of IronCalc's as #rrggbb: one of the file's theme is worked out. */
+export type ResolveColour = (color: Color) => string | undefined;
+
+/** A colour that names itself; one of a theme has no words without its file. */
+const ownColour: ResolveColour = (color) => typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : undefined;
 
 /** A rule style from a differential format. */
-function styleOf(dxf: Dxf): RuleStyle {
+function styleOf(dxf: Dxf, hexOf: ResolveColour): RuleStyle {
   const fill = hexOf(dxf.fill?.color);
   const color = hexOf(dxf.font?.color);
   return { ...(fill === undefined ? {} : { fill }), ...(color === undefined ? {} : { color }), ...(dxf.font?.b === true ? { bold: true } : {}) };
@@ -219,8 +220,8 @@ function valueOf(formula: string): number | string {
 }
 
 /** IronCalc's rule as ours, or undefined when we have no such rule. */
-export function sheetRuleOf(rule: CfRule, dxf: Dxf): SheetRule | undefined {
-  const style = styleOf(dxf);
+export function sheetRuleOf(rule: CfRule, dxf: Dxf, hexOf: ResolveColour = ownColour): SheetRule | undefined {
+  const style = styleOf(dxf, hexOf);
   switch (rule.type) {
     case 'ColorScale': {
       const colors = rule.thresholds.map((each) => hexOf(each.color)).filter((each): each is string => each !== undefined);
@@ -246,23 +247,24 @@ export function sheetRuleOf(rule: CfRule, dxf: Dxf): SheetRule | undefined {
     case 'Errors': return { kind: 'errors', style };
     case 'AboveAverage': return { kind: 'above-average', style };
     case 'BelowAverage': return { kind: 'below-average', style };
-    case 'Formula': return { kind: 'formula', formula: `=${rule.formula}`, style };
+    case 'Formula': return { kind: 'formula', formula: `=${rule.formula.replace(/^=/, '')}`, style };
     case 'TimePeriod': case 'UniqueValues': case 'NotBlanks': case 'NoErrors': case 'IconRating': return undefined;
   }
 }
 
 /** A sheet's rules read back from a model of a file (highest priority first), and those we have no rule for. */
-export function readRules(user: UserModel, index: number): { rules: SheetRuleEntry[]; lost: string[] } {
+export function readRules(user: UserModel, index: number, resolve: ResolveColour): { rules: SheetRuleEntry[]; lost: Array<{ kind: string; range: string }> } {
   const rules: SheetRuleEntry[] = [];
-  const lost: string[] = [];
+  const lost: Array<{ kind: string; range: string }> = [];
   // IronCalc numbers priority the other way round from the file (its highest number is the rule on top)
   const list = [...user.getConditionalFormattingList(index)].sort((x, y) => y.priority - x.priority);
   for (const view of list) {
     const dxf = 'format' in view.cf_rule || view.cf_rule.type === 'ColorScale' || view.cf_rule.type === 'DataBar' || view.cf_rule.type === 'IconSet' || view.cf_rule.type === 'IconRating' ? {} : safeDxf(user, index, view.index);
-    const rule = sheetRuleOf(view.cf_rule, dxf);
-    const range = view.range.split(/\s+/)[0] ?? view.range;
-    if (rule === undefined || parseRange(range) === undefined) { lost.push(`a ${view.cf_rule.type} rule on ${view.range}`); continue; }
-    rules.push({ range, rule });
+    const rule = sheetRuleOf(view.cf_rule, dxf, resolve);
+    // one rule of the file may be on several ranges: each gets it
+    const ranges = view.range.split(/\s+/).filter((range) => parseRange(range) !== undefined);
+    if (rule === undefined || ranges.length === 0) { lost.push({ kind: view.cf_rule.type, range: view.range }); continue; }
+    rules.push(...ranges.map((range) => ({ range, rule })));
   }
   return { rules, lost };
 }

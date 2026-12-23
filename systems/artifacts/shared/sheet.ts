@@ -399,7 +399,7 @@ export function chartVisual(type: SheetChartType): { visual: string; style: stri
  */
 export function sheetChartSpec(id: string, range: string, type: SheetChartType, title: string, options?: ChartOptions): {
   title: string; source: string; visuals: Array<{ visual: string; style: string; bind: Record<string, string[]>; options?: ChartOptions }>;
-  args: Record<string, { show: 'pinned'; value: { literal: string } }>; presets: never[];
+  args: Record<string, { show: 'pinned'; value: { literal: string | boolean } }>; presets: never[];
 } {
   // the table names its columns by place (c1, c2, …; their headers are their labels), so the binding is known from the
   // range alone: the first column holds the categories, the rest the values (a pie, a waterfall and a pareto take the
@@ -413,7 +413,7 @@ export function sheetChartSpec(id: string, range: string, type: SheetChartType, 
   return {
     title, source: SHEET_TABLE_FN,
     visuals: [{ ...visual, bind, ...(options === undefined ? {} : { options }) }, { visual: 'table', style: 'table', bind: {} }],
-    args: { id: { show: 'pinned', value: { literal: id } }, range: { show: 'pinned', value: { literal: range } } },
+    args: { id: { show: 'pinned', value: { literal: id } }, range: { show: 'pinned', value: { literal: range } }, categories: { show: 'pinned', value: { literal: true } } },
     presets: [],
   };
 }

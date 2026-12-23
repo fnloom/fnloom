@@ -439,7 +439,7 @@ describe('artifacts: sheets, decks, pages and sharing', () => {
     const csv = await running.call('import', { uri: 'hub://resources/uploads/budget.csv' });
     expect(csv.result.artifact).toMatchObject({ kind: 'sheet', title: 'budget' });
     const book = await running.call('import', { uri: 'hub://resources/uploads/book.xlsx' });
-    expect(book.result.lost[0]).toContain('Charts');
+    expect(book.result.lost).toEqual([]);
     expect((await running.call('sheet_read', { id: book.result.artifact.id, range: 'A3', show: 'both' })).result.grid).toContain('=A2*2 → 4');
     const page = await running.call('import', { uri: 'hub://resources/uploads/app.html' });
     expect(page.result.artifact.kind).toBe('page');
@@ -489,7 +489,7 @@ describe('artifacts: sheets, decks, pages and sharing', () => {
     }] });
     const { kit: running } = await start({ xlsx });
     const book = await running.call('import', { uri: 'hub://resources/uploads/book.xlsx' });
-    expect(book.result.lost).toEqual(['Charts and pictures are not kept.']);
+    expect(book.result.lost).toEqual([]);
     const source = Stored.parse(running.records('Artifact')[0]?.value).source;
     expect(source).toContain('"merges": ["A1:B1"]');
     expect(source).toContain('"notes": {\n        "A3": "Counted twice."');

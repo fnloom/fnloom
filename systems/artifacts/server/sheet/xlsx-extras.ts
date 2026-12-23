@@ -10,7 +10,7 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped } from 'fflate';
 import { getElementsByTagName, textContent } from 'domutils';
 import type { Element } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
-import { a1, areaText, parseCell, parseRange, type Area } from '../../shared/sheet.ts';
+import { a1, areaText, parseCell, parseRange, type Area, type CellInput } from '../../shared/sheet.ts';
 import { dateSerial, serialDate } from '../../shared/sheet-look.ts';
 import type { SheetValidation } from '../../shared/sheet-style.ts';
 
@@ -357,7 +357,9 @@ export interface ReadExtras {
   /** The widths of the columns and the heights of the rows that set one, in pixels, by number. */
   widths: Map<number, number>;
   heights: Map<number, number>;
-  /** What could not be read back. */
+  /** The values the file keeps for its formulas, by cell; an error is left out. */
+  cached: Map<string, CellInput>;
+  /** The ranges with a data validation we have none of. */
   lost: string[];
 }
 
@@ -366,10 +368,9 @@ function children(element: Element, name: string): Element[] {
   return getElementsByTagName(name, element.children, false);
 }
 
-/** A validation read back from its element, or undefined when it is a kind we don't keep. */
-function readValidation(element: Element): SheetValidation | undefined {
+/** A validation read back from its element for one of its ranges, or undefined when it is a kind we don't keep. */
+function readValidation(element: Element, range: string): SheetValidation | undefined {
   const type = element.attribs['type'] ?? '';
-  const range = (element.attribs['sqref'] ?? '').split(/\s+/)[0] ?? '';
   const message = element.attribs['error'] ?? element.attribs['prompt'];
   const formula = (name: string) => {
     const found = children(element, name)[0];
@@ -395,6 +396,19 @@ function readValidation(element: Element): SheetValidation | undefined {
     return { range, date: { ...(min === undefined ? {} : { after: serialDate(min) }), ...(max === undefined ? {} : { before: serialDate(max) }) }, ...extra };
   }
   return undefined;
+}
+
+/** The value a file keeps for a formula's cell, or undefined when it keeps none or an error. */
+function cachedValue(cell: Element): CellInput | undefined {
+  const said = children(cell, 'v')[0];
+  if (said === undefined) { return undefined; }
+  const text = textContent(said);
+  switch (cell.attribs['t'] ?? 'n') {
+    case 'n': return text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text);
+    case 'b': return text.trim() === '1';
+    case 'str': return /^[=']/.test(text) ? `'${text}` : text;
+    default: return undefined;
+  }
 }
 
 /** Areas from cells: runs along rows, stacked when the same run continues below. */
@@ -428,15 +442,16 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
     indent: Number(/<alignment\b[^>]*\sindent="(\d+)"/.exec(xf)?.[1] ?? '0'),
   }));
   return sheetPaths(files).map((path): ReadExtras => {
-    const out: ReadExtras = { merges: [], validations: [], notes: {}, indent: new Map(), widths: new Map(), heights: new Map(), lost: [] };
+    const out: ReadExtras = { merges: [], validations: [], notes: {}, indent: new Map(), widths: new Map(), heights: new Map(), cached: new Map(), lost: [] };
     const raw = files[path];
     if (raw === undefined) { return out; }
     const text = strFromU8(raw);
     const doc = parseDocument(text, { xmlMode: true });
     out.merges = getElementsByTagName('mergeCell', doc.children, true).map((cell) => cell.attribs['ref'] ?? '').filter((ref) => parseRange(ref) !== undefined);
     for (const element of getElementsByTagName('dataValidation', doc.children, true)) {
-      const read = readValidation(element);
-      if (read === undefined) { out.lost.push(`A ${element.attribs['type'] ?? 'custom'} data validation on ${element.attribs['sqref'] ?? '?'}`); } else { out.validations.push(read); }
+      // one validation of the file may be on several ranges: each gets it
+      const read = (element.attribs['sqref'] ?? '').split(/\s+/).flatMap((range) => readValidation(element, range) ?? []);
+      if (read.length === 0) { out.lost.push(element.attribs['sqref'] ?? '?'); } else { out.validations.push(...read); }
     }
     const custom = (element: Element, name: string) => element.attribs[name] === '1' || element.attribs[name] === 'true';
     for (const col of getElementsByTagName('col', doc.children, true)) {
@@ -458,6 +473,8 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
     for (const cell of getElementsByTagName('c', doc.children, true)) {
       const style = xfs[Number(cell.attribs['s'] ?? '0')];
       const ref = cell.attribs['r'];
+      const value = ref === undefined || children(cell, 'f').length === 0 ? undefined : cachedValue(cell);
+      if (ref !== undefined && value !== undefined) { out.cached.set(ref, value); }
       if (style === undefined || ref === undefined) { continue; }
       if (style.unlocked) { unlocked.push(ref); }
       if (style.indent > 0) { out.indent.set(ref, style.indent); }
@@ -474,7 +491,7 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
         if (comments === undefined) { continue; }
         for (const comment of getElementsByTagName('comment', parseDocument(strFromU8(comments), { xmlMode: true }).children, true)) {
           const ref = comment.attribs['ref'];
-          const body = getElementsByTagName('t', comment.children, true).map((each) => textContent(each)).join('').trim();
+          const body = getElementsByTagName('t', comment.children, true).map((each) => textContent(each)).join('').replace(/^\[Threaded comment\][\s\S]*?\nComment:\s*/, '').trim();
           if (ref !== undefined && body !== '') { out.notes[ref] = body.slice(0, 2000); }
         }
       }

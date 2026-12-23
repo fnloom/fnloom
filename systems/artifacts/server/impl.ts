@@ -22,7 +22,7 @@ import {
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
 import {
-  addSheet, annotate, checkAssertions, checkSheet, clearRange, defineName, evaluate, evaluatedOf, fillRange, findRange, findSheet, formatRange, fromCsv, fromXlsx, layoutSheet,
+  addSheet, annotate, checkAssertions, checkSheet, clearRange, defineName, evaluate, evaluatedOf, fillRange, findRange, findSheet, formatRange, fromCsv, layoutSheet,
   normalizeSheet, outlineBook, rangeTable, readGrid, removeSheet, renameSheet, restructure, setCells, setChart, setFrozen, setHeights, setRule, setTableStyle, setValidation,
   setWidths, sheetRuleLooks, sheetText, sortRange, sourceOf, type Changed,
 } from './sheet/index.ts';
@@ -35,7 +35,7 @@ import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
 import { deckWriter } from './import/deck.ts';
-import { answerOf, checkSize, deckCharts, deckTree, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
+import { answerOf, checkSize, deckCharts, deckTree, documentTree, keepPictures, normaliseMarkdown, treeBook, treeFile, writeWithoutPictures } from './import/files.ts';
 import { ImportRefused } from './import/limits.ts';
 import { readImport } from './import/offload.ts';
 import type { CommentsMode, ImportReport } from './import/report.ts';
@@ -559,7 +559,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       if (typeof record === 'string') { return { problem: record }; }
       const evaluated = evaluatedOf(record.value.source);
       if ('problem' in evaluated) { return evaluated; }
-      const table = rangeTable(evaluated, range, true);
+      const table = rangeTable(evaluated, range, true, true);
       return table.ok ? table.table : { problem: table.problem };
     };
   }
@@ -743,17 +743,17 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const name = stat.name;
           const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? '').toLowerCase();
           const mime = stat.mime ?? '';
-          const spreadsheet = ext === 'xlsx' || mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
           const csv = ext === 'csv' || ext === 'tsv' || mime === 'text/csv';
           const html = ext === 'html' || ext === 'htm' || mime === 'text/html';
-          const found = treeFile(name, mime);
-          const kind: ArtifactKind = args.kind ?? (ext === 'mmd' || ext === 'mermaid' ? 'diagram' : spreadsheet || csv ? 'sheet' : html ? 'page' : found?.kind ?? 'document');
+          // a CSV often comes with Excel's type
+          const found = csv ? undefined : treeFile(name, mime);
+          const kind: ArtifactKind = args.kind ?? (ext === 'mmd' || ext === 'mermaid' ? 'diagram' : csv ? 'sheet' : html ? 'page' : found?.kind ?? 'document');
           const plain = ['md', 'markdown', 'txt', 'mmd', 'mermaid'].includes(ext) || mime.startsWith('text/markdown') || mime === 'text/plain';
           /** A new artifact of what was read. */
           const valueOf = (made: ArtifactKind, source: string, title: string | undefined, called?: string) => ({
             kind: made, title: called ?? (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           });
-          // a Word, PowerPoint, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
+          // a Word, PowerPoint, Excel, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
           const tree = found?.kind === kind && !plain ? found : undefined;
           if (tree !== undefined) {
             try {
@@ -766,6 +766,13 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
                 const report = answerOf(made.report, made.pictures);
                 ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
                 return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
+              }
+              if (kind === 'sheet') {
+                const saved = await write(ctx, valueOf(kind, sourceOf(treeBook(file)), undefined), { before: null, how: 'import' });
+                if (typeof saved === 'string') { return ctx.invalid([{ path: 'uri', message: saved }]); }
+                const report = answerOf(file.report, 0);
+                ctx.log.info('artifacts.imported', { id: saved.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: 0, dropped: report.dropped.length });
+                return ctx.done({ ...saved.written, lost: report.dropped, report }, { undo: saved.undo });
               }
               const read = documentTree(file);
               const { pictures, ...plainly } = writeWithoutPictures(documentWriter, read, { comments });
@@ -783,14 +790,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           let changed: string[] = [];
           let source: string;
           if (kind === 'sheet') {
-            if (spreadsheet) {
-              const book = fromXlsx(await ctx.resources.bytes(uri.data));
-              source = sourceOf(book.book);
-              lost.push(...book.lost);
-            } else if (csv || plain) {
+            if (csv || plain) {
               source = writeWorkbook(fromCsv(await ctx.resources.text(uri.data)));
             } else {
-              return ctx.invalid([{ path: 'kind', message: 'Only an Excel file (.xlsx) or CSV becomes a sheet.' }]);
+              return ctx.invalid([{ path: 'kind', message: 'Only a spreadsheet (.xlsx, .ods) or CSV becomes a sheet.' }]);
             }
           } else if (kind === 'page' || kind === 'deck') {
             if (!(html && kind === 'page') && !plain) { return ctx.invalid([{ path: 'kind', message: kind === 'page' ? 'Only an HTML file becomes a page.' : 'Only a presentation (.pptx, .potx, .odp) or a Markdown file becomes a deck.' }]); }
@@ -803,7 +806,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               changed = answerOf(normal.report, 0).approximated;
             }
           } else {
-            if (found?.kind === 'deck') { return ctx.invalid([{ path: 'kind', message: 'A presentation becomes a deck: leave `kind` out, or give deck.' }]); }
+            if (found?.kind === 'deck' || found?.kind === 'sheet') { return ctx.invalid([{ path: 'kind', message: `A ${found.kind === 'deck' ? 'presentation becomes a deck' : 'spreadsheet becomes a sheet'}: leave \`kind\` out, or give ${found.kind}.` }]); }
             if (kind === 'diagram') { return ctx.invalid([{ path: 'kind', message: 'Only a Mermaid file (.mmd) or text becomes a diagram.' }]); }
             const read = ResourceReadResult.parse(await ctx.fns.readResource({ uri: uri.data, form: 'markdown', maxChars: 200_000 }));
             source = read.text;
@@ -1121,7 +1124,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           const evaluated = evaluatedOf(record.value.source);
           if ('problem' in evaluated) { return ctx.invalid([{ path: 'id', message: evaluated.problem }]); }
-          const table = rangeTable(evaluated, args.range, args.header ?? true);
+          const table = rangeTable(evaluated, args.range, args.header ?? true, args.categories === true);
           if (!table.ok) { return ctx.invalid([{ path: 'range', message: table.problem }]); }
           return ctx.done(table.table);
         },

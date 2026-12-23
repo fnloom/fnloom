@@ -17,8 +17,8 @@ import { pageText, readableHtml } from './readable.ts';
 import { ReportBuilder } from './report.ts';
 import type { ImportContent, ImportFormat, ImportTree, LookHints } from './tree.ts';
 
-/** The parser each format is read with: officeparser for all of them (for Word it keeps more than mammoth: headers, sections, merge fields, titles, charts). */
-const ADAPTERS: Readonly<Record<ImportFormat, ImportAdapter>> = {
+/** The parser each format is read with: officeparser for all but spreadsheets, which our own engine reads (for Word it keeps more than mammoth: headers, sections, merge fields, titles, charts). */
+const ADAPTERS: Readonly<Record<Exclude<ImportFormat, 'xlsx' | 'ods'>, ImportAdapter>> = {
   docx: readWithOfficeParser, odt: readWithOfficeParser, rtf: readWithOfficeParser, epub: readWithOfficeParser,
   html: readWithOfficeParser, pdf: readWithOfficeParser, pptx: readWithOfficeParser, odp: readWithOfficeParser,
 };
@@ -27,6 +27,7 @@ const ADAPTERS: Readonly<Record<ImportFormat, ImportAdapter>> = {
 const BY_EXTENSION: Readonly<Record<string, ImportFormat>> = {
   docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', odt: 'odt', ott: 'odt', rtf: 'rtf', epub: 'epub', html: 'html', htm: 'html', pdf: 'pdf',
   pptx: 'pptx', pptm: 'pptx', potx: 'pptx', potm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', odp: 'odp', otp: 'odp',
+  xlsx: 'xlsx', xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', ods: 'ods', ots: 'ods',
 };
 
 export interface ReadOptions {
@@ -53,18 +54,19 @@ export function formatOf(name: string, bytes: Uint8Array, limits: ImportLimits =
     const paths = new Set<string>();
     const parts = openZip(bytes, limits, (path) => { paths.add(path); return path === 'mimetype'; });
     const said = strFromU8(parts['mimetype'] ?? new Uint8Array());
-    const inside = [...paths].some((path) => path.startsWith('word/')) ? 'docx' as const : [...paths].some((path) => path.startsWith('ppt/')) ? 'pptx' as const
-      : said.includes('opendocument.text') ? 'odt' as const : said.includes('opendocument.presentation') ? 'odp' as const : said.includes('epub') ? 'epub' as const : undefined;
+    const inside = [...paths].some((path) => path.startsWith('word/')) ? 'docx' as const : [...paths].some((path) => path.startsWith('ppt/')) ? 'pptx' as const : paths.has('xl/workbook.xml') ? 'xlsx' as const
+      : said.includes('opendocument.text') ? 'odt' as const : said.includes('opendocument.presentation') ? 'odp' as const : said.includes('opendocument.spreadsheet') ? 'ods' as const : said.includes('epub') ? 'epub' as const : undefined;
     if (inside !== undefined) { return inside; }
-    throw new ImportRefused('unsupported', 'This file is not a document or a presentation that can be imported.');
+    if (paths.has('xl/workbook.bin')) { throw new ImportRefused('unsupported', 'This is a binary Excel file (.xlsb): open it, save it as .xlsx, and import that.'); }
+    throw new ImportRefused('unsupported', 'This file is not a document, a presentation or a spreadsheet that can be imported.');
   }
   if (isOle(bytes)) {
     if (named !== undefined) { throw new ImportRefused('password', 'This file is protected with a password: save a copy without one and import that.'); }
-    throw new ImportRefused('unsupported', 'This is a file from an older version of Office: open it, save it as .docx or .pptx, and import that.');
+    throw new ImportRefused('unsupported', `This is a file from an older version of Office: open it, save it as ${/^xl/.test(extension) ? '.xlsx' : /^p[po]/.test(extension) ? '.pptx' : '.docx, .pptx or .xlsx'}, and import that.`);
   }
   if (named === 'html') { return named; }
   if (named !== undefined) { throw new ImportRefused('unreadable', 'This file is damaged, or is not the kind of file its name says.'); }
-  throw new ImportRefused('unsupported', `A ${extension === '' ? 'file like this' : `.${extension} file`} can't be imported as a document or a deck.`);
+  throw new ImportRefused('unsupported', `A ${extension === '' ? 'file like this' : `.${extension} file`} can't be imported as a document, a deck or a sheet.`);
 }
 
 /** What a file's own parts say, by format; nothing for the formats that have no look reader. */
@@ -95,6 +97,10 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   if (bytes.length > limits.fileBytes) { throw new ImportRefused('too-big', `This file is ${megabytes(bytes.length)}; files up to ${megabytes(limits.fileBytes)} can be imported.`); }
   const format = formatOf(name, bytes, limits);
   const report = new ReportBuilder();
+  if (format === 'xlsx' || format === 'ods') {
+    const book = format === 'xlsx' ? (await import('./xlsx.ts')).readXlsx(bytes, limits, report) : (await import('./ods.ts')).readOds(bytes, limits, report);
+    return { format, content: { kind: 'sheet', book }, notes: [], comments: [], pictures: [], look: {}, report: report.done() };
+  }
   const pictures = new PictureStore(limits, report);
   const own = isZip(bytes) && (format === 'docx' || format === 'pptx' || format === 'odp') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
   const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(options.pages === undefined ? {} : { pages: options.pages }) });

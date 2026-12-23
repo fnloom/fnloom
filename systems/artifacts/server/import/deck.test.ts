@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { strToU8 } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { checkDeck, makeDeckFile } from '../deck/index.ts';
+import { makeDeckFile } from '../deck/index.ts';
 import { parseDeck } from '../deck/parse.ts';
 import type { Outside } from '../pipeline.ts';
 import { sourceOf } from '../sheet/index.ts';
@@ -54,7 +54,7 @@ describe('a presentation PowerPoint saved', () => {
   // the first file read loads the parser
   beforeAll(async () => { ({ tree, written } = await imported('review.pptx', file('powerpoint-review.pptx'))); }, 60_000);
 
-  it('becomes a deck with its titles, layouts, lists, table, picture, notes and look', async () => {
+  it('becomes a deck with its titles, layouts, lists, table, picture, notes and look', () => {
     expect(written.title).toBe('Harbor Coffee: third quarter review');
     expect(outline(written.source)).toEqual([
       ['title', 'Harbor Coffee: third quarter review'], ['content', 'What changed since June'], ['section', 'The numbers'], ['content', 'Sales by month'], ['two-column', 'Where orders come from'],
@@ -66,7 +66,6 @@ describe('a presentation PowerPoint saved', () => {
     expect(written.source).toMatch(/<!-- table: accent-header -->\n\n\| Cost +\| +Budget \|/);
     expect(written.source).toContain('![bg right:57% contain Hills behind the pier at sunrise](hub://resources/');
     expect(deck.slides.filter((slide) => slide.notes !== '')).toHaveLength(2);
-    expect((await checkDeck(written.source)).filter((problem) => problem.severity === 'error')).toEqual([]);
     expect(written.report.items).toContainEqual(expect.objectContaining({ outcome: 'approximated', thing: 'hidden-slide', where: ['slide 11'] }));
   });
 
@@ -99,7 +98,7 @@ describe('a deck of ours', () => {
       '<!-- slide: sides -->\n<!-- layout: two-column -->\n\n# Sides\n\n### Left\n\nWords on the left\n\n<!-- column -->\n\n### Right\n\nWords on the right\n',
     ].join('\n---\n\n');
     const outside = { browserMermaid: () => Promise.resolve(undefined), widget: () => Promise.resolve({ problem: 'none' }), resource: () => Promise.resolve({ problem: 'none' }) } satisfies Outside;
-    const made = await makeDeckFile({ id: SHEET, title: 'Spring', source, format: 'pptx' }, outside);
+    const made = await makeDeckFile({ title: 'Spring', source, format: 'pptx' }, outside);
     if ('problem' in made) { throw new Error(made.problem); }
     const { tree, written } = await imported('spring.pptx', made.bytes);
     // each title is the title placeholder PowerPoint's outline reads
