@@ -4,19 +4,28 @@
  * markup shorthands, so a character in the text can't start one. Maths goes LaTeX → Typst with `tex2typst`;
  * diagrams, widgets and images are pictures the caller has already made and mapped (`DocAssets`). A document that asks
  * for no page setup gets the preamble documents always had; one that does gets a preamble from its look
- * (`resolveDocLook`): page, running header and footer, fonts, heading numbers, a title page and contents.
+ * (`resolveDocLook`): page, running header and footer, fonts, heading numbers, a title page and contents. Pictures with
+ * a size, side or caption, tables with a look and merged cells, boxes, columns and text settings are read once for every
+ * exporter (`figures.ts`, `tables.ts`, `layout.ts`) and drawn here.
  */
-import type { Heading, Root, RootContent, PhrasingContent, Table, List, FootnoteDefinition, Definition, AlignType } from 'mdast';
+import type { Heading, Image, Root, RootContent, PhrasingContent, Table, List, FootnoteDefinition, Definition, AlignType } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import { tex2typst } from 'tex2typst';
 import { CALLOUT_LOOKS, hexColor, mix, type FontFace } from '../../shared/deck-look.ts';
 import { PAPERS as SHEETS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
+import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
+import { FLOW_TYPST } from './flow.typ.ts';
 import { headingsOf, isUnnumbered, startsPage, tocDepth, type Headings } from './headings.ts';
+import { boxOf, columnsOf, docColors, settingOf, spaceOf, type TextAlign, type TextSetting } from './layout.ts';
 import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
+import { tableOf, type TableSpec } from './tables.ts';
 
-/** A picture the caller made for a node: its mapped name and its size in points, or why there is none. */
-export type Asset = { readonly name: string; readonly width: number; readonly height: number; readonly caption?: string } | { readonly problem: string };
+/**
+ * A picture the caller made for a node: its mapped name and its size in points, or why there is none. `caption` is a
+ * widget's own; `stamp` the part of it that says when its data was read, which stays when the document gives another.
+ */
+export type Asset = { readonly name: string; readonly width: number; readonly height: number; readonly caption?: string; readonly stamp?: string } | { readonly problem: string };
 
 /** The pictures for a document: fences by their start offset, images by their URL. */
 export interface DocAssets {
@@ -89,12 +98,16 @@ function runningOf(line: RunningLine | undefined, front: FrontMatter, first: boo
   return `context { set text(size: 0.85em, fill: luma(90)); ${first ? drawn : `if here().page() > 1 { ${drawn} }`} }`;
 }
 
+/** The space between lines for a line height, which counts from the top of the capitals to the baseline (about 0.7 of the size) and the space after. */
+function leadingOf(lineHeight: number): number {
+  return Math.max(0.2, Math.round((lineHeight - 0.7) * 100) / 100);
+}
+
 /** The preamble of a document that asks for a look or page of its own. */
 function lookPreamble(front: FrontMatter, look: DocLook, headings: Headings): string {
   const [lang = 'en', ...subtags] = look.lang.split('-');
   const region = subtags.find((tag) => /^[a-z]{2}$/i.test(tag));
-  // a line's height counts from the top of its capitals to its baseline (about 0.7 of the size) and the space after
-  const leading = look.lineHeight === undefined ? 0.65 : Math.max(0.2, Math.round((look.lineHeight - 0.7) * 100) / 100);
+  const leading = look.lineHeight === undefined ? 0.65 : leadingOf(look.lineHeight);
   const fill = look.headingColor === undefined ? '' : `, fill: ${rgb(look.headingColor)}`;
   const lines = [
     `#set page(paper: "${SHEETS[look.paper].typst}", flipped: ${String(look.landscape)}, margin: (x: ${look.margins.x}, y: ${look.margins.y}), columns: ${String(look.columns)},`,
@@ -122,6 +135,21 @@ function outlineTypst(title: string, depth: number, headings: Headings): string 
   return `#outline(title: ${title === '' ? 'none' : content(escapeText(title))}, depth: ${String(headings.base + depth - 1)}, indent: auto)`;
 }
 
+/** A number for markup, without a long tail. */
+function round(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** A picture's width: what it asks for (its height too, keeping its shape), else its own size up to `most` of the room, and never wider than the room. */
+function widthTypst(placement: Placement, asset: { readonly width: number; readonly height: number }, most: number, room = 'full'): string {
+  const { width, height } = placement;
+  const wanted = [
+    ...(width === undefined ? [] : ['share' in width ? `${room} * ${String(round(width.share))}` : `(${width.length}).to-absolute()`]),
+    ...(height === undefined ? [] : [`(${height}).to-absolute() * ${String(round(asset.width / Math.max(1, asset.height)))}`]),
+  ];
+  return `calc.min(${[...(wanted.length === 0 ? [`${String(asset.width)}pt`, ...(most === 1 ? [] : [`${room} * ${String(most)}`])] : wanted), room].join(', ')})`;
+}
+
 /** The converter over one tree. */
 class Writer {
   readonly problems: string[] = [];
@@ -130,10 +158,18 @@ class Writer {
   readonly #assets: DocAssets;
   /** The document's look and headings; none for a slide or a fragment. */
   readonly #doc: { readonly look: DocLook; readonly headings: Headings } | undefined;
+  readonly #figures: Figures;
+  /** How the container being written lines its text up; pictures stand the same way. */
+  #align: TextAlign | undefined;
+  /** Whether the container being written has light text on a dark fill. */
+  #dark = false;
+  /** Whether something needs the functions of `flow.typ.ts`. */
+  flows = false;
 
   constructor(tree: Root, assets: DocAssets, doc?: { look: DocLook; headings: Headings }) {
     this.#assets = assets;
     this.#doc = doc;
+    this.#figures = doc === undefined ? new Map() : figuresOf(tree, doc.look);
     const found = definitionsOf(tree);
     this.#defs = found.defs;
     this.#notes = found.notes;
@@ -141,7 +177,48 @@ class Writer {
 
   /** `top`: whether the nodes stand on the page itself, where a page may break. */
   blocks(nodes: readonly RootContent[], top = false): string {
-    return nodes.map((node) => this.block(node, top)).filter((text) => text !== '').join('\n\n');
+    const out: string[] = [];
+    const flow = this.#doc === undefined ? nodes : separateFloats(nodes);
+    for (let index = 0; index < flow.length; index += 1) {
+      const node = flow[index];
+      if (node === undefined) { break; }
+      const floating = this.floating(node);
+      if (floating === undefined) { out.push(this.block(node, top)); continue; }
+      // what stands beside it: the text up to the next heading, table or other thing of its own
+      const text: RootContent[] = [];
+      for (let next = flow[index + 1]; next !== undefined && this.runsBeside(next); next = flow[index + 1]) { text.push(next); index += 1; }
+      out.push(this.beside(floating, text));
+    }
+    return out.filter((text) => text !== '').join('\n\n');
+  }
+
+  /** A picture or fence that stands beside the text, and what it is drawn from. */
+  floating(node: RootContent): { figure: Figure; asset: Asset | undefined; alt: string } | undefined {
+    const image = onlyImage(node);
+    const own = image ?? (node.type === 'code' ? node : undefined);
+    const figure = own === undefined ? undefined : this.#figures.get(own);
+    if (own === undefined || figure?.placement.float === undefined) { return undefined; }
+    if (own.type === 'image') { return { figure, asset: this.#assets.images.get(own.url), alt: own.alt ?? '' }; }
+    return { figure, asset: this.#assets.fences.get(own.position?.start.offset ?? -1), alt: own.lang === 'mermaid' ? 'Diagram' : 'Widget' };
+  }
+
+  /** Whether a block is text that runs beside a picture. */
+  runsBeside(node: RootContent): boolean {
+    if (node.type === 'paragraph') { const image = onlyImage(node); return image === undefined || !this.#figures.has(image); }
+    return node.type === 'list' || node.type === 'math' || node.type === 'definition' || node.type === 'footnoteDefinition' || node.type === 'html';
+  }
+
+  /** A picture with the text after it running beside it and on below. */
+  beside({ figure, asset, alt }: { figure: Figure; asset: Asset | undefined; alt: string }, text: readonly RootContent[]): string {
+    const side = figure.placement.float ?? 'right';
+    const { float: _float, ...alone } = figure.placement;
+    const body = this.blocks(text);
+    if (body === '') { return this.figure({ ...figure, placement: { ...alone, align: alone.align ?? side } }, asset, alt); }
+    this.flows = true;
+    const natural = asset === undefined || 'problem' in asset ? undefined : asset;
+    const width = natural === undefined ? `full => full * ${String(FLOAT_SHARE)}` : `full => ${widthTypst(alone, natural, FLOAT_SHARE)}`;
+    const picture = this.figure({ ...figure, placement: { width: { share: 1 } } }, asset, alt);
+    return `#flow-beside(${side}, ${width}, [${picture}])[${body}]`;
   }
 
   block(node: RootContent, top = false): string {
@@ -152,9 +229,14 @@ class Writer {
       case 'thematicBreak': return '#line(length: 100%, stroke: 0.5pt + luma(180))';
       case 'blockquote': return `#quote(block: true)${content(this.blocks(node.children))}`;
       case 'list': return this.list(node);
-      case 'code': return this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
+      case 'code': {
+        const figure = this.#figures.get(node);
+        const offset = node.position?.start.offset ?? -1;
+        if (figure !== undefined) { return this.figure(figure, this.#assets.fences.get(offset), node.lang === 'mermaid' ? 'Diagram' : 'Widget'); }
+        return this.onPaper(() => this.code(node.lang ?? undefined, node.value, offset));
+      }
       case 'math': return this.math(node.value, true);
-      case 'table': return this.table(node);
+      case 'table': return this.onPaper(() => this.table(node));
       case 'containerDirective': return this.container(node, top);
       case 'leafDirective': return this.leaf(node, top);
       case 'yaml': case 'definition': case 'footnoteDefinition': case 'listItem': case 'tableRow': case 'tableCell': return '';
@@ -170,16 +252,133 @@ class Writer {
     const { label, content: inner } = labelled(node);
     const callout = calloutName(node);
     if (callout !== undefined) {
+      if (this.#dark) { return this.onPaper(() => this.container(node, top)); }
       const { color, label: word } = CALLOUT_LOOKS[callout];
       const title = `#text(fill: ${rgb(color)}, weight: "bold")${content(label.length === 0 ? word : this.inline(label))}`;
       return `#block(width: 100%, fill: ${rgb(mix('#ffffff', color, 0.08))}, stroke: (left: 3pt + ${rgb(color)}), inset: (left: 12pt, rest: 9pt), radius: (right: 3pt))[${[title, this.blocks(inner)].filter((text) => text !== '').join('\n\n')}]`;
     }
-    if (node.name === 'landscape' && top) { return `#page(flipped: true)[\n${this.blocks(inner, true)}\n]`; }
-    return this.blocks(node.children, top);
+    switch (node.name) {
+      case 'landscape': return top ? `#page(flipped: true)[\n${this.blocks(inner, true)}\n]` : this.blocks(node.children, top);
+      case 'table': return this.tableBlock(node, top);
+      case 'box': return this.box(node, label, inner);
+      case 'columns': return this.columns(node);
+      case 'block': case 'center': case 'right': case 'left': case 'justify': return this.set(settingOf(node), () => this.blocks(node.children));
+      default: return this.blocks(node.children, top);
+    }
+  }
+
+  /** Text with its own alignment and spacing. */
+  set(setting: TextSetting, write: () => string): string {
+    const { align, lineHeight, space } = setting;
+    const before = this.#align;
+    this.#align = align ?? before;
+    const body = write();
+    this.#align = before;
+    if (body === '') { return ''; }
+    const par = [
+      ...(align === undefined ? [] : [`justify: ${String(align === 'justify')}`]), ...(lineHeight === undefined ? [] : [`leading: ${String(leadingOf(lineHeight))}em`]), ...(space === undefined ? [] : [`spacing: ${space}`]),
+    ];
+    const lines = [...(align === undefined || align === 'justify' ? [] : [`#set align(${align})`]), ...(par.length === 0 ? [] : [`#set par(${par.join(', ')})`])];
+    return lines.length === 0 ? body : `#block(width: 100%)[${lines.join('\n')}\n${body}]`;
+  }
+
+  /** What has its own light fill, on white in the text's own colour when the box around it is dark. */
+  onPaper(write: () => string): string {
+    if (!this.#dark) { return write(); }
+    this.#dark = false;
+    const body = write();
+    this.#dark = true;
+    return `#block(width: 100%, fill: white, inset: 6pt, radius: 3pt)[#set text(fill: black)\n${body}]`;
+  }
+
+  /** A filled panel. */
+  box(node: ContainerDirective, label: readonly PhrasingContent[], inner: readonly RootContent[]): string {
+    const { fill, text, dark } = boxOf(node, this.#look());
+    const before = this.#dark;
+    this.#dark = text === undefined ? before && dark : dark;
+    const body = this.set(settingOf(node), () => [label.length === 0 ? '' : `#strong${content(this.inline(label))}`, this.blocks(inner)].filter((part) => part !== '').join('\n\n'));
+    this.#dark = before;
+    // links and headings take the box's text colour
+    const color = text ?? (before ? '#000000' : undefined);
+    const own = color === undefined ? '' : `#set text(fill: ${rgb(color)})\n#show link: set text(fill: ${rgb(color)})\n#show heading: set text(fill: ${rgb(color)})\n`;
+    return `#block(width: 100%, fill: ${rgb(fill)}, inset: 11pt, radius: 4pt)[${own}${body}]`;
+  }
+
+  columns(node: ContainerDirective): string {
+    const { count, pieces, widths, gap } = columnsOf(node);
+    const [only = []] = pieces;
+    if (pieces.length < 2) {
+      this.flows = true;
+      return `#flow-columns(${String(count)}, ${gap})[${this.blocks(only)}]`;
+    }
+    const sizes = widths === undefined ? `(1fr,) * ${String(count)}` : `(${widths.map((width) => `${String(round(width * 100))}fr`).join(', ')})`;
+    return `#grid(columns: ${sizes}, column-gutter: ${gap}, row-gutter: 1em, ${pieces.map((piece) => content(this.blocks(piece))).join(', ')})`;
+  }
+
+  /** The document's look (a slide or fragment never asks). */
+  #look(): DocLook {
+    return this.#doc?.look ?? resolveDocLook({});
+  }
+
+  /** A `:::table`: its caption above it, then the table and whatever else stands in the container. */
+  tableBlock(node: ContainerDirective, top: boolean): string {
+    const spec = tableOf(node);
+    if (spec === undefined) { return this.blocks(node.children, top); }
+    const figure = this.#figures.get(node);
+    const caption = this.caption(figure, undefined, this.#align === 'center' || this.#align === 'right' ? this.#align : 'left');
+    const table = this.onPaper(() => this.gridTable(spec));
+    const id = figure?.id === undefined ? '' : ` #label(${str(figure.id)})`;
+    // a caption stays on its table's page
+    const drawn = caption === '' ? `${table}${id}` : `#block(below: 0.6em, sticky: true, width: 100%)[${caption}]${id}\n${table}`;
+    return [drawn, this.blocks(spec.rest, top)].filter((text) => text !== '').join('\n\n');
+  }
+
+  gridTable({ grid, look: kind, widths }: TableSpec): string {
+    const colors = docColors(this.#look());
+    const head = `y < ${String(grid.header)}`;
+    const last = `y == ${String(grid.header - 1)}`;
+    const looks = {
+      striped: [`(_, y) => if ${head} { ${rgb(colors.code)} } else if calc.odd(y - ${String(grid.header)}) { ${rgb(colors.stripe)} }`, `(_, y) => if ${last} { (bottom: 1pt + ${rgb(colors.rule)}) }`],
+      minimal: ['none', `(_, y) => if ${last} { (bottom: 1.2pt + ${rgb(colors.text)}) } else { (bottom: 0.5pt + ${rgb(colors.rule)}) }`],
+      grid: [`(_, y) => if ${head} { ${rgb(colors.code)} }`, `0.9pt + ${rgb(colors.rule)}`],
+      'accent-header': [`(_, y) => if ${head} { ${rgb(colors.accent)} }`, `0.5pt + ${rgb(colors.rule)}`],
+      plain: [`(_, y) => if ${head} { luma(240) }`, '0.5pt + luma(190)'],
+    } as const;
+    const [fill, stroke] = looks[kind ?? 'plain'];
+    const rows = grid.rows.map((row, y) => row.map((cell) => {
+      const text = cell.node === undefined ? '' : this.inline(cell.node.children);
+      // the first row is set bold by the preamble
+      const args = [...(y < grid.header ? ['weight: "semibold"', ...(kind === 'accent-header' ? [`fill: ${rgb(colors.onAccent)}`] : [])] : y === 0 ? ['weight: "regular"'] : [])];
+      const body = content(args.length === 0 || text === '' ? text : `#text(${args.join(', ')})${content(text)}`);
+      const spans = [...(cell.columns > 1 ? [`colspan: ${String(cell.columns)}`] : []), ...(cell.rows > 1 ? [`rowspan: ${String(cell.rows)}`, 'align: horizon'] : [])];
+      return spans.length === 0 ? body : `table.cell(${spans.join(', ')})${body}`;
+    }).join(', '));
+    const heads = rows.slice(0, grid.header).filter((row) => row !== '');
+    const columns = widths === undefined ? String(grid.columns) : `(${widths.map((width) => `${String(round(width * 100))}fr`).join(', ')})`;
+    return `#table(\n  columns: ${columns},\n  align: (${grid.align.map((side) => side ?? 'left').join(', ')},),\n  fill: ${fill},\n  stroke: ${stroke},\n  ${[...(heads.length === 0 ? [] : [`table.header(${heads.join(', ')})`]), ...rows.slice(grid.header).filter((row) => row !== '')].join(',\n  ')}\n)`;
+  }
+
+  /** A figure's caption line. */
+  caption(figure: Figure | undefined, asset: Asset | undefined, align: 'left' | 'center' | 'right'): string {
+    const { label, text } = captionOf(figure, asset === undefined || 'problem' in asset ? undefined : asset);
+    const words = [label === undefined ? '' : `#strong${content(escapeText(label))}`, text === undefined ? '' : escapeText(text)].filter((part) => part !== '').join(': ');
+    return words === '' ? '' : `#align(${align})[#set par(justify: false)\n#text(size: 0.85em${this.#dark ? '' : ', fill: luma(90)'})[${words}]]`;
+  }
+
+  /** A picture at its size, on its side, with its caption. */
+  figure(figure: Figure, asset: Asset | undefined, alt: string): string {
+    const { placement, id } = figure;
+    const align = placement.align ?? (this.#align === 'justify' || this.#align === undefined ? 'center' : this.#align);
+    const label = id === undefined ? '' : ` #label(${str(id)})`;
+    const picture = asset === undefined || 'problem' in asset ? this.picture(asset, alt, true)
+      : `#align(${align}, layout(size => image(${str(`/${asset.name}`)}, width: ${widthTypst(placement, asset, 1, 'size.width')}, alt: ${str(alt)})))`;
+    const caption = this.caption(figure, asset, align);
+    return `#block(width: 100%, breakable: false)[${picture}${caption === '' ? '' : `\n${caption}`}]${label}`;
   }
 
   leaf(node: LeafDirective, top: boolean): string {
     if (node.name === 'pagebreak') { return top ? '#pagebreak(weak: true)' : ''; }
+    if (node.name === 'space') { return `#v(${spaceOf(node)})`; }
     if (node.name === 'toc' && this.#doc !== undefined) {
       // its own title is a line of text, so it isn't in the list
       const title = node.children.length === 0 ? '' : `#strong${content(this.inline(node.children))}\n\n`;
@@ -211,16 +410,24 @@ class Writer {
     // a paragraph that is only a picture is a centred figure
     const only = children.length === 1 ? children[0] : undefined;
     if (only !== undefined && (only.type === 'image' || only.type === 'imageReference')) {
+      const figure = only.type === 'image' ? this.#figures.get(only) : undefined;
+      if (only.type === 'image' && figure !== undefined) { return this.figure(figure, this.#assets.images.get(only.url), only.alt ?? ''); }
       const url = only.type === 'image' ? only.url : this.#defs.get(only.identifier)?.url;
       return this.picture(url === undefined ? undefined : this.#assets.images.get(url), only.alt ?? '', true);
     }
     return this.inline(children);
   }
 
+  /** Whether a paragraph is a picture with a size, side or caption. */
+  isFigure(node: RootContent): boolean {
+    const image = onlyImage(node);
+    return image !== undefined && this.#figures.has(image);
+  }
+
   list(node: List): string {
     const items = node.children.map((item) => {
       const mark = item.checked === true ? '☑ ' : item.checked === false ? '☐ ' : '';
-      const body = item.children.map((child) => (child.type === 'paragraph' ? this.inline(child.children) : this.block(child))).filter((text) => text !== '').join(node.spread || item.spread ? '\n\n' : '\n');
+      const body = item.children.map((child) => (child.type === 'paragraph' && !this.isFigure(child) ? this.inline(child.children) : this.block(child))).filter((text) => text !== '').join(node.spread || item.spread ? '\n\n' : '\n');
       return content(`${mark === '' ? '' : escapeText(mark)}${body}`);
     });
     const tight = node.spread === true ? 'false' : 'true';
@@ -271,6 +478,14 @@ class Writer {
     return `#align(center, ${image})${caption}`;
   }
 
+  /** A picture in a line of text: at its own size when it gives one, else as tall as the line. */
+  inlineImage(node: Image): string {
+    const asset = this.#assets.images.get(node.url);
+    const { width, height } = placementOf(node.data?.attributes?.values ?? {});
+    if (asset === undefined || 'problem' in asset || (width === undefined && height === undefined)) { return this.picture(asset, node.alt ?? '', false); }
+    return `#box(layout(size => image(${str(`/${asset.name}`)}, width: ${widthTypst({ ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) }, asset, 1, 'size.width')}, alt: ${str(node.alt ?? '')})))`;
+  }
+
   inline(nodes: readonly PhrasingContent[]): string {
     return nodes.map((node) => this.phrase(node)).join('');
   }
@@ -288,7 +503,7 @@ class Writer {
         const def = this.#defs.get(node.identifier);
         return def === undefined ? this.inline(node.children) : `#link(${str(def.url)})${content(this.inline(node.children))}`;
       }
-      case 'image': return this.picture(this.#assets.images.get(node.url), node.alt ?? '', false);
+      case 'image': return this.inlineImage(node);
       case 'imageReference': {
         const url = this.#defs.get(node.identifier)?.url;
         return this.picture(url === undefined ? undefined : this.#assets.images.get(url), node.alt ?? '', false);
@@ -356,12 +571,13 @@ export function toTypst(tree: Root, front: FrontMatter, assets: DocAssets): Typs
   const writer = new Writer(tree, assets, { look, headings });
   const meta = front.title === undefined ? '' : `#set document(title: ${str(front.title)}${front.author === undefined ? '' : `, author: ${str(front.author)}`})\n`;
   const body = writer.blocks(tree.children, true);
+  const flow = writer.flows ? FLOW_TYPST : '';
   if (look.styled) {
     const contents = look.toc === undefined || headings.entries.size === 0 ? '' : `${outlineTypst(look.toc.title, look.toc.depth, headings)}\n${look.titlePage ? '#pagebreak(weak: true)' : '#v(1em)'}`;
-    return { source: `${lookPreamble(front, look, headings)}${meta}\n${[lookTitle(front, look, assets), contents, body].filter((text) => text !== '').join('\n\n')}\n`, problems: writer.problems };
+    return { source: `${lookPreamble(front, look, headings)}${flow}${meta}\n${[lookTitle(front, look, assets), contents, body].filter((text) => text !== '').join('\n\n')}\n`, problems: writer.problems };
   }
   const title = titleBlock(front);
-  return { source: `${preamble(front)}${meta}\n${title === '' ? '' : `${title}\n\n`}${body}\n`, problems: writer.problems };
+  return { source: `${preamble(front)}${flow}${meta}\n${title === '' ? '' : `${title}\n\n`}${body}\n`, problems: writer.problems };
 }
 
 /** Write a tree's blocks as Typst markup without the preamble or title block (a slide's body, a heading's text). */

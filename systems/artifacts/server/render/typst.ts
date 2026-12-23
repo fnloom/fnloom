@@ -97,7 +97,8 @@ export function compileTypstHere(source: string, files: ReadonlyMap<string, Uint
       throw new TypstFailed(problems.filter((problem) => problem.severity === 'error').length > 0 ? problems : [{ message: 'Typst could not compile the document.', severity: 'error' }]);
     }
     const pdf = c.pdf(doc, { creationTimestamp: 0 });
-    const svgs = splitPages(c.plainSvg(doc));
+    // Typst writes a link's address as it is, and a bare & (`?a=1&b=2`) is no XML: the picture couldn't be drawn
+    const svgs = splitPages(c.plainSvg(doc).replace(/&(?!(?:#\d+|#x[\da-f]+|amp|lt|gt|quot|apos);)/gi, '&amp;'));
     return { pdf: new Uint8Array(pdf), pages: doc.numOfPages, svgs, warnings: problems.filter((problem) => problem.severity === 'warning') };
   } finally {
     c.resetShadow();

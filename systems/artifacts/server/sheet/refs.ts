@@ -24,7 +24,8 @@ interface End {
 }
 
 const REF = /(?:'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?(?:\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d+:\$?\d+)/y;
-const BEFORE = /[A-Za-z0-9_.$'!]/;
+// a brace: a template's {{q1}} is a slot, not a cell
+const BEFORE = /[A-Za-z0-9_.$'!{]/;
 const AFTER = /[A-Za-z0-9_(!$]/;
 
 /** One end read from text. */
@@ -154,6 +155,21 @@ function restructure(ref: Ref, own: string, change: Structure): Ref | undefined 
 /** A formula after rows or columns are inserted or deleted on a sheet; `own` is the sheet the formula is on. */
 export function shiftFormula(formula: string, own: string, change: Structure): string {
   return mapRefs(formula, (ref) => restructure(ref, own, change));
+}
+
+/**
+ * A formula after rows were added at the end of a block: a range that ended on the block's last row (`end`) ends `by` rows
+ * lower, so a sum over the block takes the new rows. With `fixedOnly`, only a range whose end is fixed (`B$2:B$2`).
+ */
+export function growRanges(formula: string, own: string, grown: { readonly sheet: string; readonly end: number; readonly by: number }, fixedOnly = false): string {
+  return mapRefs(formula, (ref) => {
+    const [a, b] = ref.ends;
+    if (ref.single || a.row === undefined || b.row === undefined || !onSheet(ref, own, grown.sheet)) { return ref; }
+    const last = a.row.n > b.row.n ? a.row : b.row;
+    if (last.n !== grown.end || (fixedOnly && !last.fixed)) { return ref; }
+    const row = { n: last.n + grown.by, fixed: last.fixed };
+    return { ...ref, ends: last === a.row ? [{ ...a, row }, b] : [a, { ...b, row }] };
+  });
 }
 
 /** A formula after a sheet is renamed: references to it carry its new name. */

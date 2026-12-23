@@ -123,11 +123,11 @@ describe('other spellings', () => {
     expect(await messages('A\n\n:::note\nB\n')).toEqual([expect.stringMatching(/^error 3: :::note is never closed/)]);
     expect((await messages(':::note\nB\n:::\n\n:::\n')).join('\n')).toMatch(/closes nothing/);
     expect(plainText(parseDoc('A\n\n:::\n').tree)).toBe('A:::');
-    const found = (await messages(':::fancy\nB\n:::\n\n::jump\n\nA :sup[2].\n\n:::box\nC\n:::\n')).join('\n');
+    const found = (await messages(':::fancy\nB\n:::\n\n::jump\n\nA :sup[2].\n\n:cite[box]\n')).join('\n');
     expect(found).toMatch(/:::fancy is not known.*:::landscape/);
     expect(found).toMatch(/::jump is not known.*::pagebreak/);
     expect(found).toMatch(/:sup\[…\] is not known/);
-    expect(found).toMatch(/:::box has no look yet/);
+    expect(found).toMatch(/:cite has no look yet/);
   });
 
   it('says where a break or a landscape page can\'t be, and which headings the outline misses', async () => {

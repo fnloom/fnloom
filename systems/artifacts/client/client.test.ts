@@ -172,6 +172,7 @@ function fakeSystem(): { system: SystemClient<ArtifactsContract['defs']>; runs: 
     deck_outline: start('deck_outline'), deck_read_slide: start('deck_read_slide'), deck_replace_slide: start('deck_replace_slide'), deck_insert_slide: start('deck_insert_slide'),
     deck_move_slide: start('deck_move_slide'), deck_remove_slide: start('deck_remove_slide'), deck_notes: start('deck_notes'), deck_style: start('deck_style'), deck_brand: start('deck_brand'),
     page_outline: start('page_outline'), page_read: start('page_read'), page_edit: start('page_edit'),
+    templates: start('templates'), template_slots: start('template_slots'), from_template: start('from_template'), template_set: start('template_set'),
   };
   // the config page's checks answer nothing here (config.test.ts gives its own)
   const unanswered = <R>(): Delivery<R> => { const result = Promise.reject(new Error('no config actions here')); result.catch(() => undefined); return { id: undefined, status: 'failed', result }; };
@@ -221,6 +222,11 @@ describe('the chat card', () => {
     if (view === undefined) { throw new Error('create has no result view'); }
     const mounted = mount(view.component, { props: view.props, global: { provide: { [APP_COMPONENTS]: components } } });
     expect(mounted.find('[data-testid=artifact-card]').exists()).toBe(true);
+    // an import's card says what the file lost; a run from before it did shows none
+    const importOf = (more: object) => runtime.resultView({ fn: QualifiedName.parse('artifacts/import'), kind: undefined, run: mintId('run'), args: { uri: 'hub://resources/a.docx' }, result: jsonOf({ artifact: { ...VIEW, updatedAt: new Date(NOW).toISOString() }, check: CHECK, lost: [], ...more }), title: 'Import' });
+    const cardOf = (shownAs: ReturnType<typeof importOf>) => shownAs === undefined ? undefined : mount(shownAs.component, { props: shownAs.props, global: { provide: { [APP_COMPONENTS]: components } } });
+    expect(cardOf(importOf({ report: { kept: ['1 table'], approximated: [], dropped: ['1 comment'], pictures: 0 } }))?.get('[data-testid=import-dropped]').text()).toContain('1 comment');
+    expect(cardOf(importOf({}))?.find('[data-testid=import-report]').exists()).not.toBe(true);
     expect(runtime.pages('artifacts').map((page) => [page.segment, page.title, page.nav])).toEqual([['library', 'Artifacts', 'main']]);
     expect(runtime.resultView({ fn: QualifiedName.parse('artifacts/list'), kind: undefined, run: mintId('run'), args: {}, result: { items: [] }, title: 'List' })).toBeUndefined();
   });
@@ -339,6 +345,41 @@ describe('the Artifacts page', () => {
     expect(click).toHaveBeenCalled();
     click.mockRestore();
     await wrapper.get('[data-testid=artifact-back]').trigger('click');
+  });
+
+  it('imports files dropped on the list or picked, and leaves a drag of text alone', async () => {
+    const { wrapper, query } = page([], [record('rec_a', 'Plan', 'document', DOC)]);
+    await flushPromises();
+    query['library'] = 'shared';
+    const zone = wrapper.get('[data-testid=artifacts-drop]');
+    await zone.trigger('dragenter', { dataTransfer: { types: ['text/plain'], files: [] } });
+    expect(zone.classes()).not.toContain('dragging');
+    await zone.trigger('dragover', { dataTransfer: { types: ['Files'], files: [] } });
+    expect(zone.classes()).toContain('dragging');
+    // the fake hub answers no upload, so the card says why
+    await zone.trigger('drop', { dataTransfer: { types: ['Files'], files: [new File(['x'], 'plan.docx')] } });
+    expect(zone.classes()).not.toContain('dragging');
+    expect(query['library']).toBe('');
+    await flushPromises();
+    expect(wrapper.get('[data-testid=import-card]').text()).toContain('plan.docx');
+    await wrapper.get('[data-testid=import-remove]').trigger('click');
+    expect(wrapper.find('[data-testid=import-cards]').exists()).toBe(false);
+    const input = wrapper.get<HTMLInputElement>('[data-testid=artifacts-files]');
+    const opened = vi.spyOn(input.element, 'click').mockImplementation(() => undefined);
+    await wrapper.get('[data-testid=artifacts-upload]').trigger('click');
+    expect(opened).toHaveBeenCalled();
+    Object.defineProperty(input.element, 'files', { value: [new File([], 'empty.docx')] });
+    await input.trigger('change');
+    expect(wrapper.get('[role=alert]').text()).toBe('This file is empty.');
+    // a template is made from an artifact, not a file
+    query['library'] = 'templates';
+    await flushPromises();
+    for (const gone of ['artifacts-upload', 'artifacts-files', 'import-cards']) { expect(wrapper.find(`[data-testid=${gone}]`).exists()).toBe(false); }
+    await zone.trigger('dragover', { dataTransfer: { types: ['Files'], files: [] } });
+    expect(zone.classes()).not.toContain('dragging');
+    query['library'] = '';
+    await flushPromises();
+    expect(wrapper.find('[data-testid=import-cards]').exists()).toBe(true);
   });
 
   it('says when an artifact is gone', async () => {

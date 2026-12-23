@@ -16,8 +16,11 @@ same version.
 - **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
   a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
   programs export, still read.)
+- **Updated for their security fixes**: `vite` 8.4.5 (a development server open to the network could be made to run code),
+  `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23, `tedious` 20.6 and `dompurify`.
 - For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
   these readers; use it instead of `createDefaultResourceRegistry()`.
+
 ### Documents with a page and look of their own
 
 - **Page setup**: a document's front matter sets its paper (a4, letter, legal, a5), orientation, margins, text columns,
@@ -29,11 +32,55 @@ same version.
 - **In the text**: `::pagebreak` (or `{break=page}` after a heading), `:::landscape` … `:::` for wide content, callouts
   (`> [!note]`, as in decks), `::toc`, and `:mark[…]`, `:kbd[…]` and `:span[…]{color=accent}`. Pandoc's and VitePress's
   spellings (`::: note`, `::: {.callout-note}`, `\newpage`) are read too, with a warning that shows the form to write.
+- **Pictures, diagrams and widgets** take a width and height, an alignment, a caption and an id in braces after them
+  (`![Plan](… "Ground floor"){width=60% #plan}`, `` ```mermaid {width=50% caption="…"} ``); captions are numbered
+  (Figure 1, Table 1; in Word with Word's own caption fields). `float=right` puts one beside the text, which runs on below
+  it, in PDF, Word and HTML.
+- **Tables** (`:::table{look=striped widths="3,1,1" caption="Costs"}`): the decks' looks, column widths, header rows, and
+  merged cells (a cell that is only `<` joins the one on its left, only `^` the one above).
+- **Boxes, columns, alignment and spacing**: `:::box{tone=accent}`, `:::columns` with `::colbreak`, `:::center`, `:::right`,
+  `:::left`, `:::justify`, `:::block{lineHeight=1.2 space=tight}` and `::space{size=2em}`.
+- **The Markdown export reads well anywhere**: layout becomes plain Markdown (captions and numbers as text, contents as
+  links, merged cells repeated). `artifacts/export` with `markdown: "source"` gives the document exactly as it is kept. A
+  document without layout exports unchanged.
+- **`artifacts/doc_outline`** also gives each section's id, whether it starts a page and its figures, tables and callouts, and
+  lists everything with an id. The check names merges that don't fit, sizes and names nothing reads, and ids used twice.
 - **Word files in named styles**: a document with a look of its own exports with Word's styles (Normal, Heading 1 to 6,
   Title, Quote, Code, Callout…), sections, header and footer, page number fields and a contents field, so it can be
   restyled in Word in one place. HTML gets the same page setup when printed.
 - A picture of a page is as wide as that page when a document has upright and landscape pages.
 - Documents without any of this export exactly as before.
+
+### Files become documents
+
+- **Import Word, OpenDocument, RTF, EPUB and web page files as documents** (`artifacts/import`, or Upload and drag and
+  drop on the Artifacts page): headings, nested lists, tables with merged cells and column widths, pictures with their
+  size, side and caption, links, footnotes, equations, page breaks, landscape pages and columns; and from Word files the
+  paper, margins, header and footer, page numbers, fonts and accent. Pictures are kept as resources under the artifact.
+  Word came through as plain text before.
+- **A report with every import**: what was kept, what was kept in another form, and what was left out, with how many and
+  where. A document's comments are listed there; `comments: "notes"` puts them in the text instead, `"drop"` leaves
+  them out. `lost` stays, with the same lines as the report's `dropped`.
+- **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
+  so and what to do. Files are read in a worker with limits on time, memory and what they unpack to.
+- A document with a link that has an `&` in it can be drawn as a picture again (Exact look, `artifacts/render`).
+- Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
+
+### Artifacts: templates
+
+- **Save any artifact as a template** and make new ones from it: a document, deck, page, diagram or sheet with slots
+  written where values go. The Artifacts page has a **Templates** tab (a picture of each filled with sample values, by
+  kind and category); **Use template** asks for the slots in a form, or **Fill with the agent** opens a chat with a copy
+  to write. **Save as template** finds the slots in the text and lets you set each one's type, what the form asks and a
+  guide for the agent.
+- **Slots**, the same in every kind: `{{client.name}}`, `{{#each items}}…{{/each}}`, `{{#if discount}}…{{else}}…{{/if}}`,
+  and `money`, `date`, `number`, `upper`, `lower`, `list` and `json` to format. Only declared slots are filled; each value
+  is escaped for where it lands, so it stays text (never markup, a script or a formula). In a sheet a slot on its own is a
+  number, date or yes/no, and a repeated row takes its sums, charts, named ranges and formats with it.
+- New fns `artifacts/templates`, `artifacts/template_slots`, `artifacts/from_template` and `artifacts/template_set`; the
+  chat looks for a template before writing something you make often. Templates keep versions, share and copy like any
+  artifact, and an artifact remembers the template and version it was made from.
+- Diagrams drawn without the browser show Mermaid's character codes (`#34;`) as the characters.
 
 ### Fixes
 

@@ -10,6 +10,8 @@ export interface AdapterFacts {
   readonly tables?: readonly TableShape[];
   readonly mergeFields?: ReadonlySet<string>;
   readonly commented?: ReadonlyMap<string, string>;
+  /** The named style each automatic one is based on. */
+  readonly styles?: ReadonlyMap<string, string>;
 }
 
 export interface AdapterInput {

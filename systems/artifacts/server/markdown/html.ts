@@ -5,19 +5,22 @@
  * footer), so printing it from a browser gives its pages; its look becomes a second stylesheet over the first.
  */
 import katex from 'katex';
-import type { Definition, FootnoteDefinition, Heading, PhrasingContent, Root, RootContent, Table } from 'mdast';
+import type { Definition, FootnoteDefinition, Heading, Image, PhrasingContent, Root, RootContent, Table } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import { CALLOUT_LOOKS, hexColor, mix } from '../../shared/deck-look.ts';
 import { PAPERS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { fontData } from '../render/fonts.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
+import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
+import { boxOf, columnsOf, docColors, settingOf, spaceOf } from './layout.ts';
 import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
+import { tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** What the HTML embeds: SVG for fences by start offset, data URLs for pictures by their URL. */
 export interface HtmlAssets {
-  readonly fences: ReadonlyMap<number, { readonly svg: string; readonly caption?: string } | { readonly problem: string }>;
+  readonly fences: ReadonlyMap<number, { readonly svg: string; readonly caption?: string; readonly stamp?: string } | { readonly problem: string }>;
   readonly images: ReadonlyMap<string, { readonly dataUrl: string } | { readonly problem: string }>;
 }
 
@@ -69,8 +72,30 @@ const DIRECTIVE_STYLE = `
 .toc .number, h1 .number, h2 .number, h3 .number, h4 .number, h5 .number, h6 .number { margin-right: 0.25em; }
 kbd { font: 0.85em ui-monospace, Consolas, monospace; border: 1px solid #c9d1d9; border-bottom-width: 2px; border-radius: 4px; padding: 0.05em 0.4em; background: #f6f8fa; }
 .smallcaps { font-variant-caps: small-caps; }
+figure.align-left { text-align: left; } figure.align-right { text-align: right; }
+.float-left { float: left; margin: 0.3em 1.4em 0.8em 0; } .float-right { float: right; margin: 0.3em 0 0.8em 1.4em; }
+h1, h2, h3, h4, h5, h6, hr, pre, table, .callout, .box, .columns, .toc, .landscape, .page-break, figure:not(.float-left):not(.float-right) { clear: both; }
+.callout, .box, .columns, .column { display: flow-root; }
+caption { caption-side: top; text-align: left; color: #59636e; font-size: 0.85em; padding-bottom: 0.4em; }
+th { text-align: left; } td, th { vertical-align: top; } [rowspan] { vertical-align: middle; }
+.table-striped th, .table-striped td, .table-minimal th, .table-minimal td { border: none; }
+.table-striped thead tr:last-child th { border-bottom: 1px solid #d0d7de; } .table-striped tbody tr:nth-child(even) td { background: #f6f7f9; }
+.table-minimal th, .table-minimal td { background: none; border-bottom: 1px solid #d0d7de; } .table-minimal thead tr:last-child th { border-bottom: 2px solid currentColor; }
+.table-grid th, .table-grid td { border-width: 1.5px; }
+.table-accent-header th { background: var(--a); color: var(--o); }
+.box { margin: 1.2em 0; padding: 0.9em 1.1em; border-radius: 6px; background: var(--f); break-inside: avoid; }
+.box > :first-child, .column > :first-child, .columns.even > :first-child { margin-top: 0; } .box > :last-child, .column > :last-child { margin-bottom: 0; }
+.box-title { font-weight: 700; margin: 0 0 0.4em; }
+.box.own-text { color: var(--t); } .box.own-text > :not(pre):not(table):not(.callout) :is(a, code), .box.own-text :is(h1, h2, h3, h4, h5, h6, figcaption, blockquote, p > a) { color: inherit; }
+.box.dark :is(pre, table, .callout, kbd, mark) { color: #1f2328; } .box.dark :is(table, .missing) { background: #fff; } .box.dark :not(pre) > code { background: rgb(255 255 255 / 0.18); }
+.columns { margin: 1em 0; column-gap: var(--g); }
+@media print, (min-width: 34rem) { .columns.even { columns: var(--n); } .columns.split { display: grid; grid-template-columns: var(--w); gap: 1em var(--g); } }
+@media screen and (max-width: 34rem) { .float-left, .float-right { float: none; width: auto !important; max-width: none !important; margin: 1.5em 0; } }
+.align-left, .align-left p { text-align: left; } .align-center, .align-center p { text-align: center; } .align-right, .align-right p { text-align: right; } .align-justify p { text-align: justify; hyphens: auto; }
+.align-center table { margin-inline: auto; } .align-right table { margin-left: auto; } .align-center :is(ul, ol) { list-style-position: inside; padding: 0; }
+.spaced p, .spaced li { line-height: inherit; } .paragraph-space p { margin: 0 0 var(--s); }
 @page landscape { size: landscape; }
-@media print { .page-break { height: 0; break-after: page; } .starts-page { break-before: page; } .landscape { page: landscape; } }
+@media print { figure, tr { break-inside: avoid; } .page-break { height: 0; break-after: page; } .starts-page { break-before: page; } .landscape { page: landscape; } }
 `;
 
 /** Text as a CSS string. */
@@ -122,6 +147,31 @@ ${look.columns > 1 ? `@media print, (min-width: 60rem) { main { columns: ${Strin
 `;
 }
 
+/** A part as a percentage. */
+function percent(share: number): string {
+  return `${String(Math.round(share * 10000) / 100)}%`;
+}
+
+function widthCss({ width }: Placement): string | undefined {
+  return width === undefined ? undefined : 'share' in width ? percent(width.share) : width.length;
+}
+
+/** A picture's size as CSS: it keeps its shape, and is never wider than its room. '' when it gives none. */
+function sizeCss(placement: Placement): string {
+  const width = widthCss(placement);
+  const { height } = placement;
+  if (width === undefined) { return height === undefined ? '' : `height: ${height}; width: auto; max-width: 100%; object-fit: contain`; }
+  return `width: ${width}; max-width: 100%; height: auto${height === undefined ? '' : `; max-height: ${height}; object-fit: contain`}`;
+}
+
+/** A drawing at a size of its own: it scales by its view box, so one without gets the size it was drawn at. */
+function sizedSvg(svg: string, style: string): string {
+  const open = /^<svg[^>]*>/.exec(svg)?.[0] ?? '';
+  const [width, height] = ['width', 'height'].map((name) => new RegExp(`\\s${name}="([\\d.]+)"`).exec(open)?.[1]);
+  const box = open.includes('viewBox') || width === undefined || height === undefined ? '' : ` viewBox="0 0 ${width} ${height}"`;
+  return svg.replace(/^<svg/, `<svg${box} style="${style}"`);
+}
+
 /** The converter over one tree. */
 class HtmlWriter {
   readonly #defs: Map<string, Definition>;
@@ -130,26 +180,29 @@ class HtmlWriter {
   readonly #assets: HtmlAssets;
   /** The document's look and headings; none for a slide. */
   readonly #doc: { readonly look: DocLook; readonly headings: Headings; readonly linked: boolean } | undefined;
+  readonly #figures: Figures;
   /** Whether anything needs the directives' stylesheet. */
   directives = false;
 
   constructor(tree: Root, assets: HtmlAssets, doc?: { look: DocLook; headings: Headings; linked: boolean }) {
     this.#assets = assets;
     this.#doc = doc;
+    this.#figures = doc === undefined ? new Map() : figuresOf(tree, doc.look);
+    if (this.#figures.size > 0) { this.directives = true; }
     const found = definitionsOf(tree);
     this.#defs = found.defs;
     this.#notes = found.notes;
   }
 
   blocks(nodes: readonly RootContent[]): string {
-    return nodes.map((node) => this.block(node)).filter((text) => text !== '').join('\n');
+    return (this.#doc === undefined ? nodes : separateFloats(nodes)).map((node) => this.block(node)).filter((text) => text !== '').join('\n');
   }
 
   block(node: RootContent): string {
     if (isPhrasing(node)) { return node.type === 'html' ? '' : `<p>${this.phrase(node)}</p>`; }
     switch (node.type) {
       case 'heading': return this.heading(node);
-      case 'paragraph': return `<p>${this.inline(node.children)}</p>`;
+      case 'paragraph': return this.figureOf(node) ?? `<p>${this.inline(node.children)}</p>`;
       case 'thematicBreak': return '<hr>';
       case 'blockquote': return `<blockquote>${this.blocks(node.children)}</blockquote>`;
       case 'list': {
@@ -157,12 +210,12 @@ class HtmlWriter {
         const start = node.ordered === true && node.start !== null && node.start !== undefined && node.start !== 1 ? ` start="${String(node.start)}"` : '';
         const items = node.children.map((item) => {
           const box = item.checked === true ? '<input type="checkbox" checked disabled> ' : item.checked === false ? '<input type="checkbox" disabled> ' : '';
-          const body = item.children.map((child) => (child.type === 'paragraph' && node.spread !== true ? this.inline(child.children) : this.block(child))).join('\n');
+          const body = item.children.map((child) => (child.type === 'paragraph' && node.spread !== true && this.figureOf(child) === undefined ? this.inline(child.children) : this.block(child))).join('\n');
           return `<li>${box}${body}</li>`;
         });
         return `<${tag}${start}>${items.join('')}</${tag}>`;
       }
-      case 'code': return this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
+      case 'code': return this.figureOf(node) ?? this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
       case 'math': return `<p>${this.math(node.value, true)}</p>`;
       case 'table': return this.table(node);
       case 'containerDirective': return this.container(node);
@@ -190,13 +243,88 @@ class HtmlWriter {
       const { color, label: word } = CALLOUT_LOOKS[callout];
       return `<aside class="callout callout-${callout}" style="--c: ${color}; --f: ${mix('#ffffff', color, 0.08)}"><p class="callout-title">${label.length === 0 ? word : this.inline(label)}</p>${this.blocks(content)}</aside>`;
     }
-    if (node.name === 'landscape') { return `<section class="landscape">${this.blocks(content)}</section>`; }
-    return this.blocks(node.children);
+    const inline = label.length === 0 ? '' : this.inline(label);
+    switch (node.name) {
+      case 'landscape': return `<section class="landscape">${this.blocks(content)}</section>`;
+      case 'table': {
+        const spec = tableOf(node);
+        return spec === undefined ? this.blocks(node.children) : [this.gridTable(spec, this.#figures.get(node)), this.blocks(spec.rest)].filter((text) => text !== '').join('\n');
+      }
+      case 'box': {
+        const { fill, text, dark } = boxOf(node, this.look);
+        return this.set(node, ['box', ...(text === undefined ? [] : ['own-text']), ...(dark ? ['dark'] : [])], [`--f: ${fill}`, ...(text === undefined ? [] : [`--t: ${text}`])], `${inline === '' ? '' : `<p class="box-title">${inline}</p>`}${this.blocks(content)}`);
+      }
+      case 'columns': return this.columns(node);
+      case 'block': case 'center': case 'right': case 'left': case 'justify': return this.set(node, [], [], this.blocks(node.children));
+      default: return this.blocks(node.children);
+    }
+  }
+
+  /** The document's look (a slide never asks). */
+  get look(): DocLook {
+    return this.#doc?.look ?? resolveDocLook({});
+  }
+
+  /** A block with its own alignment and spacing beside its classes and variables. */
+  set(node: ContainerDirective, classes: readonly string[], styles: readonly string[], body: string): string {
+    const { align, lineHeight, space } = settingOf(node);
+    const names = [...classes, ...(align === undefined ? [] : [`align-${align}`]), ...(lineHeight === undefined ? [] : ['spaced']), ...(space === undefined ? [] : ['paragraph-space'])];
+    const style = [...styles, ...(lineHeight === undefined ? [] : [`line-height: ${String(lineHeight)}`]), ...(space === undefined ? [] : [`--s: ${space}`])];
+    return `<div${names.length === 0 ? '' : ` class="${names.join(' ')}"`}${style.length === 0 ? '' : ` style="${style.join('; ')}"`}>${body}</div>`;
+  }
+
+  columns(node: ContainerDirective): string {
+    const { count, pieces, widths, gap } = columnsOf(node);
+    if (pieces.length < 2) { return `<div class="columns even" style="--n: ${String(count)}; --g: ${gap}">${this.blocks(pieces[0] ?? [])}</div>`; }
+    const sizes = widths === undefined ? `repeat(${String(count)}, minmax(0, 1fr))` : widths.map((width) => `minmax(0, ${percent(width).replace('%', 'fr')})`).join(' ');
+    return `<div class="columns split" style="--w: ${sizes}; --g: ${gap}">${pieces.map((piece) => `<div class="column">${this.blocks(piece)}</div>`).join('')}</div>`;
+  }
+
+  /** A `:::table`: its caption, column widths, header rows, look and merged cells. */
+  gridTable({ grid, look, widths }: TableSpec, figure: Figure | undefined): string {
+    const caption = this.captionHtml(figure);
+    const colors = docColors(this.look);
+    const style = [...(widths === undefined ? [] : ['width: 100%']), ...(look === 'accent-header' ? [`--a: ${colors.accent}`, `--o: ${colors.onAccent}`] : [])];
+    const rows = grid.rows.map((row, y) => `<tr>${row.map((cell) => {
+      const tag = y < grid.header ? 'th' : 'td';
+      const side = grid.align[cell.column];
+      return `<${tag}${cell.columns > 1 ? ` colspan="${String(cell.columns)}"` : ''}${cell.rows > 1 ? ` rowspan="${String(cell.rows)}"` : ''}${side === undefined ? '' : ` style="text-align:${side}"`}>${cell.node === undefined ? '' : this.inline(cell.node.children)}</${tag}>`;
+    }).join('')}</tr>`);
+    const head = rows.slice(0, grid.header).join('');
+    return `<table${figure?.id === undefined ? '' : ` id="${escapeHtml(figure.id)}"`}${look === undefined ? '' : ` class="table-${look}"`}${style.length === 0 ? '' : ` style="${style.join('; ')}"`}>${caption === '' ? '' : `<caption>${caption}</caption>`}`
+      + `${widths === undefined ? '' : `<colgroup>${widths.map((width) => `<col style="width: ${percent(width)}">`).join('')}</colgroup>`}${head === '' ? '' : `<thead>${head}</thead>`}<tbody>${rows.slice(grid.header).join('')}</tbody></table>`;
+  }
+
+  /** A figure's caption line; '' when it has none. */
+  captionHtml(figure: Figure | undefined, drawn?: { readonly caption?: string; readonly stamp?: string }): string {
+    const { label, text } = captionOf(figure, drawn);
+    return [label === undefined ? '' : `<strong>${escapeHtml(label)}</strong>`, text === undefined ? '' : escapeHtml(text)].filter((part) => part !== '').join(': ');
+  }
+
+  /** A picture, diagram or widget at its size, on its side, with its caption; undefined when it has none of that. */
+  figureOf(node: RootContent): string | undefined {
+    const own = onlyImage(node) ?? (node.type === 'code' ? node : undefined);
+    const figure = own === undefined ? undefined : this.#figures.get(own);
+    if (own === undefined || figure === undefined) { return undefined; }
+    const { placement } = figure;
+    const { float, align } = placement;
+    const drawn = own.type === 'code' ? this.#assets.fences.get(own.position?.start.offset ?? -1) : undefined;
+    const fence = drawn === undefined || 'problem' in drawn ? undefined : drawn;
+    // beside the text the figure has the width, so its caption keeps to it; else the picture has it
+    const width = widthCss(placement);
+    const own100 = float !== undefined && width !== undefined;
+    const size = float === undefined ? sizeCss(placement) : sizeCss({ ...(own100 ? { width: { share: 1 } } : {}), ...(placement.height === undefined ? {} : { height: placement.height }) });
+    const picture = own.type === 'image' ? this.image(own.url, own.alt ?? '', size) : fence === undefined ? this.code(own.lang ?? undefined, own.value, own.position?.start.offset ?? -1) : size === '' ? fence.svg : sizedSvg(fence.svg, size);
+    const caption = this.captionHtml(figure, fence);
+    const classes = [...(float === undefined ? align === undefined || align === 'center' ? [] : [`align-${align}`] : [`float-${float}`])];
+    const style = float === undefined ? '' : own100 ? `width: ${width}` : `max-width: ${percent(FLOAT_SHARE)}`;
+    return `<figure${figure.id === undefined ? '' : ` id="${escapeHtml(figure.id)}"`}${classes.length === 0 ? '' : ` class="${classes.join(' ')}"`}${style === '' ? '' : ` style="${style}"`}>${picture}${caption === '' ? '' : `<figcaption>${caption}</figcaption>`}</figure>`;
   }
 
   leaf(node: LeafDirective): string {
     this.directives = true;
     if (node.name === 'pagebreak') { return '<div class="page-break"></div>'; }
+    if (node.name === 'space') { return `<div class="space" style="height: ${spaceOf(node)}"></div>`; }
     if (node.name === 'toc') { return this.contents(this.inline(node.children), tocDepth(attribute(node, 'depth'), TOC_DEPTH)); }
     return '';
   }
@@ -249,10 +377,15 @@ class HtmlWriter {
     return katex.renderToString(tex, { displayMode: display, output: 'mathml', throwOnError: false });
   }
 
-  image(url: string | undefined, alt: string): string {
+  image(url: string | undefined, alt: string, size = ''): string {
     const asset = url === undefined ? undefined : this.#assets.images.get(url);
     if (asset === undefined || 'problem' in asset) { return `<span class="missing">${escapeHtml(asset === undefined ? `${alt || 'Picture'}: not included` : asset.problem)}</span>`; }
-    return `<img src="${asset.dataUrl}" alt="${escapeHtml(alt)}">`;
+    return `<img src="${asset.dataUrl}" alt="${escapeHtml(alt)}"${size === '' ? '' : ` style="${size}"`}>`;
+  }
+
+  /** A picture in a line of text, at its own size when it gives one. */
+  inlineImage(node: Image): string {
+    return this.image(node.url, node.alt ?? '', sizeCss(placementOf(node.data?.attributes?.values ?? {})));
   }
 
   inline(nodes: readonly PhrasingContent[]): string {
@@ -272,7 +405,7 @@ class HtmlWriter {
         const def = this.#defs.get(node.identifier);
         return def === undefined ? this.inline(node.children) : `<a href="${escapeHtml(safeUrl(def.url))}">${this.inline(node.children)}</a>`;
       }
-      case 'image': return this.image(node.url, node.alt ?? '');
+      case 'image': return this.inlineImage(node);
       case 'imageReference': return this.image(this.#defs.get(node.identifier)?.url, node.alt ?? '');
       case 'inlineMath': return this.math(node.value, false);
       case 'textDirective': return this.span(node);

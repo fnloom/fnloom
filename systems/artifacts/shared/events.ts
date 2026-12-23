@@ -19,7 +19,7 @@ const BY = g.field(g.text(), { docs: 'Who did it (an actor id).' });
 
 export const ArtifactCreated = g.obj({
   artifact: ARTIFACT, kind: KIND, title: TITLE, version: VERSION,
-  how: g.field(g.enum(['create', 'import', 'copy']), { docs: 'create: written in a chat; import: made from a file; copy: copied from another artifact.' }),
+  how: g.field(g.enum(['create', 'import', 'copy', 'template']), { docs: 'create: written in a chat; import: made from a file; copy: copied from another artifact; template: made from a template.' }),
   chat: g.field(g.optional(g.text()), { docs: 'The chat it was made in.' }),
   by: BY,
 });

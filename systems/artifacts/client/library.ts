@@ -6,13 +6,13 @@
  * cells, share and copy as the person's own runs, so the hub's checks apply and each can be undone from its run). Every output read from the
  * hub is parsed, never assumed.
  */
-import { QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type DataRecord, type Json, type ReadFnArgs, type RecordGet, type RecordPage, type RecordQuery } from '@fnloom/core';
+import { Json, QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type DataRecord, type ReadFnArgs, type RecordGet, type RecordPage, type RecordQuery } from '@fnloom/core';
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { imageEmbeds, resolveImageEmbeds } from '@fnloom/system-images';
 import { z } from 'zod';
 import type { Look } from '../shared/deck-look.ts';
 import { readFront, slideView, type SlideView, type ViewBrand } from './deck-view.ts';
-import { LIBRARY_PAGE, splitFences, readWidgetFence, type ArtifactKind, type CellInput, type ArtifactValue, type CheckResult, type DocPiece, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
+import { LIBRARY_PAGE, splitFences, readWidgetFence, TEMPLATE_USES, type TemplateValue, type ArtifactKind, type CellInput, type ArtifactValue, type CheckResult, type DocPiece, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
 
 /** The type the page reads. */
 export const ARTIFACT_TYPE = QualifiedName.parse('artifacts/Artifact');
@@ -151,7 +151,16 @@ const StoredValue = z.object({
   warnings: z.number(),
   sharedFrom: z.string().optional(),
   sharedBy: z.string().optional(),
+  template: z.object({ slots: Json.optional(), guide: z.string().optional(), uses: z.enum(TEMPLATE_USES), category: z.string().optional(), preview: Json.optional() }).optional(),
+  madeFrom: z.object({ template: z.string(), version: z.number(), values: Json.optional() }).optional(),
 });
+
+/** A stored template's settings, without the ones it doesn't have. */
+function settingsOf({ slots, guide, uses, category, preview }: NonNullable<z.infer<typeof StoredValue>['template']>): TemplateValue {
+  return {
+    uses, ...(slots === undefined ? {} : { slots }), ...(guide === undefined ? {} : { guide }), ...(category === undefined ? {} : { category }), ...(preview === undefined ? {} : { preview }),
+  };
+}
 
 /** An artifact as the page shows it: its record, value and version, and for a shared copy, who shared it. */
 export interface Opened {
@@ -166,8 +175,11 @@ export interface Opened {
 export function openedOf(record: DataRecord): Opened | undefined {
   const parsed = StoredValue.safeParse(record.value);
   if (!parsed.success) { return undefined; }
-  const { chat, madeBy, sharedFrom, sharedBy, ...rest } = parsed.data;
-  const value: ArtifactValue = { ...rest, ...(chat === undefined ? {} : { chat }), ...(madeBy === undefined ? {} : { madeBy }) };
+  const { chat, madeBy, sharedFrom, sharedBy, template, madeFrom, ...rest } = parsed.data;
+  const value: ArtifactValue = { ...rest, ...(chat === undefined ? {} : { chat }), ...(madeBy === undefined ? {} : { madeBy }),
+    ...(template === undefined ? {} : { template: settingsOf(template) }),
+    ...(madeFrom === undefined ? {} : { madeFrom: { template: madeFrom.template, version: madeFrom.version, ...(madeFrom.values === undefined ? {} : { values: madeFrom.values }) } }),
+  };
   const shared = sharedFrom === undefined || sharedBy === undefined ? {} : { shared: { from: sharedFrom, by: sharedBy } };
   return { id: record.id, version: record.version, value, updatedAt: record.updatedAt, ...shared };
 }
@@ -231,6 +243,9 @@ const Looks = z.object({ cells: z.array(RuleLookRow) });
 /** A fn by name. */
 const fnName = (name: string): QualifiedName => QualifiedName.parse(name);
 
+/** The fn that makes an artifact from a template (the page runs it, or starts a chat with it). */
+export const FROM_TEMPLATE = fnName('artifacts/from_template');
+
 /** The page's reads and writes, over its hub calls. */
 export class Library {
   readonly #hub: LibraryHub;
@@ -247,6 +262,31 @@ export class Library {
       query: { filters: kind === '' ? [] : [{ field: 'kind', op: 'is', value: kind }], limit: 50 },
     });
     return page.items.map(openedOf).filter((opened): opened is Opened => opened !== undefined);
+  }
+
+  // ── Templates ──
+
+  /** The person's templates and the shared library's, newest change first (or the best matches); a shared copy of one's own is left out. */
+  async templates(search: string, kind: ArtifactKind | ''): Promise<Opened[]> {
+    const words = search.trim();
+    const query = { filters: [{ field: 'isTemplate', op: 'is' as const, value: true }, ...(kind === '' ? [] : [{ field: 'kind', op: 'is' as const, value: kind }])], limit: 50 };
+    const pages = await Promise.all([ARTIFACT_TYPE, SHARED_TYPE].map((type) => this.#hub.records({ type, ...(words === '' ? {} : { search: words }), query })));
+    const all = pages.flatMap((page) => page.items).map(openedOf).filter((opened): opened is Opened => opened?.value.template !== undefined);
+    const have = new Set(all.map((opened) => opened.id));
+    return all.filter((opened) => opened.shared === undefined || !have.has(opened.shared.from));
+  }
+
+  /** Make an artifact from a template with these values; its id, or why not. */
+  async fromTemplate(template: string, title: string, values: Json): Promise<{ ok: true; id: string } | { ok: false; problem: string }> {
+    const outcome = await this.#hub.run(FROM_TEMPLATE, { template, title, values, fill: 'values' });
+    if (!outcome.ok) { return { ok: false, problem: outcome.problem }; }
+    const made = Copied.safeParse(outcome.output);
+    return made.success ? { ok: true, id: made.data.artifact.id } : { ok: false, problem: 'The template gave no artifact.' };
+  }
+
+  /** Set an artifact's template settings (null: no longer a template) against the version read. */
+  async setTemplate(id: string, template: TemplateValue | null, expect: number): Promise<{ ok: true; version: number; check: CheckResult } | { ok: false; problem: string }> {
+    return this.#written(await this.#hub.run(fnName('artifacts/template_set'), { id, template: template === null ? null : jsonOf(template), expect }));
   }
 
   /** One artifact (the person's own, else a shared copy), or undefined when it is gone (or the id isn't one). */

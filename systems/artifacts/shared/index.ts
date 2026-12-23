@@ -17,6 +17,8 @@
  * - **Embeds**: Mermaid and widget fences in documents; widgets draw live in the app (`widgets/draw`) and are frozen
  *   into exports as pictures. Diagrams are drawn by the web system's browser when it is there (`web/render`), else by
  *   a pure renderer for the common types.
+ * - **Templates**: an artifact with slots ({{client}}, {{#each items}}) and a guide, found by `templates`, set by
+ *   `template_set` and made into new artifacts by `from_template` (`slots.ts`, `slot-fill.ts`).
  * - **The client**: a card in the chat for every write, and the Artifacts page (`/s/artifacts/library`): the list, and
  *   one artifact's source editor beside its live preview, with versions and downloads.
  */
@@ -24,13 +26,13 @@ import { agents, context, fn, g, hub, imageAction, system, type } from '@fnloom/
 import { CHART_LEGENDS, MAX_CHART_COLOURS, widgets } from '@fnloom/system-widgets';
 import { web } from '@fnloom/system-web';
 import { images } from '@fnloom/system-images';
-import { ResultTable } from '@fnloom/core';
+import { GinObjTypeDef, ResultTable } from '@fnloom/core';
 import { ginAs } from '@fnloom/sdk';
 import { FRONT_KEYS } from './doc-look.ts';
 import { SHEET_CHARTS } from './sheet.ts';
 import { BORDER_SIDES, BORDER_STYLES, CELL_FONTS, COMPARE_OPS, ICON_SETS, TABLE_LOOKS } from './sheet-style.ts';
 import {
-  ArtifactShape, ArtifactView, Before, BuiltKind, Check, Exported, ExpectArg, Format, IdArg, Kind, RenderedImage, SharedShape, Written,
+  ArtifactShape, ArtifactView, Before, BuiltKind, Check, Exported, ExpectArg, Format, IdArg, Kind, RenderedImage, SharedShape, SlotInfo, TEMPLATE_USES, TemplateInfo, Written,
 } from './types.ts';
 
 import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
@@ -125,6 +127,13 @@ const DocStyleArgs = {
   remove: g.field(g.optional(g.list(g.enum(FRONT_KEYS), { minLength: 1 })), { docs: 'Settings to take out, so the theme\'s own show again: ["accent", "footer"].' }),
   lang: g.field(g.optional(g.text({ minLength: 2, maxLength: 12 })), { docs: 'The text\'s language: en, en-GB, fr.' }),
 };
+/** What an import made of a file, a line for each kind of thing with how many and where. */
+const ImportReportShape = g.obj({
+  kept: g.list(g.text()),
+  approximated: g.field(g.list(g.text()), { docs: 'Kept in another form: "1 chart: kept as its numbers".' }),
+  dropped: g.field(g.list(g.text()), { docs: 'Left out, a comment with its words: "1 comment: Bea on "the fee": Is it audited?".' }),
+  pictures: g.field(g.num({ min: 0, whole: true }), { docs: 'How many pictures were kept as hub resources.' }),
+});
 /** A CSS selector. */
 const SelectorArg = g.field(g.text({ minLength: 1, maxLength: 500 }), { docs: 'A CSS selector (#id, .class, tag, main h2, [data-x="y"]).' });
 /** How a share or unshare is undone: the shared copy as it was (null when the share made it). */
@@ -153,6 +162,42 @@ export const SharedArtifact = type({
   // everyone's; a copy, so the sharer's own artifact stays theirs (decision artifacts-sharing)
   records: { shape: 'table', owner: 'shared', search: { text: ['title', 'about', 'text'], embed: true }, events: false },
 });
+
+// ── Templates: the named types a slot may have beside gin's own ──
+
+/** Markdown put in as it is written. */
+export const Markdown = type({
+  description: 'Markdown over many lines: a template slot of this type is put in as markup, not as plain text. Its input is a growing text area.',
+  shape: g.text(),
+  display: { label: 'Markdown', icon: 'text' },
+});
+/** An amount of money. */
+export const Money = type({
+  description: 'An amount of money as a number (1200.5): a template slot of this type is written with its currency.',
+  shape: g.num(),
+  display: { label: 'Money', icon: 'hash' },
+});
+/** A picture the hub holds. */
+export const Picture = type({
+  description: 'A picture kept as a resource (hub://resources/…, or images:rec_… for one of the images library): a template slot of this type is drawn as the picture.',
+  shape: g.text({ minLength: 1, maxLength: 1000 }),
+  display: { label: 'Picture', icon: 'image' },
+});
+
+/** A template's slots, as args take them and fns give them. */
+const SlotsType = ginAs(GinObjTypeDef);
+/** Values for a template's slots, by name. */
+const SlotValues = g.record(g.any());
+/** An invoice's slots, for examples. */
+const INVOICE_SLOTS = {
+  name: 'obj',
+  props: {
+    client: { docs: 'Who it is for', type: { name: 'text' } },
+    due: { docs: 'When it is due', type: { name: 'date' } },
+    items: { docs: 'What is billed', type: { name: 'list', generic: { V: { name: 'obj', props: { name: { type: { name: 'text' } }, price: { type: { name: 'artifacts/Money' } } } } } } },
+    note: { docs: 'A closing note', type: { name: 'optional', generic: { T: { name: 'hub/LongText' } } } },
+  },
+};
 
 /** Words for a phase, the same for one run and for a group. */
 const phases = (active: string, done: string, failed: string, many: string) => ({
@@ -187,6 +232,7 @@ export const artifacts = system('artifacts', {
     { name: 'sheets', title: 'Sheets', description: 'Read and change a spreadsheet by A1 range: cells, formulas, rows, columns, formats, borders, merged cells, conditional formatting, table looks, dropdowns, notes, links, protection, sheets, names, sorting and charts.' },
     { name: 'decks', title: 'Decks', description: 'Read and change a slide deck by slide id: slides, layouts, notes, each slide\'s own background, and the deck\'s look and brand (footer, numbers, logo).' },
     { name: 'pages', title: 'Pages', description: 'Read and change an HTML page by CSS selector.' },
+    { name: 'templates', title: 'Templates', description: 'Find templates, make artifacts from them, and make an artifact a template with slots.' },
   ],
   // every picture the app shows offers to put it in a document (the client's `imageActions`)
   contributes: [imageAction({ name: 'put_in_document', label: 'Put in a document', icon: 'file', description: 'Ask the agent to put the picture in one of your documents or decks.' })],
@@ -204,7 +250,7 @@ export const artifacts = system('artifacts', {
   configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'check_renderers'] },
 })
   // nothing is needed to start: an empty config keeps the machine's settings
-  .with({ types: { Artifact, SharedArtifact }, config: ArtifactsConfig, actions: CONFIG_ACTIONS, events: artifactsEvents })
+  .with({ types: { Artifact, SharedArtifact, Markdown, Money, Picture }, config: ArtifactsConfig, actions: CONFIG_ACTIONS, events: artifactsEvents })
   .with({
     fns: {
       create: fn({
@@ -214,6 +260,7 @@ export const artifacts = system('artifacts', {
           'Use it when the person wants something to keep: a document (report, plan, letter, notes, guide, write-up), a diagram (flowchart, sequence, class, state, ER, gantt, pie, mind map, timeline), a sheet (budget, tracker, table of numbers with formulas), a deck (presentation, slides) or a page (a small web page, calculator, game or tool that runs in the browser). For a quick answer they won\'t keep, just answer in the chat.',
           '`source` is the whole text: Markdown for a document; Mermaid for a diagram (no ``` fence around it); for a sheet our JSON workbook ({"sheets": [{"name": "Budget", "cells": {"A1": "Item", "B1": "Cost", "A2": "Rent", "B2": 1200, "B3": "=SUM(B2:B2)"}}]}), CSV text, or "" for an empty sheet to fill with artifacts/sheet_set; for a deck Markdown slides separated by --- lines (see artifacts/guide); for a page one HTML file with its styles and scripts inline and nothing loaded from the web.',
           'A document may hold diagrams as ```mermaid fences and widgets as ```widget fences with JSON ({"widget": "widgets/sales_by_month"} for a saved widget, or {"spec": {…}} inline); pictures only as hub resource uris (![chart](hub://resources/…)) or an image of the images library as ![caption](images:<image id>) (always its current picture), never web URLs. Maths as $…$ or $$…$$ (LaTeX). YAML front matter may set its title, author, date, theme and page (paper, margins, header, footer, contents…: artifacts/doc_style and artifacts/guide have them).',
+          'When the person has a kind of artifact they make again and again (they say "my", "our" or "the usual" one, or a template), look for a template first with artifacts/templates and make it with artifacts/from_template.',
           '`title` names it in the library and on exports; `about` is one line on what it is for.',
           'The result has the artifact\'s id (keep it for later changes) and a check: when the check lists errors, fix them now with artifacts/edit. The person sees a card with a preview, Open and Download in the chat; tell them it is in their Artifacts.',
         ].join(' '),
@@ -259,7 +306,7 @@ export const artifacts = system('artifacts', {
       list: fn({
         group: 'artifacts',
         description: 'The person\'s artifacts, newest change first, optionally of one kind or with one tag.',
-        instructions: 'Use it to see what the person has ("my documents", "the budget sheet from last week"). To find one by what it is about, use artifacts/search. `library` shared lists the copies people shared with everyone (read and export them like any artifact; artifacts/copy makes one the person\'s own to change). Page with `cursor`.',
+        instructions: 'Use it to see what the person has ("my documents", "the budget sheet from last week"). To find one by what it is about, use artifacts/search. `library` shared lists the copies people shared with everyone (read and export them like any artifact; artifacts/copy makes one the person\'s own to change). An item with `template` is a template: artifacts/templates lists those with their slots. Page with `cursor`.',
         args: g.obj({
           kind: g.field(g.optional(Kind), { docs: 'Only this kind.' }),
           tag: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Only artifacts with this tag.' }),
@@ -389,6 +436,7 @@ export const artifacts = system('artifacts', {
           range: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'A sheet as png: the range to draw.' }),
           sheet: g.field(g.optional(g.text({ minLength: 1, maxLength: 31 })), { docs: 'A sheet as csv or png: which sheet (default the first).' }),
           charts: g.field(g.optional(g.enum(['native', 'picture'])), { docs: 'A deck as pptx: charts over sheet ranges as editable PowerPoint charts (native, the default) or as pictures.' }),
+          markdown: g.field(g.optional(g.enum(['plain', 'source'])), { docs: 'A document as md: plain (the default) reads well anywhere (page setup and layout left out, captions and numbers written as text), source is the document exactly as it is kept, layout and all.' }),
         }),
         returns: Exported,
         deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read },
@@ -402,19 +450,24 @@ export const artifacts = system('artifacts', {
       }),
       import: fn({
         group: 'artifacts',
-        description: 'Make an artifact from a file: a Word document, PDF or Markdown file becomes a document; a Mermaid file (.mmd) a diagram; an Excel file (.xlsx) or CSV a sheet; an HTML file a page (or with kind document, a document). Says what the import left out.',
-        instructions: 'Use it when the person gives a file to work on as an artifact ("turn this docx into a document I can edit", "open this spreadsheet"). `uri` is a hub resource (an upload: hub://resources/uploads/…) or a file a system serves (file:///…). Word and PDF are read through the hub\'s own Markdown form of the file, so layout, comments and tracked changes are left out; an Excel file keeps its sheets, cells, formulas, number formats, widths and named ranges but not its charts or pictures (`lost` says what). Check the result and tidy what came out badly.',
+        description: 'Make an artifact from a file: a Word (.docx, .dotx), OpenDocument (.odt), RTF, EPUB, PDF or Markdown file becomes a document; a Mermaid file (.mmd) a diagram; an Excel file (.xlsx) or CSV a sheet; an HTML file a page (or with kind document, a document of its text). Says what it kept, changed and left out.',
+        instructions: 'Use it when the person gives a file to work on as an artifact ("turn this docx into a document I can edit", "open this spreadsheet"). `uri` is a hub resource (an upload: hub://resources/uploads/…) or a file a system serves (file:///…). A Word, OpenDocument, RTF or EPUB file, or an HTML file with kind document, keeps its headings, lists, tables with merged cells, links, footnotes and pictures (kept as hub resources under the artifact), and what it says of its page and look (paper, margins, header and footer, fonts, accent) as front matter; tracked changes are taken as accepted. Its comments are listed in the report: pass `comments: "notes"` when the person wants them in the text, or `"drop"`. A PDF gives its text only. An Excel file keeps its sheets, cells, formulas, number formats, widths and named ranges but not its charts or pictures (`report.dropped` says what). `report` says what was kept, approximated and dropped, with where: tell the person what matters of it, look at the result (artifacts/render) and tidy what came out badly. A file with a password, a damaged one and one of a kind that can\'t be read are refused with the reason: pass it on.',
         args: g.obj({
           uri: g.field(g.text({ minLength: 1 }), { docs: 'The resource to import.' }),
           kind: g.field(g.optional(BuiltKind), { docs: 'The kind to make; worked out from the file when left out.' }),
-          title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'Its title; the file\'s name when left out.' }),
+          title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'Its title; the title the file shows, else its name, when left out.' }),
+          comments: g.field(g.optional(g.enum(['report', 'notes', 'drop'])), { docs: 'What becomes of a document\'s comments: listed in the report (default), notes in the text after what they are on, or left out.' }),
         }),
-        returns: g.obj({ artifact: ArtifactView, check: Check, lost: g.list(g.text()) }),
-        deps: { readResource: hub.fns.resource_read },
+        returns: g.obj({
+          artifact: ArtifactView, check: Check,
+          lost: g.field(g.list(g.text()), { docs: 'The same lines as `report.dropped`.' }),
+          report: g.field(ImportReportShape, { docs: 'What reading the file kept, approximated and dropped.' }),
+        }),
+        deps: { readResource: hub.fns.resource_read, importResource: hub.fns.resource_import },
         undo: Before,
-        examples: [{ args: { uri: 'hub://resources/uploads/2026-11-30/proposal.docx' } }],
+        examples: [{ args: { uri: 'hub://resources/uploads/2026-11-30/proposal.docx' } }, { args: { uri: 'hub://resources/uploads/2026-11-30/contract.docx', comments: 'notes' }, note: 'With its comments as notes in the text.' }],
         status: phases('Importing {args.uri}…', 'Imported {output.artifact.title}', 'Importing {args.uri} failed', 'Importing artifacts'),
-        effects: WRITE,
+        effects: { ...WRITE, keeps: ['resources'] },
         ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
@@ -509,18 +562,112 @@ export const artifacts = system('artifacts', {
         ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
+      // ── Templates ──
+      templates: fn({
+        group: 'templates',
+        description: 'The templates the person can make artifacts from: their own and the shared library\'s, each with its kind, category, guide and slots.',
+        instructions: 'Use it before making something the person may have a template for, and when they ask for one by name. Then make the artifact with artifacts/from_template. `query` finds by words and meaning; `from` is mine, shared or all (the default).',
+        args: g.obj({
+          kind: g.field(g.optional(Kind), { docs: 'Only this kind.' }),
+          query: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Words to look for.' }),
+          from: g.field(g.optional(g.enum(['mine', 'shared', 'all'])), { docs: 'Whose templates (default all).' }),
+          category: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Only this category.' }),
+        }),
+        returns: g.obj({ items: g.list(g.obj({ artifact: ArtifactView, template: TemplateInfo })) }),
+        examples: [{ args: {} }, { args: { kind: 'document', query: 'invoice' } }],
+        status: phases('Looking for templates…', 'Looked for templates', 'Looking for templates failed', 'Looking for templates'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      template_slots: fn({
+        group: 'templates',
+        description: 'A template\'s slots: their gin type, each with what it is for, the paths its source uses, the ones it declares and never uses, and the {{…}} in it that are not slots.',
+        instructions: 'Use it to see what values artifacts/from_template takes, or what is left to declare after changing a template\'s source. A list\'s fields are written items[].name.',
+        args: g.obj({ id: IdArg }),
+        returns: g.obj({ slots: g.optional(SlotsType), rows: g.list(SlotInfo), guide: g.optional(g.text()), used: g.list(g.text()), unused: g.list(g.text()), undeclared: g.list(g.text()) }),
+        examples: [{ args: { id: 'rec_01JTPL0000000000000000000' } }],
+        status: phases('Reading the slots of {args.id}…', 'Read the slots of {args.id}', 'Reading the slots of {args.id} failed', 'Reading slots'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      from_template: fn({
+        group: 'templates',
+        description: 'Make a new artifact from a template (the person\'s own or a shared one): its slots filled with the values given, or copied for you to write following its guide. Returns the artifact, its check, and the slots still open.',
+        instructions: [
+          'Look up the template with artifacts/templates. `values` has a field per slot, of the slot\'s type (artifacts/template_slots says more): dates as "2026-03-01", money and numbers as numbers, a list as a list of objects.',
+          'With `fill` "values" (the default when values are given) every required slot must have one; a missing or wrong one is refused with its name. Ask the person for what you don\'t know; never make up names, dates or amounts.',
+          'With `fill` "model" (the default when no values are given) the template is copied, with any values you do give put in; then follow `next` and `guide` in the result and write what `unfilled` lists with the edit fns of its kind.',
+          'The template itself doesn\'t change.',
+        ].join(' '),
+        args: g.obj({
+          template: g.field(g.text({ minLength: 1 }), { docs: 'The template\'s id (rec_…).' }),
+          title: g.field(g.text({ minLength: 1, maxLength: 200 }), { docs: 'What the new artifact is called.' }),
+          values: g.field(g.optional(SlotValues), { docs: 'The slots\' values, by name.' }),
+          fill: g.field(g.optional(g.enum(['values', 'model'])), { docs: 'values: every slot from `values`; model: copy it and write what is open.' }),
+          tags: g.field(g.optional(g.list(g.text({ minLength: 1, maxLength: 40 }))), { docs: 'Short lowercase labels (default the template\'s).' }),
+        }),
+        returns: g.obj({
+          artifact: ArtifactView, check: Check,
+          unfilled: g.field(g.list(g.text()), { docs: 'The slots still written as {{…}} in it.' }),
+          guide: g.optional(g.text()),
+          next: g.field(g.optional(g.text()), { docs: 'What to do now.' }),
+        }),
+        undo: Before,
+        examples: [
+          { args: { template: 'rec_01JTPL0000000000000000000', title: 'Invoice for Acme', values: { client: 'Acme', due: '2026-03-01', items: [{ name: 'Design', price: 1200 }] } } },
+          { args: { template: 'rec_01JTPL0000000000000000000', title: 'March report', fill: 'model' }, note: 'Copied, then written by you from the chat and its guide.' },
+        ],
+        status: phases('Making {args.title} from a template…', 'Made {output.artifact.title} from a template', 'Making {args.title} failed', 'Making {n} artifacts from templates'),
+        effects: { mode: 'write', writes: ['artifacts/Artifact'], reads: ['artifacts/Artifact', 'artifacts/SharedArtifact'] },
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      template_set: fn({
+        group: 'templates',
+        description: 'Make one of the person\'s artifacts a template (or change or remove its template settings): its slots, the guide on how to fill it, what it gives and its category. Returns the artifact, its check and its slots.',
+        instructions: [
+          'Use it when the person wants to make something again from an artifact ("save this as a template"). First write the slots into the source where values go (artifacts/edit, artifacts/sheet_set): {{client}} or {{client.name}}; {{#each items}}…{{/each}} to repeat (in a table, each tag on a line of its own around the row; in a sheet, {{#each items}} in the row\'s first cell and {{/each}} in its last, and write a sum over it as a range, =SUM(B2:B2)); {{#if discount}}…{{else}}…{{/if}}. Formatters: {{money total "EUR"}}, {{date due "D MMM YYYY"}}, {{number qty 2}}, {{upper x}}, {{lower x}}, {{list tags ", "}}, and {{json data}} in a page\'s <script>. In a repeat, {{this}} is the item and {{@number}} its place from 1.',
+          'Then give `slots`, a gin object type with a field per slot and its docs (what it is for, as the person reads it in the form): {"name": "text"}, "hub/LongText" (many lines), "artifacts/Markdown" (put in as markup), "num", "artifacts/Money", "date", "timestamp", "bool", {"name": "enum", "generic": {"V": {"name": "text"}}, "options": {"values": {"low": "Low"}}}, "artifacts/Picture", "any" (JSON), {"name": "list", "generic": {"V": …}}, a nested "obj", and {"name": "optional", "generic": {"T": …}} for one that may be left out. Or set `detect` to propose slots from the {{…}} in the source (it keeps the ones you give), and correct them after.',
+          'Only declared slots are filled; other {{…}} stays as it is, with a warning. `guide` says how to write what isn\'t a slot; a template with a guide and no slots is copied and written. `preview` holds sample values for its picture. `template` null makes it an ordinary artifact again. What you leave out of `template` stays as it was.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          template: g.field(g.nullable(g.obj({
+            slots: g.field(g.optional(SlotsType), { docs: 'The slots, as a gin object type.' }),
+            guide: g.field(g.optional(g.text({ maxLength: 2000 })), { docs: 'How to fill or extend it.' }),
+            uses: g.field(g.optional(g.enum(TEMPLATE_USES)), { docs: 'What it gives: its content, only its look, or both (default).' }),
+            category: g.field(g.optional(g.text({ maxLength: 40 })), { docs: 'One word: invoice, report, pitch.' }),
+            preview: g.field(g.optional(SlotValues), { docs: 'Sample values for its picture.' }),
+          })), { docs: 'The template settings; null when it is no longer a template.' }),
+          detect: g.field(g.optional(g.bool()), { docs: 'Propose slots from the {{…}} in its source.' }),
+          expect: ExpectArg,
+        }),
+        returns: g.obj({ artifact: ArtifactView, check: Check, slots: g.list(SlotInfo) }),
+        undo: Before,
+        examples: [
+          { args: { id: 'rec_01JDOC0000000000000000000', template: { slots: INVOICE_SLOTS, guide: 'Keep the note to two sentences.', category: 'invoice' } } },
+          { args: { id: 'rec_01JDOC0000000000000000000', template: { uses: 'both' }, detect: true }, note: 'Propose the slots from its {{…}}.' },
+          { args: { id: 'rec_01JDOC0000000000000000000', template: null }, note: 'No longer a template.' },
+        ],
+        status: phases('Setting the template {args.id}…', 'Set the template {output.artifact.title}', 'Setting the template {args.id} failed', 'Setting templates'),
+        effects: WRITE,
+        ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
       // ─── Documents ───
       doc_outline: fn({
         group: 'documents',
-        description: 'A document\'s outline: every heading with its section key, level, words and embeds, and the total words. A cheap map of a long document.',
-        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading.',
+        description: 'A document\'s outline: every heading with its section key, level, words, embeds, figures, tables and callouts, its id and whether it starts a page, the total words, and everything with an id. A cheap map of a long document.',
+        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0; `labels` lists the figures, tables and headings with an id ({#costs}) and what each is called ("Table 1").',
         args: g.obj({ id: IdArg }),
         returns: g.obj({
           artifact: ArtifactView,
           title: g.optional(g.text()),
           words: g.num({ min: 0, whole: true }),
           preamble: g.num({ min: 0, whole: true }),
-          sections: g.list(g.obj({ key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }) })),
+          sections: g.list(g.obj({ key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }),
+            id: g.optional(g.text()), pageBreak: g.optional(g.bool()), figures: g.optional(g.num({ min: 1, whole: true })), tables: g.optional(g.num({ min: 1, whole: true })), callouts: g.optional(g.num({ min: 1, whole: true })) })),
+          labels: g.optional(g.list(g.obj({ id: g.text(), kind: g.enum(['figure', 'table', 'section']), text: g.text(), caption: g.optional(g.text()) }))),
         }),
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000' } }],
         status: phases('Outlining {args.id}…', 'Outlined {output.artifact.title}', 'Outlining {args.id} failed', 'Outlining documents'),
@@ -1319,6 +1466,11 @@ export const artifacts = system('artifacts', {
           '',
           '- A page break: ::pagebreak on a line of its own, or {break=page} after a heading (# Appendix {break=page}), which moves with its section.',
           '- Landscape pages for something wide: :::landscape, the content, then ::: on a line of its own.',
+          '- A picture\'s size, side and caption: ![What it shows](uri "Its caption"){width=60%}. Braces right after it take width and height (60% of the text\'s width, 8cm, 300px), align (left, center, right), float (left or right: the text after it runs beside it) and an id (#floor-plan). Captions are numbered: Figure 1, Figure 2; {.unnumbered} leaves one out. The same braces go after ```mermaid and ```widget, with caption="…".',
+          '- A table with a look: :::table{look=striped widths="3,1,1" caption="Costs" #costs}, a Markdown table, then :::. Looks: striped, minimal, grid, accent-header; header=2 makes two header rows, header=0 none. A cell that holds only < joins the cell on its left, only ^ the cell above.',
+          '- A filled panel: :::box{tone=soft} (or accent, muted, "#e0f2fe"), with :::box[A title]{tone=accent} for a title.',
+          '- Columns: :::columns{count=2}, the text (it fills them evenly, or put ::colbreak where the next one starts; then widths="2,1" sets their sizes), then :::.',
+          '- Alignment: :::center, :::right, :::left or :::justify around the text. Spacing: :::block{lineHeight=1.2 space=tight} (space between paragraphs: tight, normal, relaxed or 0.5em), and ::space{size=2em} for a gap.',
           '- A callout: a quote starting > [!note], > [!tip], > [!important], > [!warning] or > [!caution], with an optional title after the marker.',
           '- Contents somewhere else than after the title: ::toc or ::toc{depth=2}.',
           '- A heading left out of the numbers: ## Sources {.unnumbered}.',
@@ -1355,6 +1507,10 @@ export const artifacts = system('artifacts', {
           '',
           'A page is one HTML file with its styles and scripts inline. It gets no network at all, in the app and when drawn: no scripts, styles, fonts or pictures from the web (the check lists any as errors; put them inline or as data: URLs), and no fetch. It runs in a sandboxed frame, so localStorage, cookies and pop-ups don\'t work there. Change it with artifacts/page_edit by CSS selector (replace, inner, append, set-attr…) or artifacts/edit for text inside scripts and styles; artifacts/page_outline lists its ids and sections. Drawing a page (render, pdf, png) uses the web system\'s headless browser; without the web system only the html export works. Its console errors come back with the picture.',
           '',
+          '## Templates',
+          '',
+          'A template is an artifact others are made from. Before making something the person may have one for, look with artifacts/templates, then artifacts/from_template with the slots\' values (or fill "model" to copy it and write it by its guide). To make one, write {{slots}} into an artifact\'s source where values go ({{client.name}}, {{#each items}}…{{/each}}, {{#if discount}}…{{else}}…{{/if}}, {{money total}}, {{date due "D MMM YYYY"}}), the same way in every kind, and declare them with artifacts/template_set. A template is checked and drawn filled with sample values.',
+          '',
           '## Changing one',
           '',
           '- Small change (a word, a line, a node): artifacts/edit with exact find and replace, copied from artifacts/read.',
@@ -1380,7 +1536,7 @@ export const artifacts = system('artifacts', {
           '',
           'Every change is a version: artifacts/versions lists them, artifacts/diff compares two, artifacts/revert brings one back.',
         ].join('\n'),
-        fns: [fns.create, fns.edit, fns.doc_outline, fns.sheet_set, fns.deck_outline, fns.page_edit, fns.render, fns.export],
+        fns: [fns.create, fns.edit, fns.doc_outline, fns.sheet_set, fns.deck_outline, fns.page_edit, fns.render, fns.export, fns.templates, fns.from_template],
         tags: ['artifacts'],
       }),
       basics: context({
@@ -1390,8 +1546,9 @@ export const artifacts = system('artifacts', {
         content: [
           'An **artifact** (the artifacts system) is a document (Markdown), diagram (Mermaid), sheet (spreadsheet with formulas), deck (slides) or page (a small self-contained HTML page or app) the person keeps in their artifacts library. When they want one to keep, edit, download or share (a report, plan, flowchart, budget, tracker, presentation, calculator), make it with artifacts/create instead of only answering in the chat, and change it with the artifacts fns rather than writing it out again.',
           'Every change returns a check: fix the errors it lists. Look at it with artifacts/render and hub/resource_send only after big layout changes. artifacts/export makes the files they download (PDF, Word, Excel, CSV, PowerPoint, HTML, SVG, PNG). Load artifacts/guide before the first one.',
+          'When they may have a **template** for it (an invoice, a weekly report, "our" proposal), look with artifacts/templates first and make it with artifacts/from_template.',
         ].join('\n'),
-        fns: [fns.create, fns.search],
+        fns: [fns.create, fns.search, fns.templates],
         tags: ['artifacts'],
         inject: { into: [agents.startingWith(hub.fns.chat)] },
       }),

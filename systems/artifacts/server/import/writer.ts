@@ -18,6 +18,8 @@ export interface WriteOptions {
 /** What a writer gives: the artifact's source, and the tree's report with what this format couldn't say added. */
 export interface WrittenImport {
   readonly source: string;
+  /** The title the file itself shows. */
+  readonly title?: string;
   readonly report: ImportReport;
 }
 

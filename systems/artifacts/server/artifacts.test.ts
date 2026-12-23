@@ -45,8 +45,11 @@ interface Seen {
   kept: Map<string, { size: number }>;
 }
 
+/** A file Word saved for the import tests. */
+const wordFile = (name: string) => new Uint8Array(readFileSync(new URL(`./import/test-fixtures/word-${name}`, import.meta.url)));
+
 /** Serve the system with a scripted hub: versions from the kit's records, imports kept, widgets and the browser as given. */
-async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: boolean; xlsx?: Uint8Array } = {}): Promise<{ kit: Kit; seen: Seen }> {
+async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: boolean; xlsx?: Uint8Array; files?: Readonly<Record<string, { bytes: Uint8Array; mime?: string; size?: number }>>; noImports?: boolean } = {}): Promise<{ kit: Kit; seen: Seen }> {
   const xlsx = options.xlsx;
   const uploads = new RunUploads('.harness-test/artifacts');
   const mermaid = { check: (source: string) => Promise.resolve(source.includes('-->') && !source.trim().endsWith('-->') ? { ok: true as const, type: 'flowchart-v2' } : { ok: false as const, message: 'Parse error on line 2: oops', line: 2 }) };
@@ -56,6 +59,11 @@ async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: 
   running.hub.onResource = (read) => {
     const kept = seen.kept.get(read.uri);
     if (kept !== undefined) { return Promise.resolve({ stat: { uri: read.uri, name: 'kept', type: 'file', size: kept.size, version: 'v1' } }); }
+    const name = read.uri.replace('hub://resources/uploads/', '');
+    const file = options.files?.[name];
+    if (file !== undefined) {
+      return Promise.resolve({ stat: { uri: read.uri, name, type: 'file', size: file.size ?? file.bytes.length, version: 'v1', ...(file.mime === undefined ? {} : { mime: file.mime }) }, bytes: running.hub.put(file.bytes, 'application/octet-stream'), text: { inline: Buffer.from(file.bytes).toString('utf8') } });
+    }
     if (read.uri === 'hub://resources/uploads/notes.md') {
       return Promise.resolve({ stat: { uri: read.uri, name: 'notes.md', type: 'file', mime: 'text/markdown', version: 'v1' }, text: { inline: '# Notes\n\nImported.' } });
     }
@@ -67,6 +75,9 @@ async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: 
     }
     if (read.uri === 'hub://resources/uploads/book.xlsx' && xlsx !== undefined) {
       return Promise.resolve({ stat: { uri: read.uri, name: 'book.xlsx', type: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', version: 'v1' }, bytes: running.hub.put(xlsx, 'application/octet-stream') });
+    }
+    if (read.uri === 'hub://resources/uploads/plan.pdf') {
+      return Promise.resolve({ stat: { uri: read.uri, name: 'plan.pdf', type: 'file', mime: 'application/pdf', version: 'v1' } });
     }
     if (read.uri === 'hub://resources/uploads/plan.docx') {
       return Promise.resolve({ stat: { uri: read.uri, name: 'plan.docx', type: 'file', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', version: 'v1' } });
@@ -83,6 +94,7 @@ async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: 
     }
     if (call.fn === hub.fns.resource_import.name) {
       seen.imports += 1;
+      if (options.noImports === true) { return { status: 'failed', error: { class: 'caller', message: 'The hub is full.' } }; }
       const uri = `hub://resources/${z.string().parse(args['path'])}/${encodeURIComponent(z.string().parse(args['name']))}`;
       const content = Content.parse(args['content']);
       seen.kept.set(uri, { size: content.size });
@@ -112,7 +124,7 @@ describe('artifacts', () => {
     expect(artifacts.name).toBe(packageManifest.name);
     const manifest = await manifestOf(artifacts, { version: '0.1.0' });
     expect(manifest.types.find((type) => type.name === 'Artifact')?.records).toMatchObject({ shape: 'table', owner: 'person', search: { text: ['title', 'about', 'text'], embed: true } });
-    expect(manifest.groups?.map((group) => group.name)).toEqual(['artifacts', 'documents', 'diagrams', 'sheets', 'decks', 'pages']);
+    expect(manifest.groups?.map((group) => group.name)).toEqual(['artifacts', 'documents', 'diagrams', 'sheets', 'decks', 'pages', 'templates']);
     expect(manifest.fns.map((fn) => fn.name)).toContain('doc_replace_section');
   });
 
@@ -265,17 +277,78 @@ describe('artifacts', () => {
     expect((await absent.kit.call('export', { id: flowAgain, format: 'png' })).result.mime).toBe('image/png');
   });
 
-  it('imports Markdown as it is and Word through the hub\'s Markdown form, saying what was lost', async () => {
+  it('imports Markdown as it is and a PDF through the hub\'s Markdown form, saying what was lost', async () => {
     const { kit: running } = await start();
     const md = await running.call('import', { uri: 'hub://resources/uploads/notes.md' });
-    expect(md.result).toMatchObject({ artifact: { title: 'notes', kind: 'document' }, lost: [] });
-    const word = await running.call('import', { uri: 'hub://resources/uploads/plan.docx', title: 'Plan' });
-    expect(word.result.artifact.title).toBe('Plan');
-    expect(word.result.lost.join(' ')).toMatch(/layout.*Pictures inside the file/s);
+    expect(md.result).toMatchObject({ artifact: { title: 'notes', kind: 'document' }, lost: [], report: { kept: [], approximated: [], dropped: [], pictures: 0 } });
+    const pdf = await running.call('import', { uri: 'hub://resources/uploads/plan.pdf', title: 'Plan' });
+    expect(pdf.result.artifact.title).toBe('Plan');
+    expect(pdf.result.lost.join(' ')).toMatch(/layout.*Pictures inside the file/s);
+    expect(pdf.result.report.dropped).toEqual(pdf.result.lost);
     expect((await running.run('import', { uri: 'hub://resources/uploads/plan.docx', kind: 'diagram' })).outcome).toMatchObject({ status: 'invalid-input' });
     expect((await running.run('import', { uri: 'hub://resources/uploads/none.md' })).outcome).toMatchObject({ status: 'invalid-input' });
     expect((await running.run('import', { uri: 'not a uri' })).outcome).toMatchObject({ status: 'invalid-input' });
   });
+
+  it('imports a Word file as a document with its pictures under the artifact, and undo takes it out', async () => {
+    const { kit: running, seen } = await start({ files: { 'report.docx': { bytes: wordFile('report.docx') } } });
+    const run = await running.run('import', { uri: 'hub://resources/uploads/report.docx' });
+    if (run.outcome.status !== 'done') { throw new Error(JSON.stringify(run.outcome)); }
+    const { artifact, check, lost, report } = run.outcome.result;
+    expect(artifact).toMatchObject({ title: 'Harbour review', kind: 'document', about: 'Imported from report.docx.' });
+    expect(check.errors).toBe(0);
+    expect(report).toMatchObject({ pictures: 2, dropped: lost });
+    expect(report.kept).toContain('2 pictures');
+    expect(lost).toContain('1 comment: Author on "Fees rose": Is this audited? (under "Overview")');
+    expect([...seen.kept.keys()]).toEqual([1, 2].map((number) => `hub://resources/artifacts/${artifact.id}/picture-${String(number)}.png`));
+    const source = Stored.parse(running.records('Artifact')[0]?.value).source;
+    for (const uri of seen.kept.keys()) { expect(source).toContain(`](${uri}`); }
+    // told once, as an import
+    expect(running.hub.emitted('artifacts/artifact.created').map((emit) => emit.payload)).toEqual([expect.objectContaining({ artifact: artifact.id, how: 'import' })]);
+    expect(run.outcome.undo).toBeDefined();
+    if (run.outcome.undo === undefined) { return; }
+    expect(await running.hub.peer().call('undo', { run: running.hub.runInfo(QualifiedName.parse('artifacts/import')), fn: 'import', kind: 'native', payload: run.outcome.undo })).toMatchObject({ status: 'undone' });
+    expect(running.records('Artifact')).toEqual([]);
+  }, 60_000);
+
+  it('takes a file\'s comments as notes when asked, and reads a web page as a document or a page', async () => {
+    const page = { bytes: Buffer.from('<title>Tides</title><nav>Menu</nav><h1>Tides</h1><p>High at <b>six</b>.</p>'), mime: 'text/html' };
+    const { kit: running } = await start({ files: { 'report.docx': { bytes: wordFile('report.docx') }, 'tides.html': page, 'other.md': { bytes: Buffer.from('::: tip\nHi\n:::\n'), mime: 'text/markdown' } } });
+    const noted = await running.call('import', { uri: 'hub://resources/uploads/report.docx', comments: 'notes', title: 'Mine' });
+    expect(noted.result.artifact.title).toBe('Mine');
+    expect(noted.result.report.kept).toContain('1 comment: as notes in the text');
+    expect((await running.call('read', { id: noted.result.artifact.id })).result.source).toContain('> [!note] Comment from Author');
+    const document = await running.call('import', { uri: 'hub://resources/uploads/tides.html', kind: 'document' });
+    expect((await running.call('read', { id: document.result.artifact.id })).result.source).toBe('# Tides\n\nHigh at **six**.\n');
+    expect((await running.call('import', { uri: 'hub://resources/uploads/tides.html' })).result.artifact.kind).toBe('page');
+    const spelled = await running.call('import', { uri: 'hub://resources/uploads/other.md' });
+    expect(spelled.result.report.approximated).toEqual(['1 spelling of another tool: written as ours (line 1)']);
+  }, 60_000);
+
+  it('refuses a file it can\'t read with the reason, and keeps nothing of it', async () => {
+    const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const { kit: running, seen } = await start({ files: {
+      'locked.docx': { bytes: wordFile('locked.docx') }, 'broken.docx': { bytes: wordFile('report.docx').slice(0, 9_000) }, 'huge.docx': { bytes: new Uint8Array(3), size: 300 * 1024 * 1024 },
+      'old.doc': { bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0]) }, 'noted.pages': { bytes: new Uint8Array([0x50, 0x4b]) }, 'typed': { bytes: Buffer.from('x'), mime: docx },
+    } });
+    const refused = async (name: string) => { const { outcome } = await running.run('import', { uri: `hub://resources/uploads/${name}` }); return JSON.stringify(outcome); };
+    expect(await refused('locked.docx')).toMatch(/invalid-input.*locked\.docx can't be imported\. This file is protected with a password/);
+    expect(await refused('broken.docx')).toMatch(/damaged/);
+    expect(await refused('huge.docx')).toMatch(/300 MB; files up to 100 MB/);
+    expect(await refused('old.doc')).toMatch(/older version of Office/);
+    expect(await refused('noted.pages')).toMatch(/\.pages file can't be imported/);
+    expect(await refused('typed')).toMatch(/damaged/);
+    expect(running.records('Artifact')).toEqual([]);
+    expect(seen.imports).toBe(0);
+  }, 60_000);
+
+  it('keeps the document when its pictures can\'t be kept, and says so', async () => {
+    const { kit: running } = await start({ noImports: true, files: { 'report.docx': { bytes: wordFile('report.docx') } } });
+    const { result } = await running.call('import', { uri: 'hub://resources/uploads/report.docx' });
+    expect(result.report).toMatchObject({ pictures: 0 });
+    expect(result.lost).toContain('2 pictures: could not be kept');
+    expect(running.records('Artifact')).toHaveLength(1);
+  }, 60_000);
 });
 
 const DECK = '---\ntitle: Launch\n---\n\n# Launch\n\nThe plan\n\n---\n\n# Goals\n\n- Fifty people\n';
@@ -507,7 +580,7 @@ describe('artifacts events', () => {
   it('declares every event with a valid sample, and no record events for its types', async () => {
     for (const [name, def] of Object.entries(artifactsEvents)) { expect(eventDecl(name, def).name).toBe(name); }
     const manifest = await manifestOf(artifacts, { version: '0.1.0' });
-    expect(manifest.types.map((type) => type.records?.events)).toEqual([false, false]);
+    expect(manifest.types.filter((type) => type.records !== undefined).map((type) => type.records?.events)).toEqual([false, false]);
   });
 
   it('tells an artifact made, changed once per run in a while, broken, reverted, exported, shared, copied and deleted', async () => {

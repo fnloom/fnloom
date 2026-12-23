@@ -185,7 +185,7 @@ describe('a Word file', () => {
     const tree = await readImportHere('report.docx', listed);
     expect(tree.look.toc).toBe(true);
     expect(blockText(blocksOf(tree))).not.toContain('Overview 1');
-    expect(reportLines(tree.report).approximated).toContain('1 table of contents: left out, to be made anew');
+    expect(reportLines(tree.report).approximated).toContain('1 table of contents: made anew from the headings');
   });
 });
 
