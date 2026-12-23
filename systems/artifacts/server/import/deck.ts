@@ -171,7 +171,7 @@ class Writer {
     this.#tree = tree;
     this.#options = options;
     this.#report = new ReportBuilder(tree.report);
-    this.#context = { report: this.#report, comments: options.comments, accent: undefined, textWidth: 1, pictureUri: options.pictureUri, target: () => undefined, note: () => undefined, slide: true };
+    this.#context = { report: this.#report, comments: options.comments, accent: undefined, textWidth: 1, pictureUri: options.pictureUri, target: () => undefined, refer: () => undefined, gather: (inlines) => inlines, note: () => undefined, slide: true };
   }
 
   write(): WrittenImport {

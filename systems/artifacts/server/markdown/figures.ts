@@ -3,12 +3,11 @@
  * id), read once for every exporter: where each stands, its number ("Figure 2", "Table 1", counted in the order of the
  * document) and its caption. A picture without any of it has no entry and is drawn as pictures always were.
  */
-import type { Code, Heading, Image, Paragraph, Root, RootContent } from 'mdast';
+import type { Code, Image, Paragraph, PhrasingContent, Root, RootContent } from 'mdast';
 import type { ContainerDirective } from 'mdast-util-directive';
 import { readLength, type DocLook } from '../../shared/doc-look.ts';
 import type { Attributes } from './attributes.ts';
 import { attribute, classesOf, labelled } from './directives.ts';
-import type { Headings } from './headings.ts';
 import { plainText, walkTree } from './parse.ts';
 
 /** A width: a part of the text's width, or a length. */
@@ -99,6 +98,11 @@ function isRich(tree: Root, look: DocLook): boolean {
     || ((node.type === 'image' || node.type === 'heading' || node.type === 'code') && node.data?.attributes !== undefined));
 }
 
+/** A table's label as a caption's text: what it refers to and cites stays as it is written (`references.ts` reads captions for it). */
+function captionText(label: readonly PhrasingContent[]): string {
+  return label.map((node) => (node.type === 'textDirective' && (node.name === 'ref' || node.name === 'cite') ? `:${node.name}[${plainText(node)}]${classesOf(node).includes('text') ? '{.text}' : ''}` : plainText(node))).join('');
+}
+
 /** The captioned, sized and named pictures, fences and tables of a tree, numbered. */
 export function figuresOf(tree: Root, look: DocLook): Figures {
   const out = new Map<FigureNode, Figure>();
@@ -126,7 +130,7 @@ export function figuresOf(tree: Root, look: DocLook): Figures {
     } else if (node.type === 'containerDirective' && node.name === 'table') {
       const id = attribute(node, 'id');
       const { label } = labelled(node);
-      add(node, 'Table', { classes: classesOf(node), values: {}, ...(id === undefined ? {} : { id }) }, attribute(node, 'caption') ?? plainText({ type: 'paragraph', children: label }));
+      add(node, 'Table', { classes: classesOf(node), values: {}, ...(id === undefined ? {} : { id }) }, attribute(node, 'caption') ?? captionText(label));
     }
   }
   return out;
@@ -142,32 +146,4 @@ export function captionOf(figure: Figure | undefined, drawn?: { readonly caption
 export function captionLine(figure: Figure | undefined, drawn?: { readonly caption?: string | undefined; readonly stamp?: string | undefined }): string {
   const { label, text } = captionOf(figure, drawn);
   return [label, text].filter((part) => part !== undefined).join(': ');
-}
-
-/** Something in the document with an id, which the text can refer to. */
-export interface Label {
-  readonly id: string;
-  readonly kind: 'figure' | 'table' | 'section';
-  /** What a reference to it says: "Figure 2", "Table 1", or a heading's number and words. */
-  readonly text: string;
-  readonly caption?: string;
-}
-
-/** Everything with an id of its own, in order. */
-export function labelsOf(tree: Root, look: DocLook, headings: Headings): Label[] {
-  const figures = figuresOf(tree, look);
-  const out: Label[] = [];
-  const heading = (node: Heading): void => {
-    const id = node.data?.attributes?.id;
-    const entry = headings.entries.get(node);
-    if (id !== undefined && entry !== undefined) { out.push({ id, kind: 'section', text: [entry.number, entry.text].filter((part) => part !== undefined).join(' ') }); }
-  };
-  for (const node of walkTree(tree)) {
-    if (node.type === 'heading') { heading(node); continue; }
-    if (node.type !== 'image' && node.type !== 'code' && node.type !== 'containerDirective') { continue; }
-    const figure = figures.get(node);
-    if (figure?.id === undefined) { continue; }
-    out.push({ id: figure.id, kind: node.type === 'containerDirective' ? 'table' : 'figure', text: figure.label ?? figure.caption ?? figure.id, ...(figure.caption === undefined ? {} : { caption: figure.caption }) });
-  }
-  return out;
 }

@@ -2,6 +2,7 @@
 import type { TableLook } from '../../shared/deck-look.ts';
 import type { ChartPart } from './charts.ts';
 import type { TableShape } from './docx-look.ts';
+import type { FieldLink } from './docx-refs.ts';
 import type { ImportLimits } from './limits.ts';
 import type { PictureStore } from './pictures.ts';
 import type { ReportBuilder } from './report.ts';
@@ -33,6 +34,10 @@ export interface AdapterFacts {
   readonly tables?: readonly TableShape[];
   readonly mergeFields?: ReadonlySet<string>;
   readonly commented?: ReadonlyMap<string, string>;
+  /** The file's equations as LaTeX, in order. */
+  readonly equations?: readonly string[];
+  /** The fields that lead somewhere, by the words of their paragraph. */
+  readonly fields?: ReadonlyMap<string, readonly FieldLink[]>;
   /** The named style each automatic one is based on. */
   readonly styles?: ReadonlyMap<string, string>;
   /** A presentation's slides in order, and its charts by the names the parser gives them. */

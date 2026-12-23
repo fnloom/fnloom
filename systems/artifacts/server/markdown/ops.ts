@@ -1,13 +1,14 @@
 /**
- * The document ops, on the source text: read, replace, insert after, move and outline by section key. Each op
+ * The document ops, on the source text: read, replace, insert after, move and outline by section key (or a heading's id, `#results`). Each op
  * returns the new source or a problem in words for the caller (an unknown key lists the keys there are). Keys come
  * from structure, so a key a model read from the outline still names the same section after edits elsewhere.
  */
 import { resolveDocLook } from '../../shared/doc-look.ts';
 import { calloutName } from './directives.ts';
-import { floats, labelsOf, onlyImage, type Label } from './figures.ts';
+import { floats, onlyImage } from './figures.ts';
 import { headingsOf, startsPage } from './headings.ts';
 import { nodesIn, parseDoc, plainText, ROOT_SECTION, walkTree, wordCount, type DocSection, type ParsedDoc } from './parse.ts';
+import { labelsOf, type Label } from './references.ts';
 
 /** An op's outcome: the new source, or why it can't be done. */
 export type OpResult = { readonly ok: true; readonly source: string } | { readonly ok: false; readonly problem: string };
@@ -34,16 +35,27 @@ function keysLine(doc: ParsedDoc): string {
   return `Its sections are ${shown}${keys.length > 30 ? ` and ${String(keys.length - 30)} more (see artifacts/doc_outline)` : ''}.`;
 }
 
-/** A section by key, or the problem naming the keys there are. */
+/** Why no section has an id: what has it instead, and the ids sections do have. */
+function idLine(doc: ParsedDoc, id: string): string {
+  const look = resolveDocLook(doc.front);
+  const label = labelsOf(doc.tree, doc.front, look, headingsOf(doc.tree, look)).find((one) => one.id === id);
+  const what = label === undefined ? 'Nothing has' : label.kind === 'section' ? 'A heading inside a container, which is no section of its own, has' : `${label.kind === 'equation' ? 'An' : 'A'} ${label.kind}, not a section, has`;
+  const ids = doc.sections.flatMap((section) => (section.id === undefined ? [] : [`#${section.id}`]));
+  return `${what} the id "#${id}". ${ids.length === 0 ? '' : `Sections have ${ids.slice(0, 30).join(', ')}. `}${keysLine(doc)}`;
+}
+
+/** A section by key or by its heading's id (`#results`), or the problem naming the keys there are. */
 function findSection(doc: ParsedDoc, key: string): DocSection | string {
   const wanted = key.trim();
+  const id = /^#([^\s#]+)$/.exec(wanted)?.[1];
   const found = doc.sections.find((section) => section.key === wanted)
+    ?? (id === undefined ? undefined : doc.sections.find((section) => section.id === id))
     // a key given without its path still finds a heading when only one has that title
     ?? (() => {
       const byTitle = doc.sections.filter((section) => section.heading === wanted);
       return byTitle.length === 1 ? byTitle[0] : undefined;
     })();
-  return found ?? `There is no section "${key}". ${keysLine(doc)}`;
+  return found ?? (id === undefined ? undefined : idLine(doc, id)) ?? `There is no section "${key}". ${keysLine(doc)}`;
 }
 
 /** Text with exactly one blank line before what follows. */
@@ -104,7 +116,7 @@ export function outlineDetails(source: string): { sections: SectionDetails[]; la
     const callouts = own.filter((node) => node.type === 'containerDirective' && calloutName(node) !== undefined).length;
     return { ...(section.id === undefined ? {} : { id: section.id }), ...(breaks ? { pageBreak: true } : {}), ...(figures === 0 ? {} : { figures }), ...(tables === 0 ? {} : { tables }), ...(callouts === 0 ? {} : { callouts }) };
   });
-  return { sections, labels: labelsOf(doc.tree, look, headingsOf(doc.tree, look)) };
+  return { sections, labels: labelsOf(doc.tree, doc.front, look, headingsOf(doc.tree, look)) };
 }
 
 /** One section's Markdown, with its sub-sections or not. */

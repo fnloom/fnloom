@@ -174,7 +174,7 @@ describe('files as documents', { timeout: 90_000 }, () => {
     expect(parseDoc(report.source).front).toMatchObject({ title: 'Harbour review', subtitle: 'What the port did in 2025', paper: 'a4', theme: 'modern', toc: { depth: 3 }, header: { left: 'Harbour office', right: 'Review' }, footer: { center: 'Page {page} of {pages}' } });
     for (const said of [
       'The :mark[harbour] :span[handled]{color="#c00000"} **more boats** than ever, and it *cost less*. See [the site](https://example.com/harbour?a=1\\&b=2)', 'H₂O and area is m²', 'Fees rose by twelve percent[^1].',
-      ':::table{caption="What was spent" widths="9,3,3,5"}', '| Paint | 30 | < | two coats |', 'picture-1.png "Boats by month"){width=50% align=center}', '{width=18% float=right}A picture floats', ':::landscape\n# Wide', 'Go back to [Costs](#costs)', '# Costs {#costs}',
+      ':::table{caption="What was spent" widths="9,3,3,5"}', '| Paint | 30 | < | two coats |', 'picture-1.png "Boats by month"){width=50% align=center}', '{width=18% float=right}A picture floats', ':::landscape\n# Wide', 'Go back to :ref[costs]', '# Costs {#costs}',
     ]) { expect(report.source).toContain(said); }
     expect(reportLines(report.report)).toMatchObject({ dropped: ['1 text style: underlines', '1 comment: Author on "Fees rose": Is this audited? (under "Overview")'] });
     const odt = await written('report.odt', word('report.odt'));

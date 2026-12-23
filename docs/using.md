@@ -598,14 +598,17 @@ happens, each message with who wrote it.
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
   numbered headings ("make it a formal report with a title page and page numbers"). In the
   text: pictures at a size, on a side with the text beside them, with numbered captions; tables with a look, column
-  widths and merged cells; coloured boxes, columns, alignment and spacing. **View** shows the document as its
+  widths and merged cells; coloured boxes, columns, alignment and spacing; references that keep the right number
+  ("see Table 2"), equations with numbers, and citations with a list of sources, by author and year or by number, kept in
+  the document (in Word, references and equations are Word's own, to edit there). **View** shows the document as its
   exports look, in the app's light or dark, with its charts and diagrams live, pictures that open large and links and
   contents that work; **Pages** shows the real pages of the PDF, as last saved. The **Markdown** download turns the layout
   into plain Markdown that reads well anywhere; **Markdown (source)** keeps the document exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
   OpenDocument, RTF, EPUB, PDF and Markdown files become documents, PowerPoint and OpenDocument presentations decks,
-  Excel, OpenDocument and CSV spreadsheets sheets, HTML files pages, Mermaid files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, page setup, header and
+  Excel, OpenDocument and CSV spreadsheets sheets, HTML files pages, Mermaid files diagrams. A Word file keeps its headings, lists,
+  tables, pictures, links, footnotes, equations, cross-references, citations and their sources, page setup, header and
   footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
   changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
   keeps its headings, columns in reading order, lists, tables, footnotes, links, pictures, and its header and footer:

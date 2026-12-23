@@ -1,8 +1,9 @@
 /**
  * Attribute braces as Pandoc writes them: `{#id .class key=value key="two words"}` at the end of a heading, right
- * after a picture, or after a diagram's or widget's fence name. Strict: braces that hold anything else are text.
+ * after a picture, after a diagram's or widget's fence name, or after the `$$` that opens an equation. Strict: braces that hold anything else are text.
  */
-import type { Code, Heading, PhrasingContent } from 'mdast';
+import type { Code, Heading, Paragraph, PhrasingContent } from 'mdast';
+import type { Math as MathBlock } from 'mdast-util-math';
 
 /** What a pair of braces says. */
 export interface Attributes {
@@ -15,6 +16,10 @@ declare module 'mdast' {
   interface HeadingData { attributes?: Attributes }
   interface ImageData { attributes?: Attributes }
   interface CodeData { attributes?: Attributes }
+}
+
+declare module 'mdast-util-math' {
+  interface MathData { attributes?: Attributes }
 }
 
 const ONE = /\s*(?:#([A-Za-z][\w:.-]*)|\.([A-Za-z][\w-]*)|([A-Za-z][\w-]*)=(?:"([^"]*)"|'([^']*)'|([^\s"'{}=]+)))(?=\s|$)/y;
@@ -73,4 +78,22 @@ export function liftFence(node: Code): void {
   // the braces may stand right after the name, which is then only the name
   node.lang = match?.[1] ?? null;
   node.data = { ...node.data, attributes };
+}
+
+/** Attributes on an equation's opening line (`$$ {#eq-loss}`). */
+export function liftMath(node: MathBlock): void {
+  const match = /^\{([^{}]*)\}$/.exec(node.meta?.trim() ?? '');
+  const attributes = match === null ? undefined : readAttributes(match[1] ?? '');
+  if (attributes === undefined) { return; }
+  node.meta = null;
+  node.data = { ...node.data, attributes };
+}
+
+/** An equation with an id written on one line (`$$E = mc^2$$ {#eq-energy}`), which Markdown reads as a line of text: a block like any other. */
+export function mathLineOf(node: Paragraph, source: string): MathBlock | undefined {
+  const [math, after, ...more] = node.children;
+  if (math?.type !== 'inlineMath' || after?.type !== 'text' || more.length > 0 || !source.startsWith('$$', math.position?.start.offset ?? -1)) { return undefined; }
+  const match = /^\s*\{([^{}]*)\}\s*$/.exec(after.value);
+  const attributes = match === null ? undefined : readAttributes(match[1] ?? '');
+  return attributes?.id === undefined ? undefined : { type: 'math', value: math.value.trim(), data: { attributes }, ...(node.position === undefined ? {} : { position: node.position }) };
 }

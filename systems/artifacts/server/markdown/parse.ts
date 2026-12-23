@@ -69,7 +69,7 @@ const VERBATIM: ReadonlySet<string> = new Set(['code', 'inlineCode', 'math', 'in
 
 /** A source with other tools' spellings of our directives read as ours (never inside code, maths or HTML). */
 export function readSpellings(source: string): Spelled {
-  return normaliseSpellings(source, () => [...walkTree(plainTree(source))].filter((node) => VERBATIM.has(node.type)).map((node) => [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0] as const));
+  return normaliseSpellings(source, (text) => [...walkTree(plainTree(text))].filter((node) => VERBATIM.has(node.type)).map((node) => [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0] as const));
 }
 
 /** Parse a document into mdast with every extension we read: directives, attribute braces, and other tools' spellings of them. */

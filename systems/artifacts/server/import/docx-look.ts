@@ -8,6 +8,8 @@ import type { Document, Element } from 'domhandler';
 import { textContent } from 'domutils';
 import type { Unzipped } from 'fflate';
 import { hexColor, type LogoCorner } from '../../shared/deck-look.ts';
+import type { Source } from '../../shared/sources.ts';
+import { readReferences, readWordSources, type FieldLink } from './docx-refs.ts';
 import { readXml, type Budget } from './limits.ts';
 import { at, find, fontHints, isOn, kids, mainPart, nearBlack, num, pageSetup, pickedAccent, readTheme, relations, walk, type Relation, type Theme } from './ooxml.ts';
 import type { LookHints, PageSetup, RunningLine } from './tree.ts';
@@ -39,6 +41,10 @@ export interface DocxFacts extends LookFacts {
   /** The words each comment is on, by its id. */
   readonly commented: ReadonlyMap<string, string>;
   readonly trackedChanges: number;
+  readonly equations: readonly string[];
+  readonly fields: ReadonlyMap<string, readonly FieldLink[]>;
+  /** What the text cites. */
+  readonly sources: readonly Source[];
 }
 
 /** Twips in a point. */
@@ -50,7 +56,8 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
   const rels = relations(parts, main, budget);
   const linked = (type: string) => { const path = rels.find((rel) => rel.type === type)?.path; return path === undefined ? undefined : readXml(parts, path, budget); };
   const styles = new Styles(linked('styles'), readTheme(linked('theme')));
-  const body = readBody(readXml(parts, main, budget));
+  const doc = readXml(parts, main, budget);
+  const body = readBody(doc);
   const running = readRunning(parts, body.sections, rels, budget);
   const first = body.sections[0];
   const accent = styles.accent();
@@ -67,6 +74,7 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
     },
     ...(running.logo === undefined ? {} : { logo: running.logo }),
     tables: body.tables, mergeFields: body.mergeFields, commented: body.commented, trackedChanges: body.changes, diagrams: body.diagrams, objects: body.objects,
+    ...readReferences(doc), sources: readWordSources(parts, budget),
   };
 }
 

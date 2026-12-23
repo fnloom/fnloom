@@ -9,7 +9,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import { directive } from 'micromark-extension-directive';
 import type { Construct, Extension, State } from 'micromark-util-types';
 import { CALLOUTS, CALLOUT_MARK, calloutKind, type CalloutKind } from '../../shared/deck-look.ts';
-import { liftFence, liftHeading, liftImages } from './attributes.ts';
+import { liftFence, liftHeading, liftImages, liftMath, mathLineOf } from './attributes.ts';
 
 /** Inline directives: `:kbd[Ctrl+S]`. */
 export const INLINE_NAMES: readonly string[] = ['span', 'ref', 'cite', 'kbd', 'mark'];
@@ -17,8 +17,6 @@ export const INLINE_NAMES: readonly string[] = ['span', 'ref', 'cite', 'kbd', 'm
 export const LEAF_NAMES: readonly string[] = ['pagebreak', 'toc', 'space', 'colbreak', 'bibliography'];
 /** Container directives: `:::landscape` … `:::`. */
 export const CONTAINER_NAMES: readonly string[] = [...CALLOUTS, 'landscape', 'table', 'center', 'right', 'left', 'justify', 'block', 'columns', 'box'];
-/** Names the format has that no exporter draws yet: their content shows plainly, and the check says so. */
-export const PLANNED_NAMES: ReadonlySet<string> = new Set(['bibliography', 'ref', 'cite']);
 
 /** A construct that holds only when `allow` accepts it, else is not there at all (its text is parsed as before). */
 function only(construct: Construct, name: string, allow: (name: string, seen: ReadonlySet<string>) => boolean): Construct {
@@ -118,15 +116,16 @@ function asCallout(node: RootContent): ContainerDirective | undefined {
   return undefined;
 }
 
-/** Finish a parsed tree in place: attribute braces lifted off headings, pictures and fences, callouts as one kind of node. */
+/** Finish a parsed tree in place: attribute braces lifted off headings, pictures, fences and equations, callouts as one kind of node. */
 export function finishTree(node: Parented, source: string): void {
   const children: RootContent[] = node.children;
   for (const [index, child] of children.entries()) {
-    const callout = asCallout(child);
-    if (callout !== undefined) { children[index] = callout; }
-    const now = callout ?? child;
+    const made = asCallout(child) ?? (child.type === 'paragraph' ? mathLineOf(child, source) : undefined);
+    if (made !== undefined) { children[index] = made; }
+    const now = made ?? child;
     if (now.type === 'heading') { liftHeading(now, source); }
     if (now.type === 'code') { liftFence(now); }
+    if (now.type === 'math') { liftMath(now); }
     if (now.type === 'paragraph' || now.type === 'heading') { liftImages(now.children, source); }
     if ('children' in now) { finishTree(now, source); }
   }

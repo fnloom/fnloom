@@ -11,7 +11,7 @@ import type { Files } from '@fnloom/sdk';
 import { NodeFiles, type FilesFactory, type FilesScope } from '@fnloom/sdk/server';
 
 /** Raise when the way a file is made changes, so cached files are made again. */
-export const RENDER_VERSION = 4;
+export const RENDER_VERSION = 5;
 
 /** The `FilesFactory` for `serve` that also lets fns upload bytes for their run. */
 export class RunUploads {

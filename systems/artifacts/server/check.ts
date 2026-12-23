@@ -7,13 +7,13 @@
  * (page/check.ts).
  */
 import { IMAGE_LINK } from '@fnloom/system-images';
-import { tex2typst } from 'tex2typst';
 import { readWidgetFence } from '../shared/embeds.ts';
 import type { ArtifactKind, CheckResult, Problem } from '../shared/types.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramKeyword, drawsWithoutBrowser, PURE_TYPE_NAMES } from './mermaid/draw.ts';
 import { checkDirectives, checkFront } from './markdown/check.ts';
 import { parseDoc, plainText, walkTree, wordCount } from './markdown/parse.ts';
+import { typstMaths } from './markdown/typst-maths.ts';
 import { checkDeck } from './deck/check.ts';
 import { checkPage } from './page/check.ts';
 import { checkSheet } from './sheet/check.ts';
@@ -79,9 +79,8 @@ async function checkDocument(source: string, deps: CheckDeps): Promise<Problem[]
         problems.push({ severity: 'error', message: `The picture "${node.url}" is not a resource uri: use a hub resource (hub://…), a file a system serves (file:///…) or an image of the library (images:rec_…).`, ...at });
       }
     } else if (node.type === 'math' || node.type === 'inlineMath') {
-      try { tex2typst(node.value.trim()); } catch (error) {
-        problems.push({ severity: 'warning', message: `The maths "${node.value.trim().slice(0, 50)}" can't be read for PDF: ${error instanceof Error ? error.message : String(error)}. Write it as LaTeX maths.`, ...at });
-      }
+      const made = typstMaths(node.value);
+      if ('problem' in made) { problems.push({ severity: 'warning', message: `The maths "${node.value.trim().slice(0, 50)}" can't be read for PDF: ${made.problem}. A PDF shows it as it is written, so write it with plain LaTeX maths commands.`, ...at }); }
     } else if (node.type === 'code' && node.lang === 'widget') {
       const read = readWidgetFence(node.value);
       if (!read.ok) { problems.push({ severity: 'error', message: read.problem, ...at }); }
