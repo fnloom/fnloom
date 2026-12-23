@@ -10,16 +10,19 @@
 import katex from 'katex';
 import type { Definition, FootnoteDefinition, Heading, Image, PhrasingContent, Root, RootContent, Table } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { Math as MathBlock } from 'mdast-util-math';
 import { CALLOUT_LOOKS, hexColor, mix } from '../../shared/deck-look.ts';
 import { PAPERS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { readWidgetFence } from '../../shared/embeds.ts';
 import { fontFaceCss, fontFaces, type Italics } from '../render/fonts.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
-import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
+import { captionOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
+import type { Piece } from './citations.ts';
 import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf } from './layout.ts';
 import { LIVE_STYLE, liveBox, liveLookStyle, livePicture } from './live.ts';
 import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
+import { References } from './references.ts';
 import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
@@ -101,6 +104,23 @@ th { text-align: left; } td, th { vertical-align: top; } [rowspan] { vertical-al
 .spaced p, .spaced li { line-height: inherit; } .paragraph-space p { margin: 0 0 var(--s); }
 @page landscape { size: landscape; }
 @media print { figure, tr { break-inside: avoid; } .page-break { height: 0; break-after: page; } .starts-page { break-before: page; } .landscape { page: landscape; } }
+`;
+
+/** The columns of aligned equations, cases and matrices, whose `columnalign` Chromium doesn't read; added only when a document has one. */
+const MATH_TABLE_STYLE = `
+mtable[columnalign^="left"] > mtr > mtd, mtable[columnalign^="right left"] > mtr > mtd:nth-child(even) { text-align: left; }
+mtable[columnalign^="right"] > mtr > mtd { text-align: right; }
+mtable[columnalign^="right left"][columnspacing^="0em"] > mtr > mtd { padding-inline: 0; }
+`;
+
+/** What numbered equations, references and a list of sources need on top, added only when a document has one. */
+const REFERENCE_STYLE = `
+a.ref { text-decoration: none; } a.ref:hover { text-decoration: underline; }
+.equation { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1em; margin: 1em 0; overflow: auto hidden; }
+.equation > :first-child { grid-column: 2; } .equation > .number { grid-column: 3; justify-self: end; }
+.sources { margin: 1em 0; } .sources p { margin: 0 0 0.6em; padding-left: 2em; text-indent: -2em; text-align: left; overflow-wrap: anywhere; break-inside: avoid; }
+.sources.numbered p { display: grid; grid-template-columns: minmax(1.6em, max-content) minmax(0, 1fr); gap: 0.6em; padding-left: 0; text-indent: 0; }
+:is(h1, h2, h3, h4, h5, h6, figure, table, .callout, .equation, .sources p):target { outline: 2px solid color-mix(in srgb, currentColor 30%, transparent); outline-offset: 4px; border-radius: 2px; }
 `;
 
 /** Text as a CSS string. */
@@ -186,6 +206,14 @@ function sizedSvg(svg: string, style: string): string {
   return svg.replace(/^<svg/, `<svg${box} style="${style}"`);
 }
 
+/** A document's look, headings and references, and whether every heading gets an id to link to. */
+interface HtmlDoc {
+  readonly look: DocLook;
+  readonly headings: Headings;
+  readonly references: References;
+  readonly linked: boolean;
+}
+
 /** The converter over one tree. */
 class HtmlWriter {
   readonly #defs: Map<string, Definition>;
@@ -193,22 +221,24 @@ class HtmlWriter {
   readonly #used: string[] = [];
   readonly #assets: HtmlAssets;
   /** The document's look and headings; none for a slide. */
-  readonly #doc: { readonly look: DocLook; readonly headings: Headings; readonly linked: boolean } | undefined;
+  readonly #doc: HtmlDoc | undefined;
   readonly #figures: Figures;
   /** Whether pictures, diagrams and widgets are left as places the app draws them. */
   readonly #live: boolean;
   /** Whether anything needs the directives' stylesheet. */
   directives = false;
+  /** Whether anything needs the references' stylesheet. */
+  references = false;
   /** The italics its text uses. */
   italics: Italics = { italic: false, boldItalic: false };
   #bold = 0;
   #italic = 0;
 
-  constructor(tree: Root, assets: HtmlAssets, doc?: { look: DocLook; headings: Headings; linked: boolean }, live = false) {
+  constructor(tree: Root, assets: HtmlAssets, doc?: HtmlDoc, live = false) {
     this.#live = live;
     this.#assets = assets;
     this.#doc = doc;
-    this.#figures = doc === undefined ? new Map() : figuresOf(tree, doc.look);
+    this.#figures = doc?.references.figures ?? new Map();
     if (this.#figures.size > 0) { this.directives = true; }
     const found = definitionsOf(tree);
     this.#defs = found.defs;
@@ -237,7 +267,7 @@ class HtmlWriter {
         return `<${tag}${start}>${items.join('')}</${tag}>`;
       }
       case 'code': return this.figureOf(node) ?? this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
-      case 'math': return `<p>${this.math(node.value, true)}</p>`;
+      case 'math': return this.equation(node);
       case 'table': return this.table(node);
       case 'containerDirective': return this.container(node);
       case 'leafDirective': return this.leaf(node);
@@ -248,7 +278,7 @@ class HtmlWriter {
   heading(node: Heading): string {
     const entry = this.#doc?.headings.entries.get(node);
     const own = node.data?.attributes?.id !== undefined;
-    const id = entry !== undefined && (own || this.#doc?.linked === true) ? ` id="${escapeHtml(entry.id)}"` : '';
+    const id = entry !== undefined && (own || this.#doc?.linked === true || this.#doc?.references.isTarget(entry.id, node) === true) ? ` id="${escapeHtml(entry.id)}"` : '';
     const breaks = this.#doc !== undefined && startsPage(node, this.#doc.look);
     if (breaks) { this.directives = true; }
     const number = entry?.number === undefined ? '' : `<span class="number">${entry.number}</span> `;
@@ -262,7 +292,8 @@ class HtmlWriter {
     const callout = calloutName(node);
     if (callout !== undefined) {
       const { color, label: word } = CALLOUT_LOOKS[callout];
-      return `<aside class="callout callout-${callout}" style="--c: ${color}; --f: ${mix('#ffffff', color, 0.08)}"><p class="callout-title">${label.length === 0 ? word : this.inline(label)}</p>${this.blocks(content)}</aside>`;
+      const id = attribute(node, 'id');
+      return `<aside${id === undefined ? '' : ` id="${escapeHtml(id)}"`} class="callout callout-${callout}" style="--c: ${color}; --f: ${mix('#ffffff', color, 0.08)}"><p class="callout-title">${label.length === 0 ? word : this.inline(label)}</p>${this.blocks(content)}</aside>`;
     }
     const inline = label.length === 0 ? '' : this.inline(label);
     switch (node.name) {
@@ -352,6 +383,7 @@ class HtmlWriter {
     if (node.name === 'pagebreak') { return '<div class="page-break"></div>'; }
     if (node.name === 'space') { return `<div class="space" style="height: ${spaceOf(node)}"></div>`; }
     if (node.name === 'toc') { return this.contents(this.inline(node.children), tocDepth(attribute(node, 'depth'), TOC_DEPTH)); }
+    if (node.name === 'bibliography') { return this.sources(node); }
     return '';
   }
 
@@ -364,9 +396,30 @@ class HtmlWriter {
     return `<nav class="toc">${title === '' ? '' : `<p class="toc-title">${title}</p>`}<ul>${items.join('')}</ul></nav>`;
   }
 
-  /** An inline directive: a styled span, a key, a highlight; others show their text. */
+  /** The list of sources, each with the id its citations lead to. */
+  sources(node: LeafDirective): string {
+    const { listed = [], anchored = false } = this.#doc?.references.sources(node) ?? {};
+    if (listed.length === 0) { return ''; }
+    this.references = true;
+    const title = node.children.length === 0 ? '' : `<p><strong>${this.bold(() => this.inline(node.children))}</strong></p>\n`;
+    const entries = listed.map(({ id, mark, text }) => {
+      const words = this.inline(text);
+      return `<p${anchored ? ` id="${escapeHtml(id)}"` : ''}>${mark === undefined ? words : `<span>${mark}</span><span>${words}</span>`}</p>`;
+    });
+    return `${title}<div class="sources${listed[0]?.mark === undefined ? '' : ' numbered'}" role="doc-bibliography">\n${entries.join('\n')}\n</div>`;
+  }
+
+  /** The words of a reference or citation, linked to what they name. */
+  pieces(pieces: readonly Piece[]): string {
+    this.references = true;
+    return pieces.map(({ text, target }) => (target === undefined ? escapeHtml(text) : `<a class="ref" href="#${escapeHtml(encodeURIComponent(target))}">${escapeHtml(text)}</a>`)).join('');
+  }
+
+  /** An inline directive: a reference, a citation, a styled span, a key or a highlight. */
   span(node: TextDirective): string {
     this.directives = true;
+    const pieces = this.#doc?.references.pieces(node);
+    if (pieces !== undefined) { return this.pieces(pieces); }
     const text = this.inline(node.children);
     if (node.name === 'kbd' || node.name === 'mark') { return `<${node.name}>${text}</${node.name}>`; }
     if (node.name !== 'span') { return text; }
@@ -407,6 +460,15 @@ class HtmlWriter {
     // in a document with a look a table spans the text, as in every other format
     const spans = this.#doc?.look.styled === true;
     return this.wide(`<table${spans ? ' style="width: 100%"' : ''}>${spans ? columnsHtml(contentWidths(gridOf(node))) : ''}${head === undefined ? '' : `<thead>${row(head, 'th')}</thead>`}<tbody>${rows.map((one) => row(one, 'td')).join('')}</tbody></table>`);
+  }
+
+  /** An equation, with its number at the right when it has one. */
+  equation(node: MathBlock): string {
+    const id = node.data?.attributes?.id;
+    if (id === undefined) { return `<p>${this.math(node.value, true)}</p>`; }
+    this.references = true;
+    const number = this.#doc?.references.equation(node);
+    return `<div class="equation" id="${escapeHtml(id)}">${this.math(node.value, true)}${number === undefined ? '' : `<span class="number">(${String(number)})</span>`}</div>`;
   }
 
   math(tex: string, display: boolean): string {
@@ -516,7 +578,8 @@ function write(tree: Root, front: FrontMatter, title: string, assets: HtmlAssets
   const look = resolveDocLook(front);
   // headings get ids where something links to them
   const linked = live || look.toc !== undefined || [...walkTree(tree)].some((node) => node.type === 'leafDirective' && node.name === 'toc');
-  const writer = new HtmlWriter(tree, assets, { look, headings: headingsOf(tree, look), linked }, live);
+  const headings = headingsOf(tree, look);
+  const writer = new HtmlWriter(tree, assets, { look, headings, references: new References(tree, front, look, headings), linked }, live);
   const body = writer.blocks(tree.children);
   const byline = [front.author, front.date].filter((part): part is string => part !== undefined).map(escapeHtml).join(' · ');
   const contents = look.toc === undefined ? '' : writer.contents(escapeHtml(look.toc.title), look.toc.depth);
@@ -530,7 +593,7 @@ function write(tree: Root, front: FrontMatter, title: string, assets: HtmlAssets
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;${look.styled ? ' font-src data:;' : ''} style-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${STYLE}${look.styled || live || writer.directives ? DIRECTIVE_STYLE : ''}${own}${live ? `${LIVE_STYLE}${look.styled ? liveLookStyle(look) : ''}` : ''}</style>
+<style>${STYLE}${look.styled || live || writer.directives ? DIRECTIVE_STYLE : ''}${writer.references ? REFERENCE_STYLE : ''}${body.includes('<mtable') ? MATH_TABLE_STYLE : ''}${own}${live ? `${LIVE_STYLE}${look.styled ? liveLookStyle(look) : ''}` : ''}</style>
 </head>
 <body>
 ${head}${body}

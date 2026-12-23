@@ -1,27 +1,34 @@
 /**
  * What the check says of a document's front matter and directives beyond whether they can be read: names nothing
  * draws, attributes nothing reads and values out of range, merged cells that don't fit, ids used twice or never given,
+ * references and citations that name nothing, sources never cited, equations Word can't hold,
  * breaks and landscape pages where a page can't change, headings the outline can't reach, spellings read as ours, a
  * pale accent, a logo that isn't a resource.
  */
 import type { Heading, Nodes } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import { SOURCE_FIELDS } from '../../shared/sources.ts';
 import type { Problem } from '../../shared/types.ts';
 import { BOX_TONES, CALLOUTS, hexColor, TABLE_LOOKS } from '../../shared/deck-look.ts';
 import { faintAccent, MAX_COLUMNS, readLength, resolveDocLook } from '../../shared/doc-look.ts';
-import { CONTAINER_NAMES, INLINE_NAMES, LEAF_NAMES, PLANNED_NAMES } from './directives.ts';
-import { figuresOf, floats, onlyImage, readHeight, readWidth } from './figures.ts';
+import { CONTAINER_NAMES, INLINE_NAMES, LEAF_NAMES } from './directives.ts';
+import { floats, onlyImage, readHeight, readWidth } from './figures.ts';
 import { misspelledKeys } from './front.ts';
+import { headingsOf } from './headings.ts';
 import { columnsOf, readAlign, readLineHeight, readSpace } from './layout.ts';
+import { ommlOf } from './omml.ts';
+import { typstMaths } from './typst-maths.ts';
 import { childrenOf, plainText, walkTree, type ParsedDoc } from './parse.ts';
+import { readCitation } from './citations.ts';
+import { References, refId } from './references.ts';
 import { readWidths, tableOf } from './tables.ts';
 import { SPAN_SIZES } from './typst.ts';
 
 /** Callouts are taught as quotes, so lists of names give them last. */
 const NAMES = {
-  container: [...CONTAINER_NAMES.filter((name) => !PLANNED_NAMES.has(name) && !CALLOUTS.some((one) => one === name)), ...CALLOUTS].map((name) => `:::${name}`).join(', '),
-  leaf: LEAF_NAMES.filter((name) => !PLANNED_NAMES.has(name)).map((name) => `::${name}`).join(', '),
-  inline: INLINE_NAMES.filter((name) => !PLANNED_NAMES.has(name)).map((name) => `:${name}[…]`).join(', '),
+  container: [...CONTAINER_NAMES.filter((name) => !CALLOUTS.some((one) => one === name)), ...CALLOUTS].map((name) => `:::${name}`).join(', '),
+  leaf: LEAF_NAMES.map((name) => `::${name}`).join(', '),
+  inline: INLINE_NAMES.map((name) => `:${name}[…]`).join(', '),
 };
 
 /** Check a document's front matter: what can't be read (errors), and what reads badly (warnings). */
@@ -71,7 +78,7 @@ const ATTRIBUTES: Readonly<Record<string, Readonly<Record<string, Takes>>>> = {
   block: SPACING, center: ALIGNED, right: ALIGNED, left: ALIGNED, justify: ALIGNED, landscape: {},
   ...Object.fromEntries(CALLOUTS.map((kind) => [kind, { title: ANY }])),
   space: { size: LENGTH }, toc: { depth: { takes: '1 to 6', ok: (value) => /^[1-6]$/.test(value) } }, pagebreak: {}, colbreak: {},
-  span: { color: { takes: 'accent or a quoted colour ("#b91c1c")', ok: (value) => value === 'accent' || hexColor(value) !== undefined }, size: oneOf(Object.keys(SPAN_SIZES)) }, kbd: {}, mark: {},
+  span: { color: { takes: 'accent or a quoted colour ("#b91c1c")', ok: (value) => value === 'accent' || hexColor(value) !== undefined }, size: oneOf(Object.keys(SPAN_SIZES)) }, kbd: {}, mark: {}, ref: {}, cite: {}, bibliography: {},
 };
 
 /** What is wrong with the attributes something has. */
@@ -117,21 +124,21 @@ function contentProblems(node: ContainerDirective): Array<{ message: string; lin
 }
 
 /** Check the pictures, fences and ids of a document: sizes, sides, captions, names used twice or never given. */
-function checkFigures(doc: ParsedDoc): Problem[] {
+function checkFigures(doc: ParsedDoc, references: References): Problem[] {
   const problems: Problem[] = [];
   const say = (node: Nodes, message: string) => { const line = node.position?.start.line; problems.push({ severity: 'warning', message, ...(line === undefined ? {} : { line }) }); };
-  const figures = figuresOf(doc.tree, resolveDocLook(doc.front));
+  const { figures } = references;
   const ids = new Set<string>();
   const alone = new Set<Nodes>([...walkTree(doc.tree)].flatMap((node) => { const only = node.type === 'paragraph' ? onlyImage(node) : undefined; return only === undefined ? [] : [only]; }));
   let titled = false;
   for (const node of walkTree(doc.tree)) {
-    if (node.type !== 'image' && node.type !== 'code' && node.type !== 'heading' && node.type !== 'containerDirective') { continue; }
+    if (node.type !== 'image' && node.type !== 'code' && node.type !== 'heading' && node.type !== 'containerDirective' && node.type !== 'math') { continue; }
     const id = node.type === 'containerDirective' ? valuesOf(node)['id'] : node.data?.attributes?.id;
     if (id !== undefined) {
       if (ids.has(id)) { say(node, `The id #${id} is used more than once: give each its own.`); }
       ids.add(id);
     }
-    if (node.type === 'containerDirective' || node.type === 'heading') { continue; }
+    if (node.type === 'containerDirective' || node.type === 'heading' || node.type === 'math') { continue; }
     const attributes = node.data?.attributes;
     if (attributes !== undefined) {
       const { values } = attributes;
@@ -147,24 +154,68 @@ function checkFigures(doc: ParsedDoc): Problem[] {
       say(node, `The caption "${node.title ?? ''}" doesn't show in a document without any layout: put braces after the picture (![…](… "…"){width=100%}) to show it.`);
     }
   }
+  return problems;
+}
+
+/** Names in a list, the first twenty. */
+function some(names: readonly string[]): string {
+  return names.length > 20 ? `${names.slice(0, 20).join(', ')} and ${String(names.length - 20)} more` : names.join(', ');
+}
+
+/** Check what the text refers to and cites: names of nothing, sources never cited or with nowhere to show. */
+function checkReferences(doc: ParsedDoc, references: References): Problem[] {
+  const problems: Problem[] = [];
+  const say = (node: Nodes | undefined, message: string) => { const line = node === undefined ? 1 : node.position?.start.line; problems.push({ severity: 'warning', message, ...(line === undefined ? {} : { line }) }); };
+  const { labels, citations, cited } = references;
+  const sources = doc.front.references ?? [];
+  const lists: Nodes[] = [];
+  let first: Nodes | undefined;
   for (const node of walkTree(doc.tree)) {
-    if (node.type !== 'textDirective' || node.name !== 'ref') { continue; }
-    const name = plainText(node).trim();
-    if (!ids.has(name)) { say(node, `:ref[${name}] names nothing: ${ids.size === 0 ? 'no picture, table or heading has an id yet ({#name})' : `the ids are ${[...ids].slice(0, 20).join(', ')}`}.`); }
+    if (node.type === 'leafDirective' && node.name === 'bibliography') { lists.push(node); }
+    if (node.type === 'link' && node.url.startsWith('#') && references.linked(node.url) === undefined) { say(node, `The link to ${node.url} leads nowhere: ${labels.size === 0 ? 'nothing has an id yet ({#name})' : `the ids are ${some([...labels.keys()])}`}.`); }
+    if (node.type !== 'textDirective') { continue; }
+    if (node.name === 'ref') {
+      const target = references.target(node);
+      if (target === undefined) { say(node, `:ref[${plainText(node)}] names nothing: ${labels.size === 0 ? 'no picture, table, heading, equation or callout has an id yet ({#name})' : `the ids are ${some([...labels.keys()])}`}.`); }
+      if (target !== undefined && target.text === refId(node)) { say(node, `:ref[${target.id}] can only say "${target.id}": what it names has no number and no caption. Take {.unnumbered} off it.`); }
+    }
+    if (node.name === 'cite') {
+      first ??= node;
+      const keys = readCitation(plainText(node), (key) => citations.has(key)).map((one) => one.key);
+      if (keys.length === 0) { say(node, ':cite names no source: write its key from `references` in the front matter (:cite[smith04]).'); }
+      for (const key of keys.filter((one) => !citations.has(one))) {
+        say(node, `:cite[${key}] has no source: ${sources.length === 0 ? `add it to the front matter (references: {${key}: {author: "Smith, Jane", title: "…", year: 2004}})` : `the sources are ${some(sources.map((source) => source.key))}`}.`);
+      }
+    }
+  }
+  if (lists.length === 0 && sources.length > 0) { say(first, `The document has sources but no ::bibliography, so no list of them shows${cited.length > 0 ? ' and its citations lead nowhere' : ''}: put ::bibliography on a line of its own where the list goes.`); }
+  if (lists.length > 0 && sources.length === 0) { say(lists[0], '::bibliography lists nothing: the front matter has no sources (references: {smith04: {author: "Smith, Jane", title: "…", year: 2004}}).'); }
+  if (lists.length > 1) { say(lists[1], '::bibliography is there more than once: the citations lead to the first list.'); }
+  const uncited = cited.length === 0 ? [] : sources.filter((source) => !cited.includes(source.key)).map((source) => source.key);
+  if (uncited.length > 0) { say(undefined, `Never cited, so not in the list of sources: ${some(uncited)}. Cite ${uncited.length === 1 ? 'it' : 'them'} with :cite[${uncited[0] ?? ''}], or take ${uncited.length === 1 ? 'it' : 'them'} out of \`references\`.`); }
+  for (const { key, title, unknown } of sources) {
+    if (unknown.length > 0) { say(undefined, `front matter \`references\`: ${key} has ${unknown.map((name) => `\`${name}\``).join(', ')}, which nothing reads: a source takes ${SOURCE_FIELDS.join(', ')}.`); }
+    if (title === undefined) { say(undefined, `front matter \`references\`: ${key} has no title.`); }
   }
   return problems;
 }
 
+/** Equations Word can't hold as its own, which go in as pictures. */
+function checkEquations(doc: ParsedDoc): Problem[] {
+  return [...walkTree(doc.tree)].flatMap((node): Problem[] => {
+    if (node.type !== 'math' && node.type !== 'inlineMath') { return []; }
+    const made = ommlOf(node.value, node.type === 'math');
+    const line = node.position?.start.line;
+    return 'problem' in made ? [{ severity: 'warning', message: `The maths "${node.value.trim().slice(0, 50)}" goes into Word as ${'typst' in typstMaths(node.value) ? "a picture, which can't be edited there" : 'it is written'}: ${made.problem}.`, ...(line === undefined ? {} : { line }) }] : [];
+  });
+}
+
 /** Check a document's directives. */
 export function checkDirectives(doc: ParsedDoc): Problem[] {
-  const problems: Problem[] = [...doc.notes.map((note) => ({ severity: note.severity, message: note.message, line: note.line })), ...checkFigures(doc)];
-  const planned = new Set<string>();
+  const look = resolveDocLook(doc.front);
+  const references = new References(doc.tree, doc.front, look, headingsOf(doc.tree, look));
+  const problems: Problem[] = [...doc.notes.map((note) => ({ severity: note.severity, message: note.message, line: note.line })), ...checkFigures(doc, references), ...checkReferences(doc, references), ...checkEquations(doc)];
   const say = (node: Nodes, message: string) => { const line = node.position?.start.line; problems.push({ severity: 'warning', message, ...(line === undefined ? {} : { line }) }); };
-  const later = (node: Nodes, colons: string, name: string, shows: string) => {
-    if (planned.has(name)) { return; }
-    planned.add(name);
-    say(node, `${colons}${name} has no look yet: ${shows}.`);
-  };
   /** \`where\`: the page itself, a landscape section, or inside something a page can't break in. */
   const visit = (node: Nodes, where: 'page' | 'landscape' | 'inside', box: string | undefined): void => {
     if (node.type === 'containerDirective' || node.type === 'leafDirective' || node.type === 'textDirective') {
@@ -175,17 +226,14 @@ export function checkDirectives(doc: ParsedDoc): Problem[] {
     let next = where;
     let inBox = box;
     if (node.type === 'containerDirective') {
-      if (PLANNED_NAMES.has(node.name)) { later(node, ':::', node.name, 'its content shows without it'); } else if (!CONTAINER_NAMES.includes(node.name) && !(node.name === 'column' && box === ':::columns')) { say(node, `:::${node.name} is not known, so its content shows without it: use ${NAMES.container}.`); }
+      if (!CONTAINER_NAMES.includes(node.name) && !(node.name === 'column' && box === ':::columns')) { say(node, `:::${node.name} is not known, so its content shows without it: use ${NAMES.container}.`); }
       if (node.name === 'landscape' && where !== 'page') { say(node, ':::landscape only turns the page at the top level of a document: move it out of what holds it.'); }
       for (const { message, line } of contentProblems(node)) { problems.push({ severity: 'warning', message, line: line ?? node.position?.start.line ?? 1 }); }
       next = where === 'page' && node.name === 'landscape' ? 'landscape' : 'inside';
       inBox = `:::${node.name}`;
     } else if (node.type === 'leafDirective') {
-      if (PLANNED_NAMES.has(node.name)) { later(node, '::', node.name, 'it is left out'); }
       if (node.name === 'colbreak' && box !== ':::columns') { say(node, '::colbreak only works directly in :::columns: move it there, or take it out.'); }
       if (node.name === 'pagebreak' && where === 'inside') { say(node, '::pagebreak only works at the top level of a document (or in :::landscape): move it out of what holds it.'); }
-    } else if (node.type === 'textDirective') {
-      if (PLANNED_NAMES.has(node.name)) { later(node, ':', node.name, 'its text shows as written'); }
     } else if (node.type === 'paragraph') {
       const first = node.children[0];
       const leaf = first?.type === 'text' ? /^::([A-Za-z][\w-]*)(?:\[|\{|\s*$)/.exec(first.value) : null;

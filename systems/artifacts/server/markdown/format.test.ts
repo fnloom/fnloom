@@ -127,7 +127,7 @@ describe('other spellings', () => {
     expect(found).toMatch(/:::fancy is not known.*:::landscape/);
     expect(found).toMatch(/::jump is not known.*::pagebreak/);
     expect(found).toMatch(/:sup\[…\] is not known/);
-    expect(found).toMatch(/:cite has no look yet/);
+    expect(found).toMatch(/:cite\[box\] has no source/);
   });
 
   it('says where a break or a landscape page can\'t be, and which headings the outline misses', async () => {

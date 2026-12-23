@@ -9,6 +9,8 @@ import {
   points, readLength, unknownPlaceholders, type FrontKey, type FrontMatter, type Margins, type RunningLine,
 } from '../../shared/doc-look.ts';
 import { hexColor } from '../../shared/deck-look.ts';
+import { CITATION_STYLES } from '../../shared/sources.ts';
+import { readSources } from './sources.ts';
 
 /** A key that can't be used as it is written, and why (no key: the block itself). */
 export interface FrontProblem {
@@ -171,8 +173,11 @@ export function readFields(fields: Readonly<Record<string, unknown>>): { front: 
     numbers: read('numbers', yesNo),
     headerOnFirstPage: read('headerOnFirstPage', yesNo),
     lang: read('lang', (value) => (typeof value === 'string' && /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i.test(value) ? value : new Wrong('a language tag (en, en-GB, fr)'))),
+    citations: read('citations', (value) => oneOf(value, CITATION_STYLES)),
   };
-  return { front: given(all), problems };
+  const { sources, problems: wrong } = readSources(fields['references']);
+  problems.push(...wrong.map((message) => ({ message })));
+  return { front: { ...given(all), ...(sources.length === 0 ? {} : { references: sources }) }, problems };
 }
 
 /** An object without its undefined fields. */
@@ -200,7 +205,9 @@ export function readFront(yamlText: string | undefined): { front: FrontMatter; p
   try {
     data = parseYaml(yamlText);
   } catch (error) {
-    return { front: {}, problems: [{ message: `The front matter is not valid YAML: ${error instanceof Error ? error.message.split('\n')[0] ?? '' : String(error)}` }] };
+    const said = error instanceof Error ? error.message.split('\n')[0] ?? '' : String(error);
+    // the usual slip: a title with a colon in it
+    return { front: {}, problems: [{ message: `The front matter is not valid YAML: ${said}${/mapping/i.test(said) ? ' Quote a value that holds a colon: title: "Costs: a review".' : ''}` }] };
   }
   if (data === null || data === undefined) { return { front: {}, problems: [] }; }
   const fields = fieldsOf(data);
@@ -209,12 +216,12 @@ export function readFront(yamlText: string | undefined): { front: FrontMatter; p
 }
 
 /** The known key another spelling means (`page-break-before`, `title_page`), when it isn't one itself. */
-export function misspelledKeys(yamlText: string): Array<{ written: string; key: FrontKey }> {
+export function misspelledKeys(yamlText: string): Array<{ written: string; key: string }> {
   let fields: Record<string, unknown> | undefined;
   try { fields = fieldsOf(parseYaml(yamlText)); } catch { return []; }
   const plain = (key: string) => key.toLowerCase().replace(/[-_\s]/g, '');
   return Object.keys(fields ?? {}).flatMap((written) => {
-    const key = FRONT_KEYS.find((one) => one !== written && plain(one) === plain(written));
+    const key = [...FRONT_KEYS, 'references'].find((one) => one !== written && plain(one) === plain(written));
     return key === undefined || fields?.[key] !== undefined ? [] : [{ written, key }];
   });
 }

@@ -29,6 +29,7 @@ import { images } from '@fnloom/system-images';
 import { GinObjTypeDef, ResultTable } from '@fnloom/core';
 import { ginAs } from '@fnloom/sdk';
 import { FRONT_KEYS } from './doc-look.ts';
+import { CITATION_STYLES } from './sources.ts';
 import { SHEET_CHARTS } from './sheet.ts';
 import { BORDER_SIDES, BORDER_STYLES, CELL_FONTS, COMPARE_OPS, ICON_SETS, TABLE_LOOKS } from './sheet-style.ts';
 import {
@@ -125,6 +126,7 @@ const DocStyleArgs = {
   numbers: g.field(g.optional(g.bool()), { docs: 'Page numbers in the footer (on unless a header or footer says otherwise).' }),
   headerOnFirstPage: g.field(g.optional(g.bool()), { docs: 'The header on the first page too (default false).' }),
   remove: g.field(g.optional(g.list(g.enum(FRONT_KEYS), { minLength: 1 })), { docs: 'Settings to take out, so the theme\'s own show again: ["accent", "footer"].' }),
+  citations: g.field(g.optional(g.enum(CITATION_STYLES)), { docs: 'How the text cites its sources: author-date (Smith, 2004) or numeric [1].' }),
   lang: g.field(g.optional(g.text({ minLength: 2, maxLength: 12 })), { docs: 'The text\'s language: en, en-GB, fr.' }),
 };
 /** What an import made of a file, a line for each kind of thing with how many and where. */
@@ -675,7 +677,7 @@ export const artifacts = system('artifacts', {
       doc_outline: fn({
         group: 'documents',
         description: 'A document\'s outline: every heading with its section key, level, words, embeds, figures, tables and callouts, its id and whether it starts a page, the total words, and everything with an id. A cheap map of a long document.',
-        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0; `labels` lists the figures, tables and headings with an id ({#costs}) and what each is called ("Table 1").',
+        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0; A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1").',
         args: g.obj({ id: IdArg }),
         returns: g.obj({
           artifact: ArtifactView,
@@ -684,7 +686,7 @@ export const artifacts = system('artifacts', {
           preamble: g.num({ min: 0, whole: true }),
           sections: g.list(g.obj({ key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }),
             id: g.optional(g.text()), pageBreak: g.optional(g.bool()), figures: g.optional(g.num({ min: 1, whole: true })), tables: g.optional(g.num({ min: 1, whole: true })), callouts: g.optional(g.num({ min: 1, whole: true })) })),
-          labels: g.optional(g.list(g.obj({ id: g.text(), kind: g.enum(['figure', 'table', 'section']), text: g.text(), caption: g.optional(g.text()) }))),
+          labels: g.optional(g.list(g.obj({ id: g.text(), kind: g.enum(['figure', 'table', 'section', 'equation', 'callout']), text: g.text(), caption: g.optional(g.text()) }))),
         }),
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000' } }],
         status: phases('Outlining {args.id}…', 'Outlined {output.artifact.title}', 'Outlining {args.id} failed', 'Outlining documents'),
@@ -694,10 +696,10 @@ export const artifacts = system('artifacts', {
       doc_read_section: fn({
         group: 'documents',
         description: 'One section of a document as Markdown (its heading and text, with its sub-sections unless `children` is false).',
-        instructions: 'Use it to read part of a long document before changing it. `section` is a key from artifacts/doc_outline ("Results > Q3"), or a heading\'s text when only one heading has it, or "(root)" for the text before the first heading.',
+        instructions: 'Use it to read part of a long document before changing it. `section` is a key from artifacts/doc_outline ("Results > Q3"), its heading\'s id ("#results"), a heading\'s text when only one heading has it, or "(root)" for the text before the first heading.',
         args: g.obj({
           id: IdArg,
-          section: g.field(g.text({ minLength: 1 }), { docs: 'The section key.' }),
+          section: g.field(g.text({ minLength: 1 }), { docs: 'The section key, or #id.' }),
           children: g.field(g.optional(g.bool()), { docs: 'With its sub-sections (default true).' }),
         }),
         returns: g.obj({ section: g.text(), markdown: hub.types.LongText, words: g.num({ min: 0, whole: true }), version: g.num({ min: 1, whole: true }) }),
@@ -712,7 +714,7 @@ export const artifacts = system('artifacts', {
         instructions: 'Use it to rewrite a section ("redo the timeline"). `markdown` is the section\'s new text without its heading when `keepHeading` is true (the default), or with a heading of your own when false. Sub-sections are replaced too, so include any you keep. An empty `markdown` with keepHeading false removes the section.',
         args: g.obj({
           id: IdArg,
-          section: g.field(g.text({ minLength: 1 }), { docs: 'The section key.' }),
+          section: g.field(g.text({ minLength: 1 }), { docs: 'The section key, or #id.' }),
           markdown: g.field(hub.types.LongText, { docs: 'The new text.' }),
           keepHeading: g.field(g.optional(g.bool()), { docs: 'Keep the heading (default true).' }),
           expect: ExpectArg,
@@ -731,10 +733,10 @@ export const artifacts = system('artifacts', {
       doc_insert: fn({
         group: 'documents',
         description: 'Insert Markdown into a document: at its start, at its end, or after a section (and its sub-sections). Returns the new version and its check.',
-        instructions: 'Use it to add a section or a paragraph. `after` is "start", "end" or a section key from artifacts/doc_outline. Give the new section its own heading at the right level.',
+        instructions: 'Use it to add a section or a paragraph. `after` is "start", "end" or a section key (or "#id") from artifacts/doc_outline. Give the new section its own heading at the right level.',
         args: g.obj({
           id: IdArg,
-          after: g.field(g.text({ minLength: 1 }), { docs: 'start, end, or a section key.' }),
+          after: g.field(g.text({ minLength: 1 }), { docs: 'start, end, a section key, or #id.' }),
           markdown: g.field(hub.types.LongText, { docs: 'What to insert.' }),
           expect: ExpectArg,
         }),
@@ -749,7 +751,7 @@ export const artifacts = system('artifacts', {
       doc_move_section: fn({
         group: 'documents',
         description: 'Move a section of a document (with its sub-sections) to the start, the end, or after another section. Returns the new version and its check.',
-        instructions: 'Use it to reorder a document. `section` is the key of the section to move; `after` is "start", "end" or another section\'s key (not one inside the section moved).',
+        instructions: 'Use it to reorder a document. `section` is the key (or "#id") of the section to move; `after` is "start", "end" or another section\'s (not one inside the section moved).',
         args: g.obj({
           id: IdArg,
           section: g.field(g.text({ minLength: 1 }), { docs: 'The section to move.' }),
@@ -1450,7 +1452,7 @@ export const artifacts = system('artifacts', {
           '## The Markdown a document may hold',
           '',
           '- CommonMark with tables, task lists (- [ ] / - [x]), strikethrough, footnotes ([^1]).',
-          '- Maths as LaTeX: $E = mc^2$ inline, $$ … $$ on its own lines.',
+          '- Maths as LaTeX: $E = mc^2$ inline, $$ … $$ on its own lines; $$ {#an-id} as the first line numbers the equation.',
           '- YAML front matter between --- lines: title, author, date, theme, and its page and look (below).',
           '- A diagram: a ```mermaid fence with Mermaid in it.',
           '- A widget (a live chart or table): a ```widget fence holding JSON: {"widget": "widgets/sales_by_month", "args": {"region": "West"}} for a saved widget, {"spec": {…a widget spec…}} written inline, or {"sheet": "<a sheet artifact\'s id>", "range": "Budget!A1:B7", "chart": "bar", "title": "Spending"} for a chart of a sheet\'s range (bar, stacked, percent, horizontal, stacked-horizontal, labels, line, smooth, area, pie, doughnut, waterfall, pareto, mixed or radar; with "colors", "legend", "axis" and "labels" as artifacts/sheet_chart takes them). It draws live in the app and is frozen into exports with the data of that moment.',
@@ -1492,7 +1494,17 @@ export const artifacts = system('artifacts', {
           '| Callout | > [!note], > [!tip], > [!important], > [!warning] or > [!caution], with a title after it if wanted |',
           '| Contents | ::toc or ::toc{depth=2}, somewhere else than after the title |',
           '| Heading | ## Words {#an-id}, {.unnumbered} |',
+          '| Reference | :ref[an-id] says what has that id (Figure 2, Table 1, Section 3.1, Equation 4, a callout\'s title) and links to it, in every export; [your words](#an-id) links in your own words |',
+          '| Citation | :cite[smith04], :cite[smith04, p. 3; lee10], or :cite[smith04]{.text} for Smith (2004) in the sentence; ::bibliography lists the sources cited |',
           '| Words | :mark[highlighted], :kbd[Ctrl+S], :span[…]{.smallcaps}, :span[…]{color=accent size=small} (or color="#b91c1c", size=large) |',
+          '',
+          'Sources stand in the front matter, each under the key you cite it by. Only use sources you were given or have read. An organisation\'s name has no comma; the other fields are volume, issue, pages, publisher, doi and note:',
+          '',
+          '```',
+          'citations: author-date   # or numeric: [1]',
+          'references:',
+          '  smith04: {author: "Smith, Jane; Lee, Bo", title: "The title", year: 2004, in: "The journal or book", url: "https://…"}',
+          '```',
           '',
           'A container that holds another opens and closes with one more colon (:::: around :::).',
           '',
