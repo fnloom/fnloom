@@ -14,6 +14,7 @@ import { slideDesign } from './design.ts';
 import { checkDeck, insertSlide, makeDeckFile, parseDeck, readSlide, replaceSlide, setDeckBrand, setDeckStyle } from './index.ts';
 import { makeSlides } from './make.ts';
 import { dropDanglingOverrides, dropUndefinedAxisIds } from './pptx-tidy.ts';
+import { compileTypst } from '../render/offload.ts';
 import { deckTypst } from './typst.ts';
 
 const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#0ea5e9"/></svg>';
@@ -324,7 +325,7 @@ describe('the renderers', () => {
     expect(source).toContain('radius: 50%');
     expect(source).toContain('[Pro tip]');
     expect(source).toContain('calc.even(y)');
-    expect(source).toContain('#block(width: 480pt');
+    expect(source).toContain('block(width: 480pt');
     const pdf = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pdf' }, outside());
     if ('problem' in pdf) { throw new Error(pdf.problem); }
     expect(pdf.pages).toBe(10);
@@ -369,6 +370,16 @@ describe('the renderers', () => {
     const captions = async (source: string) => { const { front, slides } = parseDeck(source); return (await makeSlides(front, slides, outside())).flatMap((one) => [...one.embeds.fences.values()].map((drawn) => 'problem' in drawn ? drawn.problem : drawn.caption)); };
     expect(await captions(fence(''))).toEqual(['Costs · data as of 2026-12-01 00:00 UTC']);
     expect(await captions(fence(',"asOf":false'))).toEqual(['Costs']);
+  });
+
+  it('leave more room under a title, as far as the slide has any', async () => {
+    const lines = (count: number) => `# A title\n\n${Array.from({ length: count }, (_unused, index) => `- Line ${String(index + 1)}`).join('\n')}\n`;
+    const { front, slides } = parseDeck(`${lines(3)}\n---\n\n${lines(16)}`);
+    const typst = deckTypst(front, (await makeSlides(front, slides, outside())).map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source;
+    const { svgs } = await compileTypst(typst);
+    // where each line of a slide stands, from the top: the title, then its list
+    const second = (svg: string | undefined) => { const tops = [...new Set([...(svg ?? '').matchAll(/<g class="typst-text" transform="matrix\(1 0 0 -1 [\d.]+ ([\d.]+)\)"/g)].map((match) => Math.round(Number(match[1]))))].sort((a, b) => a - b); return (tops[1] ?? 0) - (tops[0] ?? 0); };
+    expect([second(svgs[0]), second(svgs[1])]).toEqual([46, 32]);
   });
 
   it('give titles their own colour, but for a slide with one of its own or a background it can\'t be read on', async () => {
