@@ -6,16 +6,18 @@
  * footer, slide number and logo live on slide masters (one for title slides without the brand when it skips them);
  * a slide's own background, a gradient (a picture, since PowerPoint backgrounds here are a colour or a picture), a
  * backdrop with its dimming and a split picture are on the slide. Each layout places its boxes as the PDF does;
- * speaker notes go in the notes. Heights are estimated from the text (PowerPoint lays text out itself), so the
- * check's fullness, measured by Typst, is what says a slide is too full. Maths is kept as its LaTeX text.
+ * speaker notes go in the notes. The fonts are ones every Office has (a PowerPoint file holds none), and heights are
+ * worked out from their widths (`fit.ts`; PowerPoint lays text out itself): text that fits the slide in the deck's own
+ * fonts and not in Office's is set a little smaller. The check's fullness, measured by Typst, says a slide is too full. Maths is kept as its LaTeX text.
  */
 import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
-import { boxColors, calloutColors, panelLook, PPT_STAND_INS, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, type Fill, type FontFace, type Look, type TableLook } from '../../shared/deck-look.ts';
 import { plainText } from '../markdown/parse.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
 import { designLook, type Segment } from './design.ts';
+import { LINE, wrapped, type SetText } from './fit.ts';
 import type { MadeSlide, ReadPicture, SheetChart, SheetCharts } from './make.ts';
 import type { DeckFront } from './parse.ts';
 import { tidyPptx } from './pptx-tidy.ts';
@@ -31,6 +33,14 @@ const IN = 1 / 72;
 const PARAGRAPH_GAP = 6;
 /** The size of a chart's axis, legend and value labels, in points. */
 const CHART_LABELS = 12;
+/** How far a list's marks and each of its levels indent, in points (pptxgenjs's own). */
+const INDENT = 27;
+/** The room inside a table's cells, in inches. */
+const CELL = 0.05;
+/** How much smaller text may be set to fit its room, tried in order. */
+const SMALLER = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7] as const;
+/** What counts as over the edge, in inches. */
+const OVER = 0.02;
 
 /** A colour as PowerPoint takes it. */
 function hex(color: string): string {
@@ -107,6 +117,34 @@ interface Box {
   readonly bottom: number;
 }
 
+/** What a slide is drawn on: pptxgenjs's slide, or nothing when only the room is asked for. */
+interface Drawing {
+  addText(...given: Parameters<Slide['addText']>): unknown;
+  addTable(...given: Parameters<Slide['addTable']>): unknown;
+  addImage(...given: Parameters<Slide['addImage']>): unknown;
+  addChart(...given: Parameters<Slide['addChart']>): unknown;
+}
+const nothing = (): undefined => undefined;
+const NOWHERE: Drawing = { addText: nothing, addTable: nothing, addImage: nothing, addChart: nothing };
+
+/** The pieces of runs as they are set in a font, for their width. */
+function setIn(runs: readonly TextProps[], font: string, bold: boolean): SetText[] {
+  return runs.map(({ text = '', options }) => ({ text: options?.breakLine === true && text === '' ? '\n' : text, font: options?.fontFace ?? font, bold: bold || options?.bold === true }));
+}
+
+/** A title's size (its own, or the largest smaller one whose words and lines fit) and height, in points and inches. */
+function fitTitle(runs: readonly TextProps[], font: string, points: number, width: number, most: number): { readonly points: number; readonly h: number } {
+  const pieces = setIn(runs, font, true);
+  let fitted = { points, h: 0 };
+  for (const factor of SMALLER) {
+    const size = Math.round(points * factor * 10) / 10;
+    const { lines, cut } = wrapped(pieces, size, width / IN);
+    fitted = { points: size, h: lines * size * LINE * IN };
+    if (!cut && fitted.h <= most) { break; }
+  }
+  return fitted;
+}
+
 /** How a flow's text is set: its size and the options every text box gets. */
 interface FlowOptions {
   readonly size?: number;
@@ -117,7 +155,7 @@ interface FlowOptions {
 
 /** Writes one slide's content into PowerPoint objects. */
 class SlideWriter {
-  readonly #slide: Slide;
+  readonly #slide: Drawing;
   #look: Look;
   readonly #pictures: SlidePictures;
   readonly #charts: SheetCharts;
@@ -127,8 +165,14 @@ class SlideWriter {
   #textHeight = 0;
   #size = 22;
   #quoteColor: string;
+  /** What headings are made smaller by, with the rest of the text. */
+  #factor = 1;
+  /** The room inside the filled box the text goes in, in points. */
+  #pad = 0;
+  /** Whether some text didn't fit the room it had. */
+  #over = false;
 
-  constructor(slide: Slide, look: Look, pictures: SlidePictures, charts: SheetCharts, notes: string[], align: 'left' | 'center') {
+  constructor(slide: Drawing, look: Look, pictures: SlidePictures, charts: SheetCharts, notes: string[], align: 'left' | 'center') {
     this.#slide = slide;
     this.#look = look;
     this.#quoteColor = look.dim;
@@ -181,10 +225,9 @@ class SlideWriter {
 
   /** Add a paragraph's runs to the open text box. */
   paragraph(runs: TextProps[], options: TextOptions, width: number, size = this.#size): void {
-    const chars = runs.reduce((sum, run) => sum + (run.text ?? '').length, 0);
-    const perLine = Math.max(10, (width / IN) / (size * 0.5));
-    const lines = Math.max(1, Math.ceil(chars / perLine));
-    this.#textHeight += (lines * size * 1.25 + PARAGRAPH_GAP) * IN;
+    const inset = 2 * this.#pad + (options.bullet === undefined ? 0 : INDENT * (1 + (options.indentLevel ?? 0)));
+    const { lines } = wrapped(setIn(runs, options.fontFace ?? this.#look.font.ppt, false), size, width / IN - inset);
+    this.#textHeight += (lines * size * LINE + (options.paraSpaceAfter ?? PARAGRAPH_GAP)) * IN;
     const shaped = (runs.length === 0 ? [{ text: '' }] : runs).map((run, index, all): TextProps => ({
       text: run.text ?? '',
       options: { ...run.options, ...options, ...(size === this.#size ? {} : { fontSize: size }), ...(index === all.length - 1 ? { breakLine: true } : {}) },
@@ -196,7 +239,9 @@ class SlideWriter {
   flushText(box: Box, extra: TextOptions = {}, pad = 0): void {
     if (this.#text.length === 0) { return; }
     // a filled box ends at its last line, without the room a paragraph leaves for the next one
-    const h = Math.min(Math.max(this.#textHeight + (pad === 0 ? 0 : pad * 2 - PARAGRAPH_GAP) * IN, 0.4), Math.max(0.4, box.bottom - box.y));
+    const wanted = Math.max(this.#textHeight + (pad === 0 ? 0 : pad * 2 - PARAGRAPH_GAP) * IN, 0.4);
+    const h = Math.min(wanted, Math.max(0.4, box.bottom - box.y));
+    this.#over ||= wanted - PARAGRAPH_GAP * IN > h + OVER;
     this.#slide.addText(this.#text, {
       x: box.x, y: box.y, w: box.w, h, valign: 'top', fontSize: this.#size, fontFace: this.#look.font.ppt, color: hex(this.#look.text),
       paraSpaceAfter: PARAGRAPH_GAP, margin: pad, align: this.#align, ...extra,
@@ -216,7 +261,7 @@ class SlideWriter {
         if (child.type === 'paragraph') {
           const runs = this.runs(child.children);
           if (first && mark !== '') { runs.unshift({ text: mark }); }
-          this.paragraph(runs, first ? { bullet, indentLevel: level, ...(numbered ? { paraSpaceAfter: 12 } : {}) } : { indentLevel: level + 1 }, box.w - level * 0.4);
+          this.paragraph(runs, first ? { bullet, indentLevel: level, ...(numbered ? { paraSpaceAfter: 12 } : {}) } : { indentLevel: level + 1 }, box.w);
           first = false;
         } else if (child.type === 'list') {
           this.list(child, box, level + 1);
@@ -252,10 +297,12 @@ class SlideWriter {
       };
     }));
     const size = Math.max(11, this.#size - 4);
-    const h = rows.length * (size * 1.9 * IN);
+    const across = box.w / Math.max(1, ...rows.map((row) => row.length)) - 2 * CELL;
+    // a row is as tall as its tallest cell
+    const h = rows.reduce((sum, row, index) => sum + 2 * CELL + Math.max(1, ...row.map((cell) => wrapped([{ text: cell.text, font: theme.font.ppt, bold: index === 0 }], size, across / IN).lines)) * size * LINE * IN, 0);
     this.#slide.addTable(rows, {
       x: box.x, y: box.y, w: box.w, fontSize: size, fontFace: theme.font.ppt, color: hex(theme.text),
-      ...(look === 'minimal' || look === 'striped' ? {} : { border: { type: 'solid', pt: look === 'grid' ? 0.9 : 0.5, color: hex(theme.rule) } }), margin: 0.05,
+      ...(look === 'minimal' || look === 'striped' ? {} : { border: { type: 'solid', pt: look === 'grid' ? 0.9 : 0.5, color: hex(theme.rule) } }), margin: CELL,
     });
     box.y += h + 0.15;
   }
@@ -264,8 +311,10 @@ class SlideWriter {
   code(value: string, box: Box): void {
     this.flushText(box);
     const size = Math.max(10, this.#size - 6);
-    const lines = value.split('\n');
-    const h = Math.min(box.bottom - box.y, lines.length * size * 1.25 * IN + 0.2);
+    const { lines } = wrapped([{ text: value, font: 'Consolas' }], size, box.w / IN - 12);
+    const wanted = lines * size * LINE * IN + 0.2;
+    const h = Math.min(box.bottom - box.y, wanted);
+    this.#over ||= wanted > h + OVER;
     this.#slide.addText(value, {
       x: box.x, y: box.y, w: box.w, h: Math.max(0.3, h), fontFace: 'Consolas', fontSize: size, color: hex(this.#look.text),
       fill: { color: hex(this.#look.code) }, valign: 'top', margin: 6,
@@ -319,14 +368,14 @@ class SlideWriter {
       catAxisLabelFontSize: CHART_LABELS, valAxisLabelFontSize: CHART_LABELS, catAxisLabelColor: hex(look.dim), valAxisLabelColor: hex(look.dim), catAxisLabelFontFace: look.font.ppt, valAxisLabelFontFace: look.font.ppt,
       valGridLine: { color: hex(look.rule), size: 0.5 }, catGridLine: { style: 'none' as const },
       ...(format === undefined ? {} : { valAxisLabelFormatCode: format }),
-      ...(chart.axis.title === undefined ? {} : { showValAxisTitle: true, valAxisTitle: chart.axis.title, valAxisTitleColor: hex(look.dim) }),
+      ...(chart.axis.title === undefined ? {} : { showValAxisTitle: true, valAxisTitle: chart.axis.title, valAxisTitleColor: hex(look.dim), valAxisTitleFontFace: look.font.ppt }),
       ...(chart.axis.min === undefined ? {} : { valAxisMinVal: chart.axis.min }), ...(chart.axis.max === undefined ? {} : { valAxisMaxVal: chart.axis.max }),
     };
     this.#slide.addChart(chart.kind, series, {
       x: box.x, y: box.y, w: box.w, h,
       chartColors: chart.colors.map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 16,
       showLegend: legend !== undefined, ...(legend === undefined ? {} : { legendPos: legend }), legendFontSize: CHART_LABELS, legendColor: hex(look.dim), legendFontFace: look.font.ppt,
-      ...(chart.labels ? { showValue: !round, showPercent: round, dataLabelFontSize: CHART_LABELS, dataLabelColor: hex(round ? '#ffffff' : look.text), ...(format === undefined || round ? {} : { dataLabelFormatCode: format }) } : {}),
+      ...(chart.labels ? { showValue: !round, showPercent: round, dataLabelFontSize: CHART_LABELS, dataLabelFontFace: look.font.ppt, dataLabelColor: hex(round ? '#ffffff' : look.text), ...(format === undefined || round ? {} : { dataLabelFormatCode: format }) } : {}),
       ...(chart.kind === 'bar' ? { barDir: chart.horizontal ? 'bar' : 'col', barGrouping: chart.grouping === 'percent' ? 'percentStacked' : chart.grouping, ...(chart.grouping === 'clustered' ? {} : { barOverlap: 100 }) } : {}),
       ...(chart.kind === 'area' && chart.grouping !== 'clustered' ? { barGrouping: chart.grouping === 'percent' ? 'percentStacked' : 'stacked' } : {}),
       ...(chart.kind === 'line' && chart.smooth ? { lineSmooth: true } : {}),
@@ -341,7 +390,7 @@ class SlideWriter {
   block(node: RootContent, box: Box, room = Number.POSITIVE_INFINITY): void {
     switch (node.type) {
       case 'heading': {
-        const size = this.scaled(node.depth <= 1 ? 28 : node.depth === 2 ? 24 : 22);
+        const size = this.scaled((node.depth <= 1 ? 28 : node.depth === 2 ? 24 : 22) * this.#factor);
         this.paragraph(this.runs(node.children, { bold: true }), { fontFace: this.#look.heading.ppt }, box.w, size);
         return;
       }
@@ -394,18 +443,24 @@ class SlideWriter {
         case 'callout': {
           this.flushText(box, extra);
           const colors = calloutColors(segment.callout, this.#look);
+          const outside = this.#pad;
+          this.#pad = 8;
           this.paragraph([this.run(segment.title === '' ? colors.label : segment.title, { bold: true })], { color: hex(colors.color) }, box.w, Math.max(11, this.#size - 6));
           for (const node of segment.nodes) { this.block(node, box, room); }
-          this.flushText(box, { ...extra, fill: { color: hex(colors.fill) }, line: { color: hex(colors.color), width: 1.5 } }, 8);
+          this.flushText(box, { ...extra, fill: { color: hex(colors.fill) }, line: { color: hex(colors.color), width: 1.5 } }, this.#pad);
+          this.#pad = outside;
           break;
         }
         case 'box': {
           this.flushText(box, extra);
           const colors = boxColors(segment.tone, this.#look);
           const outer = this.#look;
+          const outside = this.#pad;
+          this.#pad = 10;
           this.#look = panelLook(outer, colors);
           this.segments(segment.inner, box, room, {}, numbered);
-          this.flushText(box, { ...extra, color: hex(colors.text), fill: { color: hex(colors.fill) }, shape: 'roundRect', rectRadius: 0.12 }, 10);
+          this.flushText(box, { ...extra, color: hex(colors.text), fill: { color: hex(colors.fill) }, shape: 'roundRect', rectRadius: 0.12 }, this.#pad);
+          this.#pad = outside;
           this.#look = outer;
           break;
         }
@@ -413,9 +468,16 @@ class SlideWriter {
     }
   }
 
-  /** A column's segments flowed down a box, pictures sharing the room left. */
+  /** A column's segments flowed down a box, set smaller when they wouldn't fit it otherwise. */
   flow(segments: readonly Segment[], box: Box, options: FlowOptions & { numbered?: boolean } = {}): void {
-    this.#size = this.scaled(options.size ?? 22);
+    const fits = (factor: number): boolean => new SlideWriter(NOWHERE, this.#look, this.#pictures, this.#charts, [], this.#align).#fill(segments, { ...box }, options, factor);
+    this.#fill(segments, box, options, SMALLER.find(fits) ?? SMALLER.at(-1) ?? 1);
+  }
+
+  /** Segments flowed down a box, pictures sharing the room left; whether they all fit it. */
+  #fill(segments: readonly Segment[], box: Box, options: FlowOptions & { numbered?: boolean }, factor: number): boolean {
+    this.#factor = factor;
+    this.#size = this.scaled((options.size ?? 22) * factor);
     const nodes = segments.flatMap((segment) => (segment.kind === 'flow' || segment.kind === 'callout' ? segment.nodes : []));
     const pictures = nodes.filter((node) => (node.type === 'code' && (node.lang === 'mermaid' || node.lang === 'widget')) || (node.type === 'paragraph' && node.children.length === 1 && node.children[0]?.type === 'image')).length;
     // pictures leave some room for the text beside them, when there is any
@@ -423,6 +485,8 @@ class SlideWriter {
     this.#quoteColor = options.quote === true ? this.#look.text : this.#look.dim;
     this.segments(segments, box, room, options.extra ?? {}, options.numbered === true);
     this.flushText(box, options.extra ?? {});
+    // what was placed last left its gap under it
+    return !this.#over && box.y - 0.15 <= box.bottom + OVER;
   }
 }
 
@@ -540,25 +604,29 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     if (layout === 'title' || layout === 'title-image' || layout === 'big-number') {
       const big = layout === 'big-number';
       if (titleRuns.length > 0) {
-        const h = big ? writer.scaled(110) * 1.3 * IN : 1.2;
+        const title = fitTitle(titleRuns, look.heading.ppt, writer.scaled(big ? 110 : 44), w0, height / 2 - 0.2);
+        const h = Math.max(big ? writer.scaled(110) * 1.3 * IN : 1.2, title.h);
         slide.addText(titleRuns, {
-          x: x0, y: height / 2 - h, w: w0, h, fontSize: writer.scaled(big ? 110 : 44), bold: true, fontFace: look.heading.ppt,
+          x: x0, y: height / 2 - h, w: w0, h, fontSize: title.points, bold: true, fontFace: look.heading.ppt,
           color: big ? titleColor : hex(look.text), align, valign: 'bottom', margin: 0,
         });
       }
       writer.flow(body, { x: x0, y: height / 2 + 0.15, w: w0, bottom }, { size: big ? 26 : 24, extra: { align, color: hex(look.dim) } });
     } else if (layout === 'section') {
       slide.addShape('rect', { x: x0, y: height / 2 - 1, w: 0.09, h: 2, fill: { color: hex(look.accent) }, line: { color: hex(look.accent) } });
-      if (titleRuns.length > 0) { slide.addText(titleRuns, { x: x0 + 0.35, y: height / 2 - 1, w: w0 - 0.35, h: 1.1, fontSize: writer.scaled(40), bold: true, fontFace: look.heading.ppt, color: hex(look.text), valign: 'bottom', margin: 0 }); }
+      if (titleRuns.length > 0) {
+        const title = fitTitle(titleRuns, look.heading.ppt, writer.scaled(40), w0 - 0.35, height / 2 - 0.2);
+        const h = Math.max(1.1, title.h);
+        slide.addText(titleRuns, { x: x0 + 0.35, y: height / 2 + 0.1 - h, w: w0 - 0.35, h, fontSize: title.points, bold: true, fontFace: look.heading.ppt, color: hex(look.text), valign: 'bottom', margin: 0 });
+      }
       writer.flow(body, { x: x0 + 0.35, y: height / 2 + 0.15, w: w0 - 0.35, bottom }, { size: 22, extra: { color: hex(look.dim) } });
     } else {
       let y = top;
       if (titleRuns.length > 0) {
         // a long title wraps, and the body starts under its last line
-        const points = writer.scaled(32);
-        const chars = titleRuns.reduce((sum, run) => sum + (run.text ?? '').length, 0);
-        const h = Math.max(1, Math.ceil((chars * points * 0.5 * IN) / w0)) * points * 1.2 * IN + 0.05;
-        slide.addText(titleRuns, { x: x0, y: top, w: w0, h, fontSize: points, bold: true, fontFace: look.heading.ppt, color: titleColor, valign: 'top', margin: 0, align });
+        const title = fitTitle(titleRuns, look.heading.ppt, writer.scaled(32), w0, height * 0.35);
+        const h = title.h + 0.05;
+        slide.addText(titleRuns, { x: x0, y: top, w: w0, h, fontSize: title.points, bold: true, fontFace: look.heading.ppt, color: titleColor, valign: 'top', margin: 0, align });
         y = top + h + 0.15;
       }
       const columns = columnCount(layout);
@@ -586,8 +654,8 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
   const out = tidyPptx(written, deckLook);
   const notes: string[] = [];
   if (seen.includes('maths')) { notes.push('PowerPoint holds the maths as its LaTeX text.'); }
-  const named = [...new Set([deckLook.font.ppt, deckLook.heading.ppt])].filter((name) => PPT_STAND_INS[name] !== undefined);
-  if (named.length > 0) { notes.push(`The PowerPoint file names its fonts (${named.join(', ')}); a computer without them shows ${named.map((name) => PPT_STAND_INS[name] ?? 'a stand-in').join(' / ')} instead.`); }
+  const swapped = [...new Set([deckLook.font, deckLook.heading])].map((face: FontFace) => `${face.ppt} for ${face.name}`);
+  notes.push(`The PowerPoint file uses fonts every Office has: ${swapped.join(', ')}.`);
   if (made.some((one) => one.design.fill?.kind === 'gradient') || deckLook.fill.kind === 'gradient') { notes.push('PowerPoint holds gradient backgrounds as pictures.'); }
   if (logo !== undefined && 'problem' in logo) { notes.push(logo.problem); }
   return { bytes: out, notes };
@@ -603,8 +671,10 @@ function comparisonColumn(slide: Slide, writer: SlideWriter, segments: readonly 
   if (head !== undefined) {
     // on the accent band a link keeps the band's text colour
     const runs = writer.runs(head.children, { bold: true }).map((run): TextProps => ({ ...run, options: { ...run.options, color: hex(look.onAccent) } }));
-    slide.addText(runs, { x: box.x + 0.12, y, w: box.w - 0.24, h: 0.55, fill: { color: hex(look.accent) }, color: hex(look.onAccent), fontSize: writer.scaled(20), fontFace: look.heading.ppt, margin: 6, shape: 'roundRect', rectRadius: 0.08, valign: 'middle' });
-    y += 0.7;
+    const title = fitTitle(runs, look.heading.ppt, writer.scaled(20), box.w - 0.24 - 12 * IN, 1.2);
+    const h = Math.max(0.55, title.h + 12 * IN);
+    slide.addText(runs, { x: box.x + 0.12, y, w: box.w - 0.24, h, fill: { color: hex(look.accent) }, color: hex(look.onAccent), fontSize: title.points, fontFace: look.heading.ppt, margin: 6, shape: 'roundRect', rectRadius: 0.08, valign: 'middle' });
+    y += h + 0.15;
   }
   writer.flow(rest, { x: box.x + 0.18, y, w: box.w - 0.36, bottom: box.bottom - 0.1 }, { size: 20 });
 }

@@ -6,8 +6,9 @@
  */
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { boxColors, calloutColors, contrast, contrastOn, DECK_THEMES, hexColor, panelLook, readDim, readFill, readPictureAlt, resolveLook, THEME_PRESETS } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, contrast, contrastOn, DECK_FONTS, DECK_THEMES, FONT_FACES, hexColor, panelLook, pptFontScheme, readDim, readFill, readPictureAlt, readPptFontScheme, resolveLook, THEME_PRESETS, type FontKey } from '../../shared/deck-look.ts';
 import type { CheckDeps } from '../check.ts';
+import { readImportHere } from '../import/read.ts';
 import { parseSlide } from '../markdown/parse.ts';
 import type { Outside } from '../pipeline.ts';
 import { slideDesign } from './design.ts';
@@ -372,14 +373,51 @@ describe('the renderers', () => {
     expect(theme).toContain('<a:dk1><a:srgbClr val="2D2A26"/></a:dk1>');
     expect(theme).toContain('<a:lt1><a:srgbClr val="F6F1E7"/></a:lt1>');
     expect(theme).toContain('<a:accent1><a:srgbClr val="0F766E"/></a:accent1>');
-    expect(theme).toContain('<a:latin typeface="Barlow Condensed"/>');
+    expect(theme).toContain('<a:fontScheme name="Deck (condensed, serif)"><a:majorFont><a:latin typeface="Arial Narrow"/>');
     expect(entries.get('ppt/slides/slide6.xml')).toContain('Pro tip');
-    expect(made.notes.join('\n')).toMatch(/names its fonts \(Lora, Barlow Condensed\)[\s\S]*gradient backgrounds as pictures/);
+    expect(made.notes.join('\n')).toMatch(/fonts every Office has: Georgia for Lora, Arial Narrow for Barlow Condensed\.[\s\S]*gradient backgrounds as pictures/);
     const pictures = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx', charts: 'picture' }, outside());
     expect('problem' in pictures ? [] : [...zipEntries(pictures.bytes).keys()].filter((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name))).toEqual([]);
     const unread = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx' }, outside({ sheetTable: () => Promise.resolve({ problem: 'no such sheet' }) }));
     expect('problem' in unread ? '' : unread.notes.join('\n')).toMatch(/went in as a picture: no such sheet/);
   });
+
+  it('name only fonts every Office has in PowerPoint, and come back from it with their own', async () => {
+    const office = new Set(['Arial', 'Georgia', 'Trebuchet MS', 'Arial Narrow', 'Consolas']);
+    const slides = DECK.slice(DECK.indexOf('---', 4) + 3);
+    const picks = [...DECK_THEMES.map((theme) => ({ front: `theme: ${theme}`, ...THEME_PRESETS[theme] })), ...DECK_FONTS.map((font) => ({ front: `font: ${font}\nheadingFont: ${font}`, font, heading: font }))];
+    for (const { front, font, heading } of picks) {
+      const made = await makeDeckFile({ title: 'Tour', source: `---\ntitle: Tour\nfooter: ACME\n${front}\n---${slides}`, format: 'pptx' }, outside());
+      if ('problem' in made) { throw new Error(made.problem); }
+      const named = [...zipEntries(made.bytes)].filter(([name]) => name.endsWith('.xml')).flatMap(([, xml]) => [...xml.matchAll(/<a:(?:latin|ea|cs|sym|buFont)\b[^>]*\btypeface="([^"+]+)"/g)].map((match) => match[1] ?? ''));
+      expect(named).toContain(FONT_FACES[font].ppt);
+      expect(named).toContain(FONT_FACES[heading].ppt);
+      expect(named.filter((name) => !office.has(name))).toEqual([]);
+      const own = (key: FontKey) => (key === 'book' ? 'serif' : key);
+      expect((await readImportHere('tour.pptx', made.bytes)).look).toMatchObject({ font: own(font), headingFont: own(heading), fontName: FONT_FACES[font].name });
+    }
+    // one whose fonts were changed in PowerPoint has the fonts it was given
+    expect(readPptFontScheme('Office')).toBeUndefined();
+    expect(readPptFontScheme('Deck (wide, sans)')).toBeUndefined();
+    expect(readPptFontScheme(pptFontScheme(FONT_FACES.rounded, FONT_FACES.book))).toEqual({ heading: FONT_FACES.rounded, body: FONT_FACES.book });
+  }, 240_000);
+
+  it('set a slide\'s text smaller in PowerPoint only when its font there takes more room than the slide has', async () => {
+    const line = 'Every team that invites a second person in its first week stays about four times as often as one that does not';
+    const sizes = async (lines: number, front: string) => {
+      const made = await makeDeckFile({ title: 'Fit', source: `---\n${front}\n---\n# Fit\n\n${Array.from({ length: lines }, () => `- ${line}`).join('\n')}\n`, format: 'pptx' }, outside());
+      if ('problem' in made) { throw new Error(made.problem); }
+      const xml = zipEntries(made.bytes).get('ppt/slides/slide1.xml') ?? '';
+      const [, body = ''] = /name="Text 1"([\s\S]*?)<\/p:sp>/.exec(xml) ?? [];
+      const box = /<a:off x="\d+" y="(\d+)"\/><a:ext cx="\d+" cy="(\d+)"\/>/.exec(body);
+      return { size: Number(/ sz="(\d+)"/.exec(body)?.[1]), end: (Number(box?.[1]) + Number(box?.[2])) / 914_400 };
+    };
+    expect((await sizes(4, 'theme: light')).size).toBe(2200);
+    const narrow = await sizes(8, 'theme: paper');
+    expect(narrow.size).toBeLessThan(2200);
+    expect(narrow.size).toBeGreaterThanOrEqual(1540);
+    expect(narrow.end).toBeLessThan(7.5 - 0.4);
+  }, 120_000);
 
   it('put the brand over a slide\'s own background and pictures, a wrapped title over its body, and readable links in panels', async () => {
     const source = `---

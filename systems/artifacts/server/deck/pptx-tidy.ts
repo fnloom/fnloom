@@ -3,10 +3,10 @@
  * [Content_Types].xml names a slide master per slide though there is one (an Override whose part doesn't exist), and
  * 2D bar, line and area charts list a third axis id that no axis defines (a chart type holds exactly the ids of its
  * axes). The theme's colour scheme becomes the deck's (text, background, secondary text, panels, accent), so
- * PowerPoint's theme colours match the slides. Every other part is kept as written. The file is a zip (fflate).
+ * PowerPoint's theme colours match the slides, and its font scheme says which of our fonts it stands for. Every other part is kept as written. The file is a zip (fflate).
  */
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped } from 'fflate';
-import type { Look } from '../../shared/deck-look.ts';
+import { pptFontScheme, type Look } from '../../shared/deck-look.ts';
 
 /** A colour as the theme takes it. */
 function hex(color: string): string {
@@ -25,10 +25,10 @@ export function dropUndefinedAxisIds(xml: string): string {
   return xml.replace(/<c:(\w+Chart)>[\s\S]*?<\/c:\1>/g, (type) => type.replace(/<c:axId val="(\d+)"\/>/g, (axis, id: string) => defined.has(id) ? axis : ''));
 }
 
-/** A theme part with its colour scheme in the deck's look. */
+/** A theme part with its colour scheme in the deck's look, and its fonts named for the deck's. */
 export function themeInLook(xml: string, look: Look): string {
   const slot = (name: string, color: string) => `<a:${name}><a:srgbClr val="${hex(color)}"/></a:${name}>`;
-  return xml.replace(/<a:clrScheme\b[^>]*>([\s\S]*?)<\/a:clrScheme>/, (_whole, inner: string) => {
+  return xml.replace(/<a:fontScheme name="[^"]*"/, `<a:fontScheme name="${pptFontScheme(look.heading, look.font)}"`).replace(/<a:clrScheme\b[^>]*>([\s\S]*?)<\/a:clrScheme>/, (_whole, inner: string) => {
     let out = inner;
     const set = (name: string, color: string) => { out = out.replace(new RegExp(`<a:${name}>[\\s\\S]*?</a:${name}>`), slot(name, color)); };
     // the master maps bg1/tx1 to lt1/dk1 and bg2/tx2 to lt2/dk2

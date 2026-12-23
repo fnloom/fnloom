@@ -144,6 +144,12 @@ same version.
   background of their own (in that slide's colors); the text starts under a title that wraps; links are in the accent
   color; a quote isn't dimmed; charts have larger labels; callouts take less room. Links in an accent panel can be read
   (in PDF, PNG and HTML too).
+- **PowerPoint files use fonts every Office has**, on Windows and Mac: Arial, Georgia, Trebuchet MS, Arial Narrow and
+  Consolas for the deck's Inter, Lora, Nunito, Barlow Condensed and DejaVu Sans Mono, in the theme, charts and tables too.
+  They named the deck's own fonts, which most computers don't have. Text is measured in those fonts: what follows a table
+  no longer covers its last rows, long titles keep their room, and a slide that fits in the deck's font and not in
+  Office's has its text a little smaller. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
+  keep theirs.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.
