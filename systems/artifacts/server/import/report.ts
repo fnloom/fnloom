@@ -45,6 +45,7 @@ const THINGS = {
   page: ['page', 'pages'],
   link: ['link', 'links'],
   logo: ['logo', 'logos'],
+  background: ['background', 'backgrounds'],
   style: ['text style', 'text styles'],
   'page-size': ['page size', 'page sizes'],
   spelling: ['spelling of another tool', 'spellings of other tools'],

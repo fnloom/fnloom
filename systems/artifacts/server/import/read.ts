@@ -82,13 +82,20 @@ function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, r
     report.add('dropped', 'animation', { count: found.animated.length, how: 'shown as they end', where: found.animated.map((slide) => `slide ${slide}`) });
     report.add('dropped', 'chart', { count: found.newCharts, how: 'of a kind we have none of' });
     report.add('dropped', 'slide-section', { count: found.groups.length, how: 'the slides are kept in their order', where: found.groups });
+    reportBackground(found.flattened, report);
     return { facts: { slides: found.slides, charts: found.charts }, look: found, backdrops: found.backdrops };
   }
   if (format === 'odp') {
     const found = readOdpFacts(parts, budget);
+    reportBackground(found.flattened, report);
     return { facts: found.facts, look: { look: {}, diagrams: 0, objects: 0, ...(found.logo === undefined ? {} : { logo: found.logo }) } };
   }
   return undefined;
+}
+
+/** Say that a deck's background is one colour where the file's was more. */
+function reportBackground(flattened: PptxFacts['flattened'], report: ReportBuilder): void {
+  if (flattened !== undefined) { report.add('approximated', 'background', { how: `one colour in place of its ${flattened}` }); }
 }
 
 /** Read a file on this thread (see `readImport` for the worker). */

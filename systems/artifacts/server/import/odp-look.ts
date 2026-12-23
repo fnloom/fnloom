@@ -2,6 +2,7 @@
  * What an OpenDocument presentation says beside its text: where each slide's words stand, which of our charts its
  * charts are, and the logo its master pages draw. It has no theme, so its colours and fonts are taken from its slides.
  */
+import type { Document } from 'domhandler';
 import type { Unzipped } from 'fflate';
 import type { LogoCorner } from '../../shared/deck-look.ts';
 import type { AdapterFacts } from './adapter.ts';
@@ -32,11 +33,27 @@ export function odfCharts(parts: Unzipped, budget: Budget): Map<string, ChartPar
   return charts;
 }
 
+/** What the master page most slides have is painted with, when it is not one colour. */
+function masterFill(used: readonly string[], styles: Document | undefined): 'gradient' | 'picture' | 'pattern' | undefined {
+  const counts = new Map<string, number>();
+  for (const name of used) { counts.set(name, (counts.get(name) ?? 0) + 1); }
+  const most = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const master = kids(find(styles, 'office:master-styles'), 'style:master-page').find((one) => one.attribs['style:name'] === most);
+  const style = kids(find(styles, 'office:automatic-styles'), 'style:style').find((one) => one.attribs['style:name'] === master?.attribs['draw:style-name']);
+  switch (kids(style, 'style:drawing-page-properties')[0]?.attribs['draw:fill']) {
+    case 'gradient': return 'gradient';
+    case 'bitmap': return 'picture';
+    case 'hatch': return 'pattern';
+    default: return undefined;
+  }
+}
+
 /** Read what an OpenDocument presentation says about itself. */
-export function readOdpFacts(parts: Unzipped, budget: Budget): { facts: AdapterFacts; logo?: { path: string; corner: LogoCorner } } {
+export function readOdpFacts(parts: Unzipped, budget: Budget): { facts: AdapterFacts; logo?: { path: string; corner: LogoCorner }; flattened?: 'gradient' | 'picture' | 'pattern' } {
   const content = readXml(parts, 'content.xml', budget);
   const styles = readXml(parts, 'styles.xml', budget);
-  const slides = kids(find(content, 'office:presentation'), 'draw:page').map(odpSlideFacts);
+  const pages = kids(find(content, 'office:presentation'), 'draw:page');
+  const slides = pages.map(odpSlideFacts);
   const page = find(styles, 'style:page-layout-properties');
   const [width = 960, height = 540] = [odfPoints(page?.attribs['fo:page-width']), odfPoints(page?.attribs['fo:page-height'])];
   let logo: { path: string; corner: LogoCorner } | undefined;
@@ -47,5 +64,6 @@ export function readOdpFacts(parts: Unzipped, budget: Budget): { facts: AdapterF
     logo = { path, corner: `${y + h / 2 > height / 2 ? 'bottom' : 'top'}-${x + w / 2 > width / 2 ? 'right' : 'left'}` };
     break;
   }
-  return { facts: { slides, charts: odfCharts(parts, budget) }, ...(logo === undefined ? {} : { logo }) };
+  const flattened = masterFill(pages.map((one) => one.attribs['draw:master-page-name'] ?? ''), styles);
+  return { facts: { slides, charts: odfCharts(parts, budget) }, ...(logo === undefined ? {} : { logo }), ...(flattened === undefined ? {} : { flattened }) };
 }

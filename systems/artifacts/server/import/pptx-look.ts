@@ -3,7 +3,7 @@
  * print of the layout most slides use (else of its master), the slide size, which slides are animated, and what each
  * slide and chart says that its text doesn't. Read from its parts, never drawn.
  */
-import type { Element } from 'domhandler';
+import type { Document, Element } from 'domhandler';
 import { textContent } from 'domutils';
 import type { Unzipped } from 'fflate';
 import { contrastOn, hexColor, MIN_CONTRAST, type Fill, type LogoCorner } from '../../shared/deck-look.ts';
@@ -26,6 +26,8 @@ export interface PptxFacts extends LookFacts {
   readonly newCharts: number;
   /** The names slides are grouped under. */
   readonly groups: readonly string[];
+  /** What the background most slides have is drawn with, when the deck's is one colour in place of it. */
+  readonly flattened?: 'gradient' | 'picture' | 'pattern';
 }
 
 /** The largest part of a slide a picture on every slide may cover and still be a logo. */
@@ -50,7 +52,8 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
     const parents = { layout: kept(layout, 'p:sldLayout'), master: kept(next(layout, 'slideMaster'), 'p:sldMaster') };
     const behind = (from: string | undefined, of: Element | undefined) => { const id = backdropOf(of); return id === undefined || from === undefined ? undefined : relations(parts, from, budget).find((rel) => rel.id === id)?.path; };
     const plain = at(root, 'p:cSld/p:bg') === undefined;
-    return { layout, facts: slideFacts(root, parents), backdrop: behind(path, root) ?? (plain ? behind(layout, parents.layout) : undefined), ...readSlide(root) };
+    const bare = plain && at(parents.layout, 'p:cSld/p:bg') === undefined;
+    return { layout, facts: slideFacts(root, parents), backdrop: behind(path, root) ?? (plain ? behind(layout, parents.layout) : undefined) ?? (bare ? behind(next(layout, 'slideMaster'), parents.master) : undefined), ...readSlide(root) };
   });
   const uses = new Map<string, number>();
   for (const { layout } of slides) { if (layout !== undefined) { uses.set(layout, (uses.get(layout) ?? 0) + 1); } }
@@ -59,13 +62,15 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
   const layout = read(layoutPath, 'p:sldLayout');
   const master = read(masterPath, 'p:sldMaster');
   const themePath = next(masterPath, 'theme');
-  const theme = readTheme(themePath === undefined ? undefined : readXml(parts, themePath, budget));
+  const themed = themePath === undefined ? undefined : readXml(parts, themePath, budget);
+  const theme = readTheme(themed);
 
   const size = at(show, 'p:sldSz');
   const slide = { width: (num(size, 'cx') ?? 12_192_000) / EMU, height: (num(size, 'cy') ?? 6_858_000) / EMU };
   const colours = new Colours(theme, at(master, 'p:clrMap'));
   const accent = pickedAccent(theme.colours.get('accent1'));
   const background = colours.background(layout) ?? colours.background(master);
+  const flattened = flattenedFill(at(layout, 'p:cSld/p:bg') ?? at(master, 'p:cSld/p:bg'), themed);
   const said = colours.of(at(master, 'p:txStyles/p:bodyStyle/a:lvl1pPr/a:defRPr/a:solidFill')) ?? colours.named('tx1');
   // slides drawn by hand have words in a colour of their own over a background the master's can't be read on
   const text = said !== undefined && contrastOn(said, background ?? { kind: 'solid', color: '#ffffff' }) >= MIN_CONTRAST ? said : undefined;
@@ -90,7 +95,24 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
     charts: new Map(Object.keys(parts).filter((path) => /^ppt\/charts\/chart\d*\.xml$/.test(path)).map((path) => [path.slice(path.lastIndexOf('/') + 1), readChart(readXml(parts, path, budget), (name) => colours.named(name))])),
     newCharts: slides.reduce((sum, one) => sum + one.newCharts, 0),
     groups: [...walk(show)].filter((one) => one.name === 'p14:section').map((one) => one.attribs['name'] ?? '').filter((name) => name !== '' && name !== 'Default Section'),
+    ...(flattened === undefined ? {} : { flattened }),
   };
+}
+
+/** Where a theme's own background fills start (`p:bgRef idx="1001"` is the first). */
+const THEME_BACKGROUNDS = 1001;
+
+/** What a background is drawn with that a deck's one colour is not: a gradient or picture of the theme's, or a pattern. */
+function flattenedFill(background: Element | undefined, theme: Document | undefined): PptxFacts['flattened'] {
+  if (at(background, 'p:bgPr/a:pattFill') !== undefined) { return 'pattern'; }
+  const index = num(at(background, 'p:bgRef'), 'idx');
+  const fill = index === undefined ? undefined : kids(at(theme, 'a:theme/a:themeElements/a:fmtScheme/a:bgFillStyleLst'))[index - THEME_BACKGROUNDS];
+  switch (fill?.name) {
+    case 'a:gradFill': return 'gradient';
+    case 'a:blipFill': return 'picture';
+    case 'a:pattFill': return 'pattern';
+    default: return undefined;
+  }
 }
 
 /** What a slide itself holds that its text doesn't say. */

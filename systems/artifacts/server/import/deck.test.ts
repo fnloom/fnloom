@@ -80,6 +80,19 @@ describe('a presentation PowerPoint saved', () => {
     expect(plain.source).toMatch(/\| +\| Cafes \| Online \|/i);
   });
 
+  it('says when its background is one colour in place of what the theme paints', async () => {
+    const backgrounds = async (name: string, change: (parts: Parameters<Parameters<typeof repack>[1]>[0]) => void, format = 'pptx') =>
+      (await imported(`review.${format}`, repack(file(name), change))).written.report.items.filter((item) => item.thing === 'background').map((item) => item.how);
+    const themed = (index: number) => backgrounds('powerpoint-review.pptx', (parts) => {
+      editPart(parts, 'ppt/slideMasters/slideMaster1.xml', (xml) => xml.replace(/<p:bgRef idx="\d+"/, `<p:bgRef idx="${String(index)}"`));
+      editPart(parts, 'ppt/theme/theme1.xml', (xml) => xml.replace(/<a:bgFillStyleLst>[\s\S]*<\/a:bgFillStyleLst>/, '<a:bgFillStyleLst><a:solidFill/><a:gradFill/><a:blipFill/></a:bgFillStyleLst>'));
+    });
+    expect(await themed(1001)).toEqual([]);
+    expect(await themed(1002)).toEqual(['one colour in place of its gradient']);
+    expect(await themed(1003)).toEqual(['one colour in place of its picture']);
+    expect(await backgrounds('powerpoint-review.odp', (parts) => { editPart(parts, 'styles.xml', (xml) => xml.replace(/draw:fill="solid"/g, 'draw:fill="gradient"')); }, 'odp')).toEqual(['one colour in place of its gradient']);
+  });
+
   it('comes out the same from OpenDocument', async () => {
     const open = (await imported('review.odp', file('powerpoint-review.odp'))).written;
     const layouts = outline(open.source);
