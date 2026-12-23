@@ -11,6 +11,7 @@ import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { imageEmbeds, resolveImageEmbeds } from '@fnloom/system-images';
 import { z } from 'zod';
 import type { Look } from '../shared/deck-look.ts';
+import type { DocumentReader } from './document-frame.ts';
 import { readFront, slideView, type SlideView, type ViewBrand } from './deck-view.ts';
 import { LIBRARY_PAGE, splitFences, readWidgetFence, TEMPLATE_USES, type TemplateValue, type ArtifactKind, type CellInput, type ArtifactValue, type CheckResult, type DocPiece, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
 
@@ -44,8 +45,22 @@ export function kindLabel(kind: ArtifactKind): string {
   return KIND_LABELS[kind];
 }
 
+/** One download: its format, its words, and for a document's Markdown whether it is the source as it is kept. */
+export interface DownloadChoice {
+  /** Its name among the kind's downloads. */
+  readonly id: string;
+  readonly format: ExportFormat;
+  readonly label: string;
+  readonly markdown?: 'source';
+}
+
 /** The downloads a kind offers, in the order shown. */
-export function downloadsOf(kind: ArtifactKind): Array<{ format: ExportFormat; label: string }> {
+export function downloadsOf(kind: ArtifactKind): DownloadChoice[] {
+  const plain = formatsShown(kind).map(({ format, label }): DownloadChoice => ({ id: format, format, label }));
+  return kind === 'document' ? [...plain, { id: 'md-source', format: 'md', label: 'Markdown (source)', markdown: 'source' }] : plain;
+}
+
+function formatsShown(kind: ArtifactKind): Array<{ format: ExportFormat; label: string }> {
   switch (kind) {
     case 'diagram': return [{ format: 'svg', label: 'SVG' }, { format: 'png', label: 'PNG' }, { format: 'pdf', label: 'PDF' }, { format: 'mmd', label: 'Mermaid' }];
     case 'sheet': return [{ format: 'xlsx', label: 'Excel' }, { format: 'csv', label: 'CSV' }, { format: 'png', label: 'PNG' }, { format: 'json', label: 'JSON' }];
@@ -223,7 +238,8 @@ export interface VersionRow {
 
 const Versions = z.object({ items: z.array(z.object({ version: z.number(), change: z.string(), at: z.union([z.number(), z.string()]), title: z.string(), size: z.number() })) });
 const Diff = z.object({ diff: z.string() });
-const Rendered = z.object({ images: z.array(z.object({ uri: ResourceUri })), pages: z.number() });
+const Rendered = z.object({ images: z.array(z.object({ uri: ResourceUri, width: z.number(), height: z.number() })), pages: z.number() });
+const Previewed = z.object({ html: z.string(), fonts: z.array(z.object({ name: z.string(), css: z.string().optional() })) });
 const Exported = z.object({ uri: ResourceUri, name: z.string() });
 const Problem = z.object({ severity: z.enum(['error', 'warning']), message: z.string(), line: z.number().optional(), where: z.string().optional() });
 const Written = z.object({ artifact: z.object({ version: z.number() }), check: z.object({ ok: z.boolean(), errors: z.number(), warnings: z.number(), problems: z.array(Problem) }) });
@@ -245,6 +261,43 @@ const fnName = (name: string): QualifiedName => QualifiedName.parse(name);
 
 /** The fn that makes an artifact from a template (the page runs it, or starts a chat with it). */
 export const FROM_TEMPLATE = fnName('artifacts/from_template');
+
+/** Reads a read fn's output as the person, outside any chat. */
+export type QuietRead = (fn: QualifiedName, args: Record<string, Json>) => Promise<Json>;
+
+async function withImages(read: QuietRead, source: string): Promise<string> {
+  const embeds = imageEmbeds(source);
+  if (embeds.length === 0) { return source; }
+  const found = new Map<string, string>();
+  await Promise.all(embeds.map(async (embed) => {
+    const image = ImageRead.safeParse(await read(fnName('images/read'), { image: embed.id }).catch(() => null));
+    if (image.success) { found.set(embed.id, image.data.uri); }
+  }));
+  return resolveImageEmbeds(source, (id) => found.get(id));
+}
+
+/** The fonts documents are set in, by name, kept while the app is open: each is sent once. */
+const fontStyles = new Map<string, string>();
+
+/** A reader of documents over a quiet read: their library images found, then written by the hub (`artifacts/preview`). */
+export function documentReader(read: QuietRead): DocumentReader {
+  return async (source) => {
+    const { html, fonts } = Previewed.parse(await read(fnName('artifacts/preview'), { source: await withImages(read, source), have: [...fontStyles.keys()] }));
+    for (const { name, css } of fonts) { if (css !== undefined) { fontStyles.set(name, css); } }
+    return { html, fonts: fonts.map(({ name }) => fontStyles.get(name) ?? '') };
+  };
+}
+
+/** A page of a document (or a slide, a diagram, a sheet) as a picture, its size in pixels, and how many pages there are. */
+export interface RenderedPage {
+  readonly uri: ResourceUri;
+  readonly pages: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Runs a widget live: its result for the app's result view, or why it can't be drawn. */
+export type WidgetDraw = (embed: WidgetEmbed) => Promise<{ result: Json; title: string } | { problem: string }>;
 
 /** The page's reads and writes, over its hub calls. */
 export class Library {
@@ -352,16 +405,16 @@ export class Library {
   }
 
   /** The exact look of one page, as a picture kept as a resource. */
-  async render(id: string, page: number): Promise<{ uri: ResourceUri; pages: number }> {
+  async render(id: string, page: number): Promise<RenderedPage> {
     const output = Rendered.parse(await this.#hub.readFn({ fn: fnName('artifacts/render'), args: { id, page } }));
     const [first] = output.images;
     if (first === undefined) { throw new Error('No picture was drawn.'); }
-    return { uri: first.uri, pages: output.pages };
+    return { ...first, pages: output.pages };
   }
 
   /** Make a file and give its download link and name. */
-  async download(id: string, format: ExportFormat): Promise<{ url: string; name: string }> {
-    const output = Exported.parse(await this.#hub.readFn({ fn: fnName('artifacts/export'), args: { id, format } }));
+  async download(id: string, { format, markdown }: Pick<DownloadChoice, 'format' | 'markdown'>): Promise<{ url: string; name: string }> {
+    const output = Exported.parse(await this.#hub.readFn({ fn: fnName('artifacts/export'), args: { id, format, ...(markdown === undefined ? {} : { markdown }) } }));
     const got = await this.#hub.download({ uri: output.uri });
     return { url: got.url, name: output.name };
   }
@@ -371,14 +424,12 @@ export class Library {
    * preview draws it; an image that can't be read (gone, or the images system not there) is left as it is.
    */
   async withImages(source: string): Promise<string> {
-    const embeds = imageEmbeds(source);
-    if (embeds.length === 0) { return source; }
-    const found = new Map<string, string>();
-    await Promise.all(embeds.map(async (embed) => {
-      const read = ImageRead.safeParse(await this.#hub.readFn({ fn: fnName('images/read'), args: { image: embed.id } }).catch(() => null));
-      if (read.success) { found.set(embed.id, read.data.uri); }
-    }));
-    return resolveImageEmbeds(source, (id) => found.get(id));
+    return withImages((fn, args) => this.#hub.readFn({ fn, args }), source);
+  }
+
+  /** Writes a document as its exports look, for the page's View. */
+  documents(): DocumentReader {
+    return documentReader((fn, args) => this.#hub.readFn({ fn, args }));
   }
 
   /** Each cell's look under a sheet's conditional formatting, evaluated by the hub (or why not). */

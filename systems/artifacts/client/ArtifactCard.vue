@@ -1,16 +1,18 @@
 <script setup lang="ts">
 /**
  * An artifact a run made or changed, drawn under its run in the chat: its title, kind and version, its check (no
- * problems, or the first ones with their lines), a short live preview (a document's start, a diagram), and Open (the
+ * problems, or the first ones with their lines), a short live preview (a document's start as its exports look, a
+ * diagram), and Open (the
  * artifact on the Artifacts page, with its editor) and downloads (the file is made by `artifacts/export` as the
  * person's run, then opened where it downloads). The run's result is everything it shows; nothing is read again.
  */
 import { APP_COMPONENTS, CHAT_HOST, type SystemClient } from '@fnloom/sdk';
-import { computed, inject, ref } from 'vue';
+import { computed, inject, provide, ref } from 'vue';
 import { z } from 'zod';
 import type { ArtifactViewValue, ArtifactsContract, CheckResult, ExportFormat } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
-import { checkLine, downloadsOf, kindLabel, libraryHref } from './library.ts';
+import { DOCUMENT_READER } from './document-frame.ts';
+import { checkLine, documentReader, downloadsOf, kindLabel, libraryHref } from './library.ts';
 
 const props = defineProps<{
   artifact: ArtifactViewValue;
@@ -25,6 +27,8 @@ const Exported = z.object({ uri: z.string() });
 
 const chat = inject(CHAT_HOST, undefined);
 const parts = inject(APP_COMPONENTS, undefined);
+// in a chat that reads quietly, the hub writes the document; elsewhere it is the app's own Markdown
+if (chat?.read !== undefined) { provide(DOCUMENT_READER, documentReader(chat.read)); }
 const artifact = computed(() => props.artifact);
 const check = computed(() => props.check);
 const source = computed(() => props.source);

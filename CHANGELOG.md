@@ -50,6 +50,18 @@ same version.
   Title, Quote, Code, Callout…), sections, header and footer, page number fields and a contents field, so it can be
   restyled in Word in one place. HTML gets the same page setup when printed.
 - A picture of a page is as wide as that page when a document has upright and landscape pages.
+- **The View tab shows a document as its exports look**: its theme, fonts, title, contents, tables, boxes and columns, in the
+  app's light or dark, where it used to show directives as text. Widgets and diagrams are live as before, pictures open
+  large with their actions, code has Copy, wide tables scroll sideways, and links to a heading (the contents too) go there.
+  The chat's card and templates show documents the same way: the text at once, then the page in its place. The document
+  runs in a frame with no scripts and no network.
+- **A Pages tab** shows a document's real pages, one under another, as last saved (in place of Exact look, which other
+  kinds keep).
+- **Markdown (source)** among a document's downloads keeps it exactly as it is, layout and all.
+- Pages of a document are drawn from one typesetting, so the ones after the first come several times faster, and a picture
+  kept from before says how many pages its document has.
+- For system authors: a renderer in a chat can read quietly (`inject(CHAT_HOST).read?.(fn, args)`): a read fn's output as
+  the person, with no run in the chat.
 - **Real italics**: the fonts carried with the artifacts system (Inter, Lora, Nunito, Barlow Condensed) now have their
   italics and bold italics, so *this* is slanted in a PDF, a deck and an HTML file too.
 - Documents without any of this export exactly as before.
