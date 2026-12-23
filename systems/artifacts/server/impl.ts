@@ -8,7 +8,7 @@
  * widgets system, the web system's browser, resources) arrives through `ArtifactsDeps` and the run's deps.
  */
 import { createTwoFilesPatch } from 'diff';
-import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, type ContentRef, type Json, type UndoOutcome } from '@fnloom/core';
+import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, type ContentRef, type UndoOutcome } from '@fnloom/core';
 import type { widgets } from '@fnloom/system-widgets';
 import type { web } from '@fnloom/system-web';
 import { IMAGE_LINK, type images } from '@fnloom/system-images';
@@ -16,8 +16,8 @@ import { z } from 'zod';
 import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type Infer, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
-  artifacts, CellInput, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
-  type CheckResult, type ExportFormat, type SharedValue, type Workbook, type WrittenValue,
+  artifacts, CellInput, cellsOf, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
+  type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
@@ -40,6 +40,8 @@ import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
+import { checkValues, detectSlots, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
+import { slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
 
 const { Artifact, SharedArtifact } = artifacts.types;
 
@@ -74,6 +76,18 @@ export function viewOf(record: AnyRecord): ArtifactViewValue {
     ...(value.chat === undefined ? {} : { chat: value.chat }), ...(value.madeBy === undefined ? {} : { madeBy: value.madeBy }),
     errors: value.errors, warnings: value.warnings, size: value.source.length,
     ...(isShared(record) ? { shared: { from: record.value.sharedFrom, by: record.value.sharedBy } } : {}),
+    ...(value.template === undefined ? {} : {
+      template: { uses: value.template.uses, ...(value.template.category === undefined ? {} : { category: value.template.category }), slots: slotTypes(value.template.slots).root.fields?.size ?? 0 },
+    }),
+    ...(value.madeFrom === undefined ? {} : { madeFrom: { template: value.madeFrom.template, version: value.madeFrom.version } }),
+  };
+}
+
+/** A template as `templates` lists it. */
+function templateInfo(template: TemplateValue): Infer<typeof TemplateInfo> {
+  return {
+    uses: template.uses, slots: slotRows(slotTypes(template.slots).root),
+    ...(template.category === undefined ? {} : { category: template.category }), ...(template.guide === undefined ? {} : { guide: template.guide }),
   };
 }
 
@@ -138,6 +152,23 @@ export function bestSection(source: string, query: string): { section?: string; 
   return { ...(best === undefined ? {} : { section: best.key }), snippet };
 }
 
+/** Why an artifact can't be used as a template. */
+function notTemplate(record: AnyRecord): string {
+  return `"${record.value.title}" is not a template (artifacts/templates lists them): make a copy with artifacts/copy, or make it a template with artifacts/template_set.`;
+}
+
+/** A slots definition as the plain JSON a record keeps. */
+function wireJson(slots: unknown): Json {
+  return Json.parse(JSON.parse(JSON.stringify(slots)));
+}
+
+/** Where slots are written in a source: a sheet's cells, notes and chart titles in order, else the whole text. */
+function slotTexts(value: Pick<ArtifactValue, 'kind' | 'source'>): string {
+  const read = value.kind === 'sheet' ? readWorkbook(value.source) : undefined;
+  if (read?.ok !== true) { return value.source; }
+  return read.book.sheets.flatMap((sheet) => [...cellsOf(sheet).map(({ input }) => String(input)), ...Object.values(sheet.notes ?? {}), ...(sheet.charts ?? []).map((chart) => chart.title)]).join('\n');
+}
+
 /** Put an artifact back as it was before a write: remove it if the write made it, else save it as it was. */
 async function restore(data: Data, before: BeforeValue): Promise<UndoOutcome> {
   const id = recordId(before.id);
@@ -165,7 +196,7 @@ async function restoreShared(data: Data, before: { id: string; value: SharedValu
 type WriteCtx = { readonly data: Data } & Pick<FnCtx<FnTypes>, 'emit' | 'run'>;
 
 /** What a write is, beyond a plain change: a new artifact imported or copied, or a revert to an older version. */
-type WriteHow = 'import' | 'copy' | { readonly revertedTo: number };
+type WriteHow = 'import' | 'copy' | 'template' | { readonly revertedTo: number };
 
 /** How long changes of one artifact in one run are told as one `artifact.changed` (ms). */
 const CHANGED_EVERY = 30_000;
@@ -295,6 +326,17 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); };
   const check = (kind: ArtifactKind, source: string): Promise<CheckResult> => checkSource(kind, source, { mermaid: (text) => deps.mermaid.check(text) }, s.ARTIFACTS_CHECK_PROBLEMS);
 
+  /** The check of an artifact: a template's slots, and its source as it is once they are filled with sample values. */
+  async function checkValue(value: Pick<ArtifactValue, 'kind' | 'source' | 'template'>): Promise<CheckResult> {
+    if (value.template === undefined) { return check(value.kind, value.source); }
+    const slots = templateProblems(value.kind, value.source, value.template);
+    const filled = sampled(value.kind, value.source, value.template).source;
+    const found = await checkSource(value.kind, filled, { mermaid: (text) => deps.mermaid.check(text) }, Number.MAX_SAFE_INTEGER);
+    // a filled source has other lines than the template's own
+    const content = filled === value.source ? found.problems : found.problems.map(({ line: _line, ...problem }) => ({ ...problem, message: `With sample values: ${problem.message}` }));
+    return checkOf([...slots, ...content], s.ARTIFACTS_CHECK_PROBLEMS);
+  }
+
   /** One artifact of the person's by id, or why not, for the caller. */
   async function load(data: Data, id: string): Promise<StoredRecord<ArtifactValue> | string> {
     const record = recordId(id);
@@ -337,7 +379,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const about = { artifact: saved.id, kind: value.kind, title: value.title };
     const by = ctx.run.user.id;
     if (before === null) {
-      const made = how === 'import' || how === 'copy' ? how : 'create';
+      const made = typeof how === 'string' ? how : 'create';
       await ctx.emit(artifacts.events['artifact.created'], { ...about, version: saved.version, how: made, by, ...(value.chat === undefined ? {} : { chat: value.chat }) });
     } else if (typeof how === 'object') {
       await ctx.emit(artifacts.events['artifact.reverted'], { ...about, version: saved.version, to: how.revertedTo, by });
@@ -368,8 +410,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   async function write(ctx: WriteCtx, given: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, at: { id?: RecordId; expect?: number; before: ArtifactValue | null; how?: WriteHow }): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
     const big = tooBig(given.source);
     if (big !== undefined) { return big; }
-    const value = { ...given, source: prepared(given.kind, given.source) };
-    const checked = await check(value.kind, value.source);
+    const { isTemplate: _was, ...kept } = given;
+    const value = { ...kept, source: prepared(given.kind, given.source), ...(given.template === undefined ? {} : { isTemplate: true }) };
+    const checked = await checkValue(value);
     const full: ArtifactValue = { ...value, text: searchText(value.kind, value.source), errors: checked.errors, warnings: checked.warnings };
     try {
       const saved = await ctx.data.save(Artifact, full, { ...(at.id === undefined ? {} : { id: at.id }), ...(at.expect === undefined ? {} : { expect: at.expect }) });
@@ -382,15 +425,17 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   /** Change an existing artifact's source by `change`, saving against `expect` (or the version read). */
-  async function change(ctx: WriteCtx, id: string, expect: number | undefined, kind: ArtifactKind | undefined, change: (value: ArtifactValue) => { source: string; title?: string; about?: string; tags?: string[] } | string, how?: WriteHow): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
+  async function change(ctx: WriteCtx, id: string, expect: number | undefined, kind: ArtifactKind | undefined, change: (value: ArtifactValue) => { source: string; title?: string; about?: string; tags?: string[]; template?: TemplateValue | null } | string, how?: WriteHow): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
     const record = await load(ctx.data, id);
     if (typeof record === 'string') { return record; }
     if (kind !== undefined && record.value.kind !== kind) { return `${id} is a ${record.value.kind}, not a ${kind}: this fn is for ${kind}s.`; }
     if (expect !== undefined && record.version !== expect) { return `The artifact is at version ${String(record.version)}, not ${String(expect)} (it changed since you read it): read it again and redo your change.`; }
     const next = change(record.value);
     if (typeof next === 'string') { return next; }
-    const { text: _text, errors: _errors, warnings: _warnings, ...rest } = record.value;
-    return write(ctx, { ...rest, ...next }, { id: record.id, expect: expect ?? record.version, before: record.value, ...(how === undefined ? {} : { how }) });
+    const { text: _text, errors: _errors, warnings: _warnings, template: had, ...rest } = record.value;
+    const { template: set, ...changes } = next;
+    const template = set === undefined ? had : set ?? undefined;
+    return write(ctx, { ...rest, ...changes, ...(template === undefined ? {} : { template }) }, { id: record.id, expect: expect ?? record.version, before: record.value, ...(how === undefined ? {} : { how }) });
   }
 
   /** Change an artifact of one kind by `make` on its source; gives the written artifact or the problem. */
@@ -576,7 +621,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
         async run(args, ctx) {
           const record = await loadAny(ctx.data, args.id);
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
-          const checked = await check(record.value.kind, record.value.source);
+          const checked = await checkValue(record.value);
           if (checked.errors > 0) { await checkFailed(ctx, record.id, record.value, checked); }
           return ctx.done(checked);
         },
@@ -587,8 +632,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           const format = 'png';
           const width = args.width ?? s.ARTIFACTS_RENDER_WIDTH;
-          const checked = await check(record.value.kind, record.value.source);
-          const kept = await keep(ctx, record, format, { page: args.page ?? 1, width, range: args.range, sheet: args.sheet });
+          const checked = await checkValue(record.value);
+          // a template is drawn filled with its sample values
+          const drawn: AnyRecord = record.value.template === undefined ? record : { ...record, value: { ...record.value, source: prepared(record.value.kind, sampled(record.value.kind, record.value.source, record.value.template).source) } };
+          const kept = await keep(ctx, drawn, format, { page: args.page ?? 1, width, range: args.range, sheet: args.sheet });
           if ('problem' in kept) { return ctx.fail('caller', `${record.value.title} could not be drawn: ${kept.problem}`); }
           ctx.expose(hub.fns.resource_send);
           const made = kept.made;
@@ -703,7 +750,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           const older = await versionOf(ctx.fns.versions, record.id, args.version);
           if (older === undefined) { return ctx.invalid([{ path: 'version', message: `${args.id} has no version ${String(args.version)}; artifacts/versions lists them.` }]); }
-          const written = await change(ctx, args.id, record.version, undefined, () => ({ source: older.source, title: older.title, about: older.about, tags: older.tags }), { revertedTo: args.version });
+          const written = await change(ctx, args.id, record.version, undefined, () => ({ source: older.source, title: older.title, about: older.about, tags: older.tags, template: older.template ?? null }), { revertedTo: args.version });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'id', message: written }]); }
           return ctx.done(written.written, { undo: written.undo });
         },
@@ -755,12 +802,115 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const about = `${record.value.about === '' ? '' : `${record.value.about} `}${from}`.slice(0, 500);
           const value = {
             kind: record.value.kind, title: (args.title ?? record.value.title).trim(), about, source: record.value.source, tags: record.value.tags,
+            ...(record.value.template === undefined ? {} : { template: record.value.template }),
             ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           };
           const written = await write(ctx, value, { before: null, how: 'copy' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'id', message: written }]); }
           await ctx.emit('artifact.copied', { artifact: written.written.artifact.id, from: record.id, kind: record.value.kind, title: written.written.artifact.title, by: ctx.run.user.id });
           return ctx.done(written.written, { undo: written.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      // ── Templates ──
+      templates: {
+        async run(args, ctx) {
+          const filters = [
+            { field: 'isTemplate', op: 'is' as const, value: true },
+            ...(args.kind === undefined ? [] : [{ field: 'kind', op: 'is' as const, value: args.kind }]),
+          ];
+          const query = { ...(args.query === undefined ? {} : { search: args.query }), query: { filters, limit: 50 } };
+          const from = args.from ?? 'all';
+          const mine = from === 'shared' ? [] : (await ctx.data.find(Artifact, query)).items;
+          const shared = from === 'mine' ? [] : (await ctx.data.find(SharedArtifact, query)).items;
+          // the person's own shared copies are the templates they already have
+          const have = new Set<string>(mine.map((record) => record.id));
+          const found: AnyRecord[] = [...mine, ...shared.filter((record) => !have.has(record.value.sharedFrom))];
+          const category = args.category?.trim().toLowerCase();
+          const items = found.flatMap((record) => {
+            const template = record.value.template;
+            return template === undefined || (category !== undefined && template.category !== category) ? [] : [{ artifact: viewOf(record), template: templateInfo(template) }];
+          });
+          return ctx.done({ items });
+        },
+      },
+      template_slots: {
+        async run(args, ctx) {
+          const record = await loadAny(ctx.data, args.id);
+          if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+          const { template, kind, source } = record.value;
+          if (template === undefined) { return ctx.invalid([{ path: 'id', message: notTemplate(record) }]); }
+          const { root } = slotTypes(template.slots);
+          const found = slotsUsed(kind, source, root);
+          return ctx.done({
+            ...(isGinTypeDef(template.slots) ? { slots: template.slots } : {}), rows: slotRows(root), ...(template.guide === undefined ? {} : { guide: template.guide }),
+            used: [...found.used], unused: unusedSlots(root, found.used), undeclared: [...found.undeclared],
+          });
+        },
+      },
+      from_template: {
+        async run(args, ctx) {
+          const record = await loadAny(ctx.data, args.template);
+          if (typeof record === 'string') { return ctx.invalid([{ path: 'template', message: record }]); }
+          const { template, kind, source } = record.value;
+          if (template === undefined) { return ctx.invalid([{ path: 'template', message: notTemplate(record) }]); }
+          const how = args.fill ?? (args.values === undefined ? 'model' : 'values');
+          const values = checkValues(template.slots, args.values ?? {}, how === 'model');
+          if (!values.ok) { return ctx.invalid(values.problems); }
+          let filled;
+          try {
+            filled = fill(kind, source, slotTypes(template.slots).root, values.values, how === 'model');
+          } catch (error) {
+            if (!(error instanceof TooManyRepeats)) { throw error; }
+            return ctx.invalid([{ path: 'values', message: error.message }]);
+          }
+          const bad = filled.problems.filter((problem) => problem.severity === 'error');
+          if (bad.length > 0) { return ctx.invalid(bad.map((problem) => ({ path: 'template', message: problem.message }))); }
+          const value = {
+            kind, title: args.title.trim(), about: `Made from the template "${record.value.title}".`, source: filled.source,
+            tags: args.tags === undefined ? record.value.tags : [...new Set(args.tags.map((tag) => tag.trim().toLowerCase()))],
+            madeFrom: { template: record.id, version: record.version, ...(args.values === undefined ? {} : { values: values.values }) },
+            ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
+          };
+          const written = await write(ctx, value, { before: null, how: 'template' });
+          if (typeof written === 'string') { return ctx.invalid([{ path: 'values', message: written }]); }
+          ctx.log.info('artifacts.from_template', { id: written.written.artifact.id, template: record.id, fill: how, unfilled: filled.unfilled.length });
+          const next = [
+            'It is a copy of the template.',
+            filled.unfilled.length === 0 ? 'Write its content now from the chat' : `Replace each slot still written as {{…}} (${filled.unfilled.join(', ')}) from the chat, and write the rest`,
+            `with the edit fns for a ${kind}${template.guide === undefined ? '' : ', following `guide`'}; ask the person for what you don't know.`,
+          ].join(' ');
+          return ctx.done({ ...written.written, unfilled: filled.unfilled, ...(how === 'values' ? {} : { next, ...(template.guide === undefined ? {} : { guide: template.guide }) }) }, { undo: written.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      template_set: {
+        async run(args, ctx) {
+          let problems: string[] = [];
+          let rows: Infer<typeof SlotInfo>[] = [];
+          const written = await change(ctx, args.id, args.expect, undefined, (value) => {
+            if (args.template === null) { return { source: value.source, template: null }; }
+            const { slots, guide, uses, category, preview } = args.template;
+            const before = value.template;
+            const given = slots === undefined ? before?.slots : wireJson(slots);
+            const all = args.detect === true ? detectSlots(slotTexts(value), given) : given;
+            problems = slotsProblems(all);
+            if (problems.length > 0) { return 'slots'; }
+            rows = slotRows(slotTypes(all).root);
+            const says = (guide ?? before?.guide ?? '').trim();
+            const group = (category ?? before?.category ?? '').trim().toLowerCase();
+            const samples = preview ?? before?.preview;
+            return {
+              source: value.source,
+              template: {
+                uses: uses ?? before?.uses ?? 'both', ...(all === undefined ? {} : { slots: all }), ...(says === '' ? {} : { guide: says }),
+                ...(group === '' ? {} : { category: group }), ...(samples === undefined ? {} : { preview: samples }),
+              },
+            };
+          });
+          if (problems.length > 0) { return ctx.invalid(problems.map((message) => ({ path: 'template.slots', message }))); }
+          if (typeof written === 'string') { return ctx.invalid([{ path: 'id', message: written }]); }
+          return ctx.done({ ...written.written, slots: rows }, { undo: written.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
       },

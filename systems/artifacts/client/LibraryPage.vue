@@ -12,7 +12,7 @@
  */
 import type { ResourceUri } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { ARTIFACT_KINDS, type ArtifactKind, type ArtifactsContract, type CellInput, type CheckResult, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
 import { checkLine, downloadsOf, kindLabel, Library, libraryHub, type LibraryScope, type Opened, type VersionRow } from './library.ts';
@@ -31,7 +31,7 @@ const tab = computed<'view' | 'source'>(() => (tabQuery.value === 'source' ? 'so
 const TABS: ReadonlyArray<{ value: 'view' | 'source'; label: string; icon: string }> = [{ value: 'view', label: 'View', icon: 'eye' }, { value: 'source', label: 'Source', icon: 'code' }];
 
 // ─── The list ───
-const items = ref<readonly Opened[]>([]);
+const items = shallowRef<readonly Opened[]>([]);
 const loading = ref(true);
 const loaded = ref(false);
 const problem = ref('');
@@ -66,7 +66,7 @@ function when(at: number): string {
 }
 
 // ─── One artifact ───
-const opened = ref<Opened | undefined>(undefined);
+const opened = shallowRef<Opened | undefined>(undefined);
 const draft = ref('');
 const version = ref(0);
 const check = ref<CheckResult | undefined>(undefined);
