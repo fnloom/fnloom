@@ -610,6 +610,9 @@ happens, each message with who wrote it.
   changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
   keeps its headings, columns in reading order, lists, tables, footnotes, links, pictures, and its header and footer:
   exactly when the program that made it tagged them, else as well as the look of the page tells, so check the tables.
+  Its report also names, under **Check against the file**, what no PDF tells us (highlights, underlines, the colour of
+  single words). When the machine the hub runs on has no font for a file's letters (Chinese, Japanese, Korean, Thai), the
+  report says they are empty boxes in Pages, the PDF and pictures; the View and a Word file show them in your own fonts.
   Ask for some of its pages only ("import pages 10 to 40"). **Scanned pages** come in as pictures, and the model an
   admin picked for text in images (**Settings → Models**) reads their text; check names and numbers against the
   pictures, which stay in the document's versions. Without such a model they stay pictures until there is one. When

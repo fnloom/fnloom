@@ -13,8 +13,8 @@ import type { TableShape } from './docx-look.ts';
 import { ImportRefused, megabytes } from './limits.ts';
 import { EMU, find, fontHints, nearBlack, nearestFont, num, pageSetup, pickedAccent } from './ooxml.ts';
 import { pdfFilesIn } from './pdf-assets.ts';
-import { structurePdf, type PdfStructure } from './pdf-structure.ts';
-import { clip } from './report.ts';
+import { structurePdf, type PdfChanges, type PdfStructure } from './pdf-structure.ts';
+import { clip, type ReportBuilder } from './report.ts';
 import type { Align, Block, Comment, Float, Inline, ListItem, LookHints, Note, PageSetup, PicturePlace, RunLook, RunningLine, Slide, TableCell } from './tree.ts';
 
 type NodeOf<Type extends OfficeContentNode['type']> = Extract<OfficeContentNode, { type: Type }>;
@@ -30,8 +30,6 @@ export async function readWithOfficeParser(input: AdapterInput): Promise<Adapted
       fileType: format, extractAttachments: true, includeRawContent: true, includeBreakNodes: true, ignoreSlideMasters: true,
       // never fetch anything, and never start a process: the limits on this one (`process.ts`) hold a PDF that misbehaves
       allowRemoteAssets: false, ocr: false,
-      // a PDF's links between its own pages say only which page
-      ...(format === 'pdf' ? { ignoreInternalLinks: true } : {}),
       decompressionLimits: { maxUncompressedBytes: limits.unpackedBytes, maxZipEntries: limits.parts, maxXmlElements: limits.elements, maxTableCells: limits.tableCells },
       ...(format === 'pdf' ? { pdfParserConfig: { separateProcess: false, maxImagePixels: limits.picturePixels, ...(input.pages === undefined ? {} : { pageRange: input.pages }) } } : {}),
       ...(files === undefined ? {} : { pdfCMapUrl: files.maps, pdfDecoderUrl: files.decoders }),
@@ -43,7 +41,21 @@ export async function readWithOfficeParser(input: AdapterInput): Promise<Adapted
   if (format !== 'pdf') { return new Reader(ast, input).read(); }
   const pdf = structurePdf(ast.content, [...ast.auxiliary?.headers ?? [], ...ast.auxiliary?.footers ?? []], ast.metadata.pages ?? 0, new Set(ast.warnings.flatMap((issue) => issue.code.startsWith('IMAGE_') && issue.page !== undefined ? [issue.page] : [])));
   if (input.pages !== undefined) { input.report.add('dropped', 'page', { count: (ast.metadata.pages ?? 0) - ast.content.filter((node) => node.type === 'page').length, how: 'not asked for' }); }
+  reportChanges(pdf.changed, input.report);
   return new Reader({ ...ast, content: pdf.content }, input, pdf).read();
+}
+
+/** Said of every PDF: what its reader can't see, so whether this one has any isn't known. */
+const PDF_UNSURE = 'Not brought over from any PDF: highlights and underlines, the colour of single words in a paragraph, and where a box of text stood. If this file has them, compare the document with it.';
+/** What a PDF's pages showed that came over in another form, and what no PDF says well enough to know. */
+function reportChanges({ links, formulas, floats, merged, headings }: PdfChanges, report: ReportBuilder): void {
+  const on = (pages: readonly number[]) => ({ count: pages.length, where: pages.map((page) => `page ${String(page)}`) });
+  report.add('dropped', 'link', { how: 'led to another place in the file, now plain text', ...on(links) });
+  report.add('dropped', 'heading', { count: headings.length, how: 'held only the printed table of contents', where: headings.map((words) => `"${clip(words, 60)}"`) });
+  report.add('approximated', 'math', { how: 'kept as plain text, not as a formula', ...on(formulas) });
+  report.add('approximated', 'float', { how: 'put on its own, not beside the text', ...on(floats) });
+  report.add('approximated', 'table', { how: 'some rows have fewer cells than others, so cells that were merged may stand apart', ...on(merged) });
+  report.add('unsure', 'content', { how: PDF_UNSURE });
 }
 
 /** An error of officeparser's as a refusal in plain words. */

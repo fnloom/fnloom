@@ -133,6 +133,9 @@ describe('the import cards', () => {
     expect(report.findAll('h4').map((title) => title.text())).toEqual(['Left out', 'Kept in another form']);
     expect(report.get('[data-testid=import-dropped] summary').text()).toBe('3 more');
     expect(report.get('[data-testid=import-kept]').text()).toContain('2 pictures');
+    await report.setProps({ report: { kept: ['1 table'], approximated: [], dropped: [], unsure: ['Not brought over from any PDF: highlights.'], pictures: 0 } });
+    expect(report.get('[data-testid=import-unsure]').text()).toBe('Check against the fileNot brought over from any PDF: highlights.');
+    expect(report.find('[data-testid=import-report-all]').exists()).toBe(false);
     await report.setProps({ report: { kept: ['1 table'], approximated: [], dropped: [], pictures: 0 } });
     await nextTick();
     expect(report.get('[data-testid=import-report-all]').text()).toBe('Everything in the file was kept.');

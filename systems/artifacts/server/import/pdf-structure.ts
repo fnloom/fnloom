@@ -26,12 +26,27 @@ export interface PdfStructure {
   /** Pages with no words, only pictures. */
   readonly scanned: readonly number[];
   readonly toc: boolean;
+  /** What the pages show that doesn't come over as it was. */
+  readonly changed: PdfChanges;
   /** The size and font most words have, and the page's margins, in points. */
   readonly size?: number;
   readonly font?: string;
   readonly headingFont?: string;
   readonly headingColour?: string;
   readonly margins?: Margins;
+}
+/** The page each thing that doesn't come over as it was stands on, one entry a thing. */
+export interface PdfChanges {
+  /** Links to another place in the file, now plain text. */
+  readonly links: readonly number[];
+  /** Formulas, now their letters in a line. */
+  readonly formulas: readonly number[];
+  /** Pictures that had words beside them, now on their own. */
+  readonly floats: readonly number[];
+  /** Tables with rows of fewer cells than the others, which a merged cell leaves. */
+  readonly merged: readonly number[];
+  /** Headings that held only a printed table of contents, taken out with it. */
+  readonly headings: readonly string[];
 }
 interface Margins { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 
@@ -52,6 +67,10 @@ const SHAPED = /[\u{1D400}-\u{1D7FF}\uFB00-\uFB06]+/gu;
 const ENTRY = /^(.+?)\s+(?:\d{1,4}|[ivxl]{1,7})$/i;
 /** What comes before a power, not a note's mark. */
 const UNIT = /(?:^|[^\p{L}])(?:[mcdkµ]?m|ft|in|yd|s|[a-z])\s*$/u;
+/** The fonts formulas are set in: Word's, TeX's and the web's. */
+const FORMULA_FONT = /math|^(?:[A-Z]{6}\+)?(?:CM(?:MI|SY|EX)|MSBM|MSAM)\d*/i;
+/** How near the middle of its page a centred line's own middle is, in points. */
+const CENTRED = 2.5;
 /** A line that is only its page's number. */
 const NUMBER_LINE = /^\W*(?:page\s*)?\{page\}\W*(?:(?:of|\/)?\s*\{pages\})?\W*$/i;
 
@@ -97,6 +116,29 @@ function pictures(node: OfficeContentNode): Array<NodeOf<'image'>> {
   return node.type === 'image' ? [node] : (node.children ?? []).flatMap(pictures);
 }
 
+/** Whether every line of a paragraph stands in the middle of its page, clear of the margins. */
+function centred(page: Page, node: Paragraph, margin: number): boolean {
+  const lines = new Map<number, Box>();
+  for (const run of runsOf(node)) {
+    const box = (run.text ?? '').trim() === '' ? undefined : boxOf(run);
+    if (box === undefined) { continue; }
+    const key = Math.round(box.bottom / 4);
+    const line = lines.get(key) ?? lines.get(key - 1) ?? lines.get(key + 1);
+    lines.set(line === undefined ? key : [...lines].find(([, one]) => one === line)?.[0] ?? key, line === undefined ? box : { left: Math.min(line.left, box.left), right: Math.max(line.right, box.right), top: Math.min(line.top, box.top), bottom: Math.max(line.bottom, box.bottom) });
+  }
+  const all = [...lines.values()];
+  return all.length > 0 && all.every((line) => Math.abs((line.left + line.right - widthOf(page)) / 2) < CENTRED) && all.some((line) => line.left > margin + widthOf(page) * 0.05);
+}
+
+/** Whether a picture stands beside a paragraph as wide as a page's text (one in a column of its own doesn't float). */
+function floats(page: Page, picture: Box): boolean {
+  return (page.children ?? []).some((node) => {
+    const box = node.type === 'paragraph' ? boxOf(node) : undefined;
+    return box !== undefined && box.right - box.left > widthOf(page) * 0.4 && (box.right <= picture.left + 2 || box.left >= picture.right - 2)
+      && Math.min(box.bottom, picture.bottom) - Math.max(box.top, picture.top) > Math.min(box.bottom - box.top, picture.bottom - picture.top) * 0.5;
+  });
+}
+
 /** The side of the page something stands on, by the middle of it. */
 function sideOf(middle: number): 'left' | 'center' | 'right' {
   return middle < 0.4 ? 'left' : middle > 0.6 ? 'right' : 'center';
@@ -122,6 +164,10 @@ class Structure {
   #toc = false;
   /** How many notes were put in place. */
   #noted = 0;
+  /** The words right before each printed table of contents. */
+  readonly #listed = new Set<string>();
+  /** The page of each table with a row of fewer cells than there are columns, and no merged cell named. */
+  readonly #merged: number[] = [];
 
   constructor(content: readonly OfficeContentNode[], running: readonly OfficeContentNode[], count: number, unread: ReadonlySet<number>) {
     this.#unread = unread;
@@ -146,18 +192,22 @@ class Structure {
     // and those at the end of the text
     this.#notes(this.#pages);
     for (const page of this.#pages) {
-      page.children = this.#contents((page.children ?? []).map((node) => node.type === 'table' ? this.#table(node) : node));
+      page.children = this.#contents((page.children ?? []).map((node) => node.type === 'table' ? this.#table(node, numberOf(page)) : node));
       page.children = this.#captions(this.#headings(page.children));
     }
     this.#titles();
     const named = new Set(this.#pages.flatMap((page) => (page.children ?? []).filter((node) => node.type === 'heading').map(wordsOf)));
     for (const page of this.#pages) { page.children = this.#contents(page.children ?? [], named); }
+    const emptied = this.#emptied();
+    const floating = this.#pages.flatMap((page) => pictures(page).flatMap((picture) => { const box = boxOf(picture); return box !== undefined && floats(page, box) ? [numberOf(page)] : []; }));
     this.#join();
+    this.#centre(margins?.left ?? 72);
+    const changed: PdfChanges = { links: this.#links(), formulas: this.#formulas(), floats: floating, merged: this.#merged, headings: emptied };
     const headings = this.#pages.flatMap((page) => (page.children ?? []).filter((node) => node.type === 'heading'));
     const headingFont = most(headings, (run) => run.formatting?.font);
     const headingColour = most(headings, (run) => run.formatting?.color ?? '#000000');
     return {
-      content: this.#content(), ...lines, scanned, toc: this.#toc,
+      content: this.#content(), ...lines, scanned, toc: this.#toc, changed,
       ...(this.#size === undefined ? {} : { size: this.#size }), ...(font === undefined ? {} : { font }), ...(headingFont === undefined ? {} : { headingFont }),
       ...(headingColour === undefined || headingColour === '#000000' ? {} : { headingColour }), ...(margins === undefined ? {} : { margins }),
     };
@@ -318,7 +368,8 @@ class Structure {
         if (marked !== undefined) { following.set(marked, run); }
         marked = run.formatting?.superscript === true ? run : undefined;
         if (run.formatting?.superscript === true && mark !== '' && !refs.has(mark) && !UNIT.test(before)) { refs.set(mark, run); }
-        before = run.text ?? '';
+        // a link that covers only a word's end is a run of its own, so the word is read whole
+        before = `${before}${run.text ?? ''}`.slice(-20);
       }
     }
     if (refs.size === 0) { return; }
@@ -360,18 +411,70 @@ class Structure {
         this.#toc = true;
         const title = out.at(-1);
         // its own title goes with it
-        if (title !== undefined && /^(?:(?:table of )?contents|inhalt(?:sverzeichnis)?|sommaire|table des matières|índice|indice)$/i.test(wordsOf(title))) { out.pop(); }
+        if (title !== undefined && /^(?:(?:table of )?contents|inhalt(?:sverzeichnis)?|sommaire|table des matières|índice|indice)$/i.test(wordsOf(title))) { out.pop(); } else if (title !== undefined) { this.#listed.add(wordsOf(title)); }
         index = end - 1;
       } else if (node !== undefined) { out.push(node); }
     }
     return out;
   }
 
+  /** Headings with nothing under them once the printed contents are gone, taken out; what they said. */
+  #emptied(): string[] {
+    const all = this.#pages.flatMap((page) => page.children ?? []);
+    const gone = new Set<OfficeContentNode>();
+    for (const [index, node] of all.entries()) {
+      if (node.type !== 'heading' || node.metadata?.style === 'Title' || !this.#listed.has(wordsOf(node))) { continue; }
+      const next = all[index + 1];
+      // pages that weren't asked for may hold the rest of it
+      const last = next === undefined && numberOf(this.#pages.at(-1) ?? { type: 'page' }) >= this.#count;
+      if (last || (next?.type === 'heading' && (next.metadata?.level ?? 1) <= (node.metadata?.level ?? 1))) { gone.add(node); }
+    }
+    for (const page of this.#pages) { page.children = (page.children ?? []).filter((node) => !gone.has(node)); }
+    return [...gone].map(wordsOf);
+  }
+
+  /** Lines in the middle of the page are centred. */
+  #centre(margin: number): void {
+    for (const page of this.#pages) {
+      for (const node of page.children ?? []) {
+        if (node.type === 'paragraph' && node.metadata?.style === undefined && node.metadata?.alignment === undefined && centred(page, node, margin)) { node.metadata = { ...node.metadata, alignment: 'center' }; }
+      }
+    }
+  }
+
+  /** Links to another place in the file made plain text (what they lead to is only a guess); the page of each. */
+  #links(): number[] {
+    return this.#pages.flatMap((page) => {
+      const found: Array<{ readonly to: string; readonly runs: Text[] }> = [];
+      let open: { readonly to: string; readonly runs: Text[] } | undefined;
+      for (const run of runsOf(page)) {
+        const to = run.metadata?.linkType === 'internal' ? run.metadata.link : undefined;
+        if (to === undefined) { open = undefined; continue; }
+        if (open?.to !== to) { open = { to, runs: [] }; found.push(open); }
+        open.runs.push(run);
+        const { link: _link, linkType: _type, ...rest } = run.metadata ?? {};
+        run.metadata = rest;
+      }
+      // a note's mark leads to its note, which is a note of ours
+      const real = found.filter(({ runs }) => runs.some((run) => /[\p{L}\p{N}]/u.test(run.text ?? '')) && !runs.some((run) => run.notes !== undefined || run.formatting?.superscript === true));
+      return real.map(() => numberOf(page));
+    });
+  }
+
+  /** The page of each paragraph with a formula in it. */
+  #formulas(): number[] {
+    return this.#pages.flatMap((page) => (page.children ?? []).flatMap((node) => {
+      if (node.type === 'table') { return []; }
+      return [...runsOf(node)].some((run) => FORMULA_FONT.test(run.formatting?.font ?? '') && (run.text ?? '').trim() !== '') ? [numberOf(page)] : [];
+    }));
+  }
+
   /** A table without the columns that are only the gaps between rules, its cells' text at the side it stands on. */
-  #table(table: Table): Table {
+  #table(table: Table, page: number): Table {
     const rows = (table.children ?? []).filter((row): row is NodeOf<'row'> => row.type === 'row').map((row) => ({ row, cells: (row.children ?? []).filter((cell): cell is Cell => cell.type === 'cell') }));
     const columns = Math.max(0, ...rows.flatMap(({ cells }) => cells.map((cell, index) => (cell.metadata?.col ?? index) + (cell.metadata?.colSpan ?? 1))));
     const all = rows.map(({ cells }) => cells);
+    if (!all.flat().some((cell) => (cell.metadata?.rowSpan ?? 1) > 1) && all.some((cells) => cells.length > 0 && cells.reduce((sum, cell) => sum + (cell.metadata?.colSpan ?? 1), 0) < columns)) { this.#merged.push(page); }
     const placed = rows.map(({ row, cells }) => ({ row, cells: placeCells(cells, columns, all) }));
     // a column is one when some cell of its own says something in it
     const used = new Set(placed.flatMap(({ cells }) => cells.flatMap((cell) => ((cell.metadata?.colSpan ?? 1) === 1 && (wordsOf(cell) !== '' || pictures(cell).length > 0) ? [cell.metadata?.col ?? 0] : []))));

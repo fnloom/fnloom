@@ -135,7 +135,7 @@ describe('a Word file', () => {
       { kind: 'code', text: 'let x = 1;\n  x += 1;' },
       { kind: 'chart', type: 'bar', labels: ['Q1', 'Q2'], series: [{ name: 'Sales', values: ['3', '5'] }, { name: 'Costs', values: ['2', '1'] }] },
     ]);
-    expect(reportLines(tree.report)).toEqual({ kept: ['1 equation'], approximated: ['1 chart: kept as its numbers'], dropped: [] });
+    expect(reportLines(tree.report)).toEqual({ kept: ['1 equation'], approximated: ['1 chart: kept as its numbers'], dropped: [], unsure: [] });
   });
 
   it('reads its look: page, header, footer with page numbers, accent and fonts, and the sections turned on their side', async () => {
@@ -264,7 +264,7 @@ describe('the report', () => {
     for (let i = 1; i <= 7; i++) { report.add('dropped', 'picture', { how: 'too large', where: `slide ${i}` }); }
     report.add('kept', 'table');
     report.add('kept', 'list', { count: 0 });
-    expect(reportLines(report.done())).toEqual({ kept: ['1 table'], approximated: [], dropped: ['7 pictures: too large (slide 1, slide 2, slide 3, slide 4, slide 5, …)'] });
+    expect(reportLines(report.done())).toEqual({ kept: ['1 table'], approximated: [], dropped: ['7 pictures: too large (slide 1, slide 2, slide 3, slide 4, slide 5, …)'], unsure: [] });
     expect(new ReportBuilder(report.done()).done()).toEqual(report.done());
   });
 

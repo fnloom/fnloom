@@ -15,6 +15,8 @@ export interface ReportView {
   readonly kept: readonly string[];
   readonly approximated: readonly string[];
   readonly dropped: readonly string[];
+  /** What this kind of file can't tell us: to compare with the file itself. */
+  readonly unsure?: readonly string[] | undefined;
   readonly pictures: number;
 }
 
@@ -60,7 +62,7 @@ export interface ImportHub {
 const Kept = z.object({ uri: ResourceUri });
 const Lines = z.array(z.string());
 /** A report as an import's result has it. */
-export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, pictures: z.number() });
+export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, unsure: Lines.optional(), pictures: z.number() });
 /** Waiting model work as an import's result has it. */
 export const Waiting = z.object({ run: RunId, cost: z.number().optional() });
 const Imported = z.object({

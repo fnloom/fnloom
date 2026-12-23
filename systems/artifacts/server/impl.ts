@@ -34,10 +34,12 @@ import { applyEdits } from './edits.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
+import { lettersReport } from './import/letters.ts';
 import { answerOf, checkSize, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
 import { ImportRefused } from './import/limits.ts';
 import { merged, notesOf, readScansOf, tidyOf, type Work, type WorkCtx, type WorkOptions } from './import/model-work.ts';
 import { readImport } from './import/offload.ts';
+import type { ImportReport } from './import/report.ts';
 import { SpendApprovals } from './import/spend.ts';
 import { looksPoor } from './import/tidy.ts';
 import type { Picture } from './import/tree.ts';
@@ -500,6 +502,14 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     id, spend, askOver: s.ARTIFACTS_ASK_OVER, spent, progress: (part, message) => { ctx.progress.set(from + part * (to - from), message); },
   });
 
+  /** What an imported document's report says of letters that can't be drawn here; an import goes on when they can't be looked at. */
+  async function lettersOf(ctx: Pick<FnCtx<FnTypes>, 'log'>, source: string): Promise<ImportReport> {
+    try { return await lettersReport(source); } catch (error) {
+      ctx.log.warn('artifacts.letters-unchecked', { error: error instanceof Error ? error.message : String(error) });
+      return { items: [] };
+    }
+  }
+
   /** Do model work on a document and save what came of it; one that changed nothing is saved nowhere. */
   async function workOn(
     ctx: WriteCtx & WorkCtx, id: string, expect: number | undefined, work: (source: string, record: RecordId) => Promise<Work>, nothing: string,
@@ -817,7 +827,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               // text that isn't read yet is tidied once it is, if anyone wants it
               const tidied = wanted && scans.waiting === undefined ? await tidyOf(ctx, source, workOptions(ctx, id, 0.8, 0.98, scans.cost), tidying === 'auto') : undefined;
               if (tidied !== undefined) { await save(tidied); }
-              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report])), made.pictures);
+              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures);
               const cost = scans.cost + (tidied?.cost ?? 0);
               const waiting = scans.waiting ?? tidied?.waiting;
               ctx.log.info('artifacts.imported', { id, format: read.format, size: stat.size ?? null, pages: read.pages ?? null, pictures: made.pictures, dropped: report.dropped.length, cost });
@@ -848,7 +858,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (kind === 'document') {
               const normal = normaliseMarkdown(source);
               source = normal.source;
-              changed = answerOf(normal.report, 0).approximated;
+              changed = answerOf(merged(normal.report, await lettersOf(ctx, source)), 0).approximated;
             }
           } else {
             if (kind === 'diagram') { return ctx.invalid([{ path: 'kind', message: 'Only a Mermaid file (.mmd) or text becomes a diagram.' }]); }
@@ -866,7 +876,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       },
       doc_read_scans: {
         async run(args, ctx) {
-          const done = await workOn(ctx, args.id, args.expect, (source, id) => readScansOf(ctx, source, workOptions(ctx, id)), 'There is no scanned page in this document that is still a picture.');
+          const done = await workOn(ctx, args.id, args.expect, async (source, id) => {
+            const read = await readScansOf(ctx, source, workOptions(ctx, id));
+            return read.source === undefined ? read : { ...read, report: merged(read.report, await lettersOf(ctx, read.source)) };
+          }, 'There is no scanned page in this document that is still a picture.');
           return typeof done === 'string' ? ctx.invalid([{ path: 'id', message: done }]) : ctx.done(done.result, { undo: done.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),

@@ -39,7 +39,7 @@ describe('a PDF Word made', { timeout: 60_000 }, () => {
   it.each(['report-tagged', 'report-untagged'])('keeps its structure (%s)', async (name) => {
     const { source, body, lines, title, tree } = await made(word(name));
     expect(title).toBe('Harbour review');
-    expect(headings(body)).toEqual(['# Overview', '## Jobs', '# Costs', '# Wide', '# After', '# Appendix']);
+    expect(headings(body)).toEqual(['# Overview', '## Jobs', '# Costs', '# Wide', '# After']);
     // its header and footer are the document's, and no page has them in its text
     expect(source).toContain('header:\n  left: Harbour office\n  right: Review\nfooter:\n  center: Page {page} of {pages}\n');
     expect(body).not.toMatch(/Harbour office|Page \d/);
@@ -60,7 +60,15 @@ describe('a PDF Word made', { timeout: 60_000 }, () => {
     expect(body).toContain(':::landscape\n# Wide');
     expect(tree.pages).toBe(5);
     expect(lines.approximated.some((line) => line.includes('told by how they look'))).toBe(name === 'report-untagged');
-    expect(lines.dropped).toEqual(['1 text style: the colours of a table\'s cells']);
+    expect(body).toContain(':::center\nCentred words\n:::');
+    // what doesn't come over as it was is counted, with where
+    expect(lines.dropped).toEqual([
+      '1 link: led to another place in the file, now plain text (page 4)', '1 heading: held only the printed table of contents ("Appendix")', '1 text style: the colours of a table\'s cells',
+    ]);
+    expect(lines.approximated).toContain('1 equation: kept as plain text, not as a formula (page 2)');
+    expect(lines.approximated).toContain('1 picture beside the text: put on its own, not beside the text (page 2)');
+    // only the tagged file loses which cells were merged
+    expect(lines.approximated.some((line) => line.startsWith('1 table: some rows have fewer cells'))).toBe(name === 'report-tagged');
   });
 
   it('reads two columns one after the other, and puts paragraphs back together over them', async () => {
@@ -75,6 +83,7 @@ describe('a PDF Word made', { timeout: 60_000 }, () => {
 
   it('reads only the pages asked for, and says so when there are none', async () => {
     const { body, lines } = await made(word('report-untagged'), { pages: '4-' });
+    // the note on a page that wasn't asked for keeps its heading
     expect(headings(body)).toEqual(['# After', '# Appendix']);
     expect(lines.dropped).toContain('3 pages: not asked for');
     for (const [pages, why] of [['9', 'has 5 pages'], ['3-1', 'doesn\'t name pages'], ['all', 'doesn\'t name pages']] as const) {
@@ -109,6 +118,14 @@ describe('a PDF in general', { timeout: 60_000 }, () => {
     const unread = await made(pdf, { limits: { picturePixels: 100 } });
     expect(unread.body).toBe('First page.\n\nLast page.\n');
     expect(unread.lines.dropped).toContain('1 scanned page: its picture could not be read (page 2)');
+  });
+
+  it('says of every PDF what none of them tells, and counts nothing in a plain one', async () => {
+    const { pdf } = await compileTypst('= Tide\nOne line of words.\n\n#lorem(60)');
+    const { lines } = await made(pdf);
+    expect(lines.unsure).toEqual([expect.stringMatching(/^Not brought over from any PDF: highlights.*If this file has them, compare/)]);
+    expect(lines.dropped).toEqual([]);
+    expect((await readImportHere('a.rtf', new Uint8Array(Buffer.from('{\\rtf1 a}')))).report.items.some((item) => item.outcome === 'unsure')).toBe(false);
   });
 
   it('takes one line of text for what it is, and numbers of pages for running lines only at a page\'s end', async () => {
