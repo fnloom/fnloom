@@ -606,7 +606,14 @@ happens, each message with who wrote it.
   files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, page setup, header and
   footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
   changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
-  gives its text only for now.
+  keeps its headings, columns in reading order, lists, tables, footnotes, links, pictures, and its header and footer:
+  exactly when the program that made it tagged them, else as well as the look of the page tells, so check the tables.
+  Ask for some of its pages only ("import pages 10 to 40"). **Scanned pages** come in as pictures, and the model an
+  admin picked for text in images (**Settings → Models**) reads their text; check names and numbers against the
+  pictures, which stay in the document's versions. Without such a model they stay pictures until there is one. When
+  the structure came out poor, **Ask the agent to tidy** on the import's card: a model puts headings, lists and tables
+  right, and any part that comes back with other words is left as it was. Either is asked of you first when it should
+  cost over 25 cents (an admin can change that on the artifacts system's page).
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
   (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such

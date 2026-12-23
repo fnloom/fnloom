@@ -17,7 +17,7 @@ describe('the artifacts config’s logic', () => {
   it('keeps only what is set, and says numbers out of range', () => {
     expect(withField({ renderWidth: 800 }, 'renderWidth', undefined)).toEqual({});
     expect(withField({}, 'useBrowser', false)).toEqual({ useBrowser: false });
-    expect(artifactsProblems({ renderWidth: 2_000, checkProblems: 0 })).toEqual({ renderWidth: ['From 400 to 1600 pixels.'], checkProblems: ['From 1 to 50.'] });
+    expect(artifactsProblems({ renderWidth: 2_000, checkProblems: 0, askOver: 2_000 })).toEqual({ askOver: ['From 0 to 1000 dollars.'], renderWidth: ['From 400 to 1600 pixels.'], checkProblems: ['From 1 to 50.'] });
   });
 
   it('says what the renderers check found', () => {
@@ -35,7 +35,7 @@ function page(config: ArtifactsConfigDraft | undefined) {
   const changes: ArtifactsConfigDraft[] = [];
   const ok = { ok: true, ms: 12 };
   const send = {
-    artifact_defaults: vi.fn((_input: unknown) => answered({ useBrowser: false, browserTimeout: 20_000, renderWidth: 1280, readLines: 400, maxSource: 1_000_000, checkProblems: 6 })),
+    artifact_defaults: vi.fn((_input: unknown) => answered({ useBrowser: false, browserTimeout: 20_000, renderWidth: 1280, readLines: 400, maxSource: 1_000_000, checkProblems: 6, askOver: 0.25 })),
     check_renderers: vi.fn((_input: unknown) => answered({ diagrams: ok, pdf: ok, pictures: ok })),
   };
   const { provide } = fakeHost({ hub: fakeHub({}).hub, system: 'artifacts', page: 'config' });
@@ -57,6 +57,7 @@ describe('the artifacts config page', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="config-start"]').text()).toContain('nothing to set up');
     expect(wrapper.find('[data-testid="artifacts-width"]').text()).toContain('1280');
+    expect(wrapper.find('[data-testid="artifacts-ask-over"]').text()).toContain('0.25');
     // the machine draws without a browser, so its time limit is not asked
     expect(wrapper.find('[data-testid="artifacts-browser-timeout"]').exists()).toBe(false);
   });

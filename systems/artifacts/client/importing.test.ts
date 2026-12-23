@@ -4,7 +4,7 @@
  * an import kept and left out, and the same report on the chat card.
  */
 import { client } from '@ayepi/core/client';
-import { hubWebSpec, ResourceUri, type HubWebSpec, type Json, type QualifiedName } from '@fnloom/core';
+import { hubWebSpec, mintId, ResourceUri, type HubWebSpec, type Json, type QualifiedName } from '@fnloom/core';
 import type { PageRunsOptions, RunOutcome, SharedComponents } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { defineComponent, h, nextTick, type Component } from 'vue';
 import { z } from 'zod';
 import ImportCards from './ImportCards.vue';
 import ImportReport from './ImportReport.vue';
-import { cantImport, Importer, importHub, IMPORT_EXTENSIONS, MAX_FILE, Report, type ImportHub, type ImportJob, type ReportView } from './importing.ts';
+import { canTidy, cantImport, Importer, importHub, IMPORT_EXTENSIONS, MAX_FILE, Report, waitingWords, type ImportHub, type ImportJob, type ReportView } from './importing.ts';
 
 const REPORT: ReportView = { kept: ['3 headings', '2 pictures'], approximated: ['1 chart: kept as its numbers'], dropped: ['1 comment: Bea: Is it audited?'], pictures: 2 };
 const URI = ResourceUri.parse('hub://resources/uploads/2026-12-22/a.docx');
@@ -106,6 +106,26 @@ describe('the import cards', () => {
     expect([cards.emitted('open'), cards.emitted('remove')]).toEqual([[['rec_a']], [[2]]]);
     await cards.setProps({ jobs: [{ id: 5, name: 'e.docx', state: 'uploading', progress: 0.42 }] });
     expect(cards.get('[role=progressbar]').attributes('aria-valuenow')).toBe('42');
+  });
+
+  it('ask for an OK where a model costs more than may be spent by itself, else offer to tidy', async () => {
+    const run = mintId('run');
+    const over: ImportJob[] = [{ id: 1, name: 'a.pdf', state: 'done', progress: 1, artifact: { id: 'rec_a', title: 'Plan', kind: 'document' }, report: REPORT, waiting: { run, cost: 0.4 } }];
+    const cards = mount(ImportCards, { props: { jobs: over, components } });
+    expect(cards.get('[data-testid=import-waiting]').text()).toContain('about $0.40');
+    expect(cards.find('[data-testid=import-tidy]').exists()).toBe(false);
+    await cards.get('[data-testid=import-look]').trigger('click');
+    await cards.setProps({ jobs });
+    await cards.get('[data-testid=import-tidy]').trigger('click');
+    expect([cards.emitted('look'), cards.emitted('tidy')]).toEqual([[[run]], [[{ id: 'rec_a', title: 'Plan', kind: 'document' }]]]);
+    expect(waitingWords({ run })).toContain('no known price');
+    // a Markdown file has its structure already, and a sheet has none to tidy
+    expect([canTidy('document', 'a.md'), canTidy('sheet', 'a.xlsx'), canTidy('document', 'a.docx')]).toEqual([false, false, true]);
+
+    const answer: RunOutcome = { ok: true, output: { artifact: { id: 'rec_a', title: 'Plan', kind: 'document' }, report: { kept: [], approximated: [], dropped: [], pictures: 0 }, waiting: { run, cost: 0.4, says: 'Wait.' } } };
+    const importer = new Importer({ upload: () => Promise.resolve(URI), read: () => Promise.resolve(answer) }, () => undefined);
+    await importer.add([file('a.pdf')]);
+    expect(importer.jobs.value[0]?.waiting).toEqual({ run, cost: 0.4 });
   });
 
   it('report what was left out first, fold the rest away, and say when all was kept', async () => {

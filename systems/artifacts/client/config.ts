@@ -52,7 +52,7 @@ export function artifactsProblems(config: ArtifactsConfigDraft): ConfigProblems 
     readLines: (low, high) => `From ${String(low)} to ${String(high)} lines.`,
     maxSource: () => 'From a thousand to five million characters.',
     checkProblems: (low, high) => `From ${String(low)} to ${String(high)}.`,
-    askOver: () => 'From 0 to 1000 dollars.',
+    askOver: (low, high) => `From ${String(low)} to ${String(high)} dollars.`,
   };
   for (const key of RANGED) {
     const [low, high] = RANGES[key];
