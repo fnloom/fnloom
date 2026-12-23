@@ -17,7 +17,7 @@ import {
   rowsLine, type ResultTable, type VisualBinding,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { ChartOptions } from './chart-options.ts';
+import { ChartGround, ChartOptions } from './chart-options.ts';
 
 export { WIDGET_KIND, WIDGETS_SYSTEM } from '@fnloom/core';
 
@@ -223,6 +223,8 @@ export const DrawWidgetArgs = z.object({
   format: z.enum(['result', 'svg']),
   width: z.number().int().min(200).max(2400).optional(),
   height: z.number().int().min(120).max(1600).optional(),
+  /** What the SVG goes on when that isn't white paper (a dark slide): it is drawn clear, in colours that read there. */
+  ground: ChartGround.optional(),
 });
 export type DrawWidgetArgs = z.infer<typeof DrawWidgetArgs>;
 

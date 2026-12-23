@@ -62,7 +62,7 @@ function errorOf({ name, message, why }: { name: string; message: string; why?: 
 /** Whether a process that ended without an answer ran out of memory, by what it printed or by who ended it. */
 function outOfMemory(signal: NodeJS.Signals | null, printed: string): boolean {
   // a SIGKILL that isn't ours is the kernel's, for memory
-  return signal === 'SIGKILL' || printed.includes(OVER_MEMORY) || /heap limit|out of memory|allocation failed|bad_alloc/i.test(printed);
+  return signal === 'SIGKILL' || printed.includes(OVER_MEMORY) || /heap limit|out of memory|allocation failed|allocation of \d+ bytes failed|bad_alloc/i.test(printed);
 }
 
 /** Node's flags for the process: this one's (the loader, the network guard, its permissions), but not what is for this one alone. */

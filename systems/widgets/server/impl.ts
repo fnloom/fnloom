@@ -247,7 +247,7 @@ export function createWidgetsImpl(deps: WidgetsDeps): SystemImpl<WidgetsContract
             return ctx.done({ title: spec.title, problem: `The widget's source ${spec.source} could not be read: ${error.message}`, readAt });
           }
           if (args.format === 'result') { return ctx.done({ title: spec.title, result, readAt }); }
-          const picture = widgetSvg(result, { width: args.width ?? 800, height: args.height ?? 400 });
+          const picture = widgetSvg(result, { width: args.width ?? 800, height: args.height ?? 400 }, args.ground);
           if ('problem' in picture) { return ctx.done({ title: spec.title, problem: picture.problem, readAt }); }
           return ctx.done({ title: spec.title, svg: picture.svg, width: picture.width, height: picture.height, readAt });
         },

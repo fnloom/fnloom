@@ -5,6 +5,7 @@
  * What comes from outside (the browser, widgets, resources) is an `Outside` the caller gives, so tests fake it.
  */
 import type { ResultTable } from '@fnloom/core';
+import type { ChartGround } from '@fnloom/system-widgets';
 import type { Code, Image, Root } from 'mdast';
 import { readWidgetFence, widgetTitle, type WidgetEmbed } from '../shared/embeds.ts';
 import { isOfficeTemplate, OFFICE_TEMPLATES, type ArtifactKind, type ExportFormat, type TemplateValue } from '../shared/types.ts';
@@ -56,8 +57,8 @@ export interface Made {
 export interface Outside {
   /** Mermaid drawn by the web system's browser: its SVG, a problem, or `undefined` when the browser isn't there. */
   browserMermaid(source: string): Promise<string | { problem: string } | undefined>;
-  /** A widget drawn once as SVG by the widgets system, with when its data was read. */
-  widget(embed: WidgetEmbed, size: { width: number; height: number }): Promise<(Drawing & { readonly title: string; readonly readAt: number }) | { problem: string }>;
+  /** A widget drawn once as SVG by the widgets system (on white, or clear in the colours of a `ground`), with when its data was read. */
+  widget(embed: WidgetEmbed, size: { width: number; height: number }, ground?: ChartGround): Promise<(Drawing & { readonly title: string; readonly readAt: number }) | { problem: string }>;
   /** A resource's bytes and type. */
   resource(uri: string): Promise<{ bytes: Uint8Array; mime: string } | { problem: string }>;
   /**
@@ -141,8 +142,8 @@ function readWhen(at: number): string {
   return new Date(at).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 }
 
-/** Make a document's embeds: draw its diagrams and widgets, read its pictures. */
-export async function makeEmbeds(doc: ParsedDoc, outside: Outside): Promise<Embeds> {
+/** Make a document's embeds: draw its diagrams and widgets (each on the ground its place in the source has, when not white), read its pictures. */
+export async function makeEmbeds(doc: ParsedDoc, outside: Outside, grounds?: ReadonlyMap<number, ChartGround>): Promise<Embeds> {
   const fences = new Map<number, Drawn>();
   const images = new Map<string, { bytes: Uint8Array; mime: string } | { problem: string }>();
   const maths: Array<{ tex: string; display: boolean }> = [];
@@ -159,8 +160,11 @@ export async function makeEmbeds(doc: ParsedDoc, outside: Outside): Promise<Embe
         live = true;
         const read = readWidgetFence(code.value);
         if (!read.ok) { fences.set(offset, { problem: read.problem }); continue; }
-        work.push(outside.widget(read.embed, { width: 800, height: 400 }).then((drawn) => {
-          fences.set(offset, 'problem' in drawn ? { problem: `${widgetTitle(read.embed)}: ${drawn.problem}` } : { ...normalizeSvg(drawn.svg), caption: `${read.embed.title ?? drawn.title} · data as of ${readWhen(drawn.readAt)}`, stamp: `data as of ${readWhen(drawn.readAt)}` });
+        work.push(outside.widget(read.embed, { width: 800, height: 400 }, grounds?.get(offset)).then((drawn) => {
+          if ('problem' in drawn) { fences.set(offset, { problem: `${widgetTitle(read.embed)}: ${drawn.problem}` }); return; }
+          const title = read.embed.title ?? drawn.title;
+          const stamp = `data as of ${readWhen(drawn.readAt)}`;
+          fences.set(offset, { ...normalizeSvg(drawn.svg), ...(read.asOf === false ? { caption: title } : { caption: `${title} · ${stamp}`, stamp }) });
         }));
       }
     } else if (node.type === 'image') {

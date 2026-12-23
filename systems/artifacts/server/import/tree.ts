@@ -4,12 +4,13 @@
  * change parsers without the writers noticing. The tree is plain data (it crosses from the process it is read in as JSON
  * and bytes): pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
  */
-import type { DeckFont, Fill, LogoCorner } from '../../shared/deck-look.ts';
+import type { DeckFont, Fill, LogoCorner, TableLook } from '../../shared/deck-look.ts';
+import type { SheetChart, Workbook } from '../../shared/sheet.ts';
 import type { Source } from '../../shared/sources.ts';
 import type { ImportReport } from './report.ts';
 
 /** The formats read into a tree (their template and macro kinds are read as these). */
-export const IMPORT_FORMATS = ['docx', 'odt', 'rtf', 'epub', 'html', 'pdf', 'pptx', 'odp'] as const;
+export const IMPORT_FORMATS = ['docx', 'odt', 'rtf', 'epub', 'html', 'pdf', 'pptx', 'odp', 'xlsx', 'ods'] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
 
 export type Align = 'left' | 'center' | 'right' | 'justify';
@@ -115,6 +116,8 @@ export interface Table {
   readonly widths?: readonly number[];
   readonly rows: ReadonlyArray<readonly TableCell[]>;
   readonly align?: 'left' | 'center' | 'right';
+  /** A slide's table: which of our looks its style is nearest to. */
+  readonly look?: TableLook;
 }
 
 /** A chart as the numbers behind it. */
@@ -124,6 +127,8 @@ export interface ChartBlock {
   readonly title?: string;
   readonly labels: readonly string[];
   readonly series: ReadonlyArray<{ readonly name?: string; readonly values: readonly string[] }>;
+  /** Which of our charts it is, in its own look; absent when none of ours draws it. */
+  readonly draw?: Pick<SheetChart, 'type' | 'colors' | 'legend' | 'axis' | 'labels'>;
 }
 
 export type Block =
@@ -196,6 +201,8 @@ export interface RunningLine {
 export interface LookHints {
   /** #rrggbb: the headings' own colour, else the theme's first accent. Unset when it is Office's default. */
   readonly accent?: string;
+  /** The colour a presentation's titles have where a slide doesn't say. */
+  readonly titleColor?: string;
   /** The text's colour and a deck's background. */
   readonly text?: string;
   readonly background?: Fill;
@@ -225,7 +232,7 @@ export interface LookHints {
   /** Slides show their numbers. */
   readonly slideNumbers?: true;
   /** A picture on every page or slide (`Picture.id`). */
-  readonly logo?: { readonly picture: string; readonly corner: LogoCorner };
+  readonly logo?: { readonly picture: string; readonly corner: LogoCorner; /** Its alt text, when that is a slot (`{{logo}}`). */ readonly slot?: string };
 }
 
 /** Where something sits on a slide, as parts (0 to 1) of its width and height. */
@@ -236,19 +243,39 @@ export interface SlideBox {
   readonly height: number;
 }
 
+/** The part a block has on its slide, where the file says. */
+export type SlidePlace = 'title' | 'subtitle' | 'body' | 'footer' | 'number' | 'date';
+/** The kinds of slide a file's own layouts name that ours follow. */
+export type SlideKind = 'title' | 'section' | 'comparison' | 'quote';
+
+/** A block where it stands on a slide. */
+export interface PlacedBlock {
+  readonly block: Block;
+  readonly box?: SlideBox;
+  readonly place?: SlidePlace;
+  /** The size of its largest words, in points, and the colour of most of them. */
+  readonly size?: number;
+  readonly color?: string;
+}
+
 export interface Slide {
   /** From 1, hidden slides counted. */
   readonly number: number;
   readonly hidden?: true;
   /** The slide's own background, where it isn't the deck's. */
   readonly background?: string;
+  /** The picture behind it (`Picture.id`). */
+  readonly backdrop?: string;
+  readonly kind?: SlideKind;
   /** The title is its first heading. */
-  readonly blocks: ReadonlyArray<{ readonly block: Block; readonly box?: SlideBox }>;
+  readonly blocks: readonly PlacedBlock[];
   readonly notes: readonly Block[];
 }
 
 /** A file's content: a document's blocks in reading order, or a deck's slides. */
-export type ImportContent = { readonly kind: 'document'; readonly blocks: readonly Block[] } | { readonly kind: 'deck'; readonly slides: readonly Slide[] };
+export type ImportContent = { readonly kind: 'document'; readonly blocks: readonly Block[] } | { readonly kind: 'deck'; readonly slides: readonly Slide[] }
+  /** A spreadsheet, read as our workbook at once: there is nothing between the two. */
+  | { readonly kind: 'sheet'; readonly book: Workbook };
 
 /** A file read for import. */
 export interface ImportTree {

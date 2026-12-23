@@ -9,16 +9,20 @@
  * speaker notes go in the notes. Heights are estimated from the text (PowerPoint lays text out itself), so the
  * check's fullness, measured by Typst, is what says a slide is too full. Maths is kept as its LaTeX text.
  */
+import { chartColoursOn } from '@fnloom/system-widgets';
 import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
-import { boxColors, calloutColors, panelLook, PPT_STAND_INS, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, PPT_STAND_INS, readPictureAlt, titleOn, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
 import { plainText } from '../markdown/parse.ts';
+import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
+import { excelFormat } from '../sheet/xlsx-charts.ts';
+import { slotPicture } from '../office-template.ts';
 import { designLook, type Segment } from './design.ts';
 import type { MadeSlide, ReadPicture, SheetChart, SheetCharts } from './make.ts';
 import type { DeckFront } from './parse.ts';
-import { tidyPptx } from './pptx-tidy.ts';
+import { TITLE_NAME, tidyPptx } from './pptx-tidy.ts';
 import { GUTTER, LOGO_HEIGHT, MARGIN, SLIDE_SIZES, branded, columnCount, lookOf, textSpan } from './typst.ts';
 
 type TextProps = PptxGenJS.TextProps;
@@ -252,9 +256,10 @@ class SlideWriter {
       };
     }));
     const size = Math.max(11, this.#size - 4);
+    const widths = contentWidths(gridOf(node)).map((width) => width * box.w);
     const h = rows.length * (size * 1.9 * IN);
     this.#slide.addTable(rows, {
-      x: box.x, y: box.y, w: box.w, fontSize: size, fontFace: theme.font.ppt, color: hex(theme.text),
+      x: box.x, y: box.y, w: box.w, colW: widths, fontSize: size, fontFace: theme.font.ppt, color: hex(theme.text),
       ...(look === 'minimal' || look === 'striped' ? {} : { border: { type: 'solid', pt: look === 'grid' ? 0.9 : 0.5, color: hex(theme.rule) } }), margin: 0.05,
     });
     box.y += h + 0.15;
@@ -274,7 +279,7 @@ class SlideWriter {
   }
 
   /** A picture fitted to the room left (or its problem as text). */
-  picture(found: Picture | { problem: string } | undefined, what: string, box: Box, room: number): void {
+  picture(found: Picture | { problem: string } | undefined, what: string, alt: string, box: Box, room: number): void {
     this.flushText(box);
     if (found === undefined || 'problem' in found) {
       this.#slide.addText(found === undefined ? `${what}: not drawn` : found.problem, { x: box.x, y: box.y, w: box.w, h: 0.5, fontSize: 12, color: hex(this.#look.dim), italic: true });
@@ -287,7 +292,7 @@ class SlideWriter {
     const scale = Math.min(1.5, box.w / width, Math.max(0.5, Math.min(room, box.bottom - box.y) - caption) / height);
     const w = width * scale;
     const h = height * scale;
-    this.#slide.addImage({ data: found.data, x: box.x + (box.w - w) / 2, y: box.y, w, h });
+    this.#slide.addImage({ data: found.data, altText: alt, x: box.x + (box.w - w) / 2, y: box.y, w, h });
     box.y += h + 0.08;
     if (found.caption !== undefined) {
       this.#slide.addText(found.caption, { x: box.x, y: box.y, w: box.w, h: 0.25, fontSize: 10, color: hex(this.#look.dim), align: 'center', margin: 0 });
@@ -324,7 +329,7 @@ class SlideWriter {
     };
     this.#slide.addChart(chart.kind, series, {
       x: box.x, y: box.y, w: box.w, h,
-      chartColors: chart.colors.map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 16,
+      chartColors: (fence.colors ?? chartColoursOn(look.base)).map(hex), showTitle: true, title: fence.title ?? 'Chart', titleColor: hex(look.text), titleFontFace: look.heading.ppt, titleFontSize: 16,
       showLegend: legend !== undefined, ...(legend === undefined ? {} : { legendPos: legend }), legendFontSize: CHART_LABELS, legendColor: hex(look.dim), legendFontFace: look.font.ppt,
       ...(chart.labels ? { showValue: !round, showPercent: round, dataLabelFontSize: CHART_LABELS, dataLabelColor: hex(round ? '#ffffff' : look.text), ...(format === undefined || round ? {} : { dataLabelFormatCode: format }) } : {}),
       ...(chart.kind === 'bar' ? { barDir: chart.horizontal ? 'bar' : 'col', barGrouping: chart.grouping === 'percent' ? 'percentStacked' : chart.grouping, ...(chart.grouping === 'clustered' ? {} : { barOverlap: 100 }) } : {}),
@@ -347,7 +352,7 @@ class SlideWriter {
       }
       case 'paragraph': {
         const only = node.children.length === 1 ? node.children[0] : undefined;
-        if (only?.type === 'image') { this.picture(this.#pictures.images.get(only.url), only.alt ?? 'Picture', box, room); return; }
+        if (only?.type === 'image') { this.picture(this.#pictures.images.get(only.url), only.alt ?? 'Picture', readPictureAlt(only.alt ?? '').alt, box, room); return; }
         this.paragraph(this.runs(node.children), {}, box.w);
         return;
       }
@@ -363,7 +368,7 @@ class SlideWriter {
           if (chart !== undefined && this.chart(chart, box, room)) { return; }
         }
         if (node.lang === 'mermaid' || node.lang === 'widget') {
-          this.picture(this.#pictures.fences.get(node.position?.start.offset ?? -1), node.lang === 'mermaid' ? 'Diagram' : 'Widget', box, room);
+          this.picture(this.#pictures.fences.get(node.position?.start.offset ?? -1), node.lang === 'mermaid' ? 'Diagram' : 'Widget', node.lang === 'mermaid' ? 'Diagram' : 'Chart', box, room);
           return;
         }
         this.code(node.value, box);
@@ -426,27 +431,18 @@ class SlideWriter {
   }
 }
 
-/** A chart axis format as an Excel number format: a spreadsheet format as it is, a `{value} kg` template quoted around. */
-function excelFormat(format: string | undefined): string | undefined {
-  if (format === undefined || format.trim() === '') { return undefined; }
-  if (!format.includes('{value}')) { return format; }
-  const quote = (text: string) => (text === '' ? '' : `"${text.replace(/"/g, '')}"`);
-  const [before = '', after = ''] = format.split('{value}');
-  return `${quote(before)}#,##0.##${quote(after)}`;
-}
-
 /** A picture placed over an area, covering it (cropped) or contained in it. */
-function placePicture(slide: Slide, picture: Picture | { problem: string } | undefined, area: { x: number; y: number; w: number; h: number }, fit: 'cover' | 'contain'): void {
+function placePicture(slide: Slide, picture: Picture | { problem: string } | undefined, area: { x: number; y: number; w: number; h: number }, fit: 'cover' | 'contain', alt: string): void {
   if (picture === undefined || 'problem' in picture) { return; }
   const aspect = picture.height / Math.max(1, picture.width);
   if (fit === 'contain') {
     const w = Math.min(area.w, area.h / aspect);
     const h = w * aspect;
-    slide.addImage({ data: picture.data, x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h });
+    slide.addImage({ data: picture.data, altText: alt, x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h });
     return;
   }
   const w = Math.max(area.w, area.h / aspect);
-  slide.addImage({ data: picture.data, x: area.x, y: area.y, w, h: w * aspect, sizing: { type: 'cover', w: area.w, h: area.h } });
+  slide.addImage({ data: picture.data, altText: alt, x: area.x, y: area.y, w, h: w * aspect, sizing: { type: 'cover', w: area.w, h: area.h } });
 }
 
 /** What a PowerPoint export is given beside the slides: the logo and the charts read as tables. */
@@ -489,7 +485,7 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     const h = LOGO_HEIGHT * IN;
     logoWidth = h * (logo.width / Math.max(1, logo.height));
     const [v, side] = front.logoAt.split('-');
-    drawnLogo.push({ data: logo.data, x: side === 'left' ? mx : width - mx - logoWidth, y: v === 'top' ? 12 * IN : height - 12 * IN - h, w: logoWidth, h });
+    drawnLogo.push({ data: logo.data, altText: slotPicture(front.logo ?? '') ?? 'Logo', x: side === 'left' ? mx : width - mx - logoWidth, y: v === 'top' ? 12 * IN : height - 12 * IN - h, w: logoWidth, h });
   }
   objects.push(...drawnLogo.map((image) => ({ image })));
   const footers = (look: Look): Array<{ text: string; options: TextOptions }> => {
@@ -516,13 +512,13 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     if (design.fill !== undefined) { slide.background = await background(design.fill); }
     const pictures = await picturesOf(one);
     if (design.backdrop !== undefined) {
-      placePicture(slide, pictures.images.get(design.backdrop.url), { x: 0, y: 0, w: width, h: height }, design.backdrop.fit);
+      placePicture(slide, pictures.images.get(design.backdrop.url), { x: 0, y: 0, w: width, h: height }, design.backdrop.fit, design.backdrop.alt);
       if (design.dim > 0) { slide.addShape('rect', { x: 0, y: 0, w: width, h: height, fill: { color: '000000', transparency: Math.round((1 - design.dim) * 100) }, line: { type: 'none' } }); }
     }
     const span = textSpan(front.size, design);
     if (design.split !== undefined) {
       const w = width * design.split.share;
-      placePicture(slide, pictures.images.get(design.split.url), { x: design.split.side === 'left' ? 0 : width - w, y: 0, w, h: height }, design.split.fit);
+      placePicture(slide, pictures.images.get(design.split.url), { x: design.split.side === 'left' ? 0 : width - w, y: 0, w, h: height }, design.split.fit, design.split.alt);
     }
     if (brand && own) {
       for (const image of drawnLogo) { slide.addImage(image); }
@@ -536,20 +532,20 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     const body = design.columns.flat();
     const layout = one.slide.layout;
     const align = design.align;
-    const titleColor = hex(design.color === undefined ? look.accent : look.text);
+    const titleColor = hex(titleOn(look, design.color));
     if (layout === 'title' || layout === 'title-image' || layout === 'big-number') {
       const big = layout === 'big-number';
       if (titleRuns.length > 0) {
         const h = big ? writer.scaled(110) * 1.3 * IN : 1.2;
         slide.addText(titleRuns, {
-          x: x0, y: height / 2 - h, w: w0, h, fontSize: writer.scaled(big ? 110 : 44), bold: true, fontFace: look.heading.ppt,
+          objectName: TITLE_NAME, x: x0, y: height / 2 - h, w: w0, h, fontSize: writer.scaled(big ? 110 : 44), bold: true, fontFace: look.heading.ppt,
           color: big ? titleColor : hex(look.text), align, valign: 'bottom', margin: 0,
         });
       }
       writer.flow(body, { x: x0, y: height / 2 + 0.15, w: w0, bottom }, { size: big ? 26 : 24, extra: { align, color: hex(look.dim) } });
     } else if (layout === 'section') {
       slide.addShape('rect', { x: x0, y: height / 2 - 1, w: 0.09, h: 2, fill: { color: hex(look.accent) }, line: { color: hex(look.accent) } });
-      if (titleRuns.length > 0) { slide.addText(titleRuns, { x: x0 + 0.35, y: height / 2 - 1, w: w0 - 0.35, h: 1.1, fontSize: writer.scaled(40), bold: true, fontFace: look.heading.ppt, color: hex(look.text), valign: 'bottom', margin: 0 }); }
+      if (titleRuns.length > 0) { slide.addText(titleRuns, { objectName: TITLE_NAME, x: x0 + 0.35, y: height / 2 - 1, w: w0 - 0.35, h: 1.1, fontSize: writer.scaled(40), bold: true, fontFace: look.heading.ppt, color: hex(look.text), valign: 'bottom', margin: 0 }); }
       writer.flow(body, { x: x0 + 0.35, y: height / 2 + 0.15, w: w0 - 0.35, bottom }, { size: 22, extra: { color: hex(look.dim) } });
     } else {
       let y = top;
@@ -558,7 +554,7 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
         const points = writer.scaled(32);
         const chars = titleRuns.reduce((sum, run) => sum + (run.text ?? '').length, 0);
         const h = Math.max(1, Math.ceil((chars * points * 0.5 * IN) / w0)) * points * 1.2 * IN + 0.05;
-        slide.addText(titleRuns, { x: x0, y: top, w: w0, h, fontSize: points, bold: true, fontFace: look.heading.ppt, color: titleColor, valign: 'top', margin: 0, align });
+        slide.addText(titleRuns, { objectName: TITLE_NAME, x: x0, y: top, w: w0, h, fontSize: points, bold: true, fontFace: look.heading.ppt, color: titleColor, valign: 'top', margin: 0, align });
         y = top + h + 0.15;
       }
       const columns = columnCount(layout);
@@ -583,7 +579,7 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
   }
   const written = await pptx.write({ outputType: 'uint8array' });
   if (!(written instanceof Uint8Array)) { throw new Error('pptxgenjs gave no bytes.'); }
-  const out = tidyPptx(written, deckLook);
+  const out = tidyPptx(written, deckLook, { x: mx, y: top, w: cw, h: deckLook.scale * 32 * 1.2 * IN + 0.05 });
   const notes: string[] = [];
   if (seen.includes('maths')) { notes.push('PowerPoint holds the maths as its LaTeX text.'); }
   const named = [...new Set([deckLook.font.ppt, deckLook.heading.ppt])].filter((name) => PPT_STAND_INS[name] !== undefined);

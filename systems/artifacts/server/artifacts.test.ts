@@ -393,6 +393,50 @@ describe('artifacts', () => {
     expect((await running.run('import', { uri: 'hub://resources/uploads/app.html', as: 'template' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'uses', message: matching(/page_edit.*both/) }] } });
   }, 60_000);
 
+  it('makes a template of a presentation or a spreadsheet: its look on another, or whole with the slots in it', async () => {
+    const fixture = (name: string) => ({ bytes: new Uint8Array(readFileSync(new URL(`./import/test-fixtures/${name}`, import.meta.url))) });
+    const { kit: running } = await start({ files: { 'review.pptx': fixture('powerpoint-review.pptx'), 'budget.xlsx': fixture('excel-budget.xlsx'), 'quote.xltx': { bytes: await toXlsx({ sheets: [{ name: 'Quote', cells: { A1: 'For {{client}}', A2: '{{#each items}}{{name}}', B2: '{{price}}{{/each}}' } }] }) } } });
+    const sourceOf = (id: string) => Stored.parse(running.records('Artifact').find((record) => record.id === id)?.value).source;
+    const look = (await running.call('import', { uri: 'hub://resources/uploads/review.pptx', as: 'template' })).result;
+    expect(look).toMatchObject({ artifact: { kind: 'deck', title: 'review', template: { uses: 'look' } }, slots: [], check: { errors: 0 } });
+    expect(sourceOf(look.artifact.id)).toMatch(/headingFont: serif[\s\S]*logo: hub:/);
+    expect(sourceOf(look.artifact.id)).not.toMatch(/quarter/i);
+    // only a look: no sheet of its charts beside it
+    expect(running.records('Artifact')).toHaveLength(1);
+    const deck = (await running.call('create', { kind: 'deck', title: 'Mine', source: '---\ntitle: Mine\ntheme: dark\n---\n\n# Mine\n\n---\n\n# Two\n\n- One\n' })).result.artifact;
+    const put = (await running.call('apply_look', { id: deck.id, from: look.artifact.id })).result;
+    expect(put.applied).toEqual(['type', 'colors', 'logo', 'footer']);
+    expect(sourceOf(deck.id)).toMatch(/title: Mine[\s\S]*titleColor:[\s\S]*# Mine[\s\S]*# Two\n\n- One\n$/);
+    const sheet = (await running.call('import', { uri: 'hub://resources/uploads/budget.xlsx', as: 'template' })).result;
+    expect(sheet).toMatchObject({ artifact: { kind: 'sheet', template: { uses: 'look' } }, slots: [], lost: [] });
+    expect(sheet.report.kept.join(' ')).toMatch(/column widths/);
+    expect(sourceOf(sheet.artifact.id)).not.toMatch(/=SUM|"cells": \{\s*"/);
+    const quote = (await running.call('import', { uri: 'hub://resources/uploads/quote.xltx', as: 'template', uses: 'both' })).result;
+    expect(quote.slots?.map((slot) => [slot.path, slot.type])).toEqual([['client', 'text'], ['items', 'list'], ['items[].name', 'text'], ['items[].price', 'money']]);
+    const made = (await running.call('from_template', { template: quote.artifact.id, title: 'Q1', values: { client: 'Acme', items: [{ name: 'Design', price: 10 }, { name: 'Build', price: 20 }] } })).result;
+    expect(sourceOf(made.artifact.id)).toMatch(/For Acme[\s\S]*Design[\s\S]*Build/);
+  }, 60_000);
+
+  it('imports a presentation as a deck with its charts over a sheet made with it, and undo takes out both', async () => {
+    const bytes = new Uint8Array(readFileSync(new URL('./import/test-fixtures/powerpoint-review.pptx', import.meta.url)));
+    const { kit: running, seen } = await start({ files: { 'review.pptx': { bytes } } });
+    const run = await running.run('import', { uri: 'hub://resources/uploads/review.pptx' });
+    if (run.outcome.status !== 'done') { throw new Error(JSON.stringify(run.outcome)); }
+    const { artifact, check, report } = run.outcome.result;
+    expect(artifact).toMatchObject({ title: 'Harbor Coffee: third quarter review', kind: 'deck', about: 'Imported from review.pptx.' });
+    expect(check.errors).toBe(0);
+    expect(report.pictures).toBe(2);
+    expect(report.kept).toContain('2 charts: drawn from a sheet artifact with the numbers');
+    expect(seen.kept.size).toBe(2);
+    const sheet = running.records('Artifact').find((record) => record.id !== artifact.id);
+    expect(sheet?.value).toMatchObject({ kind: 'sheet', title: 'Harbor Coffee: third quarter review: chart data', errors: 0 });
+    expect((await running.call('read', { id: artifact.id })).result.source).toContain(`{"sheet":"${String(sheet?.id)}","range":"'Slide 4'!A1:C4","chart":"bar"`);
+    if (run.outcome.undo === undefined) { throw new Error('The import has no undo.'); }
+    expect(await running.hub.peer().call('undo', { run: running.hub.runInfo(QualifiedName.parse('artifacts/import')), fn: 'import', kind: 'native', payload: run.outcome.undo })).toMatchObject({ status: 'undone' });
+    expect(running.records('Artifact')).toEqual([]);
+    expect((await running.run('import', { uri: 'hub://resources/uploads/review.pptx', kind: 'document' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'kind' }] } });
+  }, 60_000);
+
   it('takes a file\'s comments as notes when asked, and reads a web page as a document or a page', async () => {
     const page = { bytes: Buffer.from('<title>Tides</title><nav>Menu</nav><h1>Tides</h1><p>High at <b>six</b>.</p>'), mime: 'text/html' };
     const { kit: running } = await start({ files: { 'report.docx': { bytes: wordFile('report.docx') }, 'tides.html': page, 'other.md': { bytes: Buffer.from('::: tip\nHi\n:::\n'), mime: 'text/markdown' } } });
@@ -501,7 +545,7 @@ describe('artifacts: sheets, decks, pages and sharing', () => {
     const csv = await running.call('import', { uri: 'hub://resources/uploads/budget.csv' });
     expect(csv.result.artifact).toMatchObject({ kind: 'sheet', title: 'budget' });
     const book = await running.call('import', { uri: 'hub://resources/uploads/book.xlsx' });
-    expect(book.result.lost[0]).toContain('Charts');
+    expect(book.result.lost).toEqual([]);
     expect((await running.call('sheet_read', { id: book.result.artifact.id, range: 'A3', show: 'both' })).result.grid).toContain('=A2*2 → 4');
     const page = await running.call('import', { uri: 'hub://resources/uploads/app.html' });
     expect(page.result.artifact.kind).toBe('page');
@@ -551,7 +595,7 @@ describe('artifacts: sheets, decks, pages and sharing', () => {
     }] });
     const { kit: running } = await start({ xlsx });
     const book = await running.call('import', { uri: 'hub://resources/uploads/book.xlsx' });
-    expect(book.result.lost).toEqual(['Charts and pictures are not kept.']);
+    expect(book.result.lost).toEqual([]);
     const source = Stored.parse(running.records('Artifact')[0]?.value).source;
     expect(source).toContain('"merges": ["A1:B1"]');
     expect(source).toContain('"notes": {\n        "A3": "Counted twice."');

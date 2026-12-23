@@ -2,9 +2,9 @@
  * Slots held aside while a source goes through something that would read `{{…}}` as its own (YAML's braces, Markdown's
  * escapes, a running line's `{title}`): each is a mark of two characters no text has, put back after.
  */
-const [OPEN, CLOSE] = ['', ''];
+const [OPEN, CLOSE] = ['\uE010', '\uE011'];
 /** A mark, with its place in the list of what it stands for. */
-export const MARK = /(\d+)/g;
+export const MARK = /\uE010(\d+)\uE011/g;
 
 /** A slot or block tag as our sources write them: `{{x}}`, `{{money total "EUR"}}`, `{{#each items}}`, `{{else}}`, `{{/each}}`. */
 export const TAG = /\{\{\s*(?:#(?:each|if)\s+[A-Za-z_][\w.-]*|\/(?:each|if)|else|@(?:index|number)|(?:[a-z]+\s+)?[A-Za-z_][\w.-]*(?:\s+(?:"[^"{}]*"|'[^'{}]*'|\d{1,2}|[A-Z]{3}))?)\s*\}\}/g;
@@ -13,7 +13,7 @@ export const TAG = /\{\{\s*(?:#(?:each|if)\s+[A-Za-z_][\w.-]*|\/(?:each|if)|else
 export const markOf = (index: number): string => `${OPEN}${String(index)}${CLOSE}`;
 
 /** Text without any mark a file came with. */
-export const unmarked = (text: string): string => text.replace(/[]/g, '');
+export const unmarked = (text: string): string => text.replace(/[\uE010\uE011]/g, '');
 
 /** Tags held aside, a mark each. */
 export class Marks {

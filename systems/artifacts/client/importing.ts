@@ -38,13 +38,16 @@ export function waitingWords({ cost }: WaitingView): string {
 /** What a template keeps of the file it is made from: only its look, or its text and slots too. */
 export type TemplateKeeps = 'look' | 'both';
 
+/** Word, PowerPoint and Excel files, their templates, and the like of them from elsewhere. */
+const OFFICE_FILES = ['.docx', '.dotx', '.docm', '.pptx', '.potx', '.pptm', '.xlsx', '.xltx', '.xlsm', '.odt', '.odp', '.ods', '.rtf', '.pdf'] as const;
+
 /** What a template of a file is offered for: the kinds with a look to keep, and any for a whole one. */
 export const TEMPLATE_EXTENSIONS: Readonly<Record<TemplateKeeps, readonly string[]>> = {
-  look: ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.pdf', '.xlsx'], both: ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.pdf', '.xlsx', '.md', '.markdown', '.html', '.htm', '.csv', '.mmd', '.mermaid'],
+  look: [...OFFICE_FILES], both: [...OFFICE_FILES, '.md', '.markdown', '.html', '.htm', '.csv', '.mmd', '.mermaid'],
 };
 
 /** The files the picker offers: what `artifacts/import` reads. */
-export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.xlsx', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
+export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.pptx', '.potx', '.odp', '.xlsx', '.xlsm', '.xltx', '.ods', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
 /** The largest file that is uploaded, in bytes (the import refuses larger ones too). */
 export const MAX_FILE = 100 * 1024 * 1024;
 

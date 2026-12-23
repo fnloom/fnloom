@@ -23,6 +23,16 @@ class SlotTaker {
   readonly pictures = new Map<string, string>();
   readonly names: Record<string, string> = {};
   readonly #slots = new Map<string, string>();
+  readonly #held = new Map<string, string>();
+
+  /** A tag's mark, the same each time it is written, so what a deck repeats on every slide still reads as the same. */
+  hold(tag: string): string {
+    const known = this.#held.get(tag);
+    if (known !== undefined) { return known; }
+    const mark = this.marks.hold(tag);
+    this.#held.set(tag, mark);
+    return mark;
+  }
 
   /** The slot a merge field is, one name each. */
   field(name: string): string {
@@ -41,15 +51,15 @@ class SlotTaker {
   text(text: string): string {
     return unmarked(text).replace(LOOSE, (found) => {
       const tag = plainTag(found);
-      return tag.replace(TAG, '') === '' ? this.marks.hold(tag) : found;
+      return tag.replace(TAG, '') === '' ? this.hold(tag) : found;
     });
   }
 
   inlines(inlines: readonly Inline[]): Inline[] {
     return whole(inlines).map((one): Inline => {
       if (one.kind === 'text') { return { ...one, text: this.text(one.text) }; }
-      if (one.kind === 'field' && one.field === 'merge') { return { kind: 'text', text: this.marks.hold(tagOf(this.field(one.name), one.format)), ...(one.look === undefined ? {} : { look: one.look }) }; }
-      const slot = one.kind === 'picture' ? /^\s*\{\{\s*([A-Za-z_][\w-]*)\s*\}\}\s*$/.exec(one.alt ?? '')?.[1] : undefined;
+      if (one.kind === 'field' && one.field === 'merge') { return { kind: 'text', text: this.hold(tagOf(this.field(one.name), one.format)), ...(one.look === undefined ? {} : { look: one.look }) }; }
+      const slot = one.kind === 'picture' ? pictureSlot(one.alt) : undefined;
       if (one.kind !== 'picture' || slot === undefined) { return one; }
       // the picture there is only holds the slot's place
       this.pictures.set(one.picture, slot);
@@ -71,6 +81,7 @@ class SlotTaker {
   }
 
   content(content: ImportContent): ImportContent {
+    if (content.kind === 'sheet') { return content; }
     return content.kind === 'document' ? { kind: 'document', blocks: this.blocks(content.blocks) }
       : { kind: 'deck', slides: content.slides.map((slide) => ({ ...slide, blocks: slide.blocks.map((one) => ({ ...one, block: this.blocks([one.block])[0] ?? one.block })), notes: this.blocks(slide.notes) })) };
   }
@@ -79,11 +90,16 @@ class SlotTaker {
   running(line: RunningLine, fields: Readonly<Record<string, string>>): RunningLine {
     const side = (text: string | undefined) => text === undefined ? undefined : this.text(text).replace(/«\s*([^«»]+?)\s*»/g, (found, name: string) => {
       const format = Object.hasOwn(fields, name) ? fields[name] : undefined;
-      return format === undefined ? found : this.marks.hold(tagOf(this.field(name), format === '' ? undefined : format));
+      return format === undefined ? found : this.hold(tagOf(this.field(name), format === '' ? undefined : format));
     });
     const [left, center, right] = [side(line.left), side(line.center), side(line.right)];
     return { ...(left === undefined ? {} : { left }), ...(center === undefined ? {} : { center }), ...(right === undefined ? {} : { right }) };
   }
+}
+
+/** The slot a picture's alt text is. */
+function pictureSlot(alt: string | undefined): string | undefined {
+  return /^\s*\{\{\s*([A-Za-z_][\w-]*)\s*\}\}\s*$/.exec(alt ?? '')?.[1];
 }
 
 /** Runs with a tag that is parted over several of them, joined: the tag looks as it starts. */
@@ -134,11 +150,13 @@ export function writeWithSlots<Kind extends ImportContent['kind']>(tree: TreeOf<
     look: { ...tree.look, ...(header === undefined ? {} : { header: taker.running(header, mergeFields) }), ...(footer === undefined ? {} : { footer: taker.running(footer, mergeFields) }) },
   };
   const { marks, pictures } = taker;
+  const logo = pictureSlot(tree.look.logo?.slot);
+  if (logo !== undefined && tree.look.logo !== undefined) { pictures.set(tree.look.logo.picture, logo); }
   const picture = new Map([...pictures].map(([id, slot]) => [id, marks.hold(`{{${slot}}}`)]));
   if (!isContent(taken, tree.content.kind)) { throw new Error('A tree keeps its kind.'); }
   const written = write(taken, { ...options, pictureUri: (id) => picture.get(id) ?? options.pictureUri(id) });
-  // a picture's own Markdown goes: filling the slot writes it
-  const source = marks.backInSource(written.source.replace(/!\[[^\]]*\]\((\d+)(?:\s"[^"]*")?\)/g, '$1'));
+  // a picture's own Markdown goes, since filling the slot writes it; on a slide it may say where the picture stands
+  const source = marks.backInSource(written.source.replace(tree.content.kind === 'deck' ? /!\[\s*\]\((\uE010\d+\uE011)(?:\s"[^"]*")?\)/g : /!\[[^\]]*\]\((\uE010\d+\uE011)(?:\s"[^"]*")?\)/g, '$1'));
   return {
     ...written, source: blocksAroundRows(source), slots: { pictures: [...new Set(pictures.values())], names: taker.names },
     ...(written.title === undefined ? {} : { title: marks.back(written.title) }),

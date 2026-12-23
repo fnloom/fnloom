@@ -31,7 +31,8 @@ export function* walk(node: ParentNode | undefined): Generator<Element> {
   for (let one = stack.pop(); one !== undefined; one = stack.pop()) {
     if (one.name === 'mc:Fallback') { continue; }
     yield one;
-    stack.push(...kids(one).reverse());
+    // one at a time: a call takes only so many arguments
+    for (const child of kids(one).reverse()) { stack.push(child); }
   }
 }
 

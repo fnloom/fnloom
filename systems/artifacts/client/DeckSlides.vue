@@ -9,6 +9,7 @@
  * look of a slide (Typst's own, as in the PDF and PNG) is the page's Exact look.
  */
 import { computed } from 'vue';
+import { titleOn } from '../shared/deck-look.ts';
 import { cssFill, type SlideView, type ViewBlock } from './deck-view.ts';
 import { deckSlides } from './library.ts';
 
@@ -33,7 +34,7 @@ function faceStyle(view: SlideView): Record<string, string> {
     color: look.text,
     fontFamily: look.font.css,
     '--deck-heading': look.heading.css,
-    '--deck-title': view.color === undefined ? look.accent : look.text,
+    '--deck-title': titleOn(look, view.color),
     '--deck-accent': look.accent,
     '--deck-on-accent': look.onAccent,
     '--deck-code': look.code,

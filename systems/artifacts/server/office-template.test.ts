@@ -3,7 +3,9 @@ import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { Json } from '@fnloom/core';
 import { slotTypes, type SlotType } from '../shared/slots.ts';
-import { documentTree, templateWriter } from './import/files.ts';
+import { documentWriter } from './import/document.ts';
+import { deckWriter } from './import/deck.ts';
+import { deckTree, documentTree, planned } from './import/files.ts';
 import { readImportHere } from './import/read.ts';
 import { blocksAroundRows, importedSlots } from './import/slots.ts';
 import { mergeInstruction, readMergeField, slotName, tagOf } from './merge-fields.ts';
@@ -99,9 +101,9 @@ describe('a template as Word\'s own', () => {
     ]);
     expect(body).toContain('{{#each items}}');
     // nothing they were held aside with is left
-    expect(file.all).not.toMatch(/[]|slot:/);
+    expect(file.all).not.toMatch(/[\uE010\uE011]|slot:/);
     const tree = documentTree(await readImportHere('invoice.dotx', file.bytes));
-    const { source, slots } = templateWriter(tree, true, 'report').write(() => undefined);
+    const { source, slots } = planned(documentWriter, tree, { comments: 'report' }, 'both').write(() => undefined);
     expect(source).toContain('due **{{date due "D MMM YYYY"}}**. Total {{money total "EUR"}}, {{number qty 2}} at {{upper code}}.');
     expect(source).toMatch(/\{\{#each items\}\}\n\| \{\{name\}\} \| \{\{money price "USD"\}\} \|\n\{\{\/each\}\}/);
     expect(source).toMatch(/logo: "\{\{logo\}\}"/);
@@ -119,11 +121,23 @@ describe('a template as Word\'s own', () => {
     expect(file.part('word/document.xml')).not.toContain('MERGEFIELD');
   }, 60_000);
 
+  it('comes back from PowerPoint with its slots, its logo and what repeats on every slide', async () => {
+    const source = '---\ntitle: "Pitch for {{client.name}}"\naccent: "#b45309"\nlogo: "{{logo}}"\nlogoAt: top-left\nfooter: "{{company}} confidential"\n---\n\n<!-- layout: title -->\n\n# Pitch for {{client.name}}\n\n{{date due "D MMMM YYYY"}}\n\n---\n\n# Where\n\n{{photo}}\n\n---\n\n# Rows\n\n| Item | Price |\n| --- | --- |\n{{#each items}}\n| {{name}} | {{price}} |\n{{/each}}\n';
+    const file = await parts({ kind: 'deck', title: 'Pitch', source, format: 'potx', template: { uses: 'both', slots: SLOTS } });
+    expect(file.all).not.toMatch(/[\uE010\uE011]|slot:/);
+    const tree = deckTree(await readImportHere('pitch.potx', file.bytes));
+    const { source: back, slots } = planned(deckWriter, tree, { comments: 'report' }, 'both').write(() => undefined);
+    expect(back).toMatch(/title: "Pitch for \{\{client\.name\}\}"[\s\S]*footer: "\{\{company\}\} confidential"[\s\S]*logo: "\{\{logo\}\}"\nlogoAt: top-left/);
+    expect(back).toMatch(/slide: pitch-for -->[\s\S]*\{\{date due "D MMMM YYYY"\}\}[\s\S]*\]\(\{\{photo\}\}\)/);
+    expect(back).toMatch(/\{\{#each items\}\}\n\| \{\{name\}\} \| \{\{price\}\} \|\n\{\{\/each\}\}/);
+    expect(slots?.pictures).toEqual(expect.arrayContaining(['logo', 'photo']));
+  }, 60_000);
+
   it('works for PowerPoint and Excel, with their slots as text', async () => {
     const deck = await parts({ kind: 'deck', title: 'Hi {{name}}', source: '# Hi {{name}}\n\n---\n\n## For {{name}}\n\n- {{name}}\n', format: 'potx', template: { uses: 'both', slots: group({ name: T }) } });
     expect(deck.part('[Content_Types].xml')).toContain('presentationml.template.main+xml');
     expect(deck.part('ppt/slides/slide2.xml')).toContain('{{name}}');
-    expect(deck.all).not.toMatch(/[]|slot:/);
+    expect(deck.all).not.toMatch(/[\uE010\uE011]|slot:/);
     const sheet = await parts({ kind: 'sheet', title: 'S', source: JSON.stringify({ sheets: [{ name: 'S', cells: { A1: '{{name}}' } }] }), format: 'xltx', template: { uses: 'both', slots: group({ name: T }) } });
     expect(sheet.part('[Content_Types].xml')).toContain('spreadsheetml.template.main+xml');
     expect(sheet.all).toContain('{{name}}');

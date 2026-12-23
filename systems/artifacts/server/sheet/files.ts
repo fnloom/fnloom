@@ -194,10 +194,7 @@ export async function makeSheetFile(input: { id: string; title: string; source: 
   if ('problem' in evaluated) { return evaluated; }
   const encoder = new TextEncoder();
   switch (input.format) {
-    case 'xlsx': {
-      const charts = evaluated.book.sheets.some((sheet) => (sheet.charts ?? []).length > 0);
-      return { bytes: toXlsx(evaluated.book), ...MIMES.xlsx, notes: [...(charts ? ['Charts are drawn by the widgets system and are not written into the XLSX file; export a PNG of the sheet for them.'] : []), ...xlsxNotes(evaluated.book)] };
-    }
+    case 'xlsx': return { bytes: toXlsx(evaluated.book), ...MIMES.xlsx, notes: xlsxNotes(evaluated.book) };
     case 'csv': {
       const found = findSheet(evaluated.book, input.sheet);
       if (typeof found === 'string') { return { problem: found }; }

@@ -43,11 +43,11 @@ function watch({ parent, time, memoryMb }: ChildSettings): void {
   thread.unref();
 }
 
-/** What a job that failed answers. V8 says so as a `RangeError` when a text or a piece of memory can't be made that large. */
+/** What a job that failed answers. V8 says so as a `RangeError` when a text or a piece of memory can't be made that large, or something in the file is nested too deep. */
 function failed(error: unknown): FileAnswer {
   if (error instanceof ImportRefused) { return { ok: false, error: { name: error.name, message: error.message, why: error.why } }; }
   const { name, message } = error instanceof Error ? error : new Error(String(error));
-  return { ok: false, error: { name, message, ...(error instanceof RangeError && /allocation|invalid (string|array|typed array) length/i.test(message) ? { why: 'memory' } : {}) } };
+  return { ok: false, error: { name, message, ...(error instanceof RangeError && /allocation|call stack|invalid (string|array|typed array) length/i.test(message) ? { why: 'memory' } : {}) } };
 }
 
 /** Do the one job this process was started for; `run` does it. */

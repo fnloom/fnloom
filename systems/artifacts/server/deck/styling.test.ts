@@ -14,6 +14,7 @@ import { slideDesign } from './design.ts';
 import { checkDeck, insertSlide, makeDeckFile, parseDeck, readSlide, replaceSlide, setDeckBrand, setDeckStyle } from './index.ts';
 import { makeSlides } from './make.ts';
 import { dropDanglingOverrides, dropUndefinedAxisIds } from './pptx-tidy.ts';
+import { compileTypst } from '../render/offload.ts';
 import { deckTypst } from './typst.ts';
 
 const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#0ea5e9"/></svg>';
@@ -309,7 +310,7 @@ describe('the check', () => {
 describe('the renderers', () => {
   it('write Typst with the look, page backgrounds, brand, layouts and panels, and compile it', async () => {
     const deck = parseDeck(DECK);
-    const made = await makeSlides(deck.slides, outside());
+    const made = await makeSlides(deck.front, deck.slides, outside());
     const typst = deckTypst(deck.front, made.map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: { backdrop: { name: 'f/b.svg', width: 900, height: 600 } } })), { logo: { name: 'f/l.svg', width: 90, height: 30 } });
     const source = typst.source;
     expect(source).toContain('font: ("Barlow", "Inter")');
@@ -324,12 +325,77 @@ describe('the renderers', () => {
     expect(source).toContain('radius: 50%');
     expect(source).toContain('[Pro tip]');
     expect(source).toContain('calc.even(y)');
-    expect(source).toContain('#block(width: 480pt');
+    expect(source).toContain('block(width: 480pt');
     const pdf = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pdf' }, outside());
     if ('problem' in pdf) { throw new Error(pdf.problem); }
     expect(pdf.pages).toBe(10);
     const png = await makeDeckFile({ title: 'Tour', source: DECK, format: 'png', page: 8, width: 480 }, outside());
     expect('problem' in png ? png.problem : png.width).toBe(480);
+  });
+
+  it('draw charts in the colours of what they stand on: the slide, a panel, or paper of their own over a picture', async () => {
+    const fence = (title: string) => `\`\`\`widget\n{"widget":"widgets/sales","title":"${title}"}\n\`\`\`\n`;
+    const source = `---\ntheme: dark\n---\n\n# One\n\n${fence('slide')}\n---\n\n# Two\n\n<!-- box: #ffffff -->\n\n${fence('panel')}\n<!-- /box -->\n\n---\n\n<!-- background: hub://resources/photo.svg -->\n\n# Three\n\n${fence('photo')}`;
+    const grounds = new Map<string, string | undefined>();
+    const drawing = outside({ widget: (embed, _size, ground) => { grounds.set(embed.title ?? '', ground?.background); return Promise.resolve({ svg: CHART, width: 400, height: 200, title: 'Sales', readAt: 0 }); } });
+    const { front, slides } = parseDeck(source);
+    const made = await makeSlides(front, slides, drawing);
+    expect([...grounds]).toEqual([['slide', '#0f172a'], ['panel', '#ffffff'], ['photo', undefined]]);
+    const [first] = made;
+    if (first === undefined) { throw new Error('No slide.'); }
+    const offset = [...first.embeds.fences.keys()][0] ?? 0;
+    const typst = deckTypst(front, [{ ...first, assets: { fences: new Map([[offset, { name: 'f/c.svg', width: 300, height: 150, caption: 'Sales' }]]), images: new Map() }, pictures: {} }]);
+    // the caption is in the deck's own secondary colour
+    expect(typst.source).toContain(`fill: rgb("${resolveLook({ theme: 'dark' }).dim}"))[Sales]`);
+  });
+
+  it('draw a table across the slide, its columns as wide as what they hold asks, alike in PDF and PowerPoint', async () => {
+    const source = '# Costs\n\n| Item | What it is for |\n| --- | --- |\n| Beans | Two roasts for the cafes and one for the shop |\n\n<!-- table: striped -->\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n';
+    const { front, slides } = parseDeck(source);
+    const typst = deckTypst(front, (await makeSlides(front, slides, outside())).map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source;
+    const shares = [...typst.matchAll(/columns: \(([\d.]+)fr, ([\d.]+)fr,\)/g)].map((match) => [Number(match[1]), Number(match[2])] as const);
+    expect(shares).toHaveLength(2);
+    expect(shares[1]).toEqual([50, 50]);
+    const [narrow, wide] = shares[0] ?? [0, 0];
+    expect(wide).toBeGreaterThan(narrow * 3);
+    const made = await makeDeckFile({ title: 'Costs', source, format: 'pptx' }, outside());
+    if ('problem' in made) { throw new Error(made.problem); }
+    const cols = [...(zipEntries(made.bytes).get('ppt/slides/slide1.xml') ?? '').matchAll(/<a:gridCol w="(\d+)"/g)].map((match) => Number(match[1]));
+    expect((cols[0] ?? 0) / ((cols[0] ?? 0) + (cols[1] ?? 0)) * 100).toBeCloseTo(narrow, 0);
+    expect(((cols[0] ?? 0) + (cols[1] ?? 0)) / 12_700).toBeCloseTo(864, 0);
+  });
+
+  it('caption a chart with when its data was read, but not one whose numbers came with a file', async () => {
+    const fence = (asOf: string) => `# One\n\n\`\`\`widget\n{"sheet":"${SHEET}","range":"Budget!A1:C3","chart":"bar","title":"Costs"${asOf}}\n\`\`\`\n`;
+    const captions = async (source: string) => { const { front, slides } = parseDeck(source); return (await makeSlides(front, slides, outside())).flatMap((one) => [...one.embeds.fences.values()].map((drawn) => 'problem' in drawn ? drawn.problem : drawn.caption)); };
+    expect(await captions(fence(''))).toEqual(['Costs · data as of 2026-12-01 00:00 UTC']);
+    expect(await captions(fence(',"asOf":false'))).toEqual(['Costs']);
+  });
+
+  it('leave more room under a title, as far as the slide has any', async () => {
+    const lines = (count: number) => `# A title\n\n${Array.from({ length: count }, (_unused, index) => `- Line ${String(index + 1)}`).join('\n')}\n`;
+    const { front, slides } = parseDeck(`${lines(3)}\n---\n\n${lines(16)}`);
+    const typst = deckTypst(front, (await makeSlides(front, slides, outside())).map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source;
+    const { svgs } = await compileTypst(typst);
+    // where each line of a slide stands, from the top: the title, then its list
+    const second = (svg: string | undefined) => { const tops = [...new Set([...(svg ?? '').matchAll(/<g class="typst-text" transform="matrix\(1 0 0 -1 [\d.]+ ([\d.]+)\)"/g)].map((match) => Math.round(Number(match[1]))))].sort((a, b) => a - b); return (tops[1] ?? 0) - (tops[0] ?? 0); };
+    expect([second(svgs[0]), second(svgs[1])]).toEqual([46, 32]);
+  });
+
+  it('give titles their own colour, but for a slide with one of its own or a background it can\'t be read on', async () => {
+    const source = '---\ntitleColor: "#111111"\naccent: "#0f766e"\n---\n\n# One\n\n[link](https://example.com)\n\n---\n\n<!-- background: #ffffff -->\n<!-- color: #7c3aed -->\n\n# Two\n\n---\n\n<!-- background: #0f172a -->\n\n# Three\n';
+    const { front, slides } = parseDeck(source);
+    const typst = deckTypst(front, (await makeSlides(front, slides, outside())).map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source;
+    const titles = (text: string) => [...text.matchAll(/weight: "bold", fill: rgb\("(#\w+)"\)/g)].map((match) => match[1]);
+    expect(titles(typst)).toEqual(['#111111', '#7c3aed', '#ffffff']);
+    expect(typst).toContain('#show link: set text(fill: rgb("#0f766e"))');
+    const html = await makeDeckFile({ title: 'T', source, format: 'html' }, outside());
+    expect('problem' in html ? [] : [...new TextDecoder().decode(html.bytes).matchAll(/--title: (#\w+)/g)].map((match) => match[1])).toEqual(['#111111', '#7c3aed', '#ffffff']);
+    const pptx = await makeDeckFile({ title: 'T', source, format: 'pptx' }, outside());
+    if ('problem' in pptx) { throw new Error(pptx.problem); }
+    expect([1, 2, 3].map((n) => /<a:srgbClr val="(\w+)"/.exec(zipEntries(pptx.bytes).get(`ppt/slides/slide${String(n)}.xml`)?.split('type="title"')[1] ?? '')?.[1])).toEqual(['111111', '7C3AED', 'FFFFFF']);
+    expect((await checkDeck(source.replace('#111111', '#eeeeee'), deps)).map((problem) => problem.message)).toContainEqual(matching(/title colour #eeeeee reads poorly/));
+    expect(setDeckStyle(source, { titleColor: null })).toMatchObject({ ok: true, source: matching(/^---\naccent/) });
   });
 
   it('make a PowerPoint file with masters, backgrounds, pictures and a native chart in the app\'s look', async () => {
@@ -456,7 +522,7 @@ Two
     expect(panelLook(look, boxColors('accent', look)).accent).toBe(look.onAccent);
     expect(panelLook(look, boxColors('muted', look)).accent).toBe(look.accent);
     const deck = parseDeck(source);
-    const slides = await makeSlides(deck.slides, outside());
+    const slides = await makeSlides(deck.front, deck.slides, outside());
     expect(deckTypst(deck.front, slides.map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source).toContain(`#show link: set text(fill: rgb("${look.onAccent}"))`);
     const html = await makeDeckFile({ title: 'Brand', source, format: 'html' }, outside());
     expect('problem' in html ? html.problem : new TextDecoder().decode(html.bytes)).toMatch(/\.box\.plain-links a \{ color: inherit; \}[\s\S]*class="box plain-links"/);

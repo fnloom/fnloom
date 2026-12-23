@@ -32,7 +32,7 @@ export type MergeFields = ReadonlyMap<string, ReadonlyArray<string | undefined>>
 export interface LookFacts {
   readonly look: LookHints;
   /** The logo's part in the zip, and its corner. */
-  readonly logo?: { readonly path: string; readonly corner: LogoCorner };
+  readonly logo?: { readonly path: string; readonly corner: LogoCorner; /** Its alt text, when that is a slot. */ readonly slot?: string };
   /** SmartArt diagrams, and objects of other programs. */
   readonly diagrams: number;
   readonly objects: number;

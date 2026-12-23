@@ -75,14 +75,14 @@ export function heldSlots(source: string, template: TemplateValue): HeldSlots {
   const written = fencesApart(source, (text) => aside(hold(text)), (text) => sampledFence(text, root, template));
   return {
     // in an address or a line of front matter a picture's slot is only its address
-    source: written.replace(/(!\[)[^\]]*(\]\(\s*)!\[(\d+)\]\((slot:\d+)\)/g, '$1$3$2$4').replace(/^(logo:\s*)["']?!\[\d+\]\((slot:\d+)\)["']?/m, '$1"$2"'),
+    source: written.replace(/(!\[)[^\]\uE010]*(\]\(\s*)!\[(\uE010\d+\uE011)\]\((slot:\uE010\d+\uE011)\)/g, '$1$3$2$4').replace(/^(logo:\s*)["']?!\[\uE010\d+\uE011\]\((slot:\uE010\d+\uE011)\)["']?/m, '$1"$2"'),
     text: hold,
     picture(address) {
       const mark = slotPicture(address);
       return mark === undefined ? undefined : { bytes: strToU8(placeholder(words(/([\w-]+)\s*\}\}/.exec(marks.back(mark))?.[1] ?? 'Picture'))), mime: 'image/svg+xml' };
     },
     back(part, word) {
-      const run = /<w:r>(<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t(?:\s[^>]*)?>([^<]*\d+[^<]*)<\/w:t><\/w:r>/g;
+      const run = /<w:r>(<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<w:t(?:\s[^>]*)?>([^<]*\uE010\d+\uE011[^<]*)<\/w:t><\/w:r>/g;
       const fielded = !word ? part : part.replace(run, (_run, look: string | undefined, text: string) => runs(look ?? '', text));
       return fielded.replace(MARK, (_mark, index: string) => xml(marks.tag(index)));
     },
@@ -108,7 +108,7 @@ function aside(text: string): string {
   const lines = text.split('\n');
   const front = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
   return lines.flatMap((line, index) => {
-    const alone = index > front && /^\s*\d+\s*$/.test(line) && !(lines[index - 1] ?? '').startsWith('|') && !(lines[index + 1] ?? '').startsWith('|');
+    const alone = index > front && /^\s*\uE010\d+\uE011\s*$/.test(line) && !(lines[index - 1] ?? '').startsWith('|') && !(lines[index + 1] ?? '').startsWith('|');
     return alone ? ['', line, ''] : [line];
   }).join('\n');
 }

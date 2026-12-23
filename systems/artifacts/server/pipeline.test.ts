@@ -9,6 +9,8 @@ import { diagramOutline, diagramText, drawPure, flattenSvg, resolveValue, diagra
 import { errorLine, MermaidChecker, shortError } from './mermaid/check.ts';
 import { drawDiagram, makeFile, mathPng, mermaidPage, normalizeSvg, pictureSize, type Outside } from './pipeline.ts';
 import { outputName, outputPath, outputUri, renderKey, slug } from './outputs.ts';
+import { useRenderPool } from './render/offload.ts';
+import { RenderPool } from './render/pool.ts';
 import { splitPages, topLevel } from './render/typst.ts';
 
 /** A matcher for text matching a pattern, typed as what it stands in for. */
@@ -17,6 +19,9 @@ const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
 const PIXEL = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
 const FLOW = 'flowchart LR\n  A[Start] --> B{Ok?}\n  B -->|yes| C[Done]';
 const CHART = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#4b5fd0"/><text x="10" y="20">Sales</text></svg>';
+
+/** A worker that takes every job and never answers. */
+const SILENT = new URL('data:text/javascript,import { parentPort } from "node:worker_threads"; parentPort.on("message", () => {});');
 
 /** An outside with no browser, a widget that draws, and one picture. */
 function outside(over: Partial<Outside> = {}): Outside & { asked: string[] } {
@@ -80,7 +85,6 @@ describe('Mermaid without a browser', () => {
 
   it('checks every type in its worker, with line numbers', async () => {
     const checker = new MermaidChecker(60_000);
-    expect(await new MermaidChecker(1).check(FLOW)).toMatchObject({ ok: false, message: matching(/took longer/) });
     try {
       expect(await checker.check(FLOW)).toEqual({ ok: true, type: 'flowchart-v2' });
       expect(await checker.check('pie title Pets\n "Dogs": 3')).toEqual({ ok: true, type: 'pie' });
@@ -89,6 +93,17 @@ describe('Mermaid without a browser', () => {
       await checker.close();
     }
   }, 120_000);
+
+  it('says when a check runs over its time limit', async () => {
+    const silent = new RenderPool({ entry: SILENT, timeout: 60_000 });
+    useRenderPool(silent);
+    try {
+      expect(await new MermaidChecker(1).check(FLOW)).toMatchObject({ ok: false, message: matching(/took longer/) });
+    } finally {
+      useRenderPool(undefined);
+      await silent.close();
+    }
+  }, 60_000);
 });
 
 describe('drawing a diagram', () => {

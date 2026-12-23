@@ -132,7 +132,7 @@ export function outlineBook(evaluated: Evaluated): { sheets: SheetOutline[]; nam
 }
 
 /** A range as a table: its first row names the columns; number columns hold numbers. For charts drawn by widgets. */
-export function rangeTable(evaluated: Evaluated, range: string, header: boolean): { ok: true; table: ResultTable } | { ok: false; problem: string } {
+export function rangeTable(evaluated: Evaluated, range: string, header: boolean, categories = false): { ok: true; table: ResultTable } | { ok: false; problem: string } {
   const found = findRange(evaluated.book, range);
   if (typeof found === 'string') { return { ok: false, problem: found }; }
   const used = usedArea(found.sheet);
@@ -144,7 +144,9 @@ export function rangeTable(evaluated: Evaluated, range: string, header: boolean)
   const results = evaluated.sheets[found.index]?.cells;
   const valueAt = (row: number, col: number) => {
     const result = results?.get(a1({ row, col }));
-    return result === undefined || result.error !== undefined ? null : result.value;
+    if (result === undefined || result.error !== undefined) { return null; }
+    // years and dates that name a chart's categories are words, as the cells show them
+    return categories && col === area.left && row > area.top && typeof result.value === 'number' ? result.text : result.value;
   };
   // columns are named by place (c1, c2, …) so a chart binds them from the range alone; the header is the label
   const names: string[] = [];

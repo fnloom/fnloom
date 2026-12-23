@@ -12,13 +12,15 @@ import { readWithOfficeParser } from './officeparser.ts';
 import { isMarkup } from './ooxml.ts';
 import { PictureStore } from './pictures.ts';
 import { readOdtStyles } from './odt-look.ts';
-import { readPptxLook } from './pptx-look.ts';
+import { readOdpFacts } from './odp-look.ts';
+import { readPptxLook, type PptxFacts } from './pptx-look.ts';
+import type { Drawn } from './pptx-slides.ts';
 import { pageText, readableHtml } from './readable.ts';
 import { ReportBuilder } from './report.ts';
 import type { ImportContent, ImportFormat, ImportTree, LookHints } from './tree.ts';
 
-/** The parser each format is read with: officeparser for all of them (for Word it keeps more than mammoth: headers, sections, merge fields, titles, charts). */
-const ADAPTERS: Readonly<Record<ImportFormat, ImportAdapter>> = {
+/** The parser each format is read with: officeparser for all but spreadsheets, which our own engine reads (for Word it keeps more than mammoth: headers, sections, merge fields, titles, charts). */
+const ADAPTERS: Readonly<Record<Exclude<ImportFormat, 'xlsx' | 'ods'>, ImportAdapter>> = {
   docx: readWithOfficeParser, odt: readWithOfficeParser, rtf: readWithOfficeParser, epub: readWithOfficeParser,
   html: readWithOfficeParser, pdf: readWithOfficeParser, pptx: readWithOfficeParser, odp: readWithOfficeParser,
 };
@@ -27,6 +29,7 @@ const ADAPTERS: Readonly<Record<ImportFormat, ImportAdapter>> = {
 const BY_EXTENSION: Readonly<Record<string, ImportFormat>> = {
   docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', odt: 'odt', ott: 'odt', rtf: 'rtf', epub: 'epub', html: 'html', htm: 'html', pdf: 'pdf',
   pptx: 'pptx', pptm: 'pptx', potx: 'pptx', potm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', odp: 'odp', otp: 'odp',
+  xlsx: 'xlsx', xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', ods: 'ods', ots: 'ods',
 };
 
 export interface ReadOptions {
@@ -55,22 +58,23 @@ export function formatOf(name: string, bytes: Uint8Array, limits: ImportLimits =
     const paths = new Set<string>();
     const parts = openZip(bytes, limits, (path) => { paths.add(path); return path === 'mimetype'; });
     const said = strFromU8(parts['mimetype'] ?? new Uint8Array());
-    const inside = [...paths].some((path) => path.startsWith('word/')) ? 'docx' as const : [...paths].some((path) => path.startsWith('ppt/')) ? 'pptx' as const
-      : said.includes('opendocument.text') ? 'odt' as const : said.includes('opendocument.presentation') ? 'odp' as const : said.includes('epub') ? 'epub' as const : undefined;
+    const inside = [...paths].some((path) => path.startsWith('word/')) ? 'docx' as const : [...paths].some((path) => path.startsWith('ppt/')) ? 'pptx' as const : paths.has('xl/workbook.xml') ? 'xlsx' as const
+      : said.includes('opendocument.text') ? 'odt' as const : said.includes('opendocument.presentation') ? 'odp' as const : said.includes('opendocument.spreadsheet') ? 'ods' as const : said.includes('epub') ? 'epub' as const : undefined;
     if (inside !== undefined) { return inside; }
-    throw new ImportRefused('unsupported', 'This file is not a document or a presentation that can be imported.');
+    if (paths.has('xl/workbook.bin')) { throw new ImportRefused('unsupported', 'This is a binary Excel file (.xlsb): open it, save it as .xlsx, and import that.'); }
+    throw new ImportRefused('unsupported', 'This file is not a document, a presentation or a spreadsheet that can be imported.');
   }
   if (isOle(bytes)) {
     if (named !== undefined) { throw new ImportRefused('password', 'This file is protected with a password: save a copy without one and import that.'); }
-    throw new ImportRefused('unsupported', 'This is a file from an older version of Office: open it, save it as .docx or .pptx, and import that.');
+    throw new ImportRefused('unsupported', `This is a file from an older version of Office: open it, save it as ${/^xl/.test(extension) ? '.xlsx' : /^p[po]/.test(extension) ? '.pptx' : '.docx, .pptx or .xlsx'}, and import that.`);
   }
   if (named === 'html') { return named; }
   if (named !== undefined) { throw new ImportRefused('unreadable', 'This file is damaged, or is not the kind of file its name says.'); }
-  throw new ImportRefused('unsupported', `A ${extension === '' ? 'file like this' : `.${extension} file`} can't be imported as a document or a deck.`);
+  throw new ImportRefused('unsupported', `A ${extension === '' ? 'file like this' : `.${extension} file`} can't be imported as a document, a deck or a sheet.`);
 }
 
 /** What a file's own parts say, by format; nothing for the formats that have no look reader. */
-function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, report: ReportBuilder): { facts: AdapterFacts; look: LookFacts; sources?: ImportTree['sources'] } | undefined {
+function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, report: ReportBuilder): { facts: AdapterFacts; look: LookFacts; backdrops?: PptxFacts['backdrops']; sources?: ImportTree['sources'] } | undefined {
   const budget = { elements: limits.elements };
   if (format === 'docx') {
     const found = readDocxLook(parts, budget);
@@ -80,10 +84,35 @@ function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, r
   if (format === 'pptx') {
     const found = readPptxLook(parts, budget);
     report.add('dropped', 'animation', { count: found.animated.length, how: 'shown as they end', where: found.animated.map((slide) => `slide ${slide}`) });
-    return { facts: {}, look: found };
+    report.add('dropped', 'chart', { count: found.newCharts, how: 'of a kind we have none of' });
+    report.add('dropped', 'slide-section', { count: found.groups.length, how: 'the slides are kept in their order', where: found.groups });
+    reportBackground(found.flattened, report);
+    reportDrawings(found.drawn, report);
+    return { facts: { slides: found.slides, charts: found.charts }, look: found, backdrops: found.backdrops };
+  }
+  if (format === 'odp') {
+    const found = readOdpFacts(parts, budget);
+    reportBackground(found.flattened, report);
+    reportDrawings(found.drawn, report);
+    return { facts: found.facts, look: { look: {}, diagrams: 0, objects: 0, ...(found.logo === undefined ? {} : { logo: found.logo }) } };
   }
   return undefined;
 }
+
+/** Say that a deck's background is one colour where the file's was more. */
+function reportBackground(flattened: PptxFacts['flattened'], report: ReportBuilder): void {
+  if (flattened !== undefined) { report.add('approximated', 'background', { how: `one colour in place of its ${flattened}` }); }
+}
+
+/** Say what of the slides' drawings is left out, and which slides may have said something by where things stood. */
+function reportDrawings(drawn: readonly Drawn[], report: ReportBuilder): void {
+  const slides = (which: (one: Drawn) => boolean) => drawn.flatMap((one, index) => which(one) ? [`slide ${String(index + 1)}`] : []);
+  report.add('dropped', 'shape', { count: drawn.reduce((sum, one) => sum + one.wordless, 0), how: 'lines, arrows, boxes', where: slides((one) => one.wordless > 0) });
+  const free = slides((one) => one.free);
+  if (free.length > 0) { report.add('unsure', 'slide', { how: `Drawn with boxes of their own: ${free.slice(0, MAX_SLIDES).join(', ')}${free.length > MAX_SLIDES ? ', …' : ''}. The words are kept in reading order but not where each stood, so compare ${free.length === 1 ? 'it' : 'them'} with the file.` }); }
+}
+/** How many slides one line names. */
+const MAX_SLIDES = 8;
 
 /** The most pages a PDF may be said to have. */
 const LAST = 999_999;
@@ -108,8 +137,12 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   if (options.pages !== undefined && format !== 'pdf') { throw new ImportRefused('pages', 'Only a PDF is read by pages: leave `pages` out.'); }
   const asked = options.pages === undefined ? undefined : pagesAsked(options.pages);
   const report = new ReportBuilder();
+  if (format === 'xlsx' || format === 'ods') {
+    const book = format === 'xlsx' ? (await import('./xlsx.ts')).readXlsx(bytes, limits, report) : (await import('./ods.ts')).readOds(bytes, limits, report);
+    return { format, content: { kind: 'sheet', book }, notes: [], comments: [], pictures: [], look: {}, report: report.done() };
+  }
   const pictures = new PictureStore(limits, report);
-  const own = isZip(bytes) && (format === 'docx' || format === 'pptx') ? readLook(format, openZip(bytes, limits, (path) => isMarkup(path) || (format === 'docx' && isSourcePart(path))), limits, report) : undefined;
+  const own = isZip(bytes) && (format === 'docx' || format === 'pptx' || format === 'odp') ? readLook(format, openZip(bytes, limits, (path) => isMarkup(path) || (format === 'docx' && isSourcePart(path))), limits, report) : undefined;
   const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(asked === undefined ? {} : { pages: asked.range }), ...(options.cache === undefined ? {} : { cache: options.cache }) });
   if (asked !== undefined && asked.first > (tree.pages ?? LAST)) { throw new ImportRefused('pages', `This file has ${String(tree.pages)} page${tree.pages === 1 ? '' : 's'}, so there is no page ${String(asked.first)}.`); }
 
@@ -122,7 +155,19 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   for (const font of new Set([look.fontName, look.headingFontName])) {
     if (font !== undefined) { report.add('approximated', 'font', { how: 'the nearest of ours is used', where: font }); }
   }
-  return { ...tree, ...(own?.sources === undefined ? {} : { sources: own.sources }), content: ownBackgrounds(tree.content, look), format, look, pictures: pictures.all(), report: report.done() };
+  return { ...tree, ...(own?.sources === undefined ? {} : { sources: own.sources }), content: ownBackgrounds(withBackdrops(tree.content, own?.backdrops ?? [], bytes, limits, pictures), look), format, look, pictures: pictures.all(), report: report.done() };
+}
+
+/** A deck's slides with the pictures behind them kept. */
+function withBackdrops(content: ImportContent, paths: ReadonlyArray<string | undefined>, bytes: Uint8Array, limits: ImportLimits, pictures: PictureStore): ImportContent {
+  const wanted = new Set(paths.filter((path) => path !== undefined));
+  if (content.kind !== 'deck' || wanted.size === 0) { return content; }
+  const files = openZip(bytes, limits, (path) => wanted.has(path));
+  return { kind: 'deck', slides: content.slides.map((slide) => {
+    const file = files[paths[slide.number - 1] ?? ''];
+    const backdrop = file === undefined ? undefined : pictures.add(file, `slide ${String(slide.number)}`);
+    return backdrop === undefined ? slide : { ...slide, backdrop };
+  }) };
 }
 
 /** A deck's slides without the backgrounds that are only the deck's. */
@@ -137,5 +182,5 @@ function logoOf(bytes: Uint8Array, own: LookFacts | undefined, limits: ImportLim
   const { logo } = own ?? {};
   const file = logo === undefined ? undefined : openZip(bytes, limits, (path) => path === logo.path)[logo.path];
   const picture = file === undefined ? undefined : pictures.add(file, 'the logo');
-  return logo === undefined || picture === undefined ? {} : { logo: { picture, corner: logo.corner } };
+  return logo === undefined || picture === undefined ? {} : { logo: { picture, corner: logo.corner, ...(logo.slot === undefined ? {} : { slot: logo.slot }) } };
 }

@@ -2,9 +2,10 @@
  * The artifacts system reads files for import with officeparser and pdf.js, which its bundle carries (installed, they
  * are about 85 MB, most of it an OCR engine we never run). Both look for files of their own packages when they are
  * there, so this reads real files the way a built system does: the import process's side bundled into one file, run from a
- * folder with nothing installed.
+ * folder with nothing installed but the formula engine, which `system.json` lists as external (it is a native module).
  */
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,13 +21,20 @@ const server = join(import.meta.dirname, '..', 'systems', 'artifacts', 'server')
 const fixtures = join(server, 'import', 'test-fixtures');
 /** The most all of the import's code may weigh in the bundle, in bytes: what it is now with a little room. */
 const MOST = 14_000_000;
+/** The formula engine, installed beside a built system. */
+const ENGINE = '@ironcalc/nodejs';
+const ENGINE_FILE = createRequire(join(server, 'index.ts')).resolve(ENGINE);
 
 let dir: string;
 beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'fnloom-import-')));
   const entry = join(dir, 'entry.js');
   await writeFile(entry, `import { serveFileJob } from ${JSON.stringify(join(server, 'import', 'child.ts').replaceAll('\\', '/'))};\nif (process.argv[2] === '${FILE_ROLE}') { serveFileJob(JSON.parse(process.argv[3])); }\n`);
-  await new ViteBuilder({ probeTimeout: 10_000, probeEnv: {} }).bundleServer({ entry, outDir: join(dir, 'out'), fileName: 'import.mjs', external: ['@resvg/resvg-js'] });
+  await new ViteBuilder({ probeTimeout: 10_000, probeEnv: {} }).bundleServer({ entry, outDir: join(dir, 'out'), fileName: 'import.mjs', external: ['@resvg/resvg-js', ENGINE] });
+  const engine = join(dir, 'node_modules', ENGINE);
+  await mkdir(engine, { recursive: true });
+  await writeFile(join(engine, 'package.json'), JSON.stringify({ name: ENGINE, main: 'index.js' }));
+  await writeFile(join(engine, 'index.js'), `module.exports.Model = require(${JSON.stringify(ENGINE_FILE)}).Model;\nmodule.exports.UserModel = require(${JSON.stringify(ENGINE_FILE)}).UserModel;\n`);
 }, 180_000);
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
@@ -51,6 +59,12 @@ describe('the import process, bundled', () => {
     expect(await read('word-report-untagged.pdf')).toMatchObject({ format: 'pdf', guessed: true });
     expect(wordsOf(await read('named.pdf', pdfWithNamedFont('港の記録')))).toBe('港の記録');
     expect((await read('scan.pdf', scannedPdf('jpx'))).pictures).toHaveLength(1);
+  }, 120_000);
+
+  it('reads a presentation and a spreadsheet', async () => {
+    const { content } = await read('powerpoint-review.pptx');
+    expect(content.kind === 'deck' ? content.slides.length : 0).toBeGreaterThan(5);
+    for (const name of ['excel-budget.xlsx', 'excel-budget.ods']) { const { content: held } = await read(name); expect(held.kind === 'sheet' ? held.book.sheets : []).toHaveLength(3); }
   }, 120_000);
 
   it('stays small', async () => {

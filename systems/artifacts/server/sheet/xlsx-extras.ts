@@ -1,7 +1,7 @@
 /**
  * What IronCalc's XLSX writer doesn't write, added to its file afterwards, and read back from a file on import: merged
  * cells, data validation (dropdowns and input rules), notes (cell comments, with the VML drawing Excel shows them
- * with), the filter buttons of a table, sheet protection with its editable cells unlocked, the tab's colour, and cell
+ * with), charts, the filter buttons of a table, sheet protection with its editable cells unlocked, the tab's colour, and cell
  * indents. Each part goes where the worksheet schema puts it (its elements have a fixed order), so Excel, LibreOffice
  * and Google Sheets open the file without repairing it. The file is a zip (fflate); the parts are XML, read with
  * htmlparser2 in XML mode and written as text.
@@ -10,9 +10,10 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped } from 'fflate';
 import { getElementsByTagName, textContent } from 'domutils';
 import type { Element } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
-import { a1, areaText, parseCell, parseRange, type Area } from '../../shared/sheet.ts';
+import { a1, areaText, parseCell, parseRange, type Area, type CellInput } from '../../shared/sheet.ts';
 import { dateSerial, serialDate } from '../../shared/sheet-look.ts';
 import type { SheetValidation } from '../../shared/sheet-style.ts';
+import { drawingXml, type ChartPartXml } from './xlsx-charts.ts';
 
 /** The order of a worksheet's elements (CT_Worksheet). */
 const ORDER = [
@@ -25,6 +26,8 @@ type Part = (typeof ORDER)[number];
 
 const REL_COMMENTS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
 const REL_VML = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing';
+const REL_DRAWING = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing';
+const REL_CHART = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
 /** IronCalc writes a column's width as its pixels over this; Excel shows a width as that many digits (7 pixels each). */
@@ -72,6 +75,8 @@ export interface SheetExtras {
   readonly indent?: ReadonlyMap<string, number>;
   /** The Excel names of the sheet's icon sets, in the order its rules are in the file (IronCalc writes every set as arrows). */
   readonly iconSets?: readonly string[];
+  /** The sheet's charts, as Excel's own. */
+  readonly charts?: readonly ChartPartXml[];
 }
 
 /** Text safe in XML. */
@@ -267,7 +272,13 @@ export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras |
   const xfs = cellXfs(styles);
   const added: string[] = [];
   const patched = new Map<string, number>();
-  let comments = 0;
+  let [comments, drawings, charts] = [0, 0, 0];
+  const linkIn = (path: string, type: string, target: string) => {
+    const file = relsPath(path);
+    const made = addRel(files[file] === undefined ? undefined : strFromU8(files[file]), type, target);
+    files[file] = strToU8(made.text);
+    return made.id;
+  };
   sheets.forEach((extras, index) => {
     const path = paths[index];
     if (path === undefined || files[path] === undefined) { return; }
@@ -317,14 +328,25 @@ export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras |
       const n = String(comments);
       files[`xl/comments${n}.xml`] = strToU8(commentsXml(extras.notes));
       files[`xl/drawings/vmlDrawing${n}.vml`] = strToU8(vmlXml(extras.notes));
-      const relsFile = relsPath(path);
-      const withComments = addRel(files[relsFile] === undefined ? undefined : strFromU8(files[relsFile]), REL_COMMENTS, `../comments${n}.xml`);
-      const withVml = addRel(withComments.text, REL_VML, `../drawings/vmlDrawing${n}.vml`);
-      files[relsFile] = strToU8(withVml.text);
-      doc = placePart(doc, 'legacyDrawing', `<legacyDrawing r:id="${withVml.id}"/>`);
-      if (!/xmlns:r="/.test(/<worksheet[^>]*>/.exec(doc)?.[0] ?? '')) { doc = doc.replace('<worksheet', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'); }
+      linkIn(path, REL_COMMENTS, `../comments${n}.xml`);
+      doc = placePart(doc, 'legacyDrawing', `<legacyDrawing r:id="${linkIn(path, REL_VML, `../drawings/vmlDrawing${n}.vml`)}"/>`);
       types = addTypes(types, [['vml', 'application/vnd.openxmlformats-officedocument.vmlDrawing']], [[`/xl/comments${n}.xml`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml']]);
     }
+    if (extras.charts !== undefined && extras.charts.length > 0) {
+      drawings += 1;
+      const drawing = `xl/drawings/drawing${String(drawings)}.xml`;
+      const parts = extras.charts.map((chart) => {
+        charts += 1;
+        const name = `charts/chart${String(charts)}.xml`;
+        files[`xl/${name}`] = strToU8(chart.xml);
+        types = addTypes(types, [], [[`/xl/${name}`, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml']]);
+        return linkIn(drawing, REL_CHART, `../${name}`);
+      });
+      files[drawing] = strToU8(drawingXml(extras.charts, parts));
+      types = addTypes(types, [], [[`/${drawing}`, 'application/vnd.openxmlformats-officedocument.drawing+xml']]);
+      doc = placePart(doc, 'drawing', `<drawing r:id="${linkIn(path, REL_DRAWING, `../drawings/drawing${String(drawings)}.xml`)}"/>`);
+    }
+    if (/ r:id="/.test(doc) && !/xmlns:r="/.test(/<worksheet[^>]*>/.exec(doc)?.[0] ?? '')) { doc = doc.replace('<worksheet', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'); }
     files[path] = strToU8(doc);
   });
   if (added.length > 0) {
@@ -357,7 +379,9 @@ export interface ReadExtras {
   /** The widths of the columns and the heights of the rows that set one, in pixels, by number. */
   widths: Map<number, number>;
   heights: Map<number, number>;
-  /** What could not be read back. */
+  /** The values the file keeps for its formulas, by cell; an error is left out. */
+  cached: Map<string, CellInput>;
+  /** The ranges with a data validation we have none of. */
   lost: string[];
 }
 
@@ -366,10 +390,9 @@ function children(element: Element, name: string): Element[] {
   return getElementsByTagName(name, element.children, false);
 }
 
-/** A validation read back from its element, or undefined when it is a kind we don't keep. */
-function readValidation(element: Element): SheetValidation | undefined {
+/** A validation read back from its element for one of its ranges, or undefined when it is a kind we don't keep. */
+function readValidation(element: Element, range: string): SheetValidation | undefined {
   const type = element.attribs['type'] ?? '';
-  const range = (element.attribs['sqref'] ?? '').split(/\s+/)[0] ?? '';
   const message = element.attribs['error'] ?? element.attribs['prompt'];
   const formula = (name: string) => {
     const found = children(element, name)[0];
@@ -395,6 +418,19 @@ function readValidation(element: Element): SheetValidation | undefined {
     return { range, date: { ...(min === undefined ? {} : { after: serialDate(min) }), ...(max === undefined ? {} : { before: serialDate(max) }) }, ...extra };
   }
   return undefined;
+}
+
+/** The value a file keeps for a formula's cell, or undefined when it keeps none or an error. */
+function cachedValue(cell: Element): CellInput | undefined {
+  const said = children(cell, 'v')[0];
+  if (said === undefined) { return undefined; }
+  const text = textContent(said);
+  switch (cell.attribs['t'] ?? 'n') {
+    case 'n': return text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text);
+    case 'b': return text.trim() === '1';
+    case 'str': return /^[=']/.test(text) ? `'${text}` : text;
+    default: return undefined;
+  }
 }
 
 /** Areas from cells: runs along rows, stacked when the same run continues below. */
@@ -428,15 +464,16 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
     indent: Number(/<alignment\b[^>]*\sindent="(\d+)"/.exec(xf)?.[1] ?? '0'),
   }));
   return sheetPaths(files).map((path): ReadExtras => {
-    const out: ReadExtras = { merges: [], validations: [], notes: {}, indent: new Map(), widths: new Map(), heights: new Map(), lost: [] };
+    const out: ReadExtras = { merges: [], validations: [], notes: {}, indent: new Map(), widths: new Map(), heights: new Map(), cached: new Map(), lost: [] };
     const raw = files[path];
     if (raw === undefined) { return out; }
     const text = strFromU8(raw);
     const doc = parseDocument(text, { xmlMode: true });
     out.merges = getElementsByTagName('mergeCell', doc.children, true).map((cell) => cell.attribs['ref'] ?? '').filter((ref) => parseRange(ref) !== undefined);
     for (const element of getElementsByTagName('dataValidation', doc.children, true)) {
-      const read = readValidation(element);
-      if (read === undefined) { out.lost.push(`A ${element.attribs['type'] ?? 'custom'} data validation on ${element.attribs['sqref'] ?? '?'}`); } else { out.validations.push(read); }
+      // one validation of the file may be on several ranges: each gets it
+      const read = (element.attribs['sqref'] ?? '').split(/\s+/).flatMap((range) => readValidation(element, range) ?? []);
+      if (read.length === 0) { out.lost.push(element.attribs['sqref'] ?? '?'); } else { out.validations.push(...read); }
     }
     const custom = (element: Element, name: string) => element.attribs[name] === '1' || element.attribs[name] === 'true';
     for (const col of getElementsByTagName('col', doc.children, true)) {
@@ -458,6 +495,8 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
     for (const cell of getElementsByTagName('c', doc.children, true)) {
       const style = xfs[Number(cell.attribs['s'] ?? '0')];
       const ref = cell.attribs['r'];
+      const value = ref === undefined || children(cell, 'f').length === 0 ? undefined : cachedValue(cell);
+      if (ref !== undefined && value !== undefined) { out.cached.set(ref, value); }
       if (style === undefined || ref === undefined) { continue; }
       if (style.unlocked) { unlocked.push(ref); }
       if (style.indent > 0) { out.indent.set(ref, style.indent); }
@@ -474,7 +513,7 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
         if (comments === undefined) { continue; }
         for (const comment of getElementsByTagName('comment', parseDocument(strFromU8(comments), { xmlMode: true }).children, true)) {
           const ref = comment.attribs['ref'];
-          const body = getElementsByTagName('t', comment.children, true).map((each) => textContent(each)).join('').trim();
+          const body = getElementsByTagName('t', comment.children, true).map((each) => textContent(each)).join('').replace(/^\[Threaded comment\][\s\S]*?\nComment:\s*/, '').trim();
           if (ref !== undefined && body !== '') { out.notes[ref] = body.slice(0, 2000); }
         }
       }

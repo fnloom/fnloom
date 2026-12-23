@@ -33,10 +33,13 @@ const DOCUMENT_PARTS: Partial<Readonly<Record<LookPart, { readonly keys: readonl
 const DECK_PARTS = {
   page: { keys: ['size'] },
   type: { keys: ['theme', 'font', 'headingFont', 'scale'] },
-  colors: { keys: ['accent', 'background', 'text'] },
+  colors: { keys: ['accent', 'background', 'text', 'titleColor'] },
   logo: { keys: ['logo', 'logoAt'], adds: true },
   footer: { keys: ['footer', 'numbers'], adds: true },
 } as const satisfies Partial<Readonly<Record<LookPart, { readonly keys: readonly string[]; readonly adds?: true }>>>;
+
+/** What a deck that doesn't say has: these keys have no "none". */
+const DECK_UNSET = { theme: 'light', size: '16:9', numbers: true, logoAt: 'top-right' } as const;
 
 /** The parts of a look each kind has. */
 export const LOOK_OF: Readonly<Partial<Record<ArtifactKind, readonly LookPart[]>>> = {
@@ -69,6 +72,8 @@ function hasSlot(value: unknown): boolean {
 /** What to set for the parts asked for: a key the other has is set, one it hasn't goes back to the theme's (null). */
 function picked(
   parts: readonly LookPart[], table: Readonly<Partial<Record<LookPart, { readonly keys: readonly string[]; readonly adds?: true }>>>, from: Readonly<Record<string, unknown>>, to: Readonly<Record<string, unknown>>,
+  /** What a key that isn't there means, where that is a value of its own. */
+  unset: Readonly<Record<string, unknown>> = {},
 ): { readonly values: Record<string, unknown>; readonly applied: LookPart[]; readonly skipped: string[] } {
   const values: Record<string, unknown> = {};
   const [applied, skipped]: [LookPart[], string[]] = [[], []];
@@ -77,7 +82,7 @@ function picked(
     const has = (key: string) => from[key] !== undefined && from[key] !== null;
     if (keys.some((key) => hasSlot(from[key]))) { skipped.push(`${PART_NAMES[part]}: it has slots, which only filling the template in gives words`); continue; }
     if (adds === true && !keys.some(has)) { skipped.push(`${PART_NAMES[part]}: it has none, so yours stays`); continue; }
-    const changes = keys.filter((key) => JSON.stringify(has(key) ? from[key] : null) !== JSON.stringify(to[key] ?? null));
+    const changes = keys.filter((key) => JSON.stringify(from[key] ?? unset[key] ?? null) !== JSON.stringify(to[key] ?? unset[key] ?? null));
     if (changes.length === 0) { skipped.push(`${PART_NAMES[part]}: the same already`); continue; }
     for (const key of changes) { values[key] = has(key) ? from[key] : null; }
     applied.push(part);
@@ -89,17 +94,16 @@ function picked(
 const text = (value: unknown): string | null | undefined => (value === null || value === undefined ? value : typeof value === 'string' || typeof value === 'number' ? String(value) : undefined);
 
 function deckLook(source: string, from: string, parts: readonly LookPart[]): LookResult {
-  const { values, applied, skipped } = picked(parts, DECK_PARTS, frontOf(from).fields, frontOf(source).fields);
+  const { values, applied, skipped } = picked(parts, DECK_PARTS, frontOf(from).fields, frontOf(source).fields, DECK_UNSET);
   if (applied.length === 0) { return { ok: true, source, applied, skipped }; }
   const { theme, size, numbers, footer, logo, logoAt, ...style } = values;
-  // a theme and a size have no "none": the first is what a deck without one has
   const styled = setDeckStyle(source, {
-    theme: theme === null ? 'light' : text(theme) ?? undefined, size: size === null ? '16:9' : text(size) ?? undefined,
-    accent: text(style['accent']), background: text(style['background']), text: text(style['text']), font: text(style['font']), headingFont: text(style['headingFont']), scale: text(style['scale']),
+    theme: theme === null ? DECK_UNSET.theme : text(theme) ?? undefined, size: size === null ? DECK_UNSET.size : text(size) ?? undefined,
+    accent: text(style['accent']), background: text(style['background']), text: text(style['text']), titleColor: text(style['titleColor']), font: text(style['font']), headingFont: text(style['headingFont']), scale: text(style['scale']),
   });
   if (!styled.ok) { return styled; }
   const branded = setDeckBrand(styled.source, {
-    footer: text(footer), logo: text(logo), logoAt: logoAt === null ? 'top-right' : text(logoAt) ?? undefined, numbers: numbers === null ? true : typeof numbers === 'boolean' ? numbers : undefined,
+    footer: text(footer), logo: text(logo), logoAt: logoAt === null ? DECK_UNSET.logoAt : text(logoAt) ?? undefined, numbers: numbers === null ? DECK_UNSET.numbers : typeof numbers === 'boolean' ? numbers : undefined,
   });
   return branded.ok ? { ok: true, source: branded.source, applied, skipped } : branded;
 }
@@ -157,7 +161,12 @@ export function applyLook(kind: ArtifactKind, source: string, from: string, part
 }
 
 /** The parts of a look a source has something to say of, in words. */
-export function lookParts(kind: 'document' | 'deck', source: string): string[] {
+export function lookParts(kind: LookKind, source: string): string[] {
+  if (kind === 'sheet') {
+    const read = readWorkbook(source);
+    const has = (some: (sheet: SheetData) => unknown) => read.ok && read.book.sheets.some((sheet) => some(sheet) !== undefined);
+    return [...(has(({ widths }) => widths) ? [PART_NAMES.widths] : []), ...(has(({ tables }) => tables) ? [PART_NAMES.tables] : []), ...(has(({ styles }) => styles) ? ['cell formats'] : []), ...(has(({ tab }) => tab) ? ['tab colours'] : [])];
+  }
   const { fields } = frontOf(source);
   const table: Partial<Record<LookPart, { readonly keys: readonly string[] }>> = kind === 'document' ? DOCUMENT_PARTS : DECK_PARTS;
   return LOOK_PARTS.filter((part) => table[part]?.keys.some((key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== false) === true).map((part) => PART_NAMES[part]);

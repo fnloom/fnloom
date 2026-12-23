@@ -24,8 +24,8 @@ export const WidgetEmbed = z.union([
 ]);
 export type WidgetEmbed = z.infer<typeof WidgetEmbed>;
 
-/** A widget fence read: the embed, or why it can't be one. */
-export type WidgetFence = { readonly ok: true; readonly embed: WidgetEmbed } | { readonly ok: false; readonly problem: string };
+/** A widget fence read: the embed (and `asOf` false when an export leaves out when its data was read), or why it can't be one. */
+export type WidgetFence = { readonly ok: true; readonly embed: WidgetEmbed; readonly asOf?: boolean } | { readonly ok: false; readonly problem: string };
 
 /** A fn name as the hub keeps it, from the model's tools' spelling (`hub__records_table`) when written that way. */
 function fnNameOf(value: unknown): unknown {
@@ -63,6 +63,8 @@ export const SheetChartFence = z.object({
   legend: ChartLegend.optional(),
   axis: ChartAxis.optional(),
   labels: z.boolean().optional(),
+  /** false: an export doesn't say when the numbers were read, since they are nobody's live data (they came with a file). */
+  asOf: z.boolean().optional(),
 }).strict();
 
 /**
@@ -84,8 +86,8 @@ export function readWidgetFence(body: string): WidgetFence {
   const record = Fence.safeParse(value);
   if (record.success && 'sheet' in record.data) {
     const chart = SheetChartFence.safeParse(record.data);
-    if (!chart.success) { return { ok: false, problem: `A sheet chart fence is {"sheet": "rec_…", "range": "Budget!A1:B7", "chart": ${SHEET_CHARTS.map((type) => `"${type}"`).join(' | ')}, "title"?: "…", "colors"?: ["#4b5fd0", …], "legend"?: "top" | "bottom" | "right" | "none", "axis"?: {"title"?, "format"?, "min"?, "max"?}, "labels"?: true}: ${chart.error.issues.map((issue) => `${issue.path.join('.') || 'the object'}: ${issue.message}`).join('; ')}.` }; }
-    return { ok: true, embed: sheetChartEmbed(chart.data.sheet, chart.data.range, chart.data.chart ?? 'bar', chart.data.title ?? 'Chart', sheetChartOptions(chart.data)) };
+    if (!chart.success) { return { ok: false, problem: `A sheet chart fence is {"sheet": "rec_…", "range": "Budget!A1:B7", "chart": ${SHEET_CHARTS.map((type) => `"${type}"`).join(' | ')}, "title"?: "…", "colors"?: ["#4b5fd0", …], "legend"?: "top" | "bottom" | "right" | "none", "axis"?: {"title"?, "format"?, "min"?, "max"?}, "labels"?: true, "asOf"?: false}: ${chart.error.issues.map((issue) => `${issue.path.join('.') || 'the object'}: ${issue.message}`).join('; ')}.` }; }
+    return { ok: true, embed: sheetChartEmbed(chart.data.sheet, chart.data.range, chart.data.chart ?? 'bar', chart.data.title ?? 'Chart', sheetChartOptions(chart.data)), ...(chart.data.asOf === undefined ? {} : { asOf: chart.data.asOf }) };
   }
   const parsed = WidgetEmbed.safeParse(withFnNames(value));
   if (!parsed.success) {

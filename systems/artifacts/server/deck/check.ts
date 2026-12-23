@@ -37,6 +37,8 @@ export async function checkDeck(source: string, deps: CheckDeps): Promise<Proble
   }
   const look = resolveLook(deck.front);
   problems.push(...contrastProblems(look.text, look.accent, look.fill, 'the deck', 1));
+  const titleRatio = look.title === undefined ? Number.POSITIVE_INFINITY : contrastOn(look.title, look.fill);
+  if (look.title !== undefined && titleRatio < MIN_CONTRAST) { problems.push({ severity: 'warning', line: 1, message: `The title colour ${look.title} reads poorly on the background of the deck (contrast ${titleRatio.toFixed(1)}:1, under 3:1), so titles are drawn in the text colour: pick another titleColor or remove it.` }); }
   if (deck.front.logo !== undefined && !isResourceUri(deck.front.logo)) {
     problems.push({ severity: 'error', line: 1, message: `The logo "${deck.front.logo}" is not a resource uri: keep it as a hub resource first (hub/resource_import) and use its hub:// uri.` });
   }
