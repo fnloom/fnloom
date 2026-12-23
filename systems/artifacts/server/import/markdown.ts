@@ -27,8 +27,8 @@ const UNSAFE: Unsafe[] = [
 
 /** The directives' own rules, without the one that escapes every colon before a letter: only known names are read. */
 function directives() {
-  const { unsafe = [], ...rest } = directiveToMarkdown();
-  return { ...rest, unsafe: unsafe.filter((one) => !(one.character === ':' && one.before === '[^:]')) };
+  const { unsafe, ...rest } = directiveToMarkdown();
+  return { ...rest, unsafe: (unsafe ?? []).filter((one) => !(one.character === ':' && one.before === '[^:]')) };
 }
 
 /** Blocks as Markdown. */

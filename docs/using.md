@@ -598,6 +598,12 @@ happens, each message with who wrote it.
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
   numbered headings ("make it a formal report with a title page and page numbers"). The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
+  **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
+  OpenDocument, RTF, EPUB, PDF and Markdown files become documents, Excel and CSV files sheets, HTML files pages, Mermaid
+  files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, page setup, header and
+  footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
+  changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
+  gives its text only for now.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
   (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such

@@ -35,6 +35,21 @@ same version.
 - A picture of a page is as wide as that page when a document has upright and landscape pages.
 - Documents without any of this export exactly as before.
 
+### Files become documents
+
+- **Import Word, OpenDocument, RTF, EPUB and web page files as documents** (`artifacts/import`, or Upload and drag and
+  drop on the Artifacts page): headings, nested lists, tables with merged cells and column widths, pictures with their
+  size, side and caption, links, footnotes, equations, page breaks, landscape pages and columns; and from Word files the
+  paper, margins, header and footer, page numbers, fonts and accent. Pictures are kept as resources under the artifact.
+  Word came through as plain text before.
+- **A report with every import**: what was kept, what was kept in another form, and what was left out, with how many and
+  where. A document's comments are listed there; `comments: "notes"` puts them in the text instead, `"drop"` leaves
+  them out. `lost` stays, with the same lines as the report's `dropped`.
+- **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
+  so and what to do. Files are read in a worker with limits on time, memory and what they unpack to.
+- A document with a link that has an `&` in it can be drawn as a picture again (Exact look, `artifacts/render`).
+- Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
+
 ## 0.14.1 (2026-12-19)
 
 Fixes for data fns on Postgres, chats and agents on Gemini models, and authoring agents that gave up after a few failed
