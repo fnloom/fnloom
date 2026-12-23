@@ -9,6 +9,7 @@
 import type { Root, RootContent, Table } from 'mdast';
 import { boxColors, calloutColors, mix, panelLook, resolveLook, type Fill, type Look } from '../../shared/deck-look.ts';
 import { parseSlide, walkTree, type ParsedDoc } from '../markdown/parse.ts';
+import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { str, typstBody, type Asset, type DocAssets } from '../markdown/typst.ts';
 import { compileTypst } from '../render/offload.ts';
 import { shadowName, TypstFailed } from '../render/typst.ts';
@@ -118,26 +119,37 @@ const DOC_TABLE_FILL = 'fill: (_, y) => if y == 0 { luma(240) },';
 /** How the documents' converter writes a drawing's caption, which slides give their own secondary colour. */
 const DOC_CAPTION = '#text(size: 0.85em, fill: luma(90))';
 
-/** Markup of some nodes, tables given the look's header fill. */
-function markupOf(nodes: RootContent[], assets: DocAssets, problems: string[], look: Look): string {
+/**
+ * Some nodes through the documents' own converter, their tables as wide as the room they have: columns share it by what
+ * they hold (`contentWidths`), as the PowerPoint and HTML files draw them.
+ */
+function bodyOf(nodes: RootContent[], assets: DocAssets, problems: string[]): string {
   const tree: Root = { type: 'root', children: nodes };
   const out = typstBody(tree, assets);
   problems.push(...out.problems);
-  return out.source.split(DOC_TABLE_FILL).join(`fill: (_, y) => if y == 0 { ${rgb(look.code)} },`).split(DOC_CAPTION).join(`#text(size: 0.85em, fill: ${rgb(look.dim)})`);
+  const tables = [...walkTree(tree)].filter((node) => node.type === 'table');
+  let at = 0;
+  return out.source.replace(/#table\(\n {2}columns: \d+,/g, (whole) => {
+    const table = tables[at];
+    at += 1;
+    return table === undefined ? whole : `#table(\n  columns: (${contentWidths(gridOf(table)).map((width) => `${String(Math.round(width * 10_000) / 100)}fr`).join(', ')},),`;
+  });
+}
+
+/** Markup of some nodes, tables given the look's header fill. */
+function markupOf(nodes: RootContent[], assets: DocAssets, problems: string[], look: Look): string {
+  return bodyOf(nodes, assets, problems).split(DOC_TABLE_FILL).join(`fill: (_, y) => if y == 0 { ${rgb(look.code)} },`).split(DOC_CAPTION).join(`#text(size: 0.85em, fill: ${rgb(look.dim)})`);
 }
 
 /** A table in one of the looks. */
 function tableMarkup(node: Table, look: Look, kind: string, assets: DocAssets, problems: string[]): string {
-  const tree: Root = { type: 'root', children: [node] };
-  const out = typstBody(tree, assets);
-  problems.push(...out.problems);
   const fill = {
     striped: `fill: (_, y) => if y == 0 { ${rgb(look.code)} } else if calc.even(y) { ${rgb(look.stripe)} },\n  stroke: (_, y) => if y == 0 { (bottom: 1pt + ${rgb(look.rule)}) } else { none },`,
     minimal: `fill: none,\n  stroke: (_, y) => if y == 0 { (bottom: 1.2pt + ${rgb(look.text)}) } else { (bottom: 0.5pt + ${rgb(look.rule)}) },`,
     grid: `fill: (_, y) => if y == 0 { ${rgb(look.code)} },\n  stroke: 0.9pt + ${rgb(look.rule)},`,
     'accent-header': `fill: (_, y) => if y == 0 { ${rgb(look.accent)} },\n  stroke: 0.5pt + ${rgb(look.rule)},`,
   }[kind] ?? `fill: (_, y) => if y == 0 { ${rgb(look.code)} },`;
-  const table = out.source.split(DOC_TABLE_FILL).join(fill);
+  const table = bodyOf([node], assets, problems).split(DOC_TABLE_FILL).join(fill);
   return kind === 'accent-header' ? `#[#show table.cell.where(y: 0): set text(fill: ${rgb(look.onAccent)})\n${table}]` : table;
 }
 

@@ -8,6 +8,7 @@ import type { RootContent, Table, TableCell } from 'mdast';
 import type { ContainerDirective } from 'mdast-util-directive';
 import { TABLE_LOOKS, type TableLook } from '../../shared/deck-look.ts';
 import { attribute, labelled } from './directives.ts';
+import { plainText } from './parse.ts';
 
 /** A cell that shows: its content, where it stands, and how many columns and rows it takes. */
 export interface GridCell {
@@ -113,6 +114,43 @@ export function fitWidths(widths: readonly number[] | undefined, columns: number
   const all = Array.from({ length: columns }, (_unused, index) => widths[index] ?? average);
   const total = all.reduce((sum, width) => sum + width, 0);
   return all.map((width) => width / total);
+}
+
+/** About how many letters a page's line holds, and the most of a cell's text that makes its column wider. */
+const LINE_LETTERS = 80;
+const CELL_LETTERS = 40;
+/** The longest word a column is kept wide enough for. */
+const WORD_LETTERS = 24;
+/** A cell's own space, in letters. */
+const CELL_PAD = 2;
+
+/**
+ * Column widths by what the columns hold, for a table that doesn't say: a table with a look, or in a document with a
+ * look, spans the text in every format, its columns sharing the width by their longest text (each wide enough for its
+ * longest word where there is room), so PDF, Word and HTML draw the same table.
+ */
+export function contentWidths(grid: Grid): number[] {
+  const text = Array.from({ length: grid.columns }, () => ({ wide: 1, word: 1 }));
+  for (const cell of grid.rows.flat()) {
+    const column = text[cell.column];
+    if (cell.node === undefined || cell.columns > 1 || column === undefined) { continue; }
+    const words = plainText(cell.node).trim();
+    column.wide = Math.max(column.wide, Math.min(CELL_LETTERS, words.length));
+    column.word = Math.max(column.word, Math.min(WORD_LETTERS, Math.max(...words.split(/\s+/).map((word) => word.length))));
+  }
+  const least = text.map(({ word }) => (word + CELL_PAD) / LINE_LETTERS);
+  const needed = least.reduce((sum, one) => sum + one, 0);
+  if (needed >= 1) { return least.map((one) => one / needed); }
+  const wanted = text.map(({ wide }) => wide + CELL_PAD);
+  const held = new Set<number>();
+  for (;;) {
+    const room = 1 - [...held].reduce((sum, index) => sum + (least[index] ?? 0), 0);
+    const total = wanted.reduce((sum, one, index) => sum + (held.has(index) ? 0 : one), 0);
+    const shares = wanted.map((one, index) => (held.has(index) ? least[index] ?? 0 : (one / total) * room));
+    const tight = shares.findIndex((share, index) => !held.has(index) && share < (least[index] ?? 0));
+    if (tight === -1) { return shares; }
+    held.add(tight);
+  }
 }
 
 /** How many header rows a table has: 1 unless `header=` says (0 to 5). */

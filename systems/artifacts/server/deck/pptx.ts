@@ -14,6 +14,7 @@ import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
 import { boxColors, calloutColors, panelLook, PPT_STAND_INS, readPictureAlt, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
 import { plainText } from '../markdown/parse.ts';
+import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
 import { designLook, type Segment } from './design.ts';
@@ -253,9 +254,10 @@ class SlideWriter {
       };
     }));
     const size = Math.max(11, this.#size - 4);
+    const widths = contentWidths(gridOf(node)).map((width) => width * box.w);
     const h = rows.length * (size * 1.9 * IN);
     this.#slide.addTable(rows, {
-      x: box.x, y: box.y, w: box.w, fontSize: size, fontFace: theme.font.ppt, color: hex(theme.text),
+      x: box.x, y: box.y, w: box.w, colW: widths, fontSize: size, fontFace: theme.font.ppt, color: hex(theme.text),
       ...(look === 'minimal' || look === 'striped' ? {} : { border: { type: 'solid', pt: look === 'grid' ? 0.9 : 0.5, color: hex(theme.rule) } }), margin: 0.05,
     });
     box.y += h + 0.15;

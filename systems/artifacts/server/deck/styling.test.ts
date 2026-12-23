@@ -348,6 +348,22 @@ describe('the renderers', () => {
     expect(typst.source).toContain(`fill: rgb("${resolveLook({ theme: 'dark' }).dim}"))[Sales]`);
   });
 
+  it('draw a table across the slide, its columns as wide as what they hold asks, alike in PDF and PowerPoint', async () => {
+    const source = '# Costs\n\n| Item | What it is for |\n| --- | --- |\n| Beans | Two roasts for the cafes and one for the shop |\n\n<!-- table: striped -->\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n';
+    const { front, slides } = parseDeck(source);
+    const typst = deckTypst(front, (await makeSlides(front, slides, outside())).map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source;
+    const shares = [...typst.matchAll(/columns: \(([\d.]+)fr, ([\d.]+)fr,\)/g)].map((match) => [Number(match[1]), Number(match[2])] as const);
+    expect(shares).toHaveLength(2);
+    expect(shares[1]).toEqual([50, 50]);
+    const [narrow, wide] = shares[0] ?? [0, 0];
+    expect(wide).toBeGreaterThan(narrow * 3);
+    const made = await makeDeckFile({ title: 'Costs', source, format: 'pptx' }, outside());
+    if ('problem' in made) { throw new Error(made.problem); }
+    const cols = [...(zipEntries(made.bytes).get('ppt/slides/slide1.xml') ?? '').matchAll(/<a:gridCol w="(\d+)"/g)].map((match) => Number(match[1]));
+    expect((cols[0] ?? 0) / ((cols[0] ?? 0) + (cols[1] ?? 0)) * 100).toBeCloseTo(narrow, 0);
+    expect(((cols[0] ?? 0) + (cols[1] ?? 0)) / 12_700).toBeCloseTo(864, 0);
+  });
+
   it('make a PowerPoint file with masters, backgrounds, pictures and a native chart in the app\'s look', async () => {
     const made = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx' }, outside());
     if ('problem' in made) { throw new Error(made.problem); }
