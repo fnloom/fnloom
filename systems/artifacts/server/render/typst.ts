@@ -158,6 +158,12 @@ function offsetOf(group: string): number {
   return 0;
 }
 
+/** A page's own width, from the background drawn for it, when the drawing (as wide as its widest page) is wider. */
+function pageWidth(background: readonly string[], widest: number): number {
+  const own = Number(/\sd="M 0 0v [\d.]+ h ([\d.]+) /.exec(background[0] ?? '')?.[1] ?? widest);
+  return own < widest - 0.01 ? own : widest;
+}
+
 /**
  * Cut Typst's plain SVG (every page stacked, each page's background drawn at the origin and its group moved down)
  * into one SVG per page, each with the shared defs (glyphs, clips, pictures).
@@ -183,6 +189,7 @@ export function splitPages(svg: string): string[] {
   return pages.map((page, index) => {
     const height = (pages[index + 1]?.y ?? total) - page.y;
     const back = page.background.length === 0 ? '' : `<g transform="translate(0 ${String(page.y)})">${page.background.join('')}</g>`;
-    return `<svg ${xmlns} viewBox="0 ${String(page.y)} ${String(width)} ${String(height)}" width="${String(width)}pt" height="${String(height)}pt">${back}${page.group}${shared}</svg>`;
+    const wide = pageWidth(page.background, width);
+    return `<svg ${xmlns} viewBox="0 ${String(page.y)} ${String(wide)} ${String(height)}" width="${String(wide)}pt" height="${String(height)}pt">${back}${page.group}${shared}</svg>`;
   });
 }

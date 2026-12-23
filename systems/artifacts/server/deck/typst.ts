@@ -8,7 +8,7 @@
  */
 import type { Root, RootContent, Table } from 'mdast';
 import { boxColors, calloutColors, resolveLook, type Fill, type Look } from '../../shared/deck-look.ts';
-import { parseDoc, walkTree, type ParsedDoc } from '../markdown/parse.ts';
+import { parseSlide, walkTree, type ParsedDoc } from '../markdown/parse.ts';
 import { str, typstBody, type Asset, type DocAssets } from '../markdown/typst.ts';
 import { compileTypst } from '../render/offload.ts';
 import { shadowName, TypstFailed } from '../render/typst.ts';
@@ -269,7 +269,7 @@ export async function measureDeck(front: DeckFront, slides: readonly Slide[]): P
   const pages: string[] = [];
   const problems: string[] = [];
   for (const slide of slides) {
-    const doc = parseDoc(slide.markdown);
+    const doc = parseSlide(slide.markdown);
     const design = slideDesign(slide, doc);
     const found = embedsIn(doc);
     const span = textSpan(front.size, design);

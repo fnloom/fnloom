@@ -163,6 +163,11 @@ export async function makeEmbeds(doc: ParsedDoc, outside: Outside): Promise<Embe
       maths.push({ tex: node.value, display: node.type === 'math' });
     }
   }
+  const { logo } = doc.front;
+  if (logo !== undefined && !images.has(logo)) {
+    images.set(logo, { problem: 'not read yet' });
+    work.push(outside.resource(logo).then((read) => { images.set(logo, read); if ('problem' in read) { notes.push(`The logo could not be read: ${read.problem}`); } }));
+  }
   await Promise.all(work);
   return { fences, images, maths, notes, live };
 }

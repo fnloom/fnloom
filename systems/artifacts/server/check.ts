@@ -1,6 +1,6 @@
 /**
  * The check every write returns, and `artifacts/check`: problems with where they are, errors first (the root error
- * before what follows from it), capped so a model reads the few that matter. Documents: front matter, Mermaid fences
+ * before what follows from it), capped so a model reads the few that matter. Documents: front matter, directives, Mermaid fences
  * (parsed), widget fences (read), pictures (hub resources only), maths, heading levels, raw HTML. Diagrams: Mermaid's
  * own parse, and whether it can be drawn here. Sheets: the workbook evaluated, every erring cell (sheet/check.ts).
  * Decks: structure, embeds and how full each slide is (deck/check.ts). Pages: parse, outside references, storage
@@ -12,6 +12,7 @@ import { readWidgetFence } from '../shared/embeds.ts';
 import type { ArtifactKind, CheckResult, Problem } from '../shared/types.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramKeyword, drawsWithoutBrowser, PURE_TYPE_NAMES } from './mermaid/draw.ts';
+import { checkDirectives, checkFront } from './markdown/check.ts';
 import { parseDoc, plainText, walkTree, wordCount } from './markdown/parse.ts';
 import { checkDeck } from './deck/check.ts';
 import { checkPage } from './page/check.ts';
@@ -53,7 +54,7 @@ async function checkDiagram(source: string, deps: CheckDeps): Promise<Problem[]>
 /** Check a document. */
 async function checkDocument(source: string, deps: CheckDeps): Promise<Problem[]> {
   const doc = parseDoc(source);
-  const problems: Problem[] = doc.frontProblems.map((message) => ({ severity: 'error' as const, message, line: 1 }));
+  const problems: Problem[] = [...checkFront(doc, isResourceUri), ...checkDirectives(doc)];
   if (wordCount(plainText(doc.tree)) === 0 && !doc.tree.children.some((node) => node.type === 'code')) {
     problems.push({ severity: 'warning', message: 'The document is empty.' });
   }

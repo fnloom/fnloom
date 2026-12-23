@@ -1,10 +1,12 @@
 /**
- * A document's Markdown as one mdast tree (CommonMark + GFM + `$` maths + YAML front matter), its front matter, and
- * its sections: each heading with its structural key (the heading path joined with ` > `, numbered when repeated, the
- * same keys as the hub's sectioners), its level and where it starts and ends in the source. Every document op and
- * converter reads this one parse.
+ * A document's Markdown as one mdast tree (CommonMark + GFM + `$` maths + YAML front matter, and in documents our
+ * directives and attribute braces: `directives.ts`, `attributes.ts`), its front matter (`front.ts`), and its sections: each heading with its structural key (the heading path joined with ` > `, numbered when repeated, the
+ * same keys as the hub's sectioners; a heading's trailing `{#id}` is not part of it), its level and where it starts and
+ * ends in the source. Every document op and converter reads this one parse; a deck's slides read the same Markdown
+ * without the directives (`parseSlide`).
  */
 import type { Definition, FootnoteDefinition, Heading, Nodes, PhrasingContent, Root, RootContent } from 'mdast';
+import { directiveFromMarkdown } from 'mdast-util-directive';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { frontmatterFromMarkdown } from 'mdast-util-frontmatter';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
@@ -12,27 +14,24 @@ import { mathFromMarkdown } from 'mdast-util-math';
 import { frontmatter } from 'micromark-extension-frontmatter';
 import { gfm } from 'micromark-extension-gfm';
 import { math } from 'micromark-extension-math';
-import { parse as parseYaml } from 'yaml';
 import { sectionKeys } from '@fnloom/sdk';
-import { z } from 'zod';
+import { finishTree, knownDirectives } from './directives.ts';
+import type { FrontMatter } from '../../shared/doc-look.ts';
+import { readFront, type FrontProblem } from './front.ts';
+import { normaliseSpellings, type SyntaxNote } from './spellings.ts';
+
+export type { FrontMatter };
 
 /** The key of the text before the first heading. */
 export const ROOT_SECTION = '(root)';
-
-/** What a document's front matter may set; anything else is kept and ignored. */
-export interface FrontMatter {
-  readonly title?: string;
-  readonly author?: string;
-  readonly date?: string;
-  readonly paper?: 'a4' | 'letter';
-  readonly theme?: 'classic' | 'modern';
-}
 
 /** One section: a heading and what follows it up to the next heading. */
 export interface DocSection {
   readonly key: string;
   readonly level: number;
   readonly heading: string;
+  /** Its own id, when its heading names one (`## Results {#results}`). */
+  readonly id?: string;
   /** Where the heading starts in the source. */
   readonly start: number;
   /** Where the heading line ends. */
@@ -49,18 +48,35 @@ export interface ParsedDoc {
   readonly tree: Root;
   readonly front: FrontMatter;
   /** Problems reading the front matter. */
-  readonly frontProblems: readonly string[];
+  readonly frontProblems: readonly FrontProblem[];
+  /** What the check says of how directives are written: other tools' spellings read as ours, containers never closed. */
+  readonly notes: readonly SyntaxNote[];
   /** Where the body starts (after the front matter). */
   readonly bodyStart: number;
   readonly sections: readonly DocSection[];
 }
 
-/** Parse Markdown into mdast with every extension we read. */
-export function parseTree(source: string): Root {
+/** Parse Markdown into mdast without directives: what a slide holds. */
+function plainTree(source: string): Root {
   return fromMarkdown(source, {
     extensions: [gfm(), math(), frontmatter(['yaml'])],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown(), frontmatterFromMarkdown(['yaml'])],
   });
+}
+
+/** The node types whose text is never read as Markdown. */
+const VERBATIM: ReadonlySet<string> = new Set(['code', 'inlineCode', 'math', 'inlineMath', 'html', 'yaml']);
+
+/** Parse a document into mdast with every extension we read: directives, attribute braces, and other tools' spellings of them. */
+function documentTree(source: string): { tree: Root; notes: readonly SyntaxNote[] } {
+  const spelled = normaliseSpellings(source, () => [...walkTree(plainTree(source))].filter((node) => VERBATIM.has(node.type)).map((node) => [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0] as const));
+  const tree = fromMarkdown(spelled.source, {
+    extensions: [gfm(), math(), frontmatter(['yaml']), knownDirectives()],
+    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown(), frontmatterFromMarkdown(['yaml']), directiveFromMarkdown()],
+  });
+  finishTree(tree, spelled.source);
+  spelled.restore(tree);
+  return { tree, notes: spelled.notes };
 }
 
 /** The plain text of a node (no markup), as headings and table cells read. */
@@ -85,7 +101,7 @@ export function* walkTree(node: Nodes): Generator<Nodes> {
 }
 
 /** The node types that are inline (phrasing) content. */
-const PHRASING: ReadonlySet<string> = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode', 'break', 'link', 'linkReference', 'image', 'imageReference', 'inlineMath', 'footnoteReference', 'html']);
+const PHRASING: ReadonlySet<string> = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode', 'break', 'link', 'linkReference', 'image', 'imageReference', 'inlineMath', 'footnoteReference', 'html', 'textDirective']);
 
 /** Whether a node is inline content (text, emphasis, a link, a picture…). */
 export function isPhrasing(node: RootContent): node is PhrasingContent {
@@ -103,52 +119,18 @@ export function definitionsOf(tree: Root): { defs: Map<string, Definition>; note
   return { defs, notes };
 }
 
-const Fields = z.record(z.string(), z.unknown());
-
-/** A string field of front matter, when it is one. */
-function textOf(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim() !== '') { return value.trim(); }
-  if (value instanceof Date) { return value.toISOString().slice(0, 10); }
-  if (typeof value === 'number') { return String(value); }
-  return undefined;
-}
-
-/** Read the YAML front matter. */
-function readFront(yamlText: string | undefined): { front: FrontMatter; problems: string[] } {
-  if (yamlText === undefined) { return { front: {}, problems: [] }; }
-  let data: unknown;
-  try {
-    data = parseYaml(yamlText);
-  } catch (error) {
-    return { front: {}, problems: [`The front matter is not valid YAML: ${error instanceof Error ? error.message.split('\n')[0] ?? '' : String(error)}`] };
-  }
-  if (data === null || data === undefined) { return { front: {}, problems: [] }; }
-  const parsed = Fields.safeParse(data);
-  if (!parsed.success || Array.isArray(data)) { return { front: {}, problems: ['The front matter must be key: value lines (title, author, date, paper, theme).'] }; }
-  const fields = parsed.data;
-  const problems: string[] = [];
-  const paper = fields['paper'];
-  const theme = fields['theme'];
-  if (paper !== undefined && paper !== 'a4' && paper !== 'letter') { problems.push('front matter `paper` must be a4 or letter.'); }
-  if (theme !== undefined && theme !== 'classic' && theme !== 'modern') { problems.push('front matter `theme` must be classic or modern.'); }
-  const title = textOf(fields['title']);
-  const author = textOf(fields['author']);
-  const date = textOf(fields['date']);
-  return {
-    front: {
-      ...(title === undefined ? {} : { title }),
-      ...(author === undefined ? {} : { author }),
-      ...(date === undefined ? {} : { date }),
-      ...(paper === 'a4' || paper === 'letter' ? { paper } : {}),
-      ...(theme === 'classic' || theme === 'modern' ? { theme } : {}),
-    },
-    problems,
-  };
-}
-
 /** Parse a document: its tree, front matter and sections. */
 export function parseDoc(source: string): ParsedDoc {
-  const tree = parseTree(source);
+  const { tree, notes } = documentTree(source);
+  return parsed(source, tree, notes);
+}
+
+/** Parse a slide's Markdown: the same, without directives or attribute braces (slides have comments for those). */
+export function parseSlide(source: string): ParsedDoc {
+  return parsed(source, plainTree(source), []);
+}
+
+function parsed(source: string, tree: Root, notes: readonly SyntaxNote[]): ParsedDoc {
   const first = tree.children[0];
   const yamlNode = first?.type === 'yaml' ? first : undefined;
   const { front, problems } = readFront(yamlNode?.value);
@@ -171,9 +153,9 @@ export function parseDoc(source: string): ParsedDoc {
     const ownEnd = next?.position?.start.offset ?? source.length;
     const closer = headings.slice(index + 1).find((later) => later.depth <= heading.depth);
     const end = closer?.position?.start.offset ?? source.length;
-    return { key: keys[index] ?? '', level: heading.depth, heading: paths[index]?.at(-1) ?? '', start, headingEnd, ownEnd, end };
+    return { key: keys[index] ?? '', level: heading.depth, heading: paths[index]?.at(-1) ?? '', ...(heading.data?.attributes?.id === undefined ? {} : { id: heading.data.attributes.id }), start, headingEnd, ownEnd, end };
   });
-  return { source, tree, front, frontProblems: problems, bodyStart, sections };
+  return { source, tree, front, frontProblems: problems, notes, bodyStart, sections };
 }
 
 /** The top-level nodes inside a source range. */

@@ -29,7 +29,7 @@ import {
   type DeckFont, type DeckScale, type DeckTheme, type LogoCorner, type SlideAlign,
 } from '../../shared/deck-look.ts';
 import { readWidgetFence } from '../../shared/embeds.ts';
-import { parseDoc, plainText, walkTree, wordCount } from '../markdown/parse.ts';
+import { parseSlide, plainText, walkTree, wordCount } from '../markdown/parse.ts';
 
 /** The layouts a slide may have. */
 export const DECK_LAYOUTS = ['title', 'content', 'two-column', 'section', 'image', 'quote', 'blank', 'three-column', 'comparison', 'big-number', 'agenda', 'title-image'] as const;
@@ -365,7 +365,7 @@ export function tidy(markdown: string): string {
 
 /** A slide's title, word count and embeds from its Markdown. */
 function readBody(markdown: string): { title: string; words: number; embeds: number } {
-  const doc = parseDoc(markdown);
+  const doc = parseSlide(markdown);
   const heading = doc.tree.children.find((node): node is Heading => node.type === 'heading');
   let embeds = 0;
   for (const node of walkTree(doc.tree)) {
@@ -460,7 +460,7 @@ export function deckText(source: string): string {
   const deck = parseDeck(source);
   const parts: string[] = deck.front.title === undefined ? [] : [deck.front.title];
   for (const slide of deck.slides) {
-    const doc = parseDoc(slide.markdown);
+    const doc = parseSlide(slide.markdown);
     parts.push(plainText(doc.tree));
     for (const node of walkTree(doc.tree)) {
       if (node.type === 'code' && node.lang === 'widget') {
