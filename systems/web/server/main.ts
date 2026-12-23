@@ -4,7 +4,7 @@
  * the hub. `npm run dev` starts it when `TAVILY_API_KEY` is set.
  */
 import { join } from 'node:path';
-import { createDefaultResourceRegistry } from '@aeye/resources/default';
+import { createDocumentRegistry } from '@fnloom/sdk/server/documents';
 import { loggedHost, rendererFolder, serve, systemLookup } from '@fnloom/sdk/server';
 import { web } from '../shared/index.ts';
 import { launchChrome } from './chrome.ts';
@@ -37,7 +37,7 @@ const server = createWebImpl({
     snippetChars: settings.WEB_SNIPPET_CHARS,
   }),
   pages: new PageLoader({
-    registry: createDefaultResourceRegistry(),
+    registry: createDocumentRegistry(),
     fetch: (input, init) => fetch(input, init),
     lookup: systemLookup,
     renderers,

@@ -37,7 +37,7 @@ import { during } from '../metrics/loop.ts';
 import { CPU_POOL, leaseHeldOf, WorkerCancelled, WorkerLost, WorkerReleased, WorkerTaskFailed, type DispatchResult, type TaskInputRef, type TaskProgress, type WorkerBroker } from './broker.ts';
 import type { WorkersTuning } from './env.ts';
 import type { Blob } from './protocol.ts';
-import { HUB_TASKS, TaskRefused, type HubTaskName } from './tasks.ts';
+import { DOCUMENT_ERROR, HUB_TASKS, TaskRefused, type HubTaskName } from './tasks.ts';
 
 /** A task only a test registers (`registerTask`). */
 export type TestTaskName = `test/${string}`;
@@ -59,7 +59,7 @@ const POISON_LOSSES = 2;
 /** How often a run's progress is written, at most. */
 const RUN_PROGRESS_EVERY = 1_000;
 /** Error kinds that mean the input can't be done: not worth keeping as a dead letter to try again. */
-const INPUT_ERRORS = new Set(['ZipError', 'BadInput', 'NoTask', 'Cancelled', 'Gone']);
+const INPUT_ERRORS = new Set(['ZipError', DOCUMENT_ERROR, 'BadInput', 'NoTask', 'Cancelled', 'Gone']);
 
 /** A task failed: `kind` is the task's error name (`ZipError`), or `Poison`, `WorkerTaskFailed`. */
 export class TaskFailed extends Error {

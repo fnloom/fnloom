@@ -14,13 +14,13 @@
  * Ports above 4600 (`ports.ts`), a temporary data folder, no model and no network beyond this machine.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { QualifiedName, type RunId, type WorkersView } from '@fnloom/core';
+import { workbookFile } from '@fnloom/sdk/server/documents/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import * as XLSX from 'xlsx';
 import { z } from 'zod';
 import { signIn, waitFor, type SignedIn } from '../../scripts/hub-client.ts';
 import { clientInfo } from '../../scripts/session.ts';
@@ -96,10 +96,8 @@ async function bothWorkers(): Promise<WorkersView['workers']> {
 
 beforeAll(async () => {
   // a 50,000-row, 10-column spreadsheet: about 2 seconds of the hub's loop to read in the hub
-  const rows = Array.from({ length: ROWS }, (_, i) => ({ id: i, name: `Item ${i}`, group: `G${i % 37}`, qty: i % 91, price: (i * 7) % 1000 / 10, a: `a${i}`, b: i * 3, c: `c${i % 11}`, d: i % 2 === 0, e: `row ${i} of the budget` }));
-  const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Budget');
-  XLSX.writeFile(book, sheet);
+  const rows = Array.from({ length: ROWS }, (_, i) => [i, `Item ${i}`, `G${i % 37}`, i % 91, (i * 7) % 1000 / 10, `a${i}`, i * 3, `c${i % 11}`, i % 2 === 0, `row ${i} of the budget`]);
+  writeFileSync(sheet, workbookFile({ Budget: [['id', 'name', 'group', 'qty', 'price', 'a', 'b', 'c', 'd', 'e'], ...rows] }));
   process.env['FNLOOM_HOST'] = '127.0.0.1';
   stack = await startStack({
     port: PORT, data, admin: ADMIN, build: false, watch: false, only: new Set(['hub']),

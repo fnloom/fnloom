@@ -67,6 +67,13 @@ describe('system zips as tasks', () => {
 });
 
 describe('hub tasks refuse inputs they can\'t take', () => {
+  it('a document that can\'t be read, saying why', async () => {
+    const input = { type: 'excel', location: 'hub://resources/a.xls', name: 'a.xls', maxRows: 10 };
+    const refused = hubTasks().run('hub/convert', input, { bytes: [new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])] });
+    await expect(refused).rejects.toMatchObject({ name: 'TaskFailed', kind: 'DocumentError' });
+    await expect(refused).rejects.toThrow('save it as .xlsx or CSV');
+  });
+
   it('in the hub, as TaskFailed with the refusal\'s kind', async () => {
     const tasks = hubTasks();
     await expect(tasks.run('hub/hash', {}, { bytes: [] })).rejects.toMatchObject({ kind: 'BadInput' });

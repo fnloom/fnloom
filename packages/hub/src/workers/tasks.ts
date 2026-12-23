@@ -18,6 +18,7 @@
 import { createHash } from 'node:crypto';
 import { CONVERTED_VERSION_MIME, ConvertedVersion, FormKind, ResourceStat, type Json } from '@fnloom/core';
 import { versionText } from '@aeye/resources/versions';
+import { DocumentError } from '@fnloom/sdk/server/documents';
 import { z } from 'zod';
 
 /** A value checked as JSON (what a task's output is). */
@@ -93,6 +94,9 @@ export const ConvertOutput = z.union([
 ]);
 export type ConvertOutput = z.infer<typeof ConvertOutput>;
 
+/** The kind of the refusal of a document that can't be read; its message says why, for the person who added it. */
+export const DOCUMENT_ERROR = 'DocumentError';
+
 /** The converted version as stored: its JSON, its text's length and its tokens. */
 export function convertedForm(version: ConvertedVersion, converter: string): { readonly output: ConvertOutput; readonly blob: Blob } {
   const text = versionText(version);
@@ -109,6 +113,9 @@ const convertTask: WorkerTaskDef = {
     progress(0, 1, `reading ${parsed.name}`);
     const made = await convertersFor(parsed.maxRows).convert({
       bytes: one(blobs, 'hub/convert'), type: parsed.type, location: parsed.location, name: parsed.name, ...(parsed.mime === undefined ? {} : { mime: parsed.mime }),
+    }).catch((error: unknown) => {
+      if (error instanceof DocumentError) throw new TaskRefused(error.message, DOCUMENT_ERROR);
+      throw error;
     });
     if (made === undefined) return { output: { declined: true }, blobs: [] };
     progress(1, 1, `read ${parsed.name}`);

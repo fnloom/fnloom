@@ -13,7 +13,9 @@ A system can **serve resources**: things with a URI that the hub lists, indexes,
 
 URIs are absolute (`notes://all/n1`, `file:///…`) and belong to the system whose root contains them. Every reader
 goes through the hub (`ctx.resources.text(uri)` from any system), which routes each URI to the system that serves it.
-Build readers on `@aeye/resources` where they fit; the fs system serves folders this way.
+Build readers on `@aeye/resources` where they fit; the fs system serves folders this way. Get its registry from
+`createDocumentRegistry()` (`@fnloom/sdk/server/documents`), which reads Excel workbooks (`.xlsx`) and PDFs safely, under
+limits, and throws a `DocumentError` saying why when it can't.
 
 Serve resources for things that live outside the hub (files, pages, an external store); records of a stored type
 need none, since the hub already keeps and searches them (**Stored types and the data system**). The fs system is the

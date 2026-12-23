@@ -18,7 +18,22 @@ async function rig() {
   return { ...r, page, sheet, bin };
 }
 
+/** The start of an Excel 97-2003 workbook. */
+const XLS = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
+
 describe('reading resources', () => {
+  it('says why a file can\'t be read when converting it said so, every time it is asked', async () => {
+    const r = await rig();
+    const old = ResourceUri.parse('file://main/budget.xls');
+    r.raw.serve({ stat: statOf(old, { format: 'excel', mime: 'application/vnd.ms-excel' }), bytes: XLS });
+    const why = /Excel 97-2003 workbooks \(\.xls\) can't be read: .*save it as \.xlsx or CSV/;
+    await expect(r.reader.read({ uri: old }, who)).rejects.toThrow(why);
+    await expect(r.reader.read({ uri: old, form: 'table' }, who)).rejects.toThrow(why);
+    await expect(r.forms.ensure(old, 'table', who)).rejects.toThrow(why);
+    // a file nothing converts has nothing more to say
+    await expect(r.reader.read({ uri: r.bin }, who)).rejects.toThrow(/not text\. It has no form/);
+  });
+
   it('reads the primary form by default, with the forms there are', async () => {
     const r = await rig();
     const read = await r.reader.read({ uri: r.page }, who);

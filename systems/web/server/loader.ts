@@ -25,7 +25,7 @@ export function titleFor(type: string | undefined, bytes: Uint8Array, url: strin
 
 /** What the loader is built from. */
 export interface LoaderDeps {
-  /** What detects types and parses pages (the default `@aeye/resources` registry). */
+  /** What detects types and parses pages (`createDocumentRegistry`). */
   readonly registry: ResourceRegistry;
   readonly fetch: FetchFn;
   readonly lookup: HostLookup;
