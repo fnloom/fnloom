@@ -14379,6 +14379,13 @@ widgets system's chips do; `client({ resultItems })` adds an item to plain resul
 nothing told to the agent, for what a renderer draws; it is optional, so draw without it when it is absent). The widgets system draws a `make_widget` proposal's card with Save this way, and a saved widget's
 result by its kind.
 
+**HTML with scripts.** HTML in a frame's `srcdoc` (or a `blob:` or `data:` URL) is held to the app's content security
+policy, so its scripts never run there. To run HTML nobody vouched for, frame the hub's sandbox page:
+`<iframe :src="SANDBOX_PAGE_PATH" :sandbox="SANDBOX_PAGE_SANDBOX" @load="…">` (both from `@fnloom/core`), and on the
+frame's **first** `load` only, `contentWindow.postMessage(html, '*')`. It writes that one message over itself, under a
+policy with inline scripts, no network and an opaque origin. Never listen for `message` events from it, and never add
+`allow-same-origin`. For HTML that needs no scripts, use `srcdoc` with `sandbox=""`.
+
 **Inputs** are editors (and, read-only, viewers) of a named type, used wherever the chat draws a value of it: `!` forms,
 handler prompts, config forms, run cards, mention cards. They work with `v-model`: emit `update:modelValue` with a whole
 new value, and show `problems`. With `readonly` the same component only shows the value (the notes input,

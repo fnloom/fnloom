@@ -99,6 +99,11 @@ same version.
 
 ### Fixes
 
+- **HTML pages made in a chat run their scripts again.** The hub's own content security policy also applied to the frame a
+  page is shown in and stopped every script, so buttons and games did nothing. Pages now run in a small document of
+  the hub's (`/sandbox/page`) with a policy of its own: scripts run, with no network, no sign-in and no way to reach the
+  app, and the app's own policy is as strict as before. A page that leaves its frame is started again. Reverse
+  proxies that pass only some paths to the hub need `/sandbox/` too.
 - **"null removes it" does.** Fns that take a null to remove something never got it, so nothing was removed:
   `artifacts/deck_style`, `deck_brand`, `deck_replace_slide`, `deck_insert_slide`, `sheet_layout` (`tab`) and
   `sheet_annotate`, and `hub/session_update`, `connection_update`, `vault_share`, `ctx_group_update`, `ctx_decide`,

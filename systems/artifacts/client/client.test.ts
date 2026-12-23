@@ -465,13 +465,16 @@ describe('phase B in the client: sheets, decks, pages and sharing', () => {
     expect(broken.find('[data-testid=sheet-grid-problem]').exists()).toBe(true);
   });
 
-  it('draws a deck as slides and a page in its sandboxed frame', () => {
+  it('draws a deck as slides and a page in its sandboxed frame', async () => {
     const deck = mount(ArtifactPreview, { props: { kind: 'deck', source: DECK_SOURCE }, global: { provide: { [APP_COMPONENTS]: components } } });
     expect(deck.findAll('[data-slide]').map((slide) => slide.attributes('data-slide'))).toEqual(['intro', 's2']);
     expect(deck.text()).toContain('Say hi.');
     const card = mount(ArtifactPreview, { props: { kind: 'deck', source: `${DECK_SOURCE}\n---\n\n# Three\n`, compact: true }, global: { provide: { [APP_COMPONENTS]: components } } });
     expect(card.text()).toContain('1 more slides');
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { headers: { 'content-security-policy': 'sandbox allow-scripts' } })));
     const page = mount(ArtifactPreview, { props: { kind: 'page', source: '<p>Hi</p>' } });
+    await flushPromises();
+    vi.unstubAllGlobals();
     expect(page.get('iframe').attributes('sandbox')).toBe('allow-scripts');
   });
 

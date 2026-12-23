@@ -303,7 +303,7 @@ npm run typecheck   # every project: core, sdk (+ compile-time examples), hub, w
 npm run lint
 npm test            # unit + web tests (no network); npm run coverage for coverage
 npm run test:live   # live tests: OpenRouter (OPENROUTER_API_KEY)
-npm run test:browser  # the installable app in headless Chrome, on a hub of its own
+npm run test:browser  # in headless Chrome: the installable app on a hub of its own, and what an HTML page may do
 npm run test:updates  # updates end to end: two hubs side by side on one data folder, installs and rollbacks
 npm run build       # web manifest, typecheck, then the web build the hub serves
 npm run e2e         # the whole stack end to end with a real model (boots its own on :4330)
