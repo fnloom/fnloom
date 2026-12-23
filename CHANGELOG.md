@@ -3,7 +3,12 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.14.3 (2026-12-23)
+
+A security release: Word, Excel and PDF files people upload are read outside the hub's own process, with maintained
+parsers and limits on what reading one may cost, and dependencies are updated for their security fixes. Old `.xls`
+workbooks (Excel 97-2003) are no longer read. (0.14.2 was tagged but never published: its changes are part of this
+release.)
 
 ### Security
 
@@ -13,20 +18,6 @@ same version.
 - **A file that stops the program reading it is remembered** and not read again until it changes, fnloom is updated, or
   an admin chooses **Try again** on Admin › Workers. Reading it says why.
 - **Word files and the pictures of scanned PDF pages have limits too**, as Excel files and PDFs already do.
-
-### Added
-
-- For system authors: `FileProcess` (`@fnloom/sdk/server/file-process`) runs a job on one file in a process of its own,
-  and `createDocumentRegistry(limits, { apart })` reads documents through it.
-
-## 0.14.2 (2026-12-23)
-
-A security release: Excel files and PDFs people upload are read with maintained parsers, each document has limits on what
-reading it may cost, and dependencies are updated for their security fixes. Old `.xls` workbooks (Excel 97-2003) are no
-longer read.
-
-### Security
-
 - **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
   CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
   `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
@@ -40,6 +31,11 @@ longer read.
 - **Update Node.js too**: run fnloom on Node 22.23.4, 24.22.1 or 26.12.1, or a later version of the same line. Earlier ones
   have a flaw in Node's own Brotli decoder (CVE-2026-111497) that no fnloom release can fix. The desktop app comes with
   its own Node, 24.22.3.
+
+### Added
+
+- For system authors: `FileProcess` (`@fnloom/sdk/server/file-process`) runs a job on one file in a process of its own,
+  and `createDocumentRegistry(limits, { apart })` reads documents through it.
 
 ### Changed
 
