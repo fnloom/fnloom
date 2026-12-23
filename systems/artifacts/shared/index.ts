@@ -724,7 +724,7 @@ export const artifacts = system('artifacts', {
       doc_outline: fn({
         group: 'documents',
         description: 'A document\'s outline: every heading with its section key, level, words, embeds, figures, tables and callouts, its id and whether it starts a page, the total words, and everything with an id. A cheap map of a long document.',
-        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0; A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1").',
+        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0. A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1").',
         args: g.obj({ id: IdArg }),
         returns: g.obj({
           artifact: ArtifactView,

@@ -59,7 +59,17 @@ same version.
   the person, with no run in the chat.
 - **Real italics**: the fonts carried with the artifacts system (Inter, Lora, Nunito, Barlow Condensed) now have their
   italics and bold italics, so *this* is slanted in a PDF, a deck and an HTML file too.
-- Documents without any of this export exactly as before.
+- **References**: `:ref[an-id]` says what has that id (Figure 2, Table 1, Section 3.1, Equation 4, a callout's title) and
+  links to it, with the same words and numbers in PDF, Word, HTML, the View and plain Markdown; `[your words](#an-id)`
+  links in your own. In Word they are real cross-reference fields to bookmarks, which update when someone edits there.
+- **Citations**: a document keeps its sources in its front matter (`references:`); `:cite[smith04, p. 3]` cites one and
+  `::bibliography` lists those cited, author-date (Smith, 2004) or numeric ([1]) with `citations: numeric`. A Word file
+  holds the sources in Word's Source Manager too. The check names a source that is missing, cited nowhere or never listed.
+- **Equations**: with an id (`$$ {#eq-flow}`) an equation is numbered at the margin. In Word, equations are Word's own,
+  to edit there; the check says which can't be, and those stay a picture or the text as written. An equation the PDF
+  can't set no longer stops the whole file.
+- **A section can be named by its id** (`#results`) wherever its heading path is asked for.
+- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text.
 
 ### Files become documents
 
@@ -68,6 +78,8 @@ same version.
   size, side and caption, links, footnotes, equations, page breaks, landscape pages and columns; and from Word files the
   paper, margins, header and footer, page numbers, fonts and accent. Pictures are kept as resources under the artifact.
   Word came through as plain text before.
+- **A Word file's cross-references, citations and sources, and equations** come in as `:ref`, `:cite` with the document's
+  own source list, and LaTeX, so they stay live; one that would say something else keeps its words, linked.
 - **Import PDFs with their structure**: headings, columns in reading order, lists, tables, footnotes, links, pictures,
   captions, landscape pages and paper; running headers and footers become the document's own. A tagged PDF keeps what its
   tags say; one without them is read by the look of its pages, and the report says so. `pages: "1-20"` reads some of
