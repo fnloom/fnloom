@@ -1,8 +1,10 @@
 /**
- * The fonts every render uses, and only these, so an export looks the same on every machine: Inter (OFL) for the
+ * The fonts every render uses first, so a document looks the same on every machine: Inter (OFL) for the
  * modern theme, diagrams and charts, carried in the bundle (`inter.gen.ts`), the fonts a deck may pick (Lora, Nunito,
  * Barlow Condensed, all OFL: `deck-fonts.gen.ts`), each with its italics, beside the fonts the Typst compiler carries (Libertinus Serif, New
- * Computer Modern and its maths, DejaVu Sans Mono). System fonts are never loaded.
+ * Computer Modern and its maths, DejaVu Sans Mono: `carried.ts`). Typst takes a font of the machine only for letters none
+ * of these has (Chinese, Thai; `import/letters.ts` says when the machine has none either); a diagram's or chart's
+ * picture never does.
  * resvg reads fonts from files only, so they are written once to a folder of their own under the system's temp folder.
  */
 import { createHash } from 'node:crypto';

@@ -18,6 +18,8 @@ export interface ReportView {
   /** What this kind of file can't tell us: to compare with the file itself. */
   readonly unsure?: readonly string[] | undefined;
   readonly pictures: number;
+  /** The document is nothing but pictures of scanned pages. */
+  readonly onlyScans?: boolean | undefined;
 }
 
 /** Model work on an import that waits for the person to agree to its cost. */
@@ -62,7 +64,7 @@ export interface ImportHub {
 const Kept = z.object({ uri: ResourceUri });
 const Lines = z.array(z.string());
 /** A report as an import's result has it. */
-export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, unsure: Lines.optional(), pictures: z.number() });
+export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, unsure: Lines.optional(), pictures: z.number(), onlyScans: z.boolean().optional() });
 /** Waiting model work as an import's result has it. */
 export const Waiting = z.object({ run: RunId, cost: z.number().optional() });
 const Imported = z.object({
@@ -109,9 +111,9 @@ export function importHub(host: Pick<PageHost, 'hub' | 'runs'>, put: typeof send
 /** The fn that tidies a document. */
 export const TIDY = QualifiedName.parse('artifacts/doc_tidy');
 
-/** Whether an import is one that tidying can help: a document read out of a file, not one that was Markdown already. */
-export function canTidy(kind: ArtifactKind | undefined, file: string): boolean {
-  return kind === 'document' && !/\.(md|markdown|txt)$/i.test(file);
+/** Whether an import is one that tidying can help: a document read out of a file, not one that was Markdown already or has no text yet. */
+export function canTidy(kind: ArtifactKind | undefined, file: string, report?: ReportView): boolean {
+  return kind === 'document' && report?.onlyScans !== true && !/\.(md|markdown|txt)$/i.test(file);
 }
 
 /** Why a file isn't uploaded at all, or undefined. */

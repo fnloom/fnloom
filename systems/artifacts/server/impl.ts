@@ -38,6 +38,7 @@ import { lettersReport } from './import/letters.ts';
 import { answerOf, checkSize, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
 import { ImportRefused } from './import/limits.ts';
 import { merged, notesOf, readScansOf, tidyOf, type Work, type WorkCtx, type WorkOptions } from './import/model-work.ts';
+import { onlyScans } from './import/scans.ts';
 import { readImport } from './import/offload.ts';
 import type { ImportReport } from './import/report.ts';
 import { SpendApprovals } from './import/spend.ts';
@@ -827,7 +828,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               // text that isn't read yet is tidied once it is, if anyone wants it
               const tidied = wanted && scans.waiting === undefined ? await tidyOf(ctx, source, workOptions(ctx, id, 0.8, 0.98, scans.cost), tidying === 'auto') : undefined;
               if (tidied !== undefined) { await save(tidied); }
-              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures);
+              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures, onlyScans(source));
               const cost = scans.cost + (tidied?.cost ?? 0);
               const waiting = scans.waiting ?? tidied?.waiting;
               ctx.log.info('artifacts.imported', { id, format: read.format, size: stat.size ?? null, pages: read.pages ?? null, pictures: made.pictures, dropped: report.dropped.length, cost });

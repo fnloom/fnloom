@@ -107,7 +107,7 @@ async function download(format: ExportFormat): Promise<void> {
     <p v-if="problem !== ''" class="failed" role="alert">{{ problem }}</p>
     <ImportReport v-if="report !== undefined" :report="report" />
     <ImportNext
-      v-if="chat && parts && (waiting !== undefined || (report !== undefined && canTidy(artifact.kind, file ?? '')))" :waiting="waiting" :components="parts"
+      v-if="chat && parts && (waiting !== undefined || (report !== undefined && canTidy(artifact.kind, file ?? '', report)))" :waiting="waiting" :components="parts"
       @look="waiting && chat.navigate(`/run/${waiting.run}`)" @tidy="tidy"
     />
     <div v-if="showing && source !== undefined" class="frame">

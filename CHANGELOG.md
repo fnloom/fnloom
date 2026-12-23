@@ -123,6 +123,9 @@ same version.
   `g.optional(g.nullable(…))` now keeps an explicit null and tells it from an arg left out.
 - **A null at any other arg a caller doesn't use reads as left out**, instead of refusing the call. A fn whose args give
   null a meaning isn't sent as a strict tool, where OpenAI's models must write null for every arg they leave out.
+- **PDFs, Pages and pictures look the same on every machine.** A font of the same name on the machine the hub runs on
+  could stand in for one the system carries, and a symbol its fonts lack (☑) came from any font there. The carried fonts
+  now always come first; the machine's are for scripts none of them has.
 - **PowerPoint files**: the footer, slide number and logo show on slides with a background picture, a split picture or a
   background of their own (in that slide's colors); the text starts under a title that wraps; links are in the accent
   color; a quote isn't dimmed; charts have larger labels; callouts take less room. Links in an accent panel can be read

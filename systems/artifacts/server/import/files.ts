@@ -60,10 +60,10 @@ export async function keepPictures(pictures: readonly Picture[], keep: (picture:
 /** How many pictures are kept at once. */
 const AT_ONCE = 4;
 
-/** A report as the fn answers with it. */
-export function answerOf(report: ImportReport, pictures: number): ImportAnswer {
+/** A report as the fn answers with it; `scans`: the document is nothing but scanned pages. */
+export function answerOf(report: ImportReport, pictures: number, scans = false): ImportAnswer {
   const { unsure, ...lines } = reportLines(report);
-  return { ...lines, ...(unsure.length === 0 ? {} : { unsure }), pictures };
+  return { ...lines, ...(unsure.length === 0 ? {} : { unsure }), pictures, ...(scans ? { onlyScans: true } : {}) };
 }
 
 /** Markdown in our spellings: directives as other tools write them (`::: note`, `\newpage`) and front matter keys (`title_page`). */

@@ -54,7 +54,7 @@ function progressWords(job: ImportJob): string {
       </header>
       <ImportReport v-if="job.report" :report="job.report" class="report" />
       <ImportNext
-        v-if="job.artifact && (job.waiting || canTidy(job.artifact.kind, job.name))" :waiting="job.waiting" :components="components" class="report"
+        v-if="job.artifact && (job.waiting || canTidy(job.artifact.kind, job.name, job.report))" :waiting="job.waiting" :components="components" class="report"
         @look="job.waiting && emit('look', job.waiting.run)" @tidy="emit('tidy', job.artifact)"
       />
     </li>

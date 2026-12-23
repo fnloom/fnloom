@@ -121,6 +121,8 @@ describe('the import cards', () => {
     expect(waitingWords({ run })).toContain('no known price');
     // a Markdown file has its structure already, and a sheet has none to tidy
     expect([canTidy('document', 'a.md'), canTidy('sheet', 'a.xlsx'), canTidy('document', 'a.docx')]).toEqual([false, false, true]);
+    // nor has a file of scanned pages, before they are read
+    expect(canTidy('document', 'a.pdf', { ...REPORT, onlyScans: true })).toBe(false);
 
     const answer: RunOutcome = { ok: true, output: { artifact: { id: 'rec_a', title: 'Plan', kind: 'document' }, report: { kept: [], approximated: [], dropped: [], pictures: 0 }, waiting: { run, cost: 0.4, says: 'Wait.' } } };
     const importer = new Importer({ upload: () => Promise.resolve(URI), read: () => Promise.resolve(answer) }, () => undefined);

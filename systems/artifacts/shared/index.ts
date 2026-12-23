@@ -134,6 +134,7 @@ const ImportReportShape = g.obj({
   dropped: g.field(g.list(g.text()), { docs: 'Left out, a comment with its words: "1 comment: Bea on "the fee": Is it audited?".' }),
   unsure: g.field(g.optional(g.list(g.text())), { docs: 'What this kind of file never tells us, so it may or may not have been there: for the person to compare with the file.' }),
   pictures: g.field(g.num({ min: 0, whole: true }), { docs: 'How many pictures were kept as hub resources.' }),
+  onlyScans: g.field(g.optional(g.bool()), { docs: 'The document is nothing but scanned pages still kept as pictures: there is no text to edit or tidy until artifacts/doc_read_scans reads them.' }),
 });
 /** Model work that waits for the person to agree to its cost. */
 export const Waiting = g.obj({
