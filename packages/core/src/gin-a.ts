@@ -141,7 +141,11 @@ export function ginA(type: Type, opts: GinAOptions = {}): AnySchema {
   const override = (at: Type): AnySchema | undefined => {
     if (opts.nullIsAbsent !== true || !(at instanceof GinOptional) || takesNull(at.inner) || at.inner.name === 'any') return fnNameRef(at);
     const made = at.defineA(schema);
-    return made instanceof OptionalType ? made.with({ inner: nullIsAbsent(at.inner.toA(schema)) }) : made;
+    if (!(made instanceof OptionalType)) return made;
+    // the schema gin just made (making the inner type's again would double the work at every nested optional)
+    const wrapper: Schema = made;
+    const [inner] = wrapper.children();
+    return inner === undefined ? made : made.with({ inner: nullIsAbsent(inner) });
   };
   const schema = {
     ...(opts.scope === undefined ? {} : { scope: opts.scope }),
