@@ -955,11 +955,13 @@ two minutes), isn't read, and reading it says why.
 Converting a large spreadsheet, PDF or Word file, reading the pages of a scanned PDF, and packing or unpacking a
 system happen in worker processes beside the hub, so chats and pages keep answering meanwhile. `fnloom start` keeps two
 (one on a machine with 4 cores or fewer, `FNLOOM_WORKERS_LOCAL`), and they keep running when the hub restarts; when
-no worker answers, the hub does the work itself.
+no worker answers, the hub does the work itself. Word, Excel and PDF files are always read outside the hub's own
+process: with no worker free, each in a short-lived process of its own. A file that stops the program reading it isn't
+read again until it changes, fnloom is updated, or an admin chooses **Try again** on Admin › Workers.
 
 **Admin › Workers** (under Activity) has the switch (**Hand heavy work to workers**), the workers connected now, the
 work waiting, and how responsive the hub has been, with what held it up when something did. Start with
-`FNLOOM_WORKERS=off` to keep all of it in the hub.
+`FNLOOM_WORKERS=off` to run without workers.
 
 ## Keep fnloom up to date
 

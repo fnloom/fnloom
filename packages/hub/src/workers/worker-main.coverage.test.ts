@@ -265,7 +265,7 @@ describe('runWorker', () => {
       expect(info).toHaveBeenCalledWith('worker.started', expect.objectContaining({ worker: 'from-env', remote: null }));
       expect(process.listeners('SIGTERM').length).toBe(before.term.length + 1);
     } finally {
-      handle.close();
+      handle?.close();
       for (const listener of process.listeners('SIGTERM')) if (!before.term.includes(listener)) process.off('SIGTERM', listener);
       for (const listener of process.listeners('SIGINT')) if (!before.int.includes(listener)) process.off('SIGINT', listener);
       for (const listener of process.listeners('disconnect')) if (!before.disconnect.includes(listener)) process.off('disconnect', listener);

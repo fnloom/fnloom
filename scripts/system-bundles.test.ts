@@ -105,7 +105,11 @@ describe('system clients', () => {
   it('are built and served by the process of every system whose system.json names one, or its pages never load', () => {
     for (const { name, dir, manifest } of manifests()) {
       if (manifest.client === undefined || CLIENT_NOT_SERVED[name] !== undefined) { continue; }
-      const main = readFileSync(join(dir, manifest.server.entry), 'utf8');
+      const entry = join(dir, manifest.server.entry);
+      const entryText = readFileSync(entry, 'utf8');
+      // an entry that is started for more than serving loads the part that serves
+      const serving = /await import\('(\.\/[\w-]+\.ts)'\)/.exec(entryText)?.[1];
+      const main = serving === undefined ? entryText : readFileSync(join(dirname(entry), serving), 'utf8');
       expect(/\bclient: \w+/.test(main) && main.includes('rendererFolder('), `${name} names a client in system.json, but ${manifest.server.entry} doesn't build and serve it`).toBe(true);
     }
   });
