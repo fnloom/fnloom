@@ -357,7 +357,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const argsCheck = input.invalid === undefined ? (await catalog.signature(fn.name)).check(input.args) : undefined;
     const found = argsCheck?.ok === true ? repairsOf(input.args, argsCheck.value) : [];
     const repairs = mergedRepairs(input.repairs ?? [], found);
-    if (argsCheck?.ok === true && found.length > 0) input = { ...input, args: argsCheck.value };
+    // the args as the check read them: repaired, and without the nulls that mean "not given"
+    if (argsCheck?.ok === true && argsCheck.value !== input.args) input = { ...input, args: argsCheck.value };
     if (repairs.length > 0) {
       this.#deps.log.info('run.args-repaired', { fn: fn.name, turn: input.turn, repairs: repairs.map((repair) => `${repair.path || '(args)'}: ${repair.repair}`) });
     }

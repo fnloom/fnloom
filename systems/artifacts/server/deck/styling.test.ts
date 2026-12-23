@@ -6,7 +6,7 @@
  */
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { boxColors, calloutColors, contrast, contrastOn, DECK_THEMES, hexColor, readDim, readFill, readPictureAlt, resolveLook, THEME_PRESETS } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, contrast, contrastOn, DECK_THEMES, hexColor, panelLook, readDim, readFill, readPictureAlt, resolveLook, THEME_PRESETS } from '../../shared/deck-look.ts';
 import type { CheckDeps } from '../check.ts';
 import { parseSlide } from '../markdown/parse.ts';
 import type { Outside } from '../pipeline.ts';
@@ -381,6 +381,87 @@ describe('the renderers', () => {
     expect('problem' in unread ? '' : unread.notes.join('\n')).toMatch(/went in as a picture: no such sheet/);
   });
 
+  it('put the brand over a slide\'s own background and pictures, a wrapped title over its body, and readable links in panels', async () => {
+    const source = `---
+theme: midnight
+footer: ACME review
+logo: hub://resources/logo.svg
+---
+<!-- slide: plain -->
+# Plain
+
+See [this](https://example.com).
+
+---
+<!-- slide: backdrop -->
+<!-- layout: section -->
+<!-- color: #fef9c3 -->
+# Part two
+
+![bg](hub://resources/city.svg)
+
+---
+<!-- slide: long -->
+# ${'A long title that says the whole point of the slide '.repeat(2)}
+
+Body
+
+<!-- box: accent -->
+With [a link](https://example.com).
+<!-- /box -->
+
+---
+<!-- slide: quote -->
+<!-- layout: quote -->
+> Said well.
+
+---
+<!-- slide: panels -->
+<!-- layout: comparison -->
+# Panels
+
+## [Before](https://example.com)
+One
+
+<!-- column -->
+
+## After
+Two
+`;
+    const made = await makeDeckFile({ title: 'Brand', source, format: 'pptx' }, outside());
+    if ('problem' in made) { throw new Error(made.problem); }
+    const entries = zipEntries(made.bytes);
+    const slide = (n: number) => entries.get(`ppt/slides/slide${String(n)}.xml`) ?? '';
+    // a plain slide has the brand on its master; one with a picture over its background has it on the slide, above the picture
+    expect(slide(1)).not.toContain('ACME review');
+    expect(slide(2).indexOf('ACME review')).toBeGreaterThan(slide(2).indexOf('<p:pic>'));
+    expect(slide(2).match(/<p:pic>/g)).toHaveLength(2);
+    expect(slide(2)).toContain('type="slidenum"');
+    const layouts = [...entries].filter(([name]) => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(name));
+    const plain = layouts.find(([, xml]) => xml.includes('name="DECK_PLAIN"'))?.[0].split('/').pop() ?? '?';
+    expect(entries.get('ppt/slides/_rels/slide2.xml.rels')).toContain(plain);
+    // a link is in the accent, and in the panel's text colour where the accent is the panel
+    const run = (xml: string, text: string) => new RegExp(`<a:r><a:rPr(?:(?!<a:r>).)*<a:t>${text}</a:t>`, 's').exec(xml)?.[0] ?? '';
+    expect(run(slide(1), 'this')).toContain('FBBF24');
+    expect(run(slide(3), 'a link')).toContain('111111');
+    expect(run(slide(5), 'Before')).toContain('111111');
+    // the body starts under a title of two lines
+    const boxes = [...slide(3).matchAll(/<a:off x="\d+" y="(\d+)"\/><a:ext cx="\d+" cy="(\d+)"\/>/g)].map((match) => ({ y: Number(match[1]), h: Number(match[2]) })).filter((box) => box.h > 0);
+    expect(boxes[0]?.h).toBeGreaterThan(900_000);
+    expect(boxes[1]?.y).toBeGreaterThanOrEqual((boxes[0]?.y ?? 0) + (boxes[0]?.h ?? 0));
+    // a quote is in the text's colour
+    expect(run(slide(4), 'Said well.')).toContain(resolveLook({ theme: 'midnight' }).text.slice(1).toUpperCase());
+
+    const look = resolveLook({ theme: 'midnight' });
+    expect(panelLook(look, boxColors('accent', look)).accent).toBe(look.onAccent);
+    expect(panelLook(look, boxColors('muted', look)).accent).toBe(look.accent);
+    const deck = parseDeck(source);
+    const slides = await makeSlides(deck.slides, outside());
+    expect(deckTypst(deck.front, slides.map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source).toContain(`#show link: set text(fill: rgb("${look.onAccent}"))`);
+    const html = await makeDeckFile({ title: 'Brand', source, format: 'html' }, outside());
+    expect('problem' in html ? html.problem : new TextDecoder().decode(html.bytes)).toMatch(/\.box\.plain-links a \{ color: inherit; \}[\s\S]*class="box plain-links"/);
+  });
+
   it('make one HTML file with the look, fonts, backgrounds, pictures, panels and brand', async () => {
     const made = await makeDeckFile({ title: 'Tour', source: DECK, format: 'html' }, outside());
     if ('problem' in made) { throw new Error(made.problem); }
@@ -393,7 +474,7 @@ describe('the renderers', () => {
     expect(html).toContain('background: rgb(0 0 0 / 45%)');
     expect(html).toContain('background: linear-gradient(135deg, #0f766e, #1e3a8a)');
     expect(html).toContain('class="callout callout-tip"');
-    expect(html).toContain('class="box"');
+    expect(html).toContain('class="box plain-links"');
     expect(html).toContain('class="table table-striped"');
     expect(html).toContain('<img style="width: 300px; max-height: none"');
     expect(html).toContain('<span class="footer">ACME review</span>');

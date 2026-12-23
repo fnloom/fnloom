@@ -66,6 +66,21 @@ same version.
   italics and bold italics, so *this* is slanted in a PDF, a deck and an HTML file too.
 - Documents without any of this export exactly as before.
 
+### Files become documents
+
+- **Import Word, OpenDocument, RTF, EPUB and web page files as documents** (`artifacts/import`, or Upload and drag and
+  drop on the Artifacts page): headings, nested lists, tables with merged cells and column widths, pictures with their
+  size, side and caption, links, footnotes, equations, page breaks, landscape pages and columns; and from Word files the
+  paper, margins, header and footer, page numbers, fonts and accent. Pictures are kept as resources under the artifact.
+  Word came through as plain text before.
+- **A report with every import**: what was kept, what was kept in another form, and what was left out, with how many and
+  where. A document's comments are listed there; `comments: "notes"` puts them in the text instead, `"drop"` leaves
+  them out. `lost` stays, with the same lines as the report's `dropped`.
+- **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
+  so and what to do. Files are read in a worker with limits on time, memory and what they unpack to.
+- A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).
+- Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
+
 ### Artifacts: templates
 
 - **Save any artifact as a template** and make new ones from it: a document, deck, page, diagram or sheet with slots
@@ -81,6 +96,24 @@ same version.
   chat looks for a template before writing something you make often. Templates keep versions, share and copy like any
   artifact, and an artifact remembers the template and version it was made from.
 - Diagrams drawn without the browser show Mermaid's character codes (`#34;`) as the characters.
+
+### Fixes
+
+- **"null removes it" does.** Fns that take a null to remove something never got it, so nothing was removed:
+  `artifacts/deck_style`, `deck_brand`, `deck_replace_slide`, `deck_insert_slide`, `sheet_layout` (`tab`) and
+  `sheet_annotate`, and `hub/session_update`, `connection_update`, `vault_share`, `ctx_group_update`, `ctx_decide`,
+  `approve_pairing`, `create_pairing_token` and `ctx_injection_set`. For system authors: an arg typed
+  `g.optional(g.nullable(…))` now keeps an explicit null and tells it from an arg left out.
+- **A null at any other arg a caller doesn't use reads as left out**, instead of refusing the call. A fn whose args give
+  null a meaning isn't sent as a strict tool, where OpenAI's models must write null for every arg they leave out.
+- **PowerPoint files**: the footer, slide number and logo show on slides with a background picture, a split picture or a
+  background of their own (in that slide's colors); the text starts under a title that wraps; links are in the accent
+  color; a quote isn't dimmed; charts have larger labels; callouts take less room. Links in an accent panel can be read
+  (in PDF, PNG and HTML too).
+- **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
+  at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
+  look like links; the lowest value of an icon rule has its icon.
+- **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
 
 ## 0.14.1 (2026-12-19)
 

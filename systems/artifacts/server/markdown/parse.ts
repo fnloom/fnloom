@@ -18,7 +18,7 @@ import { sectionKeys } from '@fnloom/sdk';
 import { finishTree, knownDirectives } from './directives.ts';
 import type { FrontMatter } from '../../shared/doc-look.ts';
 import { readFront, type FrontProblem } from './front.ts';
-import { normaliseSpellings, type SyntaxNote } from './spellings.ts';
+import { normaliseSpellings, type Spelled, type SyntaxNote } from './spellings.ts';
 
 export type { FrontMatter };
 
@@ -67,9 +67,14 @@ function plainTree(source: string): Root {
 /** The node types whose text is never read as Markdown. */
 const VERBATIM: ReadonlySet<string> = new Set(['code', 'inlineCode', 'math', 'inlineMath', 'html', 'yaml']);
 
+/** A source with other tools' spellings of our directives read as ours (never inside code, maths or HTML). */
+export function readSpellings(source: string): Spelled {
+  return normaliseSpellings(source, () => [...walkTree(plainTree(source))].filter((node) => VERBATIM.has(node.type)).map((node) => [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0] as const));
+}
+
 /** Parse a document into mdast with every extension we read: directives, attribute braces, and other tools' spellings of them. */
 function documentTree(source: string): { tree: Root; notes: readonly SyntaxNote[] } {
-  const spelled = normaliseSpellings(source, () => [...walkTree(plainTree(source))].filter((node) => VERBATIM.has(node.type)).map((node) => [node.position?.start.offset ?? 0, node.position?.end.offset ?? 0] as const));
+  const spelled = readSpellings(source);
   const tree = fromMarkdown(spelled.source, {
     extensions: [gfm(), math(), frontmatter(['yaml']), knownDirectives()],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown(), frontmatterFromMarkdown(['yaml']), directiveFromMarkdown()],

@@ -7,7 +7,7 @@
  * same markup on pages of automatic height to say which slides are too full and by how much.
  */
 import type { Root, RootContent, Table } from 'mdast';
-import { boxColors, calloutColors, resolveLook, type Fill, type Look } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, resolveLook, type Fill, type Look } from '../../shared/deck-look.ts';
 import { parseSlide, walkTree, type ParsedDoc } from '../markdown/parse.ts';
 import { str, typstBody, type Asset, type DocAssets } from '../markdown/typst.ts';
 import { compileTypst } from '../render/offload.ts';
@@ -151,8 +151,9 @@ function segmentsMarkup(segments: readonly Segment[], look: Look, assets: DocAss
       }
       case 'box': {
         const colors = boxColors(segment.tone, look);
-        const inner = { ...look, text: colors.text };
-        return `#block(width: 100%, fill: ${rgb(colors.fill)}, radius: 8pt, inset: 14pt)[#set text(fill: ${rgb(colors.text)})\n${segmentsMarkup(segment.inner, inner, assets, problems)}]`;
+        const inner = panelLook(look, colors);
+        const links = inner.accent === look.accent ? '' : `#show link: set text(fill: ${rgb(inner.accent)})\n`;
+        return `#block(width: 100%, fill: ${rgb(colors.fill)}, radius: 8pt, inset: 14pt)[#set text(fill: ${rgb(colors.text)})\n${links}${segmentsMarkup(segment.inner, inner, assets, problems)}]`;
       }
     }
   }).filter((text) => text !== '').join('\n\n');

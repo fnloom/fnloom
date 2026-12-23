@@ -6,7 +6,7 @@
  * panels, callouts and table looks match the PDF's; notes are left out.
  */
 import type { Root, RootContent } from 'mdast';
-import { boxColors, calloutColors, type Fill, type Look } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, type Fill, type Look } from '../../shared/deck-look.ts';
 import { escapeHtml, htmlBody, type HtmlAssets } from '../markdown/html.ts';
 import type { Embeds } from '../pipeline.ts';
 import { fontFaceCss, type Italics } from '../render/fonts.ts';
@@ -50,7 +50,8 @@ function segmentsHtml(segments: readonly Segment[], look: Look, assets: HtmlAsse
       }
       case 'box': {
         const colors = boxColors(segment.tone, look);
-        return `<div class="box" style="background: ${colors.fill}; color: ${colors.text}">${segmentsHtml(segment.inner, { ...look, text: colors.text }, assets)}</div>`;
+        const inner = panelLook(look, colors);
+        return `<div class="${inner.accent === look.accent ? 'box' : 'box plain-links'}" style="background: ${colors.fill}; color: ${colors.text}">${segmentsHtml(segment.inner, inner, assets)}</div>`;
       }
     }
   }).join('\n');
@@ -199,8 +200,10 @@ const SCRIPT = `
 /** A deck as one HTML file. */
 export function deckHtml(front: DeckFront, title: string, made: readonly MadeSlide[], logo?: ReadPicture): string {
   const logoUrl = logo === undefined || 'problem' in logo ? undefined : dataUrlOf(logo);
-  const slides = made.map((one, index) => slideSection(one, index, front, logoUrl)).join('\n');
-  const italics = { italic: slides.includes('<em>'), boldItalic: /<strong>[^<]*<em>|<em>[^<]*<strong>|<h\d[^>]*>[^<]*<em>/.test(slides) };
+  const sections = made.map((one, index) => slideSection(one, index, front, logoUrl)).join('\n');
+  const italics = { italic: sections.includes('<em>'), boldItalic: /<strong>[^<]*<em>|<em>[^<]*<strong>|<h\d[^>]*>[^<]*<em>/.test(sections) };
+  // links in a panel the accent can't be read on
+  const panels = sections.includes('class="box plain-links"') ? '.box.plain-links a { color: inherit; }\n' : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -208,11 +211,11 @@ export function deckHtml(front: DeckFront, title: string, made: readonly MadeSli
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${style(front, italics)}</style>
+<style>${style(front, italics)}${panels}</style>
 </head>
 <body>
 <main class="stage">
-${slides}
+${sections}
 </main>
 <script>${SCRIPT}</script>
 </body>

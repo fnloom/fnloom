@@ -16,7 +16,7 @@ import {
   restructure, setCells, setHeights, setRule, setTableStyle, setValidation, sheetRuleLooks, sortRange, toXlsx, xlsxNotes,
 } from './index.ts';
 import { cfRuleOf, excelIconSets, iconGlyph, sheetRuleOf } from './rules.ts';
-import { areasOf, placePart } from './xlsx-extras.ts';
+import { areasOf, placePart, tidySheet, tidyStyles } from './xlsx-extras.ts';
 
 /** A matcher typed as what it stands in for. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -117,6 +117,42 @@ describe('sheet formats: presets, fonts, borders, indents, heights', () => {
 });
 
 describe('sheet layout: merges, hidden rows and columns, gridlines, tab, freeze, protection', () => {
+  it('writes the file as Excel reads it: its units, named fonts, dashed lines, links and the edges of a merged cell', () => {
+    const book: Workbook = { sheets: [{
+      name: 'S', cells: { A1: 'Block', D1: 'https', E1: 'Own' }, widths: { D: 140 }, heights: { 1: 36 }, merges: ['A1:B2'],
+      styles: { A1: { font: 'serif', border: { sides: 'all', style: 'thin' } }, D5: { border: { sides: 'all', style: 'dashed' } }, E1: { color: '#ff0000' } },
+      links: { D1: 'https://example.com', E1: 'https://example.com' },
+    }, { name: 'Plain', cells: { A1: 1 } }] };
+    const bytes = toXlsx(book);
+    const { sheet, styles } = partsOf(bytes);
+    // 140 pixels are 20 digits of 7 pixels, 36 pixels are 27 points, and a column nobody sized is as wide as the app's
+    expect(sheet).toMatch(/<col min="4" max="4" width="20" /);
+    expect(sheet).toMatch(/<row r="1"[^>]* ht="27"/);
+    expect(sheet).toContain('<sheetFormatPr defaultColWidth="12.8571"');
+    expect(partsOf(bytes, 1).sheet).toContain('<sheetFormatPr defaultColWidth="12.8571"');
+    // the theme's font is only the workbook's own font's, so Cambria is Cambria
+    const fonts = [...styles.matchAll(/<font>.*?<\/font>/g)].map((match) => match[0]);
+    expect(fonts.find((font) => font.includes('Cambria'))).not.toContain('<scheme');
+    expect(fonts[0]).toContain('<scheme');
+    expect(styles).toContain('style="mediumDashed"');
+    expect(styles).not.toContain('mediumdashed');
+    const back = fromXlsx(bytes).book.sheets[0];
+    expect(back).toMatchObject({ widths: { D: 140 }, heights: { 1: 36 }, links: { D1: 'https://example.com' } });
+    const looks = sheetLooks(back ?? {});
+    expect(looks(1, 2)).toMatchObject({ top: { style: 'thin' }, right: { style: 'thin' } });
+    expect(looks(2, 1)).toMatchObject({ left: { style: 'thin' }, bottom: { style: 'thin' } });
+    expect(looks(2, 1).top).toBeUndefined();
+    // a link looks like one in the file and is only a link here; one with its own colour keeps it
+    expect(styles).toContain('FF1D4ED8');
+    expect(looks(1, 4)).toEqual({});
+    expect(looks(1, 5)).toEqual({ color: '#FF0000' });
+  });
+
+  it('leaves the parts of a file it has nothing to put right in', () => {
+    expect(tidyStyles('<fonts/>')).toBe('<fonts/>');
+    expect(tidySheet('<worksheet><sheetData><row r="1"/></sheetData></worksheet>', 70)).toBe('<worksheet><sheetFormatPr defaultColWidth="10" defaultRowHeight="15"/><sheetData><row r="1"/></sheetData></worksheet>');
+  });
+
   it('merges and unmerges, refusing a merge that would hide a value or overlap another', () => {
     const base: Workbook = { sheets: [{ name: 'S', cells: { A1: 'Title', B2: 5 } }] };
     let book = ok(layoutSheet(base, undefined, { merge: ['A1:C1'] }));
@@ -222,6 +258,17 @@ describe('sheet rules: conditional formatting evaluated by the engine', () => {
     expect(iconGlyph('Star')).toBe('★');
   });
 
+  it('compares with text and formulas as Excel does', () => {
+    const matches = (op: '=' | '!=' | '>' | 'between', value: string, value2?: string) => [...sheetRuleLooks({ sheets: [{
+      name: 'S', cells: { A1: 'Open', A2: 'Done', A3: 'open', B1: 2, C1: 1, C2: 2, C3: 3 },
+      rules: [{ range: value.startsWith('=') ? 'C1:C3' : 'A1:A3', rule: { kind: 'compare', op, value, ...(value2 === undefined ? {} : { value2 }), style: { fill: '#dbeafe' } } }],
+    }] }, 0).keys()];
+    expect(matches('=', 'Open')).toEqual(['A1', 'A3']);
+    expect(matches('!=', 'Open')).toEqual(['A2']);
+    expect(matches('>', '=$B$1')).toEqual(['C3']);
+    expect(matches('between', '=$B$1', '=$B$1+1')).toEqual(['C2', 'C3']);
+  });
+
   it('maps each rule to the engine\'s and back', () => {
     const rules: SheetRule[] = [
       { kind: 'scale', colors: ['#ffffff', '#ff0000', '#00ff00'] }, { kind: 'bar', color: '#123456' }, { kind: 'icons', set: 'flags' },
@@ -238,6 +285,13 @@ describe('sheet rules: conditional formatting evaluated by the engine', () => {
     }
     expect(cfRuleOf({ kind: 'compare', op: '=', value: 'Done', style: {} })).toMatchObject({ formula: '"Done"' });
     expect(excelIconSets([{ range: 'A1', rule: { kind: 'icons', set: 'traffic' } }, { range: 'A1', rule: { kind: 'icons', set: 'stars' } }])).toEqual(['3Symbols2', '3TrafficLights1']);
+  });
+
+  it('gives the lowest value its icon in Excel, and keeps a text compare a compare', () => {
+    const { sheet } = partsOf(toXlsx({ sheets: [{ name: 'S', cells: { A1: 1, A2: 2, A3: 3, B1: 'Open' }, rules: [{ range: 'A1:A3', rule: { kind: 'icons', set: 'arrows' } }, { range: 'B1:B3', rule: { kind: 'compare', op: '=', value: 'Open', style: { bold: true } } }] }] }));
+    expect(sheet).toContain('<iconSet iconSet="3Arrows"><cfvo type="percent" val="0"/>');
+    expect(sheet).not.toContain('gte="0"');
+    expect(sheet).toMatch(/type="cellIs"[^>]* operator="equal"/);
   });
 
   it('writes rules into the XLSX (icon sets by name, the first rule on top) and imports them back in order', () => {

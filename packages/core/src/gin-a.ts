@@ -11,9 +11,10 @@
  * - `checkGinValue(type, value, opts)`: the value check every caller of a gin type uses (a run's args, a form, a
  *   value a system sends): the code shape (`LENIENT`), its problems by dotted path.
  */
-import { GinGrammarStatic, grammarDefs, grammarKey, type BuildSchemasOverrides, type Registry, type Type, type TypeScope } from '@aeye/gin';
-import { a, LENIENT, type AnySchema, type Bound, type Bundle, type Issue, type SchemaOf } from '@aeye/schema';
-import type { QualifiedName } from './primitives.ts';
+import { GinGrammarStatic, OptionalType as GinOptional, grammarDefs, grammarKey, type BuildSchemasOverrides, type Registry, type Type, type TypeScope } from '@aeye/gin';
+import { a, LENIENT, OptionalType, Schema, type AnySchema, type Bound, type Bundle, type Compiler, type Issue, type Node, type Printer, type SchemaOf } from '@aeye/schema';
+import { takesNull } from './gin-record.ts';
+import { jsonOf, type QualifiedName } from './primitives.ts';
 
 /** The text pattern that marks a gin text as a fn's name (`g.fnName()`); `model-names.ts` re-exports it. */
 export const FN_NAME_PATTERN = '^[a-z]\\S*$';
@@ -97,6 +98,39 @@ export interface GinAOptions {
   readonly includeDocs?: 'none' | 'type' | 'all';
   /** `'refuse'` closes every object (an agent's call, authored against the type). */
   readonly unknownKeys?: 'strip' | 'refuse';
+  /**
+   * Read a `null` at an optional whose type doesn't take null as absent, as gin's own parse does (a fn's args: some
+   * models write null for every arg they don't use). The decoded field is `undefined`, which `checkGinValue` leaves out.
+   */
+  readonly nullIsAbsent?: boolean;
+}
+
+/** An optional field's value, shown to a model as it is, whose `null` decodes to absent. */
+class NullIsAbsent extends Schema {
+  readonly kind = 'codec' as const;
+  readonly inner: AnySchema;
+  constructor(inner: AnySchema) {
+    super();
+    this.inner = inner;
+  }
+  children(): AnySchema[] { return [this.inner]; }
+  print(p: Printer): string { return p.print(this.inner); }
+  compile(c: Compiler): Node {
+    const inner = c.compile(this.inner);
+    return c.node({
+      own: true,
+      deps: [inner],
+      emit: () => inner.json(),
+      run: (value, cx) => (value === null ? undefined : inner.run(value, cx)),
+      encode: (value, stats) => inner.encode(value, stats),
+      child: (seg) => inner.child(seg),
+    });
+  }
+}
+
+/** An optional field's value with `null` read as absent; its docs stay on the outside, so a model reads the same text. */
+function nullIsAbsent(value: AnySchema): AnySchema {
+  return value instanceof Schema ? new NullIsAbsent(value.with({ meta: {} })).with({ meta: value.meta }) : new NullIsAbsent(value);
 }
 
 /** A fn-name text as the grammar's `FnName`; every other type as gin maps it. */
@@ -104,12 +138,22 @@ const fnNameRef = (type: Type): AnySchema | undefined => (isFnNameType(type) ? a
 
 /** A gin type's value schema in `HarnessGrammar` (its fn-name texts are `FnName`). */
 export function ginA(type: Type, opts: GinAOptions = {}): AnySchema {
-  return type.toA({
+  const override = (at: Type): AnySchema | undefined => {
+    if (opts.nullIsAbsent !== true || !(at instanceof GinOptional) || takesNull(at.inner) || at.inner.name === 'any') return fnNameRef(at);
+    const made = at.defineA(schema);
+    if (!(made instanceof OptionalType)) return made;
+    // the schema gin just made (making the inner type's again would double the work at every nested optional)
+    const wrapper: AnySchema = made;
+    const [inner] = wrapper.children();
+    return inner === undefined ? made : made.with({ inner: nullIsAbsent(inner) });
+  };
+  const schema = {
     ...(opts.scope === undefined ? {} : { scope: opts.scope }),
     ...(opts.includeDocs === undefined ? {} : { includeDocs: opts.includeDocs }),
     ...(opts.unknownKeys === undefined ? {} : { unknownKeys: opts.unknownKeys }),
-    override: fnNameRef,
-  });
+    override,
+  };
+  return type.toA(schema);
 }
 
 /** A gin type's value as a bundle over `HarnessGrammar`, to bind with `(type.registry, names?)`. */
@@ -124,7 +168,7 @@ const scoped = new WeakMap<TypeScope, WeakMap<Type, Map<string, Bundle<unknown, 
 
 /** The bundle a value of a gin type is checked with (no docs), kept per type, scope and options. */
 function checkBundle(type: Type, opts: GinAOptions): Bundle<unknown, HarnessGrammarArgs> {
-  const key = opts.unknownKeys ?? 'strip';
+  const key = `${opts.unknownKeys ?? 'strip'}${opts.nullIsAbsent === true ? '|absent' : ''}`;
   let byType = checks;
   if (opts.scope !== undefined) {
     byType = scoped.get(opts.scope) ?? new WeakMap();
@@ -191,6 +235,7 @@ export function checkGinValue<T = unknown>(type: Type, value: unknown, opts: Gin
     ...(opts.repair === undefined ? {} : { repair: opts.repair }),
     ...(opts.label === undefined ? {} : { label: opts.label }),
   });
-  if (parsed.ok) return { ok: true, value: parsed.value };
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the same value, without the fields a null left undefined
+  if (parsed.ok) return { ok: true, value: opts.nullIsAbsent === true && parsed.value !== value ? jsonOf(parsed.value) as T : parsed.value };
   return { ok: false, problems: parsed.issues.map((issue) => ({ path: dottedPath(issue.codePath), message: issue.message })), message: parsed.message };
 }

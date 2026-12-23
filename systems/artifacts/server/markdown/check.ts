@@ -189,7 +189,8 @@ export function checkDirectives(doc: ParsedDoc): Problem[] {
     } else if (node.type === 'paragraph') {
       const first = node.children[0];
       const leaf = first?.type === 'text' ? /^::([A-Za-z][\w-]*)(?:\[|\{|\s*$)/.exec(first.value) : null;
-      if (leaf !== null) { say(node, `::${leaf[1] ?? ''} is not known, so it shows as text: use ${NAMES.leaf}.`); }
+      // one by a name we have is text on purpose: it was written \::pagebreak
+      if (leaf !== null && !LEAF_NAMES.includes(leaf[1] ?? '')) { say(node, `::${leaf[1] ?? ''} is not known, so it shows as text: use ${NAMES.leaf}.`); }
     } else if (node.type === 'text') {
       const inline = /(?:^|[^\w:]):([A-Za-z][\w-]*)\[/.exec(node.value);
       if (inline !== null && !INLINE_NAMES.includes(inline[1] ?? '')) { say(node, `:${inline[1] ?? ''}[…] is not known, so it shows as text: use ${NAMES.inline}.`); }

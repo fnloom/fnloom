@@ -14,7 +14,7 @@ import {
 } from '@fnloom/core';
 import { executingSystem } from '../execution/runs.ts';
 import type { CatalogFnNames } from '../catalog/index.ts';
-import { bindable, isObjectBound, jsonSchemaOf } from '../catalog/signature.ts';
+import { bindable, isObjectBound, isRecord, jsonSchemaOf } from '../catalog/signature.ts';
 import { searchSystems } from '../chat/support.ts';
 import type {
   CallPlan, CallProtocol, CallScope, ChatMode, ChatModeFactories, ChosenFn, ContextorDeps, FnView, ModeContext, ModelCallOut, ModeTool, RenderedIteration, Selection,
@@ -90,12 +90,36 @@ function runInstructions(decoded: ReadonlyMap<QualifiedName, AnySchema>, names: 
 /** How many near names an unknown fn's reply offers. */
 const NEAR_NAMES = 3;
 
+/** Whether a parameters schema tells null from absent, by schema (a fn's is made once and kept). */
+const explicitNulls = new WeakMap<object, boolean>();
+
+/** Whether a JSON schema node takes null. */
+function nodeTakesNull(node: Readonly<Record<string, unknown>>): boolean {
+  const { type, anyOf } = node;
+  return type === 'null' || (Array.isArray(type) && type.includes('null')) || (Array.isArray(anyOf) && anyOf.some((item) => isRecord(item) && nodeTakesNull(item)));
+}
+
+/**
+ * Whether anything in a parameters schema (the code shape's) is a field that may be left out and also takes null: there
+ * "null" says something ("remove it") that leaving it out doesn't.
+ */
+export function explicitNull(schema: Readonly<Record<string, unknown>>): boolean {
+  const known = explicitNulls.get(schema);
+  if (known !== undefined) return known;
+  const { properties, required } = schema;
+  const must = new Set<unknown>(Array.isArray(required) ? required : []);
+  const own = isRecord(properties) && Object.entries(properties).some(([key, field]) => !must.has(key) && isRecord(field) && nodeTakesNull(field));
+  const found = own || Object.values(schema).some((part) => (Array.isArray(part) ? part.some((item) => isRecord(item) && explicitNull(item)) : isRecord(part) && explicitNull(part)));
+  explicitNulls.set(schema, found);
+  return found;
+}
+
 /**
  * A native tool: its args bound for the prompt (`@aeye/core` plans, checks and decodes calls with them) and its
  * parameters in the code shape (`LENIENT`, for estimates and records).
  */
 export function modeTool(name: string, description: string, schema: Bindable<object>, parameters: Record<string, unknown>, instructions?: string): ModeTool {
-  return { name, description, ...(instructions === undefined ? {} : { instructions }), schema, spec: { name, description: instructions === undefined ? description : `${description}\n\n${instructions}`, parameters: Json.parse(parameters) } };
+  return { name, description, ...(instructions === undefined ? {} : { instructions }), schema, ...(explicitNull(parameters) ? { strict: false } : {}), spec: { name, description: instructions === undefined ? description : `${description}\n\n${instructions}`, parameters: Json.parse(parameters) } };
 }
 
 /** What a fleet's `on` choice tells the model. */

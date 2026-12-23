@@ -11,6 +11,7 @@ import ArtifactCard from './ArtifactCard.vue';
 import ArtifactsConfig from './ArtifactsConfig.vue';
 import LibraryPage from './LibraryPage.vue';
 import { IMAGE_ACTIONS } from './image-actions.ts';
+import { Report, type ReportView } from './importing.ts';
 
 /** The writes whose runs show the card: each returns the artifact and its check. */
 type CardFn = 'create' | 'edit' | 'rewrite' | 'revert' | 'import' | 'copy' | 'from_template' | 'template_set' | 'doc_replace_section' | 'doc_insert' | 'doc_move_section' | 'doc_style'
@@ -25,10 +26,15 @@ function sourceOf(args: object): string | undefined {
   return 'source' in args && typeof args.source === 'string' ? args.source : undefined;
 }
 
+/** What an import says it kept and left out (runs from before it did say nothing). */
+function reportOf(result: object): ReportView | undefined {
+  return 'report' in result ? Report.safeParse(result.report).data : undefined;
+}
+
 /** The card for one write fn: its result's artifact and check, and the source its args carried. */
 function card<K extends CardFn>(): Component<ResultViewOf<ArtifactsContract, K>> {
   return markRaw(defineComponent((props: ResultViewOf<ArtifactsContract, K>) => () => h(ArtifactCard, {
-    artifact: props.result.artifact, check: props.result.check, source: sourceOf(props.args), system: props.system,
+    artifact: props.result.artifact, check: props.result.check, source: sourceOf(props.args), report: reportOf(props.result), system: props.system,
     // eslint-disable-next-line vue/require-prop-types -- typed by the setup function's ResultViewOf, checked by vue-tsc
   }), { name: 'ArtifactResult', props: [...VIEW_PROPS] }));
 }

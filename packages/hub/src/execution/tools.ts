@@ -12,7 +12,7 @@
  */
 import { PromptSuspend, Tool } from '@aeye/core';
 import type { ErrorFormatInput } from '@aeye/schema';
-import { CONCISE_LIMITS, Json, type ActorId, type FnBlock, type QualifiedName, type Run } from '@fnloom/core';
+import { CONCISE_LIMITS, jsonOf, type Json, type ActorId, type FnBlock, type QualifiedName, type Run } from '@fnloom/core';
 import type { ModeTool } from '../contextor/index.ts';
 import type { HubCallContext, HubCallMetadata } from './scope.ts';
 
@@ -81,11 +81,12 @@ export function agentTool(tool: ModeTool, calls: PendingCalls): AgentTool {
     name: tool.name,
     description: tool.spec.description ?? tool.description,
     schema: tool.schema,
+    ...(tool.strict === undefined ? {} : { strict: tool.strict }),
     errorFormat: AGENT_TOOL_ERRORS,
     call: (input, _refs, ctx) => {
       const toolCallId = ctx.toolCallId;
       if (toolCallId === undefined) throw new Error(`tool ${tool.name} was called without a tool call id`);
-      calls.add({ toolCallId, name: tool.name, args: Json.parse(input) });
+      calls.add({ toolCallId, name: tool.name, args: jsonOf(input) });
       throw new PromptSuspend(`${tool.name} runs as a queued run`);
     },
   });

@@ -3,14 +3,16 @@
  * parser chosen for its format. Runs in the import worker (`offload.ts` sends it there); everything it may cost is in
  * `ImportLimits`.
  */
-import { strFromU8, type Unzipped } from 'fflate';
+import { strFromU8, strToU8, type Unzipped } from 'fflate';
 import type { AdapterFacts, ImportAdapter } from './adapter.ts';
 import { readDocxLook, type LookFacts } from './docx-look.ts';
 import { IMPORT_LIMITS, ImportRefused, megabytes, openZip, type ImportLimits } from './limits.ts';
 import { readWithOfficeParser } from './officeparser.ts';
 import { isMarkup } from './ooxml.ts';
 import { PictureStore } from './pictures.ts';
+import { readOdtStyles } from './odt-look.ts';
 import { readPptxLook } from './pptx-look.ts';
+import { pageText, readableHtml } from './readable.ts';
 import { ReportBuilder } from './report.ts';
 import type { ImportContent, ImportFormat, ImportTree, LookHints } from './tree.ts';
 
@@ -88,13 +90,13 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   const report = new ReportBuilder();
   const pictures = new PictureStore(limits, report);
   const own = isZip(bytes) && (format === 'docx' || format === 'pptx') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
-  const tree = await ADAPTERS[format]({ bytes, format, limits, facts: own?.facts ?? {}, pictures, report, ...(options.pages === undefined ? {} : { pages: options.pages }) });
+  const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(options.pages === undefined ? {} : { pages: options.pages }) });
 
   const look: LookHints = { ...tree.look, ...own?.look.look, ...(tree.look.toc === true ? { toc: true } : {}), ...logoOf(bytes, own?.look, limits, pictures) };
   report.add('approximated', 'diagram', { count: own?.look.diagrams ?? 0, how: 'only their words are kept' });
   report.add('dropped', 'object', { count: own?.look.objects ?? 0 });
   report.add('kept', 'header', { count: Number(look.header !== undefined) + Number(look.footer !== undefined) });
-  if (look.toc === true) { report.add('approximated', 'toc', { how: 'left out, to be made anew' }); }
+  if (look.toc === true) { report.add('approximated', 'toc', { how: 'made anew from the headings' }); }
   for (const font of new Set([look.fontName, look.headingFontName])) {
     if (font !== undefined) { report.add('approximated', 'font', { how: 'the nearest of ours is used', where: font }); }
   }

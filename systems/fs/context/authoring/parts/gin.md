@@ -7,7 +7,7 @@ summary: "Every shape is a gin type made with g; Infer gives its TypeScript type
 question: "How do I write the shape of a fn's args, result or config with gin?"
 when: "When declaring args, results, config or fields with g, or turning a gin type into its TypeScript type."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-23"
 parent: "fs/authoring.topics.types"
 next: "fs/authoring.named-types"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -41,6 +41,7 @@ arg the model sees should never be any JSON unless nothing else fits.
 | `g.list(item, { minLength?, maxLength? })` | `T[]` | |
 | `g.obj({ key: type, … })` | `{ key: … }` | an `optional` field is an optional key |
 | `g.optional(t)` | `T \| undefined` (key may be absent) | for "may be left out" |
+| `g.optional(g.nullable(t))` | `T \| null \| undefined` | for a change where `null` removes the value and an absent key leaves it (say so in the docs). At any other optional, a `null` reads as absent |
 | `g.nullable(t)` | `T \| null` | for "present but empty" |
 | `g.enum(['a', 'b'])` | `'a' \| 'b'` | |
 | `g.literal('x')` | `'x'` | |

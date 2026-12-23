@@ -61,7 +61,7 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
     look: {
       ...(accent === undefined ? {} : { accent }), ...(text === undefined || nearBlack(text) ? {} : { text }),
       ...fontHints(styles.font('Normal'), styles.font('Heading1')), ...(size === undefined ? {} : { size }),
-      ...(page === undefined ? {} : { page }), ...running.look,
+      ...(styles.justified() ? { justify: true } : {}), ...(page === undefined ? {} : { page }), ...running.look,
       ...(isOn(at(first, 'w:titlePg')) ? { differentFirstPage: true } : {}),
       ...(styles.numbered() || numbersHeadings(linked('numbering')) ? { numbered: true } : {}), ...(body.toc ? { toc: true } : {}),
     },
@@ -74,11 +74,13 @@ export function readDocxLook(parts: Unzipped, budget: Budget): DocxFacts {
 class Styles {
   readonly #byId = new Map<string, Element>();
   readonly #defaults: Element | undefined;
+  readonly #root: Element | undefined;
   readonly #theme: Theme;
 
   constructor(doc: Document | undefined, theme: Theme) {
     const root = at(doc, 'w:styles');
     this.#theme = theme;
+    this.#root = root;
     this.#defaults = at(root, 'w:docDefaults/w:rPrDefault/w:rPr');
     const styles = kids(root, 'w:style');
     for (const style of styles) { this.#byId.set(style.attribs['w:styleId'] ?? '', style); }
@@ -119,6 +121,12 @@ class Styles {
   size(): number | undefined {
     const half = this.#runs('Normal').map((run) => num(at(run, 'w:sz'), 'w:val')).find((one) => one !== undefined);
     return half === undefined ? undefined : half / 2;
+  }
+
+  /** Whether the text's style sets both its edges straight. */
+  justified(): boolean {
+    const said = [...this.#chain('Normal').map((style) => at(style, 'w:pPr/w:jc')), at(this.#root, 'w:docDefaults/w:pPrDefault/w:pPr/w:jc')].find((one) => one !== undefined);
+    return said?.attribs['w:val'] === 'both' || said?.attribs['w:val'] === 'distribute';
   }
 
   accent(): string | undefined {

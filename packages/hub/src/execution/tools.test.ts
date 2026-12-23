@@ -6,10 +6,10 @@
  */
 import { planRequest, PromptSuspend, type Context } from '@aeye/core';
 import { g } from '@fnloom/sdk';
-import { modelFnNames, QualifiedName, RULE_ONLY_NAMES } from '@fnloom/core';
+import { jsonOf, modelFnNames, QualifiedName, RULE_ONLY_NAMES } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { bindable, fnSignature } from '../catalog/signature.ts';
-import { modeTool } from '../contextor/modes.ts';
+import { explicitNull, modeTool } from '../contextor/modes.ts';
 import { agentTool, PendingCalls } from './tools.ts';
 import type { HubCallContext, HubCallMetadata } from './scope.ts';
 
@@ -29,6 +29,21 @@ describe('agent tools', () => {
     const plan = planRequest({ tools: [await made.definition(ctx)] }, { id: 'gpt-x', provider: 'openai', capabilities: ['chat', 'tools', 'toolsStrict'], strictFormat: 'openai' });
     const decoded = await made.parse(ctx, JSON.stringify({ text: 'weather', limit: null, fn: 'fs__read' }), plan);
     expect(decoded).toEqual({ text: 'weather', fn: 'fs/read' });
+  });
+
+  it('tell a null that removes something from an arg left out, whatever the dialect', async () => {
+    const noted = fnSignature(QualifiedName.parse('shop/note'), g.obj({ cell: g.text(), note: g.optional(g.nullable(g.text())), link: g.optional(g.nullable(g.text())), limit: g.optional(g.num()) }), g.text());
+    const made = agentTool(modeTool('shop__note', 'Note things.', bindable(noted.argsFor(names)), noted.argsJsonSchema), new PendingCalls());
+    for (const family of ['openai', 'anthropic', 'google'] as const) {
+      const plan = planRequest({ tools: [await made.definition(ctx)] }, { id: 'm', provider: family, capabilities: ['chat', 'tools', 'toolsStrict'], strictFormat: family });
+      // a strict OpenAI tool would have to write null for `link`, which reads as "remove it"
+      expect(plan.tools.map((entry) => entry.strict), family).toEqual([false]);
+      for (const call of [{ cell: 'B3', note: null }, { cell: 'B3', note: 'Hi' }]) { expect(await made.parse(ctx, JSON.stringify(call), plan), family).toEqual(call); }
+      // a null for an arg it doesn't use, which takes none, is left out
+      expect(jsonOf(await made.parse(ctx, JSON.stringify({ cell: 'B3', note: null, limit: null }), plan)), family).toEqual({ cell: 'B3', note: null });
+    }
+    expect(explicitNull(noted.argsJsonSchema)).toBe(true);
+    expect(explicitNull(signature.argsJsonSchema)).toBe(false);
   });
 
   it('record a call and suspend: it runs as a queued run', () => {

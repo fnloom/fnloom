@@ -33,6 +33,11 @@ const THINGS = {
   'speaker-notes': ['slide with speaker notes', 'slides with speaker notes'],
   animation: ['slide with animations', 'slides with animations'],
   page: ['page', 'pages'],
+  link: ['link', 'links'],
+  logo: ['logo', 'logos'],
+  style: ['text style', 'text styles'],
+  'page-size': ['page size', 'page sizes'],
+  spelling: ['spelling of another tool', 'spellings of other tools'],
   content: ['part of the file', 'parts of the file'],
 } as const satisfies Record<string, readonly [string, string]>;
 export type Thing = keyof typeof THINGS;
@@ -95,6 +100,9 @@ export function reportLines(report: ImportReport): Record<Outcome, string[]> {
   return { kept: of('kept'), approximated: of('approximated'), dropped: of('dropped') };
 }
 
+/** How many comments a report lists. */
+const MAX_COMMENTS = 30;
+
 /** What becomes of a file's comments: nothing, a note in the text each, or a line in the report each (the default). */
 export type CommentsMode = 'drop' | 'notes' | 'report';
 
@@ -102,7 +110,8 @@ export type CommentsMode = 'drop' | 'notes' | 'report';
 export function reportComments(report: ReportBuilder, comments: readonly Comment[], mode: CommentsMode): void {
   if (mode === 'drop') { report.add('dropped', 'comment', { count: comments.length }); return; }
   if (mode === 'notes') { report.add('kept', 'comment', { count: comments.length, how: 'as notes in the text' }); return; }
-  for (const comment of comments) {
+  report.add('dropped', 'comment', { count: comments.length - MAX_COMMENTS, how: `past the first ${MAX_COMMENTS}, not listed (import again with comments: "notes" to keep them all)` });
+  for (const comment of comments.slice(0, MAX_COMMENTS)) {
     report.add('dropped', 'comment', { how: `${comment.author ?? 'Someone'}${comment.on === undefined ? '' : ` on "${clip(comment.on, 60)}"`}: ${clip(comment.text, 300)}`, where: comment.where });
   }
 }

@@ -27,6 +27,37 @@ const REL_COMMENTS = 'http://schemas.openxmlformats.org/officeDocument/2006/rela
 const REL_VML = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing';
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
+/** IronCalc writes a column's width as its pixels over this; Excel shows a width as that many digits (7 pixels each). */
+const IRON_COLUMN = 9;
+const EXCEL_COLUMN = 7;
+/** IronCalc writes a row's height as its pixels times this; Excel's heights are points (three quarters of a pixel). */
+const IRON_ROW = 0.64;
+const EXCEL_ROW = 0.75;
+
+/** A width or height as a file holds it. */
+function measure(value: number): string {
+  return String(Math.round(value * 10_000) / 10_000);
+}
+
+/** The styles part as Excel reads it: named fonts used (not the theme's instead of them), and dashed borders' name. */
+export function tidyStyles(styles: string): string {
+  const plain = /<font>[\s\S]*?<name val="([^"]*)"/.exec(styles)?.[1];
+  return styles
+    // a font with a scheme is the theme's font whatever its name: only the workbook's own font has one
+    .replace(/<font>[\s\S]*?<\/font>/g, (font) => (/<name val="([^"]*)"/.exec(font)?.[1] === plain ? font : font.replace(/<scheme\b[^>]*\/>/, '')))
+    .replace(/ style="mediumdashed"/g, ' style="mediumDashed"');
+}
+
+/** A worksheet part with its sizes in Excel's units, and icon sets that give the lowest value its icon. */
+export function tidySheet(doc: string, plainWidth: number): string {
+  const sized = doc
+    .replace(/(<col\b[^>]*?\swidth=")([\d.]+)"/g, (_whole, head: string, width: string) => `${head}${measure((Number(width) * IRON_COLUMN) / EXCEL_COLUMN)}"`)
+    .replace(/(<row\b[^>]*?\sht=")([\d.]+)"/g, (_whole, head: string, height: string) => `${head}${measure((Number(height) / IRON_ROW) * EXCEL_ROW)}"`)
+    // "greater than" on each threshold leaves the lowest value without an icon: Excel's default is "at least"
+    .replace(/<iconSet\b[\s\S]*?<\/iconSet>/g, (set) => set.replace(/ gte="0"/g, ''));
+  return placePart(sized, 'sheetFormatPr', `<sheetFormatPr defaultColWidth="${measure(plainWidth / EXCEL_COLUMN)}" defaultRowHeight="15"/>`);
+}
+
 /** What one sheet adds to the file. */
 export interface SheetExtras {
   readonly merges?: readonly string[];
@@ -224,21 +255,24 @@ function cellsIn(area: Area, limit: number): string[] {
 /** The most cells protection unlocks one by one. */
 export const MAX_UNLOCKED_CELLS = 100_000;
 
-/** An XLSX file with each sheet's extras added (sheets in workbook order). */
-export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras | undefined>): Uint8Array {
-  if (sheets.every((each) => each === undefined)) { return bytes; }
+/**
+ * An XLSX file with each sheet's extras added (sheets in workbook order), and what IronCalc wrote put as Excel reads it.
+ * `plainWidth` is how wide a column is, in pixels, when its sheet sets nothing.
+ */
+export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras | undefined>, plainWidth: number): Uint8Array {
   const files = unzipSync(bytes);
   const paths = sheetPaths(files);
   let types = strFromU8(files['[Content_Types].xml'] ?? new Uint8Array());
-  let styles = strFromU8(files['xl/styles.xml'] ?? new Uint8Array());
+  let styles = tidyStyles(strFromU8(files['xl/styles.xml'] ?? new Uint8Array()));
   const xfs = cellXfs(styles);
   const added: string[] = [];
   const patched = new Map<string, number>();
   let comments = 0;
   sheets.forEach((extras, index) => {
     const path = paths[index];
-    if (extras === undefined || path === undefined || files[path] === undefined) { return; }
-    let doc = strFromU8(files[path]);
+    if (path === undefined || files[path] === undefined) { return; }
+    let doc = tidySheet(strFromU8(files[path]), plainWidth);
+    if (extras === undefined) { files[path] = strToU8(doc); return; }
     if (extras.iconSets !== undefined) {
       let at = 0;
       doc = doc.replace(/<iconSet iconSet="[^"]*"/g, (whole) => {
@@ -298,15 +332,18 @@ export function addExtras(bytes: Uint8Array, sheets: ReadonlyArray<SheetExtras |
     const before = styles.slice(0, xfs.start);
     const after = styles.slice(xfs.end);
     styles = `${before}<cellXfs count="${String(list.length)}">${list.join('')}</cellXfs>${after}`;
-    files['xl/styles.xml'] = strToU8(styles);
   }
+  if (styles !== '') { files['xl/styles.xml'] = strToU8(styles); }
   files['[Content_Types].xml'] = strToU8(types);
   return zipSync(files, { level: 6 });
 }
 
 // ─── Reading them back ───
 
-/** What one sheet of a file holds beyond what IronCalc reads. */
+/** The most columns whose widths are read. */
+const MAX_READ_COLUMNS = 200;
+
+/** What one sheet of a file holds beyond what IronCalc reads (it reads widths and heights too, in its own units). */
 export interface ReadExtras {
   merges: string[];
   validations: SheetValidation[];
@@ -317,6 +354,9 @@ export interface ReadExtras {
   gridlines?: false;
   /** Indents by cell. */
   indent: Map<string, number>;
+  /** The widths of the columns and the heights of the rows that set one, in pixels, by number. */
+  widths: Map<number, number>;
+  heights: Map<number, number>;
   /** What could not be read back. */
   lost: string[];
 }
@@ -388,7 +428,7 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
     indent: Number(/<alignment\b[^>]*\sindent="(\d+)"/.exec(xf)?.[1] ?? '0'),
   }));
   return sheetPaths(files).map((path): ReadExtras => {
-    const out: ReadExtras = { merges: [], validations: [], notes: {}, indent: new Map(), lost: [] };
+    const out: ReadExtras = { merges: [], validations: [], notes: {}, indent: new Map(), widths: new Map(), heights: new Map(), lost: [] };
     const raw = files[path];
     if (raw === undefined) { return out; }
     const text = strFromU8(raw);
@@ -397,6 +437,16 @@ export function readExtras(bytes: Uint8Array): ReadExtras[] {
     for (const element of getElementsByTagName('dataValidation', doc.children, true)) {
       const read = readValidation(element);
       if (read === undefined) { out.lost.push(`A ${element.attribs['type'] ?? 'custom'} data validation on ${element.attribs['sqref'] ?? '?'}`); } else { out.validations.push(read); }
+    }
+    const custom = (element: Element, name: string) => element.attribs[name] === '1' || element.attribs[name] === 'true';
+    for (const col of getElementsByTagName('col', doc.children, true)) {
+      const width = Number(col.attribs['width']);
+      if (!custom(col, 'customWidth') || !(width > 0)) { continue; }
+      for (let at = Number(col.attribs['min']); at <= Math.min(Number(col.attribs['max']), MAX_READ_COLUMNS); at += 1) { out.widths.set(at, Math.round(width * EXCEL_COLUMN)); }
+    }
+    for (const row of getElementsByTagName('row', doc.children, true)) {
+      const height = Number(row.attribs['ht']);
+      if (custom(row, 'customHeight') && height > 0) { out.heights.set(Number(row.attribs['r']), Math.round(height / EXCEL_ROW)); }
     }
     const filter = getElementsByTagName('autoFilter', doc.children, true)[0]?.attribs['ref'];
     if (filter !== undefined && parseRange(filter) !== undefined) { out.filter = filter; }
