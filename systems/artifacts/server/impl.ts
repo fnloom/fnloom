@@ -33,7 +33,7 @@ import { checkRenderers, effectiveSettings, machineDefaults } from './config-che
 import { applyEdits } from './edits.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
-import { insertAfter, moveSection, outline, readSection, replaceSection } from './markdown/ops.ts';
+import { insertAfter, moveSection, outline, outlineDetails, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import { setDocStyle } from './markdown/style.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
@@ -451,7 +451,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   /** Make a file of an artifact, or find it kept already; keep it as a hub resource. */
-  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made } | { problem: string }> {
+  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made } | { problem: string }> {
     const value = record.value;
     const type = MIMES[format];
     // a document or deck with a widget, or a sheet picture with charts, is made again every time: its data is read now
@@ -460,7 +460,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       || (value.kind === 'sheet' && format === 'png' && value.source.includes('"charts"'));
     const key = renderKey({
       kind: value.kind, source: value.source, title: value.title, format, page: options.page ?? null, width: options.width ?? null,
-      range: options.range ?? null, sheet: options.sheet ?? null, ...(options.charts === 'picture' ? { charts: 'picture' } : {}), ...(live ? { at: Date.now() } : {}),
+      range: options.range ?? null, sheet: options.sheet ?? null, ...(options.charts === 'picture' ? { charts: 'picture' } : {}), ...(options.markdown === 'source' ? { markdown: 'source' } : {}), ...(live ? { at: Date.now() } : {}),
     });
     const name = outputName(value.title, key, type.ext);
     const uri = outputUri(record.id, name);
@@ -469,7 +469,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       const kept = parsed.success ? await ctx.resources.stat(parsed.data).catch(() => undefined) : undefined;
       if (kept !== undefined) { return { uri: kept.uri, name, mime: type.mime, size: kept.size ?? 0 }; }
     }
-    const made = await makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
+    const made = await makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
     if ('problem' in made) { return made; }
     const content = await deps.uploads.upload(ctx.signal, made.bytes, made.mime);
     const imported = ResourceRecord.parse(await ctx.fns.importResource({ content, name, path: outputPath(record.id) }));
@@ -611,7 +611,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             return ctx.invalid([{ path: 'format', message: `A ${record.value.kind} exports as ${formatsOf(record.value.kind).join(', ')}, not ${args.format}.` }]);
           }
           const paged = args.format === 'png' && (record.value.kind === 'document' || record.value.kind === 'deck');
-          const kept = await keep(ctx, record, args.format, { page: paged ? (args.page ?? 1) : undefined, range: args.range, sheet: args.sheet, charts: args.charts });
+          const kept = await keep(ctx, record, args.format, { page: paged ? (args.page ?? 1) : undefined, range: args.range, sheet: args.sheet, charts: args.charts, markdown: args.markdown });
           if ('problem' in kept) { return ctx.fail('caller', `${record.value.title} could not be exported as ${args.format}: ${kept.problem}`); }
           ctx.log.info('artifacts.exported', { id: record.id, format: args.format, size: kept.size, made: kept.made !== undefined });
           await ctx.emit('artifact.exported', { artifact: record.id, kind: record.value.kind, title: record.value.title, format: args.format, uri: kept.uri, size: kept.size, by: ctx.run.user.id });
@@ -1000,7 +1000,8 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           if (record.value.kind !== 'document') { return ctx.invalid([{ path: 'id', message: `${args.id} is a ${record.value.kind}; outlines are for documents (artifacts/diagram_outline for diagrams).` }]); }
           const found = outline(record.value.source);
-          return ctx.done({ artifact: viewOf(record), ...(found.title === undefined ? {} : { title: found.title }), words: found.words, preamble: found.preamble, sections: found.sections });
+          const details = outlineDetails(record.value.source);
+          return ctx.done({ artifact: viewOf(record), ...(found.title === undefined ? {} : { title: found.title }), words: found.words, preamble: found.preamble, sections: found.sections.map((section, index) => ({ ...section, ...details.sections[index] })), ...(details.labels.length === 0 ? {} : { labels: details.labels }) });
         },
       },
       doc_read_section: {
