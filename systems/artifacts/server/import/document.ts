@@ -9,8 +9,9 @@ import { captionOf, chartNodes, layoutOf, namesTable, tableNodes, type Caption }
 import { frontMatterOf, textWidthOf } from './front.ts';
 import { cleanText, mathLine, phrasing, pictureNodes, type InlineContext } from './inlines.ts';
 import { markdownOf, raw } from './markdown.ts';
+import { scanName } from './scan-name.ts';
 import { clip, ReportBuilder, reportComments } from './report.ts';
-import { blockText, inlineText, type Align, type Block, type Comment, type Heading, type Inline, type List, type PageSetup, type PicturePlace, type Table, type TextBlock } from './tree.ts';
+import { blockText, inlineText, type Align, type Block, type Comment, type Heading, type Inline, type List, type Note, type PageSetup, type PicturePlace, type Table, type TextBlock } from './tree.ts';
 import type { DocumentWriter, TreeOf, WriteOptions, WrittenImport } from './writer.ts';
 
 /** A stretch of the document on pages of its own kind. */
@@ -31,6 +32,12 @@ export const documentWriter: DocumentWriter = {
   makes: 'document',
   write: (tree, options) => new Writer(tree, options).write(),
 };
+
+/** Blocks as Markdown alone, for a place in a document that is there already; its notes keep their own ids as names. */
+export function writeBlocks(blocks: readonly Block[], notes: readonly Note[]): string {
+  const tree: TreeOf<'document'> = { format: 'pdf', content: { kind: 'document', blocks }, notes, comments: [], pictures: [], look: {}, report: { items: [] } };
+  return new Writer(tree, { comments: 'drop', pictureUri: () => undefined }, true).body();
+}
 
 /** A paragraph's pictures, when it holds nothing else. */
 function picturesOnly(block: Block | undefined): PicturePlace[] | undefined {
@@ -62,7 +69,7 @@ function* inlinesIn(blocks: readonly Block[]): Generator<Inline> {
       case 'list': for (const item of block.items) { yield* inlinesIn(item.blocks); } break;
       case 'table': for (const row of block.rows) { for (const cell of row) { yield* inlinesIn(cell.blocks); } } break;
       case 'callout': case 'box': yield* inlinesIn(block.blocks); break;
-      case 'chart': case 'code': case 'math': case 'rule': case 'page-break': case 'section': break;
+      case 'chart': case 'code': case 'math': case 'rule': case 'page-break': case 'section': case 'scan': break;
     }
   }
 }
@@ -90,7 +97,8 @@ class Writer {
   /** The width of the text where blocks are being written, in points: a picture's width is a part of it. */
   #width: number;
 
-  constructor(tree: TreeOf<'document'>, options: WriteOptions) {
+  /** `ownNames`: notes are named by their ids, not numbered. */
+  constructor(tree: TreeOf<'document'>, options: WriteOptions, ownNames = false) {
     this.#tree = tree;
     this.#options = options;
     this.#report = new ReportBuilder(tree.report);
@@ -103,11 +111,16 @@ class Writer {
       target: (anchor) => this.#targets.get(anchor),
       note: (id) => {
         if (!known.has(id)) { return undefined; }
-        const name = this.#notes.get(id) ?? String(this.#notes.size + 1);
+        const name = this.#notes.get(id) ?? (ownNames ? id : String(this.#notes.size + 1));
         this.#notes.set(id, name);
         return name;
       },
     };
+  }
+
+  /** The blocks and their notes alone. */
+  body(): string {
+    return markdownOf([...this.#flow(this.#tree.content.blocks, 'page'), ...this.#noteNodes()]);
   }
 
   write(): WrittenImport {
@@ -260,8 +273,16 @@ class Writer {
         return nodes.length === 0 ? [] : [container('box', {}, nodes)];
       }
       case 'rule': return [{ type: 'thematicBreak' }];
+      case 'scan': return this.#scan(block.page, block.pictures);
       case 'page-break': case 'section': return [];
     }
+  }
+
+  /** A scanned page as its picture, named so its words can be read into its place (`scans.ts`). */
+  #scan(page: number, pictures: readonly string[]): RootContent[] {
+    const uris = pictures.flatMap((picture) => this.#options.pictureUri(picture) ?? []);
+    if (uris.length === 0) { this.#report.add('dropped', 'scan', { how: 'its picture could not be read', where: `page ${String(page)}` }); }
+    return uris.map((url) => ({ type: 'paragraph', children: [{ type: 'image', url, alt: scanName(page) }] }));
   }
 
   #heading(block: Heading, level: Level): RootContent[] {

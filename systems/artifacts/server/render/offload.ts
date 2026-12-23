@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { checkMermaidHere, type MermaidCheck } from '../mermaid/check.ts';
 import { drawPure as drawPureHere } from '../mermaid/draw.ts';
+import { smallPageHere } from './page-picture.ts';
 import { svgToPngHere, type Png } from './png.ts';
 import { RenderTimedOut, type JobError, type RenderPool } from './pool.ts';
 import { compileTypstHere, TypstFailed, type TypstOutput } from './typst.ts';
@@ -66,6 +67,11 @@ export function drawPure(source: string): Promise<string> {
 export function svgToPng(svg: string, options: { width?: number | undefined; background?: string | undefined } = {}): Promise<Png> {
   const given = { ...(options.width === undefined ? {} : { width: options.width }), ...(options.background === undefined ? {} : { background: options.background }) };
   return run('svgToPng', [svg, given], () => svgToPngHere(svg, given), PngValue, { late: `Drawing the picture took longer than ${seconds(limit)}, so it was stopped: make it smaller.` });
+}
+
+/** A scanned page's picture small enough to send to a model (see `smallPageHere`). */
+export function smallPage(bytes: Uint8Array): Promise<Uint8Array | undefined> {
+  return run('smallPage', [bytes], () => smallPageHere(bytes), Bytes.optional(), { late: `Reading the page's picture took longer than ${seconds(limit)}, so it was stopped.` });
 }
 
 /** Compile a Typst document with these files mapped by name (see `compileTypstHere`); a failed compile throws `TypstFailed`. */

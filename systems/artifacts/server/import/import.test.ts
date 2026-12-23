@@ -223,15 +223,6 @@ describe('the other documents', () => {
     expect(blockText(blocksOf(await readImportHere('a.pdf', pdf, { pages: '2' })))).toBe('Second\nMore words.');
     // the first PDF loads Typst and pdf.js
   }, 60_000);
-
-  it('says which of a PDF\'s pages are only pictures', async () => {
-    const { pdf } = await compileTypst('First page.\n#pagebreak()\n#image("/scan.png", width: 100%)', new Map([['scan.png', greyPng(200, 280)]]));
-    const tree = await readImportHere('scan.pdf', pdf);
-    expect(tree.scanned).toEqual([2]);
-    expect(reportLines(tree.report).dropped).toEqual(['1 page: pictures with no text (page 2)']);
-    // also when its picture can't be taken out
-    expect(await readImportHere('scan.pdf', pdf, { limits: { picturePixels: 100 } })).toMatchObject({ pictures: [], scanned: [2] });
-  });
 });
 
 describe('a PowerPoint file', () => {

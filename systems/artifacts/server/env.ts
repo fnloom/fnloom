@@ -23,6 +23,8 @@ export const artifactsEnv = env({
   ARTIFACTS_USE_BROWSER: z.boolean().default(true),
   /** How long one drawing, picture or Typst compile may take, in ms; one over it is stopped with a plain error. */
   ARTIFACTS_RENDER_TIMEOUT: z.number().int().min(1_000).max(600_000).default(60_000),
+  /** Ask the person before model work on a document (reading scanned pages, tidying) estimated over this many dollars; 0 asks every time. */
+  ARTIFACTS_ASK_OVER: z.number().min(0).max(1_000).default(0.25),
   /** Render in a worker thread, so the system keeps answering the hub while it renders (off: on the system's own thread). */
   ARTIFACTS_RENDER_WORKER: z.boolean().default(true),
 }).add(systemState('artifacts'));

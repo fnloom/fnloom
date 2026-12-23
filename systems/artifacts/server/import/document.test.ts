@@ -242,10 +242,10 @@ describe('hostile files', { timeout: 60_000 }, () => {
 
 describe('which files are read how', () => {
   it('goes by the name, then the type', () => {
-    expect(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc'].map((name) => treeFile(name, ''))).toEqual(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc']);
+    expect(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc', 'a.pdf'].map((name) => treeFile(name, ''))).toEqual(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc', 'a.pdf']);
     expect(treeFile('upload', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe('upload.docx');
     expect(treeFile('page', 'text/html; charset=utf-8')).toBe('page.html');
-    expect(['a.pdf', 'a.pptx', 'a.bin'].map((name) => treeFile(name, 'application/octet-stream'))).toEqual([undefined, undefined, undefined]);
+    expect(['a.pptx', 'a.bin'].map((name) => treeFile(name, 'application/octet-stream'))).toEqual([undefined, undefined]);
   });
 
   it('writes Markdown in other tools\' spellings as ours, and leaves the rest as it is', () => {

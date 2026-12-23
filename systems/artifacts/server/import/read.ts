@@ -31,6 +31,8 @@ const BY_EXTENSION: Readonly<Record<string, ImportFormat>> = {
 export interface ReadOptions {
   /** A PDF's pages to read (`1-20,25`). */
   readonly pages?: string;
+  /** A folder to keep the files the PDF reader loads in (`pdf-assets.ts`); without one it finds its own package. */
+  readonly cache?: string;
   readonly limits?: Partial<ImportLimits>;
 }
 
@@ -82,25 +84,43 @@ function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, r
   return undefined;
 }
 
+/** The most pages a PDF may be said to have. */
+const LAST = 999_999;
+
+/** The pages asked for (`1-20, 25-`) as the PDF reader takes them, which reads every page when it can't tell; `first` is the lowest. */
+function pagesAsked(asked: string): { readonly range: string; readonly first: number } {
+  const ranges = asked.split(',').map((part) => {
+    const [, from, dash, to] = /^\s*(\d{1,6})\s*(?:(-)\s*(\d{1,6})?)?\s*$/.exec(part) ?? [];
+    const start = Number(from ?? 0);
+    const end = dash === undefined ? start : to === undefined ? LAST : Number(to);
+    if (start < 1 || end < start) { throw new ImportRefused('pages', `"${asked}" doesn't name pages: write them like "1-20", "3,7,12-15" or "30-".`); }
+    return { start, end };
+  });
+  return { range: ranges.map(({ start, end }) => (start === end ? String(start) : `${String(start)}-${String(end)}`)).join(','), first: Math.min(...ranges.map(({ start }) => start)) };
+}
+
 /** Read a file on this thread (see `readImport` for the worker). */
 export async function readImportHere(name: string, bytes: Uint8Array, options: ReadOptions = {}): Promise<ImportTree> {
   const limits = { ...IMPORT_LIMITS, ...options.limits };
   if (bytes.length > limits.fileBytes) { throw new ImportRefused('too-big', `This file is ${megabytes(bytes.length)}; files up to ${megabytes(limits.fileBytes)} can be imported.`); }
   const format = formatOf(name, bytes, limits);
+  if (options.pages !== undefined && format !== 'pdf') { throw new ImportRefused('pages', 'Only a PDF is read by pages: leave `pages` out.'); }
+  const asked = options.pages === undefined ? undefined : pagesAsked(options.pages);
   const report = new ReportBuilder();
   const pictures = new PictureStore(limits, report);
   const own = isZip(bytes) && (format === 'docx' || format === 'pptx') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
-  const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(options.pages === undefined ? {} : { pages: options.pages }) });
+  const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(asked === undefined ? {} : { pages: asked.range }), ...(options.cache === undefined ? {} : { cache: options.cache }) });
+  if (asked !== undefined && asked.first > (tree.pages ?? LAST)) { throw new ImportRefused('pages', `This file has ${String(tree.pages)} page${tree.pages === 1 ? '' : 's'}, so there is no page ${String(asked.first)}.`); }
 
   const look: LookHints = { ...tree.look, ...own?.look.look, ...(tree.look.toc === true ? { toc: true } : {}), ...logoOf(bytes, own?.look, limits, pictures) };
   report.add('approximated', 'diagram', { count: own?.look.diagrams ?? 0, how: 'only their words are kept' });
   report.add('dropped', 'object', { count: own?.look.objects ?? 0 });
   report.add('kept', 'header', { count: Number(look.header !== undefined) + Number(look.footer !== undefined) });
+  report.add('approximated', 'untagged', { count: Number(tree.guessed === true), how: 'told by how they look' });
   if (look.toc === true) { report.add('approximated', 'toc', { how: 'made anew from the headings' }); }
   for (const font of new Set([look.fontName, look.headingFontName])) {
     if (font !== undefined) { report.add('approximated', 'font', { how: 'the nearest of ours is used', where: font }); }
   }
-  report.add('dropped', 'page', { count: tree.scanned?.length ?? 0, how: 'pictures with no text', where: tree.scanned?.map((page) => `page ${page}`) });
   return { ...tree, content: ownBackgrounds(tree.content, look), format, look, pictures: pictures.all(), report: report.done() };
 }
 

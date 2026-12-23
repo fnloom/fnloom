@@ -76,8 +76,8 @@ async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: 
     if (read.uri === 'hub://resources/uploads/book.xlsx' && xlsx !== undefined) {
       return Promise.resolve({ stat: { uri: read.uri, name: 'book.xlsx', type: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', version: 'v1' }, bytes: running.hub.put(xlsx, 'application/octet-stream') });
     }
-    if (read.uri === 'hub://resources/uploads/plan.pdf') {
-      return Promise.resolve({ stat: { uri: read.uri, name: 'plan.pdf', type: 'file', mime: 'application/pdf', version: 'v1' } });
+    if (read.uri === 'hub://resources/uploads/plan.wpd') {
+      return Promise.resolve({ stat: { uri: read.uri, name: 'plan.wpd', type: 'file', mime: 'application/vnd.wordperfect', version: 'v1' } });
     }
     if (read.uri === 'hub://resources/uploads/plan.docx') {
       return Promise.resolve({ stat: { uri: read.uri, name: 'plan.docx', type: 'file', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', version: 'v1' } });
@@ -277,11 +277,11 @@ describe('artifacts', () => {
     expect((await absent.kit.call('export', { id: flowAgain, format: 'png' })).result.mime).toBe('image/png');
   });
 
-  it('imports Markdown as it is and a PDF through the hub\'s Markdown form, saying what was lost', async () => {
+  it('imports Markdown as it is and a file of another kind through the hub\'s Markdown form, saying what was lost', async () => {
     const { kit: running } = await start();
     const md = await running.call('import', { uri: 'hub://resources/uploads/notes.md' });
     expect(md.result).toMatchObject({ artifact: { title: 'notes', kind: 'document' }, lost: [], report: { kept: [], approximated: [], dropped: [], pictures: 0 } });
-    const pdf = await running.call('import', { uri: 'hub://resources/uploads/plan.pdf', title: 'Plan' });
+    const pdf = await running.call('import', { uri: 'hub://resources/uploads/plan.wpd', title: 'Plan' });
     expect(pdf.result.artifact.title).toBe('Plan');
     expect(pdf.result.lost.join(' ')).toMatch(/layout.*Pictures inside the file/s);
     expect(pdf.result.report.dropped).toEqual(pdf.result.lost);

@@ -31,7 +31,7 @@ export const IMPORT_LIMITS: ImportLimits = {
   pictures: 300, pictureBytes: 20 * MB, allPictureBytes: 100 * MB, picturePixels: 40_000_000,
 };
 
-export const REFUSALS = ['too-big', 'too-slow', 'memory', 'password', 'unreadable', 'unsupported'] as const;
+export const REFUSALS = ['too-big', 'too-slow', 'memory', 'password', 'unreadable', 'unsupported', 'pages'] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
 /** A file that can't be imported, and why, in words for the person. */
