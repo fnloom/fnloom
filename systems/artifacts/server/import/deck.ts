@@ -348,7 +348,7 @@ class Writer {
       case 'code': return [{ type: 'code', value: block.text }];
       case 'math': return [{ type: 'math', value: mathLine(block.tex, 'text') }];
       case 'callout': case 'box': return block.blocks.flatMap((one) => this.#block(one));
-      case 'rule': case 'page-break': case 'section': return [];
+      case 'rule': case 'page-break': case 'section': case 'scan': return [];
     }
   }
 

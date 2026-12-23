@@ -1,18 +1,22 @@
 <script setup lang="ts">
 /**
  * An artifact a run made or changed, drawn under its run in the chat: its title, kind and version, its check (no
- * problems, or the first ones with their lines), a short live preview (a document's start, a diagram), and Open (the
+ * problems, or the first ones with their lines), a short live preview (a document's start as its exports look, a
+ * diagram), and Open (the
  * artifact on the Artifacts page, with its editor) and downloads (the file is made by `artifacts/export` as the
- * person's run, then opened where it downloads). An import's card also says what the file kept and lost. The run's result is everything it shows; nothing is read again.
+ * person's run, then opened where it downloads). An import's card also says what the file kept and lost, and offers to
+ * have it tidied. The run's result is everything it shows; nothing is read again.
  */
 import { APP_COMPONENTS, CHAT_HOST, type SystemClient } from '@fnloom/sdk';
-import { computed, inject, ref } from 'vue';
+import { computed, inject, provide, ref } from 'vue';
 import { z } from 'zod';
 import type { ArtifactViewValue, ArtifactsContract, CheckResult, ExportFormat } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
+import { DOCUMENT_READER } from './document-frame.ts';
+import ImportNext from './ImportNext.vue';
 import ImportReport from './ImportReport.vue';
-import type { ReportView } from './importing.ts';
-import { checkLine, downloadsOf, kindLabel, libraryHref } from './library.ts';
+import { canTidy, type ReportView, type WaitingView } from './importing.ts';
+import { checkLine, documentReader, downloadsOf, kindLabel, libraryHref } from './library.ts';
 
 const props = defineProps<{
   artifact: ArtifactViewValue;
@@ -21,6 +25,10 @@ const props = defineProps<{
   source?: string | undefined;
   /** What an import kept and left out. */
   report?: ReportView | undefined;
+  /** Model work on it that waits for the person's OK. */
+  waiting?: WaitingView | undefined;
+  /** The file it was imported from. */
+  file?: string | undefined;
   system: SystemClient<ArtifactsContract['defs']>;
 }>();
 
@@ -29,6 +37,8 @@ const Exported = z.object({ uri: z.string() });
 
 const chat = inject(CHAT_HOST, undefined);
 const parts = inject(APP_COMPONENTS, undefined);
+// in a chat that reads quietly, the hub writes the document; elsewhere it is the app's own Markdown
+if (chat?.read !== undefined) { provide(DOCUMENT_READER, documentReader(chat.read)); }
 const artifact = computed(() => props.artifact);
 const check = computed(() => props.check);
 const source = computed(() => props.source);
@@ -37,6 +47,13 @@ const busy = ref<ExportFormat | ''>('');
 const problem = ref('');
 
 function open(): void { chat?.navigate(libraryHref(artifact.value.id)); }
+
+/** Ask the chat's agent to tidy an imported document. */
+async function tidy(): Promise<void> {
+  problem.value = '';
+  const asked = await chat?.ask(`Tidy the structure of "${artifact.value.title}" (artifact ${artifact.value.id}) without changing its words.`, true);
+  if (asked !== true) { problem.value = 'The agent couldn\'t be asked. Ask it in the chat to tidy this document.'; }
+}
 
 async function download(format: ExportFormat): Promise<void> {
   if (chat === undefined || busy.value !== '') { return; }
@@ -89,6 +106,10 @@ async function download(format: ExportFormat): Promise<void> {
     </header>
     <p v-if="problem !== ''" class="failed" role="alert">{{ problem }}</p>
     <ImportReport v-if="report !== undefined" :report="report" />
+    <ImportNext
+      v-if="chat && parts && (waiting !== undefined || (report !== undefined && canTidy(artifact.kind, file ?? '')))" :waiting="waiting" :components="parts"
+      @look="waiting && chat.navigate(`/run/${waiting.run}`)" @tidy="tidy"
+    />
     <div v-if="showing && source !== undefined" class="frame">
       <ArtifactPreview :id="artifact.id" :kind="artifact.kind" :source="source" compact />
     </div>

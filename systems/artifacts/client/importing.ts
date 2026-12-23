@@ -4,7 +4,7 @@
  * own run. One file at a time, so a folder of them doesn't fill the hub with work; each keeps its card, with what the
  * import kept, changed and left out, or why it was refused.
  */
-import { ContentRef, QualifiedName, ResourceUri } from '@fnloom/core';
+import { ContentRef, QualifiedName, ResourceUri, RunId } from '@fnloom/core';
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { computed, shallowRef } from 'vue';
 import { z } from 'zod';
@@ -15,7 +15,22 @@ export interface ReportView {
   readonly kept: readonly string[];
   readonly approximated: readonly string[];
   readonly dropped: readonly string[];
+  /** What this kind of file can't tell us: to compare with the file itself. */
+  readonly unsure?: readonly string[] | undefined;
   readonly pictures: number;
+}
+
+/** Model work on an import that waits for the person to agree to its cost. */
+export interface WaitingView {
+  /** The proposed run, which they agree to on its own page. */
+  readonly run: RunId;
+  /** In US dollars, when the model has a price. */
+  readonly cost?: number | undefined;
+}
+
+/** What is asked of the person, in words. */
+export function waitingWords({ cost }: WaitingView): string {
+  return `Finishing this takes a model that ${cost === undefined ? 'has no known price' : `should cost about $${cost.toFixed(2)}`}, so it waits for your OK.`;
 }
 
 /** The files the picker offers: what `artifacts/import` reads. */
@@ -33,6 +48,7 @@ export interface ImportJob {
   readonly problem?: string;
   readonly artifact?: { readonly id: string; readonly title: string; readonly kind: ArtifactKind };
   readonly report?: ReportView;
+  readonly waiting?: WaitingView;
 }
 
 /** What importing needs of the hub. */
@@ -46,10 +62,13 @@ export interface ImportHub {
 const Kept = z.object({ uri: ResourceUri });
 const Lines = z.array(z.string());
 /** A report as an import's result has it. */
-export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, pictures: z.number() });
+export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, unsure: Lines.optional(), pictures: z.number() });
+/** Waiting model work as an import's result has it. */
+export const Waiting = z.object({ run: RunId, cost: z.number().optional() });
 const Imported = z.object({
   artifact: z.object({ id: z.string(), title: z.string(), kind: z.enum(ARTIFACT_KINDS) }),
   report: Report,
+  waiting: Waiting.optional(),
 });
 
 /** Send bytes to a presigned place: `XMLHttpRequest` is what tells how much has gone. */
@@ -85,6 +104,14 @@ export function importHub(host: Pick<PageHost, 'hub' | 'runs'>, put: typeof send
     },
     read: (uri) => run('artifacts/import', { uri }),
   };
+}
+
+/** The fn that tidies a document. */
+export const TIDY = QualifiedName.parse('artifacts/doc_tidy');
+
+/** Whether an import is one that tidying can help: a document read out of a file, not one that was Markdown already. */
+export function canTidy(kind: ArtifactKind | undefined, file: string): boolean {
+  return kind === 'document' && !/\.(md|markdown|txt)$/i.test(file);
 }
 
 /** Why a file isn't uploaded at all, or undefined. */
@@ -150,8 +177,8 @@ export class Importer {
       this.#set(id, { state: 'reading', progress: 1 });
       const outcome = await this.#hub.read(uri);
       if (!outcome.ok) { this.#set(id, { state: 'failed', problem: outcome.problem }); return; }
-      const { artifact, report } = Imported.parse(outcome.output);
-      this.#set(id, { state: 'done', artifact, report });
+      const { artifact, report, waiting } = Imported.parse(outcome.output);
+      this.#set(id, { state: 'done', artifact, report, ...(waiting === undefined ? {} : { waiting }) });
       this.#made();
     } catch (error) {
       if (!stop.signal.aborted) { this.#set(id, { state: 'failed', problem: error instanceof Error ? error.message : 'The file could not be imported.' }); }

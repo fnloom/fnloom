@@ -4,20 +4,22 @@
  * start in the worker, since the first check loads Mermaid), the uploads factory runs keep files through, and its
  * renderers (the chat card and the Artifacts page) built into its state folder, served to the hub. Artifacts live in
  * the hub; nothing is kept here. The render worker runs this same file (so a bundled system needs no second file):
- * started in its role, it serves render jobs instead. Files are imported in a worker of their own, the same way.
+ * started in its role, it serves render jobs instead. Each file imported is read in a process of its own, which runs
+ * this file too (import/process.ts).
  */
 import { join } from 'node:path';
 import { isMainThread, workerData } from 'node:worker_threads';
-import { IMPORT_WORKER_ROLE, RENDER_WORKER_ROLE } from './render/pool.ts';
+import { ChildSettings, FILE_ROLE } from './import/role.ts';
+import { RENDER_WORKER_ROLE } from './render/pool.ts';
 
 /** Serve the system; `entry` is the module the render worker runs (the system's entry, main.ts or its bundle). */
 async function serveArtifacts(entry: URL): Promise<void> {
   // loaded here, not at the top, so the render worker (which starts this file too) loads only what it renders with
-  const [{ loggedHost, placeFolders, rendererFolder, serve }, { artifacts }, { artifactsEnv }, { createArtifactsImpl }, { MermaidChecker }, { RunUploads }, { reviveRenderError, useRenderPool }, { RenderPool }, { importPool, useImportPool }] = await Promise.all([
-    import('@fnloom/sdk/server'), import('../shared/index.ts'), import('./env.ts'), import('./impl.ts'), import('./mermaid/check.ts'), import('./outputs.ts'), import('./render/offload.ts'), import('./render/pool.ts'), import('./import/offload.ts'),
+  const [{ loggedHost, placeFolders, rendererFolder, serve }, { artifacts }, { artifactsEnv }, { createArtifactsImpl }, { MermaidChecker }, { RunUploads }, { reviveRenderError, useRenderPool }, { RenderPool }, { useFileJobs }, { FileProcess }, { SpendApprovals }] = await Promise.all([
+    import('@fnloom/sdk/server'), import('../shared/index.ts'), import('./env.ts'), import('./impl.ts'), import('./mermaid/check.ts'), import('./outputs.ts'), import('./render/offload.ts'), import('./render/pool.ts'), import('./import/offload.ts'), import('./import/process.ts'), import('./import/spend.ts'),
   ]);
   const settings = artifactsEnv.parse();
-  placeFolders(settings.FNLOOM_SYSTEM_STATE, settings);
+  const { cacheDir } = placeFolders(settings.FNLOOM_SYSTEM_STATE, settings);
   const { host, log } = loggedHost(artifacts.name);
 
   let pool: InstanceType<typeof RenderPool> | undefined;
@@ -28,10 +30,12 @@ async function serveArtifacts(entry: URL): Promise<void> {
       onStopped: (why, job) => { log.warn('artifacts.render.stopped', { job, why }); },
     });
     useRenderPool(pool, settings.ARTIFACTS_RENDER_TIMEOUT);
-    useImportPool(importPool({ entry, onStopped: (why) => { log.warn('artifacts.import.stopped', { why }); } }));
   } else {
     useRenderPool(undefined, settings.ARTIFACTS_RENDER_TIMEOUT);
   }
+
+  const files = new FileProcess({ entry, onStopped: (why, job) => { log.warn('artifacts.import.stopped', { job, why }); } });
+  useFileJobs(files);
 
   const mermaid = new MermaidChecker(settings.ARTIFACTS_MERMAID_TIMEOUT);
   // the first check loads Mermaid (seconds; in the worker, so serving doesn't wait): do it now, not in someone's first write
@@ -40,7 +44,6 @@ async function serveArtifacts(entry: URL): Promise<void> {
       // the hub doesn't let this system start worker threads: render on this thread, as before
       log.warn('artifacts.render.no-worker', { problem: warm.message });
       useRenderPool(undefined);
-      useImportPool(undefined);
       void pool.close();
       pool = undefined;
       void mermaid.warm().then((again) => { log.info('artifacts.mermaid.ready', { ok: again.ok, worker: false }); });
@@ -53,7 +56,7 @@ async function serveArtifacts(entry: URL): Promise<void> {
   const clientFolder = await rendererFolder({ main: entry.href, outDir: join(settings.FNLOOM_SYSTEM_STATE, 'client') });
 
   log.info('artifacts.serving', { hub: settings.FNLOOM_HUB });
-  const running = await serve(artifacts, createArtifactsImpl({ settings, mermaid, uploads }), {
+  const running = await serve(artifacts, createArtifactsImpl({ settings, mermaid, uploads, cache: cacheDir, spend: new SpendApprovals(join(settings.FNLOOM_SYSTEM_STATE, 'spend-asked.json')) }), {
     hub: settings.FNLOOM_HUB,
     state: settings.FNLOOM_SYSTEM_STATE,
     client: clientFolder,
@@ -64,6 +67,7 @@ async function serveArtifacts(entry: URL): Promise<void> {
   await running.ready();
 
   const stop = () => {
+    files.close();
     Promise.resolve(pool?.close()).finally(() => running.stop()).finally(() => { process.exit(0); }).catch(() => undefined);
   };
   process.on('SIGINT', stop);
@@ -73,8 +77,8 @@ async function serveArtifacts(entry: URL): Promise<void> {
 const role: unknown = isMainThread || typeof workerData !== 'object' || workerData === null ? undefined : Reflect.get(workerData, 'role');
 if (role === RENDER_WORKER_ROLE) {
   (await import('./render/worker.ts')).serveRenderJobs();
-} else if (role === IMPORT_WORKER_ROLE) {
-  (await import('./import/worker.ts')).serveImportJobs();
+} else if (isMainThread && process.argv[2] === FILE_ROLE) {
+  (await import('./import/child.ts')).serveFileJob(ChildSettings.parse(JSON.parse(process.argv[3] ?? '')));
 } else {
   await serveArtifacts(new URL(import.meta.url));
 }

@@ -17,7 +17,7 @@ import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type 
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
   artifacts, CellInput, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
-  type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type Workbook, type WrittenValue,
+  type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type WaitingValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
@@ -36,9 +36,13 @@ import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
 import { deckWriter } from './import/deck.ts';
 import { answerOf, checkSize, deckCharts, deckTree, documentTree, keepPictures, normaliseMarkdown, treeBook, treeFile, writeWithoutPictures } from './import/files.ts';
+import { lettersReport } from './import/letters.ts';
 import { ImportRefused } from './import/limits.ts';
+import { merged, notesOf, readScansOf, tidyOf, type Work, type WorkCtx, type WorkOptions } from './import/model-work.ts';
 import { readImport } from './import/offload.ts';
 import type { CommentsMode, ImportReport } from './import/report.ts';
+import { SpendApprovals } from './import/spend.ts';
+import { looksPoor } from './import/tidy.ts';
 import type { ChartBlock, ImportTree, Picture } from './import/tree.ts';
 import type { WrittenImport } from './import/writer.ts';
 import { insertAfter, moveSection, outline, outlineDetails, readSection, replaceSection } from './markdown/ops.ts';
@@ -46,7 +50,9 @@ import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import { setDocStyle } from './markdown/style.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramOutline, diagramText } from './mermaid/draw.ts';
+import { toLiveHtml } from './markdown/html.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
+import { Recent } from './recent.ts';
 import { makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
@@ -65,6 +71,10 @@ export interface ArtifactsDeps {
   readonly mermaid: { check(source: string): Promise<MermaidCheck> };
   /** Uploads a run's bytes to the hub. */
   readonly uploads: { upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef> };
+  /** The runs people were asked about for their cost (only in memory when left out). */
+  readonly spend?: SpendApprovals;
+  /** A folder files read for an import may be kept in (`import/pdf-assets.ts`). */
+  readonly cache?: string;
 }
 
 /** A record id from a fn's text arg; `undefined` when it can't be one. */
@@ -323,10 +333,18 @@ function outsideOf(ctx: PipelineCtx, settings: ArtifactsSettings): Outside {
   };
 }
 
+/** How many pages a picture's document has, and its size in pixels. */
+interface DrawnFacts {
+  readonly pages: number;
+  readonly width: number | undefined;
+  readonly height: number | undefined;
+}
+
 /** Build the artifacts implementation. */
 export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsContract['defs']> {
   // the settings a run uses: the config's over the machine's, current from the last start or config change
   let s = deps.settings;
+  const spend = deps.spend ?? new SpendApprovals();
   const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); };
   const check = (kind: ArtifactKind, source: string): Promise<CheckResult> => checkSource(kind, source, { mermaid: (text) => deps.mermaid.check(text) }, s.ARTIFACTS_CHECK_PROBLEMS);
 
@@ -471,7 +489,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
    * Save an imported presentation as a deck. Its charts are over a sheet artifact made with it, which is taken out again
    * when the deck can't be saved, and goes with the deck when the import is undone.
    */
-  async function importDeck(ctx: Parameters<typeof importDocument>[0], read: ImportTree, comments: CommentsMode, valueOf: (kind: ArtifactKind, source: string, title: string | undefined, called?: string) => Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; report: ImportReport } | string> {
+  async function importDeck(ctx: Parameters<typeof importDocument>[0], read: ImportTree, comments: CommentsMode, valueOf: (kind: ArtifactKind, source: string, title: string | undefined, called?: string) => Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; report: ImportReport; source: string } | string> {
     const tree = deckTree(read);
     const charts = deckCharts(tree);
     let sheet: RecordId | undefined;
@@ -488,7 +506,8 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       const made = await importDocument(ctx, valueOf('deck', plainly.source, plainly.title), pictures, (uris) => deckWriter.write(tree, { comments, chartRange, pictureUri: (id) => uris.get(id) }));
       if (typeof made === 'string') { return made; }
       done = true;
-      return { written: made.written, undo: { ...made.undo, ...(sheet === undefined ? {} : { also: [sheet] }) }, pictures: made.pictures, report: (made.document ?? plainly).report };
+      const { report, source } = made.document ?? plainly;
+      return { written: made.written, undo: { ...made.undo, ...(sheet === undefined ? {} : { also: [sheet] }) }, pictures: made.pictures, report, source };
     } finally {
       if (!done && sheet !== undefined) { await ctx.data.remove(Artifact, sheet).catch(() => undefined); }
     }
@@ -506,6 +525,36 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const { template: set, ...changes } = next;
     const template = set === undefined ? had : set ?? undefined;
     return write(ctx, { ...rest, ...changes, ...(template === undefined ? {} : { template }) }, { id: record.id, expect: expect ?? record.version, before: record.value, ...(how === undefined ? {} : { how }) });
+  }
+
+  /** What model work on one document is told; its progress is put between two parts of the run's. */
+  const workOptions = (ctx: { readonly progress: { set(part: number, message?: string): void } }, id: string, from = 0, to = 1, spent = 0): WorkOptions => ({
+    id, spend, askOver: s.ARTIFACTS_ASK_OVER, spent, progress: (part, message) => { ctx.progress.set(from + part * (to - from), message); },
+  });
+
+  /** What an imported document's report says of letters that can't be drawn here; an import goes on when they can't be looked at. */
+  async function lettersOf(ctx: Pick<FnCtx<FnTypes>, 'log'>, source: string, kind?: 'deck' | 'sheet'): Promise<ImportReport> {
+    try { return await lettersReport(source, kind); } catch (error) {
+      ctx.log.warn('artifacts.letters-unchecked', { error: error instanceof Error ? error.message : String(error) });
+      return { items: [] };
+    }
+  }
+
+  /** Do model work on a document and save what came of it; one that changed nothing is saved nowhere. */
+  async function workOn(
+    ctx: WriteCtx & WorkCtx, id: string, expect: number | undefined, work: (source: string, record: RecordId) => Promise<Work>, nothing: string,
+  ): Promise<{ result: WrittenValue & { cost: number; notes: string[]; waiting?: WaitingValue }; undo: BeforeValue } | string> {
+    const record = await load(ctx.data, id);
+    if (typeof record === 'string') { return record; }
+    if (record.value.kind !== 'document') { return `${id} is a ${record.value.kind}, not a document: this fn is for documents.`; }
+    if (expect !== undefined && record.version !== expect) { return `The artifact is at version ${String(record.version)}, not ${String(expect)} (it changed since you read it): read it again and redo your change.`; }
+    const done = await work(record.value.source, record.id);
+    const notes = notesOf(done);
+    const more = { cost: done.cost, notes: notes.length === 0 ? [nothing] : notes, ...(done.waiting === undefined ? {} : { waiting: done.waiting }) };
+    if (done.source === undefined || done.source === record.value.source) { return { result: { artifact: viewOf(record), check: await checkValue(record.value), ...more }, undo: { id: record.id, value: record.value } }; }
+    const { source } = done;
+    const written = await change(ctx, record.id, record.version, 'document', () => ({ source }));
+    return typeof written === 'string' ? written : { result: { ...written.written, ...more }, undo: written.undo };
   }
 
   /** Change an artifact of one kind by `make` on its source; gives the written artifact or the problem. */
@@ -564,8 +613,13 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     };
   }
 
-  /** Make a file of an artifact, or find it kept already; keep it as a hub resource. */
-  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made } | { problem: string }> {
+  /** What a kept picture is, by its uri: how many pages its document has, and its size. */
+  const pictures = new Recent<DrawnFacts>(5_000, () => 1);
+  /** Documents written lately for the app's View. */
+  const previews = new Recent<ReturnType<typeof toLiveHtml>>(30_000_000, ({ html }) => html.length);
+
+  /** Make a file of an artifact, or find it kept already; keep it as a hub resource. A picture says how many pages its document has. */
+  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made; drawn?: DrawnFacts } | { problem: string }> {
     const value = record.value;
     const type = MIMES[format];
     // a document or deck with a widget, or a sheet picture with charts, is made again every time: its data is read now
@@ -578,16 +632,27 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     });
     const name = outputName(value.title, key, type.ext);
     const uri = outputUri(record.id, name);
+    const make = (): ReturnType<typeof makeFile> => makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
+    const factsOf = (made: Made): DrawnFacts => ({ pages: made.pages ?? 1, width: made.width, height: made.height });
     if (!live) {
       const parsed = ResourceUri.safeParse(uri);
       const kept = parsed.success ? await ctx.resources.stat(parsed.data).catch(() => undefined) : undefined;
-      if (kept !== undefined) { return { uri: kept.uri, name, mime: type.mime, size: kept.size ?? 0 }; }
+      if (kept !== undefined) {
+        // the picture is kept, not how many pages it is one of: after a restart that is worked out once more
+        const drawn = format !== 'png' ? undefined : await pictures.get(uri, async () => {
+          const made = await make();
+          if ('problem' in made) { throw new Error(made.problem); }
+          return factsOf(made);
+        }).catch(() => undefined);
+        return { uri: kept.uri, name, mime: type.mime, size: kept.size ?? 0, ...(drawn === undefined ? {} : { drawn }) };
+      }
     }
-    const made = await makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
+    const made = await make();
     if ('problem' in made) { return made; }
+    if (!live && format === 'png') { void pictures.get(uri, () => Promise.resolve(factsOf(made))); }
     const content = await deps.uploads.upload(ctx.signal, made.bytes, made.mime);
     const imported = ResourceRecord.parse(await ctx.fns.importResource({ content, name, path: outputPath(record.id) }));
-    return { uri: imported.uri, name, mime: made.mime, size: made.bytes.byteLength, made };
+    return { uri: imported.uri, name, mime: made.mime, size: made.bytes.byteLength, made, drawn: factsOf(made) };
   }
 
   return {
@@ -708,15 +773,25 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const kept = await keep(ctx, drawn, format, { page: args.page ?? 1, width, range: args.range, sheet: args.sheet });
           if ('problem' in kept) { return ctx.fail('caller', `${record.value.title} could not be drawn: ${kept.problem}`); }
           ctx.expose(hub.fns.resource_send);
-          const made = kept.made;
-          const pages = made?.pages ?? 1;
+          const { made, drawn: facts } = kept;
+          const pages = facts?.pages ?? 1;
           const page = Math.min(args.page ?? 1, pages);
           const note = [
             `Look at it with hub/resource_send and uri ${kept.uri}.`,
             ...(args.page !== undefined && args.page > pages ? [`It has ${String(pages)} pages, so page ${String(pages)} was drawn.`] : []),
             ...(made?.notes ?? []),
           ].join(' ');
-          return ctx.done({ images: [{ uri: kept.uri, page, width: made?.width ?? width, height: made?.height ?? Math.round(width * 1.414) }], pages, check: checked, note });
+          return ctx.done({ images: [{ uri: kept.uri, page, width: facts?.width ?? width, height: facts?.height ?? Math.round(width * 1.414) }], pages, check: checked, note });
+        },
+      },
+      preview: {
+        async run(args, ctx) {
+          const { html, fonts } = await previews.get(renderKey({ preview: args.source }), () => Promise.resolve().then(() => {
+            const doc = parseDoc(args.source.replace(/\r\n/g, '\n'));
+            return toLiveHtml(doc.tree, doc.front, doc.front.title ?? 'Document');
+          }));
+          const have = new Set(args.have);
+          return ctx.done({ html, fonts: fonts.map(({ name, css }) => (have.has(name) ? { name } : { name, css })) });
         },
       },
       export: {
@@ -753,24 +828,27 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const valueOf = (made: ArtifactKind, source: string, title: string | undefined, called?: string) => ({
             kind: made, title: called ?? (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           });
-          // a Word, PowerPoint, Excel, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
+          // a Word, PowerPoint, Excel, OpenDocument, RTF, EPUB, HTML or PDF file is read whole: its look, its pictures, its notes
           const tree = found?.kind === kind && !plain ? found : undefined;
           if (tree !== undefined) {
             try {
               checkSize(stat.size);
-              const file = await readImport(tree.name, await ctx.resources.bytes(uri.data));
+              ctx.progress.set(0.05, 'Reading the file');
+              const file = await readImport(tree.name, await ctx.resources.bytes(uri.data), { ...(args.pages === undefined ? {} : { pages: args.pages }), ...(deps.cache === undefined ? {} : { cache: deps.cache }) });
+              if (file.pictures.length > 0) { ctx.progress.set(0.35, `Keeping ${String(file.pictures.length)} picture${file.pictures.length === 1 ? '' : 's'}`); }
               const comments = args.comments ?? 'report';
               if (kind === 'deck') {
                 const made = await importDeck(ctx, file, comments, valueOf);
                 if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
-                const report = answerOf(made.report, made.pictures);
+                const report = answerOf(merged(made.report, await lettersOf(ctx, made.source, 'deck')), made.pictures);
                 ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
                 return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
               }
               if (kind === 'sheet') {
-                const saved = await write(ctx, valueOf(kind, sourceOf(treeBook(file)), undefined), { before: null, how: 'import' });
+                const source = sourceOf(treeBook(file));
+                const saved = await write(ctx, valueOf(kind, source, undefined), { before: null, how: 'import' });
                 if (typeof saved === 'string') { return ctx.invalid([{ path: 'uri', message: saved }]); }
-                const report = answerOf(file.report, 0);
+                const report = answerOf(merged(file.report, await lettersOf(ctx, source, 'sheet')), 0);
                 ctx.log.info('artifacts.imported', { id: saved.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: 0, dropped: report.dropped.length });
                 return ctx.done({ ...saved.written, lost: report.dropped, report }, { undo: saved.undo });
               }
@@ -778,9 +856,29 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               const { pictures, ...plainly } = writeWithoutPictures(documentWriter, read, { comments });
               const made = await importDocument(ctx, valueOf(kind, plainly.source, plainly.title), pictures, (uris) => documentWriter.write(read, { comments, pictureUri: (id) => uris.get(id) }));
               if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
-              const report = answerOf((made.document ?? plainly).report, made.pictures);
-              ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: read.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
-              return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
+              // each step is saved as a version of its own: the pictures of scanned pages, their text, the tidied text
+              const imported = made.document ?? plainly;
+              let [written, source] = [made.written, imported.source];
+              const { id } = written.artifact;
+              const save = async (work: Work): Promise<void> => {
+                if (work.source === undefined) { return; }
+                const next = work.source;
+                const saved = await change(ctx, id, written.artifact.version, 'document', () => ({ source: next }));
+                if (typeof saved === 'string') { throw new Error(saved); }
+                [written, source] = [saved.written, next];
+              };
+              const scans = await readScansOf(ctx, source, workOptions(ctx, id, 0.5, 0.8));
+              await save(scans);
+              const tidying = args.tidy ?? 'auto';
+              const wanted = tidying === 'on' || (tidying === 'auto' && read.guessed === true && looksPoor(source));
+              // text that isn't read yet is tidied once it is, if anyone wants it
+              const tidied = wanted && scans.waiting === undefined ? await tidyOf(ctx, source, workOptions(ctx, id, 0.8, 0.98, scans.cost), tidying === 'auto') : undefined;
+              if (tidied !== undefined) { await save(tidied); }
+              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures);
+              const cost = scans.cost + (tidied?.cost ?? 0);
+              const waiting = scans.waiting ?? tidied?.waiting;
+              ctx.log.info('artifacts.imported', { id, format: read.format, size: stat.size ?? null, pages: read.pages ?? null, pictures: made.pictures, dropped: report.dropped.length, cost });
+              return ctx.done({ ...written, lost: report.dropped, report, ...(cost === 0 ? {} : { cost }), ...(waiting === undefined ? {} : { waiting }) }, { undo: made.undo });
             } catch (error) {
               if (error instanceof ImportRefused) { return ctx.invalid([{ path: 'uri', message: `${name} can't be imported. ${error.message}` }]); }
               throw error;
@@ -803,7 +901,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (kind === 'document') {
               const normal = normaliseMarkdown(source);
               source = normal.source;
-              changed = answerOf(normal.report, 0).approximated;
+              changed = answerOf(merged(normal.report, await lettersOf(ctx, source)), 0).approximated;
             }
           } else {
             if (found?.kind === 'deck' || found?.kind === 'sheet') { return ctx.invalid([{ path: 'kind', message: `A ${found.kind === 'deck' ? 'presentation becomes a deck' : 'spreadsheet becomes a sheet'}: leave \`kind\` out, or give ${found.kind}.` }]); }
@@ -812,12 +910,28 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             source = read.text;
             lost.push('Page layout, fonts, colours, headers and footers, comments and tracked changes are not kept.');
             if (read.truncated) { lost.push(`Only the first ${String(read.text.length)} characters were read; the rest was left out.`); }
-            if (ext === 'pdf' || mime === 'application/pdf') { lost.push('A PDF gives its text only: headings, lists and tables may need tidying.'); }
             if (/!\[[^\]]*\]\((?!hub:|file:)/.test(source)) { lost.push('Pictures inside the file were not kept as resources; their places are marked.'); }
           }
           const written = await write(ctx, valueOf(kind, source, undefined), { before: null, how: 'import' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'uri', message: written }]); }
           return ctx.done({ ...written.written, lost, report: { kept: [], approximated: changed, dropped: lost, pictures: 0 } }, { undo: written.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      doc_read_scans: {
+        async run(args, ctx) {
+          const done = await workOn(ctx, args.id, args.expect, async (source, id) => {
+            const read = await readScansOf(ctx, source, workOptions(ctx, id));
+            return read.source === undefined ? read : { ...read, report: merged(read.report, await lettersOf(ctx, read.source)) };
+          }, 'There is no scanned page in this document that is still a picture.');
+          return typeof done === 'string' ? ctx.invalid([{ path: 'id', message: done }]) : ctx.done(done.result, { undo: done.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      doc_tidy: {
+        async run(args, ctx) {
+          const done = await workOn(ctx, args.id, args.expect, (source, id) => tidyOf(ctx, source, workOptions(ctx, id)), 'There is nothing in this document to tidy.');
+          return typeof done === 'string' ? ctx.invalid([{ path: 'id', message: done }]) : ctx.done(done.result, { undo: done.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
       },

@@ -30,7 +30,7 @@ const PAPER_NAMES: readonly DocPaper[] = ['a4', 'letter', 'legal', 'a5'];
 /** The most a margin may be, in points (10 cm). */
 const MAX_MARGIN = 283;
 /** Formats whose own header and footer we read, so having none means the pages show none. */
-const SAYS_RUNNING: ReadonlySet<ImportTree['format']> = new Set(['docx', 'odt']);
+const SAYS_RUNNING: ReadonlySet<ImportTree['format']> = new Set(['docx', 'odt', 'pdf']);
 
 /** The nearest paper we have to a page. */
 function nearestPaper(page: PageSetup): DocPaper {

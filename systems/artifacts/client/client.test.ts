@@ -65,7 +65,7 @@ describe('the artifacts client: its words', () => {
     expect(checkLine({ errors: 3, warnings: 1 })).toBe('3 errors, 1 warning');
     expect(kindLabel('diagram')).toBe('Diagram');
     expect(downloadsOf('diagram').map((choice) => choice.format)).toEqual(['svg', 'png', 'pdf', 'mmd']);
-    expect(downloadsOf('document').map((choice) => choice.label)).toEqual(['PDF', 'Word', 'HTML', 'Markdown']);
+    expect(downloadsOf('document').map((choice) => [choice.id, choice.label, choice.markdown])).toEqual([['pdf', 'PDF', undefined], ['docx', 'Word', undefined], ['html', 'HTML', undefined], ['md', 'Markdown', undefined], ['md-source', 'Markdown (source)', 'source']]);
     expect(libraryHref()).toBe('/s/artifacts/library');
     expect(libraryHref('rec_1')).toBe('/s/artifacts/library/rec_1');
   });
@@ -140,8 +140,10 @@ describe('the page\'s reads and writes', () => {
     expect(fake.ran.at(-1)).toEqual({ fn: 'artifacts/revert', args: { id: 'rec_a', version: 1 } });
     expect((await library.versions('rec_a')).map((row) => [row.version, row.at])).toEqual([[2, NOW], [1, NOW]]);
     expect(await library.diff('rec_a', 1)).toBe('-old\n+new');
-    expect(await library.render('rec_a', 1)).toEqual({ uri: 'hub://resources/private/a/p1.png', pages: 2 });
-    expect(await library.download('rec_a', 'pdf')).toEqual({ url: 'https://files.test/plan.pdf', name: 'plan-abc.pdf' });
+    expect(await library.render('rec_a', 1)).toEqual({ uri: 'hub://resources/private/a/p1.png', pages: 2, width: 800, height: 1100 });
+    expect(await library.download('rec_a', { format: 'pdf' })).toEqual({ url: 'https://files.test/plan.pdf', name: 'plan-abc.pdf' });
+    await library.download('rec_a', { format: 'md', markdown: 'source' });
+    expect(fake.asked.findLast((call) => call.body['fn'] === 'artifacts/export')?.body).toMatchObject({ args: { id: 'rec_a', format: 'md', markdown: 'source' } });
     expect(await library.widget({ widget: QualifiedName.parse('widgets/sales') })).toMatchObject({ title: 'Sales' });
   });
 
@@ -160,9 +162,9 @@ function fakeSystem(): { system: SystemClient<ArtifactsContract['defs']>; runs: 
   const start = (fn: string) => (args: unknown): Promise<RunId> => { runs.push({ fn, args }); return Promise.resolve(mintId('run')); };
   const run: SystemClient<ArtifactsContract['defs']>['run'] = {
     create: start('create'), read: start('read'), list: start('list'), search: start('search'), edit: start('edit'), rewrite: start('rewrite'), check: start('check'),
-    render: start('render'), export: start('export'), import: start('import'), versions: start('versions'), diff: start('diff'), revert: start('revert'),
+    render: start('render'), preview: start('preview'), export: start('export'), import: start('import'), versions: start('versions'), diff: start('diff'), revert: start('revert'),
     remove: start('remove'), doc_outline: start('doc_outline'), doc_read_section: start('doc_read_section'), doc_replace_section: start('doc_replace_section'),
-    doc_insert: start('doc_insert'), doc_move_section: start('doc_move_section'), doc_style: start('doc_style'), diagram_outline: start('diagram_outline'),
+    doc_insert: start('doc_insert'), doc_move_section: start('doc_move_section'), doc_style: start('doc_style'), doc_read_scans: start('doc_read_scans'), doc_tidy: start('doc_tidy'), diagram_outline: start('diagram_outline'),
     share: start('share'), unshare: start('unshare'), copy: start('copy'),
     sheet_outline: start('sheet_outline'), sheet_read: start('sheet_read'), sheet_set: start('sheet_set'), sheet_clear: start('sheet_clear'), sheet_fill: start('sheet_fill'),
     sheet_rows: start('sheet_rows'), sheet_cols: start('sheet_cols'), sheet_format: start('sheet_format'), sheet_sheets: start('sheet_sheets'), sheet_name: start('sheet_name'),
@@ -317,7 +319,7 @@ describe('the Artifacts page', () => {
     expect(wrapper.get('[role=alert]').text()).toBe('Moved on.');
   });
 
-  it('shows versions with their changes, restores one, draws the exact look and downloads', async () => {
+  it('shows versions with their changes, restores one and downloads', async () => {
     const { wrapper, ran, notes, asked } = page(['rec_a'], [record('rec_a', 'Plan', 'document', DOC, 2)], [{ ok: true, output: null }]);
     await flushPromises();
     await wrapper.get('[data-testid=artifact-versions]').trigger('click');
@@ -331,20 +333,42 @@ describe('the Artifacts page', () => {
     await flushPromises();
     expect(ran.at(-1)).toEqual({ fn: 'artifacts/revert', args: { id: 'rec_a', version: 1 } });
     expect(notes).toContain('Restored');
-    await wrapper.get('[data-testid=artifact-render]').trigger('click');
-    await flushPromises();
-    expect(wrapper.get('[data-testid=artifact-exact] img').attributes('data-uri')).toBe('hub://resources/private/a/p1.png');
-    expect(wrapper.get('[data-testid=artifact-exact] img').attributes('data-where')).toBe('artifact');
-    const later = wrapper.get('[data-testid=artifact-exact]').findAll('button').at(-1);
-    await later?.trigger('click');
-    await flushPromises();
-    expect(asked.filter((call) => call.body['fn'] === 'artifacts/render').at(-1)?.body).toMatchObject({ args: { page: 2 } });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     await wrapper.get('[data-testid=artifact-download-pdf]').trigger('click');
     await flushPromises();
     expect(click).toHaveBeenCalled();
     click.mockRestore();
     await wrapper.get('[data-testid=artifact-back]').trigger('click');
+    expect(asked.some((call) => call.body['fn'] === 'artifacts/export')).toBe(true);
+  });
+
+  it('draws a diagram\'s exact look, a page at a time', async () => {
+    const { wrapper, asked } = page(['rec_a'], [record('rec_a', 'Flow', 'diagram', 'flowchart LR')]);
+    await flushPromises();
+    expect(wrapper.find('[data-testid=artifact-tab-pages]').exists()).toBe(false);
+    await wrapper.get('[data-testid=artifact-render]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid=artifact-exact] img').attributes()).toMatchObject({ 'data-uri': 'hub://resources/private/a/p1.png', 'data-where': 'artifact' });
+    await wrapper.get('[data-testid=artifact-exact]').findAll('button').at(-1)?.trigger('click');
+    await flushPromises();
+    expect(asked.filter((call) => call.body['fn'] === 'artifacts/render').at(-1)?.body).toMatchObject({ args: { page: 2 } });
+  });
+
+  it('shows a document\'s pages as they come out, as last saved', async () => {
+    // the test DOM's observer never tells: without one, every page is drawn
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const { wrapper, asked } = page(['rec_a'], [record('rec_a', 'Plan', 'document', DOC, 2)]);
+    await flushPromises();
+    expect(wrapper.find('[data-testid=artifact-render]').exists()).toBe(false);
+    await wrapper.get('[data-testid=artifact-tab-pages]').trigger('click');
+    await flushPromises();
+    const pages = wrapper.get('[data-testid=artifact-pages]');
+    expect(pages.findAll('figure img').map((img) => img.attributes('data-uri'))).toEqual(['hub://resources/private/a/p1.png', 'hub://resources/private/a/p1.png']);
+    expect(asked.filter((call) => call.body['fn'] === 'artifacts/render').map((call) => call.body['args'])).toEqual([{ id: 'rec_a', page: 1 }, { id: 'rec_a', page: 2 }]);
+    expect(pages.text()).not.toContain('as last saved');
+    await wrapper.get('[data-testid=artifact-source]').setValue('# Other');
+    expect(pages.text()).toContain('These are the pages as last saved');
+    vi.unstubAllGlobals();
   });
 
   it('imports files dropped on the list or picked, and leaves a drag of text alone', async () => {
@@ -441,13 +465,16 @@ describe('phase B in the client: sheets, decks, pages and sharing', () => {
     expect(broken.find('[data-testid=sheet-grid-problem]').exists()).toBe(true);
   });
 
-  it('draws a deck as slides and a page in its sandboxed frame', () => {
+  it('draws a deck as slides and a page in its sandboxed frame', async () => {
     const deck = mount(ArtifactPreview, { props: { kind: 'deck', source: DECK_SOURCE }, global: { provide: { [APP_COMPONENTS]: components } } });
     expect(deck.findAll('[data-slide]').map((slide) => slide.attributes('data-slide'))).toEqual(['intro', 's2']);
     expect(deck.text()).toContain('Say hi.');
     const card = mount(ArtifactPreview, { props: { kind: 'deck', source: `${DECK_SOURCE}\n---\n\n# Three\n`, compact: true }, global: { provide: { [APP_COMPONENTS]: components } } });
     expect(card.text()).toContain('1 more slides');
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { headers: { 'content-security-policy': 'sandbox allow-scripts' } })));
     const page = mount(ArtifactPreview, { props: { kind: 'page', source: '<p>Hi</p>' } });
+    await flushPromises();
+    vi.unstubAllGlobals();
     expect(page.get('iframe').attributes('sandbox')).toBe('allow-scripts');
   });
 

@@ -9,7 +9,7 @@ import type { AdapterFacts } from './adapter.ts';
 import { readOdfChart, type ChartPart } from './charts.ts';
 import { readXml, type Budget } from './limits.ts';
 import { find, kids, walk } from './ooxml.ts';
-import { odpSlideFacts } from './pptx-slides.ts';
+import { odpDrawing, odpSlideFacts, type Drawn } from './pptx-slides.ts';
 
 /** The largest part of a slide a picture on every slide may cover and still be a logo. */
 const LOGO_AREA = 0.15;
@@ -49,7 +49,7 @@ function masterFill(used: readonly string[], styles: Document | undefined): 'gra
 }
 
 /** Read what an OpenDocument presentation says about itself. */
-export function readOdpFacts(parts: Unzipped, budget: Budget): { facts: AdapterFacts; logo?: { path: string; corner: LogoCorner }; flattened?: 'gradient' | 'picture' | 'pattern' } {
+export function readOdpFacts(parts: Unzipped, budget: Budget): { facts: AdapterFacts; drawn: readonly Drawn[]; logo?: { path: string; corner: LogoCorner }; flattened?: 'gradient' | 'picture' | 'pattern' } {
   const content = readXml(parts, 'content.xml', budget);
   const styles = readXml(parts, 'styles.xml', budget);
   const pages = kids(find(content, 'office:presentation'), 'draw:page');
@@ -65,5 +65,5 @@ export function readOdpFacts(parts: Unzipped, budget: Budget): { facts: AdapterF
     break;
   }
   const flattened = masterFill(pages.map((one) => one.attribs['draw:master-page-name'] ?? ''), styles);
-  return { facts: { slides, charts: odfCharts(parts, budget) }, ...(logo === undefined ? {} : { logo }), ...(flattened === undefined ? {} : { flattened }) };
+  return { facts: { slides, charts: odfCharts(parts, budget) }, drawn: pages.map(odpDrawing), ...(logo === undefined ? {} : { logo }), ...(flattened === undefined ? {} : { flattened }) };
 }

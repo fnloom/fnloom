@@ -1,6 +1,6 @@
 /**
  * Read a file into an import tree: what kind it is, what its own parts say about its look, and its content through the
- * parser chosen for its format. Runs in the import worker (`offload.ts` sends it there); everything it may cost is in
+ * parser chosen for its format. Runs in a process of its own (`offload.ts` sends it there); everything it may cost is in
  * `ImportLimits`.
  */
 import { strFromU8, strToU8, type Unzipped } from 'fflate';
@@ -13,6 +13,7 @@ import { PictureStore } from './pictures.ts';
 import { readOdtStyles } from './odt-look.ts';
 import { readOdpFacts } from './odp-look.ts';
 import { readPptxLook, type PptxFacts } from './pptx-look.ts';
+import type { Drawn } from './pptx-slides.ts';
 import { pageText, readableHtml } from './readable.ts';
 import { ReportBuilder } from './report.ts';
 import type { ImportContent, ImportFormat, ImportTree, LookHints } from './tree.ts';
@@ -33,6 +34,8 @@ const BY_EXTENSION: Readonly<Record<string, ImportFormat>> = {
 export interface ReadOptions {
   /** A PDF's pages to read (`1-20,25`). */
   readonly pages?: string;
+  /** A folder to keep the files the PDF reader loads in (`pdf-assets.ts`); without one it finds its own package. */
+  readonly cache?: string;
   readonly limits?: Partial<ImportLimits>;
 }
 
@@ -83,11 +86,13 @@ function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, r
     report.add('dropped', 'chart', { count: found.newCharts, how: 'of a kind we have none of' });
     report.add('dropped', 'slide-section', { count: found.groups.length, how: 'the slides are kept in their order', where: found.groups });
     reportBackground(found.flattened, report);
+    reportDrawings(found.drawn, report);
     return { facts: { slides: found.slides, charts: found.charts }, look: found, backdrops: found.backdrops };
   }
   if (format === 'odp') {
     const found = readOdpFacts(parts, budget);
     reportBackground(found.flattened, report);
+    reportDrawings(found.drawn, report);
     return { facts: found.facts, look: { look: {}, diagrams: 0, objects: 0, ...(found.logo === undefined ? {} : { logo: found.logo }) } };
   }
   return undefined;
@@ -98,11 +103,38 @@ function reportBackground(flattened: PptxFacts['flattened'], report: ReportBuild
   if (flattened !== undefined) { report.add('approximated', 'background', { how: `one colour in place of its ${flattened}` }); }
 }
 
-/** Read a file on this thread (see `readImport` for the worker). */
+/** Say what of the slides' drawings is left out, and which slides may have said something by where things stood. */
+function reportDrawings(drawn: readonly Drawn[], report: ReportBuilder): void {
+  const slides = (which: (one: Drawn) => boolean) => drawn.flatMap((one, index) => which(one) ? [`slide ${String(index + 1)}`] : []);
+  report.add('dropped', 'shape', { count: drawn.reduce((sum, one) => sum + one.wordless, 0), how: 'lines, arrows, boxes', where: slides((one) => one.wordless > 0) });
+  const free = slides((one) => one.free);
+  if (free.length > 0) { report.add('unsure', 'slide', { how: `Drawn with boxes of their own: ${free.slice(0, MAX_SLIDES).join(', ')}${free.length > MAX_SLIDES ? ', …' : ''}. The words are kept in reading order but not where each stood, so compare ${free.length === 1 ? 'it' : 'them'} with the file.` }); }
+}
+/** How many slides one line names. */
+const MAX_SLIDES = 8;
+
+/** The most pages a PDF may be said to have. */
+const LAST = 999_999;
+
+/** The pages asked for (`1-20, 25-`) as the PDF reader takes them, which reads every page when it can't tell; `first` is the lowest. */
+function pagesAsked(asked: string): { readonly range: string; readonly first: number } {
+  const ranges = asked.split(',').map((part) => {
+    const [, from, dash, to] = /^\s*(\d{1,6})\s*(?:(-)\s*(\d{1,6})?)?\s*$/.exec(part) ?? [];
+    const start = Number(from ?? 0);
+    const end = dash === undefined ? start : to === undefined ? LAST : Number(to);
+    if (start < 1 || end < start) { throw new ImportRefused('pages', `"${asked}" doesn't name pages: write them like "1-20", "3,7,12-15" or "30-".`); }
+    return { start, end };
+  });
+  return { range: ranges.map(({ start, end }) => (start === end ? String(start) : `${String(start)}-${String(end)}`)).join(','), first: Math.min(...ranges.map(({ start }) => start)) };
+}
+
+/** Read a file in this process (`readImport` reads it in one of its own). */
 export async function readImportHere(name: string, bytes: Uint8Array, options: ReadOptions = {}): Promise<ImportTree> {
   const limits = { ...IMPORT_LIMITS, ...options.limits };
   if (bytes.length > limits.fileBytes) { throw new ImportRefused('too-big', `This file is ${megabytes(bytes.length)}; files up to ${megabytes(limits.fileBytes)} can be imported.`); }
   const format = formatOf(name, bytes, limits);
+  if (options.pages !== undefined && format !== 'pdf') { throw new ImportRefused('pages', 'Only a PDF is read by pages: leave `pages` out.'); }
+  const asked = options.pages === undefined ? undefined : pagesAsked(options.pages);
   const report = new ReportBuilder();
   if (format === 'xlsx' || format === 'ods') {
     const book = format === 'xlsx' ? (await import('./xlsx.ts')).readXlsx(bytes, limits, report) : (await import('./ods.ts')).readOds(bytes, limits, report);
@@ -110,17 +142,18 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   }
   const pictures = new PictureStore(limits, report);
   const own = isZip(bytes) && (format === 'docx' || format === 'pptx' || format === 'odp') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
-  const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(options.pages === undefined ? {} : { pages: options.pages }) });
+  const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(asked === undefined ? {} : { pages: asked.range }), ...(options.cache === undefined ? {} : { cache: options.cache }) });
+  if (asked !== undefined && asked.first > (tree.pages ?? LAST)) { throw new ImportRefused('pages', `This file has ${String(tree.pages)} page${tree.pages === 1 ? '' : 's'}, so there is no page ${String(asked.first)}.`); }
 
   const look: LookHints = { ...tree.look, ...own?.look.look, ...(tree.look.toc === true ? { toc: true } : {}), ...logoOf(bytes, own?.look, limits, pictures) };
   report.add('approximated', 'diagram', { count: own?.look.diagrams ?? 0, how: 'only their words are kept' });
   report.add('dropped', 'object', { count: own?.look.objects ?? 0 });
   report.add('kept', 'header', { count: Number(look.header !== undefined) + Number(look.footer !== undefined) });
+  report.add('approximated', 'untagged', { count: Number(tree.guessed === true), how: 'told by how they look' });
   if (look.toc === true) { report.add('approximated', 'toc', { how: 'made anew from the headings' }); }
   for (const font of new Set([look.fontName, look.headingFontName])) {
     if (font !== undefined) { report.add('approximated', 'font', { how: 'the nearest of ours is used', where: font }); }
   }
-  report.add('dropped', 'page', { count: tree.scanned?.length ?? 0, how: 'pictures with no text', where: tree.scanned?.map((page) => `page ${page}`) });
   return { ...tree, content: ownBackgrounds(withBackdrops(tree.content, own?.backdrops ?? [], bytes, limits, pictures), look), format, look, pictures: pictures.all(), report: report.done() };
 }
 

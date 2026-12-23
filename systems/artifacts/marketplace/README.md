@@ -16,6 +16,11 @@ change is checked, drawn as a picture, and can be exported.
 - "Save this invoice as a template, with the client, the due date and the lines as slots."
 - "Make this month's invoice for Acme from my template."
 
+## Looking at a document
+
+**View** shows it as its exports look, light or dark, with charts and diagrams live. **Pages** shows the real pages of its
+PDF. **Source** is its Markdown.
+
 ## Templates
 
 Any artifact can be a template: slots such as `{{client}}` and `{{#each items}}` mark what changes, in every kind. The

@@ -18,6 +18,8 @@ import { deckPptx, editPart, repack } from './test-fixtures/golden.ts';
 import type { Block, ChartBlock, PlacedBlock, Slide, SlideBox } from './tree.ts';
 import type { TreeOf, WrittenImport } from './writer.ts';
 
+/** A matcher for text that holds some, typed as what it stands in for. */
+const containing = (text: string): unknown => expect.stringContaining(text);
 const SHEET = 'rec_01JSHE0000000000000000000';
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`./test-fixtures/${name}`, import.meta.url)));
 
@@ -91,6 +93,17 @@ describe('a presentation PowerPoint saved', () => {
     expect(await themed(1002)).toEqual(['one colour in place of its gradient']);
     expect(await themed(1003)).toEqual(['one colour in place of its picture']);
     expect(await backgrounds('powerpoint-review.odp', (parts) => { editPart(parts, 'styles.xml', (xml) => xml.replace(/draw:fill="solid"/g, 'draw:fill="gradient"')); }, 'odp')).toEqual(['one colour in place of its gradient']);
+  });
+
+  it('names the shapes it leaves out, and the slides that may have said something by where things stood', async () => {
+    const lines = (written: WrittenImport) => written.report.items.filter((item) => item.outcome === 'unsure' || item.thing === 'shape');
+    const line = '<p:cxnSp><p:nvCxnSpPr/></p:cxnSp>';
+    const box = (words: string) => `<p:sp><p:nvSpPr><p:nvPr/></p:nvSpPr><p:txBody><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const drawn = (more: string) => imported('review.pptx', repack(file('powerpoint-review.pptx'), (parts) => { editPart(parts, 'ppt/slides/slide2.xml', (xml) => xml.replace('</p:spTree>', `${more}</p:spTree>`)); }));
+    expect(lines((await drawn('')).written)).toEqual([{ outcome: 'unsure', thing: 'slide', count: 1, how: containing('slide 10. ') }]);
+    expect(lines((await drawn(line + box('') + box('In') + box('Out'))).written)).toEqual([
+      { outcome: 'dropped', thing: 'shape', count: 2, how: 'lines, arrows, boxes', where: ['slide 2'] }, { outcome: 'unsure', thing: 'slide', count: 1, how: containing('slide 2, slide 10. ') },
+    ]);
   });
 
   it('comes out the same from OpenDocument', async () => {

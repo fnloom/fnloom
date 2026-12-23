@@ -31,8 +31,8 @@ function recordOf(held: Held): DataRecord {
 const Body = z.record(z.string(), Json);
 const Query = z.object({ filters: z.array(z.object({ field: z.string(), value: Json.optional() })).default([]) });
 
-/** A page host over these artifacts; `outcome` answers a run (nothing by default). */
-export function previewHost(held: readonly Held[], components: SharedComponents, outcome: (fn: string, args: Json) => RunOutcome = () => ({ ok: true, output: null })): {
+/** A page host over these artifacts; `outcome` answers a run (nothing by default), `reads` a read fn (else what the sample hub knows). */
+export function previewHost(held: readonly Held[], components: SharedComponents, outcome: (fn: string, args: Json) => RunOutcome = () => ({ ok: true, output: null }), reads: (fn: string, args: Json) => Promise<Json | undefined> = () => Promise.resolve(undefined)): {
   host: PageHost; query: Record<string, string>; went: PageLocation[]; ran: Array<{ fn: string; args: Json }>; chats: ChatStart[]; notes: string[];
 } {
   const query = reactive<Record<string, string>>({});
@@ -43,7 +43,7 @@ export function previewHost(held: readonly Held[], components: SharedComponents,
   const records = held.map(recordOf);
   // as the app gives them: a page never makes a component reactive
   for (const component of Object.values(components)) { markRaw(component); }
-  const answer = (endpoint: string, body: Record<string, Json>): Json => {
+  const answer = async (endpoint: string, body: Record<string, Json>): Promise<Json> => {
     if (endpoint === 'records') {
       const { filters } = Query.parse(body['query']);
       return jsonOf({ items: records.filter((record) => record.type === body['type'] && filters.every((filter) => {
@@ -55,12 +55,14 @@ export function previewHost(held: readonly Held[], components: SharedComponents,
       const found = records.find((record) => record.id === body['id'] && record.type === body['type']);
       return found === undefined ? {} : jsonOf({ record: found });
     }
+    const read = typeof body['fn'] === 'string' ? await reads(body['fn'], body['args'] ?? null) : undefined;
+    if (read !== undefined) { return read; }
     if (body['fn'] === 'artifacts/render') { return { images: [{ uri: 'hub://resources/preview/sheet.png', page: 1, width: 800, height: 500 }], pages: 1 }; }
     return null;
   };
   const hub = client<HubWebSpec>({
     baseUrl: 'http://hub.test/api', manifest: hubWebSpec,
-    fetchImpl: async (request) => Response.json(answer(new URL(request.url).pathname.split('/').at(-1) ?? '', Body.parse(JSON.parse(await request.text())))),
+    fetchImpl: async (request) => Response.json(await answer(new URL(request.url).pathname.split('/').at(-1) ?? '', Body.parse(JSON.parse(await request.text())))),
   });
   const host: PageHost = {
     user: { id: ActorId.parse('act_ada'), kind: 'user', name: 'Ada', email: 'ada@example.test', role: 'member' },

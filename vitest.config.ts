@@ -4,7 +4,7 @@
  * - `web`: the Vue app's `*.test.ts` in happy-dom.
  * - `live`: `*.live.test.ts`, which call real services (OpenRouter with `OPENROUTER_API_KEY`, GPT-6 Luna). They are skipped by `npm test`; run them with `npm run test:live`.
  * - `e2e`: `e2e/*.e2e.test.ts`, the whole stack booted by `e2e/global-setup.ts` with GPT-6 Luna; `npm run e2e`.
- * - `browser`: `e2e/*.browser.test.ts`, a hub of its own and headless Chrome (the installable app); `npm run test:browser`.
+ * - `browser`: `e2e/*.browser.test.ts`, headless Chrome (the installable app on a hub of its own, a page artifact under the app's policy); `npm run test:browser`.
  * - `updates`: `e2e/updates/*.test.ts`, two hub processes side by side on one data folder; `npm run test:updates`.
  */
 import vue from '@vitejs/plugin-vue';

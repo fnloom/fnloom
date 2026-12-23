@@ -18,7 +18,7 @@ import {
 } from '../../shared/sheet.ts';
 import { bordersOf, formatLayers, hiddenOf, layLook, linkTarget, mergeAreas, runsOf, sheetLooks, type CellLook, type Layer } from '../../shared/sheet-look.ts';
 import { numberFormat, type CellBorder } from '../../shared/sheet-style.ts';
-import { ReportBuilder } from '../import/report.ts';
+import { ReportBuilder, reportResults, type Result } from '../import/report.ts';
 import { excelIconSets, readRules, withRules, type ResolveColour } from './rules.ts';
 import { chartNotes, chartParts } from './xlsx-charts.ts';
 import { addExtras, MAX_UNLOCKED_CELLS, readExtras, type SheetExtras } from './xlsx-extras.ts';
@@ -445,6 +445,7 @@ export function fromXlsx(bytes: Uint8Array, report = new ReportBuilder()): { boo
     // a theme's colour, or one written with its own hash
     const colour: ResolveColour = (color) => { const hex = color === undefined ? '' : typeof color === 'string' ? color : user.resolveColor(color); return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : undefined; };
     const unread: string[] = [];
+    const results: Result[] = [];
     let formulas = 0;
     const props = model.getWorksheetsProperties();
     const sheets: SheetData[] = props.map((prop) => ({ name: prop.name, cells: {} }));
@@ -460,7 +461,10 @@ export function fromXlsx(bytes: Uint8Array, report = new ReportBuilder()): { boo
       const kept = extras[sheet]?.cached.get(a1({ row, col }));
       const type: number = model.getCellType(sheet, row, col);
       if (formula !== null && formula !== '' && type === ERROR_TYPE && kept !== undefined) { input = kept; unread.push(`${target.name}!${a1({ row, col })}`); }
-      else if (formula !== null && formula !== '') { input = formula.startsWith('=') ? formula : `=${formula}`; formulas += 1; }
+      else if (formula !== null && formula !== '') {
+        input = formula.startsWith('=') ? formula : `=${formula}`; formulas += 1;
+        if (kept !== undefined) { results.push({ where: `${target.name}!${a1({ row, col })}`, held: kept, made: value }); }
+      }
       else if (typeof value === 'number' || typeof value === 'boolean') { input = value; }
       else if (typeof value === 'string' && value !== '') { input = /^[=']/.test(value) || parseNumber(value) !== undefined ? `'${value}` : value; }
       if (input !== undefined) { target.cells[a1({ row, col })] = input; }
@@ -531,6 +535,7 @@ export function fromXlsx(bytes: Uint8Array, report = new ReportBuilder()): { boo
     report.add('kept', 'formula', { count: formulas });
     report.add('kept', 'name', { count: Object.keys(names).length });
     report.add('approximated', 'formula', { count: unread.length, how: 'kept as its last value, which ours can\'t work out', where: unread.slice(0, MAX_NAMED) });
+    reportResults(report, results);
     report.add('approximated', 'hidden-sheet', { count: hidden.length, how: 'shown like the others', where: hidden });
     return { book: { sheets, ...(Object.keys(names).length > 0 ? { names } : {}) } };
   });

@@ -38,8 +38,8 @@ export interface Grid {
 /** What a `:::table` says. */
 export interface TableSpec {
   readonly look?: TableLook;
-  /** Each column's part of the width (they add up to 1). */
-  readonly widths?: readonly number[];
+  /** Each column's part of the width (they add up to 1): what it asks for, else by what the columns hold. */
+  readonly widths: readonly number[];
   readonly grid: Grid;
   /** What else stands in the container, after the table. */
   readonly rest: readonly RootContent[];
@@ -167,5 +167,5 @@ export function tableOf(node: ContainerDirective): TableSpec | undefined {
   const grid = gridOf(table, headerRows(node));
   const look = TABLE_LOOKS.find((one) => one === attribute(node, 'look')?.toLowerCase());
   const widths = fitWidths(readWidths(attribute(node, 'widths')), grid.columns);
-  return { grid, rest: content.filter((child) => child !== table), ...(look === undefined ? {} : { look }), ...(widths === undefined ? {} : { widths }) };
+  return { grid, rest: content.filter((child) => child !== table), widths: widths ?? contentWidths(grid), ...(look === undefined ? {} : { look }) };
 }

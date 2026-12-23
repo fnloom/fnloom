@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Formats that are binary by nature. Everything else must be free of NUL bytes. */
-const BINARY = /\.(docx|dotx|pptx|potx|xlsx|xltx|odt|ods|odp|epub|png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|br|7z|wasm|node|exe|dll|so|dylib|bin|dat|mp[34]|wav|ogg|webm|mov|m4a|sqlite|db|glb|gguf|onnx|jar|class|p12|pfx|der|keystore)$/i;
+const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|br|7z|wasm|node|exe|dll|so|dylib|bin|dat|mp[34]|wav|ogg|webm|mov|m4a|sqlite|db|glb|gguf|onnx|jar|class|p12|pfx|der|keystore|do[ct][xm]|xls[xm]|xltx|ppt[xm]|potx|od[tsp]|epub|jp2|g4)$/i;
 const git = (args, options) => execFileSync('git', args, { maxBuffer: 1 << 30, ...options });
 const mode = process.argv[2];
 const bad = new Set();

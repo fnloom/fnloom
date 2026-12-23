@@ -12,13 +12,14 @@ import { readChart, type ChartPart } from './charts.ts';
 import type { LookFacts } from './docx-look.ts';
 import { readXml, type Budget } from './limits.ts';
 import { at, EMU, find, fontHints, kids, mainPart, num, pickedAccent, readTheme, relations, walk, type Theme } from './ooxml.ts';
-import { backdropOf, slideFacts } from './pptx-slides.ts';
+import { backdropOf, slideDrawing, slideFacts, type Drawn } from './pptx-slides.ts';
 import type { RunningLine } from './tree.ts';
 
 export interface PptxFacts extends LookFacts {
   /** The slides with animations, by number. */
   readonly animated: readonly number[];
   readonly slides: readonly SlideFacts[];
+  readonly drawn: readonly Drawn[];
   /** The part of the picture behind each slide. */
   readonly backdrops: ReadonlyArray<string | undefined>;
   readonly charts: ReadonlyMap<string, ChartPart>;
@@ -53,7 +54,7 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
     const behind = (from: string | undefined, of: Element | undefined) => { const id = backdropOf(of); return id === undefined || from === undefined ? undefined : relations(parts, from, budget).find((rel) => rel.id === id)?.path; };
     const plain = at(root, 'p:cSld/p:bg') === undefined;
     const bare = plain && at(parents.layout, 'p:cSld/p:bg') === undefined;
-    return { layout, facts: slideFacts(root, parents), backdrop: behind(path, root) ?? (plain ? behind(layout, parents.layout) : undefined) ?? (bare ? behind(next(layout, 'slideMaster'), parents.master) : undefined), ...readSlide(root) };
+    return { layout, facts: slideFacts(root, parents), shapes: slideDrawing(root), backdrop: behind(path, root) ?? (plain ? behind(layout, parents.layout) : undefined) ?? (bare ? behind(next(layout, 'slideMaster'), parents.master) : undefined), ...readSlide(root) };
   });
   const uses = new Map<string, number>();
   for (const { layout } of slides) { if (layout !== undefined) { uses.set(layout, (uses.get(layout) ?? 0) + 1); } }
@@ -92,7 +93,7 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
     ...(logo === undefined ? {} : { logo }),
     diagrams: slides.reduce((sum, one) => sum + one.diagrams, 0), objects: slides.reduce((sum, one) => sum + one.objects, 0),
     animated: slides.flatMap((one, i) => one.animated ? [i + 1] : []),
-    slides: slides.map((one) => one.facts), backdrops: slides.map((one) => one.backdrop),
+    slides: slides.map((one) => one.facts), drawn: slides.map((one) => one.shapes), backdrops: slides.map((one) => one.backdrop),
     charts: new Map(Object.keys(parts).filter((path) => /^ppt\/charts\/chart\d*\.xml$/.test(path)).map((path) => [path.slice(path.lastIndexOf('/') + 1), readChart(readXml(parts, path, budget), (name) => colours.named(name))])),
     newCharts: slides.reduce((sum, one) => sum + one.newCharts, 0),
     groups: [...walk(show)].filter((one) => one.name === 'p14:section').map((one) => one.attribs['name'] ?? '').filter((name) => name !== '' && name !== 'Default Section'),

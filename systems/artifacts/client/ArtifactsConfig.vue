@@ -70,6 +70,13 @@ const advancedOpen = ref(config.value.readLines !== undefined || config.value.ma
       />
     </ConfigSection>
 
+    <ConfigSection title="Reading files with a model" about="A model can read an imported file’s scanned pages and tidy its structure." icon="sparkles" testid="artifacts-reading">
+      <ConfigNumber
+        :model-value="config.askOver" label="Ask first over" help="The person agrees before a model does work estimated over this. 0 asks every time." suffix="dollars" :fallback="machine.askOver" :min="0" :max="1000"
+        :problem="at('askOver')" testid="artifacts-ask-over" @update:model-value="set('askOver', $event)"
+      />
+    </ConfigSection>
+
     <ConfigAdvanced v-model:open="advancedOpen" summary="How much the chat reads at once, how big an artifact may be, and how many problems a check lists." testid="artifacts-advanced">
       <ConfigNumber
         :model-value="config.readLines" label="Lines read at once" help="When the chat names no limit." suffix="lines" :fallback="machine.readLines" :min="10" :max="2000"

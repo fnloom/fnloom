@@ -7,6 +7,7 @@
 import type { Document } from 'domhandler';
 import { strFromU8, unzipSync, type Unzipped } from 'fflate';
 import { parseDocument } from 'htmlparser2';
+import type { FrameLimits } from './frame.ts';
 
 export interface ImportLimits {
   /** The file itself, in bytes. */
@@ -31,7 +32,11 @@ export const IMPORT_LIMITS: ImportLimits = {
   pictures: 300, pictureBytes: 20 * MB, allPictureBytes: 100 * MB, picturePixels: 40_000_000,
 };
 
-export const REFUSALS = ['too-big', 'too-slow', 'memory', 'password', 'unreadable', 'unsupported'] as const;
+/** What crosses to the process a file is read in, and back: the file, then its tree and pictures. */
+export const JOB_LIMITS: FrameLimits = { json: MB, bytes: IMPORT_LIMITS.fileBytes + MB };
+export const ANSWER_LIMITS: FrameLimits = { json: 64 * MB, bytes: IMPORT_LIMITS.allPictureBytes + MB };
+
+export const REFUSALS = ['too-big', 'too-slow', 'memory', 'password', 'unreadable', 'unsupported', 'pages', 'no-process'] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
 /** A file that can't be imported, and why, in words for the person. */

@@ -39,7 +39,7 @@ function linesOf(blocks: readonly Block[], context: InlineContext): PhrasingCont
         context.report.add('approximated', 'table', { how: 'inside a cell: its words are kept in it' });
         return block.rows.map((row) => row.flatMap((cell, index) => [...(index === 0 ? [] : [text(', ')]), ...joined(linesOf(cell.blocks, context))]));
       case 'chart': return block.title === undefined ? [] : [[text(cleanText(block.title))]];
-      case 'rule': case 'page-break': case 'section': return [];
+      case 'rule': case 'page-break': case 'section': case 'scan': return [];
     }
   });
 }

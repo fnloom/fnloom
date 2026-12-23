@@ -457,8 +457,8 @@ Say in one or two sentences what this system is for and who would use it.
   },
   "dependencies": {
     "@ayepi/env": "^0.11.0",
-    "@fnloom/core": "^0.14.1 || 0.0.0",
-    "@fnloom/sdk": "^0.14.1 || 0.0.0",
+    "@fnloom/core": "^0.14.2 || 0.0.0",
+    "@fnloom/sdk": "^0.14.2 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
   },
@@ -468,7 +468,7 @@ Say in one or two sentences what this system is for and who would use it.
     "@vue/test-utils": "^2.4.6",
     "happy-dom": "^20.14.6",
     "typescript": "~5.9",
-    "vite": "^8.3.6",
+    "vite": "~8.3.8",
     "vitest": "^5.1.0"
   }
 }
@@ -14374,9 +14374,17 @@ visuals, pager, drill and row actions; `keepLook` lets Settings keep the look pi
 `ResultControls`, is where the renderer draws its own controls and runs the result again with other args, as the
 widgets system's chips do; `client({ resultItems })` adds an item to plain result tables' menus), and with the app's controls,
 `inject(APP_COMPONENTS)` (the same `SharedComponents` a page has as `host.components`). In a chat, `inject(CHAT_HOST)` asks the agent
-(`ask(text, send)`), waits for a run the renderer started to end (`settled(run)` gives a `RunOutcome`) and moves the app
-(`navigate(path)`). The widgets system draws a `make_widget` proposal's card with Save this way, and a saved widget's
+(`ask(text, send)`), waits for a run the renderer started to end (`settled(run)` gives a `RunOutcome`), moves the app
+(`navigate(path)`) and reads quietly (`read?.(fn, args)`: a read fn's output as the person, with no run in the chat and
+nothing told to the agent, for what a renderer draws; it is optional, so draw without it when it is absent). The widgets system draws a `make_widget` proposal's card with Save this way, and a saved widget's
 result by its kind.
+
+**HTML with scripts.** HTML in a frame's `srcdoc` (or a `blob:` or `data:` URL) is held to the app's content security
+policy, so its scripts never run there. To run HTML nobody vouched for, frame the hub's sandbox page:
+`<iframe :src="SANDBOX_PAGE_PATH" :sandbox="SANDBOX_PAGE_SANDBOX" @load="…">` (both from `@fnloom/core`), and on the
+frame's **first** `load` only, `contentWindow.postMessage(html, '*')`. It writes that one message over itself, under a
+policy with inline scripts, no network and an opaque origin. Never listen for `message` events from it, and never add
+`allow-same-origin`. For HTML that needs no scripts, use `srcdoc` with `sandbox=""`.
 
 **Inputs** are editors (and, read-only, viewers) of a named type, used wherever the chat draws a value of it: `!` forms,
 handler prompts, config forms, run cards, mention cards. They work with `v-model`: emit `update:modelValue` with a whole
@@ -15489,10 +15497,16 @@ interface ChatHost {
    * reads) and a note. False when it couldn't.
    */
   attach(picture: ContentRef | ResourceUri, options?: AttachOptions): Promise<boolean>;
+  /**
+   * Read a read fn's output as the person, outside the chat: no run shows in it and the agent isn't told, so a
+   * renderer can fetch what it draws. A fn that isn't a read is refused, and a failed one rejects. Absent on a chat
+   * with no hub to read from (a preview of a renderer).
+   */
+  readonly read?: ((fn: QualifiedName, args: Readonly<Record<string, Json>>) => Promise<Json>) | undefined;
 }
 ```
 
-Refers to: [`ContentRef`](#core-contentref), [`ResourceUri`](#core-resourceuri), [`RunId`](#core-runid).
+Refers to: [`ContentRef`](#core-contentref), [`Json`](#core-json), [`QualifiedName`](#core-qualifiedname), [`ResourceUri`](#core-resourceuri), [`RunId`](#core-runid).
 
 #### `RunOutcome`
 
@@ -18054,7 +18068,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.14.1";
+const SDK_VERSION: "0.14.2";
 ```
 
 #### `hubRangeFor`

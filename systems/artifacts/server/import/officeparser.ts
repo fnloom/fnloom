@@ -1,5 +1,6 @@
 /**
- * officeparser's tree → ours. officeparser reads every format we import; its node types stay in this file. What it
+ * officeparser's tree → ours. officeparser reads every format we import; its node types stay in this file (and in
+ * `pdf-structure.ts`, which puts a PDF's pages right first). What it
  * says once per run or paragraph is gathered here into what a document is made of: its flat list paragraphs into nested
  * lists, repeated run colours into the text's own, a shape's paragraphs into one placed block.
  */
@@ -12,7 +13,9 @@ import type { TableShape } from './docx-look.ts';
 import { ImportRefused, megabytes } from './limits.ts';
 import { EMU, find, fontHints, nearBlack, nearestFont, num, pageSetup, pickedAccent } from './ooxml.ts';
 import { lineKey } from './pptx-slides.ts';
-import { clip } from './report.ts';
+import { pdfFilesIn } from './pdf-assets.ts';
+import { structurePdf, type PdfChanges, type PdfStructure } from './pdf-structure.ts';
+import { clip, type ReportBuilder } from './report.ts';
 import type { Align, Block, Comment, Float, Inline, ListItem, LookHints, Note, PageSetup, PicturePlace, PlacedBlock, RunLook, RunningLine, Slide, Table, TableCell } from './tree.ts';
 
 type NodeOf<Type extends OfficeContentNode['type']> = Extract<OfficeContentNode, { type: Type }>;
@@ -22,19 +25,38 @@ export async function readWithOfficeParser(input: AdapterInput): Promise<Adapted
   const { format, limits } = input;
   const { parseOffice } = await import('officeparser');
   let ast: OfficeParserAST;
+  const files = format !== 'pdf' || input.cache === undefined ? undefined : pdfFilesIn(input.cache);
   try {
     ast = await parseOffice(input.bytes, {
       fileType: format, extractAttachments: true, includeRawContent: true, includeBreakNodes: true, ignoreSlideMasters: true,
-      // never fetch anything, and never start a process: the worker thread's own limits hold a PDF that misbehaves
+      // never fetch anything, and never start a process: the limits on this one (`process.ts`) hold a PDF that misbehaves
       allowRemoteAssets: false, ocr: false,
       decompressionLimits: { maxUncompressedBytes: limits.unpackedBytes, maxZipEntries: limits.parts, maxXmlElements: limits.elements, maxTableCells: limits.tableCells },
       ...(format === 'pdf' ? { pdfParserConfig: { separateProcess: false, maxImagePixels: limits.picturePixels, ...(input.pages === undefined ? {} : { pageRange: input.pages }) } } : {}),
+      ...(files === undefined ? {} : { pdfCMapUrl: files.maps, pdfDecoderUrl: files.decoders }),
     });
   } catch (error) {
     throw refusal(error, limits.unpackedBytes);
   }
   for (const issue of ast.warnings) { reportIssue(issue, input); }
-  return new Reader(ast, input).read();
+  if (format !== 'pdf') { return new Reader(ast, input).read(); }
+  const pdf = structurePdf(ast.content, [...ast.auxiliary?.headers ?? [], ...ast.auxiliary?.footers ?? []], ast.metadata.pages ?? 0, new Set(ast.warnings.flatMap((issue) => issue.code.startsWith('IMAGE_') && issue.page !== undefined ? [issue.page] : [])));
+  if (input.pages !== undefined) { input.report.add('dropped', 'page', { count: (ast.metadata.pages ?? 0) - ast.content.filter((node) => node.type === 'page').length, how: 'not asked for' }); }
+  reportChanges(pdf.changed, input.report);
+  return new Reader({ ...ast, content: pdf.content }, input, pdf).read();
+}
+
+/** Said of every PDF: what its reader can't see, so whether this one has any isn't known. */
+const PDF_UNSURE = 'Not brought over from any PDF: highlights and underlines, the colour of single words in a paragraph, and where a box of text stood. If this file has them, compare the document with it.';
+/** What a PDF's pages showed that came over in another form, and what no PDF says well enough to know. */
+function reportChanges({ links, formulas, floats, merged, headings }: PdfChanges, report: ReportBuilder): void {
+  const on = (pages: readonly number[]) => ({ count: pages.length, where: pages.map((page) => `page ${String(page)}`) });
+  report.add('dropped', 'link', { how: 'led to another place in the file, now plain text', ...on(links) });
+  report.add('dropped', 'heading', { count: headings.length, how: 'held only the printed table of contents', where: headings.map((words) => `"${clip(words, 60)}"`) });
+  report.add('approximated', 'math', { how: 'kept as plain text, not as a formula', ...on(formulas) });
+  report.add('approximated', 'float', { how: 'put on its own, not beside the text', ...on(floats) });
+  report.add('approximated', 'table', { how: 'some rows have fewer cells than others, so cells that were merged may stand apart', ...on(merged) });
+  report.add('unsure', 'content', { how: PDF_UNSURE });
 }
 
 /** An error of officeparser's as a refusal in plain words. */
@@ -53,6 +75,8 @@ function reportIssue(issue: OfficeIssue, { report }: AdapterInput): void {
   const where = issue.page === undefined ? undefined : `page ${issue.page}`;
   if (/^IMAGE_|^ATTACHMENT_/.test(code)) { report.add('dropped', 'picture', { how: 'could not be read', where }); }
   if (/LIMIT_EXCEEDED$/.test(code)) { report.add('dropped', 'content', { how: 'the file is very large, so its end was left out', where }); }
+  if (code === 'PDF_ASSET_UNAVAILABLE') { report.add('dropped', 'content', { how: 'its fonts or pictures need a file of the PDF reader that is not here', where }); }
+  if (code === 'PDF_TEXT_ENCODING_SUSPECT' || code === 'PDF_FONT_UNMAPPED') { report.add('approximated', 'page', { how: 'a font there doesn\'t say which letters it shows, so some words may read wrong', where }); }
   if (code === 'PAGE_LOAD_FAILED') { report.add('dropped', 'page', { how: 'could not be read', where }); }
   if (code === 'ALT_CHUNK_NOT_READ' || code === 'CONTENT_PART_NOT_READ') { report.add('dropped', 'content', { how: 'a file embedded in it could not be read', where }); }
 }
@@ -70,14 +94,18 @@ class Reader {
   readonly #monoText: boolean;
   /** The shape the file itself gives each table; none when its tables don't line up with the tree's. */
   readonly #shapes: ReadonlyMap<OfficeContentNode, TableShape>;
+  /** What a PDF's pages say, worked out from where its lines stand. */
+  readonly #pdf: PdfStructure | undefined;
   #where: string | undefined;
   #toc = false;
   /** A deck's small print and whether it numbers its slides, as its slides show them. */
   #footer: string | undefined;
   #numbered = false;
 
-  constructor(ast: OfficeParserAST, input: AdapterInput) {
+  constructor(ast: OfficeParserAST, input: AdapterInput, pdf?: PdfStructure) {
     this.#ast = ast;
+    this.#pdf = pdf;
+    this.#toc = pdf?.toc === true;
     this.#input = input;
     this.#files = new Map(ast.attachments.map((file) => [file.name, file]));
     const runs = survey(ast.content);
@@ -90,16 +118,14 @@ class Reader {
   read(): AdaptedTree {
     const { metadata, type, content } = this.#ast;
     const deck = type === 'pptx' || type === 'odp';
-    // a page with a picture that couldn't be taken out is one too, but an empty page isn't
-    const unread = new Set(this.#ast.warnings.filter((issue) => issue.code.startsWith('IMAGE_')).map((issue) => issue.page));
-    const scanned = content.flatMap((node) => node.type === 'page' && textOf(node) === '' && (has(node, 'image') || unread.has(node.metadata?.pageNumber)) ? [node.metadata?.pageNumber ?? 0] : []);
     const read = deck ? { kind: 'deck' as const, slides: this.#slides(content) } : { kind: 'document' as const, blocks: this.#blocks(content) };
     if (read.kind === 'document') { this.#count(read.blocks); }
     for (const note of this.#notes.values()) { this.#input.report.add('kept', 'footnote'); this.#count(note.blocks); }
     return {
       ...(metadata.title === undefined || metadata.title === '' ? {} : { title: metadata.title }), ...(metadata.author === undefined || metadata.author === '' ? {} : { author: metadata.author }),
       ...(metadata.language === undefined ? {} : { language: metadata.language }),
-      content: read, notes: [...this.#notes.values()], comments: [...this.#comments.values()], look: this.#look(deck), ...(scanned.length === 0 ? {} : { scanned }),
+      content: read, notes: [...this.#notes.values()], comments: [...this.#comments.values()], look: this.#look(deck),
+      ...(type !== 'pdf' || metadata.pages === undefined ? {} : { pages: metadata.pages }), ...(this.#pdf === undefined || this.#ast.metadata.nativeProperties?.['tagged'] === true ? {} : { guessed: true as const }),
     };
   }
 
@@ -112,7 +138,8 @@ class Reader {
         ...(this.#footer === undefined ? {} : { footer: { left: this.#footer } }), ...(this.#numbered ? { slideNumbers: true } : {}),
       };
     }
-    const page = setup === undefined ? undefined : pageOf(setup);
+    const page = setup === undefined ? undefined : pageOf(this.#pdf?.margins === undefined ? setup : { ...setup, margin: this.#pdf.margins });
+    if (this.#pdf !== undefined) { return this.#pdfLook(this.#pdf, page); }
     const header = this.#running(this.#ast.auxiliary?.headers);
     const footer = this.#running(this.#ast.auxiliary?.footers);
     return {
@@ -120,6 +147,26 @@ class Reader {
       ...(setup?.differentFirstPage === true ? { differentFirstPage: true } : {}), ...(this.#toc ? { toc: true } : {}),
       ...(this.#textColour === undefined || nearBlack(this.#textColour) ? {} : { text: this.#textColour }),
     };
+  }
+
+  /** A PDF's look: its page and running lines, and the size, fonts and heading colour its words have. */
+  #pdfLook(pdf: PdfStructure, page: PageSetup | undefined): LookHints {
+    const name = (font: string | undefined) => font?.replace(/^[A-Z]{6}\+/, '').replace(/[-,](?:Bold|Italic|Light|Regular|Medium|Semibold|MT|PS).*$/i, '');
+    const accent = pickedAccent(pdf.headingColour);
+    return {
+      ...(page === undefined ? {} : { page }), ...(pdf.header === undefined ? {} : { header: pdf.header }), ...(pdf.footer === undefined ? {} : { footer: pdf.footer }),
+      ...(pdf.bareFirstPage ? { differentFirstPage: true } : {}), ...(pdf.toc ? { toc: true } : {}), ...(accent === undefined ? {} : { accent }),
+      ...fontHints(name(pdf.font), name(pdf.headingFont)), ...(pdf.size === undefined ? {} : { size: pdf.size }),
+    };
+  }
+
+  /** A page: its blocks, or a scan. */
+  #page(node: NodeOf<'page'>): Block[] {
+    const page = node.metadata?.pageNumber ?? 0;
+    this.#where = `page ${page}`;
+    if (this.#pdf?.scanned.includes(page) !== true) { return this.#blocks(node.children ?? []); }
+    const pictures = [...imagesIn(node)].flatMap((image) => this.#picture(image)?.picture ?? []);
+    return [{ kind: 'scan', page, pictures: [...new Set(pictures)] }];
   }
 
   /** The first header (or footer) most pages show, as one line. */
@@ -202,7 +249,7 @@ class Reader {
       case 'code': return node.metadata?.math === undefined ? [{ kind: 'code', text: node.text ?? '', ...(node.metadata?.language === undefined ? {} : { language: node.metadata.language }) }] : [{ kind: 'math', tex: node.text ?? '' }];
       case 'admonition': return [{ kind: 'callout', tone: node.metadata?.admonitionType ?? 'note', ...(node.metadata?.title === undefined ? {} : { title: node.metadata.title }), blocks: this.#blocks(node.children ?? []) }];
       case 'drawing': return this.#drawing(node);
-      case 'page': this.#where = `page ${node.metadata?.pageNumber ?? 0}`; return this.#blocks(node.children ?? []);
+      case 'page': return this.#page(node);
       case 'text': case 'image': return this.#inParagraph([node], (inlines) => [{ kind: 'paragraph', inlines }]);
       case 'embed': return node.metadata?.url === undefined ? [] : [{ kind: 'paragraph', inlines: [{ kind: 'text', text: node.metadata.label ?? node.metadata.url, link: node.metadata.url }] }];
       // a definition's term in bold, then what it means; a disclosure as it reads when open
@@ -484,7 +531,7 @@ class Reader {
         case 'math': report.add('kept', 'math'); break;
         case 'section': report.add('kept', 'section'); break;
         case 'box': case 'callout': this.#count(block.blocks); break;
-        case 'chart': case 'code': case 'rule': case 'page-break': break;
+        case 'chart': case 'code': case 'rule': case 'page-break': case 'scan': break;
       }
     }
   }
@@ -585,14 +632,20 @@ function drawnLook(content: readonly OfficeContentNode[]): LookHints {
   return { ...fontHints(fontOf(all.filter((node) => node.type !== 'heading')), fontOf(titles)), ...(background === undefined ? {} : { background: { kind: 'solid', color: background } }), ...(accent === undefined ? {} : { accent }) };
 }
 
+/** Whether a node is of a type, or holds one. */
+function has(node: OfficeContentNode, type: OfficeContentNode['type']): boolean {
+  return node.type === type || (node.children ?? []).some((child) => has(child, type));
+}
+
 /** A node's text, trimmed. */
 function textOf(node: OfficeContentNode): string {
   return (node.text ?? (node.children ?? []).map(textOf).join(' ')).trim();
 }
 
-/** Whether a node holds one of a type. */
-function has(node: OfficeContentNode, type: OfficeContentNode['type']): boolean {
-  return node.type === type || (node.children ?? []).some((child) => has(child, type));
+/** The pictures under a node, in order. */
+function* imagesIn(node: OfficeContentNode): Generator<NodeOf<'image'>> {
+  if (node.type === 'image') { yield node; }
+  for (const child of node.children ?? []) { yield* imagesIn(child); }
 }
 
 /** A header's words, its page fields as `{page}` and `{pages}`. */

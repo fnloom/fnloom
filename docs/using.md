@@ -583,8 +583,8 @@ happens, each message with who wrote it.
   keeps them); the finished pictures stay.
 - **Documents, diagrams, sheets, decks and pages:** `fnloom system install artifacts` adds the artifacts system: ask
   for a report, plan, letter, diagram, budget or tracker spreadsheet, slide deck, or a small web page or tool to keep,
-  and it lands in your **Artifacts** page. There you edit the source beside a live preview (a deck as slides, a web
-  page running in a locked-down frame with no network), edit a spreadsheet in a simple grid (click a cell, type a
+  and it lands in your **Artifacts** page. There you see it live (a document as its exports look, a deck as slides, a web
+  page running in a locked-down frame with no network), edit its source, edit a spreadsheet in a simple grid (click a cell, type a
   value or a formula, Enter; a dropdown cell offers its choices and refuses anything else), see versions, and download: documents as PDF, Word, HTML or Markdown; diagrams as SVG,
   PNG or PDF; sheets as Excel (XLSX), CSV or a picture; decks as PowerPoint (editable), PDF or HTML; pages as HTML.
   **Share** puts a copy in the shared library everyone sees (switch the page to **Shared**); others use **Copy to
@@ -598,20 +598,34 @@ happens, each message with who wrote it.
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
   numbered headings ("make it a formal report with a title page and page numbers"). In the
   text: pictures at a size, on a side with the text beside them, with numbered captions; tables with a look, column
-  widths and merged cells; coloured boxes, columns, alignment and spacing. A Markdown export turns all of that into
-  plain Markdown that reads well anywhere; ask for the source to keep it exactly as it is. The Word file keeps them as
+  widths and merged cells; coloured boxes, columns, alignment and spacing. **View** shows the document as its
+  exports look, in the app's light or dark, with its charts and diagrams live, pictures that open large and links and
+  contents that work; **Pages** shows the real pages of the PDF, as last saved. The **Markdown** download turns the layout
+  into plain Markdown that reads well anywhere; **Markdown (source)** keeps the document exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
   OpenDocument, RTF, EPUB, PDF and Markdown files become documents, PowerPoint and OpenDocument presentations decks,
   Excel, OpenDocument and CSV spreadsheets sheets, HTML files pages, Mermaid files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, page setup, header and
   footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
   changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
-  gives its text only for now. A presentation (`.pptx`, `.potx`, `.odp`) keeps its titles, bullets, tables, pictures,
+  keeps its headings, columns in reading order, lists, tables, footnotes, links, pictures, and its header and footer:
+  exactly when the program that made it tagged them, else as well as the look of the page tells, so check the tables.
+  Its report also names, under **Check against the file**, what no PDF tells us (highlights, underlines, the colour of
+  single words). When the machine the hub runs on has no font for a file's letters (Chinese, Japanese, Korean, Thai), the
+  report says they are empty boxes in Pages, the PDF and pictures; the View and a Word file show them in your own fonts.
+  Ask for some of its pages only ("import pages 10 to 40"). **Scanned pages** come in as pictures, and the model an
+  admin picked for text in images (**Settings → Models**) reads their text; check names and numbers against the
+  pictures, which stay in the document's versions. Without such a model they stay pictures until there is one. When
+  the structure came out poor, **Ask the agent to tidy** on the import's card: a model puts headings, lists and tables
+  right, and any part that comes back with other words is left as it was. Either is asked of you first when it should
+  cost over 25 cents (an admin can change that on the artifacts system's page).
+  A presentation (`.pptx`, `.potx`, `.odp`) keeps its titles, bullets, tables, pictures,
   speaker notes, links and slide size, with its colours, fonts, logo and footer as the deck's own; its charts become ours,
   and their numbers a sheet beside the deck that you can change. Shapes, SmartArt and animations have no match here:
   their words are kept as text, and slides are laid out our way, not to the millimetre. A spreadsheet (`.xlsx`, `.xltx`,
   `.ods`) keeps its formulas, formats, tables, colours that follow the values, dropdowns and limits, notes and charts (an
-  `.ods` without the colours that follow the values). A formula we can't work out keeps its last value. Macros are never
+  `.ods` without the colours that follow the values). A formula we can't work out keeps its last value, and one that comes to
+  something else than the file says is named under **Check against the file**, as are slides drawn with boxes of their own. Macros are never
   run, and nothing outside the file is fetched. Save an old `.ppt` or `.xls` as `.pptx` or `.xlsx` first.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
   (even a gradient), text and title colours, fonts and size; a footer, slide numbers and a logo on every slide; per-slide

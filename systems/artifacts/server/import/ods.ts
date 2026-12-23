@@ -14,7 +14,7 @@ import { odfRange } from './charts.ts';
 import { ImportRefused, openZip, readXml, type Budget, type ImportLimits } from './limits.ts';
 import { odfCharts, odfPoints } from './odp-look.ts';
 import { find, isMarkup, kids, num, walk } from './ooxml.ts';
-import type { ReportBuilder } from './report.ts';
+import { reportResults, type ReportBuilder, type Result } from './report.ts';
 import { withCharts, type PlacedChart } from './sheet-charts.ts';
 
 /** The most sheets a workbook of ours has. */
@@ -85,16 +85,25 @@ function frozenPanes(settings: ParentNode | undefined, sheets: readonly SheetDat
   }
 }
 
-/** Formulas our engine gives an error for, where the file has a value: the value instead. */
+/**
+ * Formulas our engine gives an error for, where the file has a value: the value instead. They are worked out here even
+ * when the file has no values, so that one made to take all the memory does so in the process it is read in.
+ */
 function settle(book: Workbook, kept: ReadonlyArray<readonly Kept[]>, report: ReportBuilder): Workbook {
-  if (kept.every((one) => one.length === 0)) { return book; }
   const evaluated = evaluate(book);
+  const results: Result[] = [];
   book.sheets.forEach((sheet, index) => {
-    const unread = (kept[index] ?? []).filter(({ key }) => evaluated.sheets[index]?.cells.get(key)?.error !== undefined);
+    const at = (key: string) => evaluated.sheets[index]?.cells.get(key);
+    const unread: Kept[] = [];
+    for (const one of kept[index] ?? []) {
+      const made = at(one.key);
+      if (made?.error !== undefined) { unread.push(one); } else { results.push({ where: `${sheet.name}!${one.key}`, held: one.value, made: made?.value }); }
+    }
     for (const { key, value } of unread) { sheet.cells[key] = value; }
     report.add('kept', 'formula', { count: (kept[index]?.length ?? 0) - unread.length });
     report.add('approximated', 'formula', { count: unread.length, how: 'kept as its last value, which ours can\'t work out', where: unread.slice(0, 5).map(({ key }) => `${sheet.name}!${key}`) });
   });
+  reportResults(report, results);
   return book;
 }
 

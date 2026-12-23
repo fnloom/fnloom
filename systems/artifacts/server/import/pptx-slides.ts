@@ -128,6 +128,39 @@ export function backdropOf(root: Element | undefined): string | undefined {
   return find(at(root, 'p:cSld/p:bg/p:bgPr/a:blipFill'), 'a:blip')?.attribs['r:embed'];
 }
 
+/** A slide's drawing: its shapes without words (lines, arrows, boxes) and whether its words stand in shapes put anywhere. */
+export interface Drawn {
+  readonly wordless: number;
+  readonly free: boolean;
+}
+/** As many boxes of words on one slide, beside its title and text, are a drawing. */
+const MANY_BOXES = 4;
+const drawnOf = (lines: number, wordless: number, boxes: number): Drawn => ({ wordless: lines + wordless, free: boxes >= MANY_BOXES || (lines > 0 && boxes > 1) });
+
+/** What is drawn on a PowerPoint slide. */
+export function slideDrawing(slide: Element | undefined): Drawn {
+  let [lines, wordless, boxes] = [0, 0, 0];
+  for (const one of walk(at(slide, 'p:cSld/p:spTree'))) {
+    if (one.name === 'p:cxnSp') { lines += 1; }
+    if (one.name === 'p:sp' && holderOf(one) === undefined) { if (lineKey(textContent(at(one, 'p:txBody') ?? [])) === '') { wordless += 1; } else { boxes += 1; } }
+  }
+  return drawnOf(lines, wordless, boxes);
+}
+
+const ODP_LINES = new Set(['draw:line', 'draw:connector', 'draw:measure']);
+const ODP_SHAPES = new Set(['draw:custom-shape', 'draw:rect', 'draw:ellipse', 'draw:circle', 'draw:path', 'draw:polygon', 'draw:polyline', 'draw:regular-polygon']);
+
+/** What is drawn on an OpenDocument slide. */
+export function odpDrawing(page: Element): Drawn {
+  let [lines, wordless, boxes] = [0, 0, 0];
+  for (const one of walk(page)) {
+    if (one.attribs['presentation:class'] !== undefined || one.attribs['presentation:style-name'] !== undefined) { continue; }
+    if (ODP_LINES.has(one.name)) { lines += 1; }
+    if (ODP_SHAPES.has(one.name)) { if (lineKey(textContent(one)) === '') { wordless += 1; } else { boxes += 1; } }
+  }
+  return drawnOf(lines, wordless, boxes);
+}
+
 /** OpenDocument's classes of frames by the place they are to us. */
 const CLASSES: Readonly<Record<string, SlidePlace>> = { title: 'title', subtitle: 'subtitle', outline: 'body', footer: 'footer', 'page-number': 'number', 'date-time': 'date' };
 

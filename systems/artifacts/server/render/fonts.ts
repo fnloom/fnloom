@@ -1,7 +1,7 @@
 /**
  * The fonts every render uses, and only these, so an export looks the same on every machine: Inter (OFL) for the
  * modern theme, diagrams and charts, carried in the bundle (`inter.gen.ts`), the fonts a deck may pick (Lora, Nunito,
- * Barlow Condensed, all OFL: `deck-fonts.gen.ts`), beside the fonts the Typst compiler carries (Libertinus Serif, New
+ * Barlow Condensed, all OFL: `deck-fonts.gen.ts`), each with its italics, beside the fonts the Typst compiler carries (Libertinus Serif, New
  * Computer Modern and its maths, DejaVu Sans Mono). System fonts are never loaded.
  * resvg reads fonts from files only, so they are written once to a folder of their own under the system's temp folder.
  */
@@ -45,10 +45,26 @@ export function deckFonts(): Buffer[] {
   return deckLoaded;
 }
 
+/** Which italics a text uses: an HTML file carries only those. */
+export interface Italics {
+  readonly italic: boolean;
+  readonly boldItalic: boolean;
+}
+
 /**
- * A deck font's files as base64 by weight (400, 700), for an HTML file to embed. Undefined for others: Inter is large
- * (most of a megabyte), so an HTML file names it with the system's sans as its stand-in.
+ * The @font-face rules that embed a deck font in an HTML file, its italics only where the text uses them (each face is
+ * about 185 kB). None for the others: Inter is large (most of a megabyte), so an HTML file names it with the system's
+ * sans as its stand-in.
  */
-export function fontData(family: string): Readonly<Record<string, string>> | undefined {
-  return DECK_TTF[family];
+export function fontFaceCss(family: string, italics: Italics): string[] {
+  return fontFaces(family, italics).map((face) => face.css);
+}
+
+/** The same rules, each with its face's name ("Lora 400i"), so a preview is sent only the ones it hasn't got. */
+export function fontFaces(family: string, { italic, boldItalic }: Italics): Array<{ readonly name: string; readonly css: string }> {
+  const used = new Set(['400', '700', ...(italic ? ['400i'] : []), ...(boldItalic ? ['700i'] : [])]);
+  return Object.entries(DECK_TTF[family] ?? {}).filter(([face]) => used.has(face)).map(([face, base64]) => ({
+    name: `${family} ${face}`,
+    css: `@font-face { font-family: "${family}"; font-weight: ${face.slice(0, 3)};${face.endsWith('i') ? ' font-style: italic;' : ''} src: url(data:font/ttf;base64,${base64}) format("truetype"); }`,
+  }));
 }

@@ -5,8 +5,8 @@
  * Files dropped on the list, or picked with Upload, become artifacts (`importing.ts`), each with a card that says what
  * its import kept and left out.
  * Each row stacks its title, its about (two lines at most) and a line with its kind, errors and when it changed.
- * `/s/artifacts/library/<id>` opens one in two tabs (`?tab=`): View (the default), its live preview (a deck as slides, a
- * page in its sandboxed frame), and Source, its editor, which View draws as it is typed; a sheet as a grid whose cells are set one at a time
+ * `/s/artifacts/library/<id>` opens one in tabs (`?tab=`): View (the default), its live preview (a document as its exports
+ * look, a deck as slides, a page in its sandboxed frame), Pages (a document's pages as they come out), and Source, its editor, which View draws as it is typed; a sheet as a grid whose cells are set one at a time
  * (`artifacts/sheet_set`). Save keeps the source as a new version through `artifacts/rewrite` (the person's own run,
  * so its check comes back and it can be undone); the exact look (Render), the versions with their changes and
  * Restore, downloads, Share (a copy into the shared library) and, for a shared copy, Copy to mine. Widgets and sheet
@@ -18,20 +18,23 @@
  */
 import type { ResourceUri } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';
-import { computed, ref, shallowRef, watch } from 'vue';
-import { ARTIFACT_KINDS, type ArtifactKind, type ArtifactsContract, type CellInput, type CheckResult, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
+import { computed, provide, ref, shallowRef, watch } from 'vue';
+import { ARTIFACT_KINDS, type ArtifactKind, type ArtifactsContract, type CellInput, type CheckResult, type WidgetEmbed } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
+import { DOCUMENT_READER } from './document-frame.ts';
+import DocumentPages from './DocumentPages.vue';
 import ImportCards from './ImportCards.vue';
-import { Importer, IMPORT_EXTENSIONS, importHub } from './importing.ts';
+import { Importer, IMPORT_EXTENSIONS, importHub, TIDY } from './importing.ts';
 import TemplateEditor from './TemplateEditor.vue';
 import TemplateGallery from './TemplateGallery.vue';
 import { sampleSource } from './templates.ts';
 import UseTemplate from './UseTemplate.vue';
-import { checkLine, downloadsOf, kindLabel, Library, libraryHub, type LibraryScope, type Opened, type VersionRow } from './library.ts';
+import { checkLine, downloadsOf, kindLabel, Library, libraryHub, type DownloadChoice, type LibraryScope, type Opened, type VersionRow } from './library.ts';
 
 const view = defineProps<PageViewOf<ArtifactsContract>>();
 const { Frame, Input, LoadState, Button, Icon, Badge, Banner, Image } = view.host.components;
 const library = new Library(libraryHub(view.host));
+provide(DOCUMENT_READER, library.documents());
 const search = view.host.query.bind('q');
 const kindFilter = view.host.query.bind('kind');
 const scopeQuery = view.host.query.bind('library');
@@ -41,10 +44,6 @@ const useId = computed(() => (view.path[0] === 'use' ? view.path[1] : undefined)
 const openId = computed(() => (useId.value === undefined ? view.path[0] : undefined));
 const templatesTab = computed(() => scopeQuery.value === 'templates');
 const category = view.host.query.bind('category');
-/** The open artifact's tab: View (the default) or Source. */
-const tabQuery = view.host.query.bind('tab');
-const tab = computed<'view' | 'source'>(() => (tabQuery.value === 'source' ? 'source' : 'view'));
-const TABS: ReadonlyArray<{ value: 'view' | 'source'; label: string; icon: string }> = [{ value: 'view', label: 'View', icon: 'eye' }, { value: 'source', label: 'Source', icon: 'code' }];
 
 // ─── The list ───
 const items = shallowRef<readonly Opened[]>([]);
@@ -130,6 +129,15 @@ function when(at: number): string {
 
 // ─── One artifact ───
 const opened = shallowRef<Opened | undefined>(undefined);
+/** The open artifact's tab: View (the default), a document's Pages, or Source. */
+type Tab = 'view' | 'pages' | 'source';
+interface TabChoice { readonly value: Tab; readonly label: string; readonly icon: string }
+const tabQuery = view.host.query.bind('tab');
+const VIEW_TAB: TabChoice = { value: 'view', label: 'View', icon: 'eye' };
+const PAGES_TAB: TabChoice = { value: 'pages', label: 'Pages', icon: 'file' };
+const SOURCE_TAB: TabChoice = { value: 'source', label: 'Source', icon: 'code' };
+const tabs = computed<readonly TabChoice[]>(() => (opened.value?.value.kind === 'document' ? [VIEW_TAB, PAGES_TAB, SOURCE_TAB] : [VIEW_TAB, SOURCE_TAB]));
+const tab = computed<Tab>(() => tabs.value.find((one) => one.value === tabQuery.value)?.value ?? 'view');
 const draft = ref('');
 const version = ref(0);
 const check = ref<CheckResult | undefined>(undefined);
@@ -202,6 +210,14 @@ async function save(): Promise<void> {
 const SOURCE_NAMES: Readonly<Record<ArtifactKind, string>> = { document: 'Markdown', diagram: 'Mermaid', sheet: 'JSON', deck: 'Markdown slides', page: 'HTML' };
 
 function back(): void { view.host.go({ page: 'library', path: [] }); }
+/** Have an imported document tidied, in a chat of its own. */
+async function tidy(artifact: { readonly id: string; readonly title: string }): Promise<void> {
+  try {
+    await view.host.openChat({ title: `Tidy ${artifact.title}`, run: { fn: TIDY, args: { id: artifact.id } } });
+  } catch (error) {
+    view.host.notify.error('Couldn\'t open a chat', error instanceof Error ? error.message : undefined);
+  }
+}
 function openItem(id: string): void { view.host.go({ page: 'library', path: [id] }); }
 
 const widget = (embed: WidgetEmbed) => library.widget(embed);
@@ -265,13 +281,13 @@ async function templateSaved(checked: CheckResult): Promise<void> {
 }
 
 // ─── Downloads ───
-const downloading = ref<ExportFormat | ''>('');
-async function download(format: ExportFormat): Promise<void> {
+const downloading = ref('');
+async function download(choice: DownloadChoice): Promise<void> {
   const current = opened.value;
   if (current === undefined || downloading.value !== '') { return; }
-  downloading.value = format;
+  downloading.value = choice.id;
   try {
-    const file = await library.download(current.id, format);
+    const file = await library.download(current.id, choice);
     const link = document.createElement('a');
     link.href = file.url;
     link.download = file.name;
@@ -302,6 +318,8 @@ async function render(): Promise<void> {
     pictureBusy.value = false;
   }
 }
+/** One page of the open document, for its Pages. */
+const drawPage = (page: number) => (openId.value === undefined ? Promise.reject(new Error('Nothing is open.')) : library.render(openId.value, page));
 function turn(by: number): void {
   pageShown.value = Math.min(Math.max(1, pageShown.value + by), pages.value);
   void render();
@@ -360,7 +378,7 @@ async function restore(from: number): Promise<void> {
           <input ref="picker" type="file" multiple hidden :accept="IMPORT_EXTENSIONS.join(',')" aria-label="Files to import" data-testid="artifacts-files" @change="picked">
         </template>
       </div>
-      <ImportCards v-if="imports.length > 0 && !templatesTab" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" />
+      <ImportCards v-if="imports.length > 0 && !templatesTab" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" @look="view.host.goRun($event)" @tidy="tidy" />
       <LoadState
         :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="file"
         :empty-title="search.value.trim() !== '' ? `No ${templatesTab ? 'templates' : 'artifacts'} match` : EMPTY[tabOpen].title"
@@ -407,10 +425,10 @@ async function restore(from: number): Promise<void> {
         <Button v-else size="sm" variant="ghost" icon="users" :loading="sharing" data-testid="artifact-share" @click="share">Share</Button>
         <Button v-if="!readOnly" size="sm" variant="ghost" icon="clock" data-testid="artifact-versions" @click="showVersions">Versions</Button>
         <Button v-if="!readOnly" size="sm" variant="ghost" icon="layers" :disabled="changed" data-testid="artifact-save-template" @click="templateQuery.value = editing ? '' : 'edit'">{{ opened.value.template === undefined ? 'Save as template' : 'Template settings' }}</Button>
-        <Button size="sm" variant="ghost" icon="eye" :loading="pictureBusy" data-testid="artifact-render" @click="render">Exact look</Button>
+        <Button v-if="opened.value.kind !== 'document'" size="sm" variant="ghost" icon="eye" :loading="pictureBusy" data-testid="artifact-render" @click="render">Exact look</Button>
         <Button
-          v-for="choice in downloadsOf(opened.value.kind)" :key="choice.format" size="sm" variant="ghost" icon="download"
-          :loading="downloading === choice.format" :data-testid="`artifact-download-${choice.format}`" @click="download(choice.format)"
+          v-for="choice in downloadsOf(opened.value.kind)" :key="choice.id" size="sm" variant="ghost" icon="download"
+          :loading="downloading === choice.id" :data-testid="`artifact-download-${choice.id}`" @click="download(choice)"
         >
           {{ choice.label }}
         </Button>
@@ -441,7 +459,7 @@ async function restore(from: number): Promise<void> {
       <template v-else>
         <div class="tabs" role="tablist" aria-label="Show">
           <Button
-            v-for="choice in TABS" :key="choice.value" size="sm" :icon="choice.icon" :variant="tab === choice.value ? 'secondary' : 'ghost'" role="tab"
+            v-for="choice in tabs" :key="choice.value" size="sm" :icon="choice.icon" :variant="tab === choice.value ? 'secondary' : 'ghost'" role="tab"
             :aria-selected="tab === choice.value ? 'true' : 'false'" :data-testid="`artifact-tab-${choice.value}`" @click="tabQuery.value = choice.value === 'view' ? '' : choice.value"
           >
             {{ choice.label }}
@@ -457,6 +475,10 @@ async function restore(from: number): Promise<void> {
             <div class="sheet">
               <ArtifactPreview :id="opened.id" :kind="opened.value.kind" :source="drawn" :widget="widget" />
             </div>
+          </section>
+          <section v-else-if="tab === 'pages'" class="live" aria-label="Pages" data-testid="artifact-pages">
+            <span v-if="opened.value.template?.slots !== undefined" class="label sample">Shown with sample values</span>
+            <DocumentPages :key="opened.id" class="paper" :title="opened.value.title" :version="version" :changed="changed" :draw="drawPage" />
           </section>
         </div>
       </template>
@@ -527,11 +549,14 @@ textarea {
 }
 textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sheet { min-height: 60vh; max-height: 80vh; overflow: auto; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.paper { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
 .grid-view { min-width: 0; }
 .exact { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .pager { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 @media (max-width: 760px) {
   textarea, .sheet { min-height: 50vh; }
   .row { padding: var(--space-3); }
+  .sheet { padding: var(--space-3); }
+  .paper { padding: var(--space-2); }
 }
 </style>

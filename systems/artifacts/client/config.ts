@@ -17,15 +17,15 @@ export type MachineSettings = ArtifactDefaultsValue;
 export const EMPTY_CONFIG: ArtifactsConfigDraft = {};
 
 /** The usual settings, shown when the machine can't be asked. */
-export const USUAL_SETTINGS: MachineSettings = { useBrowser: true, browserTimeout: 20_000, renderWidth: 1024, readLines: 400, maxSource: 1_000_000, checkProblems: 6 };
+export const USUAL_SETTINGS: MachineSettings = { useBrowser: true, browserTimeout: 20_000, renderWidth: 1024, readLines: 400, maxSource: 1_000_000, checkProblems: 6, askOver: 0.25 };
 
 /** The ranges each number may be in (the config type's). */
 export const RANGES = {
-  browserTimeout: [1_000, 60_000], renderWidth: [400, 1_600], readLines: [10, 2_000], maxSource: [1_000, 5_000_000], checkProblems: [1, 50],
+  browserTimeout: [1_000, 60_000], renderWidth: [400, 1_600], readLines: [10, 2_000], maxSource: [1_000, 5_000_000], checkProblems: [1, 50], askOver: [0, 1_000],
 } as const satisfies Partial<Record<keyof MachineSettings, readonly [number, number]>>;
 
 /** The fields with a range, each once (`artifactsProblems` checks them in this order). */
-const RANGED = ['browserTimeout', 'renderWidth', 'readLines', 'maxSource', 'checkProblems'] as const satisfies readonly (keyof typeof RANGES)[];
+const RANGED = ['browserTimeout', 'renderWidth', 'readLines', 'maxSource', 'checkProblems', 'askOver'] as const satisfies readonly (keyof typeof RANGES)[];
 
 /** One field set, or dropped when left to the machine. */
 export function withField<K extends keyof ArtifactsConfigDraft>(config: ArtifactsConfigDraft, key: K, value: ArtifactsConfigDraft[K]): ArtifactsConfigDraft {
@@ -52,6 +52,7 @@ export function artifactsProblems(config: ArtifactsConfigDraft): ConfigProblems 
     readLines: (low, high) => `From ${String(low)} to ${String(high)} lines.`,
     maxSource: () => 'From a thousand to five million characters.',
     checkProblems: (low, high) => `From ${String(low)} to ${String(high)}.`,
+    askOver: (low, high) => `From ${String(low)} to ${String(high)} dollars.`,
   };
   for (const key of RANGED) {
     const [low, high] = RANGES[key];

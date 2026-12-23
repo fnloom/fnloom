@@ -11,12 +11,14 @@ import { reject } from '@ayepi/core';
 import { Json, QualifiedName, ResourceRecord, SystemPackageManifest, mintId, type RunSettled } from '@fnloom/core';
 import { eventDecl, hub, manifestOf } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { artifacts } from '../shared/index.ts';
 import { artifactsEvents } from '../shared/events.ts';
 import { artifactsEnv } from './env.ts';
 import { bestSection, createArtifactsImpl, searchText } from './impl.ts';
+import { runFileJob } from './import/jobs.ts';
+import { useFileJobs } from './import/offload.ts';
 import { RunUploads } from './outputs.ts';
 import { toXlsx } from './sheet/index.ts';
 
@@ -28,6 +30,9 @@ artifactsEnv.set({ ARTIFACTS_USE_BROWSER: 'true' });
 
 type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
 let kit: Kit | undefined;
+// files are read in this process here; process.test.ts reads them in their own
+beforeAll(() => { useFileJobs({ run: runFileJob }); });
+afterAll(() => { useFileJobs(undefined); });
 afterEach(async () => { await kit?.stop(); kit = undefined; });
 
 const DOC = '# Plan\n\nShip the beta.\n\n## Goals\n\n- Fifty people by March.\n\n## Pricing\n\nThe price is ten dollars a month.\n';
@@ -76,8 +81,8 @@ async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: 
     if (read.uri === 'hub://resources/uploads/book.xlsx' && xlsx !== undefined) {
       return Promise.resolve({ stat: { uri: read.uri, name: 'book.xlsx', type: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', version: 'v1' }, bytes: running.hub.put(xlsx, 'application/octet-stream') });
     }
-    if (read.uri === 'hub://resources/uploads/plan.pdf') {
-      return Promise.resolve({ stat: { uri: read.uri, name: 'plan.pdf', type: 'file', mime: 'application/pdf', version: 'v1' } });
+    if (read.uri === 'hub://resources/uploads/plan.wpd') {
+      return Promise.resolve({ stat: { uri: read.uri, name: 'plan.wpd', type: 'file', mime: 'application/vnd.wordperfect', version: 'v1' } });
     }
     if (read.uri === 'hub://resources/uploads/plan.docx') {
       return Promise.resolve({ stat: { uri: read.uri, name: 'plan.docx', type: 'file', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', version: 'v1' } });
@@ -262,6 +267,37 @@ describe('artifacts', () => {
     expect(drawn.hubCalls.calls.map((call) => call.fn)).toContain('widgets/draw');
   });
 
+  it('says how many pages a document has when its picture was already kept, also from before a restart', async () => {
+    const { kit: running, seen } = await start();
+    const id = (await running.call('create', { kind: 'document', title: 'Two', source: '# One\n\n::pagebreak\n\n# Two\n' })).result.artifact.id;
+    const first = (await running.call('render', { id })).result;
+    expect(first.pages).toBe(2);
+    const again = (await running.call('render', { id })).result;
+    expect([again.pages, again.images]).toEqual([2, first.images]);
+    expect(seen.imports).toBe(1);
+    // kept by an earlier process: only the uri is known, so the pages are counted again and nothing is kept twice
+    vi.spyOn(seen.kept, 'get').mockReturnValue({ size: 9 });
+    expect((await running.call('render', { id, page: 2 })).result).toMatchObject({ pages: 2, images: [{ page: 2, width: first.images[0]?.width, height: first.images[0]?.height }] });
+    expect(seen.imports).toBe(1);
+  });
+
+  it('writes a document for the app\'s View, saved or not, and sends a font once', async () => {
+    const { kit: running, seen } = await start();
+    const source = '---\r\ntheme: report\r\n---\r\n\r\n# One\r\n\r\nText with *slant*.\r\n\r\n![A](hub://resources/a.png){width=50%}\r\n';
+    const { html, fonts } = (await running.call('preview', { source })).result;
+    expect(html).toContain('<h1 id="one">One</h1>');
+    expect(html).toContain('data-live="picture" data-source="hub://resources/a.png"');
+    expect(html).not.toMatch(/<script|@font-face/);
+    expect(fonts.map((font) => font.name)).toEqual(['Lora 400', 'Lora 700', 'Lora 400i']);
+    expect(fonts.every((font) => font.css?.startsWith('@font-face') === true)).toBe(true);
+    const second = (await running.call('preview', { source, have: ['Lora 400', 'Lora 400i'] })).result;
+    expect(second.html).toBe(html);
+    expect(second.fonts.map((font) => font.css === undefined)).toEqual([true, false, true]);
+    expect((await running.call('preview', { source: '# Plain' })).result.fonts).toEqual([]);
+    // it asks the hub for nothing: the app draws the pictures, diagrams and widgets
+    expect(seen.calls).toEqual([]);
+  });
+
   it('draws diagrams with the browser when it answers, without it otherwise, and says which types need it', async () => {
     const browser = await start({ browser: 'svg' });
     const flow = (await browser.kit.call('create', { kind: 'diagram', title: 'Flow', source: FLOW })).result.artifact.id;
@@ -277,11 +313,11 @@ describe('artifacts', () => {
     expect((await absent.kit.call('export', { id: flowAgain, format: 'png' })).result.mime).toBe('image/png');
   });
 
-  it('imports Markdown as it is and a PDF through the hub\'s Markdown form, saying what was lost', async () => {
+  it('imports Markdown as it is and a file of another kind through the hub\'s Markdown form, saying what was lost', async () => {
     const { kit: running } = await start();
     const md = await running.call('import', { uri: 'hub://resources/uploads/notes.md' });
     expect(md.result).toMatchObject({ artifact: { title: 'notes', kind: 'document' }, lost: [], report: { kept: [], approximated: [], dropped: [], pictures: 0 } });
-    const pdf = await running.call('import', { uri: 'hub://resources/uploads/plan.pdf', title: 'Plan' });
+    const pdf = await running.call('import', { uri: 'hub://resources/uploads/plan.wpd', title: 'Plan' });
     expect(pdf.result.artifact.title).toBe('Plan');
     expect(pdf.result.lost.join(' ')).toMatch(/layout.*Pictures inside the file/s);
     expect(pdf.result.report.dropped).toEqual(pdf.result.lost);

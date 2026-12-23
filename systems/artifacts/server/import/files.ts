@@ -13,10 +13,10 @@ import type { ChartBlock, ImportContent, ImportTree, Picture } from './tree.ts';
 import type { TreeOf, TreeWriter, WriteOptions, WrittenImport } from './writer.ts';
 
 /** The report `artifacts/import` answers with. */
-export type ImportAnswer = Record<Outcome, string[]> & { pictures: number };
+export type ImportAnswer = Record<Exclude<Outcome, 'unsure'>, string[]> & { unsure?: string[]; pictures: number };
 
 /** The extensions read into a tree for a document, and those only refused with a plain reason (an old Word file that is RTF inside still reads). */
-const TREE_FILES: ReadonlySet<string> = new Set(['docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'rtf', 'epub', 'html', 'htm', 'doc', 'dot', 'wps', 'pages']);
+const TREE_FILES: ReadonlySet<string> = new Set(['docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'rtf', 'epub', 'html', 'htm', 'pdf', 'doc', 'dot', 'wps', 'pages']);
 /** The extensions read into a tree for a deck; the old ones only to say why not. */
 const DECK_FILES: ReadonlySet<string> = new Set(['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'odp', 'otp', 'ppt', 'pot', 'pps', 'key']);
 /** The extensions read as a workbook; the old ones only to say why not. */
@@ -24,7 +24,7 @@ const SHEET_FILES: ReadonlySet<string> = new Set(['xlsx', 'xlsm', 'xltx', 'xltm'
 /** What a file is by its type, when its name doesn't say. */
 const BY_MIME: ReadonlyArray<readonly [RegExp, string]> = [
   [/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\./, 'docx'], [/^application\/vnd\.ms-word\.(?:document|template)\.macro/, 'docx'],
-  [/^application\/vnd\.oasis\.opendocument\.text/, 'odt'], [/^(?:application|text)\/rtf$/, 'rtf'], [/^application\/epub\+zip$/, 'epub'], [/^(?:text\/html|application\/xhtml\+xml)$/, 'html'], [/^application\/msword$/, 'doc'],
+  [/^application\/vnd\.oasis\.opendocument\.text/, 'odt'], [/^(?:application|text)\/rtf$/, 'rtf'], [/^application\/epub\+zip$/, 'epub'], [/^(?:text\/html|application\/xhtml\+xml)$/, 'html'], [/^application\/pdf$/, 'pdf'], [/^application\/msword$/, 'doc'],
   [/^application\/vnd\.openxmlformats-officedocument\.presentationml\./, 'pptx'], [/^application\/vnd\.ms-powerpoint\..*macro/i, 'pptx'], [/^application\/vnd\.oasis\.opendocument\.presentation/, 'odp'], [/^application\/vnd\.ms-powerpoint$/, 'ppt'],
   [/^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\./, 'xlsx'], [/^application\/vnd\.ms-excel\..*macro/i, 'xlsx'], [/^application\/vnd\.oasis\.opendocument\.spreadsheet/, 'ods'], [/^application\/vnd\.ms-excel$/, 'xls'],
 ];
@@ -90,7 +90,8 @@ const AT_ONCE = 4;
 
 /** A report as the fn answers with it. */
 export function answerOf(report: ImportReport, pictures: number): ImportAnswer {
-  return { ...reportLines(report), pictures };
+  const { unsure, ...lines } = reportLines(report);
+  return { ...lines, ...(unsure.length === 0 ? {} : { unsure }), pictures };
 }
 
 /** Markdown in our spellings: directives as other tools write them (`::: note`, `\newpage`) and front matter keys (`title_page`). */

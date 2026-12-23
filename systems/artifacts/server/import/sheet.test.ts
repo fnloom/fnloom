@@ -68,6 +68,14 @@ describe('a workbook Excel saved', () => {
     expect(read.report.dropped).toEqual([]);
   });
 
+  it('names the formulas that come to something else here than Excel saved', async () => {
+    const changed = repack(EXCEL, (parts) => { editPart(parts, 'xl/worksheets/sheet1.xml', (xml) => xml.replace(/(<c r="D4"[^>]*><f[^>]*>[^<]*<\/f><v>)[^<]*/, '$199')); });
+    const { book, report } = await imported('budget.xlsx', changed);
+    expect(sheetOf(book, 'Budget').cells['D4']).toBe('=B4-C4');
+    expect(report.unsure).toEqual(['1 formula comes to something else here than in the file (Budget!D4). One that follows today\'s date does; compare it with the file.']);
+    expect(read.report.unsure).toBeUndefined();
+  });
+
   it('comes back from our own export with its cells, rules, limits and charts', async () => {
     const [before, after] = [sheetOf(read.book, 'Budget'), sheetOf((await imported('again.xlsx', toXlsx(read.book))).book, 'Budget')];
     for (const part of ['cells', 'merges', 'rules', 'validations', 'notes', 'links', 'frozen', 'widths', 'charts'] as const) { expect(after[part], part).toEqual(before[part]); }
