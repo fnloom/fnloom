@@ -5,22 +5,6 @@ same version.
 
 ## Unreleased
 
-### Security
-
-- **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
-  CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
-  `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
-  with `pdfjs-dist` 6.5; workbooks with a small reader of our own over `fflate` and `numfmt`, which gives the same tables
-  and number formats. Text from PDFs keeps the spaces between columns that used to run together.
-- **Each document has limits**: what it may unpack to (512 MB), its cells, pages and text, and two minutes to read it.
-- **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
-  a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
-  programs export, still read.)
-- **Updated for their security fixes**: `vite` 8.4.5 (a development server open to the network could be made to run code),
-  `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23, `tedious` 20.6 and `dompurify`.
-- For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
-  these readers; use it instead of `createDefaultResourceRegistry()`.
-
 ### Documents with a page and look of their own
 
 - **Page setup**: a document's front matter sets its paper (a4, letter, legal, a5), orientation, margins, text columns,
@@ -119,6 +103,45 @@ same version.
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
+
+## 0.14.2 (2026-12-23)
+
+A security release: Excel files and PDFs people upload are read with maintained parsers, each document has limits on what
+reading it may cost, and dependencies are updated for their security fixes. Old `.xls` workbooks (Excel 97-2003) are no
+longer read.
+
+### Security
+
+- **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
+  CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
+  `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
+  with `pdfjs-dist` 6.5; workbooks with a small reader of our own over `fflate` and `numfmt`, which gives the same tables
+  and number formats. Text from PDFs keeps the spaces between columns that used to run together.
+- **Each document has limits**: what a workbook may unpack to (512 MB), its cells (ten million), a PDF's pages (20,000),
+  the text (100 million characters), and two minutes to read it. One past a limit is refused, and reading it says why.
+- **Updated for their security fixes**: `vite` 8.3.8 (a development server open to the network could be made to run code),
+  `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23.4 and `tedious` 20.6.0 (denial of service) and
+  `dompurify` 3.5.2 (a way around one of its sanitizing options).
+- **Update Node.js too**: run fnloom on Node 22.23.4, 24.22.1 or 26.12.1, or a later version of the same line. Earlier ones
+  have a flaw in Node's own Brotli decoder (CVE-2026-111497) that no fnloom release can fix. The desktop app comes with
+  its own Node, 24.22.3.
+
+### Changed
+
+- **Old `.xls` workbooks (Excel 97-2003) are no longer read.** Reading one says so, and to save it as `.xlsx` or CSV; so do
+  a workbook or PDF with a password, `.xlsb`, and a damaged file. (`.xls` files that are really CSV or an HTML table, as many
+  programs export, still read.)
+- For system authors: `createDocumentRegistry()` from `@fnloom/sdk/server/documents` is the `@aeye/resources` registry with
+  these readers; use it instead of `createDefaultResourceRegistry()`.
+
+### Fixes
+
+- The resource browser's loading placeholder for a group is as tall as it was meant to be.
+
+### Development
+
+- `npm run typecheck` (TypeScript 7), `npm run lint` (cached) and `npm test` (what changed) are the quick checks while
+  working; `typecheck:stock`, `lint:full` and `test:full` are the full ones (CONTRIBUTING.md).
 
 ## 0.14.1 (2026-12-19)
 
