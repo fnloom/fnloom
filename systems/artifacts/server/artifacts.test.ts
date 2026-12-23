@@ -311,6 +311,26 @@ describe('artifacts', () => {
     expect(running.records('Artifact')).toEqual([]);
   }, 60_000);
 
+  it('imports a presentation as a deck with its charts over a sheet made with it, and undo takes out both', async () => {
+    const bytes = new Uint8Array(readFileSync(new URL('./import/test-fixtures/powerpoint-review.pptx', import.meta.url)));
+    const { kit: running, seen } = await start({ files: { 'review.pptx': { bytes } } });
+    const run = await running.run('import', { uri: 'hub://resources/uploads/review.pptx' });
+    if (run.outcome.status !== 'done') { throw new Error(JSON.stringify(run.outcome)); }
+    const { artifact, check, report } = run.outcome.result;
+    expect(artifact).toMatchObject({ title: 'Harbor Coffee: third quarter review', kind: 'deck', about: 'Imported from review.pptx.' });
+    expect(check.errors).toBe(0);
+    expect(report.pictures).toBe(2);
+    expect(report.kept).toContain('2 charts: drawn from a sheet artifact with the numbers');
+    expect(seen.kept.size).toBe(2);
+    const sheet = running.records('Artifact').find((record) => record.id !== artifact.id);
+    expect(sheet?.value).toMatchObject({ kind: 'sheet', title: 'Harbor Coffee: third quarter review: chart data', errors: 0 });
+    expect((await running.call('read', { id: artifact.id })).result.source).toContain(`{"sheet":"${String(sheet?.id)}","range":"'Slide 4'!A1:C4","chart":"bar"`);
+    if (run.outcome.undo === undefined) { throw new Error('The import has no undo.'); }
+    expect(await running.hub.peer().call('undo', { run: running.hub.runInfo(QualifiedName.parse('artifacts/import')), fn: 'import', kind: 'native', payload: run.outcome.undo })).toMatchObject({ status: 'undone' });
+    expect(running.records('Artifact')).toEqual([]);
+    expect((await running.run('import', { uri: 'hub://resources/uploads/review.pptx', kind: 'document' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'kind' }] } });
+  }, 60_000);
+
   it('takes a file\'s comments as notes when asked, and reads a web page as a document or a page', async () => {
     const page = { bytes: Buffer.from('<title>Tides</title><nav>Menu</nav><h1>Tides</h1><p>High at <b>six</b>.</p>'), mime: 'text/html' };
     const { kit: running } = await start({ files: { 'report.docx': { bytes: wordFile('report.docx') }, 'tides.html': page, 'other.md': { bytes: Buffer.from('::: tip\nHi\n:::\n'), mime: 'text/markdown' } } });

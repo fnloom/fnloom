@@ -41,6 +41,12 @@ interface Parts {
   readonly content: Shape[];
 }
 
+/** What the deck's front matter puts on every slide, which some files put on each slide themselves. */
+interface Brand {
+  readonly words: ReadonlySet<string>;
+  readonly logo: string | undefined;
+}
+
 /** The deck's own paint and text, which a slide's differ from. */
 interface Ground {
   readonly fill: Fill;
@@ -54,6 +60,8 @@ const TITLE_LARGER = 1.2;
 const SMALL_PRINT = 0.85;
 /** The part of a slide a picture beside the text takes at least. */
 const LARGE_PICTURE = 0.18;
+/** A logo is no larger than this part of a slide. */
+const LOGO_AREA = 0.08;
 /** The longest line that heads a column. */
 const COLUMN_HEAD = 60;
 
@@ -168,8 +176,11 @@ class Writer {
 
   write(): WrittenImport {
     const { slides } = this.#tree.content;
+    const { footer, logo } = this.#tree.look;
+    const said = [footer?.left, footer?.center, footer?.right].filter((one) => one !== undefined);
     const repeated = smallPrint(slides);
-    const taken = slides.map((slide) => ({ slide, parts: takeApart(slide, repeated) }));
+    const brand = { words: new Set([...said, ...(repeated === undefined ? [] : [repeated])]), logo: logo?.picture };
+    const taken = slides.map((slide) => ({ slide, parts: takeApart(slide, brand) }));
     const [first] = taken;
     const title = cleanText(first?.parts.title === undefined ? this.#tree.title ?? '' : inlineText(first.parts.title.inlines)).trim().slice(0, 200);
     const front = this.#front(title, taken.map(({ parts }) => parts), repeated);
@@ -384,8 +395,13 @@ function smallPrint(slides: readonly Slide[]): string | undefined {
 }
 
 /** Take a slide apart. */
-function takeApart(slide: Slide, repeated: string | undefined): Parts {
-  const shapes = shapesOf(slide).filter((shape) => repeated === undefined || (shape.box?.y ?? 0) <= SMALL_PRINT || textOf(shape.blocks) !== repeated);
+function takeApart(slide: Slide, brand: Brand): Parts {
+  const isBrand = ({ box, blocks }: Shape) => {
+    if (box === undefined) { return false; }
+    const picture = onlyPicture(blocks)?.picture;
+    return picture === undefined ? box.y > SMALL_PRINT && brand.words.has(textOf(blocks)) : picture === brand.logo && (box.y < 1 - SMALL_PRINT || bottomOf(box) > SMALL_PRINT) && box.width * box.height < LOGO_AREA;
+  };
+  const shapes = shapesOf(slide).filter((shape) => !isBrand(shape));
   const titled = shapes.find((shape) => shape.place === 'title' && textOf(shape.blocks) !== '') ?? shapes.find((shape) => shape.blocks[0]?.kind === 'heading') ?? largestOf(shapes);
   const parts: Parts = {
     ...(titled === undefined ? {} : { title: { inlines: titleLine(titled.blocks), shape: titled } }),
@@ -445,7 +461,7 @@ function pictureNode(url: string, alt: string): RootContent {
 
 /** Alt text without the words our slides read as where a picture goes: those stand in quotes. */
 function altWords(alt: string): string {
-  const words = cleanText(alt).replace(/\s*(?:Description automatically generated.*|AI-generated content may be incorrect\.?)$/i, '').trim().slice(0, 300);
+  const words = cleanText(alt).replace(/\s*(?:preencoded\.png|Description automatically generated.*|AI-generated content may be incorrect\.?)$/i, '').trim().slice(0, 300);
   return words.split(' ').map((word) => readPictureAlt(`bg ${word}`).alt === word ? word : `“${word}”`).join(' ').trim();
 }
 
