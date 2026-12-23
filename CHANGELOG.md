@@ -18,7 +18,7 @@ longer read.
   and number formats. Text from PDFs keeps the spaces between columns that used to run together.
 - **Each document has limits**: what a workbook may unpack to (512 MB), its cells (ten million), a PDF's pages (20,000),
   the text (100 million characters), and two minutes to read it. One past a limit is refused, and reading it says why.
-- **Updated for their security fixes**: `vite` 8.4.5 (a development server open to the network could be made to run code),
+- **Updated for their security fixes**: `vite` 8.3.8 (a development server open to the network could be made to run code),
   `cross-spawn` 7.1.2 (command injection on Windows), `ws` 8.23.4 and `tedious` 20.6.0 (denial of service) and
   `dompurify` 3.5.2 (a way around one of its sanitizing options).
 - **Update Node.js too**: run fnloom on Node 22.23.4, 24.22.1 or 26.12.1, or a later version of the same line. Earlier ones
