@@ -1,0 +1,39 @@
+{
+ "title": "Launch plan",
+ "words": 122,
+ "sections": [
+  {
+   "key": "Launch plan",
+   "level": 1,
+   "heading": "Launch plan",
+   "words": 32,
+   "embeds": 0
+  },
+  {
+   "key": "Launch plan > Goals {a, b}",
+   "level": 2,
+   "heading": "Goals {a, b}",
+   "words": 19,
+   "embeds": 0
+  },
+  {
+   "key": "Launch plan > Goals {a, b} ~2",
+   "level": 2,
+   "heading": "Goals {a, b}",
+   "words": 34,
+   "embeds": 2
+  },
+  {
+   "key": "Launch plan > Goals {a, b} > Skipped",
+   "level": 3,
+   "heading": "Skipped",
+   "words": 4,
+   "embeds": 0
+  }
+ ],
+ "preamble": 24
+}
+Text before any heading, the ratio a:b is 3:2 at 10:30, see note:x and C:\temp, :smile: and std::vector.Launch planWords with em, strong, gone, code, a link, https://example.com, www.example.com and ann@example.com.
+A hard breakthere, {braces} and [brackets]{.class} and :sup[2] and a trailing {word}.Goals {a, b}onenested deeptododone: 4:5threefoura second paragraphquoted textin a quote::name is not a directive:: nor is this ::Goals {a, b}LeftMidRighta:bc3onlyconst x: string = "y"; // ::: noteindented ::: note\frac{1}{2} : \sqrt{x}Inline x^2:y and a note and ref and  here.{not attributes}flowchart LR
+  A --> B{"widget": "widgets/sales"}SkippedThe note: with bold.
+widgets/sales
