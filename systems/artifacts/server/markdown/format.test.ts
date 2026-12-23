@@ -334,8 +334,8 @@ describe('setting the style', () => {
   });
 
   it('refuses what the document could not read back, a pale accent and nothing at all', () => {
-    expect(refusal(setDocStyle('A', { margins: 'huge' }))).toMatch(/margins: `margins` must be narrow/);
-    expect(refusal(setDocStyle('A', { accent: '#ffff00' }))).toMatch(/accent: too pale/);
+    expect(refusal(setDocStyle('A', { margins: 'huge' }))).toMatch(/^margins: `margins` must be narrow/);
+    expect(refusal(setDocStyle('A', { accent: '#ffff00' }))).toMatch(/^accent: .*too pale/);
     expect(setDocStyle('A', {}).ok).toBe(false);
     expect(refusal(setDocStyle('---\n: [\n---\nA', { size: 11 }))).toMatch(/not valid YAML/);
     // a key that was wrong before doesn't stop another
