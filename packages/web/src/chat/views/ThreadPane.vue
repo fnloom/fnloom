@@ -356,7 +356,7 @@ async function takePhoto(file: File): Promise<void> {
   if (id !== undefined && marks.shapes.length > 0) { void composer.uploads.mark(id, marks); }
   composerBox.value?.focus();
 }
-provide(CHAT_HOST, threadChatHost({ thread, ask: askAgent, navigate: (path) => { void router.push(path); }, attach: (picture, options) => imageChat.attach(picture, options) }));
+provide(CHAT_HOST, threadChatHost({ thread, data, ask: askAgent, navigate: (path) => { void router.push(path); }, attach: (picture, options) => imageChat.attach(picture, options) }));
 void chat.access.load();
 
 /** A budget raise is being saved. */

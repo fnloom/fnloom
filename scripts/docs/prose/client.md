@@ -50,8 +50,9 @@ visuals, pager, drill and row actions; `keepLook` lets Settings keep the look pi
 `ResultControls`, is where the renderer draws its own controls and runs the result again with other args, as the
 widgets system's chips do; `client({ resultItems })` adds an item to plain result tables' menus), and with the app's controls,
 `inject(APP_COMPONENTS)` (the same `SharedComponents` a page has as `host.components`). In a chat, `inject(CHAT_HOST)` asks the agent
-(`ask(text, send)`), waits for a run the renderer started to end (`settled(run)` gives a `RunOutcome`) and moves the app
-(`navigate(path)`). The widgets system draws a `make_widget` proposal's card with Save this way, and a saved widget's
+(`ask(text, send)`), waits for a run the renderer started to end (`settled(run)` gives a `RunOutcome`), moves the app
+(`navigate(path)`) and reads quietly (`read?.(fn, args)`: a read fn's output as the person, with no run in the chat and
+nothing told to the agent, for what a renderer draws; it is optional, so draw without it when it is absent). The widgets system draws a `make_widget` proposal's card with Save this way, and a saved widget's
 result by its kind.
 
 **Inputs** are editors (and, read-only, viewers) of a named type, used wherever the chat draws a value of it: `!` forms,

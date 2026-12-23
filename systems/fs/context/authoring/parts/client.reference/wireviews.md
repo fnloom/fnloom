@@ -7,7 +7,7 @@ summary: "The client: renderers, inputs, resource views and pages: reference: Wi
 question: "What are the exact signatures and options of WireViews, Mount, InputMount, VisualOption, VisualSource, VISUALS and 22 more?"
 when: "When code uses WireViews, Mount, InputMount, VisualOption, VisualSource, VISUALS and 22 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-23"
 parent: "fs/authoring.client.reference"
 next: "fs/authoring.client.reference.imageprops"
 suggest: "none"
@@ -383,10 +383,16 @@ interface ChatHost {
    * reads) and a note. False when it couldn't.
    */
   attach(picture: ContentRef | ResourceUri, options?: AttachOptions): Promise<boolean>;
+  /**
+   * Read a read fn's output as the person, outside the chat: no run shows in it and the agent isn't told, so a
+   * renderer can fetch what it draws. A fn that isn't a read is refused, and a failed one rejects. Absent on a chat
+   * with no hub to read from (a preview of a renderer).
+   */
+  readonly read?: ((fn: QualifiedName, args: Readonly<Record<string, Json>>) => Promise<Json>) | undefined;
 }
 ```
 
-Refers to: [`ContentRef`](context:fs/authoring.core-types.resources-ts#core-contentref), [`ResourceUri`](context:fs/authoring.core-types.resources-ts#core-resourceuri), [`RunId`](context:fs/authoring.core-types.primitives-ts#core-runid).
+Refers to: [`ContentRef`](context:fs/authoring.core-types.resources-ts#core-contentref), [`Json`](context:fs/authoring.core-types.primitives-ts#core-json), [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname), [`ResourceUri`](context:fs/authoring.core-types.resources-ts#core-resourceuri), [`RunId`](context:fs/authoring.core-types.primitives-ts#core-runid).
 
 #### `RunOutcome`
 
