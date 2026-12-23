@@ -13,7 +13,7 @@ import LibraryPage from './LibraryPage.vue';
 import { IMAGE_ACTIONS } from './image-actions.ts';
 
 /** The writes whose runs show the card: each returns the artifact and its check. */
-type CardFn = 'create' | 'edit' | 'rewrite' | 'revert' | 'import' | 'copy' | 'doc_replace_section' | 'doc_insert' | 'doc_move_section'
+type CardFn = 'create' | 'edit' | 'rewrite' | 'revert' | 'import' | 'copy' | 'from_template' | 'template_set' | 'doc_replace_section' | 'doc_insert' | 'doc_move_section'
   | 'sheet_set' | 'sheet_clear' | 'sheet_fill' | 'sheet_rows' | 'sheet_cols' | 'sheet_format' | 'sheet_sheets' | 'sheet_name' | 'sheet_sort' | 'sheet_chart'
   | 'deck_replace_slide' | 'deck_insert_slide' | 'deck_move_slide' | 'deck_remove_slide' | 'deck_notes' | 'deck_style' | 'page_edit';
 
@@ -38,6 +38,7 @@ export default client(artifacts, {
     fns: {
       create: card<'create'>(), edit: card<'edit'>(), rewrite: card<'rewrite'>(), revert: card<'revert'>(), import: card<'import'>(),
       doc_replace_section: card<'doc_replace_section'>(), doc_insert: card<'doc_insert'>(), doc_move_section: card<'doc_move_section'>(), copy: card<'copy'>(),
+      from_template: card<'from_template'>(), template_set: card<'template_set'>(),
       sheet_set: card<'sheet_set'>(), sheet_clear: card<'sheet_clear'>(), sheet_fill: card<'sheet_fill'>(), sheet_rows: card<'sheet_rows'>(), sheet_cols: card<'sheet_cols'>(),
       sheet_format: card<'sheet_format'>(), sheet_sheets: card<'sheet_sheets'>(), sheet_name: card<'sheet_name'>(), sheet_sort: card<'sheet_sort'>(), sheet_chart: card<'sheet_chart'>(),
       deck_replace_slide: card<'deck_replace_slide'>(), deck_insert_slide: card<'deck_insert_slide'>(), deck_move_slide: card<'deck_move_slide'>(),

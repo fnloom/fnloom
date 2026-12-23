@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type Infer, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
-  artifacts, CellInput, cellsOf, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
+  artifacts, CellInput, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
   type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
@@ -40,7 +40,8 @@ import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
-import { checkValues, detectSlots, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
+import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
+import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
 import { slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
 
 const { Artifact, SharedArtifact } = artifacts.types;
@@ -160,13 +161,6 @@ function notTemplate(record: AnyRecord): string {
 /** A slots definition as the plain JSON a record keeps. */
 function wireJson(slots: unknown): Json {
   return Json.parse(JSON.parse(JSON.stringify(slots)));
-}
-
-/** Where slots are written in a source: a sheet's cells, notes and chart titles in order, else the whole text. */
-function slotTexts(value: Pick<ArtifactValue, 'kind' | 'source'>): string {
-  const read = value.kind === 'sheet' ? readWorkbook(value.source) : undefined;
-  if (read?.ok !== true) { return value.source; }
-  return read.book.sheets.flatMap((sheet) => [...cellsOf(sheet).map(({ input }) => String(input)), ...Object.values(sheet.notes ?? {}), ...(sheet.charts ?? []).map((chart) => chart.title)]).join('\n');
 }
 
 /** Put an artifact back as it was before a write: remove it if the write made it, else save it as it was. */

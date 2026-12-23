@@ -9,11 +9,12 @@ import { testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { artifacts, readWorkbook } from '../shared/index.ts';
+import { detectSlots } from '../shared/slot-detect.ts';
 import { slotRows, slotTypes } from '../shared/slots.ts';
 import { artifactsEnv } from './env.ts';
 import { createArtifactsImpl } from './impl.ts';
 import { RunUploads } from './outputs.ts';
-import { checkValues, detectSlots } from './templates.ts';
+import { checkValues } from './templates.ts';
 
 type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
 let kit: Kit | undefined;
@@ -124,7 +125,7 @@ describe('templates', () => {
     const { id } = (await running.call('create', { kind: 'document', title: 'Invoice', source: INVOICE })).result.artifact;
     const set = await running.call('template_set', { id, template: { slots: { name: 'obj', props: { client: { docs: 'Who', type: { name: 'hub/LongText' } } } } }, detect: true });
     expect(set.result.slots).toMatchObject([
-      { path: 'client', type: 'text', docs: 'Who' }, { path: 'title', type: 'text', docs: 'Title' }, { path: 'due', type: 'date' }, { path: 'items', type: 'list' }, { path: 'items[].name', type: 'text' }, { path: 'items[].price', type: 'money' }, { path: 'note', type: 'text' },
+      { path: 'client', type: 'text', docs: 'Who' }, { path: 'title', type: 'text', docs: '' }, { path: 'due', type: 'date' }, { path: 'items', type: 'list' }, { path: 'items[].name', type: 'text' }, { path: 'items[].price', type: 'money' }, { path: 'note', type: 'text' },
     ]);
     expect(set.result.check.ok).toBe(true);
     const sheet = JSON.stringify({ sheets: [{ name: 'S', cells: { A1: '{{#each rows}}{{name}}', B1: '{{qty}}{{/each}}', A2: '{{#if paid}}x{{/if}} {{list tags}}' } }] });

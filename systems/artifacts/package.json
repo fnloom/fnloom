@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Development only: system.json holds this system's name, version and entries.",
   "scripts": {
-    "preview:shots": "tsx client/preview/shots.ts"
+    "preview:shots": "tsx client/preview/shots.ts",
+    "preview:templates": "tsx client/preview/templates-shots.ts"
   },
   "exports": {
     ".": "./shared/index.ts",

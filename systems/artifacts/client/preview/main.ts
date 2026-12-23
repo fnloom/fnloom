@@ -1,7 +1,10 @@
-/** The deck preview page's entry: the chat's theme and the deck slides, drawn with the app's own Markdown. */
+/** The preview page's entry, in the app's theme: the deck slides, or with `?view=` the Artifacts page's template views. */
 import '../../../../packages/web/src/ui/styles/tokens.css';
 import '../../../../packages/web/src/ui/styles/base.css';
 import { createApp } from 'vue';
 import Preview from './Preview.vue';
+import TemplatesPreview from './TemplatesPreview.vue';
 
-createApp(Preview).mount('#app');
+const view = new URLSearchParams(location.search).get('view');
+const sheetPicture: unknown = Reflect.get(globalThis, 'sheetPicture');
+(view === null ? createApp(Preview) : createApp(TemplatesPreview, { view, sheetPicture: typeof sheetPicture === 'string' ? sheetPicture : '' })).mount('#app');
