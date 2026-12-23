@@ -148,7 +148,8 @@ same version.
   Consolas for the deck's Inter, Lora, Nunito, Barlow Condensed and DejaVu Sans Mono, in the theme, charts and tables too.
   They named the deck's own fonts, which most computers don't have. Text is measured in those fonts: what follows a table
   no longer covers its last rows, long titles keep their room, and a slide that fits in the deck's font and not in
-  Office's has its text a little smaller. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
+  Office's has its text a little smaller. A big number in a serif deck is in Times New Roman, whose digits all stand on
+  the line. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
   keep theirs.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links

@@ -383,7 +383,7 @@ describe('the renderers', () => {
   });
 
   it('name only fonts every Office has in PowerPoint, and come back from it with their own', async () => {
-    const office = new Set(['Arial', 'Georgia', 'Trebuchet MS', 'Arial Narrow', 'Consolas']);
+    const office = new Set(['Arial', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Arial Narrow', 'Consolas']);
     const slides = DECK.slice(DECK.indexOf('---', 4) + 3);
     const picks = [...DECK_THEMES.map((theme) => ({ front: `theme: ${theme}`, ...THEME_PRESETS[theme] })), ...DECK_FONTS.map((font) => ({ front: `font: ${font}\nheadingFont: ${font}`, font, heading: font }))];
     for (const { front, font, heading } of picks) {
@@ -393,6 +393,8 @@ describe('the renderers', () => {
       expect(named).toContain(FONT_FACES[font].ppt);
       expect(named).toContain(FONT_FACES[heading].ppt);
       expect(named.filter((name) => !office.has(name))).toEqual([]);
+      // the big number's digits stand on the line, as the deck's own font has them
+      expect(named.includes('Times New Roman')).toBe(FONT_FACES[heading].ppt === 'Georgia');
       const own = (key: FontKey) => (key === 'book' ? 'serif' : key);
       expect((await readImportHere('tour.pptx', made.bytes)).look).toMatchObject({ font: own(font), headingFont: own(heading), fontName: FONT_FACES[font].name });
     }

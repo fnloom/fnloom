@@ -49,6 +49,8 @@ export interface FontFace {
   readonly typst: string;
   /** PowerPoint's: one every Office has, on Windows and Mac alike. */
   readonly ppt: string;
+  /** PowerPoint's for a big number, where `ppt` has old-style digits (Georgia's go below the line, unlike the deck's). */
+  readonly pptNumber?: string;
   readonly css: string;
 }
 
@@ -59,11 +61,11 @@ export interface FontFace {
  */
 export const FONT_FACES: Readonly<Record<FontKey, FontFace>> = {
   sans: { name: 'Inter', typst: 'Inter', ppt: 'Arial', css: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
-  serif: { name: 'Lora', typst: 'Lora', ppt: 'Georgia', css: 'Lora, Georgia, "Times New Roman", serif' },
+  serif: { name: 'Lora', typst: 'Lora', ppt: 'Georgia', pptNumber: 'Times New Roman', css: 'Lora, Georgia, "Times New Roman", serif' },
   mono: { name: 'DejaVu Sans Mono', typst: 'DejaVu Sans Mono', ppt: 'Consolas', css: '"DejaVu Sans Mono", ui-monospace, Consolas, Menlo, monospace' },
   rounded: { name: 'Nunito', typst: 'Nunito', ppt: 'Trebuchet MS', css: 'Nunito, ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Varela Round", system-ui, sans-serif' },
   condensed: { name: 'Barlow Condensed', typst: 'Barlow', ppt: 'Arial Narrow', css: '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif' },
-  book: { name: 'Libertinus Serif', typst: 'Libertinus Serif', ppt: 'Georgia', css: 'Georgia, "Libertinus Serif", serif' },
+  book: { name: 'Libertinus Serif', typst: 'Libertinus Serif', ppt: 'Georgia', pptNumber: 'Times New Roman', css: 'Georgia, "Libertinus Serif", serif' },
 };
 
 /** The name of a deck's font scheme in PowerPoint: it says which of our fonts its headings and text are, so the file read back has them again. */

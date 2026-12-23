@@ -604,10 +604,11 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     if (layout === 'title' || layout === 'title-image' || layout === 'big-number') {
       const big = layout === 'big-number';
       if (titleRuns.length > 0) {
-        const title = fitTitle(titleRuns, look.heading.ppt, writer.scaled(big ? 110 : 44), w0, height / 2 - 0.2);
+        const face = big && titleRuns.some(({ text }) => /\d/.test(text ?? '')) ? look.heading.pptNumber ?? look.heading.ppt : look.heading.ppt;
+        const title = fitTitle(titleRuns, face, writer.scaled(big ? 110 : 44), w0, height / 2 - 0.2);
         const h = Math.max(big ? writer.scaled(110) * 1.3 * IN : 1.2, title.h);
         slide.addText(titleRuns, {
-          x: x0, y: height / 2 - h, w: w0, h, fontSize: title.points, bold: true, fontFace: look.heading.ppt,
+          x: x0, y: height / 2 - h, w: w0, h, fontSize: title.points, bold: true, fontFace: face,
           color: big ? titleColor : hex(look.text), align, valign: 'bottom', margin: 0,
         });
       }
