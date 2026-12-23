@@ -1,20 +1,31 @@
 /**
  * What a PowerPoint file says about its look: its theme's accent, colours and fonts, the background, logo and small
- * print of the layout most slides use (else of its master), the slide size, and which slides are animated. Read from
- * its parts, never drawn.
+ * print of the layout most slides use (else of its master), the slide size, which slides are animated, and what each
+ * slide and chart says that its text doesn't. Read from its parts, never drawn.
  */
 import type { Element } from 'domhandler';
 import { textContent } from 'domutils';
 import type { Unzipped } from 'fflate';
-import { hexColor, type Fill, type LogoCorner } from '../../shared/deck-look.ts';
+import { contrastOn, hexColor, MIN_CONTRAST, type Fill, type LogoCorner } from '../../shared/deck-look.ts';
+import type { SlideFacts } from './adapter.ts';
+import { readChart, type ChartPart } from './charts.ts';
 import type { LookFacts } from './docx-look.ts';
 import { readXml, type Budget } from './limits.ts';
 import { at, EMU, find, fontHints, kids, mainPart, num, pickedAccent, readTheme, relations, walk, type Theme } from './ooxml.ts';
+import { backdropOf, slideFacts } from './pptx-slides.ts';
 import type { RunningLine } from './tree.ts';
 
 export interface PptxFacts extends LookFacts {
   /** The slides with animations, by number. */
   readonly animated: readonly number[];
+  readonly slides: readonly SlideFacts[];
+  /** The part of the picture behind each slide. */
+  readonly backdrops: ReadonlyArray<string | undefined>;
+  readonly charts: ReadonlyMap<string, ChartPart>;
+  /** Charts of the kinds Office keeps apart (a waterfall, a funnel), which the parser doesn't read. */
+  readonly newCharts: number;
+  /** The names slides are grouped under. */
+  readonly groups: readonly string[];
 }
 
 /** The largest part of a slide a picture on every slide may cover and still be a logo. */
@@ -31,7 +42,16 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
   const next = (path: string | undefined, type: string) => path === undefined ? undefined : relations(parts, path, budget).find((rel) => rel.type === type)?.path;
   const read = (path: string | undefined, root: string) => path === undefined ? undefined : at(readXml(parts, path, budget), root);
 
-  const slides = linked('p:sldIdLst', 'p:sldId').map((path) => ({ layout: next(path, 'slideLayout'), ...readSlide(read(path, 'p:sld')) }));
+  const roots = new Map<string, Element | undefined>();
+  const kept = (path: string | undefined, root: string) => { if (path !== undefined && !roots.has(path)) { roots.set(path, read(path, root)); } return path === undefined ? undefined : roots.get(path); };
+  const slides = linked('p:sldIdLst', 'p:sldId').map((path) => {
+    const root = read(path, 'p:sld');
+    const layout = next(path, 'slideLayout');
+    const parents = { layout: kept(layout, 'p:sldLayout'), master: kept(next(layout, 'slideMaster'), 'p:sldMaster') };
+    const behind = (from: string | undefined, of: Element | undefined) => { const id = backdropOf(of); return id === undefined || from === undefined ? undefined : relations(parts, from, budget).find((rel) => rel.id === id)?.path; };
+    const plain = at(root, 'p:cSld/p:bg') === undefined;
+    return { layout, facts: slideFacts(root, parents), backdrop: behind(path, root) ?? (plain ? behind(layout, parents.layout) : undefined), ...readSlide(root) };
+  });
   const uses = new Map<string, number>();
   for (const { layout } of slides) { if (layout !== undefined) { uses.set(layout, (uses.get(layout) ?? 0) + 1); } }
   const layoutPath = [...uses].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -46,7 +66,9 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
   const colours = new Colours(theme, at(master, 'p:clrMap'));
   const accent = pickedAccent(theme.colours.get('accent1'));
   const background = colours.background(layout) ?? colours.background(master);
-  const text = colours.of(at(master, 'p:txStyles/p:bodyStyle/a:lvl1pPr/a:defRPr/a:solidFill')) ?? colours.named('tx1');
+  const said = colours.of(at(master, 'p:txStyles/p:bodyStyle/a:lvl1pPr/a:defRPr/a:solidFill')) ?? colours.named('tx1');
+  // slides drawn by hand have words in a colour of their own over a background the master's can't be read on
+  const text = said !== undefined && contrastOn(said, background ?? { kind: 'solid', color: '#ffffff' }) >= MIN_CONTRAST ? said : undefined;
   const fixed = [[layoutPath, layout], [masterPath, master]] as const;
   const drawn = fixed.map(([path, root]) => {
     const { logo, footer } = root === undefined ? {} : fixedOn(root, slide);
@@ -64,17 +86,21 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
     ...(logo === undefined ? {} : { logo }),
     diagrams: slides.reduce((sum, one) => sum + one.diagrams, 0), objects: slides.reduce((sum, one) => sum + one.objects, 0),
     animated: slides.flatMap((one, i) => one.animated ? [i + 1] : []),
+    slides: slides.map((one) => one.facts), backdrops: slides.map((one) => one.backdrop),
+    charts: new Map(Object.keys(parts).filter((path) => /^ppt\/charts\/chart\d*\.xml$/.test(path)).map((path) => [path.slice(path.lastIndexOf('/') + 1), readChart(readXml(parts, path, budget), (name) => colours.named(name))])),
+    newCharts: slides.reduce((sum, one) => sum + one.newCharts, 0),
+    groups: [...walk(show)].filter((one) => one.name === 'p14:section').map((one) => one.attribs['name'] ?? '').filter((name) => name !== '' && name !== 'Default Section'),
   };
 }
 
 /** What a slide itself holds that its text doesn't say. */
-function readSlide(root: Element | undefined): { animated: boolean; numbered: boolean; footer: string; diagrams: number; objects: number } {
-  const found = { animated: false, numbered: false, footer: '', diagrams: 0, objects: 0 };
+function readSlide(root: Element | undefined): { animated: boolean; numbered: boolean; footer: string; diagrams: number; objects: number; newCharts: number } {
+  const found = { animated: false, numbered: false, footer: '', diagrams: 0, objects: 0, newCharts: 0 };
   for (const one of walk(root)) {
     switch (one.name) {
       case 'p:cTn': found.animated ||= one.attribs['presetClass'] !== undefined; break;
       case 'p:oleObj': found.objects += 1; break;
-      case 'a:graphicData': if ((one.attribs['uri'] ?? '').endsWith('/diagram')) { found.diagrams += 1; } break;
+      case 'a:graphicData': if ((one.attribs['uri'] ?? '').endsWith('/diagram')) { found.diagrams += 1; } if ((one.attribs['uri'] ?? '').endsWith('/chartex')) { found.newCharts += 1; } break;
       case 'p:sp': {
         const kind = holder(one);
         found.numbered ||= kind === 'sldNum';
@@ -144,7 +170,9 @@ function fixedOn(root: Element, slide: { width: number; height: number }): { log
     if (x === undefined || y === undefined || width === undefined || height === undefined) { continue; }
     const right = x + width / 2 > 0.5;
     const id = one.name === 'p:pic' ? find(one, 'a:blip')?.attribs['r:embed'] : undefined;
-    if (logo === undefined && id !== undefined && width * height <= LOGO_AREA) { logo = { id, corner: `${y + height / 2 > 0.5 ? 'bottom' : 'top'}-${right ? 'right' : 'left'}` }; }
+    // a picture that runs off an edge is part of the design, not a logo
+    const clear = x > 0.004 && y > 0.004 && x + width < 0.996 && y + height < 0.996;
+    if (logo === undefined && id !== undefined && clear && width * height <= LOGO_AREA) { logo = { id, corner: `${y + height / 2 > 0.5 ? 'bottom' : 'top'}-${right ? 'right' : 'left'}` }; }
     const text = one.name === 'p:sp' && holder(one) === undefined && y > SMALL_PRINT ? shapeText(one) : '';
     if (footer === undefined && text !== '') { footer = right ? { right: text } : { left: text }; }
   }

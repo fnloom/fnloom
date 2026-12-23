@@ -1,9 +1,32 @@
 /** What a parser's adapter is given and gives: the seam that lets one format change parsers. */
+import type { TableLook } from '../../shared/deck-look.ts';
+import type { ChartPart } from './charts.ts';
 import type { TableShape } from './docx-look.ts';
 import type { ImportLimits } from './limits.ts';
 import type { PictureStore } from './pictures.ts';
 import type { ReportBuilder } from './report.ts';
-import type { ImportFormat, ImportTree } from './tree.ts';
+import type { Align, ImportFormat, ImportTree, SlideKind, SlidePlace } from './tree.ts';
+
+/** What a slide's markup says about one of its paragraphs. */
+export interface LineFacts {
+  readonly place?: SlidePlace;
+  /** How deep it stands, from 0; absent when the parser reads lists itself. */
+  readonly level?: number;
+  /** What marks it; nothing for a plain paragraph. */
+  readonly list?: 'bullet' | 'number';
+  readonly start?: number;
+}
+
+/** What a slide's markup says that its text doesn't. */
+export interface SlideFacts {
+  readonly kind?: SlideKind;
+  /** Its paragraphs by their words without spaces; the same words more than once in their order. */
+  readonly lines: ReadonlyMap<string, readonly LineFacts[]>;
+  /** Where its pictures stand that only their layout places, in points, in order. */
+  readonly pictures?: ReadonlyArray<{ readonly x: number; readonly y: number; readonly width: number; readonly height: number }>;
+  /** Its tables in order: how each cell's words line up, and the look its style is nearest to. */
+  readonly tables?: ReadonlyArray<{ readonly aligns: ReadonlyArray<ReadonlyArray<Align | undefined>>; readonly look?: TableLook }>;
+}
 
 /** What reading the file's own parts found, for what the parser doesn't say. */
 export interface AdapterFacts {
@@ -12,6 +35,9 @@ export interface AdapterFacts {
   readonly commented?: ReadonlyMap<string, string>;
   /** The named style each automatic one is based on. */
   readonly styles?: ReadonlyMap<string, string>;
+  /** A presentation's slides in order, and its charts by the names the parser gives them. */
+  readonly slides?: readonly SlideFacts[];
+  readonly charts?: ReadonlyMap<string, ChartPart>;
 }
 
 export interface AdapterInput {

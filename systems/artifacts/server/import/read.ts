@@ -11,7 +11,8 @@ import { readWithOfficeParser } from './officeparser.ts';
 import { isMarkup } from './ooxml.ts';
 import { PictureStore } from './pictures.ts';
 import { readOdtStyles } from './odt-look.ts';
-import { readPptxLook } from './pptx-look.ts';
+import { readOdpFacts } from './odp-look.ts';
+import { readPptxLook, type PptxFacts } from './pptx-look.ts';
 import { pageText, readableHtml } from './readable.ts';
 import { ReportBuilder } from './report.ts';
 import type { ImportContent, ImportFormat, ImportTree, LookHints } from './tree.ts';
@@ -67,7 +68,7 @@ export function formatOf(name: string, bytes: Uint8Array, limits: ImportLimits =
 }
 
 /** What a file's own parts say, by format; nothing for the formats that have no look reader. */
-function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, report: ReportBuilder): { facts: AdapterFacts; look: LookFacts } | undefined {
+function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, report: ReportBuilder): { facts: AdapterFacts; look: LookFacts; backdrops?: PptxFacts['backdrops'] } | undefined {
   const budget = { elements: limits.elements };
   if (format === 'docx') {
     const found = readDocxLook(parts, budget);
@@ -77,7 +78,13 @@ function readLook(format: ImportFormat, parts: Unzipped, limits: ImportLimits, r
   if (format === 'pptx') {
     const found = readPptxLook(parts, budget);
     report.add('dropped', 'animation', { count: found.animated.length, how: 'shown as they end', where: found.animated.map((slide) => `slide ${slide}`) });
-    return { facts: {}, look: found };
+    report.add('dropped', 'chart', { count: found.newCharts, how: 'of a kind we have none of' });
+    report.add('dropped', 'slide-section', { count: found.groups.length, how: 'the slides are kept in their order', where: found.groups });
+    return { facts: { slides: found.slides, charts: found.charts }, look: found, backdrops: found.backdrops };
+  }
+  if (format === 'odp') {
+    const found = readOdpFacts(parts, budget);
+    return { facts: found.facts, look: { look: {}, diagrams: 0, objects: 0, ...(found.logo === undefined ? {} : { logo: found.logo }) } };
   }
   return undefined;
 }
@@ -89,7 +96,7 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
   const format = formatOf(name, bytes, limits);
   const report = new ReportBuilder();
   const pictures = new PictureStore(limits, report);
-  const own = isZip(bytes) && (format === 'docx' || format === 'pptx') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
+  const own = isZip(bytes) && (format === 'docx' || format === 'pptx' || format === 'odp') ? readLook(format, openZip(bytes, limits, isMarkup), limits, report) : undefined;
   const tree = await ADAPTERS[format]({ bytes: format === 'html' ? strToU8(readableHtml(pageText(bytes), limits.elements)) : bytes, format, limits, facts: own?.facts ?? (format === 'odt' && isZip(bytes) ? { styles: readOdtStyles(openZip(bytes, limits, (path) => path === 'content.xml'), { elements: limits.elements }) } : {}), pictures, report, ...(options.pages === undefined ? {} : { pages: options.pages }) });
 
   const look: LookHints = { ...tree.look, ...own?.look.look, ...(tree.look.toc === true ? { toc: true } : {}), ...logoOf(bytes, own?.look, limits, pictures) };
@@ -101,7 +108,19 @@ export async function readImportHere(name: string, bytes: Uint8Array, options: R
     if (font !== undefined) { report.add('approximated', 'font', { how: 'the nearest of ours is used', where: font }); }
   }
   report.add('dropped', 'page', { count: tree.scanned?.length ?? 0, how: 'pictures with no text', where: tree.scanned?.map((page) => `page ${page}`) });
-  return { ...tree, content: ownBackgrounds(tree.content, look), format, look, pictures: pictures.all(), report: report.done() };
+  return { ...tree, content: ownBackgrounds(withBackdrops(tree.content, own?.backdrops ?? [], bytes, limits, pictures), look), format, look, pictures: pictures.all(), report: report.done() };
+}
+
+/** A deck's slides with the pictures behind them kept. */
+function withBackdrops(content: ImportContent, paths: ReadonlyArray<string | undefined>, bytes: Uint8Array, limits: ImportLimits, pictures: PictureStore): ImportContent {
+  const wanted = new Set(paths.filter((path) => path !== undefined));
+  if (content.kind !== 'deck' || wanted.size === 0) { return content; }
+  const files = openZip(bytes, limits, (path) => wanted.has(path));
+  return { kind: 'deck', slides: content.slides.map((slide) => {
+    const file = files[paths[slide.number - 1] ?? ''];
+    const backdrop = file === undefined ? undefined : pictures.add(file, `slide ${String(slide.number)}`);
+    return backdrop === undefined ? slide : { ...slide, backdrop };
+  }) };
 }
 
 /** A deck's slides without the backgrounds that are only the deck's. */

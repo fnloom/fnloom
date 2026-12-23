@@ -22,6 +22,8 @@ export interface InlineContext {
   readonly target: (anchor: string) => string | undefined;
   /** The name a note is written with (`[^2]`), or undefined when the file has no such note. */
   readonly note: (id: string) => string | undefined;
+  /** For a slide: Markdown only, without the directives and braces documents have for colours and sizes. */
+  readonly slide?: true;
 }
 
 /** Where inlines stand: a cell and a heading are one line, and a cell's pictures take no attributes. */
@@ -100,13 +102,13 @@ export function pictureNodes(place: PicturePlace, context: InlineContext, where:
   }
   if (place.link !== undefined) { context.report.add('dropped', 'link', { how: 'on a picture, which stays' }); }
   const { caption } = extra;
-  const attributes = where === 'cell' ? [] : [
+  const attributes = where === 'cell' || context.slide === true ? [] : [
     ...(place.width === undefined || place.width <= 0 ? [] : [`width=${percent(place.width, context.textWidth)}`]),
     ...(place.float !== undefined ? [`float=${place.float}`] : extra.align === undefined ? [] : [`align=${extra.align}`]),
     ...(caption === undefined || caption.numbered ? [] : ['.unnumbered']),
   ];
   // a caption shows only on a picture with attributes when nothing else in the document has any
-  if (caption !== undefined && attributes.length === 0) { attributes.push('width=100%'); }
+  if (caption !== undefined && attributes.length === 0 && context.slide !== true) { attributes.push('width=100%'); }
   return [{ type: 'image', url: uri, alt, ...(caption === undefined ? {} : { title: caption.text }) }, ...(attributes.length === 0 ? [] : [raw(`{${attributes.join(' ')}}`)])];
 }
 
@@ -230,13 +232,19 @@ function marksOf(look: RunLook, link: string | undefined, context: InlineContext
   const url = link === undefined ? undefined : linkOf(link, context);
   if (link !== undefined && url === undefined) { report.add('dropped', 'link', { how: 'not to a web address or a heading; the words are kept' }); }
   if (look.underline === true) { report.add('dropped', 'style', { how: 'underlines' }); }
+  const marks = {
+    ...(url === undefined ? {} : { link: url }), ...(look.bold === true ? { bold: 'bold' } : {}), ...(look.italic === true ? { italic: 'italic' } : {}), ...(look.strike === true ? { strike: 'strike' } : {}),
+  };
+  if (context.slide === true) {
+    if (look.color !== undefined || look.highlight !== undefined) { report.add('dropped', 'style', { how: 'the colours of words' }); }
+    return marks;
+  }
   const pale = look.color !== undefined && contrast(look.color, '#ffffff') < LEAST_CONTRAST;
   // a cell's went with its fill, which is reported on its own
   if (pale && where !== 'cell') { report.add('dropped', 'style', { how: 'colours too pale for white paper' }); }
   const color = look.color === undefined || pale ? undefined : look.color === context.accent ? 'accent' : look.color;
   return {
-    ...(url === undefined ? {} : { link: url }), ...(look.highlight === undefined ? {} : { mark: 'mark' }), ...(color === undefined || url !== undefined ? {} : { color }),
-    ...(look.bold === true ? { bold: 'bold' } : {}), ...(look.italic === true ? { italic: 'italic' } : {}), ...(look.strike === true ? { strike: 'strike' } : {}),
+    ...marks, ...(look.highlight === undefined ? {} : { mark: 'mark' }), ...(color === undefined || url !== undefined ? {} : { color }),
   };
 }
 

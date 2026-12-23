@@ -242,10 +242,12 @@ describe('hostile files', { timeout: 60_000 }, () => {
 
 describe('which files are read how', () => {
   it('goes by the name, then the type', () => {
-    expect(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc'].map((name) => treeFile(name, ''))).toEqual(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc']);
-    expect(treeFile('upload', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe('upload.docx');
-    expect(treeFile('page', 'text/html; charset=utf-8')).toBe('page.html');
-    expect(['a.pdf', 'a.pptx', 'a.bin'].map((name) => treeFile(name, 'application/octet-stream'))).toEqual([undefined, undefined, undefined]);
+    expect(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc'].map((name) => treeFile(name, '')?.name)).toEqual(['a.docx', 'a.DOTX', 'a.odt', 'a.rtf', 'a.epub', 'a.htm', 'a.doc']);
+    expect(treeFile('upload', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toEqual({ name: 'upload.docx', kind: 'document' });
+    expect(treeFile('page', 'text/html; charset=utf-8')?.name).toBe('page.html');
+    expect(['a.pptx', 'a.POTX', 'a.odp', 'a.ppt'].map((name) => treeFile(name, '')?.kind)).toEqual(['deck', 'deck', 'deck', 'deck']);
+    expect(treeFile('upload', 'application/vnd.openxmlformats-officedocument.presentationml.presentation')).toEqual({ name: 'upload.pptx', kind: 'deck' });
+    expect(['a.pdf', 'a.bin', 'a.zip'].map((name) => treeFile(name, 'application/octet-stream'))).toEqual([undefined, undefined, undefined]);
   });
 
   it('writes Markdown in other tools\' spellings as ours, and leaves the rest as it is', () => {

@@ -7,12 +7,13 @@ import { textContent } from 'domutils';
 import { parseDocument } from 'htmlparser2';
 import type { BreakMetadata, OfficeAttachment, OfficeContentNode, OfficeIssue, OfficeParserAST, PageSetup as OfficePage, TextFormatting } from 'officeparser';
 import { hexColor } from '../../shared/deck-look.ts';
-import type { AdaptedTree, AdapterInput } from './adapter.ts';
+import type { AdaptedTree, AdapterInput, LineFacts, SlideFacts } from './adapter.ts';
 import type { TableShape } from './docx-look.ts';
 import { ImportRefused, megabytes } from './limits.ts';
-import { EMU, find, nearBlack, nearestFont, num, pageSetup } from './ooxml.ts';
+import { EMU, find, fontHints, nearBlack, nearestFont, num, pageSetup, pickedAccent } from './ooxml.ts';
+import { lineKey } from './pptx-slides.ts';
 import { clip } from './report.ts';
-import type { Align, Block, Comment, Float, Inline, ListItem, LookHints, Note, PageSetup, PicturePlace, RunLook, RunningLine, Slide, TableCell } from './tree.ts';
+import type { Align, Block, Comment, Float, Inline, ListItem, LookHints, Note, PageSetup, PicturePlace, PlacedBlock, RunLook, RunningLine, Slide, Table, TableCell } from './tree.ts';
 
 type NodeOf<Type extends OfficeContentNode['type']> = Extract<OfficeContentNode, { type: Type }>;
 
@@ -71,6 +72,9 @@ class Reader {
   readonly #shapes: ReadonlyMap<OfficeContentNode, TableShape>;
   #where: string | undefined;
   #toc = false;
+  /** A deck's small print and whether it numbers its slides, as its slides show them. */
+  #footer: string | undefined;
+  #numbered = false;
 
   constructor(ast: OfficeParserAST, input: AdapterInput) {
     this.#ast = ast;
@@ -102,7 +106,12 @@ class Reader {
   /** The look the tree itself says: the page, the running lines (a look reader's own win over these). */
   #look(deck: boolean): LookHints {
     const setup = this.#ast.metadata.pageSetup;
-    if (deck) { return setup?.width === undefined || setup.height === undefined ? {} : { slide: { width: setup.width, height: setup.height } }; }
+    if (deck) {
+      return {
+        ...(setup?.width === undefined || setup.height === undefined ? {} : { slide: { width: setup.width, height: setup.height } }), ...drawnLook(this.#ast.content),
+        ...(this.#footer === undefined ? {} : { footer: { left: this.#footer } }), ...(this.#numbered ? { slideNumbers: true } : {}),
+      };
+    }
     const page = setup === undefined ? undefined : pageOf(setup);
     const header = this.#running(this.#ast.auxiliary?.headers);
     const footer = this.#running(this.#ast.auxiliary?.footers);
@@ -131,24 +140,35 @@ class Reader {
 
   #slides(nodes: readonly OfficeContentNode[]): Slide[] {
     const size = this.#ast.metadata.pageSetup;
+    const { slides } = this.#input.facts;
     return nodes.flatMap((node): Slide[] => {
       if (node.type !== 'slide') { return []; }
       const number = node.metadata?.slideNumber ?? 0;
       this.#where = `slide ${number}`;
       this.#remarks(node, undefined);
-      const notes = (node.notes ?? []).flatMap((note) => this.#blocks(note.children ?? []));
-      const blocks = byShape(node.children ?? []).flatMap((shape) => {
-        const { bounds } = shape[0] ?? {};
+      const notes = (node.notes ?? []).flatMap((note) => this.#blocks(note.children ?? [])).filter((block) => !isPageNumber(block));
+      const facts = slides?.[number - 1];
+      const lines = new Map([...facts?.lines ?? []].map(([key, all]) => [key, [...all]]));
+      const [places, tables] = [[...facts?.pictures ?? []], [...facts?.tables ?? []]];
+      const blocks = byShape(node.children ?? []).flatMap((nodes): PlacedBlock[] => {
+        const said = nodes.map((one) => one.type === 'table' ? undefined : lines.get(lineKey(textOf(one)))?.shift());
+        const place = said.find((one) => one?.place !== undefined)?.place;
+        if (place === 'footer') { this.#footer ??= clip(nodes.map(textOf).join(' '), 300); }
+        if (place === 'number') { this.#numbered = true; }
+        if (place === 'footer' || place === 'number' || place === 'date') { return []; }
+        const shape = nodes.map((one, index) => marked(one, said[index]));
+        const bounds = shape[0]?.bounds ?? (shape.length === 1 && shape[0] !== undefined && has(shape[0], 'image') ? places.shift() : undefined);
         const box = bounds === undefined || size?.width === undefined || size.height === undefined ? undefined
           : { x: bounds.x / size.width, y: bounds.y / size.height, width: bounds.width / size.width, height: bounds.height / size.height };
-        const placed = this.#blocks(shape);
+        const placed = this.#blocks(shape).map((block) => block.kind === 'table' ? styledTable(block, tables.shift()) : block);
         this.#count(placed);
-        return placed.map((block) => ({ block, ...(box === undefined ? {} : { box }) }));
+        const type = typeOf(shape);
+        return placed.flatMap((block) => { if (isPageNumber(block)) { this.#numbered = true; return []; } return [{ block, ...(box === undefined ? {} : { box }), ...(place === undefined ? {} : { place }), ...type }]; });
       });
       this.#input.report.add('kept', 'slide');
       if (notes.length > 0) { this.#input.report.add('kept', 'speaker-notes'); }
       const background = hexColor(node.metadata?.background);
-      return [{ number, ...(node.metadata?.hidden === true ? { hidden: true } : {}), ...(background === undefined ? {} : { background }), blocks, notes }];
+      return [{ number, ...(node.metadata?.hidden === true ? { hidden: true } : {}), ...(background === undefined ? {} : { background }), ...(facts?.kind === undefined ? {} : { kind: facts.kind }), blocks, notes }];
     });
   }
 
@@ -350,10 +370,19 @@ class Reader {
   #chart(node: NodeOf<'chart'>): Block[] {
     const data = node.metadata === undefined ? undefined : this.#files.get(node.metadata.attachmentName)?.chartData;
     if (data === undefined || data.dataSets.length === 0) { this.#input.report.add('dropped', 'chart', { how: 'its numbers are not in the file', where: this.#where }); return []; }
-    this.#input.report.add('approximated', 'chart', { how: 'kept as its numbers', where: this.#where });
     const type = data.dataSets[0]?.chartType;
+    const part = this.#input.facts.charts?.get(node.metadata?.attachmentName ?? '');
+    if (!this.#inSlide()) { this.#input.report.add('approximated', 'chart', { how: 'kept as its numbers', where: this.#where }); }
+    if (part?.type !== undefined && part.how !== undefined) { this.#input.report.add('approximated', 'chart', { how: part.how, where: this.#where }); }
+    const title = part?.title ?? data.title;
+    const draw = part?.type === undefined ? {} : { draw: { type: part.type, ...part.style } };
+    const [first] = part?.series ?? [];
+    // the part's own series are in the order ours draws them
+    if (part !== undefined && first !== undefined && part.series.every((set) => set.values.length > 0)) {
+      return [{ kind: 'chart', ...(type === undefined ? {} : { type }), ...(title === undefined ? {} : { title }), ...draw, labels: first.labels, series: part.series.map((set) => ({ ...(set.name === undefined ? {} : { name: set.name }), values: set.values })) }];
+    }
     return [{
-      kind: 'chart', ...(type === undefined ? {} : { type }), ...(data.title === undefined ? {} : { title: data.title }), labels: data.labels,
+      kind: 'chart', ...(type === undefined ? {} : { type }), ...(title === undefined ? {} : { title }), ...draw, labels: data.labels,
       series: data.dataSets.map((set) => ({ ...(set.name === undefined ? {} : { name: set.name }), values: valuesOf(set, data.labels.length) })),
     }];
   }
@@ -487,6 +516,16 @@ function inlineChildren(node: OfficeContentNode): OfficeContentNode[] {
   return node.text === undefined || node.text === '' ? [] : [{ type: 'text', text: node.text, ...(node.formatting === undefined ? {} : { formatting: node.formatting }) }];
 }
 
+/** A slide's table with what its markup says of its look. */
+function styledTable(table: Table, facts: NonNullable<SlideFacts['tables']>[number] | undefined): Table {
+  if (facts === undefined) { return table; }
+  return {
+    ...table, ...(facts.look === undefined ? {} : { look: facts.look }),
+    // the parser leaves out the cells a merge covers, which the markup keeps: rows with any are left as they are
+    rows: table.rows.map((row, y) => { const aligns = facts.aligns[y]; return aligns?.length !== row.length ? row : row.map((cell, x) => { const align = aligns[x]; return align === undefined || align === 'left' || cell.align !== undefined ? cell : { ...cell, align }; }); }),
+  };
+}
+
 /** A slide's nodes by the shape they are in: the paragraphs of one shape share its box. */
 function byShape(nodes: readonly OfficeContentNode[]): OfficeContentNode[][] {
   const shapes: OfficeContentNode[][] = [];
@@ -497,6 +536,53 @@ function byShape(nodes: readonly OfficeContentNode[]): OfficeContentNode[][] {
     last = key;
   }
   return shapes;
+}
+
+/** A slide's paragraph as the item of a list its markup makes it, or as the plain one. */
+function marked(node: OfficeContentNode, line: LineFacts | undefined): OfficeContentNode {
+  if (line?.level === undefined || (node.type !== 'paragraph' && node.type !== 'list')) { return node; }
+  const { list, level, start } = line;
+  const shared = { ...(node.text === undefined ? {} : { text: node.text }), ...(node.children === undefined ? {} : { children: node.children }), ...(node.bounds === undefined ? {} : { bounds: node.bounds }), ...(node.comments === undefined ? {} : { comments: node.comments }) };
+  if (list === undefined) { return node.type === 'list' ? { ...shared, type: 'paragraph' } : node; }
+  return { ...shared, type: 'list', metadata: { listType: list === 'number' ? 'ordered' : 'unordered', indentation: level, alignment: 'left', listId: 'slide', itemIndex: (start ?? 1) - 1 } };
+}
+
+/** A paragraph that only shows the slide's number. */
+function isPageNumber(block: Block): boolean {
+  return block.kind === 'paragraph' && block.inlines.length > 0 && block.inlines.every((one) => one.kind === 'field' && one.field !== 'merge');
+}
+
+/** The runs of text under nodes. */
+function* runsIn(nodes: readonly OfficeContentNode[]): Generator<{ text: string; format: TextFormatting }> {
+  for (const node of nodes) {
+    if (node.type === 'text' && node.formatting !== undefined && (node.text ?? '').trim() !== '') { yield { text: node.text ?? '', format: node.formatting }; }
+    yield* runsIn(node.children ?? []);
+  }
+}
+
+/** Adds up how often each value is there and gives the most frequent. */
+function most(values: Iterable<readonly [string | undefined, number]>): string | undefined {
+  const counts = new Map<string, number>();
+  for (const [value, weight] of values) { if (value !== undefined) { counts.set(value, (counts.get(value) ?? 0) + weight); } }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+/** The size of a shape's largest words and the colour of most of them. */
+function typeOf(shape: readonly OfficeContentNode[]): { size?: number; color?: string } {
+  const runs = [...runsIn(shape)];
+  const size = Math.max(0, ...runs.map((run) => points(run.format.size) ?? 0));
+  const color = most(runs.map((run) => [hexColor(run.format.color), run.text.length]));
+  return { ...(size > 0 ? { size } : {}), ...(color === undefined ? {} : { color }) };
+}
+
+/** A deck's look as its slides are drawn, for a file that says it nowhere else. */
+function drawnLook(content: readonly OfficeContentNode[]): LookHints {
+  const all = content.flatMap((slide) => slide.children ?? []);
+  const fontOf = (nodes: readonly OfficeContentNode[]) => most([...runsIn(nodes)].map((run) => [run.format.font, run.text.length]));
+  const titles = all.filter((node) => node.type === 'heading');
+  const background = most(content.map((slide) => [slide.type === 'slide' ? hexColor(slide.metadata?.background) : undefined, 1]));
+  const accent = pickedAccent(most(all.map((node) => [node.type === 'drawing' ? pickedAccent(hexColor(node.metadata?.fill)) : undefined, 1])));
+  return { ...fontHints(fontOf(all.filter((node) => node.type !== 'heading')), fontOf(titles)), ...(background === undefined ? {} : { background: { kind: 'solid', color: background } }), ...(accent === undefined ? {} : { accent }) };
 }
 
 /** A node's text, trimmed. */

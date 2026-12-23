@@ -5,30 +5,34 @@
  */
 import { misspelledKeys, setYaml } from '../markdown/front.ts';
 import { parseDoc, readSpellings } from '../markdown/parse.ts';
-import { documentWriter } from './document.ts';
+import { chartWorkbook } from './chart-sheet.ts';
 import { IMPORT_LIMITS, ImportRefused, megabytes } from './limits.ts';
 import { reportLines, ReportBuilder, type CommentsMode, type ImportReport, type Outcome } from './report.ts';
-import type { ImportTree, Picture } from './tree.ts';
-import type { TreeOf, WrittenImport } from './writer.ts';
+import type { ChartBlock, ImportContent, ImportTree, Picture } from './tree.ts';
+import type { TreeOf, TreeWriter, WriteOptions, WrittenImport } from './writer.ts';
 
 /** The report `artifacts/import` answers with. */
 export type ImportAnswer = Record<Outcome, string[]> & { pictures: number };
 
 /** The extensions read into a tree for a document, and those only refused with a plain reason (an old Word file that is RTF inside still reads). */
 const TREE_FILES: ReadonlySet<string> = new Set(['docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'rtf', 'epub', 'html', 'htm', 'doc', 'dot', 'wps', 'pages']);
+/** The extensions read into a tree for a deck; the old ones only to say why not. */
+const DECK_FILES: ReadonlySet<string> = new Set(['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'odp', 'otp', 'ppt', 'pot', 'pps', 'key']);
 /** What a file is by its type, when its name doesn't say. */
 const BY_MIME: ReadonlyArray<readonly [RegExp, string]> = [
   [/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\./, 'docx'], [/^application\/vnd\.ms-word\.(?:document|template)\.macro/, 'docx'],
   [/^application\/vnd\.oasis\.opendocument\.text/, 'odt'], [/^(?:application|text)\/rtf$/, 'rtf'], [/^application\/epub\+zip$/, 'epub'], [/^(?:text\/html|application\/xhtml\+xml)$/, 'html'], [/^application\/msword$/, 'doc'],
+  [/^application\/vnd\.openxmlformats-officedocument\.presentationml\./, 'pptx'], [/^application\/vnd\.ms-powerpoint\..*macro/i, 'pptx'], [/^application\/vnd\.oasis\.opendocument\.presentation/, 'odp'], [/^application\/vnd\.ms-powerpoint$/, 'ppt'],
 ];
 
-/** The name a file is read into a tree by (its extension says what it is), or undefined when it isn't read into one. */
-export function treeFile(name: string, mime: string): string | undefined {
+/** The name a file is read into a tree by (its extension says what it is) and what that tree is of, or undefined when it isn't read into one. */
+export function treeFile(name: string, mime: string): { readonly name: string; readonly kind: ImportContent['kind'] } | undefined {
   const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
-  if (TREE_FILES.has(extension)) { return name; }
+  const kindOf = (ending: string) => DECK_FILES.has(ending) ? 'deck' as const : 'document' as const;
+  if (TREE_FILES.has(extension) || DECK_FILES.has(extension)) { return { name, kind: kindOf(extension) }; }
   const type = mime.split(';')[0]?.trim().toLowerCase() ?? '';
   const found = BY_MIME.find(([pattern]) => pattern.test(type))?.[1];
-  return found === undefined ? undefined : `${name}.${found}`;
+  return found === undefined ? undefined : { name: `${name}.${found}`, kind: kindOf(found) };
 }
 
 /** Refuse a file by its size before its bytes are asked for. */
@@ -42,10 +46,21 @@ export function documentTree(tree: ImportTree): TreeOf<'document'> {
   return { ...tree, content: tree.content };
 }
 
+/** A tree that is a deck, else why not. */
+export function deckTree(tree: ImportTree): TreeOf<'deck'> {
+  if (tree.content.kind !== 'deck') { throw new ImportRefused('unsupported', 'This file is a document inside, not a presentation.'); }
+  return { ...tree, content: tree.content };
+}
+
+/** The workbook of a deck's charts, and where each one's numbers are in it; undefined when no chart of it is drawn by ours. */
+export function deckCharts(tree: TreeOf<'deck'>): ReturnType<typeof chartWorkbook> {
+  return chartWorkbook(tree.content.slides.flatMap((slide) => slide.blocks.flatMap(({ block }) => block.kind === 'chart' && block.draw !== undefined ? [{ chart: block satisfies ChartBlock, slide: slide.number }] : [])));
+}
+
 /** A tree written before its pictures are kept: where each will stand is left out, and `pictures` are the ones it shows. */
-export function writeWithoutPictures(tree: TreeOf<'document'>, comments: CommentsMode): WrittenImport & { readonly pictures: readonly Picture[] } {
+export function writeWithoutPictures<Kind extends ImportContent['kind']>(writer: TreeWriter<Kind>, tree: TreeOf<Kind>, options: Omit<WriteOptions, 'pictureUri'> & { readonly comments: CommentsMode }): WrittenImport & { readonly pictures: readonly Picture[] } {
   const shown = new Set<string>();
-  const written = documentWriter.write(tree, { comments, pictureUri: (id) => { shown.add(id); return undefined; } });
+  const written = writer.write(tree, { ...options, pictureUri: (id) => { shown.add(id); return undefined; } });
   return { ...written, pictures: tree.pictures.filter((picture) => shown.has(picture.id)) };
 }
 

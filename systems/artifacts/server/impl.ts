@@ -34,10 +34,12 @@ import { applyEdits } from './edits.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
-import { answerOf, checkSize, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
+import { deckWriter } from './import/deck.ts';
+import { answerOf, checkSize, deckCharts, deckTree, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
 import { ImportRefused } from './import/limits.ts';
 import { readImport } from './import/offload.ts';
-import type { Picture } from './import/tree.ts';
+import type { CommentsMode, ImportReport } from './import/report.ts';
+import type { ChartBlock, ImportTree, Picture } from './import/tree.ts';
 import type { WrittenImport } from './import/writer.ts';
 import { insertAfter, moveSection, outline, outlineDetails, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
@@ -173,6 +175,7 @@ function wireJson(slots: unknown): Json {
 /** Put an artifact back as it was before a write: remove it if the write made it, else save it as it was. */
 async function restore(data: Data, before: BeforeValue): Promise<UndoOutcome> {
   const id = recordId(before.id);
+  for (const one of before.also ?? []) { const other = recordId(one); if (other !== undefined) { await data.remove(Artifact, other); } }
   if (before.value === null) {
     return id !== undefined && (await data.remove(Artifact, id)) ? { status: 'undone', summary: `Removed artifact ${before.id} again.` } : { status: 'gone' };
   }
@@ -427,7 +430,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   /**
-   * Save an imported document. Its pictures are kept as resources under the artifact, whose id only saving gives: it is
+   * Save an imported document or deck. Its pictures are kept as resources under the artifact, whose id only saving gives: it is
    * saved without them first, then with them, and one whose second save doesn't come is taken out again.
    */
   async function importDocument(
@@ -461,6 +464,33 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       return { ...written, pictures: uris.size, document };
     } finally {
       if (!done) { await ctx.data.remove(Artifact, first).catch(() => undefined); }
+    }
+  }
+
+  /**
+   * Save an imported presentation as a deck. Its charts are over a sheet artifact made with it, which is taken out again
+   * when the deck can't be saved, and goes with the deck when the import is undone.
+   */
+  async function importDeck(ctx: Parameters<typeof importDocument>[0], read: ImportTree, comments: CommentsMode, valueOf: (kind: ArtifactKind, source: string, title: string | undefined, called?: string) => Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; report: ImportReport } | string> {
+    const tree = deckTree(read);
+    const charts = deckCharts(tree);
+    let sheet: RecordId | undefined;
+    let done = false;
+    try {
+      if (charts !== undefined) {
+        const named = valueOf('deck', '', deckWriter.write(tree, { comments, pictureUri: () => undefined }).title).title;
+        const saved = await write(ctx, valueOf('sheet', sourceOf(charts.book), undefined, `${named.slice(0, 180)}: chart data`), { before: null, how: 'import' });
+        // a deck without its charts' sheet shows their numbers as tables
+        if (typeof saved !== 'string') { sheet = RecordId.parse(saved.undo.id); }
+      }
+      const chartRange = (chart: ChartBlock) => { const range = charts?.ranges.get(chart); return sheet === undefined || range === undefined ? undefined : { sheet, range }; };
+      const { pictures, ...plainly } = writeWithoutPictures(deckWriter, tree, { comments, chartRange });
+      const made = await importDocument(ctx, valueOf('deck', plainly.source, plainly.title), pictures, (uris) => deckWriter.write(tree, { comments, chartRange, pictureUri: (id) => uris.get(id) }));
+      if (typeof made === 'string') { return made; }
+      done = true;
+      return { written: made.written, undo: { ...made.undo, ...(sheet === undefined ? {} : { also: [sheet] }) }, pictures: made.pictures, report: (made.document ?? plainly).report };
+    } finally {
+      if (!done && sheet !== undefined) { await ctx.data.remove(Artifact, sheet).catch(() => undefined); }
     }
   }
 
@@ -716,21 +746,30 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const spreadsheet = ext === 'xlsx' || mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
           const csv = ext === 'csv' || ext === 'tsv' || mime === 'text/csv';
           const html = ext === 'html' || ext === 'htm' || mime === 'text/html';
-          const kind: ArtifactKind = args.kind ?? (ext === 'mmd' || ext === 'mermaid' ? 'diagram' : spreadsheet || csv ? 'sheet' : html ? 'page' : 'document');
+          const found = treeFile(name, mime);
+          const kind: ArtifactKind = args.kind ?? (ext === 'mmd' || ext === 'mermaid' ? 'diagram' : spreadsheet || csv ? 'sheet' : html ? 'page' : found?.kind ?? 'document');
           const plain = ['md', 'markdown', 'txt', 'mmd', 'mermaid'].includes(ext) || mime.startsWith('text/markdown') || mime === 'text/plain';
           /** A new artifact of what was read. */
-          const valueOf = (source: string, title: string | undefined) => ({
-            kind, title: (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
+          const valueOf = (made: ArtifactKind, source: string, title: string | undefined, called?: string) => ({
+            kind: made, title: called ?? (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           });
-          // a Word, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
-          const tree = kind === 'document' && !plain ? treeFile(name, mime) : undefined;
+          // a Word, PowerPoint, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
+          const tree = found?.kind === kind && !plain ? found : undefined;
           if (tree !== undefined) {
             try {
               checkSize(stat.size);
-              const read = documentTree(await readImport(tree, await ctx.resources.bytes(uri.data)));
+              const file = await readImport(tree.name, await ctx.resources.bytes(uri.data));
               const comments = args.comments ?? 'report';
-              const { pictures, ...plainly } = writeWithoutPictures(read, comments);
-              const made = await importDocument(ctx, valueOf(plainly.source, plainly.title), pictures, (uris) => documentWriter.write(read, { comments, pictureUri: (id) => uris.get(id) }));
+              if (kind === 'deck') {
+                const made = await importDeck(ctx, file, comments, valueOf);
+                if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
+                const report = answerOf(made.report, made.pictures);
+                ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
+                return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
+              }
+              const read = documentTree(file);
+              const { pictures, ...plainly } = writeWithoutPictures(documentWriter, read, { comments });
+              const made = await importDocument(ctx, valueOf(kind, plainly.source, plainly.title), pictures, (uris) => documentWriter.write(read, { comments, pictureUri: (id) => uris.get(id) }));
               if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
               const report = answerOf((made.document ?? plainly).report, made.pictures);
               ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: read.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
@@ -754,7 +793,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               return ctx.invalid([{ path: 'kind', message: 'Only an Excel file (.xlsx) or CSV becomes a sheet.' }]);
             }
           } else if (kind === 'page' || kind === 'deck') {
-            if (!(html && kind === 'page') && !plain) { return ctx.invalid([{ path: 'kind', message: kind === 'page' ? 'Only an HTML file becomes a page.' : 'Only a Markdown file becomes a deck.' }]); }
+            if (!(html && kind === 'page') && !plain) { return ctx.invalid([{ path: 'kind', message: kind === 'page' ? 'Only an HTML file becomes a page.' : 'Only a presentation (.pptx, .potx, .odp) or a Markdown file becomes a deck.' }]); }
             source = await ctx.resources.text(uri.data);
           } else if (plain) {
             source = await ctx.resources.text(uri.data);
@@ -764,6 +803,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               changed = answerOf(normal.report, 0).approximated;
             }
           } else {
+            if (found?.kind === 'deck') { return ctx.invalid([{ path: 'kind', message: 'A presentation becomes a deck: leave `kind` out, or give deck.' }]); }
             if (kind === 'diagram') { return ctx.invalid([{ path: 'kind', message: 'Only a Mermaid file (.mmd) or text becomes a diagram.' }]); }
             const read = ResourceReadResult.parse(await ctx.fns.readResource({ uri: uri.data, form: 'markdown', maxChars: 200_000 }));
             source = read.text;
@@ -772,7 +812,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (ext === 'pdf' || mime === 'application/pdf') { lost.push('A PDF gives its text only: headings, lists and tables may need tidying.'); }
             if (/!\[[^\]]*\]\((?!hub:|file:)/.test(source)) { lost.push('Pictures inside the file were not kept as resources; their places are marked.'); }
           }
-          const written = await write(ctx, valueOf(source, undefined), { before: null, how: 'import' });
+          const written = await write(ctx, valueOf(kind, source, undefined), { before: null, how: 'import' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'uri', message: written }]); }
           return ctx.done({ ...written.written, lost, report: { kept: [], approximated: changed, dropped: lost, pictures: 0 } }, { undo: written.undo });
         },
