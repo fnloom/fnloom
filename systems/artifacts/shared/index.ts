@@ -125,6 +125,13 @@ const DocStyleArgs = {
   remove: g.field(g.optional(g.list(g.enum(FRONT_KEYS), { minLength: 1 })), { docs: 'Settings to take out, so the theme\'s own show again: ["accent", "footer"].' }),
   lang: g.field(g.optional(g.text({ minLength: 2, maxLength: 12 })), { docs: 'The text\'s language: en, en-GB, fr.' }),
 };
+/** What an import made of a file, a line for each kind of thing with how many and where. */
+const ImportReportShape = g.obj({
+  kept: g.list(g.text()),
+  approximated: g.field(g.list(g.text()), { docs: 'Kept in another form: "1 chart: kept as its numbers".' }),
+  dropped: g.field(g.list(g.text()), { docs: 'Left out, a comment with its words: "1 comment: Bea on "the fee": Is it audited?".' }),
+  pictures: g.field(g.num({ min: 0, whole: true }), { docs: 'How many pictures were kept as hub resources.' }),
+});
 /** A CSS selector. */
 const SelectorArg = g.field(g.text({ minLength: 1, maxLength: 500 }), { docs: 'A CSS selector (#id, .class, tag, main h2, [data-x="y"]).' });
 /** How a share or unshare is undone: the shared copy as it was (null when the share made it). */
@@ -402,19 +409,24 @@ export const artifacts = system('artifacts', {
       }),
       import: fn({
         group: 'artifacts',
-        description: 'Make an artifact from a file: a Word document, PDF or Markdown file becomes a document; a Mermaid file (.mmd) a diagram; an Excel file (.xlsx) or CSV a sheet; an HTML file a page (or with kind document, a document). Says what the import left out.',
-        instructions: 'Use it when the person gives a file to work on as an artifact ("turn this docx into a document I can edit", "open this spreadsheet"). `uri` is a hub resource (an upload: hub://resources/uploads/…) or a file a system serves (file:///…). Word and PDF are read through the hub\'s own Markdown form of the file, so layout, comments and tracked changes are left out; an Excel file keeps its sheets, cells, formulas, number formats, widths and named ranges but not its charts or pictures (`lost` says what). Check the result and tidy what came out badly.',
+        description: 'Make an artifact from a file: a Word (.docx, .dotx), OpenDocument (.odt), RTF, EPUB, PDF or Markdown file becomes a document; a Mermaid file (.mmd) a diagram; an Excel file (.xlsx) or CSV a sheet; an HTML file a page (or with kind document, a document of its text). Says what it kept, changed and left out.',
+        instructions: 'Use it when the person gives a file to work on as an artifact ("turn this docx into a document I can edit", "open this spreadsheet"). `uri` is a hub resource (an upload: hub://resources/uploads/…) or a file a system serves (file:///…). A Word, OpenDocument, RTF or EPUB file, or an HTML file with kind document, keeps its headings, lists, tables with merged cells, links, footnotes and pictures (kept as hub resources under the artifact), and what it says of its page and look (paper, margins, header and footer, fonts, accent) as front matter; tracked changes are taken as accepted. Its comments are listed in the report: pass `comments: "notes"` when the person wants them in the text, or `"drop"`. A PDF gives its text only. An Excel file keeps its sheets, cells, formulas, number formats, widths and named ranges but not its charts or pictures (`report.dropped` says what). `report` says what was kept, approximated and dropped, with where: tell the person what matters of it, look at the result (artifacts/render) and tidy what came out badly. A file with a password, a damaged one and one of a kind that can\'t be read are refused with the reason: pass it on.',
         args: g.obj({
           uri: g.field(g.text({ minLength: 1 }), { docs: 'The resource to import.' }),
           kind: g.field(g.optional(BuiltKind), { docs: 'The kind to make; worked out from the file when left out.' }),
-          title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'Its title; the file\'s name when left out.' }),
+          title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'Its title; the title the file shows, else its name, when left out.' }),
+          comments: g.field(g.optional(g.enum(['report', 'notes', 'drop'])), { docs: 'What becomes of a document\'s comments: listed in the report (default), notes in the text after what they are on, or left out.' }),
         }),
-        returns: g.obj({ artifact: ArtifactView, check: Check, lost: g.list(g.text()) }),
-        deps: { readResource: hub.fns.resource_read },
+        returns: g.obj({
+          artifact: ArtifactView, check: Check,
+          lost: g.field(g.list(g.text()), { docs: 'The same lines as `report.dropped`.' }),
+          report: g.field(ImportReportShape, { docs: 'What reading the file kept, approximated and dropped.' }),
+        }),
+        deps: { readResource: hub.fns.resource_read, importResource: hub.fns.resource_import },
         undo: Before,
-        examples: [{ args: { uri: 'hub://resources/uploads/2026-11-30/proposal.docx' } }],
+        examples: [{ args: { uri: 'hub://resources/uploads/2026-11-30/proposal.docx' } }, { args: { uri: 'hub://resources/uploads/2026-11-30/contract.docx', comments: 'notes' }, note: 'With its comments as notes in the text.' }],
         status: phases('Importing {args.uri}…', 'Imported {output.artifact.title}', 'Importing {args.uri} failed', 'Importing artifacts'),
-        effects: WRITE,
+        effects: { ...WRITE, keeps: ['resources'] },
         ungrouped: true,
         tags: ['artifacts', 'write'],
       }),

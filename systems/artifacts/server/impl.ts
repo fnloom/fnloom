@@ -33,6 +33,12 @@ import { checkRenderers, effectiveSettings, machineDefaults } from './config-che
 import { applyEdits } from './edits.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
+import { documentWriter } from './import/document.ts';
+import { answerOf, checkSize, documentTree, keepPictures, normaliseMarkdown, treeFile, writeWithoutPictures } from './import/files.ts';
+import { ImportRefused } from './import/limits.ts';
+import { readImport } from './import/offload.ts';
+import type { Picture } from './import/tree.ts';
+import type { WrittenImport } from './import/writer.ts';
 import { insertAfter, moveSection, outline, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import { setDocStyle } from './markdown/style.ts';
@@ -382,6 +388,43 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     }
   }
 
+  /**
+   * Save an imported document. Its pictures are kept as resources under the artifact, whose id only saving gives: it is
+   * saved without them first, then with them, and one whose second save doesn't come is taken out again.
+   */
+  async function importDocument(
+    ctx: WriteCtx & Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } },
+    value: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, pictures: readonly Picture[], make: (uris: ReadonlyMap<string, string>) => WrittenImport,
+  ): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; document?: WrittenImport } | string> {
+    if (pictures.length === 0) {
+      const written = await write(ctx, value, { before: null, how: 'import' });
+      return typeof written === 'string' ? written : { ...written, pictures: 0 };
+    }
+    const big = tooBig(value.source);
+    if (big !== undefined) { return big; }
+    const first = await ctx.data.save(Artifact, { ...value, text: '', errors: 0, warnings: 0 });
+    let done = false;
+    try {
+      const uris = await keepPictures(pictures, async (picture) => {
+        try {
+          const content = await deps.uploads.upload(ctx.signal, picture.bytes, picture.mime);
+          return ResourceRecord.parse(await ctx.fns.importResource({ content, name: picture.id, path: outputPath(first.id) })).uri;
+        } catch (error) {
+          ctx.signal.throwIfAborted();
+          ctx.log.warn('artifacts.import.picture', { id: first.id, picture: picture.id, problem: error instanceof Error ? error.message : String(error) });
+          return undefined;
+        }
+      });
+      const document = make(uris);
+      const written = await write(ctx, { ...value, source: document.source }, { id: first.id, expect: first.version, before: null, how: 'import' });
+      if (typeof written === 'string') { return written; }
+      done = true;
+      return { ...written, pictures: uris.size, document };
+    } finally {
+      if (!done) { await ctx.data.remove(Artifact, first.id).catch(() => undefined); }
+    }
+  }
+
   /** Change an existing artifact's source by `change`, saving against `expect` (or the version read). */
   async function change(ctx: WriteCtx, id: string, expect: number | undefined, kind: ArtifactKind | undefined, change: (value: ArtifactValue) => { source: string; title?: string; about?: string; tags?: string[] } | string, how?: WriteHow): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
     const record = await load(ctx.data, id);
@@ -631,9 +674,32 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const csv = ext === 'csv' || ext === 'tsv' || mime === 'text/csv';
           const html = ext === 'html' || ext === 'htm' || mime === 'text/html';
           const kind: ArtifactKind = args.kind ?? (ext === 'mmd' || ext === 'mermaid' ? 'diagram' : spreadsheet || csv ? 'sheet' : html ? 'page' : 'document');
-          const lost: string[] = [];
-          let source: string;
           const plain = ['md', 'markdown', 'txt', 'mmd', 'mermaid'].includes(ext) || mime.startsWith('text/markdown') || mime === 'text/plain';
+          /** A new artifact of what was read. */
+          const valueOf = (source: string, title: string | undefined) => ({
+            kind, title: (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
+          });
+          // a Word, OpenDocument, RTF, EPUB or HTML file is read whole: its look, its pictures, its notes
+          const tree = kind === 'document' && !plain ? treeFile(name, mime) : undefined;
+          if (tree !== undefined) {
+            try {
+              checkSize(stat.size);
+              const read = documentTree(await readImport(tree, await ctx.resources.bytes(uri.data)));
+              const comments = args.comments ?? 'report';
+              const { pictures, ...plainly } = writeWithoutPictures(read, comments);
+              const made = await importDocument(ctx, valueOf(plainly.source, plainly.title), pictures, (uris) => documentWriter.write(read, { comments, pictureUri: (id) => uris.get(id) }));
+              if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
+              const report = answerOf((made.document ?? plainly).report, made.pictures);
+              ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: read.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
+              return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
+            } catch (error) {
+              if (error instanceof ImportRefused) { return ctx.invalid([{ path: 'uri', message: `${name} can't be imported. ${error.message}` }]); }
+              throw error;
+            }
+          }
+          const lost: string[] = [];
+          let changed: string[] = [];
+          let source: string;
           if (kind === 'sheet') {
             if (spreadsheet) {
               const book = fromXlsx(await ctx.resources.bytes(uri.data));
@@ -649,6 +715,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             source = await ctx.resources.text(uri.data);
           } else if (plain) {
             source = await ctx.resources.text(uri.data);
+            if (kind === 'document') {
+              const normal = normaliseMarkdown(source);
+              source = normal.source;
+              changed = answerOf(normal.report, 0).approximated;
+            }
           } else {
             if (kind === 'diagram') { return ctx.invalid([{ path: 'kind', message: 'Only a Mermaid file (.mmd) or text becomes a diagram.' }]); }
             const read = ResourceReadResult.parse(await ctx.fns.readResource({ uri: uri.data, form: 'markdown', maxChars: 200_000 }));
@@ -658,10 +729,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (ext === 'pdf' || mime === 'application/pdf') { lost.push('A PDF gives its text only: headings, lists and tables may need tidying.'); }
             if (/!\[[^\]]*\]\((?!hub:|file:)/.test(source)) { lost.push('Pictures inside the file were not kept as resources; their places are marked.'); }
           }
-          const title = args.title ?? name.replace(/\.[^.]+$/, '');
-          const written = await write(ctx, { kind, title, about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id }, { before: null, how: 'import' });
+          const written = await write(ctx, valueOf(source, undefined), { before: null, how: 'import' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'uri', message: written }]); }
-          return ctx.done({ ...written.written, lost }, { undo: written.undo });
+          return ctx.done({ ...written.written, lost, report: { kept: [], approximated: changed, dropped: lost, pictures: 0 } }, { undo: written.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
       },
