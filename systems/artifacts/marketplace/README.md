@@ -38,5 +38,8 @@ library, copied and deleted. Each is seen by whoever sees the artifact.
 - Exports, by kind: a document as PDF, Word, HTML, Markdown or a PNG of a page; a diagram as SVG, PNG, PDF or
   Mermaid; a sheet as Excel, CSV, JSON or a PNG of a range; a deck as PDF, PowerPoint, HTML, Markdown or a PNG of a
   slide; a page as HTML, PDF or PNG.
+- Imports: Word, OpenDocument text, RTF, EPUB, PDF and Markdown files become documents; PowerPoint and OpenDocument
+  presentations decks; Excel, OpenDocument and CSV spreadsheets sheets; HTML files pages; Mermaid files diagrams. Each
+  import says what it kept, changed and left out. Files of old Office versions (.doc, .ppt, .xls) are refused.
 - Each artifact keeps its versions. Removing one takes it out of the library; its versions stay, and undo brings it
   back. Sharing asks first, as every change does unless a rule allows it.

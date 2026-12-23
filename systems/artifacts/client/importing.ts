@@ -19,7 +19,7 @@ export interface ReportView {
 }
 
 /** The files the picker offers: what `artifacts/import` reads. */
-export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.xlsx', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
+export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.pptx', '.potx', '.odp', '.xlsx', '.xlsm', '.xltx', '.ods', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
 /** The largest file that is uploaded, in bytes (the import refuses larger ones too). */
 export const MAX_FILE = 100 * 1024 * 1024;
 

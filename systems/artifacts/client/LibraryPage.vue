@@ -59,7 +59,7 @@ const SCOPES: ReadonlyArray<{ value: LibraryScope | 'templates'; label: string }
 const tabOpen = computed(() => (templatesTab.value ? 'templates' : scope.value));
 /** What an empty list says, by what is shown. */
 const EMPTY: Readonly<Record<LibraryScope | 'templates', { title: string; body: string }>> = {
-  mine: { title: 'No artifacts yet', body: 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep, or upload a file: Word, PDF, Excel, Markdown and more.' },
+  mine: { title: 'No artifacts yet', body: 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep, or upload a file: Word, PowerPoint, Excel, PDF, Markdown and more.' },
   shared: { title: 'Nothing shared yet', body: 'Open one of your artifacts and Share it to put a copy here for everyone.' },
   templates: { title: 'No templates yet', body: 'Open an artifact you make again and again and pick Save as template, or ask for one in a chat.' },
 };
@@ -356,7 +356,7 @@ async function restore(from: number): Promise<void> {
           <Button v-for="choice in KINDS" :key="choice.value" size="sm" :variant="(kindFilter.value ?? '') === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-kind-${choice.value || 'all'}`" @click="kindFilter.value = choice.value">{{ choice.label }}</Button>
         </div>
         <template v-if="!templatesTab">
-          <Button size="sm" variant="primary" icon="upload" class="upload" title="Word, OpenDocument, RTF, EPUB, PDF, Markdown, HTML, Excel, CSV or Mermaid files. You can also drop them on this page." data-testid="artifacts-upload" @click="picker?.click()">Upload</Button>
+          <Button size="sm" variant="primary" icon="upload" class="upload" title="Word, PowerPoint, Excel, OpenDocument, RTF, EPUB, PDF, Markdown, HTML, CSV or Mermaid files. You can also drop them on this page." data-testid="artifacts-upload" @click="picker?.click()">Upload</Button>
           <input ref="picker" type="file" multiple hidden :accept="IMPORT_EXTENSIONS.join(',')" aria-label="Files to import" data-testid="artifacts-files" @change="picked">
         </template>
       </div>

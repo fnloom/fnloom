@@ -122,6 +122,7 @@ describe('the import cards', () => {
 
   it('offer the kinds of files an import reads', () => {
     expect(IMPORT_EXTENSIONS).toContain('.docx');
-    expect(IMPORT_EXTENSIONS).not.toContain('.pptx');
+    expect(IMPORT_EXTENSIONS).toEqual(expect.arrayContaining(['.pptx', '.odp', '.xltx', '.ods']));
+    expect(IMPORT_EXTENSIONS).not.toContain('.xls');
   });
 });

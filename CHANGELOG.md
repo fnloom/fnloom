@@ -64,6 +64,18 @@ same version.
 - **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
   so and what to do. Files are read in a worker with limits on time, memory and what they unpack to.
 - A document with a link that has an `&` in it can be drawn as a picture again (Exact look, `artifacts/render`).
+- **PowerPoint and OpenDocument presentations become decks** (`.pptx`, `.potx`, `.odp`): titles, bullets with their levels,
+  tables, pictures (large ones beside or behind the text), speaker notes, links, sections and slide size, with the theme's
+  colours, fonts, logo and footer as the deck's own. Their charts are drawn over a new sheet that holds the numbers.
+  Undo takes the deck and the sheet away.
+- **Spreadsheets keep their charts, tables and rules** (`.xlsx`, `.xlsm`, `.xltx`): charts become ours, over the same cells
+  where they can be, else over a sheet of formulas; tables, colours that follow the values, input limits and theme
+  colours come along, and a formula our engine can't work out keeps its last value. **OpenDocument spreadsheets**
+  (`.ods`) come with values, formulas, merges, formats, names, notes, dropdowns and charts. Old `.xls` and binary `.xlsb`
+  files say to save them as `.xlsx`.
+- A deck exported to PowerPoint has real title placeholders (its outline view and screen readers find them), and its
+  pictures carry their descriptions.
+- A sheet's chart whose first column is years or dates is drawn as a chart; it was drawn as a table.
 - Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
 
 ### Artifacts: templates

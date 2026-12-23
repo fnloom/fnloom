@@ -602,11 +602,17 @@ happens, each message with who wrote it.
   plain Markdown that reads well anywhere; ask for the source to keep it exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
-  OpenDocument, RTF, EPUB, PDF and Markdown files become documents, Excel and CSV files sheets, HTML files pages, Mermaid
-  files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, page setup, header and
+  OpenDocument, RTF, EPUB, PDF and Markdown files become documents, PowerPoint and OpenDocument presentations decks,
+  Excel, OpenDocument and CSV spreadsheets sheets, HTML files pages, Mermaid files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, page setup, header and
   footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
   changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
-  gives its text only for now.
+  gives its text only for now. A presentation (`.pptx`, `.potx`, `.odp`) keeps its titles, bullets, tables, pictures,
+  speaker notes, links and slide size, with its colours, fonts, logo and footer as the deck's own; its charts become ours,
+  and their numbers a sheet beside the deck that you can change. Shapes, SmartArt and animations have no match here:
+  their words are kept as text, and slides are laid out our way, not to the millimetre. A spreadsheet (`.xlsx`, `.xltx`,
+  `.ods`) keeps its formulas, formats, tables, colours that follow the values, dropdowns and limits, notes and charts (an
+  `.ods` without the colours that follow the values). A formula we can't work out keeps its last value. Macros are never
+  run, and nothing outside the file is fetched. Save an old `.ppt` or `.xls` as `.pptx` or `.xlsx` first.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
   (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such
