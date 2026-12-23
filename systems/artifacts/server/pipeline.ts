@@ -154,7 +154,10 @@ export async function makeEmbeds(doc: ParsedDoc, outside: Outside, grounds?: Rea
         const read = readWidgetFence(code.value);
         if (!read.ok) { fences.set(offset, { problem: read.problem }); continue; }
         work.push(outside.widget(read.embed, { width: 800, height: 400 }, grounds?.get(offset)).then((drawn) => {
-          fences.set(offset, 'problem' in drawn ? { problem: `${widgetTitle(read.embed)}: ${drawn.problem}` } : { ...normalizeSvg(drawn.svg), caption: `${read.embed.title ?? drawn.title} · data as of ${readWhen(drawn.readAt)}`, stamp: `data as of ${readWhen(drawn.readAt)}` });
+          if ('problem' in drawn) { fences.set(offset, { problem: `${widgetTitle(read.embed)}: ${drawn.problem}` }); return; }
+          const title = read.embed.title ?? drawn.title;
+          const stamp = `data as of ${readWhen(drawn.readAt)}`;
+          fences.set(offset, { ...normalizeSvg(drawn.svg), ...(read.asOf === false ? { caption: title } : { caption: `${title} · ${stamp}`, stamp }) });
         }));
       }
     } else if (node.type === 'image') {

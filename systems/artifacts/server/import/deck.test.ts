@@ -74,7 +74,7 @@ describe('a presentation PowerPoint saved', () => {
       ['Slide 4', { A1: 'Category', B1: 'Cafes', C1: 'Online', A2: 'July', B2: 182, C2: 31, A3: 'August', B3: 205, C3: 44, A4: 'September', B4: 198, C4: 52 }],
       ['Slide 5', expect.objectContaining({ A1: 'Category', A2: 'Walk-in' })],
     ]);
-    expect(written.source).toContain(`{"sheet":"${SHEET}","range":"'Slide 4'!A1:C4","chart":"bar","title":"Sales in thousands","colors":["#1f6e3c","#e97132"],"legend":"bottom"}`);
+    expect(written.source).toContain(`{"sheet":"${SHEET}","range":"'Slide 4'!A1:C4","chart":"bar","title":"Sales in thousands","colors":["#1f6e3c","#e97132"],"legend":"bottom","asOf":false}`);
     const plain = deckWriter.write(tree, { comments: 'report', pictureUri: () => undefined });
     expect(plain.source).not.toContain('```widget');
     expect(plain.source).toMatch(/\| +\| Cafes \| Online \|/i);

@@ -364,6 +364,13 @@ describe('the renderers', () => {
     expect(((cols[0] ?? 0) + (cols[1] ?? 0)) / 12_700).toBeCloseTo(864, 0);
   });
 
+  it('caption a chart with when its data was read, but not one whose numbers came with a file', async () => {
+    const fence = (asOf: string) => `# One\n\n\`\`\`widget\n{"sheet":"${SHEET}","range":"Budget!A1:C3","chart":"bar","title":"Costs"${asOf}}\n\`\`\`\n`;
+    const captions = async (source: string) => { const { front, slides } = parseDeck(source); return (await makeSlides(front, slides, outside())).flatMap((one) => [...one.embeds.fences.values()].map((drawn) => 'problem' in drawn ? drawn.problem : drawn.caption)); };
+    expect(await captions(fence(''))).toEqual(['Costs · data as of 2026-12-01 00:00 UTC']);
+    expect(await captions(fence(',"asOf":false'))).toEqual(['Costs']);
+  });
+
   it('give titles their own colour, but for a slide with one of its own or a background it can\'t be read on', async () => {
     const source = '---\ntitleColor: "#111111"\naccent: "#0f766e"\n---\n\n# One\n\n[link](https://example.com)\n\n---\n\n<!-- background: #ffffff -->\n<!-- color: #7c3aed -->\n\n# Two\n\n---\n\n<!-- background: #0f172a -->\n\n# Three\n';
     const { front, slides } = parseDeck(source);

@@ -369,7 +369,7 @@ class Writer {
     }
     const { type, ...style } = chart.draw;
     this.#report.add('kept', 'chart', { how: 'drawn from a sheet artifact with the numbers' });
-    return [{ type: 'code', lang: 'widget', value: JSON.stringify({ ...at, chart: type, title: chartTitle(chart, this.#title), ...style }) }];
+    return [{ type: 'code', lang: 'widget', value: JSON.stringify({ ...at, chart: type, title: chartTitle(chart, this.#title), ...style, asOf: false }) }];
   }
 
   /** A slide's comments, as notes on it. */
