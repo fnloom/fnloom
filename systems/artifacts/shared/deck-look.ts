@@ -182,6 +182,8 @@ export interface LookInput {
   readonly accent?: string | undefined;
   readonly background?: string | undefined;
   readonly text?: string | undefined;
+  /** The slides' titles, when they aren't in the accent. */
+  readonly titleColor?: string | undefined;
   readonly font?: DeckFont | undefined;
   readonly headingFont?: DeckFont | undefined;
   readonly scale?: DeckScale | undefined;
@@ -196,6 +198,8 @@ export interface Look {
   /** Secondary text (subtitles, captions, numbers). */
   readonly dim: string;
   readonly accent: string;
+  /** The slides' titles, when the deck gives them a colour that isn't the accent (see `titleOn`). */
+  readonly title?: string | undefined;
   /** Text on the accent colour. */
   readonly onAccent: string;
   /** Code blocks, table headers, muted panels. */
@@ -220,10 +224,11 @@ export function resolveLook(input: LookInput): Look {
   const base = baseOf(fill);
   const text = hexColor(input.text) ?? preset.text;
   const accent = hexColor(input.accent) ?? preset.accent;
+  const title = hexColor(input.titleColor);
   const fontKey: FontKey = input.font ?? preset.font;
   const headingKey: FontKey = input.headingFont ?? (input.font !== undefined && preset.heading === preset.font ? input.font : preset.heading);
   return {
-    fill, base, text, accent, onAccent: textOn(accent),
+    fill, base, text, accent, ...(title === undefined ? {} : { title }), onAccent: textOn(accent),
     dim: mix(text, base, 0.35), code: mix(base, text, 0.08), rule: mix(base, text, 0.22), stripe: mix(base, text, 0.05),
     font: FONT_FACES[fontKey], heading: FONT_FACES[headingKey], fontKey, headingKey,
     scale: SCALE_FACTORS[input.scale ?? 'normal'], dark: luminance(base) < 0.2,
@@ -236,7 +241,16 @@ export function slideLook(look: Look, style: { readonly fill?: Fill | undefined;
   const fill = style.fill ?? look.fill;
   const base = baseOf(fill);
   const text = style.color ?? (style.fill === undefined ? look.text : contrastOn(look.text, fill) >= 3 ? look.text : textOn(base));
-  return { ...look, fill, base, text, dim: mix(text, base, 0.35), code: mix(base, text, 0.08), rule: mix(base, text, 0.22), stripe: mix(base, text, 0.05), dark: luminance(base) < 0.2 };
+  // a slide's own text colour is its title's too
+  const title = look.title === undefined ? undefined : style.color ?? look.title;
+  return { ...look, fill, base, text, title, dim: mix(text, base, 0.35), code: mix(base, text, 0.08), rule: mix(base, text, 0.22), stripe: mix(base, text, 0.05), dark: luminance(base) < 0.2 };
+}
+
+/** The colour of a slide's title: the slide's own text colour, else the deck's title colour where it reads, else the accent. */
+export function titleOn(look: Look, own: string | undefined): string {
+  if (own !== undefined) { return look.text; }
+  if (look.title === undefined) { return look.accent; }
+  return contrastOn(look.title, look.fill) >= MIN_CONTRAST ? look.title : look.text;
 }
 
 /** The lowest contrast WCAG asks of large text and graphics. */

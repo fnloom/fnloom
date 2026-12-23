@@ -199,11 +199,14 @@ class Writer {
     if (Math.min(Math.abs(ratio - 4 / 3), Math.abs(ratio - 16 / 9)) > 0.05) { this.#report.add('approximated', 'page-size', { how: `slides are ${size}, the nearest we have` }); }
     const fill: Fill = look.background ?? { kind: 'solid', color: '#ffffff' };
     const theme = luminance(fill.kind === 'solid' ? fill.color : fill.from) < 0.25 ? 'dark' as const : 'light' as const;
-    const picked = titleColour(slides) ?? look.accent;
+    const titled = titleColour(slides) ?? look.titleColor;
+    const picked = look.accent ?? pickedAccent(titled);
     const accent = picked === undefined ? undefined : readable(picked, fill);
     if (accent !== picked) { this.#report.add('approximated', 'style', { how: `the accent colour is made ${theme === 'dark' ? 'lighter' : 'darker'}, to be read on the background` }); }
     const plain = resolveLook({ theme, background: fillText(fill) });
     const text = look.text !== undefined && contrastOn(look.text, fill) >= MIN_CONTRAST && contrast(look.text, plain.text) >= 1.3 ? look.text : undefined;
+    // titles are in the accent unless the file's are another colour that reads here
+    const titleColor = titled !== undefined && titled !== accent && contrastOn(titled, fill) >= MIN_CONTRAST ? titled : undefined;
     const said = [look.footer?.left, look.footer?.center, look.footer?.right].filter((one) => one !== undefined).join(' · ');
     const footer = cleanText(said === '' ? repeated ?? '' : said).replace(/\{\w+\}/g, '').trim().slice(0, 200);
     const logo = look.logo === undefined ? undefined : this.#options.pictureUri(look.logo.picture);
@@ -211,7 +214,7 @@ class Writer {
     const sizes = slides.flatMap(({ content }) => content.filter((shape) => shape.size > 0).map((shape) => shape.size * (SLIDE_SIZES[size].height / (look.slide?.height ?? SLIDE_SIZES[size].height)))).sort((a, b) => a - b);
     const font = look.font ?? 'sans';
     const fields = {
-      ...(title === '' ? {} : { title }), theme, size, ...(accent === undefined ? {} : { accent }), ...(fillText(fill).toLowerCase() === '#ffffff' ? {} : { background: fillText(fill) }), ...(text === undefined ? {} : { text }),
+      ...(title === '' ? {} : { title }), theme, size, ...(accent === undefined ? {} : { accent }), ...(fillText(fill).toLowerCase() === '#ffffff' ? {} : { background: fillText(fill) }), ...(text === undefined ? {} : { text }), ...(titleColor === undefined ? {} : { titleColor }),
       ...(font === 'sans' ? {} : { font }), ...(look.headingFont === undefined || look.headingFont === font ? {} : { headingFont: look.headingFont }), ...((sizes[Math.floor(sizes.length / 2)] ?? 20) < 17 ? { scale: 'small' } : {}),
       ...(footer === '' ? {} : { footer }), numbers: look.slideNumbers === true, ...(logo === undefined ? {} : { logo, logoAt: look.logo?.corner ?? 'top-right' }),
     };
@@ -429,10 +432,10 @@ function takeApart(slide: Slide, brand: Brand): Parts {
   return parts;
 }
 
-/** The colour most of a deck's titles have, when someone picked one: it says more than the theme's accent. */
+/** The colour most of a deck's titles have, when the slides say. */
 function titleColour(slides: readonly Parts[]): string | undefined {
   const counts = new Map<string, number>();
-  for (const { title } of slides) { const own = pickedAccent(title?.shape.color); if (own !== undefined) { counts.set(own, (counts.get(own) ?? 0) + 1); } }
+  for (const { title } of slides) { const own = title?.shape.color; if (own !== undefined) { counts.set(own, (counts.get(own) ?? 0) + 1); } }
   const [most] = [...counts].sort((a, b) => b[1] - a[1]);
   return most !== undefined && most[1] * 2 >= slides.length ? most[0] : undefined;
 }

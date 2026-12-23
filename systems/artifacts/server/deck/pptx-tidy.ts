@@ -7,7 +7,7 @@
  * placeholder of its layout, so PowerPoint's outline, its slide list and a screen reader name the slide by it. Every other part is kept as written. The file is a zip (fflate).
  */
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped } from 'fflate';
-import type { Look } from '../../shared/deck-look.ts';
+import { titleOn, type Look } from '../../shared/deck-look.ts';
 
 /** A colour as the theme takes it. */
 function hex(color: string): string {
@@ -68,7 +68,7 @@ export function withTitlePlaceholder(xml: string, look: Look, box: TitleBox): st
   const shape = '<p:sp><p:nvSpPr><p:cNvPr id="1001" name="Title Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>'
     + `<p:spPr><a:xfrm><a:off x="${emu(box.x)}" y="${emu(box.y)}"/><a:ext cx="${emu(box.w)}" cy="${emu(box.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`
     + '<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"/>'
-    + `<a:lstStyle><a:lvl1pPr algn="l"><a:defRPr sz="${String(Math.round(32 * look.scale) * 100)}" b="1" kern="1200"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:latin typeface="${font}" pitchFamily="34" charset="0"/><a:ea typeface="${font}" pitchFamily="34" charset="-122"/><a:cs typeface="${font}" pitchFamily="34" charset="-120"/></a:defRPr></a:lvl1pPr></a:lstStyle>`
+    + `<a:lstStyle><a:lvl1pPr algn="l"><a:defRPr sz="${String(Math.round(32 * look.scale) * 100)}" b="1" kern="1200"><a:solidFill>${look.title === undefined ? '<a:schemeClr val="accent1"/>' : `<a:srgbClr val="${titleOn(look, undefined).slice(1).toUpperCase()}"/>`}</a:solidFill><a:latin typeface="${font}" pitchFamily="34" charset="0"/><a:ea typeface="${font}" pitchFamily="34" charset="-122"/><a:cs typeface="${font}" pitchFamily="34" charset="-120"/></a:defRPr></a:lvl1pPr></a:lstStyle>`
     + '<a:p><a:r><a:rPr lang="en-US"/><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>';
   return /<p:ph\b[^>]*type="title"/.test(xml) ? xml : xml.replace(/<\/p:grpSpPr>/, (end) => `${end}${shape}`);
 }

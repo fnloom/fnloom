@@ -72,6 +72,7 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
   const background = colours.background(layout) ?? colours.background(master);
   const flattened = flattenedFill(at(layout, 'p:cSld/p:bg') ?? at(master, 'p:cSld/p:bg'), themed);
   const said = colours.of(at(master, 'p:txStyles/p:bodyStyle/a:lvl1pPr/a:defRPr/a:solidFill')) ?? colours.named('tx1');
+  const titles = colours.of(at(master, 'p:txStyles/p:titleStyle/a:lvl1pPr/a:defRPr/a:solidFill')) ?? colours.named('tx1');
   // slides drawn by hand have words in a colour of their own over a background the master's can't be read on
   const text = said !== undefined && contrastOn(said, background ?? { kind: 'solid', color: '#ffffff' }) >= MIN_CONTRAST ? said : undefined;
   const fixed = [[layoutPath, layout], [masterPath, master]] as const;
@@ -85,7 +86,7 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
   const logo = drawn.map((one) => one.logo).find((one) => one !== undefined);
   return {
     look: {
-      ...(accent === undefined ? {} : { accent }), ...(text === undefined ? {} : { text }), ...(background === undefined ? {} : { background }),
+      ...(accent === undefined ? {} : { accent }), ...(text === undefined ? {} : { text }), ...(titles === undefined ? {} : { titleColor: titles }), ...(background === undefined ? {} : { background }),
       ...fontHints(theme.minor, theme.major), slide, ...(footer === undefined ? {} : { footer }), ...(slides.some((one) => one.numbered) ? { slideNumbers: true } : {}),
     },
     ...(logo === undefined ? {} : { logo }),

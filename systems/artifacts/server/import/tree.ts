@@ -195,6 +195,8 @@ export interface RunningLine {
 export interface LookHints {
   /** #rrggbb: the headings' own colour, else the theme's first accent. Unset when it is Office's default. */
   readonly accent?: string;
+  /** The colour a presentation's titles have where a slide doesn't say. */
+  readonly titleColor?: string;
   /** The text's colour and a deck's background. */
   readonly text?: string;
   readonly background?: Fill;

@@ -12,7 +12,7 @@
 import { chartColoursOn } from '@fnloom/system-widgets';
 import type { List, PhrasingContent, RootContent, Table } from 'mdast';
 import PptxGenJS from 'pptxgenjs';
-import { boxColors, calloutColors, panelLook, PPT_STAND_INS, readPictureAlt, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, PPT_STAND_INS, readPictureAlt, titleOn, type Fill, type Look, type TableLook } from '../../shared/deck-look.ts';
 import { plainText } from '../markdown/parse.ts';
 import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { pictureSize } from '../pipeline.ts';
@@ -539,7 +539,7 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     const body = design.columns.flat();
     const layout = one.slide.layout;
     const align = design.align;
-    const titleColor = hex(design.color === undefined ? look.accent : look.text);
+    const titleColor = hex(titleOn(look, design.color));
     if (layout === 'title' || layout === 'title-image' || layout === 'big-number') {
       const big = layout === 'big-number';
       if (titleRuns.length > 0) {

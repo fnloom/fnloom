@@ -61,7 +61,7 @@ describe('a presentation PowerPoint saved', () => {
       ['content', 'Costs against the budget'], ['comparison', 'Two ways to grow'], ['content', 'Pier 4 on its first morning'], ['content', 'How an order moves'], ['three-column', 'Three things to decide'], ['content', 'Backup: supplier list'], ['title', 'Questions?'],
     ]);
     const deck = parseDeck(written.source);
-    expect(deck.front).toMatchObject({ theme: 'light', size: '16:9', headingFont: 'serif', accent: '#1f6e3c', footer: 'Harbor Coffee, internal', numbers: true, logoAt: 'top-right' });
+    expect(deck.front).toMatchObject({ theme: 'light', size: '16:9', headingFont: 'serif', accent: '#1f6e3c', titleColor: '#000000', footer: 'Harbor Coffee, internal', numbers: true, logoAt: 'top-right' });
     expect(written.source).toContain('- **Two new cafes** opened, both on the waterfront\n  - Pier 4 opened in July\n    - Seats 40, with a terrace\n');
     expect(written.source).toMatch(/<!-- table: accent-header -->\n\n\| Cost +\| +Budget \|/);
     expect(written.source).toContain('![bg right:57% contain Hills behind the pier at sunrise](hub://resources/');

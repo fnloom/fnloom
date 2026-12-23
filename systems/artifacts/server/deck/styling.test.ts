@@ -364,6 +364,22 @@ describe('the renderers', () => {
     expect(((cols[0] ?? 0) + (cols[1] ?? 0)) / 12_700).toBeCloseTo(864, 0);
   });
 
+  it('give titles their own colour, but for a slide with one of its own or a background it can\'t be read on', async () => {
+    const source = '---\ntitleColor: "#111111"\naccent: "#0f766e"\n---\n\n# One\n\n[link](https://example.com)\n\n---\n\n<!-- background: #ffffff -->\n<!-- color: #7c3aed -->\n\n# Two\n\n---\n\n<!-- background: #0f172a -->\n\n# Three\n';
+    const { front, slides } = parseDeck(source);
+    const typst = deckTypst(front, (await makeSlides(front, slides, outside())).map((one) => ({ ...one, assets: { fences: new Map(), images: new Map() }, pictures: {} }))).source;
+    const titles = (text: string) => [...text.matchAll(/weight: "bold", fill: rgb\("(#\w+)"\)/g)].map((match) => match[1]);
+    expect(titles(typst)).toEqual(['#111111', '#7c3aed', '#ffffff']);
+    expect(typst).toContain('#show link: set text(fill: rgb("#0f766e"))');
+    const html = await makeDeckFile({ title: 'T', source, format: 'html' }, outside());
+    expect('problem' in html ? [] : [...new TextDecoder().decode(html.bytes).matchAll(/--title: (#\w+)/g)].map((match) => match[1])).toEqual(['#111111', '#7c3aed', '#ffffff']);
+    const pptx = await makeDeckFile({ title: 'T', source, format: 'pptx' }, outside());
+    if ('problem' in pptx) { throw new Error(pptx.problem); }
+    expect([1, 2, 3].map((n) => /<a:srgbClr val="(\w+)"/.exec(zipEntries(pptx.bytes).get(`ppt/slides/slide${String(n)}.xml`)?.split('type="title"')[1] ?? '')?.[1])).toEqual(['111111', '7C3AED', 'FFFFFF']);
+    expect((await checkDeck(source.replace('#111111', '#eeeeee'), deps)).map((problem) => problem.message)).toContainEqual(matching(/title colour #eeeeee reads poorly/));
+    expect(setDeckStyle(source, { titleColor: null })).toMatchObject({ ok: true, source: matching(/^---\naccent/) });
+  });
+
   it('make a PowerPoint file with masters, backgrounds, pictures and a native chart in the app\'s look', async () => {
     const made = await makeDeckFile({ title: 'Tour', source: DECK, format: 'pptx' }, outside());
     if ('problem' in made) { throw new Error(made.problem); }

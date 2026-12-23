@@ -6,7 +6,7 @@
  * panels, callouts and table looks match the PDF's; notes are left out.
  */
 import type { Root, RootContent } from 'mdast';
-import { boxColors, calloutColors, panelLook, type Fill, type Look } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, titleOn, type Fill, type Look } from '../../shared/deck-look.ts';
 import { escapeHtml, htmlBody, type HtmlAssets } from '../markdown/html.ts';
 import type { Embeds } from '../pipeline.ts';
 import { fontData } from '../render/fonts.ts';
@@ -95,7 +95,7 @@ function slideSection(made: MadeSlide, index: number, front: DeckFront, logo: st
   }
   if (design.fill !== undefined) { style.push(`background: ${cssFill(design.fill)}`); }
   if (look.text !== lookOf(front).text) { style.push(`color: ${look.text}`, `--dim: ${look.dim}`, `--code: ${look.code}`, `--rule: ${look.rule}`); }
-  if (design.color !== undefined) { style.push(`--title: ${look.text}`); }
+  if (design.color !== undefined || titleOn(look, undefined) !== titleOn(lookOf(front), undefined)) { style.push(`--title: ${titleOn(look, design.color)}`); }
   if (design.align === 'center') { style.push('text-align: center'); }
   const brand = branded(front, made.slide);
   const marks = brand ? [
@@ -128,7 +128,7 @@ ${fontFaces(look)}
 :root { color-scheme: ${look.dark ? 'dark' : 'light'}; }
 html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
 .stage { position: absolute; left: 50%; top: 50%; width: ${String(width)}px; height: ${String(height)}px; transform-origin: center; }
-.slide { --dim: ${look.dim}; --code: ${look.code}; --rule: ${look.rule}; --title: ${look.accent}; box-sizing: border-box; position: absolute; inset: 0; padding: 48px 64px 58px; background: ${cssFill(look.fill)}; color: ${look.text}; font: ${px(26)}/1.4 ${look.font.css}; overflow: hidden; display: flex; flex-direction: column; }
+.slide { --dim: ${look.dim}; --code: ${look.code}; --rule: ${look.rule}; --title: ${titleOn(look, undefined)}; box-sizing: border-box; position: absolute; inset: 0; padding: 48px 64px 58px; background: ${cssFill(look.fill)}; color: ${look.text}; font: ${px(26)}/1.4 ${look.font.css}; overflow: hidden; display: flex; flex-direction: column; }
 .slide[hidden] { display: none; }
 .slide > * { position: relative; }
 .slide > .backdrop, .slide > .split { position: absolute; top: 0; bottom: 0; background-position: center; background-repeat: no-repeat; }

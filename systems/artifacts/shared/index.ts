@@ -1317,7 +1317,7 @@ export const artifacts = system('artifacts', {
         description: 'Change a deck artifact\'s look: its title, theme (light, dark, classic, midnight, paper, bold, ocean or forest), slide size (16:9 or 4:3), and its own colours, fonts and text size over the theme. The check warns when text or the accent reads poorly on the background.',
         instructions: [
           'Use it when the person wants another look or shape. It changes the deck\'s front matter; slides are unchanged.',
-          'A theme sets colours and fonts together; `accent` (titles, links, panels), `background` (a colour, or gradient:#a,#b) and `text` change one colour of it, `font` and `headingFont` the body and title fonts (sans, serif, mono, rounded, condensed), `scale` the text size (small, normal, large). null removes a custom value so the theme\'s shows again.',
+          'A theme sets colours and fonts together; `accent` (titles, links, panels), `background` (a colour, or gradient:#a,#b) and `text` change one colour of it, `titleColor` gives the titles a colour that isn\'t the accent, `font` and `headingFont` the body and title fonts (sans, serif, mono, rounded, condensed), `scale` the text size (small, normal, large). null removes a custom value so the theme\'s shows again.',
           'Pick colours with enough contrast: the check warns when text or accent is under 3:1 on the background. A slide can have its own background with artifacts/deck_replace_slide.',
         ].join(' '),
         args: g.obj({
@@ -1328,6 +1328,7 @@ export const artifacts = system('artifacts', {
           accent: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'Titles, links and accent panels: #rrggbb.' }),
           background: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 40 }))), { docs: '#rrggbb, or gradient:#a,#b.' }),
           text: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'The text colour: #rrggbb.' }),
+          titleColor: g.field(g.optional(g.nullable(g.text({ minLength: 4, maxLength: 7 }))), { docs: 'The titles\' colour, when it isn\'t the accent: #rrggbb.' }),
           font: g.field(g.optional(g.nullable(g.enum(['sans', 'serif', 'mono', 'rounded', 'condensed']))), { docs: 'The body font: sans, serif, mono, rounded or condensed.' }),
           headingFont: g.field(g.optional(g.nullable(g.enum(['sans', 'serif', 'mono', 'rounded', 'condensed']))), { docs: 'The titles\' font: sans, serif, mono, rounded or condensed.' }),
           scale: g.field(g.optional(g.nullable(g.enum(['small', 'normal', 'large']))), { docs: 'The text size.' }),
@@ -1495,7 +1496,7 @@ export const artifacts = system('artifacts', {
           '',
           '## Decks',
           '',
-          'A deck is Markdown slides separated by a line with only ---. Optional front matter first: title, author, date, theme (light, dark, classic, midnight, paper, bold, ocean or forest), size ("16:9" or "4:3"); the look over the theme: accent and text (#rrggbb), background (#rrggbb or gradient:#a,#b), font and headingFont (sans, serif, mono, rounded or condensed), scale (small, normal or large); and what shows on every slide: footer, numbers (true or false), logo (a resource uri), logoAt (top-right, top-left, bottom-right or bottom-left), skipTitle (leave them off title slides, default true). Set these with artifacts/deck_style and artifacts/deck_brand.',
+          'A deck is Markdown slides separated by a line with only ---. Optional front matter first: title, author, date, theme (light, dark, classic, midnight, paper, bold, ocean or forest), size ("16:9" or "4:3"); the look over the theme: accent and text (#rrggbb), titleColor (#rrggbb; titles are in the accent without it), background (#rrggbb or gradient:#a,#b), font and headingFont (sans, serif, mono, rounded or condensed), scale (small, normal or large); and what shows on every slide: footer, numbers (true or false), logo (a resource uri), logoAt (top-right, top-left, bottom-right or bottom-left), skipTitle (leave them off title slides, default true). Set these with artifacts/deck_style and artifacts/deck_brand.',
           '',
           'In a slide, comments on their own lines set its id (<!-- slide: goals -->, given for you when missing), its layout (<!-- layout: title -->), speaker notes (<!-- notes: … -->) and its own look: <!-- background: #0f172a --> (a colour, gradient:#a,#b or a picture\'s resource uri), <!-- dim: 0.4 --> (darkens a picture background), <!-- color: #ffffff --> (its text) and <!-- align: center -->. Layouts: title, title-image (a title beside its first picture), content (the default), two-column, three-column, comparison (two columns, each headed by its first heading), section, image, quote, big-number (the first heading drawn very large, the text under it its caption), agenda (its list as numbered steps) and blank. On a two-column, three-column or comparison slide, <!-- column --> starts each next column.',
           '',

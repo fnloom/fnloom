@@ -7,7 +7,7 @@
  * same markup on pages of automatic height to say which slides are too full and by how much.
  */
 import type { Root, RootContent, Table } from 'mdast';
-import { boxColors, calloutColors, mix, panelLook, resolveLook, type Fill, type Look } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, mix, panelLook, resolveLook, titleOn, type Fill, type Look } from '../../shared/deck-look.ts';
 import { parseSlide, walkTree, type ParsedDoc } from '../markdown/parse.ts';
 import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { str, typstBody, type Asset, type DocAssets } from '../markdown/typst.ts';
@@ -195,7 +195,7 @@ export function slideMarkup(slide: Slide, design: SlideDesign, front: DeckFront,
   const columns = design.columns.map((column) => segmentsMarkup(column, look, assets, problems));
   const body = columns.join('\n\n');
   const heading = fonts(look.heading.typst);
-  const titleColor = design.color === undefined ? look.accent : look.text;
+  const titleColor = titleOn(look, design.color);
   const titleBlock = title === '' ? '' : `#block(width: 100%, below: 16pt)[#text(font: ${heading}, size: ${sized(32, look)}, weight: "bold", fill: ${rgb(titleColor)})[${title}]]\n`;
   const side = design.align === 'center' ? 'center' : 'left';
   const grid = (count: number, cells: string[]) => `#grid(columns: (${Array.from({ length: count }, () => '1fr').join(', ')}), column-gutter: ${String(GUTTER)}pt, ${cells.map((cell) => `[\n${cell}\n]`).join(', ')})`;
