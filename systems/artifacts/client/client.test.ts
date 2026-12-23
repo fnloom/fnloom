@@ -162,7 +162,7 @@ function fakeSystem(): { system: SystemClient<ArtifactsContract['defs']>; runs: 
     create: start('create'), read: start('read'), list: start('list'), search: start('search'), edit: start('edit'), rewrite: start('rewrite'), check: start('check'),
     render: start('render'), export: start('export'), import: start('import'), versions: start('versions'), diff: start('diff'), revert: start('revert'),
     remove: start('remove'), doc_outline: start('doc_outline'), doc_read_section: start('doc_read_section'), doc_replace_section: start('doc_replace_section'),
-    doc_insert: start('doc_insert'), doc_move_section: start('doc_move_section'), diagram_outline: start('diagram_outline'),
+    doc_insert: start('doc_insert'), doc_move_section: start('doc_move_section'), doc_style: start('doc_style'), diagram_outline: start('diagram_outline'),
     share: start('share'), unshare: start('unshare'), copy: start('copy'),
     sheet_outline: start('sheet_outline'), sheet_read: start('sheet_read'), sheet_set: start('sheet_set'), sheet_clear: start('sheet_clear'), sheet_fill: start('sheet_fill'),
     sheet_rows: start('sheet_rows'), sheet_cols: start('sheet_cols'), sheet_format: start('sheet_format'), sheet_sheets: start('sheet_sheets'), sheet_name: start('sheet_name'),

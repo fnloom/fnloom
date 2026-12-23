@@ -9,7 +9,7 @@ import { MIN_CONTRAST, TABLE_LOOKS, contrastOn, isBodyMarker, readSlideBackgroun
 import { readWidgetFence } from '../../shared/embeds.ts';
 import type { Problem } from '../../shared/types.ts';
 import { isResourceUri, type CheckDeps } from '../check.ts';
-import { parseDoc, walkTree } from '../markdown/parse.ts';
+import { parseSlide, walkTree } from '../markdown/parse.ts';
 import { slideDesign } from './design.ts';
 import { COLUMN_LAYOUTS, DECK_LAYOUTS, SLIDE_ID, parseDeck } from './parse.ts';
 import { measureDeck } from './typst.ts';
@@ -81,14 +81,14 @@ export async function checkDeck(source: string, deps: CheckDeps): Promise<Proble
     if (slide.layout === 'big-number' && !/^\s*#/.test(slide.markdown)) {
       problems.push({ severity: 'warning', message: 'A big-number slide shows its first heading as the number (# 42%): start it with one.', ...at });
     }
-    const design = slideDesign(slide, parseDoc(slide.markdown));
+    const design = slideDesign(slide, parseSlide(slide.markdown));
     if (design.unused > 0) {
       problems.push({ severity: 'warning', message: `A slide draws one full-bleed picture (![bg](…)) and one side picture (![bg right](…)); ${String(design.unused)} more are left out.`, ...at });
     }
     if (slide.words > SLIDE_WORDS) {
       problems.push({ severity: 'warning', message: `This slide has ${String(slide.words)} words; a slide is read at a glance: keep it under ${String(SLIDE_WORDS)} (move detail to the notes, or split it).`, ...at });
     }
-    const doc = parseDoc(slide.body);
+    const doc = parseSlide(slide.body);
     let pictures = 0;
     for (const node of walkTree(doc.tree)) {
       const line = node.position?.start.line;

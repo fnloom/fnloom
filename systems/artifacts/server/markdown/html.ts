@@ -1,11 +1,19 @@
 /**
  * Markdown (mdast) → one self-contained HTML file: every text escaped, raw HTML dropped, maths as MathML (KaTeX, so
  * the file needs no fonts), diagrams and widgets as inline SVG, pictures as data URLs, and one small stylesheet. It
- * fetches nothing when opened.
+ * fetches nothing when opened. A document's page setup becomes print CSS (`@page`: size, margins, running header and
+ * footer), so printing it from a browser gives its pages; its look becomes a second stylesheet over the first.
  */
 import katex from 'katex';
-import type { Definition, FootnoteDefinition, PhrasingContent, Root, RootContent, Table } from 'mdast';
-import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
+import type { Definition, FootnoteDefinition, Heading, PhrasingContent, Root, RootContent, Table } from 'mdast';
+import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import { CALLOUT_LOOKS, hexColor, mix } from '../../shared/deck-look.ts';
+import { PAPERS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
+import { fontData } from '../render/fonts.ts';
+import { attribute, calloutName, classesOf, labelled } from './directives.ts';
+import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
+import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
+import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** What the HTML embeds: SVG for fences by start offset, data URLs for pictures by their URL. */
 export interface HtmlAssets {
@@ -46,15 +54,88 @@ hr { border: 0; border-top: 1px solid #d0d7de; margin: 2em 0; }
 .footnotes { font-size: 0.9em; color: #424a53; }
 `;
 
+/** What directives need on top, added only when a document uses one or a look of its own. */
+const DIRECTIVE_STYLE = `
+.callout { margin: 1.2em 0; padding: 0.7em 1em; border-left: 4px solid var(--c); border-radius: 0 6px 6px 0; background: var(--f); break-inside: avoid; }
+.callout > :last-child { margin-bottom: 0; }
+.callout-title { margin: 0 0 0.3em; font-weight: 700; color: var(--c); }
+.page-break { height: 2rem; }
+.toc { margin: 1.5em 0; }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0.25em 0; }
+.toc a { color: inherit; text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+.toc .toc-2 { padding-left: 1.4em; } .toc .toc-3 { padding-left: 2.8em; } .toc .toc-4 { padding-left: 4.2em; } .toc .toc-5 { padding-left: 5.6em; } .toc .toc-6 { padding-left: 7em; }
+.toc .number, h1 .number, h2 .number, h3 .number, h4 .number, h5 .number, h6 .number { margin-right: 0.25em; }
+kbd { font: 0.85em ui-monospace, Consolas, monospace; border: 1px solid #c9d1d9; border-bottom-width: 2px; border-radius: 4px; padding: 0.05em 0.4em; background: #f6f8fa; }
+.smallcaps { font-variant-caps: small-caps; }
+@page landscape { size: landscape; }
+@media print { .page-break { height: 0; break-after: page; } .starts-page { break-before: page; } .landscape { page: landscape; } }
+`;
+
+/** Text as a CSS string. */
+function cssString(text: string): string {
+  return `"${text.replace(/[\\"<]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `).replace(/\s*\n\s*/g, ' ')}"`;
+}
+
+/** A running line as the page's margin boxes. */
+function marginBoxes(at: 'top' | 'bottom', line: RunningLine | undefined, front: FrontMatter): string {
+  if (line === undefined) { return ''; }
+  return RUNNING_SIDES.flatMap((side) => {
+    const parts = runningParts(line[side] ?? '', front);
+    return parts.length === 0 ? [] : [`@${at}-${side} { content: ${parts.map((part) => ('text' in part ? cssString(part.text) : `counter(${part.field})`)).join(' ')}; font-size: 0.8em; color: #59636e; }`];
+  }).join(' ');
+}
+
+/** The first page without its header (and, for a title page, its footer). */
+function firstPageCss(look: DocLook): string {
+  if (look.firstHeader) { return ''; }
+  const none = (at: 'top' | 'bottom', line: RunningLine | undefined) => RUNNING_SIDES.filter((side) => line?.[side] !== undefined).map((side) => `@${at}-${side} { content: none; }`);
+  const boxes = [...none('top', look.header), ...(look.titlePage ? none('bottom', look.footer) : [])];
+  return boxes.length === 0 ? '' : `@page :first { ${boxes.join(' ')} }\n`;
+}
+
+/** The stylesheet of a document with a look or page of its own. */
+function lookStyle(front: FrontMatter, look: DocLook): string {
+  const paper = PAPERS[look.paper].css;
+  const families = [...new Set([look.font.name, look.heading.name])];
+  const faces = families.flatMap((family) => Object.entries(fontData(family) ?? {}).map(([weight, base64]) => `@font-face { font-family: "${family}"; font-weight: ${weight}; src: url(data:font/ttf;base64,${base64}) format("truetype"); }\n`)).join('');
+  // on a screen text is a little larger than on paper: 11pt reads as 16px
+  const screen = Math.round((look.size / 11) * 160) / 10;
+  const scaled = look.scale.map((scale, index) => `h${String(index + 1)}:not(.title) { font-size: ${String(scale)}em; }`).join(' ');
+  const running = `${marginBoxes('top', look.header, front)} ${marginBoxes('bottom', look.footer, front)}`.trim();
+  return `${faces}@page { size: ${paper} ${look.landscape ? 'landscape' : 'portrait'}; margin: ${look.margins.y} ${look.margins.x}; ${running} }
+@page landscape { size: ${paper} landscape; }
+${firstPageCss(look)}body { font-family: ${look.font.css}; font-size: ${String(screen)}px;${look.lineHeight === undefined ? '' : ` line-height: ${String(look.lineHeight)};`} }
+h1, h2, h3, h4, h5, h6 { font-family: ${look.heading.css};${look.headingColor === undefined ? '' : ` color: ${look.headingColor};`} }
+${scaled}
+${look.headingRule ? `h1:not(.title) { border-bottom: 1px solid ${look.accent}; padding-bottom: 0.2em; }\n` : ''}${look.justify ? 'p { text-align: justify; hyphens: auto; }\n' : ''}${look.paragraphSpace === undefined ? '' : `p { margin: 0 0 ${look.paragraphSpace}; }\n`}main a { color: ${look.accent}; }
+${look.columns > 1 ? `@media print, (min-width: 60rem) { main { columns: ${String(look.columns)}; column-gap: 2.2em; } main :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; } .landscape { column-span: all; } }\n` : ''}.title-block { text-align: ${look.titleAlign}; margin-bottom: 2em; }
+.title-block .title-rule { border-top: 2px solid ${look.accent}; margin: 1em 0; }
+.title-block .title { text-align: inherit; margin: 0 0 0.2em; font-size: ${String(Math.round((look.titleSize / look.size) * 100) / 100)}em; }
+.title-block .subtitle { text-align: inherit; margin: 0 0 0.4em; font-size: 1.25em; color: #424a53; }
+.title-block .byline { text-align: inherit; margin: 0; }
+.title-block .abstract { text-align: left; margin: 1.2em ${look.titleAlign === 'center' ? '2.5em' : '0'} 0; }
+.title-block .logo { max-width: ${String(LOGO_BOX.width)}pt; max-height: ${String(LOGO_BOX.height)}pt; display: inline-block; margin-bottom: 0.8em; }
+.toc-title { font: 600 1.2em ${look.heading.css}; margin: 0 0 0.5em;${look.headingColor === undefined ? '' : ` color: ${look.headingColor};`} }
+@media print { body { max-width: none; margin: 0; padding: 0; font-size: ${String(look.size)}pt; } .title-page { min-height: 90vh; display: flex; flex-direction: column; justify-content: center; break-after: page; }${look.titlePage ? ' .title-page + .toc { break-after: page; }' : ''} }
+`;
+}
+
 /** The converter over one tree. */
 class HtmlWriter {
   readonly #defs: Map<string, Definition>;
   readonly #notes: Map<string, FootnoteDefinition>;
   readonly #used: string[] = [];
   readonly #assets: HtmlAssets;
+  /** The document's look and headings; none for a slide. */
+  readonly #doc: { readonly look: DocLook; readonly headings: Headings; readonly linked: boolean } | undefined;
+  /** Whether anything needs the directives' stylesheet. */
+  directives = false;
 
-  constructor(tree: Root, assets: HtmlAssets) {
+  constructor(tree: Root, assets: HtmlAssets, doc?: { look: DocLook; headings: Headings; linked: boolean }) {
     this.#assets = assets;
+    this.#doc = doc;
     const found = definitionsOf(tree);
     this.#defs = found.defs;
     this.#notes = found.notes;
@@ -67,7 +148,7 @@ class HtmlWriter {
   block(node: RootContent): string {
     if (isPhrasing(node)) { return node.type === 'html' ? '' : `<p>${this.phrase(node)}</p>`; }
     switch (node.type) {
-      case 'heading': return `<h${String(node.depth)}>${this.inline(node.children)}</h${String(node.depth)}>`;
+      case 'heading': return this.heading(node);
       case 'paragraph': return `<p>${this.inline(node.children)}</p>`;
       case 'thematicBreak': return '<hr>';
       case 'blockquote': return `<blockquote>${this.blocks(node.children)}</blockquote>`;
@@ -84,8 +165,62 @@ class HtmlWriter {
       case 'code': return this.code(node.lang ?? undefined, node.value, node.position?.start.offset ?? -1);
       case 'math': return `<p>${this.math(node.value, true)}</p>`;
       case 'table': return this.table(node);
+      case 'containerDirective': return this.container(node);
+      case 'leafDirective': return this.leaf(node);
       case 'yaml': case 'definition': case 'footnoteDefinition': case 'listItem': case 'tableRow': case 'tableCell': return '';
     }
+  }
+
+  heading(node: Heading): string {
+    const entry = this.#doc?.headings.entries.get(node);
+    const own = node.data?.attributes?.id !== undefined;
+    const id = entry !== undefined && (own || this.#doc?.linked === true) ? ` id="${escapeHtml(entry.id)}"` : '';
+    const breaks = this.#doc !== undefined && startsPage(node, this.#doc.look);
+    if (breaks) { this.directives = true; }
+    const number = entry?.number === undefined ? '' : `<span class="number">${entry.number}</span> `;
+    const tag = `h${String(node.depth)}`;
+    return `<${tag}${id}${breaks ? ' class="starts-page"' : ''}>${number}${this.inline(node.children)}</${tag}>`;
+  }
+
+  container(node: ContainerDirective): string {
+    this.directives = true;
+    const { label, content } = labelled(node);
+    const callout = calloutName(node);
+    if (callout !== undefined) {
+      const { color, label: word } = CALLOUT_LOOKS[callout];
+      return `<aside class="callout callout-${callout}" style="--c: ${color}; --f: ${mix('#ffffff', color, 0.08)}"><p class="callout-title">${label.length === 0 ? word : this.inline(label)}</p>${this.blocks(content)}</aside>`;
+    }
+    if (node.name === 'landscape') { return `<section class="landscape">${this.blocks(content)}</section>`; }
+    return this.blocks(node.children);
+  }
+
+  leaf(node: LeafDirective): string {
+    this.directives = true;
+    if (node.name === 'pagebreak') { return '<div class="page-break"></div>'; }
+    if (node.name === 'toc') { return this.contents(this.inline(node.children), tocDepth(attribute(node, 'depth'), TOC_DEPTH)); }
+    return '';
+  }
+
+  /** The contents: a linked list of the headings, its levels counted from the highest. `title` is HTML. */
+  contents(title: string, depth: number): string {
+    if (this.#doc === undefined || this.#doc.headings.entries.size === 0) { return ''; }
+    const { base, entries } = this.#doc.headings;
+    const items = [...entries.values()].filter((entry) => entry.depth < base + depth).map((entry) =>
+      `<li class="toc-${String(entry.depth - base + 1)}"><a href="#${escapeHtml(entry.id)}">${entry.number === undefined ? '' : `<span class="number">${entry.number}</span> `}${escapeHtml(entry.text)}</a></li>`);
+    return `<nav class="toc">${title === '' ? '' : `<p class="toc-title">${title}</p>`}<ul>${items.join('')}</ul></nav>`;
+  }
+
+  /** An inline directive: a styled span, a key, a highlight; others show their text. */
+  span(node: TextDirective): string {
+    this.directives = true;
+    const text = this.inline(node.children);
+    if (node.name === 'kbd' || node.name === 'mark') { return `<${node.name}>${text}</${node.name}>`; }
+    if (node.name !== 'span') { return text; }
+    const wanted = attribute(node, 'color');
+    const color = wanted === 'accent' ? this.#doc?.look.accent : hexColor(wanted);
+    const size = SPAN_SIZES[attribute(node, 'size') ?? ''];
+    const style = [...(color === undefined ? [] : [`color: ${color}`]), ...(size === undefined ? [] : [`font-size: ${String(size)}em`])].join('; ');
+    return `<span${classesOf(node).includes('smallcaps') ? ' class="smallcaps"' : ''}${style === '' ? '' : ` style="${style}"`}>${text}</span>`;
   }
 
   code(lang: string | undefined, value: string, offset: number): string {
@@ -140,6 +275,7 @@ class HtmlWriter {
       case 'image': return this.image(node.url, node.alt ?? '');
       case 'imageReference': return this.image(this.#defs.get(node.identifier)?.url, node.alt ?? '');
       case 'inlineMath': return this.math(node.value, false);
+      case 'textDirective': return this.span(node);
       case 'html': return '';
       case 'footnoteReference': {
         if (!this.#notes.has(node.identifier)) { return ''; }
@@ -161,24 +297,42 @@ class HtmlWriter {
   }
 }
 
+/** The title, subtitle, byline, logo and abstract of a document with a look of its own. */
+function lookTitle(front: FrontMatter, look: DocLook, byline: string, assets: HtmlAssets): string {
+  const logo = front.logo === undefined ? undefined : assets.images.get(front.logo);
+  const parts = [
+    ...(logo === undefined || 'problem' in logo ? [] : [`<img class="logo" src="${logo.dataUrl}" alt="Logo">`]),
+    ...(front.title === undefined ? [] : [`<h1 class="title">${escapeHtml(front.title)}</h1>`]),
+    ...(front.subtitle === undefined ? [] : [`<p class="subtitle">${escapeHtml(front.subtitle)}</p>`]),
+    ...(byline === '' ? [] : [`<p class="byline">${byline}</p>`]),
+    ...(look.titleRule ? ['<hr class="title-rule">'] : []),
+    ...(front.abstract === undefined ? [] : [`<div class="abstract">${front.abstract.split(/\n\s*\n/).map((one) => `<p>${escapeHtml(one.trim())}</p>`).join('')}</div>`]),
+  ];
+  return [front.title, front.subtitle, front.abstract, front.logo, byline || undefined].every((part) => part === undefined) ? '' : `<header class="title-block${look.titlePage ? ' title-page' : ''}">\n${parts.join('\n')}\n</header>\n`;
+}
+
 /** Write a parsed document as one HTML file. */
 export function toHtml(tree: Root, front: FrontMatter, title: string, assets: HtmlAssets): string {
-  const writer = new HtmlWriter(tree, assets);
+  const look = resolveDocLook(front);
+  // headings get ids where something links to them
+  const linked = look.toc !== undefined || [...walkTree(tree)].some((node) => node.type === 'leafDirective' && node.name === 'toc');
+  const writer = new HtmlWriter(tree, assets, { look, headings: headingsOf(tree, look), linked });
   const body = writer.blocks(tree.children);
   const byline = [front.author, front.date].filter((part): part is string => part !== undefined).map(escapeHtml).join(' · ');
-  const head = front.title === undefined ? '' : `<h1 class="title">${escapeHtml(front.title)}</h1>${byline === '' ? '' : `<p class="byline">${byline}</p>`}\n`;
+  const contents = look.toc === undefined ? '' : writer.contents(escapeHtml(look.toc.title), look.toc.depth);
+  const head = look.styled ? `${lookTitle(front, look, byline, assets)}${contents === '' ? '' : `${contents}\n`}<main>\n` : front.title === undefined ? '' : `<h1 class="title">${escapeHtml(front.title)}</h1>${byline === '' ? '' : `<p class="byline">${byline}</p>`}\n`;
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(look.lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;${look.styled ? ' font-src data:;' : ''} style-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${STYLE}</style>
+<style>${STYLE}${look.styled || writer.directives ? DIRECTIVE_STYLE : ''}${look.styled ? lookStyle(front, look) : ''}</style>
 </head>
 <body>
 ${head}${body}
-${writer.footnotes()}
+${writer.footnotes()}${look.styled ? '\n</main>' : ''}
 </body>
 </html>
 `;

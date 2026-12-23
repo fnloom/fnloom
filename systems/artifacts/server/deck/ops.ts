@@ -5,8 +5,8 @@
  * `content`, background, dim, color, align, notes) and its Markdown.
  * A failure says exactly what to do instead (an unknown id lists the ids there are).
  */
-import { isMap, parseDocument } from 'yaml';
 import { LOGO_CORNERS, SLIDE_ALIGNS, hexColor, readFill, readSlideBackground } from '../../shared/deck-look.ts';
+import { setYaml } from '../markdown/front.ts';
 import {
   DECK_FONTS, DECK_LAYOUTS, DECK_SCALES, DECK_SIZES, DECK_THEMES, SLIDE_ID, directivesOf, normalizeDeck, parseDeck, slugOf, splitDeck, styleOf, tidy,
   type DeckLayout, type Slide, type SlideStyle,
@@ -261,14 +261,9 @@ export interface DeckBrand {
 /** Set front matter keys (made when there is none; other keys kept): a value sets, null deletes, undefined leaves. */
 function setFront(source: string, values: Record<string, string | boolean | null | undefined>): DeckEdit {
   const split = splitDeck(source);
-  const doc = parseDocument(split.yaml ?? '');
-  if (doc.errors.length > 0) { return { ok: false, problem: `The front matter is not valid YAML (${doc.errors[0]?.message.split('\n')[0] ?? ''}): fix it with artifacts/edit first.` }; }
-  for (const [key, value] of Object.entries(values)) {
-    if (value === undefined) { continue; }
-    if (value === null) { doc.delete(key); } else { doc.set(key, typeof value === 'string' ? value.trim() : value); }
-  }
-  let yaml = doc.contents === null || (isMap(doc.contents) && doc.contents.items.length === 0) ? '' : doc.toString();
-  if (yaml !== '' && !yaml.endsWith('\n')) { yaml = `${yaml}\n`; }
+  const set = setYaml(split.yaml, values);
+  if ('problem' in set) { return { ok: false, problem: set.problem }; }
+  const { yaml } = set;
   if (split.yaml === undefined) { return { ok: true, source: `---\n${yaml}---\n\n${source.replace(/^\n+/, '')}` }; }
   return { ok: true, source: source.slice(0, split.yamlStart) + yaml + source.slice(split.yamlEnd) };
 }

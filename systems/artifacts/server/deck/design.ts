@@ -4,11 +4,12 @@
  * side of a split slide, inline sizes), and its own background, dimming, text colour and alignment. Worked out from
  * the slide's Markdown tree without changing it, so one parse serves every format.
  */
-import type { Blockquote, Heading, Image, Paragraph, PhrasingContent, RootContent, Table } from 'mdast';
+import type { Heading, Image, RootContent, Table } from 'mdast';
 import {
-  CALLOUT_MARK, boxOpen, calloutKind, isBoxClose, readFill, readPictureAlt, readSlideBackground, slideLook, tableLookOf,
+  boxOpen, isBoxClose, readFill, readPictureAlt, readSlideBackground, slideLook, tableLookOf,
   type CalloutKind, type Fill, type Look, type PictureSpec, type SlideAlign, type SlideSide, type TableLook,
 } from '../../shared/deck-look.ts';
+import { calloutOf } from '../markdown/directives.ts';
 import { walkTree, type ParsedDoc } from '../markdown/parse.ts';
 import { COLUMN_LAYOUTS, type Slide } from './parse.ts';
 
@@ -68,23 +69,6 @@ function bgPictures(node: RootContent): Array<{ image: Image; spec: PictureSpec 
     found.push({ image: child, spec });
   }
   return found.length === 0 ? undefined : found;
-}
-
-/** A blockquote read as a callout (`> [!tip] A title`): its kind, title and body with the marker taken out. */
-export function calloutOf(node: Blockquote): { callout: CalloutKind; title: string; nodes: RootContent[] } | undefined {
-  const first = node.children[0];
-  if (first?.type !== 'paragraph') { return undefined; }
-  const lead = first.children[0];
-  if (lead?.type !== 'text') { return undefined; }
-  const mark = CALLOUT_MARK.exec(lead.value);
-  if (mark === null) { return undefined; }
-  const rest = lead.value.slice(mark[0].length);
-  const children: PhrasingContent[] = [...(rest === '' ? [] : [{ ...lead, value: rest }]), ...first.children.slice(1)];
-  // a break right after the marker line is the line's end, not content
-  while (children[0]?.type === 'break') { children.shift(); }
-  const paragraph: Paragraph = { ...first, children };
-  const nodes: RootContent[] = [...(children.length === 0 ? [] : [paragraph]), ...node.children.slice(1)];
-  return { callout: calloutKind(mark[1]), title: (mark[2] ?? '').trim(), nodes };
 }
 
 /** Nodes as segments: callouts, tables with the look a comment before them gave, and plain flow between. */

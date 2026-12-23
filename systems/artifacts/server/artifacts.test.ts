@@ -180,6 +180,13 @@ describe('artifacts', () => {
     expect(source).toContain('Eighty people');
     expect((await running.run('doc_replace_section', { id, section: 'Nope', markdown: 'x' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'section' }] } });
     expect((await running.run('doc_read_section', { id, section: 'Nope' })).outcome).toMatchObject({ status: 'invalid-input' });
+    const styled = await running.call('doc_style', { id, theme: 'report', margins: { x: '2cm' }, footer: 'Page {page} of {pages}', toc: true });
+    expect(styled.result.check.errors).toBe(0);
+    expect(Stored.parse(running.records('Artifact')[0]?.value).source).toMatch(/^---\n[^]*theme: report\nmargins:\n {2}x: 2cm\n[^]*---\n\n# Plan/);
+    await running.call('doc_style', { id, remove: ['margins'] });
+    expect(Stored.parse(running.records('Artifact')[0]?.value).source).not.toContain('margins');
+    expect((await running.run('doc_style', { id, accent: '#ffff00' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'accent' }] } });
+    expect((await running.run('doc_style', { id })).outcome).toMatchObject({ status: 'invalid-input' });
     const diagram = (await running.call('create', { kind: 'diagram', title: 'Flow', source: FLOW })).result.artifact.id;
     expect((await running.run('doc_outline', { id: diagram })).outcome).toMatchObject({ status: 'invalid-input' });
     expect((await running.run('doc_insert', { id: diagram, after: 'end', markdown: 'x' })).outcome).toMatchObject({ status: 'invalid-input' });

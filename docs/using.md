@@ -594,6 +594,10 @@ happens, each message with who wrote it.
   and its Excel file: number formats, fonts, borders, merged titles, banded tables with totals and filter buttons,
   colours that follow the values (colour scales, data bars, icons, over-limit cells in red), dropdowns and input
   limits, notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
+  A document can have its own page and look: a theme (classic, modern, report, memo) with your accent, fonts and
+  spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
+  numbered headings ("make it a formal report with a title page and page numbers"). The Word file keeps them as
+  Word's own styles and sections, so you can restyle it there.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
   (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such

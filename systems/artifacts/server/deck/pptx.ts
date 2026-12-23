@@ -149,6 +149,8 @@ class SlideWriter {
         case 'linkReference': return this.runs(node.children, style);
         case 'inlineMath': this.math(); return [this.run(node.value, { ...style, italic: true })];
         case 'image': case 'imageReference': return [this.run(`[${node.alt ?? 'picture'}]`, { ...style, italic: true })];
+        // slides are parsed without directives
+        case 'textDirective': return this.runs(node.children, style);
         case 'footnoteReference': case 'html': return [];
       }
     });
@@ -360,11 +362,11 @@ class SlideWriter {
       case 'table': this.table(node, box); return;
       case 'thematicBreak': this.flushText(box); box.y += 0.15; return;
       case 'text': case 'emphasis': case 'strong': case 'delete': case 'inlineCode': case 'inlineMath': case 'link': case 'linkReference':
-      case 'image': case 'imageReference': case 'break':
+      case 'image': case 'imageReference': case 'break': case 'textDirective':
         this.paragraph(this.runs([node]), {}, box.w);
         return;
-      case 'yaml': case 'definition': case 'footnoteDefinition': case 'footnoteReference': case 'html': case 'listItem': case 'tableRow': case 'tableCell':
-        // not drawn: front matter, definitions, footnotes, raw HTML (and the slide's markers), and parts only their parents draw
+      case 'yaml': case 'definition': case 'footnoteDefinition': case 'footnoteReference': case 'html': case 'listItem': case 'tableRow': case 'tableCell': case 'containerDirective': case 'leafDirective':
+        // not drawn: directives (slides are parsed without them), front matter, definitions, footnotes, raw HTML (and the slide's markers), and parts only their parents draw
         return;
     }
   }

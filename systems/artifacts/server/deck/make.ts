@@ -10,7 +10,7 @@ import type { z } from 'zod';
 import { chartLook, type ChartLook } from '@fnloom/system-widgets';
 import { SheetChartFence, readWidgetFence } from '../../shared/embeds.ts';
 import type { ParsedDoc } from '../markdown/parse.ts';
-import { parseDoc, walkTree } from '../markdown/parse.ts';
+import { parseSlide, walkTree } from '../markdown/parse.ts';
 import type { Asset, DocAssets } from '../markdown/typst.ts';
 import { makeEmbeds, MIMES, pictureSize, type Embeds, type Made, type Outside } from '../pipeline.ts';
 import { compileTypst, svgToPng } from '../render/offload.ts';
@@ -59,7 +59,7 @@ export interface SheetChart {
 /** Make every slide's embeds, its backdrop and split pictures among its pictures. */
 export async function makeSlides(slides: readonly Slide[], outside: Outside): Promise<MadeSlide[]> {
   return Promise.all(slides.map(async (slide) => {
-    const doc = parseDoc(slide.markdown);
+    const doc = parseSlide(slide.markdown);
     const design = slideDesign(slide, doc);
     const embeds = await makeEmbeds(doc, outside);
     for (const placed of [design.backdrop, design.split]) {

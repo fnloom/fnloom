@@ -8,7 +8,7 @@ import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { boxColors, calloutColors, contrast, contrastOn, DECK_THEMES, hexColor, readDim, readFill, readPictureAlt, resolveLook, THEME_PRESETS } from '../../shared/deck-look.ts';
 import type { CheckDeps } from '../check.ts';
-import { parseDoc } from '../markdown/parse.ts';
+import { parseSlide } from '../markdown/parse.ts';
 import type { Outside } from '../pipeline.ts';
 import { slideDesign } from './design.ts';
 import { checkDeck, insertSlide, makeDeckFile, parseDeck, readSlide, replaceSlide, setDeckBrand, setDeckStyle } from './index.ts';
@@ -238,7 +238,7 @@ describe('the look and the slide dialect', () => {
     const design = (id: string) => {
       const slide = deck.slides.find((one) => one.id === id);
       if (slide === undefined) { throw new Error(id); }
-      return slideDesign(slide, parseDoc(slide.markdown));
+      return slideDesign(slide, parseSlide(slide.markdown));
     };
     expect(design('cover').split).toMatchObject({ url: 'hub://resources/hills.svg', side: 'right', share: 0.45 });
     expect(design('number').title?.type).toBe('heading');

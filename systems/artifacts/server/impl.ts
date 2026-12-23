@@ -35,6 +35,7 @@ import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { insertAfter, moveSection, outline, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
+import { setDocStyle } from './markdown/style.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
@@ -1034,6 +1035,21 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             return { source: done.source };
           });
           if (typeof written === 'string') { return ctx.invalid([{ path: problem === undefined ? 'id' : 'after', message: written }]); }
+          return ctx.done(written.written, { undo: written.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      doc_style: {
+        async run(args, ctx) {
+          const { id, expect, remove, ...set } = args;
+          const style = { ...set, ...Object.fromEntries((remove ?? []).map((key) => [key, null])) };
+          let failed: { path: string } | undefined;
+          const written = await change(ctx, id, expect, 'document', (value) => {
+            const done = setDocStyle(value.source, style);
+            if (!done.ok) { failed = { path: done.key ?? 'id' }; return done.problem; }
+            return { source: done.source };
+          });
+          if (typeof written === 'string') { return ctx.invalid([{ path: failed?.path ?? 'id', message: written }]); }
           return ctx.done(written.written, { undo: written.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),

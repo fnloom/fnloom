@@ -1,0 +1,142 @@
+{
+ "title": "Spring",
+ "theme": "light",
+ "size": "16:9",
+ "slides": [
+  {
+   "id": "goals-not-an-id",
+   "layout": "content",
+   "title": "Goals {#not-an-id}",
+   "words": 9,
+   "notes": false,
+   "embeds": 0
+  },
+  {
+   "id": "panel",
+   "layout": "content",
+   "title": "Panel",
+   "words": 12,
+   "notes": false,
+   "embeds": 0
+  }
+ ]
+}
+Spring
+Goals {#not-an-id}::: note
+ratio a:b, :mark[x], ::pagebreak
+Panel[!note] A title
+The text.a list[!tip]
+nested:::note
+text
+:::
+#block(width: 100%, below: 16pt)[#text(font: "Inter", size: 32pt, weight: "bold", fill: rgb("#4f46e5"))[Goals {\#not\-an\-id}]]
+::: note
+ratio a:b, :mark\[x\], ::pagebreak
+#block(width: 100%, below: 16pt)[#text(font: "Inter", size: 32pt, weight: "bold", fill: rgb("#4f46e5"))[Panel]]
+#block(width: 100%, fill: rgb("#e9effd"), stroke: (left: 4pt + rgb("#2563eb")), radius: 4pt, inset: (x: 14pt, y: 10pt))[#text(size: 0.8em, weight: "bold", fill: rgb("#2563eb"))[A title]
+
+The text.]
+
+#list(tight: true, [a list
+#quote(block: true)[\[!tip\]
+nested]])
+
+:::note
+text
+:::
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>T</title>
+<style>
+
+:root { color-scheme: light; }
+html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+.stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: center; }
+.slide { --dim: #6d7073; --code: #ededee; --rule: #cecfd0; --title: #4f46e5; box-sizing: border-box; position: absolute; inset: 0; padding: 48px 64px 58px; background: #ffffff; color: #1f2328; font: 26px/1.4 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; display: flex; flex-direction: column; }
+.slide[hidden] { display: none; }
+.slide > * { position: relative; }
+.slide > .backdrop, .slide > .split { position: absolute; top: 0; bottom: 0; background-position: center; background-repeat: no-repeat; }
+.backdrop { left: 0; right: 0; }
+.slide-title { margin: 0 0 20px; font: 700 40px/1.2 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--title); }
+h1, h2, h3 { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0.6em 0 0.3em; line-height: 1.2; }
+.body, .columns { flex: 1; min-height: 0; }
+.columns { display: grid; gap: 36px; align-items: start; }
+.layout-title, .layout-title-image, .layout-section, .layout-quote, .layout-big-number { justify-content: center; }
+.layout-title, .layout-big-number { text-align: center; }
+.layout-title .slide-title, .layout-title-image .slide-title { font-size: 58px; color: inherit; }
+.layout-title .body, .layout-title-image .body, .layout-big-number .body { flex: 0; color: var(--dim); font-size: 32px; }
+.layout-big-number .slide-title { font-size: 150px; line-height: 1; color: var(--title); }
+.layout-section .slide-title { font-size: 54px; color: inherit; border-left: 8px solid #4f46e5; padding-left: 24px; }
+.layout-section .body { flex: 0; color: var(--dim); padding-left: 32px; }
+.layout-quote .body { flex: 0; font-size: 36px; font-style: italic; text-align: center; }
+.layout-image .body { display: flex; align-items: center; justify-content: center; }
+.layout-comparison .columns > div { background: var(--code); border-radius: 12px; padding: 16px; }
+.layout-comparison .columns > div > :is(h1, h2, h3, h4):first-child { margin: 0 0 12px; padding: 8px 14px; border-radius: 8px; background: #4f46e5; color: #ffffff; font-size: 1em; }
+.layout-agenda .body ul, .layout-agenda .body ol { list-style: none; counter-reset: agenda; padding: 0; }
+.layout-agenda .body li { counter-increment: agenda; display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+.layout-agenda .body li::before { content: counter(agenda); flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; background: #4f46e5; color: #ffffff; font-weight: 700; font-size: 0.8em; display: grid; place-items: center; }
+p { margin: 0 0 0.6em; }
+a { color: #4f46e5; }
+code { font: 0.85em ui-monospace, Consolas, monospace; background: var(--code); padding: 0.1em 0.3em; border-radius: 4px; }
+pre { background: var(--code); padding: 0.6em 0.8em; border-radius: 6px; overflow: hidden; text-align: left; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 0.5em 0; padding: 0.1em 1em; border-left: 4px solid #4f46e5; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid var(--rule); padding: 0.25em 0.6em; }
+th { background: var(--code); }
+.table-striped th, .table-striped td { border: none; } .table-striped th { border-bottom: 1px solid var(--rule); } .table-striped tr:nth-child(even) td { background: #f4f4f4; }
+.table-minimal th, .table-minimal td { border: none; border-bottom: 1px solid var(--rule); background: none; } .table-minimal th { border-bottom: 2px solid currentColor; }
+.table-grid th, .table-grid td { border-width: 1.5px; }
+.table-accent-header th { background: #4f46e5; color: #ffffff; }
+.callout { margin: 0 0 0.6em; padding: 10px 16px; border-left: 5px solid var(--c); border-radius: 6px; background: var(--f); text-align: left; }
+.callout-label { margin: 0 0 4px; color: var(--c); font-weight: 700; font-size: 0.8em; }
+.box { margin: 0 0 0.6em; padding: 16px 20px; border-radius: 12px; }
+.box > :last-child, .callout > :last-child { margin-bottom: 0; }
+figure { margin: 0; text-align: center; }
+figure svg, figure img, p img { max-width: 100%; max-height: 380px; height: auto; }
+figcaption { color: var(--dim); font-size: 0.6em; }
+.missing { border: 1px dashed var(--rule); padding: 0.6em; color: var(--dim); }
+.number { position: absolute; right: 24px; bottom: 16px; color: var(--dim); font-size: 16px; }
+.footer { position: absolute; left: 64px; bottom: 16px; color: var(--dim); font-size: 16px; }
+.logo { position: absolute; height: 35px; width: auto; max-width: 120px; object-fit: contain; }
+.logo-top-right { top: 16px; right: 64px; } .logo-top-left { top: 16px; left: 64px; } .logo-bottom-right { bottom: 14px; right: 64px; } .logo-bottom-left { bottom: 14px; left: 64px; }
+.footer:has(~ .logo-bottom-left) { left: 200px; }
+.number:has(~ .logo-bottom-right) { right: 200px; }
+@media print { html, body { overflow: visible; background: none; } .stage { position: static; transform: none !important; } .slide, .slide[hidden] { display: flex; position: relative; width: 1280px; height: 720px; page-break-after: always; } }
+</style>
+</head>
+<body>
+<main class="stage">
+<section class="slide layout-content" id="goals-not-an-id" data-index="1"><h1 class="slide-title">Goals {#not-an-id}</h1><div class="body"><p>::: note
+ratio a:b, :mark[x], ::pagebreak</p></div><span class="number">1</span></section>
+<section class="slide layout-content" id="panel" data-index="2" hidden><h1 class="slide-title">Panel</h1><div class="body"><div class="callout callout-note" style="--c: #2563eb; --f: #e9effd"><p class="callout-label">A title</p><p>The text.</p></div>
+<ul><li>a list
+<blockquote><p>[!tip]
+nested</p></blockquote></li></ul>
+<p>:::note
+text
+:::</p></div><span class="number">2</span></section>
+</main>
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var stage = document.querySelector('.stage');
+  var at = 0;
+  function show(n) { at = Math.max(0, Math.min(slides.length - 1, n)); slides.forEach(function (s, i) { s.hidden = i !== at; }); }
+  function fit() { var s = Math.min(window.innerWidth / stage.offsetWidth, window.innerHeight / stage.offsetHeight); stage.style.transform = 'translate(-50%, -50%) scale(' + s + ')'; }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { show(at + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { show(at - 1); e.preventDefault(); }
+    else if (e.key === 'Home') { show(0); } else if (e.key === 'End') { show(slides.length - 1); }
+  });
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a')) { return; } show(e.clientX < window.innerWidth / 3 ? at - 1 : at + 1); });
+  window.addEventListener('resize', fit);
+  fit();
+})();
+</script>
+</body>
+</html>

@@ -55,9 +55,9 @@ describe('parsing a document', () => {
   });
 
   it('says what is wrong with front matter', () => {
-    expect(parseDoc('---\npaper: a5\ntheme: loud\n---\nHi').frontProblems).toHaveLength(2);
-    expect(parseDoc('---\n: [\n---\nHi').frontProblems[0]).toMatch(/not valid YAML/);
-    expect(parseDoc('---\n- a\n---\nHi').frontProblems[0]).toMatch(/key: value/);
+    expect(parseDoc('---\npaper: b9\ntheme: loud\n---\nHi').frontProblems).toHaveLength(2);
+    expect(parseDoc('---\n: [\n---\nHi').frontProblems[0]?.message).toMatch(/not valid YAML/);
+    expect(parseDoc('---\n- a\n---\nHi').frontProblems[0]?.message).toMatch(/key: value/);
     expect(parseDoc('---\ndate: 2026-11-30\n---\nHi').front.date).toBe('2026-11-30');
   });
 
@@ -159,7 +159,7 @@ describe('checks', () => {
 
   it('finds pictures on the web, bad widgets, raw HTML, heading jumps, bad maths and front matter', async () => {
     const source = [
-      '---\npaper: a5\n---', '# Top', '### Deep', '<div>raw</div>', '![web](https://example.com/a.png)', '![local](pic.png)', '![ok](hub://resources/uploads/a.png)',
+      '---\npaper: b9\n---', '# Top', '### Deep', '<div>raw</div>', '![web](https://example.com/a.png)', '![local](pic.png)', '![ok](hub://resources/uploads/a.png)',
       '```widget\n{"widget": 3}\n```', '$\\frac{a}{$',
     ].join('\n\n');
     const found = await checkSource('document', source, okMermaid, 20);
