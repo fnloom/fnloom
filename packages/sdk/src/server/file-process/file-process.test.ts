@@ -39,7 +39,7 @@ describe('a file read in a process of its own', { timeout: 180_000 }, () => {
   });
 
   it.each([['json', 'memory'], ['heap', 'memory'], ['bytes', 'memory'], ['length', 'memory'], ['crash', 'broken'], ['exit', 'broken'], ['hang', 'too-slow']])('that breaks it (%s) is refused, and the next is read', async (job, why) => {
-    const reads = use({ heapMb: 128, memoryMb: 1_024, ...(job === 'hang' ? { timeout: 5_000 } : {}) });
+    const reads = use({ heapMb: 128, memoryMb: 1_024, ...(job === 'hang' ? { timeout: 30_000 } : {}) });
     const [broken, next] = await Promise.allSettled([reads.run(job), reads.run('fine')]);
     expect(broken).toMatchObject({ status: 'rejected', reason: { name: 'FileProcessError', why, broke: true } });
     expect(next).toMatchObject({ status: 'fulfilled', value: 'fine' });

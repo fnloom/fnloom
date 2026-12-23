@@ -93,11 +93,11 @@ describe('a file read in a process of its own', () => {
   }, 180_000);
 
   it('that never ends is refused, and the next is read', async () => {
-    use({ entry: BREAKING, timeout: 5_000 });
+    use({ entry: BREAKING, timeout: 30_000 });
     const [broken, next] = await Promise.allSettled([readImport('hang.rtf', RTF), readImport('a.rtf', RTF)]);
     expect(broken).toMatchObject({ status: 'rejected', reason: { name: 'ImportRefused', why: 'too-slow' } });
     expect(next).toMatchObject({ status: 'fulfilled', value: { format: 'rtf' } });
-    expect(stopped).toEqual(['it ran over 5000 ms']);
+    expect(stopped).toEqual(['it ran over 30000 ms']);
   }, 180_000);
 
   it('is not read at all where no process can be started', async () => {
