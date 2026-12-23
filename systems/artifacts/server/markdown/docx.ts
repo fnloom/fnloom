@@ -33,6 +33,7 @@ import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
 import { References, type Target } from './references.ts';
 import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
+import { wordSources } from './word-sources.ts';
 
 /** A picture for Word: PNG or JPEG bytes and its size in pixels. */
 export type DocxPicture = { readonly bytes: Uint8Array; readonly type: 'png' | 'jpg'; readonly width: number; readonly height: number; readonly caption?: string; readonly stamp?: string } | { readonly problem: string };
@@ -991,7 +992,8 @@ function plainSection(stretch: Stretch, before: Stretch | undefined, title: Para
 export async function toDocx(tree: Root, front: FrontMatter, title: string, assets: DocxAssets): Promise<Uint8Array> {
   const look = resolveDocLook(front);
   const headings = headingsOf(tree, look);
-  const writer = new DocxWriter(tree, assets, { look, headings, front, references: new References(tree, front, look, headings) });
+  const references = new References(tree, front, look, headings);
+  const writer = new DocxWriter(tree, assets, { look, headings, front, references });
   const titleBlock: Paragraph[] = look.styled ? lookTitle(front, look, assets) : front.title === undefined ? [] : [
     new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(front.title)] }),
     ...([front.author, front.date].some((part) => part !== undefined)
@@ -1009,8 +1011,10 @@ export async function toDocx(tree: Root, front: FrontMatter, title: string, asse
   const sections: ISectionOptions[] = look.styled ? lookSections(titleBlock, all, front, look)
     : apart ? [{ children: titleBlock }, ...all.map((stretch, index) => plainSection(stretch, index === 0 ? upright : all[index - 1]))]
       : (all.length === 0 ? [upright] : all).map((stretch, index) => plainSection(stretch, all[index - 1], index === 0 ? titleBlock : []));
+  // only a document that cites keeps its sources in the file too
+  const bibliography = writer.sources || references.cited.length > 0 ? wordSources(front.references ?? [], front.citations) : undefined;
   const doc = new Document({
-    title,
+    title, ...(bibliography === undefined ? {} : { bibliography }),
     ...(front.author === undefined ? {} : { creator: front.author }),
     styles: look.styled ? namedStyles(look, headings, writer.sources) : { default: { document: { run: { font: front.theme === 'modern' ? 'Inter' : 'Cambria', size: 22 } } }, ...(writer.callouts || writer.captions || writer.sources ? { paragraphStyles: [...(writer.callouts ? [CALLOUT_STYLE] : []), ...(writer.captions ? [CAPTION_STYLE] : []), ...(writer.sources ? [SOURCES_STYLE] : [])] } : {}) },
     numbering: {

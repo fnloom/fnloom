@@ -431,7 +431,7 @@ class Writer {
     if (listed.length === 0) { return ''; }
     const title = node.children.length === 0 ? '' : `#strong${content(this.inline(node.children))}\n\n`;
     const entries = listed.map(({ id, mark, text }) => {
-      const words = `#set par(justify: false${mark === undefined ? ', hanging-indent: 1.8em' : ''})\n${this.inline(text)}`;
+      const words = `#par(justify: false${mark === undefined ? ', hanging-indent: 1.8em' : ''})${content(this.inline(text))}`;
       const label = anchored ? this.label(id) : '';
       return mark === undefined ? `#block(width: 100%)[${words}]${label}` : `[${escapeText(mark)}], [#block(width: 100%)[${words}]${label}]`;
     });
