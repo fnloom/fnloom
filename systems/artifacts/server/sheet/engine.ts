@@ -89,6 +89,8 @@ function setInput(model: Model, sheet: number, row: number, col: number, input: 
   model.setUserInput(sheet, row, col, input);
 }
 
+/** A column's width when the sheet sets none, in pixels (the picture of a range and the XLSX). */
+export const PLAIN_WIDTH = 90;
 /** The font each of our fonts is written as in the XLSX. */
 export const XLSX_FONTS: Readonly<Record<'sans' | 'serif' | 'mono', string>> = { sans: 'Calibri', serif: 'Cambria', mono: 'Consolas' };
 
@@ -141,6 +143,28 @@ function touchRow(model: Model, index: number, row: number): void {
   if (model.isEmptyCell(index, row, 1)) { model.setCellStyle(index, row, 1, model.getCellStyle(index, row, 1)); }
 }
 
+/** A link's colour, as the app and pictures draw it. */
+const LINK_COLOUR = '#1D4ED8';
+
+/** A merged cell's borders put on every cell along its edges: Excel draws each cell's own part of a merged cell's edge. */
+function bordersOnMerges(model: Model, index: number, sheet: SheetData): void {
+  for (const area of mergeAreas(sheet)) {
+    if (areaSize(area) > MAX_STYLED_CELLS) { continue; }
+    const { border } = model.getCellStyle(index, area.top, area.left);
+    for (let row = area.top; row <= area.bottom; row += 1) {
+      for (let col = area.left; col <= area.right; col += 1) {
+        const edges = {
+          ...(row === area.top && border.top !== undefined ? { top: border.top } : {}), ...(col === area.right && border.right !== undefined ? { right: border.right } : {}),
+          ...(row === area.bottom && border.bottom !== undefined ? { bottom: border.bottom } : {}), ...(col === area.left && border.left !== undefined ? { left: border.left } : {}),
+        };
+        if ((row === area.top && col === area.left) || Object.keys(edges).length === 0) { continue; }
+        const style = model.getCellStyle(index, row, col);
+        model.setCellStyle(index, row, col, { ...style, border: { ...style.border, ...edges } });
+      }
+    }
+  }
+}
+
 /** A sheet's formats and table looks, widths, heights, hidden rows and columns, frozen panes, gridlines and links, on the model. */
 function applyLook(model: Model, index: number, sheet: SheetData, problems: BuildProblem[]): void {
   for (const range of Object.keys(sheet.styles ?? {})) {
@@ -177,10 +201,15 @@ function applyLook(model: Model, index: number, sheet: SheetData, problems: Buil
   for (const row of hidden.rows) { touchRow(model, index, row); model.setRowHidden(index, row, true); }
   for (const col of hidden.cols) { model.setColumnHidden(index, col, true); }
   if (sheet.gridlines === false) { model.setShowGridLines(index, false); }
+  bordersOnMerges(model, index, sheet);
+  const look = sheetLooks(sheet);
   for (const [key, link] of Object.entries(sheet.links ?? {})) {
     const cell = parseCell(key);
     const target = linkTarget(link);
     if (cell === undefined || target === undefined) { continue; }
+    const style = model.getCellStyle(index, cell.row, cell.col);
+    // a link looks like one, unless its cell has a colour of its own
+    if (look(cell.row, cell.col).color === undefined) { model.setCellStyle(index, cell.row, cell.col, { ...style, font: { ...style.font, u: true, color: LINK_COLOUR } }); }
     model.setCellLink(index, cell.row, cell.col, target.kind === 'external' ? { type: 'External', target: target.url } : { type: 'Internal', location: `${target.sheet === undefined ? '' : `${sheetRef(target.sheet)}!`}${target.cell}` });
   }
   // the editable cells of a protected sheet must be in the file for the XLSX to unlock them
@@ -300,7 +329,7 @@ export function toXlsx(book: Workbook): Uint8Array {
     saver.saveToXlsx(file);
     return new Uint8Array(readFileSync(file));
   });
-  return addExtras(bytes, book.sheets.map(extrasOf));
+  return addExtras(bytes, book.sheets.map(extrasOf), PLAIN_WIDTH);
 }
 
 /** An IronCalc border style as ours. */
@@ -407,13 +436,12 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
     model.evaluate();
     const user = UserModel.fromXlsx(file, 'en', 'UTC', 'en');
     const extras = readExtras(bytes);
-    const fresh = new Model('w', 'en', 'UTC', 'en');
-    const plainWidth = fresh.getColumnWidth(0, 1);
     const lost = ['Charts and pictures are not kept.'];
     const props = model.getWorksheetsProperties();
     const sheets: SheetData[] = props.map((prop) => ({ name: prop.name, cells: {} }));
     const plains = props.map((_, index) => model.getCellStyle(index, MAX_ROW, MAX_COL));
     const styledCells: Array<Array<{ row: number; col: number; format: CellFormat }>> = props.map(() => []);
+    const linked = props.map((_, index) => new Set(model.getLinks(index).map((link) => a1({ row: link.row, col: link.column }))));
     for (const [sheet, row, col] of model.getAllCells()) {
       const target = sheets[sheet];
       if (target === undefined) { continue; }
@@ -425,6 +453,8 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
       else if (typeof value === 'string' && value !== '') { input = /^[=']/.test(value) || parseNumber(value) !== undefined ? `'${value}` : value; }
       if (input !== undefined) { target.cells[a1({ row, col })] = input; }
       const format = formatOf(model.getCellStyle(sheet, row, col), plains[sheet]);
+      // a link is drawn as one without a format of its own
+      if (linked[sheet]?.has(a1({ row, col })) === true && format.color?.toUpperCase() === LINK_COLOUR) { delete format.color; delete format.underline; }
       const indent = extras[sheet]?.indent.get(a1({ row, col }));
       styledCells[sheet]?.push({ row, col, format: indent === undefined ? format : { ...format, indent: Math.min(indent, 10) } });
     }
@@ -435,17 +465,16 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
       const widths: Record<string, number> = {};
       const hiddenCols: number[] = [];
       for (let col = 1; col <= 200; col += 1) {
-        const width = model.getColumnWidth(index, col);
-        if (col <= maxCol && Math.abs(width - plainWidth) > 0.5) { widths[colName(col)] = Math.round(width); }
+        const width = extras[index]?.widths.get(col);
+        if (col <= maxCol && width !== undefined) { widths[colName(col)] = width; }
         if (model.isColumnHidden(index, col)) { hiddenCols.push(col); }
       }
       if (Object.keys(widths).length > 0) { sheet.widths = widths; }
-      const plainHeight = model.getRowHeight(index, MAX_ROW);
       const heights: Record<string, number> = {};
       const hiddenRows: number[] = [];
       for (let row = 1; row <= Math.min(maxRow, 5000); row += 1) {
-        const height = model.getRowHeight(index, row);
-        if (Math.abs(height - plainHeight) > 0.5) { heights[String(row)] = Math.round(height); }
+        const height = extras[index]?.heights.get(row);
+        if (height !== undefined) { heights[String(row)] = height; }
         if (model.isRowHidden(index, row)) { hiddenRows.push(row); }
       }
       if (Object.keys(heights).length > 0) { sheet.heights = heights; }
