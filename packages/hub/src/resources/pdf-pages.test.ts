@@ -192,6 +192,33 @@ describe('the pictures a pdf\'s pages are', () => {
     }
   });
 
+  it('unpacks a picture to its own size and no further, and takes the padding a writer leaves behind its rows', () => {
+    const grey = (more: number) => ({ stream: new Uint8Array(deflateSync(Buffer.alloc(100 + more, 7))) });
+    const pictureOf = (stream: Uint8Array) => pdfPictures(rawPdf({
+      1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', 3: page('<< /XObject << /Im 4 0 R >> >>'),
+      4: { dict: `<< /Subtype /Image /Width 10 /Height 10 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${String(stream.length)} >>`, stream },
+      9: DRAW,
+    })).images[0];
+    expect(pictureOf(grey(0).stream)).toMatchObject({ width: 10, height: 10 });
+    expect(pictureOf(grey(1_000).stream)).toMatchObject({ width: 10, height: 10 });
+    expect(pictureOf(grey(1_000_000).stream)).toBeUndefined();
+  });
+
+  it('passes over a table of objects that unpacks past its limit', () => {
+    const objects = '40 0 /DeviceGray ';
+    const tableOf = (padding: number) => {
+      const stream = new Uint8Array(deflateSync(Buffer.concat([Buffer.from(objects, 'latin1'), Buffer.alloc(padding, 0x20)])));
+      return pdfPictures(rawPdf({
+        8: { dict: `<< /Type /ObjStm /N 1 /First 5 /Filter /FlateDecode /Length ${String(stream.length)} >>`, stream },
+        1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', 3: page('<< /XObject << /Im 4 0 R >> >>'), 9: DRAW,
+        // its colour space is only in the table
+        4: { dict: '<< /Subtype /Image /Width 1 /Height 1 /ColorSpace 40 0 R /BitsPerComponent 8 /Length 1 >>', stream: new Uint8Array([9]) },
+      }));
+    };
+    expect(tableOf(0).images[0]).toMatchObject({ width: 1, height: 1 });
+    expect(tableOf(65 * 1024 * 1024).images[0]).toBeUndefined();
+  });
+
   it('writes a PNG of grey or RGB rows', () => {
     const png = readPng(encodePng(new Uint8Array([1, 2, 3, 4, 5, 6]), 1, 2, 3, 8, 2));
     expect(png).toMatchObject({ width: 1, height: 2, bits: 8, colorType: 2 });
