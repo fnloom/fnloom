@@ -37,7 +37,8 @@ same version.
   (Figure 1, Table 1; in Word with Word's own caption fields). `float=right` puts one beside the text, which runs on below
   it, in PDF, Word and HTML.
 - **Tables** (`:::table{look=striped widths="3,1,1" caption="Costs"}`): the decks' looks, column widths, header rows, and
-  merged cells (a cell that is only `<` joins the one on its left, only `^` the one above).
+  merged cells (a cell that is only `<` joins the one on its left, only `^` the one above). These, and every table in a
+  document with a look, span the text with the same columns in PDF, Word and HTML.
 - **Boxes, columns, alignment and spacing**: `:::box{tone=accent}`, `:::columns` with `::colbreak`, `:::center`, `:::right`,
   `:::left`, `:::justify`, `:::block{lineHeight=1.2 space=tight}` and `::space{size=2em}`.
 - **The Markdown export reads well anywhere**: layout becomes plain Markdown (captions and numbers as text, contents as
@@ -49,6 +50,8 @@ same version.
   Title, Quote, Code, Callout…), sections, header and footer, page number fields and a contents field, so it can be
   restyled in Word in one place. HTML gets the same page setup when printed.
 - A picture of a page is as wide as that page when a document has upright and landscape pages.
+- **Real italics**: the fonts carried with the artifacts system (Inter, Lora, Nunito, Barlow Condensed) now have their
+  italics and bold italics, so *this* is slanted in a PDF, a deck and an HTML file too.
 - Documents without any of this export exactly as before.
 
 ### Artifacts: templates

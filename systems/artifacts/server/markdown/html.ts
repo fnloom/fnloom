@@ -9,13 +9,13 @@ import type { Definition, FootnoteDefinition, Heading, Image, PhrasingContent, R
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import { CALLOUT_LOOKS, hexColor, mix } from '../../shared/deck-look.ts';
 import { PAPERS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
-import { fontData } from '../render/fonts.ts';
+import { fontFaceCss, type Italics } from '../render/fonts.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
 import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf } from './layout.ts';
 import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
-import { tableOf, type TableSpec } from './tables.ts';
+import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** What the HTML embeds: SVG for fences by start offset, data URLs for pictures by their URL. */
@@ -121,10 +121,10 @@ function firstPageCss(look: DocLook): string {
 }
 
 /** The stylesheet of a document with a look or page of its own. */
-function lookStyle(front: FrontMatter, look: DocLook): string {
+function lookStyle(front: FrontMatter, look: DocLook, italics: Italics): string {
   const paper = PAPERS[look.paper].css;
   const families = [...new Set([look.font.name, look.heading.name])];
-  const faces = families.flatMap((family) => Object.entries(fontData(family) ?? {}).map(([weight, base64]) => `@font-face { font-family: "${family}"; font-weight: ${weight}; src: url(data:font/ttf;base64,${base64}) format("truetype"); }\n`)).join('');
+  const faces = families.flatMap((family) => fontFaceCss(family, italics)).map((rule) => `${rule}\n`).join('');
   // on a screen text is a little larger than on paper: 11pt reads as 16px
   const screen = Math.round((look.size / 11) * 160) / 10;
   const scaled = look.scale.map((scale, index) => `h${String(index + 1)}:not(.title) { font-size: ${String(scale)}em; }`).join(' ');
@@ -150,6 +150,11 @@ ${look.columns > 1 ? `@media print, (min-width: 60rem) { main { columns: ${Strin
 /** A part as a percentage. */
 function percent(share: number): string {
   return `${String(Math.round(share * 10000) / 100)}%`;
+}
+
+/** Table columns by their parts of the width. */
+function columnsHtml(widths: readonly number[]): string {
+  return `<colgroup>${widths.map((width) => `<col style="width: ${percent(width)}">`).join('')}</colgroup>`;
 }
 
 function widthCss({ width }: Placement): string | undefined {
@@ -183,6 +188,10 @@ class HtmlWriter {
   readonly #figures: Figures;
   /** Whether anything needs the directives' stylesheet. */
   directives = false;
+  /** The italics its text uses. */
+  italics: Italics = { italic: false, boldItalic: false };
+  #bold = 0;
+  #italic = 0;
 
   constructor(tree: Root, assets: HtmlAssets, doc?: { look: DocLook; headings: Headings; linked: boolean }) {
     this.#assets = assets;
@@ -232,7 +241,7 @@ class HtmlWriter {
     if (breaks) { this.directives = true; }
     const number = entry?.number === undefined ? '' : `<span class="number">${entry.number}</span> `;
     const tag = `h${String(node.depth)}`;
-    return `<${tag}${id}${breaks ? ' class="starts-page"' : ''}>${number}${this.inline(node.children)}</${tag}>`;
+    return `<${tag}${id}${breaks ? ' class="starts-page"' : ''}>${number}${this.bold(() => this.inline(node.children))}</${tag}>`;
   }
 
   container(node: ContainerDirective): string {
@@ -284,15 +293,15 @@ class HtmlWriter {
   gridTable({ grid, look, widths }: TableSpec, figure: Figure | undefined): string {
     const caption = this.captionHtml(figure);
     const colors = docColors(this.look);
-    const style = [...(widths === undefined ? [] : ['width: 100%']), ...(look === 'accent-header' ? [`--a: ${colors.accent}`, `--o: ${colors.onAccent}`] : [])];
+    const style = ['width: 100%', ...(look === 'accent-header' ? [`--a: ${colors.accent}`, `--o: ${colors.onAccent}`] : [])];
     const rows = grid.rows.map((row, y) => `<tr>${row.map((cell) => {
       const tag = y < grid.header ? 'th' : 'td';
       const side = grid.align[cell.column];
       return `<${tag}${cell.columns > 1 ? ` colspan="${String(cell.columns)}"` : ''}${cell.rows > 1 ? ` rowspan="${String(cell.rows)}"` : ''}${side === undefined ? '' : ` style="text-align:${side}"`}>${cell.node === undefined ? '' : this.inline(cell.node.children)}</${tag}>`;
     }).join('')}</tr>`);
     const head = rows.slice(0, grid.header).join('');
-    return `<table${figure?.id === undefined ? '' : ` id="${escapeHtml(figure.id)}"`}${look === undefined ? '' : ` class="table-${look}"`}${style.length === 0 ? '' : ` style="${style.join('; ')}"`}>${caption === '' ? '' : `<caption>${caption}</caption>`}`
-      + `${widths === undefined ? '' : `<colgroup>${widths.map((width) => `<col style="width: ${percent(width)}">`).join('')}</colgroup>`}${head === '' ? '' : `<thead>${head}</thead>`}<tbody>${rows.slice(grid.header).join('')}</tbody></table>`;
+    return `<table${figure?.id === undefined ? '' : ` id="${escapeHtml(figure.id)}"`}${look === undefined ? '' : ` class="table-${look}"`} style="${style.join('; ')}">${caption === '' ? '' : `<caption>${caption}</caption>`}`
+      + `${columnsHtml(widths)}${head === '' ? '' : `<thead>${head}</thead>`}<tbody>${rows.slice(grid.header).join('')}</tbody></table>`;
   }
 
   /** A figure's caption line; '' when it has none. */
@@ -370,7 +379,9 @@ class HtmlWriter {
       return `<${tag}${side === null || side === undefined ? '' : ` style="text-align:${side}"`}>${this.inline(cell.children)}</${tag}>`;
     }).join('')}</tr>`;
     const [head, ...rows] = node.children;
-    return `<table>${head === undefined ? '' : `<thead>${row(head, 'th')}</thead>`}<tbody>${rows.map((one) => row(one, 'td')).join('')}</tbody></table>`;
+    // in a document with a look a table spans the text, as in every other format
+    const spans = this.#doc?.look.styled === true;
+    return `<table${spans ? ' style="width: 100%"' : ''}>${spans ? columnsHtml(contentWidths(gridOf(node))) : ''}${head === undefined ? '' : `<thead>${row(head, 'th')}</thead>`}<tbody>${rows.map((one) => row(one, 'td')).join('')}</tbody></table>`;
   }
 
   math(tex: string, display: boolean): string {
@@ -388,6 +399,23 @@ class HtmlWriter {
     return this.image(node.url, node.alt ?? '', sizeCss(placementOf(node.data?.attributes?.values ?? {})));
   }
 
+  /** Write what is set in bold, or in italics, noting which faces that takes. */
+  bold(write: () => string): string {
+    this.#bold += 1;
+    if (this.#italic > 0) { this.italics = { italic: true, boldItalic: true }; }
+    const text = write();
+    this.#bold -= 1;
+    return text;
+  }
+
+  slanted(write: () => string): string {
+    this.#italic += 1;
+    this.italics = { italic: true, boldItalic: this.italics.boldItalic || this.#bold > 0 };
+    const text = write();
+    this.#italic -= 1;
+    return text;
+  }
+
   inline(nodes: readonly PhrasingContent[]): string {
     return nodes.map((node) => this.phrase(node)).join('');
   }
@@ -395,8 +423,8 @@ class HtmlWriter {
   phrase(node: PhrasingContent): string {
     switch (node.type) {
       case 'text': return escapeHtml(node.value);
-      case 'emphasis': return `<em>${this.inline(node.children)}</em>`;
-      case 'strong': return `<strong>${this.inline(node.children)}</strong>`;
+      case 'emphasis': return `<em>${this.slanted(() => this.inline(node.children))}</em>`;
+      case 'strong': return `<strong>${this.bold(() => this.inline(node.children))}</strong>`;
       case 'delete': return `<del>${this.inline(node.children)}</del>`;
       case 'inlineCode': return `<code>${escapeHtml(node.value)}</code>`;
       case 'break': return '<br>';
@@ -461,7 +489,7 @@ export function toHtml(tree: Root, front: FrontMatter, title: string, assets: Ht
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;${look.styled ? ' font-src data:;' : ''} style-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${STYLE}${look.styled || writer.directives ? DIRECTIVE_STYLE : ''}${look.styled ? lookStyle(front, look) : ''}</style>
+<style>${STYLE}${look.styled || writer.directives ? DIRECTIVE_STYLE : ''}${look.styled ? lookStyle(front, look, writer.italics) : ''}</style>
 </head>
 <body>
 ${head}${body}

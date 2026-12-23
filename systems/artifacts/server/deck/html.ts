@@ -9,7 +9,7 @@ import type { Root, RootContent } from 'mdast';
 import { boxColors, calloutColors, type Fill, type Look } from '../../shared/deck-look.ts';
 import { escapeHtml, htmlBody, type HtmlAssets } from '../markdown/html.ts';
 import type { Embeds } from '../pipeline.ts';
-import { fontData } from '../render/fonts.ts';
+import { fontFaceCss, type Italics } from '../render/fonts.ts';
 import { designLook, type Segment } from './design.ts';
 import type { MadeSlide, ReadPicture } from './make.ts';
 import type { DeckFront } from './parse.ts';
@@ -106,24 +106,20 @@ function slideSection(made: MadeSlide, index: number, front: DeckFront, logo: st
 }
 
 /** The @font-face rules for the families a look uses that the deck carries (embedded, so nothing is fetched). */
-function fontFaces(look: Look): string {
+function fontFaces(look: Look, italics: Italics): string {
   const families = [...new Set([look.font.name, look.heading.name])];
-  return families.flatMap((family) => {
-    const data = fontData(family);
-    if (data === undefined) { return []; }
-    return Object.entries(data).map(([weight, base64]) => `@font-face { font-family: "${family}"; font-weight: ${weight}; src: url(data:font/ttf;base64,${base64}) format("truetype"); }`);
-  }).join('\n');
+  return families.flatMap((family) => fontFaceCss(family, italics)).join('\n');
 }
 
 /** The deck's style for its look and size. */
-function style(front: DeckFront): string {
+function style(front: DeckFront, italics: Italics): string {
   const look = lookOf(front);
   const size = SLIDE_SIZES[front.size];
   const width = Math.round(size.width / 0.75);
   const height = Math.round(size.height / 0.75);
   const px = (value: number) => `${String(Math.round(value * look.scale))}px`;
   return `
-${fontFaces(look)}
+${fontFaces(look, italics)}
 :root { color-scheme: ${look.dark ? 'dark' : 'light'}; }
 html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
 .stage { position: absolute; left: 50%; top: 50%; width: ${String(width)}px; height: ${String(height)}px; transform-origin: center; }
@@ -203,6 +199,8 @@ const SCRIPT = `
 /** A deck as one HTML file. */
 export function deckHtml(front: DeckFront, title: string, made: readonly MadeSlide[], logo?: ReadPicture): string {
   const logoUrl = logo === undefined || 'problem' in logo ? undefined : dataUrlOf(logo);
+  const slides = made.map((one, index) => slideSection(one, index, front, logoUrl)).join('\n');
+  const italics = { italic: slides.includes('<em>'), boldItalic: /<strong>[^<]*<em>|<em>[^<]*<strong>|<h\d[^>]*>[^<]*<em>/.test(slides) };
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -210,11 +208,11 @@ export function deckHtml(front: DeckFront, title: string, made: readonly MadeSli
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>${escapeHtml(title)}</title>
-<style>${style(front)}</style>
+<style>${style(front, italics)}</style>
 </head>
 <body>
 <main class="stage">
-${made.map((one, index) => slideSection(one, index, front, logoUrl)).join('\n')}
+${slides}
 </main>
 <script>${SCRIPT}</script>
 </body>

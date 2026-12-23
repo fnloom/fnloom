@@ -203,7 +203,7 @@ const KEYS: Array<{ yaml: string; typst: string[]; word: string[]; html: string[
   { yaml: 'paragraphSpace: 12pt', typst: ['spacing: 12pt'], word: ['w:after="240"'], html: ['p { margin: 0 0 12pt; }'] },
   { yaml: 'justify: false', typst: ['justify: false'], word: ['<w:jc w:val="left"/>'], html: ['<main>'] },
   { yaml: 'columns: 2\ntitle: T', typst: ['columns: 2', 'scope: "parent"'], word: ['w:num="2"', 'w:val="continuous"'], html: ['columns: 2'] },
-  { yaml: 'numbered: true', typst: ['numbering: (..n)'], word: ['w:lvlText w:val="%1.%2"'], html: ['<span class="number">1.1</span> Two'] },
+  { yaml: 'numbered: true', typst: ['heading(level: 2, numbering: (..) => "1.1")'], word: ['w:lvlText w:val="%1.%2"'], html: ['<span class="number">1.1</span> Two'] },
   { yaml: 'title: T\nsubtitle: Sub\nabstract: |\n  First.\n\n  Second.', typst: ['[Sub]', 'First.\n\nSecond.'], word: ['w:pStyle w:val="Subtitle"', 'w:pStyle w:val="Abstract"'], html: ['<p class="subtitle">Sub</p>', '<p>First.</p><p>Second.</p>'] },
   { yaml: 'title: T\ntitlePage: true', typst: ['#page(header: none, footer: none, columns: 1)[#align(horizon)'], word: ['<w:vAlign w:val="center"/>'], html: ['title-block title-page', 'break-after: page'] },
   { yaml: 'toc: {depth: 1, title: Inside}', typst: ['#outline(title: [Inside], depth: 1'], word: ['TOC \\h \\o &quot;1-1&quot;', 'w:pStyle w:val="TOCHeading"', 'Inside'], html: ['<p class="toc-title">Inside</p>', 'href="#one"', '<h1 id="one">'] },

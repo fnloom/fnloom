@@ -12,6 +12,8 @@ export interface HeadingEntry {
   readonly text: string;
   /** Its number (2.1), when headings are numbered and it isn't left out. */
   readonly number?: string;
+  /** How deep its number is: 1 for 2.1. */
+  readonly level?: number;
   /** Its own id (`{#results}`), or one from its text. */
   readonly id: string;
 }
@@ -32,27 +34,35 @@ function slug(text: string): string {
   return text.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'section';
 }
 
-/** The headings of a tree, in order. */
+/**
+ * The headings of a tree, in order. A number counts the headings it stands under, not the levels between: a level 3
+ * heading right under chapter 3 is 3.1 (never 3.0.1), and the next heading under that chapter 3.2, so every format
+ * shows the same number, Word's own included.
+ */
 export function headingsOf(tree: Root, look: DocLook): Headings {
   const nodes = [...walkTree(tree)].filter((node): node is Heading => node.type === 'heading');
   const base = Math.min(6, ...nodes.map((node) => node.depth));
   const counts = [0, 0, 0, 0, 0, 0];
+  /** The depths of the numbered headings this place stands under. */
+  const open: number[] = [];
   const used = new Set<string>();
   const entries = new Map<Heading, HeadingEntry>();
   for (const node of nodes) {
     const text = plainText(node).trim();
     let number: string | undefined;
+    let level = 0;
     if (look.numbered && !isUnnumbered(node)) {
-      const at = node.depth - base;
-      counts[at] = (counts[at] ?? 0) + 1;
-      counts.fill(0, at + 1);
-      number = counts.slice(0, at + 1).join('.');
+      while ((open.at(-1) ?? 0) >= node.depth) { open.pop(); }
+      level = open.push(node.depth) - 1;
+      counts[level] = (counts[level] ?? 0) + 1;
+      counts.fill(0, level + 1);
+      number = counts.slice(0, level + 1).join('.');
     }
     const wanted = node.data?.attributes?.id ?? slug(text);
     let id = wanted;
     for (let count = 2; used.has(id); count += 1) { id = `${wanted}-${String(count)}`; }
     used.add(id);
-    entries.set(node, { depth: node.depth, text, id, ...(number === undefined ? {} : { number }) });
+    entries.set(node, { depth: node.depth, text, id, ...(number === undefined ? {} : { number, level }) });
   }
   return { base: nodes.length === 0 ? 1 : base, entries };
 }

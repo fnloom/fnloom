@@ -16,10 +16,10 @@ import { PAPERS as SHEETS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningPart
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
 import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import { FLOW_TYPST } from './flow.typ.ts';
-import { headingsOf, isUnnumbered, startsPage, tocDepth, type Headings } from './headings.ts';
+import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf, type TextAlign, type TextSetting } from './layout.ts';
 import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
-import { tableOf, type TableSpec } from './tables.ts';
+import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 
 /**
  * A picture the caller made for a node: its mapped name and its size in points, or why there is none. `caption` is a
@@ -104,7 +104,7 @@ function leadingOf(lineHeight: number): number {
 }
 
 /** The preamble of a document that asks for a look or page of its own. */
-function lookPreamble(front: FrontMatter, look: DocLook, headings: Headings): string {
+function lookPreamble(front: FrontMatter, look: DocLook): string {
   const [lang = 'en', ...subtags] = look.lang.split('-');
   const region = subtags.find((tag) => /^[a-z]{2}$/i.test(tag));
   const leading = look.lineHeight === undefined ? 0.65 : leadingOf(look.lineHeight);
@@ -115,7 +115,7 @@ function lookPreamble(front: FrontMatter, look: DocLook, headings: Headings): st
     `  footer: ${runningOf(look.footer, front, true)})`,
     `#set text(font: ${fonts(look.font)}, size: ${String(look.size)}pt, lang: ${str(lang.toLowerCase())}${region === undefined ? '' : `, region: ${str(region.toUpperCase())}`})`,
     `#set par(justify: ${String(look.justify)}, leading: ${String(leading)}em${look.paragraphSpace === undefined ? '' : `, spacing: ${look.paragraphSpace}`})`,
-    look.numbered ? `#set heading(numbering: (..n) => n.pos().slice(${String(headings.base - 1)}).map(str).join("."))` : '#set heading(numbering: none)',
+    '#set heading(numbering: none)',
     `#show heading: set text(font: ${fonts(look.heading)}, weight: "semibold"${fill})`,
     ...look.scale.slice(0, 3).map((scale, index) => `#show heading.where(level: ${String(index + 1)}): set text(size: ${String(Math.round(look.size * scale * 10) / 10)}pt)`),
     ...(look.headingRule ? [`#show heading.where(level: 1): it => block(width: 100%, stroke: (bottom: 0.75pt + ${rgb(look.accent)}), inset: (bottom: 5pt), it)`] : []),
@@ -148,6 +148,11 @@ function widthTypst(placement: Placement, asset: { readonly width: number; reado
     ...(height === undefined ? [] : [`(${height}).to-absolute() * ${String(round(asset.width / Math.max(1, asset.height)))}`]),
   ];
   return `calc.min(${[...(wanted.length === 0 ? [`${String(asset.width)}pt`, ...(most === 1 ? [] : [`${room} * ${String(most)}`])] : wanted), room].join(', ')})`;
+}
+
+/** Table columns by their parts of the width. */
+function columnShares(widths: readonly number[]): string {
+  return `(${widths.map((width) => `${String(round(width * 100))}fr`).join(', ')}${widths.length === 1 ? ',' : ''})`;
 }
 
 /** The converter over one tree. */
@@ -233,10 +238,10 @@ class Writer {
         const figure = this.#figures.get(node);
         const offset = node.position?.start.offset ?? -1;
         if (figure !== undefined) { return this.figure(figure, this.#assets.fences.get(offset), node.lang === 'mermaid' ? 'Diagram' : 'Widget'); }
-        return this.onPaper(() => this.code(node.lang ?? undefined, node.value, offset));
+        return this.onPaper(() => this.code(node.lang ?? undefined, node.value, offset), node.lang === 'mermaid' || node.lang === 'widget' ? 'padded' : 'own');
       }
       case 'math': return this.math(node.value, true);
-      case 'table': return this.onPaper(() => this.table(node));
+      case 'table': return this.onPaper(() => this.table(node), 'flush');
       case 'containerDirective': return this.container(node, top);
       case 'leafDirective': return this.leaf(node, top);
       case 'yaml': case 'definition': case 'footnoteDefinition': case 'listItem': case 'tableRow': case 'tableCell': return '';
@@ -244,15 +249,17 @@ class Writer {
   }
 
   heading(node: Heading, top: boolean): string {
+    // its number is the one every format shows, not Typst's own count
+    const number = this.#doc?.headings.entries.get(node)?.number;
     const breaks = top && this.#doc !== undefined && startsPage(node, this.#doc.look) ? '#pagebreak(weak: true)\n' : '';
-    return `${breaks}#heading(level: ${String(node.depth)}${isUnnumbered(node) ? ', numbering: none' : ''})${content(this.inline(node.children))}`;
+    return `${breaks}#heading(level: ${String(node.depth)}${number === undefined ? '' : `, numbering: (..) => ${str(number)}`})${content(this.inline(node.children))}`;
   }
 
   container(node: ContainerDirective, top: boolean): string {
     const { label, content: inner } = labelled(node);
     const callout = calloutName(node);
     if (callout !== undefined) {
-      if (this.#dark) { return this.onPaper(() => this.container(node, top)); }
+      if (this.#dark) { return this.onPaper(() => this.container(node, top), 'own'); }
       const { color, label: word } = CALLOUT_LOOKS[callout];
       const title = `#text(fill: ${rgb(color)}, weight: "bold")${content(label.length === 0 ? word : this.inline(label))}`;
       return `#block(width: 100%, fill: ${rgb(mix('#ffffff', color, 0.08))}, stroke: (left: 3pt + ${rgb(color)}), inset: (left: 12pt, rest: 9pt), radius: (right: 3pt))[${[title, this.blocks(inner)].filter((text) => text !== '').join('\n\n')}]`;
@@ -282,13 +289,17 @@ class Writer {
     return lines.length === 0 ? body : `#block(width: 100%)[${lines.join('\n')}\n${body}]`;
   }
 
-  /** What has its own light fill, on white in the text's own colour when the box around it is dark. */
-  onPaper(write: () => string): string {
+  /**
+   * What stands on paper, in the text's own colour when the box around it is dark: on white with a little room around
+   * it (a drawing), on white up to its edges (a table, which spans its room), or on a fill of its own (a callout, code).
+   */
+  onPaper(write: () => string, paper: 'padded' | 'flush' | 'own'): string {
     if (!this.#dark) { return write(); }
     this.#dark = false;
     const body = write();
     this.#dark = true;
-    return `#block(width: 100%, fill: white, inset: 6pt, radius: 3pt)[#set text(fill: black)\n${body}]`;
+    const look = { padded: ', fill: white, inset: 6pt, radius: 3pt', flush: ', fill: white', own: '' }[paper];
+    return `#block(width: 100%${look})[#set text(fill: black)\n${body}]`;
   }
 
   /** A filled panel. */
@@ -326,7 +337,7 @@ class Writer {
     if (spec === undefined) { return this.blocks(node.children, top); }
     const figure = this.#figures.get(node);
     const caption = this.caption(figure, undefined, this.#align === 'center' || this.#align === 'right' ? this.#align : 'left');
-    const table = this.onPaper(() => this.gridTable(spec));
+    const table = this.onPaper(() => this.gridTable(spec), 'flush');
     const id = figure?.id === undefined ? '' : ` #label(${str(figure.id)})`;
     // a caption stays on its table's page
     const drawn = caption === '' ? `${table}${id}` : `#block(below: 0.6em, sticky: true, width: 100%)[${caption}]${id}\n${table}`;
@@ -354,8 +365,7 @@ class Writer {
       return spans.length === 0 ? body : `table.cell(${spans.join(', ')})${body}`;
     }).join(', '));
     const heads = rows.slice(0, grid.header).filter((row) => row !== '');
-    const columns = widths === undefined ? String(grid.columns) : `(${widths.map((width) => `${String(round(width * 100))}fr`).join(', ')})`;
-    return `#table(\n  columns: ${columns},\n  align: (${grid.align.map((side) => side ?? 'left').join(', ')},),\n  fill: ${fill},\n  stroke: ${stroke},\n  ${[...(heads.length === 0 ? [] : [`table.header(${heads.join(', ')})`]), ...rows.slice(grid.header).filter((row) => row !== '')].join(',\n  ')}\n)`;
+    return `#table(\n  columns: ${columnShares(widths)},\n  align: (${grid.align.map((side) => side ?? 'left').join(', ')},),\n  fill: ${fill},\n  stroke: ${stroke},\n  ${[...(heads.length === 0 ? [] : [`table.header(${heads.join(', ')})`]), ...rows.slice(grid.header).filter((row) => row !== '')].join(',\n  ')}\n)`;
   }
 
   /** A figure's caption line. */
@@ -443,6 +453,8 @@ class Writer {
   }
 
   table(node: Table): string {
+    // in a document with a look a table spans the text, as in every other format
+    const widths = this.#doc?.look.styled === true ? contentWidths(gridOf(node)) : undefined;
     const columns = Math.max(...node.children.map((row) => row.children.length), 1);
     const align = (node.align ?? []).concat(Array<AlignType>(columns).fill(null)).slice(0, columns).map((side) => side ?? 'left').join(', ');
     const cells = (cellsOf: Table['children'][number]) => {
@@ -452,7 +464,7 @@ class Writer {
     };
     const [head, ...rows] = node.children;
     const header = head === undefined ? '' : `table.header(${cells(head)}),\n  `;
-    return `#table(\n  columns: ${String(columns)},\n  align: (${align},),\n  fill: (_, y) => if y == 0 { luma(240) },\n  ${header}${rows.map(cells).join(',\n  ')}\n)`;
+    return `#table(\n  columns: ${widths === undefined ? String(columns) : columnShares(widths)},\n  align: (${align},),\n  fill: (_, y) => if y == 0 { luma(240) },\n  ${header}${rows.map(cells).join(',\n  ')}\n)`;
   }
 
   math(tex: string, display: boolean): string {
@@ -574,7 +586,7 @@ export function toTypst(tree: Root, front: FrontMatter, assets: DocAssets): Typs
   const flow = writer.flows ? FLOW_TYPST : '';
   if (look.styled) {
     const contents = look.toc === undefined || headings.entries.size === 0 ? '' : `${outlineTypst(look.toc.title, look.toc.depth, headings)}\n${look.titlePage ? '#pagebreak(weak: true)' : '#v(1em)'}`;
-    return { source: `${lookPreamble(front, look, headings)}${flow}${meta}\n${[lookTitle(front, look, assets), contents, body].filter((text) => text !== '').join('\n\n')}\n`, problems: writer.problems };
+    return { source: `${lookPreamble(front, look)}${flow}${meta}\n${[lookTitle(front, look, assets), contents, body].filter((text) => text !== '').join('\n\n')}\n`, problems: writer.problems };
   }
   const title = titleBlock(front);
   return { source: `${preamble(front)}${flow}${meta}\n${title === '' ? '' : `${title}\n\n`}${body}\n`, problems: writer.problems };

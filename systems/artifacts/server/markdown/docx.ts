@@ -13,7 +13,7 @@ import {
   AlignmentType, Bookmark, BorderStyle, Column, ColumnBreak, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, HeadingLevel, HorizontalPositionAlign, HorizontalPositionRelativeFrom, ImageRun, LevelFormat, LevelSuffix, LineRuleType, OverlapType,
   Packer, PageNumber, PageOrientation, Paragraph, RelativeHorizontalPosition, SectionType, ShadingType, SimpleField, Tab, Table, TableAnchorType, TableCell, TableLayoutType, TableOfContents, TableRow,
   TableBorders, TabStopType, TextRun, TextWrappingSide, TextWrappingType, VerticalAlignSection, VerticalAlignTable, VerticalPositionRelativeFrom, WidthType,
-  type IBorderOptions, type IParagraphOptions, type IParagraphStyleOptions, type IRunOptions, type ISectionOptions, type ISectionPropertiesOptions, type IStylesOptions, type ParagraphChild,
+  type IBorderOptions, type IParagraphOptions, type IParagraphStyleOptions, type IRunOptions, type ISectionOptions, type ISectionPropertiesOptions, type IStylesOptions, type ITableOptions, type ParagraphChild,
 } from 'docx';
 import type { Definition, FootnoteDefinition, Heading, PhrasingContent, Root, RootContent, Table as MdTable } from 'mdast';
 import type { ContainerDirective, TextDirective } from 'mdast-util-directive';
@@ -21,10 +21,10 @@ import { CALLOUT_LOOKS, hexColor, mix, type CalloutKind, type FontKey } from '..
 import { RUNNING_SIDES, TOC_DEPTH, points, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
 import { captionOf, figuresOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
-import { headingsOf, isUnnumbered, startsPage, tocDepth, type Headings } from './headings.ts';
+import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf, type Columns, type TextSetting } from './layout.ts';
 import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
-import { tableOf, type TableSpec } from './tables.ts';
+import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** A picture for Word: PNG or JPEG bytes and its size in pixels. */
@@ -244,10 +244,19 @@ class DocxWriter {
   heading(node: Heading, breaks: boolean): Paragraph {
     return new Paragraph({
       heading: HEADINGS[Math.min(node.depth, 6) - 1] ?? HeadingLevel.HEADING_6, ...(breaks ? { pageBreakBefore: true } : {}),
-      ...(this.#doc.look.numbered && isUnnumbered(node) ? { numbering: false } : {}), ...(this.#set.alignment === undefined ? {} : { alignment: this.#set.alignment }),
+      ...this.#numbering(node), ...(this.#set.alignment === undefined ? {} : { alignment: this.#set.alignment }),
       // the paragraph's own mark colours its number
       ...(this.#run.color === undefined ? {} : { run: { color: this.#run.color } }), children: this.inline(node.children, this.#run),
     });
+  }
+
+  /** How deep a heading's number is, where its style doesn't already say it (a level left out above it); none for one left out of the numbers. */
+  #numbering(node: Heading): Pick<IParagraphOptions, 'numbering'> {
+    const { look, headings } = this.#doc;
+    if (!look.numbered) { return {}; }
+    const level = headings.entries.get(node)?.level;
+    if (level === undefined) { return { numbering: false }; }
+    return level === node.depth - headings.base ? {} : { numbering: { reference: HEADING_NUMBERS, level } };
   }
 
   /** The text's size, in points. */
@@ -524,7 +533,13 @@ class DocxWriter {
         });
       }),
     }));
-    return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows });
+    return new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows, ...(this.#styled ? this.#columnWidths(contentWidths(gridOf(node))) : {}) });
+  }
+
+  /** Table columns by their parts of the width. */
+  #columnWidths(widths: readonly number[]): Pick<ITableOptions, 'columnWidths' | 'layout'> {
+    const total = (this.#widest / PIXELS) * TWIPS;
+    return { columnWidths: widths.map((width) => Math.round(width * total)), layout: TableLayoutType.FIXED };
   }
 
   /** A `:::table`: its caption, its look, column widths, header rows and merged cells. */
@@ -569,11 +584,10 @@ class DocxWriter {
         });
       }),
     }));
-    const total = (this.#widest / PIXELS) * TWIPS;
     return new Table({
       width: { size: 100, type: WidthType.PERCENTAGE }, rows,
       borders: open ? TableBorders.NONE : { top: all, bottom: all, left: all, right: all, insideHorizontal: all, insideVertical: all },
-      ...(widths === undefined ? {} : { columnWidths: widths.map((width) => Math.round(width * total)), layout: TableLayoutType.FIXED }),
+      ...this.#columnWidths(widths),
     });
   }
 
