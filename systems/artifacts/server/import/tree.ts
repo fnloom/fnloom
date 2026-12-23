@@ -1,0 +1,288 @@
+/**
+ * What every import is read into before it becomes one of our formats: one typed tree for Word, OpenDocument, RTF, EPUB,
+ * HTML, PDF and PowerPoint files. A parser's own tree never leaves its adapter (`officeparser.ts`), so a format can
+ * change parsers without the writers noticing. The tree is plain data (it crosses from the import worker as it is):
+ * pictures are bytes, lengths are points, and what a file says about its look is in `look`, in our own terms.
+ */
+import type { DeckFont, Fill, LogoCorner } from '../../shared/deck-look.ts';
+import type { ImportReport } from './report.ts';
+
+/** The formats read into a tree (their template and macro kinds are read as these). */
+export const IMPORT_FORMATS = ['docx', 'odt', 'rtf', 'epub', 'html', 'pdf', 'pptx', 'odp'] as const;
+export type ImportFormat = (typeof IMPORT_FORMATS)[number];
+
+export type Align = 'left' | 'center' | 'right' | 'justify';
+/** Which side a picture or box stands on, with the text beside it. */
+export type Float = 'left' | 'right';
+
+/** How a run of text looks, where it isn't the block's own look. */
+export interface RunLook {
+  readonly bold?: true;
+  readonly italic?: true;
+  readonly underline?: true;
+  readonly strike?: true;
+  readonly sub?: true;
+  readonly sup?: true;
+  readonly code?: true;
+  /** #rrggbb; only a colour the author gave the run, not its style's. */
+  readonly color?: string;
+  /** #rrggbb behind the text. */
+  readonly highlight?: string;
+}
+
+/** A picture where it stands; its bytes are in `ImportTree.pictures`. */
+export interface PicturePlace {
+  readonly kind: 'picture';
+  /** `Picture.id`. */
+  readonly picture: string;
+  readonly alt?: string;
+  readonly caption?: string;
+  readonly link?: string;
+  /** The size it is shown at, in points. */
+  readonly width?: number;
+  readonly height?: number;
+  readonly float?: Float;
+}
+
+/** What a paragraph is made of. */
+export type Inline =
+  | { readonly kind: 'text'; readonly text: string; readonly look?: RunLook; readonly link?: string }
+  | { readonly kind: 'break' }
+  | PicturePlace
+  /** Where a footnote or endnote is referred to (`Note.id`). */
+  | { readonly kind: 'note'; readonly note: string }
+  /** Where a comment's text ends (`Comment.id`). */
+  | { readonly kind: 'comment'; readonly comment: string }
+  | { readonly kind: 'math'; readonly tex: string }
+  /** A page number, or a mail-merge field by its name (a template's slot). */
+  | { readonly kind: 'field'; readonly field: 'page' | 'pages' }
+  | { readonly kind: 'field'; readonly field: 'merge'; readonly name: string };
+
+export interface Heading {
+  readonly kind: 'heading';
+  /** 1 to 6. A document's title is its own (`role`), whatever level it has. */
+  readonly level: number;
+  readonly role?: 'title' | 'subtitle';
+  readonly inlines: readonly Inline[];
+  readonly align?: Align;
+  /** The names links inside the file use for it. */
+  readonly anchors?: readonly string[];
+}
+
+export interface TextBlock {
+  readonly kind: 'paragraph';
+  readonly inlines: readonly Inline[];
+  readonly align?: Align;
+  readonly role?: 'quote' | 'caption';
+  readonly anchors?: readonly string[];
+}
+
+export interface ListItem {
+  readonly blocks: readonly Block[];
+  /** Ticked or not, for a task. */
+  readonly checked?: boolean;
+}
+
+export interface List {
+  readonly kind: 'list';
+  readonly ordered: boolean;
+  /** An ordered list's first number, when it isn't 1 (it goes on from one before). */
+  readonly start?: number;
+  readonly items: readonly ListItem[];
+}
+
+/** A cell; the places its spans cover have no cell of their own, as in HTML. */
+export interface TableCell {
+  readonly blocks: readonly Block[];
+  readonly colSpan?: number;
+  readonly rowSpan?: number;
+  /** Its text's alignment, when all its paragraphs share one. */
+  readonly align?: Align;
+  /** #rrggbb */
+  readonly fill?: string;
+}
+
+export interface Table {
+  readonly kind: 'table';
+  /** How many of the first rows are headers. */
+  readonly header: number;
+  readonly columns: number;
+  /** Each column's part of the width (they add up to 1), where the file sets them. */
+  readonly widths?: readonly number[];
+  readonly rows: ReadonlyArray<readonly TableCell[]>;
+  readonly align?: 'left' | 'center' | 'right';
+}
+
+/** A chart as the numbers behind it. */
+export interface ChartBlock {
+  readonly kind: 'chart';
+  readonly type?: string;
+  readonly title?: string;
+  readonly labels: readonly string[];
+  readonly series: ReadonlyArray<{ readonly name?: string; readonly values: readonly string[] }>;
+}
+
+export type Block =
+  | Heading
+  | TextBlock
+  | List
+  | Table
+  | ChartBlock
+  | { readonly kind: 'code'; readonly text: string; readonly language?: string }
+  | { readonly kind: 'math'; readonly tex: string }
+  | { readonly kind: 'callout'; readonly tone: 'note' | 'tip' | 'important' | 'warning' | 'caution'; readonly title?: string; readonly blocks: readonly Block[] }
+  /** A text box or frame, where it stood beside the text. */
+  | { readonly kind: 'box'; readonly blocks: readonly Block[]; readonly float?: Float; readonly width?: number }
+  | { readonly kind: 'rule' }
+  | { readonly kind: 'page-break' }
+  /** A section with pages of its own starts here, on a new page. */
+  | { readonly kind: 'section'; readonly page: PageSetup };
+
+/** Paper sizes we have a name for. */
+export const PAPERS = ['a4', 'letter', 'legal', 'a5'] as const;
+export type Paper = (typeof PAPERS)[number];
+
+/** A page's size and margins, in points. */
+export interface PageSetup {
+  readonly width: number;
+  readonly height: number;
+  readonly orientation: 'portrait' | 'landscape';
+  /** The named paper it is, within a couple of points, either way up. */
+  readonly paper?: Paper;
+  readonly margins?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+  /** Text columns, when more than one. */
+  readonly columns?: number;
+}
+
+export interface Note {
+  readonly id: string;
+  readonly kind: 'footnote' | 'endnote';
+  readonly blocks: readonly Block[];
+}
+
+export interface Comment {
+  readonly id: string;
+  readonly author?: string;
+  readonly at?: string;
+  readonly text: string;
+  /** The words it is on, where the file says. */
+  readonly on?: string;
+  /** Where in the file it is, in words (`under "Sales"`). */
+  readonly where?: string;
+}
+
+/** A picture's bytes, once however often it is shown. */
+export interface Picture {
+  /** Its name in this import (`picture-1.png`), unique, safe as a file name. */
+  readonly id: string;
+  readonly mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/svg+xml';
+  readonly bytes: Uint8Array;
+}
+
+/** A line of a header or footer by its place; `{page}`, `{pages}` and `{title}` stand for what they name. */
+export interface RunningLine {
+  readonly left?: string;
+  readonly center?: string;
+  readonly right?: string;
+}
+
+/** What a file says about its look, in our terms: what `doc_style`, `deck_style` and `deck_brand` can be set from. */
+export interface LookHints {
+  /** #rrggbb: the headings' own colour, else the theme's first accent. Unset when it is Office's default. */
+  readonly accent?: string;
+  /** The text's colour and a deck's background. */
+  readonly text?: string;
+  readonly background?: Fill;
+  /** The fonts by the names the file uses, and the nearest of ours. */
+  readonly fontName?: string;
+  readonly headingFontName?: string;
+  readonly font?: DeckFont;
+  readonly headingFont?: DeckFont;
+  /** The text's size in points. */
+  readonly size?: number;
+  /** A document's first section's page. */
+  readonly page?: PageSetup;
+  readonly header?: RunningLine;
+  readonly footer?: RunningLine;
+  /** The first page has a header and footer of its own (often none). */
+  readonly differentFirstPage?: true;
+  /** Headings are numbered (1, 1.1). */
+  readonly numbered?: true;
+  /** The file has a table of contents, left out of the blocks (we make our own). */
+  readonly toc?: true;
+  /** A deck's slide size in points. */
+  readonly slide?: { readonly width: number; readonly height: number };
+  /** Slides show their numbers. */
+  readonly slideNumbers?: true;
+  /** A picture on every page or slide (`Picture.id`). */
+  readonly logo?: { readonly picture: string; readonly corner: LogoCorner };
+}
+
+/** Where something sits on a slide, as parts (0 to 1) of its width and height. */
+export interface SlideBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Slide {
+  /** From 1, hidden slides counted. */
+  readonly number: number;
+  readonly hidden?: true;
+  /** The slide's own background, where it isn't the deck's. */
+  readonly background?: string;
+  /** The title is its first heading. */
+  readonly blocks: ReadonlyArray<{ readonly block: Block; readonly box?: SlideBox }>;
+  readonly notes: readonly Block[];
+}
+
+/** A file's content: a document's blocks in reading order, or a deck's slides. */
+export type ImportContent = { readonly kind: 'document'; readonly blocks: readonly Block[] } | { readonly kind: 'deck'; readonly slides: readonly Slide[] };
+
+/** A file read for import. */
+export interface ImportTree {
+  readonly format: ImportFormat;
+  readonly title?: string;
+  readonly author?: string;
+  /** A BCP 47 tag (`en-GB`). */
+  readonly language?: string;
+  readonly content: ImportContent;
+  readonly notes: readonly Note[];
+  readonly comments: readonly Comment[];
+  readonly pictures: readonly Picture[];
+  /** A PDF's pages that are pictures with no text, by number: only a model that sees (or OCR) can read them. */
+  readonly scanned?: readonly number[];
+  readonly look: LookHints;
+  /** What reading the file kept, approximated and dropped; a writer adds what its format can't say. */
+  readonly report: ImportReport;
+}
+
+/** The plain text of inlines (a merge field as `«name»`). */
+export function inlineText(inlines: readonly Inline[]): string {
+  return inlines.map((one) => {
+    switch (one.kind) {
+      case 'text': return one.text;
+      case 'break': return '\n';
+      case 'math': return one.tex;
+      case 'field': return one.field === 'merge' ? `«${one.name}»` : `{${one.field}}`;
+      case 'picture': case 'note': case 'comment': return '';
+    }
+  }).join('');
+}
+
+/** The plain text of blocks, a line each. */
+export function blockText(blocks: readonly Block[]): string {
+  return blocks.map((block): string => {
+    switch (block.kind) {
+      case 'heading': case 'paragraph': return inlineText(block.inlines);
+      case 'list': return block.items.map((item) => blockText(item.blocks)).join('\n');
+      case 'table': return block.rows.map((row) => row.map((cell) => blockText(cell.blocks)).join('\t')).join('\n');
+      case 'callout': case 'box': return blockText(block.blocks);
+      case 'code': return block.text;
+      case 'math': return block.tex;
+      case 'chart': return block.title ?? '';
+      case 'rule': case 'page-break': case 'section': return '';
+    }
+  }).filter((line) => line !== '').join('\n');
+}

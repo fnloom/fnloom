@@ -1,0 +1,34 @@
+/**
+ * What turns an import tree into one of our formats: one writer for documents (fnloom Markdown) and one for decks. A
+ * writer is a pure function of the tree; the caller has kept the pictures as hub resources first and says where each
+ * one is, then checks and saves the source the writer gives.
+ */
+import type { ArtifactKind } from '../../shared/types.ts';
+import type { CommentsMode, ImportReport } from './report.ts';
+import type { ImportContent, ImportTree } from './tree.ts';
+
+/** What a writer is told beside the tree. */
+export interface WriteOptions {
+  /** The resource uri a picture was kept at, by `Picture.id`; undefined when it couldn't be kept (its place says so). */
+  readonly pictureUri: (id: string) => string | undefined;
+  /** Whether comments become `> [!note]` callouts, report lines (see `reportComments`) or nothing. */
+  readonly comments: CommentsMode;
+}
+
+/** What a writer gives: the artifact's source, and the tree's report with what this format couldn't say added. */
+export interface WrittenImport {
+  readonly source: string;
+  readonly report: ImportReport;
+}
+
+/** A tree whose content is of one kind. */
+export type TreeOf<Kind extends ImportContent['kind']> = ImportTree & { readonly content: Extract<ImportContent, { kind: Kind }> };
+
+/** A writer, by the artifact it makes and the content it takes. */
+export interface TreeWriter<Kind extends ImportContent['kind']> {
+  readonly makes: Extract<ArtifactKind, Kind>;
+  write(tree: TreeOf<Kind>, options: WriteOptions): WrittenImport;
+}
+
+export type DocumentWriter = TreeWriter<'document'>;
+export type DeckWriter = TreeWriter<'deck'>;
