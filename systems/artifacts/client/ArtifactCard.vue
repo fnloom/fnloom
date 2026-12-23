@@ -3,13 +3,15 @@
  * An artifact a run made or changed, drawn under its run in the chat: its title, kind and version, its check (no
  * problems, or the first ones with their lines), a short live preview (a document's start, a diagram), and Open (the
  * artifact on the Artifacts page, with its editor) and downloads (the file is made by `artifacts/export` as the
- * person's run, then opened where it downloads). The run's result is everything it shows; nothing is read again.
+ * person's run, then opened where it downloads). An import's card also says what the file kept and lost. The run's result is everything it shows; nothing is read again.
  */
 import { APP_COMPONENTS, CHAT_HOST, type SystemClient } from '@fnloom/sdk';
 import { computed, inject, ref } from 'vue';
 import { z } from 'zod';
 import type { ArtifactViewValue, ArtifactsContract, CheckResult, ExportFormat } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
+import ImportReport from './ImportReport.vue';
+import type { ReportView } from './importing.ts';
 import { checkLine, downloadsOf, kindLabel, libraryHref } from './library.ts';
 
 const props = defineProps<{
@@ -17,6 +19,8 @@ const props = defineProps<{
   check: CheckResult;
   /** The source the run wrote, when its args carried it whole (create, rewrite). */
   source?: string | undefined;
+  /** What an import kept and left out. */
+  report?: ReportView | undefined;
   system: SystemClient<ArtifactsContract['defs']>;
 }>();
 
@@ -84,6 +88,7 @@ async function download(format: ExportFormat): Promise<void> {
       </div>
     </header>
     <p v-if="problem !== ''" class="failed" role="alert">{{ problem }}</p>
+    <ImportReport v-if="report !== undefined" :report="report" />
     <div v-if="showing && source !== undefined" class="frame">
       <ArtifactPreview :id="artifact.id" :kind="artifact.kind" :source="source" compact />
     </div>

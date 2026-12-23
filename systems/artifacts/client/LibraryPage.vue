@@ -2,6 +2,8 @@
 /**
  * The Artifacts page (`/s/artifacts/library`): the person's documents, diagrams, sheets, decks and pages, or the
  * shared library (`?library=shared`), searched by the hub (`?q=`) and filtered by kind (`?kind=`), newest change first.
+ * Files dropped on the list, or picked with Upload, become artifacts (`importing.ts`), each with a card that says what
+ * its import kept and left out.
  * Each row stacks its title, its about (two lines at most) and a line with its kind, errors and when it changed.
  * `/s/artifacts/library/<id>` opens one in two tabs (`?tab=`): View (the default), its live preview (a deck as slides, a
  * page in its sandboxed frame), and Source, its editor, which View draws as it is typed; a sheet as a grid whose cells are set one at a time
@@ -15,6 +17,8 @@ import type { PageViewOf } from '@fnloom/sdk';
 import { computed, ref, watch } from 'vue';
 import { ARTIFACT_KINDS, type ArtifactKind, type ArtifactsContract, type CellInput, type CheckResult, type ExportFormat, type WidgetEmbed } from '../shared/index.ts';
 import ArtifactPreview from './ArtifactPreview.vue';
+import ImportCards from './ImportCards.vue';
+import { Importer, IMPORT_EXTENSIONS, importHub } from './importing.ts';
 import { checkLine, downloadsOf, kindLabel, Library, libraryHub, type LibraryScope, type Opened, type VersionRow } from './library.ts';
 
 const view = defineProps<PageViewOf<ArtifactsContract>>();
@@ -60,6 +64,43 @@ async function loadList(): Promise<void> {
   }
 }
 watch(() => [search.value, kindFilter.value, scopeQuery.value, openId.value] as const, () => { if (openId.value === undefined) { void loadList(); } }, { immediate: true });
+
+// ─── Importing files ───
+const importer = new Importer(importHub(view.host), () => { if (openId.value === undefined) { void loadList(); } });
+const imports = importer.jobs;
+const picker = ref<HTMLInputElement | null>(null);
+/** Files are being dragged over the list. */
+const dragging = ref(false);
+/** Whether a drag carries files (text dragged about the page isn't for us). */
+const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true;
+
+function take(files: FileList | null | undefined): void {
+  // the new artifacts are the person's own
+  if (files === null || files === undefined || files.length === 0) { return; }
+  if (scope.value === 'shared') { scopeQuery.value = ''; }
+  void importer.add(files);
+}
+function picked(event: Event): void {
+  if (!(event.target instanceof HTMLInputElement)) { return; }
+  take(event.target.files);
+  event.target.value = '';
+}
+function over(event: DragEvent): void {
+  if (!carriesFiles(event)) { return; }
+  event.preventDefault();
+  dragging.value = true;
+}
+function left(event: DragEvent): void {
+  // moving onto something inside the zone isn't leaving it
+  if (event.currentTarget instanceof Element && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) { return; }
+  dragging.value = false;
+}
+function dropped(event: DragEvent): void {
+  dragging.value = false;
+  if (!carriesFiles(event)) { return; }
+  event.preventDefault();
+  take(event.dataTransfer?.files);
+}
 
 function when(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -255,39 +296,45 @@ async function restore(from: number): Promise<void> {
 
 <template>
   <Frame v-if="openId === undefined" keep-title title="Artifacts" description="Your documents, diagrams, sheets, decks and pages, and what people shared. Open one to edit it beside a live preview, see its versions, download or share it." width="wide">
-    <div class="bar">
-      <Input v-model="search.value" type="search" icon="search" label="Search artifacts" placeholder="Search artifacts" hide-label clearable data-testid="artifacts-search" />
-      <div class="kinds" role="group" aria-label="Library">
-        <Button v-for="choice in SCOPES" :key="choice.value" size="sm" :variant="scope === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-library-${choice.value}`" @click="scopeQuery.value = choice.value === 'mine' ? '' : choice.value">{{ choice.label }}</Button>
+    <div class="zone" :class="{ dragging }" data-testid="artifacts-drop" @dragenter="over" @dragover="over" @dragleave="left" @drop="dropped">
+      <p v-if="dragging" class="hint" aria-hidden="true"><Icon name="upload" :size="16" /> Drop to import</p>
+      <div class="bar">
+        <Input v-model="search.value" type="search" icon="search" label="Search artifacts" placeholder="Search artifacts" hide-label clearable data-testid="artifacts-search" />
+        <div class="kinds" role="group" aria-label="Library">
+          <Button v-for="choice in SCOPES" :key="choice.value" size="sm" :variant="scope === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-library-${choice.value}`" @click="scopeQuery.value = choice.value === 'mine' ? '' : choice.value">{{ choice.label }}</Button>
+        </div>
+        <div class="kinds" role="group" aria-label="Kind">
+          <Button v-for="choice in KINDS" :key="choice.value" size="sm" :variant="(kindFilter.value ?? '') === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-kind-${choice.value || 'all'}`" @click="kindFilter.value = choice.value">{{ choice.label }}</Button>
+        </div>
+        <Button size="sm" variant="primary" icon="upload" class="upload" title="Word, OpenDocument, RTF, EPUB, PDF, Markdown, HTML, Excel, CSV or Mermaid files. You can also drop them on this page." data-testid="artifacts-upload" @click="picker?.click()">Upload</Button>
+        <input ref="picker" type="file" multiple hidden :accept="IMPORT_EXTENSIONS.join(',')" aria-label="Files to import" data-testid="artifacts-files" @change="picked">
       </div>
-      <div class="kinds" role="group" aria-label="Kind">
-        <Button v-for="choice in KINDS" :key="choice.value" size="sm" :variant="(kindFilter.value ?? '') === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-kind-${choice.value || 'all'}`" @click="kindFilter.value = choice.value">{{ choice.label }}</Button>
-      </div>
-    </div>
-    <LoadState
-      :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="file"
-      :empty-title="search.value.trim() !== '' ? 'No artifacts match' : scope === 'shared' ? 'Nothing shared yet' : 'No artifacts yet'"
-      :empty-body="search.value.trim() !== '' ? 'Try other words, or clear the search.' : scope === 'shared' ? 'Open one of your artifacts and Share it to put a copy here for everyone.' : 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep.'"
-      @retry="loadList()"
-    >
-      <ul class="list" :class="{ dim: loading }" data-testid="artifacts-list">
-        <li v-for="item in items" :key="item.id">
-          <button type="button" class="row" data-testid="artifact-row" :data-id="item.id" @click="openItem(item.id)">
-            <Icon :name="ICONS[item.value.kind]" :size="16" class="lead" />
-            <span class="main">
-              <span class="name">{{ item.value.title }}</span>
-              <span v-if="item.value.about !== ''" class="about" :title="item.value.about">{{ item.value.about }}</span>
-              <span class="meta">
-                <Badge tone="neutral">{{ kindLabel(item.value.kind) }}</Badge>
-                <Badge v-if="item.shared !== undefined" tone="accent">Shared</Badge>
-                <span v-if="item.value.errors > 0" class="errors">{{ item.value.errors }} {{ item.value.errors === 1 ? 'error' : 'errors' }}</span>
-                <span class="when">{{ when(item.updatedAt) }}</span>
+      <ImportCards v-if="imports.length > 0" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" />
+      <LoadState
+        :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="file"
+        :empty-title="search.value.trim() !== '' ? 'No artifacts match' : scope === 'shared' ? 'Nothing shared yet' : 'No artifacts yet'"
+        :empty-body="search.value.trim() !== '' ? 'Try other words, or clear the search.' : scope === 'shared' ? 'Open one of your artifacts and Share it to put a copy here for everyone.' : 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep, or upload a file: Word, PDF, Excel, Markdown and more.'"
+        @retry="loadList()"
+      >
+        <ul class="list" :class="{ dim: loading }" data-testid="artifacts-list">
+          <li v-for="item in items" :key="item.id">
+            <button type="button" class="row" data-testid="artifact-row" :data-id="item.id" @click="openItem(item.id)">
+              <Icon :name="ICONS[item.value.kind]" :size="16" class="lead" />
+              <span class="main">
+                <span class="name">{{ item.value.title }}</span>
+                <span v-if="item.value.about !== ''" class="about" :title="item.value.about">{{ item.value.about }}</span>
+                <span class="meta">
+                  <Badge tone="neutral">{{ kindLabel(item.value.kind) }}</Badge>
+                  <Badge v-if="item.shared !== undefined" tone="accent">Shared</Badge>
+                  <span v-if="item.value.errors > 0" class="errors">{{ item.value.errors }} {{ item.value.errors === 1 ? 'error' : 'errors' }}</span>
+                  <span class="when">{{ when(item.updatedAt) }}</span>
+                </span>
               </span>
-            </span>
-          </button>
-        </li>
-      </ul>
-    </LoadState>
+            </button>
+          </li>
+        </ul>
+      </LoadState>
+    </div>
   </Frame>
 
   <Frame v-else :title="opened?.value.title ?? 'Artifact'" :description="opened?.value.about" width="full" keep-title>
@@ -374,6 +421,13 @@ async function restore(from: number): Promise<void> {
 .bar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }
 .bar > :first-child { flex: 1 1 18rem; max-width: 520px; }
 .kinds { display: flex; gap: var(--space-1); }
+.zone { position: relative; min-height: 50vh; border-radius: var(--radius-lg); }
+.zone.dragging { outline: 2px dashed var(--accent); outline-offset: 6px; }
+.hint {
+  position: absolute; top: 0; left: 50%; z-index: 2; display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg); background: var(--accent); color: var(--on-accent, #fff); font-size: var(--text-sm); transform: translate(-50%, -90%); pointer-events: none;
+}
+.upload { margin-left: auto; }
 .list { display: grid; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); list-style: none; overflow: hidden; }
 .list.dim { opacity: 0.6; }
 .list > li + li { border-top: 1px solid var(--border); }
