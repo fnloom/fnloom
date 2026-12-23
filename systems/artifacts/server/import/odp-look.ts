@@ -44,7 +44,7 @@ function masterFill(used: readonly string[], styles: Document | undefined): 'gra
     case 'gradient': return 'gradient';
     case 'bitmap': return 'picture';
     case 'hatch': return 'pattern';
-    default: return undefined;
+    case undefined: default: return undefined;
   }
 }
 

@@ -112,7 +112,7 @@ function flattenedFill(background: Element | undefined, theme: Document | undefi
     case 'a:gradFill': return 'gradient';
     case 'a:blipFill': return 'picture';
     case 'a:pattFill': return 'pattern';
-    default: return undefined;
+    case undefined: default: return undefined;
   }
 }
 
