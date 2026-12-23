@@ -3,6 +3,22 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### Security
+
+- **Word, Excel and PDF files are always read outside the hub's own process**, whatever their size and whether or not
+  workers are running: by a free worker, or in a short-lived process of its own with limits on memory and time. A file
+  is recognised by its content as well as its name. The fs and web systems read these files the same way.
+- **A file that stops the program reading it is remembered** and not read again until it changes, fnloom is updated, or
+  an admin chooses **Try again** on Admin › Workers. Reading it says why.
+- **Word files and the pictures of scanned PDF pages have limits too**, as Excel files and PDFs already do.
+
+### Added
+
+- For system authors: `FileProcess` (`@fnloom/sdk/server/file-process`) runs a job on one file in a process of its own,
+  and `createDocumentRegistry(limits, { apart })` reads documents through it.
+
 ## 0.14.2 (2026-12-23)
 
 A security release: Excel files and PDFs people upload are read with maintained parsers, each document has limits on what

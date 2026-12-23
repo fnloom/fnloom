@@ -151,7 +151,7 @@ the hub).
 | `FNLOOM_DEV_ROOT` | this repository | the folder fs serves |
 | `FNLOOM_DEV_OLLAMA` | (none) | the Ollama the ollama system uses (an address, or `managed`); with it the ollama system runs, offering `embeddinggemma` for search by meaning |
 | `FNLOOM_DEFAULT_MODEL` | `openrouter/auto` | the chat agent's model |
-| `FNLOOM_WORKERS`, `FNLOOM_WORKERS_LOCAL` | `auto`, 2 (1 on 4 cores or fewer) | the worker processes beside the hub that convert big files and pack systems (`off`: the hub does it itself) |
+| `FNLOOM_WORKERS`, `FNLOOM_WORKERS_LOCAL` | `auto`, 2 (1 on 4 cores or fewer) | the worker processes beside the hub that convert big files and pack systems (`off`: the hub does it itself, reading Word, Excel and PDF files in processes of their own) |
 
 Every other setting is in `.env.example`, generated from the settings schemas (`npm run env:example`).
 
