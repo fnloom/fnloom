@@ -203,10 +203,13 @@ describe('files as documents', { timeout: 90_000 }, () => {
     expect(html).toContain('Words that look like *markup* # and [links](x) and :mark[this] and $5 to $6');
     expect(html).toContain('<p>::pagebreak</p>');
     const nothing = () => Promise.resolve(undefined);
-    const made = await makeFile({ id: 'rec_1', kind: 'document', title: 'Harbour review', source, format: 'pdf', page: undefined, width: undefined, range: undefined, sheet: undefined, charts: undefined }, {
+    const make = (format: 'pdf' | 'png') => makeFile({ id: 'rec_1', kind: 'document', title: 'Harbour review', source, format, page: undefined, width: undefined, range: undefined, sheet: undefined, charts: undefined }, {
       browserMermaid: nothing, page: nothing, widget: () => Promise.resolve({ problem: 'none' }), resource: () => Promise.resolve({ problem: 'not kept' }),
     });
-    expect('problem' in made ? made.problem : Buffer.from(made.bytes.subarray(0, 4)).toString()).toBe('%PDF');
+    const pdf = await make('pdf');
+    expect('problem' in pdf ? pdf.problem : Buffer.from(pdf.bytes.subarray(0, 4)).toString()).toBe('%PDF');
+    // its first page has a link with an & in it, which the picture must survive
+    expect(await make('png')).toMatchObject({ pages: 5, mime: 'image/png' });
   });
 });
 
