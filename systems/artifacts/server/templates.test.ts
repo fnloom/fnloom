@@ -3,7 +3,7 @@
  * source), found, its slots read, new artifacts made from it with values or left for the model, in every kind; the
  * check and the picture of a template use its sample values; versions, undo, copies and shared templates.
  */
-import { Json, type RunSettled } from '@fnloom/core';
+import { checkGinValue, Json, type RunSettled } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -131,6 +131,13 @@ describe('templates', () => {
     const sheet = JSON.stringify({ sheets: [{ name: 'S', cells: { A1: '{{#each rows}}{{name}}', B1: '{{qty}}{{/each}}', A2: '{{#if paid}}x{{/if}} {{list tags}}' } }] });
     const { id: book } = (await running.call('create', { kind: 'sheet', title: 'Book', source: sheet })).result.artifact;
     expect((await running.call('template_set', { id: book, template: {}, detect: true })).result.slots.map((slot) => [slot.path, slot.type])).toEqual([['rows', 'list'], ['rows[].name', 'text'], ['rows[].qty', 'num'], ['paid', 'bool'], ['tags', 'list']]);
+  });
+
+  it('takes slots of the types the form is made of, checked as the hub checks a call\'s args', () => {
+    const { args } = artifacts.defs.fns.template_set;
+    const checked = (template: Json) => checkGinValue(args, { id: 'rec_1', template }, { unknownKeys: 'refuse', nullIsAbsent: true });
+    expect(checked({ uses: 'both', slots: SLOTS })).toMatchObject({ ok: true });
+    for (const name of ['artifacts/Money', 'artifacts/Picture', 'artifacts/Markdown', 'hub/LongText', 'date']) { expect(checked({ slots: { name: 'obj', props: { a: { docs: 'A', type: { name } } } } }), name).toMatchObject({ ok: true }); }
   });
 
   it('refuses slots that aren\'t a type, and drops the settings with null', async () => {

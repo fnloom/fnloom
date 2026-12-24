@@ -80,7 +80,7 @@ export function readPptxLook(parts: Unzipped, budget: Budget): PptxFacts {
   const drawn = fixed.map(([path, root]) => {
     const { logo, footer } = root === undefined ? {} : fixedOn(root, slide);
     const media = logo === undefined || path === undefined ? undefined : relations(parts, path, budget).find((rel) => rel.id === logo.id)?.path;
-    return { footer, logo: logo === undefined || media === undefined ? undefined : { path: media, corner: logo.corner } };
+    return { footer, logo: logo === undefined || media === undefined ? undefined : { path: media, corner: logo.corner, ...(logo.slot === undefined ? {} : { slot: logo.slot }) } };
   });
   const footerText = slides.map((one) => one.footer).find((one) => one !== '');
   const footer = footerText === undefined ? drawn.map((one) => one.footer).find((one) => one !== undefined) : { left: footerText };
@@ -183,8 +183,8 @@ function shapeText(shape: Element): string {
 }
 
 /** What a layout or master draws on every slide: a small picture (its logo) and words along the bottom. */
-function fixedOn(root: Element, slide: { width: number; height: number }): { logo?: { id: string; corner: LogoCorner }; footer?: RunningLine } {
-  let logo: { id: string; corner: LogoCorner } | undefined;
+function fixedOn(root: Element, slide: { width: number; height: number }): { logo?: { id: string; corner: LogoCorner; slot?: string }; footer?: RunningLine } {
+  let logo: { id: string; corner: LogoCorner; slot?: string } | undefined;
   let footer: RunningLine | undefined;
   for (const one of walk(at(root, 'p:cSld/p:spTree'))) {
     if (one.name !== 'p:pic' && one.name !== 'p:sp') { continue; }
@@ -196,7 +196,10 @@ function fixedOn(root: Element, slide: { width: number; height: number }): { log
     const id = one.name === 'p:pic' ? find(one, 'a:blip')?.attribs['r:embed'] : undefined;
     // a picture that runs off an edge is part of the design, not a logo
     const clear = x > 0.004 && y > 0.004 && x + width < 0.996 && y + height < 0.996;
-    if (logo === undefined && id !== undefined && clear && width * height <= LOGO_AREA) { logo = { id, corner: `${y + height / 2 > 0.5 ? 'bottom' : 'top'}-${right ? 'right' : 'left'}` }; }
+    if (logo === undefined && id !== undefined && clear && width * height <= LOGO_AREA) {
+      const alt = find(one, 'p:cNvPr')?.attribs['descr'] ?? '';
+      logo = { id, corner: `${y + height / 2 > 0.5 ? 'bottom' : 'top'}-${right ? 'right' : 'left'}`, ...(alt.startsWith('{{') ? { slot: alt } : {}) };
+    }
     const text = one.name === 'p:sp' && holder(one) === undefined && y > SMALL_PRINT ? shapeText(one) : '';
     if (footer === undefined && text !== '') { footer = right ? { right: text } : { left: text }; }
   }

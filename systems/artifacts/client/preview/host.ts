@@ -1,7 +1,7 @@
 /**
  * The Artifacts page's host for the screenshots and the templates' tests: a hub that keeps a few artifacts in memory and
  * answers the page's reads the way the web client does, runs that change them, and a URL query of its own. `ran` and
- * `went` record what the page asked for.
+ * `went` record what the page asked for; `change` puts a new value on an artifact, as a run in the hub would.
  */
 import { client } from '@ayepi/core/client';
 import { ActorId, hubWebSpec, Json, jsonOf, QualifiedName, RecordId, type DataRecord, type HubWebSpec } from '@fnloom/core';
@@ -33,7 +33,7 @@ const Query = z.object({ filters: z.array(z.object({ field: z.string(), value: J
 
 /** A page host over these artifacts; `outcome` answers a run (nothing by default), `reads` a read fn (else what the sample hub knows). */
 export function previewHost(held: readonly Held[], components: SharedComponents, outcome: (fn: string, args: Json) => RunOutcome = () => ({ ok: true, output: null }), reads: (fn: string, args: Json) => Promise<Json | undefined> = () => Promise.resolve(undefined)): {
-  host: PageHost; query: Record<string, string>; went: PageLocation[]; ran: Array<{ fn: string; args: Json }>; chats: ChatStart[]; notes: string[];
+  host: PageHost; query: Record<string, string>; went: PageLocation[]; ran: Array<{ fn: string; args: Json }>; chats: ChatStart[]; notes: string[]; change: (id: string, value: Record<string, Json>) => number;
 } {
   const query = reactive<Record<string, string>>({});
   const went: PageLocation[] = [];
@@ -82,13 +82,49 @@ export function previewHost(held: readonly Held[], components: SharedComponents,
     format: { cost: (usd) => `$${String(usd)}`, relativeTime: () => 'now', fullTime: () => '' },
     live: () => undefined,
   };
-  return { host, query, went, ran, chats, notes };
+  const change = (id: string, value: Record<string, Json>): number => {
+    const at = records.findIndex((record) => record.id === id);
+    const record = records[at];
+    if (record === undefined || typeof record.value !== 'object' || record.value === null || Array.isArray(record.value)) { throw new Error(`No artifact ${id}.`); }
+    const next = { ...record, version: record.version + 1, value: { ...record.value, ...value } };
+    records[at] = next;
+    return next.version;
+  };
+  return { host, query, went, ran, chats, notes, change };
 }
 
 const T = { name: 'text' };
 const MONEY = { name: 'artifacts/Money' };
 const optional = (type: Json): Json => ({ name: 'optional', generic: { T: type } });
 const listOf = (props: Record<string, Json>): Json => ({ name: 'list', generic: { V: { name: 'obj', props } } });
+
+/** An ordinary deck to put looks on, a template of only a look, and one with a picture slot. */
+export const LOOKS: readonly Held[] = [
+  {
+    id: 'rec_01JDEC0000000000000000001',
+    value: { kind: 'deck', title: 'Autumn plan', about: 'What we do from September.', source: '---\ntitle: Autumn plan\n---\n<!-- slide: plan -->\n# What we do from September\n\n- Open the second workshop\n- Two new classes a week\n- A fair on the last Saturday\n' },
+  },
+  {
+    id: 'rec_01JTPL0000000000000000007',
+    value: {
+      kind: 'deck', title: 'House look', about: 'Our colours and fonts.', isTemplate: true,
+      source: '---\ntitle: House look\ntheme: paper\naccent: "#b45309"\ntitleColor: "#7c2d12"\nfooter: Harbour Workshops\n---\n<!-- slide: title -->\n<!-- layout: title -->\n# A title\n',
+      template: { uses: 'look', category: 'company' },
+    },
+  },
+  {
+    id: 'rec_01JTPL0000000000000000008',
+    value: {
+      kind: 'deck', title: 'Class card', about: 'One slide with a picture.', isTemplate: true,
+      source: '---\ntitle: {{name}}\n---\n<!-- slide: card -->\n# {{name}}\n\n{{about}}\n\n![w:420]({{photo}})\n',
+      template: {
+        uses: 'both', category: 'class',
+        slots: { name: 'obj', props: { name: { docs: 'The class', type: T }, about: { docs: 'What happens in it', type: { name: 'hub/LongText' } }, photo: { docs: 'A picture of it', type: { name: 'artifacts/Picture' } } } },
+        preview: { name: 'Pottery for beginners', about: 'Six evenings at the wheel.', photo: 'hub://resources/hills.svg' },
+      },
+    },
+  },
+];
 
 /** Sample templates of every kind, and one ordinary document with slots written in it. */
 export const TEMPLATES: readonly Held[] = [

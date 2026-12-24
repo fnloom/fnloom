@@ -203,7 +203,7 @@ export async function makeSheetFile(input: { id: string; title: string; source: 
     }
     case 'json': return { bytes: encoder.encode(writeWorkbook(evaluated.book)), ...MIMES.json, notes: [] };
     case 'png': return sheetPicture(input, evaluated, outside);
-    case 'pdf': case 'docx': case 'html': case 'md': case 'svg': case 'mmd': case 'pptx': return { problem: `A sheet exports as xlsx, csv, json or png, not ${input.format}.` };
+    case 'pdf': case 'docx': case 'html': case 'md': case 'svg': case 'mmd': case 'pptx': case 'dotx': case 'potx': case 'xltx': return { problem: `A sheet exports as xlsx, csv, json or png, not ${input.format}.` };
   }
 }
 

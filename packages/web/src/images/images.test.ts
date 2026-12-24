@@ -418,6 +418,8 @@ describe('the app\'s picture', () => {
   });
 
   it('draws plain with actions off: no corner menu', () => {
+    // what a template shows for a picture it hasn't got yet is drawn here, asking the hub for nothing
+    expect(mount(UiImage, { props: { src: 'hub://resources/sample/picture.png', where: 'page' } }).get('img').attributes('src')).toMatch(/^data:image\/svg/);
     const wrapper = mount(defineComponent({ render: () => h(UiImage, { src: 'x.png', where: 'page', actions: false }) }));
     expect(wrapper.find('[data-testid=image-menu]').exists()).toBe(false);
   });

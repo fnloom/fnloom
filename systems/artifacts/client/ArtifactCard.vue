@@ -95,7 +95,7 @@ async function download(format: ExportFormat): Promise<void> {
         <component :is="parts.Button" v-if="chat" size="sm" variant="secondary" icon="edit" data-testid="artifact-card-open" @click="open">Open</component>
         <template v-if="chat">
           <component
-            :is="parts.Button" v-for="choice in downloadsOf(artifact.kind).slice(0, 2)" :key="choice.format"
+            :is="parts.Button" v-for="choice in downloadsOf(artifact.kind, artifact.template !== undefined).slice(0, 2)" :key="choice.format"
             size="sm" variant="ghost" icon="download" :loading="busy === choice.format" :disabled="busy !== '' && busy !== choice.format"
             :data-testid="`artifact-card-${choice.format}`" @click="download(choice.format)"
           >
@@ -107,7 +107,7 @@ async function download(format: ExportFormat): Promise<void> {
     <p v-if="problem !== ''" class="failed" role="alert">{{ problem }}</p>
     <ImportReport v-if="report !== undefined" :report="report" />
     <ImportNext
-      v-if="chat && parts && (waiting !== undefined || (report !== undefined && canTidy(artifact.kind, file ?? '')))" :waiting="waiting" :components="parts"
+      v-if="chat && parts && (waiting !== undefined || (report !== undefined && canTidy(artifact.kind, file ?? '', report)))" :waiting="waiting" :components="parts"
       @look="waiting && chat.navigate(`/run/${waiting.run}`)" @tidy="tidy"
     />
     <div v-if="showing && source !== undefined" class="frame">
@@ -131,7 +131,7 @@ async function download(format: ExportFormat): Promise<void> {
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .failed { margin: 0; color: var(--danger); font-size: var(--text-sm); }
 .frame {
-  max-height: 22rem; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  max-height: 22rem; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface);
 }
 </style>

@@ -6,9 +6,11 @@
 import type { Workbook } from '../../shared/sheet.ts';
 import { misspelledKeys, setYaml } from '../markdown/front.ts';
 import { parseDoc, readSpellings } from '../markdown/parse.ts';
+import { lookParts, lookTemplate, type LookKind } from '../look.ts';
 import { chartWorkbook } from './chart-sheet.ts';
 import { IMPORT_LIMITS, ImportRefused, megabytes } from './limits.ts';
-import { reportLines, ReportBuilder, type CommentsMode, type ImportReport, type Outcome } from './report.ts';
+import { reportLines, ReportBuilder, type CommentsMode, type ImportReport, type Outcome, type Thing } from './report.ts';
+import { writeWithSlots } from './slots.ts';
 import type { ChartBlock, ImportContent, ImportTree, Picture } from './tree.ts';
 import type { TreeOf, TreeWriter, WriteOptions, WrittenImport } from './writer.ts';
 
@@ -70,11 +72,43 @@ export function deckCharts(tree: TreeOf<'deck'>): ReturnType<typeof chartWorkboo
   return chartWorkbook(tree.content.slides.flatMap((slide) => slide.blocks.flatMap(({ block }) => block.kind === 'chart' && block.draw !== undefined ? [{ chart: block satisfies ChartBlock, slide: slide.number }] : [])));
 }
 
-/** A tree written before its pictures are kept: where each will stand is left out, and `pictures` are the ones it shows. */
-export function writeWithoutPictures<Kind extends ImportContent['kind']>(writer: TreeWriter<Kind>, tree: TreeOf<Kind>, options: Omit<WriteOptions, 'pictureUri'> & { readonly comments: CommentsMode }): WrittenImport & { readonly pictures: readonly Picture[] } {
-  const shown = new Set<string>();
-  const written = writer.write(tree, { ...options, pictureUri: (id) => { shown.add(id); return undefined; } });
-  return { ...written, pictures: tree.pictures.filter((picture) => shown.has(picture.id)) };
+/** A tree to be written once its pictures are kept: the ones it shows, how it reads without them, and the writing. */
+export interface Planned {
+  readonly pictures: readonly Picture[];
+  /** Written before its pictures are kept: where each will stand is left out. */
+  readonly plain: WrittenImport;
+  write(pictureUri: WriteOptions['pictureUri']): WrittenImport;
+}
+
+/** What a template keeps of a file. */
+export type Keeps = 'look' | 'both' | 'content';
+/** What a file kept only for its look has to say of what came over changed: the rest was never to be kept. */
+const OF_LOOK: ReadonlySet<Thing> = new Set(['font', 'logo', 'page-size', 'style']);
+const PLACE = 'hub://resources/kept/';
+
+/**
+ * Plan how a tree is written: as an artifact, or as a template (`keeps`): whole, with its merge fields and `{{…}}` as
+ * slots, or only its look.
+ */
+export function planned<Kind extends 'document' | 'deck'>(writer: TreeWriter<Kind>, tree: TreeOf<Kind>, options: Omit<WriteOptions, 'pictureUri'> & { readonly comments: CommentsMode }, keeps?: Keeps): Planned {
+  const write = (pictureUri: WriteOptions['pictureUri']): WrittenImport => {
+    if (keeps === undefined) { return writer.write(tree, { ...options, pictureUri }); }
+    const written = writeWithSlots(tree, { ...options, comments: keeps === 'look' ? 'drop' : options.comments, pictureUri }, (one, how) => writer.write(one, how));
+    if (keeps !== 'look') { return written; }
+    const source = lookTemplate(writer.makes, written.source);
+    return { ...written, source, report: lookReport(writer.makes, source, written.report) };
+  };
+  const { source } = write((id) => `${PLACE}${id}/`);
+  return { pictures: tree.pictures.filter((picture) => source.includes(`${PLACE}${picture.id}/`)), plain: write(() => undefined), write };
+}
+
+/** What a file kept only for its look gave: the parts found, and what of them came over changed. */
+export function lookReport(kind: LookKind, source: string, read: ImportReport): ImportReport {
+  const parts = lookParts(kind, source);
+  const report = new ReportBuilder({ items: read.items.filter((item) => OF_LOOK.has(item.thing) && (item.outcome === 'approximated' || (item.outcome === 'dropped' && item.thing === 'logo'))) });
+  report.add('kept', 'look-part', { count: parts.length, where: parts });
+  if (parts.length === 0) { report.add('approximated', 'look-part', { how: 'the file has Office\'s usual look, so ours shows' }); }
+  return report.done();
 }
 
 /** Keep pictures a few at a time; one that can't be kept is left out (`keep` throws when the run itself is over). */
@@ -88,10 +122,10 @@ export async function keepPictures(pictures: readonly Picture[], keep: (picture:
 /** How many pictures are kept at once. */
 const AT_ONCE = 4;
 
-/** A report as the fn answers with it. */
-export function answerOf(report: ImportReport, pictures: number): ImportAnswer {
+/** A report as the fn answers with it; `scans`: the document is nothing but scanned pages. */
+export function answerOf(report: ImportReport, pictures: number, scans = false): ImportAnswer {
   const { unsure, ...lines } = reportLines(report);
-  return { ...lines, ...(unsure.length === 0 ? {} : { unsure }), pictures };
+  return { ...lines, ...(unsure.length === 0 ? {} : { unsure }), pictures, ...(scans ? { onlyScans: true } : {}) };
 }
 
 /** Markdown in our spellings: directives as other tools write them (`::: note`, `\newpage`) and front matter keys (`title_page`). */

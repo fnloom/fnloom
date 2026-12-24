@@ -34,6 +34,12 @@ export function scansIn(source: string): Scan[] {
   return out;
 }
 
+/** Whether a document is nothing but scanned pages that are still pictures: it has no text to work on. */
+export function onlyScans(source: string): boolean {
+  const { children } = parseDoc(source).tree;
+  return children.some((node) => node.type === 'paragraph') && children.every((node) => node.type === 'yaml' || (node.type === 'paragraph' && scanOf(node) !== undefined));
+}
+
 /** A paragraph that is a scanned page's pictures. */
 function scanOf(node: Paragraph): Scan | undefined {
   const images = node.children.flatMap((child) => (child.type === 'image' ? [child] : []));

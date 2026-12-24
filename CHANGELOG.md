@@ -13,7 +13,7 @@ same version.
 - **Files the hub keeps are private to whoever they belong to.** On a hub with several people, what you upload or attach,
   and what is made for you (exports, pictures), is seen by you and the admins until you share it: open it on the
   **Resources** page and choose under **Sharing**. Sharing a chat or an artifact also gives its readers the files it uses or
-  was exported to, and taking the sharing back takes them away again. Only a file's owner or an admin renames or deletes it.
+  was exported to (its pictures, its logo and its slides' backgrounds too), and taking the sharing back takes them away again. Only a file's owner or an admin renames or deletes it.
 - **Files already on a hub** become their uploader's or maker's when the hub starts on this version; one nobody can be
   named for is shown to admins only. Pages fetched from the web and files from context sources stay open to everyone.
 - **A file imported into an artifact is read in a process of its own**, with limits on its time, its heap and all the
@@ -139,6 +139,8 @@ same version.
 - An import of a presentation names the shapes without words it leaves out, and under **Check against the file** the slides
   drawn with boxes of their own; one of a spreadsheet names there the formulas that come to something else than the file says.
 - A chart fence takes `"asOf": false`, which leaves out the "data as of" line; imported charts have it.
+- A picture given a width on a slide is made smaller when it would cover the slide's title or footer (it did on the page and in
+  PDF, PNG and HTML; PowerPoint files were right).
 - A deck exported to PowerPoint has real title placeholders (its outline view and screen readers find them), and its
   pictures carry their descriptions.
 - A sheet's chart whose first column is years or dates is drawn as a chart; it was drawn as a table.
@@ -179,6 +181,20 @@ same version.
 - New fns `artifacts/templates`, `artifacts/template_slots`, `artifacts/from_template` and `artifacts/template_set`; the
   chat looks for a template before writing something you make often. Templates keep versions, share and copy like any
   artifact, and an artifact remembers the template and version it was made from.
+- **Office files become templates**: **Upload** on the Templates tab, or `artifacts/import` with `as: "template"`, for Word,
+  PowerPoint and Excel files and their templates (`.dotx`, `.potx`, `.xltx`). By default only the look is kept (`uses:
+  "look"`), none of the words; with `uses: "both"` all of it, and Word merge fields and `{{name}}` written in the text or a
+  cell become declared slots.
+- **Use a look** on an open document, deck or sheet (`artifacts/apply_look`) puts a template's look on it, or some `parts` of
+  it, without changing a word, and can be taken off again. A document's look is its page, fonts, colours, logo, header,
+  footer and numbered headings; a deck's its size, theme, colours, fonts, logo and footer; a sheet's its column widths,
+  table looks, tab colours and gridlines. Pages and diagrams are refused with the reason.
+- **Office templates to download**: `artifacts/export` makes `dotx`, `potx` and `xltx`. A template's slots are merge fields in
+  Word, for its Mailings, and `{{name}}` text in PowerPoint and Excel; repeats with the slots in them, and the tags
+  of a condition, stay text in Word too, which has no field for them. A picture slot is a grey picture named after its slot. All of them are slots again
+  when the file is imported.
+- **A picture slot** is filled by uploading a picture or picking one of your images; it asked for an address. The slot
+  editor has each slot's **sample value**, used in the template's picture.
 - Diagrams drawn without the browser show Mermaid's character codes (`#34;`) as the characters.
 
 ### Fixes
@@ -195,6 +211,9 @@ same version.
   `g.optional(g.nullable(…))` now keeps an explicit null and tells it from an arg left out.
 - **A null at any other arg a caller doesn't use reads as left out**, instead of refusing the call. A fn whose args give
   null a meaning isn't sent as a strict tool, where OpenAI's models must write null for every arg they leave out.
+- **PDFs, Pages and pictures look the same on every machine.** A font of the same name on the machine the hub runs on
+  could stand in for one the system carries, and a symbol its fonts lack (☑) came from any font there. The carried fonts
+  now always come first; the machine's are for scripts none of them has.
 - **PowerPoint files**: the footer, slide number and logo show on slides with a background picture, a split picture or a
   background of their own (in that slide's colors); the text starts under a title that wraps; links are in the accent
   color; a quote isn't dimmed; charts have larger labels; callouts take less room. Links in an accent panel can be read

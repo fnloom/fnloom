@@ -85,7 +85,7 @@ export async function readScansOf(ctx: WorkCtx, source: string, options: WorkOpt
   const where = scans.map((scan) => `page ${String(scan.page)}`);
   const model = await ready(ctx, options, { fn: 'doc_read_scans', what: `Read the text of ${pages(scans.length)}`, role: 'ocr', tokens: scanTokens(scans.length) });
   if ('missing' in model) {
-    report.add('dropped', 'scan', { count: scans.length, how: 'kept as pictures: no model is set to read text in images (an admin picks one in Settings, Models, "Text in images"; then artifacts/doc_read_scans reads them)', where });
+    report.add('dropped', 'scan', { count: scans.length, how: 'kept as pictures, so their words can\'t be searched or edited: no model is set to read text in images. An admin picks one in Settings, Models, "Text in images"; the agent can read these pages after that', where });
     return { cost: 0, report: report.done() };
   }
   if ('waiting' in model || 'over' in model) {

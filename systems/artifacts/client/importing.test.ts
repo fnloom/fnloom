@@ -83,6 +83,8 @@ describe('the importer', () => {
     expect(put).toHaveBeenCalledWith('http://files.test/a.docx', expect.any(File), expect.any(Function), expect.any(AbortSignal));
     expect(await over.read(URI)).toMatchObject({ ok: true });
     expect(ran).toEqual([{ fn: 'hub/resource_import', args: { content, name: 'a.docx' } }, { fn: 'artifacts/import', args: { uri: URI } }]);
+    await over.read(URI, 'both');
+    expect(ran.at(-1)?.args).toEqual({ uri: URI, as: 'template', uses: 'both' });
 
     // a hub too busy for it is asked again, a few times; any other failure is said at once
     const busy = vi.fn(() => Promise.resolve()).mockRejectedValueOnce(new HubBusy()).mockRejectedValueOnce(new HubBusy());
@@ -94,6 +96,24 @@ describe('the importer', () => {
     const full = vi.fn(() => Promise.reject(new Error('The upload failed (507).')));
     await expect(importHub({ hub, runs }, full, [1, 1]).upload(file('a.docx'), () => undefined, new AbortController().signal)).rejects.toThrow('507');
     expect(full).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('files that become templates', () => {
+  it('are told apart, with the slots found in them, and only a whole one can be tidied', async () => {
+    const keeps: Array<string | undefined> = [];
+    const answer = { ok: true, output: { artifact: { id: 'rec_a', title: 'Letter', kind: 'document' }, report: { kept: [...REPORT.kept], approximated: [], dropped: [], pictures: 0 }, slots: [{ path: 'client' }, { path: 'items' }, { path: 'items[].name' }] } } satisfies RunOutcome;
+    const importer = new Importer({ upload: () => Promise.resolve(URI), read: (_uri, keep) => { keeps.push(keep); return Promise.resolve(answer); } }, () => undefined);
+    await importer.add([file('a.dotx')], 'both');
+    await importer.add([file('b.dotx')], 'look');
+    await importer.add([file('c.docx')]);
+    expect(keeps).toEqual(['both', 'look', undefined]);
+    const cards = mount(ImportCards, { props: { jobs: importer.jobs.value, components } }).findAll('[data-testid=import-card]');
+    expect(cards.map((card) => [card.find('[data-testid=import-slots]').exists(), card.find('[data-testid=import-tidy]').exists()])).toEqual([[false, true], [false, false], [true, true]]);
+    expect(cards[2]?.get('[data-testid=import-slots]').text()).toMatch(/^2 slots to fill: client, items\./);
+    expect(cards[1]?.text()).toContain('Look only');
+    const none = mount(ImportCards, { props: { jobs: [{ id: 1, name: 'a.dotx', state: 'done', progress: 1, keeps: 'both', slots: [] }], components } });
+    expect(none.get('[data-testid=import-slots]').text()).toContain('No slots found');
   });
 });
 
@@ -132,6 +152,8 @@ describe('the import cards', () => {
     expect(waitingWords({ run })).toContain('no known price');
     // a Markdown file has its structure already, and a sheet has none to tidy
     expect([canTidy('document', 'a.md'), canTidy('sheet', 'a.xlsx'), canTidy('document', 'a.docx')]).toEqual([false, false, true]);
+    // nor has a file of scanned pages, before they are read
+    expect(canTidy('document', 'a.pdf', { ...REPORT, onlyScans: true })).toBe(false);
 
     const answer: RunOutcome = { ok: true, output: { artifact: { id: 'rec_a', title: 'Plan', kind: 'document' }, report: { kept: [], approximated: [], dropped: [], pictures: 0 }, waiting: { run, cost: 0.4, says: 'Wait.' } } };
     const importer = new Importer({ upload: () => Promise.resolve(URI), read: () => Promise.resolve(answer) }, () => undefined);

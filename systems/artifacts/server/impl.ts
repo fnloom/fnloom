@@ -16,8 +16,8 @@ import { z } from 'zod';
 import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type Infer, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
-  artifacts, CellInput, colNumber, type Area, formatsOf, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
-  type CheckResult, type ExportFormat, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type WaitingValue, type Workbook, type WrittenValue,
+  artifacts, CellInput, colNumber, type Area, formatsOf, isOfficeTemplate, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
+  type CheckResult, type ExportFormat, type LookPart, type SharedValue, type SlotInfo, type TemplateInfo, type TemplateValue, type WaitingValue, type Workbook, type WrittenValue,
 } from '../shared/index.ts';
 import { deckOutline, deckText, insertSlide, moveSlide, normalizeDeck, readSlide, removeSlide, replaceSlide, setDeckBrand, setDeckStyle, setSlideNotes, type DeckEdit } from './deck/index.ts';
 import { editElements, pageOutline, pageText, readElements } from './page/index.ts';
@@ -45,22 +45,26 @@ import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
 import { deckWriter } from './import/deck.ts';
-import { answerOf, checkSize, deckCharts, deckTree, documentTree, keepPictures, normaliseMarkdown, treeBook, treeFile, writeWithoutPictures } from './import/files.ts';
+import { answerOf, checkSize, deckCharts, deckTree, documentTree, keepPictures, lookReport, normaliseMarkdown, planned, treeBook, treeFile, type Keeps } from './import/files.ts';
 import { lettersReport } from './import/letters.ts';
+import { importedSlots } from './import/slots.ts';
+import { applyLook, isLookKind, lookTemplate, noLook, startWithLook } from './look.ts';
 import { ImportRefused } from './import/limits.ts';
 import { merged, notesOf, readScansOf, tidyOf, type Work, type WorkCtx, type WorkOptions } from './import/model-work.ts';
+import { onlyScans } from './import/scans.ts';
 import { readImport } from './import/offload.ts';
 import type { CommentsMode, ImportReport } from './import/report.ts';
 import { SpendApprovals } from './import/spend.ts';
 import { looksPoor } from './import/tidy.ts';
 import type { ChartBlock, ImportTree, Picture } from './import/tree.ts';
-import type { WrittenImport } from './import/writer.ts';
+import type { ImportedSlots, WrittenImport } from './import/writer.ts';
 import { insertAfter, moveSection, outline, outlineDetails, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import { setDocStyle } from './markdown/style.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { toLiveHtml } from './markdown/html.ts';
+import { placeholder } from './office-template.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { Recent } from './recent.ts';
 import { coloredCode, makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
@@ -68,7 +72,7 @@ import { sansFonts } from './render/fonts.ts';
 import type { MissingFonts } from './render/missing-fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
-import { slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
+import { SAMPLE_PICTURE, slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
 
 const { Artifact, SharedArtifact } = artifacts.types;
 
@@ -336,6 +340,8 @@ function outsideOf(ctx: PipelineCtx, settings: ArtifactsSettings): Outside {
       }
     },
     async resource(link) {
+      // a picture's slot without a sample of its own
+      if (link === SAMPLE_PICTURE) { return { bytes: new TextEncoder().encode(placeholder('Picture')), mime: 'image/svg+xml' }; }
       // a library image (`images:<id>`) is drawn as its current picture, so documents stay current with it
       const image = IMAGE_LINK.exec(link)?.[1];
       let uri = link;
@@ -520,9 +526,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
    * Save an imported presentation as a deck. Its charts are over a sheet artifact made with it, which is taken out again
    * when the deck can't be saved, and goes with the deck when the import is undone.
    */
-  async function importDeck(ctx: Parameters<typeof importDocument>[0], read: ImportTree, comments: CommentsMode, valueOf: (kind: ArtifactKind, source: string, title: string | undefined, called?: string) => Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; report: ImportReport; source: string } | string> {
+  async function importDeck(ctx: Parameters<typeof importDocument>[0], read: ImportTree, comments: CommentsMode, valueOf: (kind: ArtifactKind, source: string, title: string | undefined, called?: string, said?: ImportedSlots) => Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, keeps: Keeps | undefined): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; report: ImportReport; source: string; slots: ImportedSlots | undefined } | string> {
     const tree = deckTree(read);
-    const charts = deckCharts(tree);
+    const charts = keeps === 'look' ? undefined : deckCharts(tree);
     let sheet: RecordId | undefined;
     let done = false;
     try {
@@ -533,12 +539,12 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
         if (typeof saved !== 'string') { sheet = RecordId.parse(saved.undo.id); }
       }
       const chartRange = (chart: ChartBlock) => { const range = charts?.ranges.get(chart); return sheet === undefined || range === undefined ? undefined : { sheet, range }; };
-      const { pictures, ...plainly } = writeWithoutPictures(deckWriter, tree, { comments, chartRange });
-      const made = await importDocument(ctx, valueOf('deck', plainly.source, plainly.title), pictures, (uris) => deckWriter.write(tree, { comments, chartRange, pictureUri: (id) => uris.get(id) }));
+      const plan = planned(deckWriter, tree, { comments, chartRange }, keeps);
+      const made = await importDocument(ctx, valueOf('deck', plan.plain.source, plan.plain.title, undefined, plan.plain.slots), plan.pictures, (uris) => plan.write((id) => uris.get(id)));
       if (typeof made === 'string') { return made; }
       done = true;
-      const { report, source } = made.document ?? plainly;
-      return { written: made.written, undo: { ...made.undo, ...(sheet === undefined ? {} : { also: [sheet] }) }, pictures: made.pictures, report, source };
+      const { report, source, slots } = made.document ?? plan.plain;
+      return { slots, written: made.written, undo: { ...made.undo, ...(sheet === undefined ? {} : { also: [sheet] }) }, pictures: made.pictures, report, source };
     } finally {
       if (!done && sheet !== undefined) { await ctx.data.remove(Artifact, sheet).catch(() => undefined); }
     }
@@ -770,11 +776,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       || (value.kind === 'sheet' && format === 'png' && value.source.includes('"charts"'));
     const key = renderKey({
       kind: value.kind, source: value.source, title: value.title, format, page: options.page ?? null, width: options.width ?? null,
-      range: options.range ?? null, sheet: options.sheet ?? null, ...(options.charts === 'picture' ? { charts: 'picture' } : {}), ...(options.markdown === 'source' ? { markdown: 'source' } : {}), ...(live ? { at: Date.now() } : {}),
+      range: options.range ?? null, sheet: options.sheet ?? null, ...(options.charts === 'picture' ? { charts: 'picture' } : {}), ...(options.markdown === 'source' ? { markdown: 'source' } : {}), ...(isOfficeTemplate(format) && value.template?.slots !== undefined ? { slots: value.template.slots } : {}), ...(live ? { at: Date.now() } : {}),
     });
     const name = outputName(value.title, key, type.ext);
     const uri = outputUri(record.id, name);
-    const make = (): ReturnType<typeof makeFile> => makeFile({ id: record.id, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
+    const make = (): ReturnType<typeof makeFile> => makeFile({ id: record.id, template: value.template, kind: value.kind, title: value.title, source: value.source, format, page: options.page, width: options.width, range: options.range, sheet: options.sheet, charts: options.charts, markdown: options.markdown }, { ...outsideOf(ctx, s), ...(ctx.data === undefined ? {} : { sheetTable: sheetTableOf(ctx.data) }) });
     const factsOf = (made: Made): DrawnFacts => ({ pages: made.pages ?? 1, width: made.width, height: made.height });
     if (!live) {
       const parsed = ResourceUri.safeParse(uri);
@@ -973,10 +979,24 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const found = csv ? undefined : treeFile(name, mime);
           const kind: ArtifactKind = args.kind ?? (ext === 'mmd' || ext === 'mermaid' ? 'diagram' : csv ? 'sheet' : html ? 'page' : found?.kind ?? 'document');
           const plain = ['md', 'markdown', 'txt', 'mmd', 'mermaid'].includes(ext) || mime.startsWith('text/markdown') || mime === 'text/plain';
-          /** A new artifact of what was read. */
-          const valueOf = (made: ArtifactKind, source: string, title: string | undefined, called?: string) => ({
-            kind: made, title: called ?? (args.title ?? title ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: `Imported from ${name}.`, source, tags: [], ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
-          });
+          if (args.uses !== undefined && args.as !== 'template') { return ctx.invalid([{ path: 'uses', message: 'Only a template keeps a part of a file: give `as: "template"` with it, or leave it out.' }]); }
+          const uses = args.as === 'template' ? args.uses ?? 'look' : undefined;
+          const only = noLook(kind);
+          if (uses === 'look' && only !== undefined) { return ctx.invalid([{ path: 'uses', message: `${only} Make a template of the whole file with \`uses: "both"\`.` }]); }
+          /** A new artifact of what was read; a template's slots are the ones in its source, with what the file said of them. */
+          const valueOf = (made: ArtifactKind, source: string, title: string | undefined, called?: string, said?: ImportedSlots) => {
+            // what is made beside it (a deck's chart numbers) is no template
+            const keeps = called === undefined ? uses : undefined;
+            const slots = keeps === undefined ? undefined : importedSlots(slotTexts({ kind: made, source }), said);
+            // a title with slots in it is what the template's copies are called, not the template
+            const shown = title === undefined || title.includes('{{') || uses === 'look' ? undefined : title;
+            return {
+              kind: made, title: called ?? (args.title ?? shown ?? name.replace(/\.[^.]+$/, '')).slice(0, 200), about: uses === 'look' ? `The look of ${name}.` : `Imported from ${name}.`, source, tags: [],
+              ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
+              ...(keeps === undefined ? {} : { template: { uses: keeps, ...(slots === undefined ? {} : { slots }) } }),
+            };
+          };
+          const slotsOf = (source: string, said?: ImportedSlots) => (uses === undefined ? {} : { slots: slotRows(slotTypes(importedSlots(slotTexts({ kind, source }), said)).root) });
           // a Word, PowerPoint, Excel, OpenDocument, RTF, EPUB, HTML or PDF file is read whole: its look, its pictures, its notes
           const tree = found?.kind === kind && !plain ? found : undefined;
           if (tree !== undefined) {
@@ -987,23 +1007,25 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               if (file.pictures.length > 0) { ctx.progress.set(0.35, `Keeping ${String(file.pictures.length)} picture${file.pictures.length === 1 ? '' : 's'}`); }
               const comments = args.comments ?? 'report';
               if (kind === 'deck') {
-                const made = await importDeck(ctx, file, comments, valueOf);
+                const made = await importDeck(ctx, file, comments, valueOf, uses);
                 if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
                 const report = answerOf(merged(made.report, await lettersOf(ctx, made.source, 'deck')), made.pictures);
                 ctx.log.info('artifacts.imported', { id: made.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: made.pictures, dropped: report.dropped.length });
-                return ctx.done({ ...made.written, lost: report.dropped, report }, { undo: made.undo });
+                return ctx.done({ ...made.written, lost: report.dropped, report, ...slotsOf(made.source, made.slots) }, { undo: made.undo });
               }
               if (kind === 'sheet') {
-                const source = sourceOf(treeBook(file));
+                const whole = sourceOf(treeBook(file));
+                const source = uses === 'look' ? lookTemplate('sheet', whole) : whole;
                 const saved = await write(ctx, valueOf(kind, source, undefined), { before: null, how: 'import' });
                 if (typeof saved === 'string') { return ctx.invalid([{ path: 'uri', message: saved }]); }
-                const report = answerOf(merged(file.report, await lettersOf(ctx, source, 'sheet')), 0);
+                const report = answerOf(uses === 'look' ? lookReport('sheet', source, file.report) : merged(file.report, await lettersOf(ctx, source, 'sheet')), 0);
                 ctx.log.info('artifacts.imported', { id: saved.written.artifact.id, format: file.format, size: stat.size ?? null, pictures: 0, dropped: report.dropped.length });
-                return ctx.done({ ...saved.written, lost: report.dropped, report }, { undo: saved.undo });
+                return ctx.done({ ...saved.written, lost: report.dropped, report, ...slotsOf(source) }, { undo: saved.undo });
               }
               const read = documentTree(file);
-              const { pictures, ...plainly } = writeWithoutPictures(documentWriter, read, { comments });
-              const made = await importDocument(ctx, valueOf(kind, plainly.source, plainly.title), pictures, (uris) => documentWriter.write(read, { comments, pictureUri: (id) => uris.get(id) }));
+              const plan = planned(documentWriter, read, { comments }, uses);
+              const { plain: plainly } = plan;
+              const made = await importDocument(ctx, valueOf(kind, plainly.source, plainly.title, undefined, plainly.slots), plan.pictures, (uris) => plan.write((id) => uris.get(id)));
               if (typeof made === 'string') { return ctx.invalid([{ path: 'uri', message: made }]); }
               // each step is saved as a version of its own: the pictures of scanned pages, their text, the tidied text
               const imported = made.document ?? plainly;
@@ -1019,15 +1041,15 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
               const scans = await readScansOf(ctx, source, workOptions(ctx, id, 0.5, 0.8));
               await save(scans);
               const tidying = args.tidy ?? 'auto';
-              const wanted = tidying === 'on' || (tidying === 'auto' && read.guessed === true && looksPoor(source));
+              const wanted = uses !== 'look' && (tidying === 'on' || (tidying === 'auto' && read.guessed === true && looksPoor(source)));
               // text that isn't read yet is tidied once it is, if anyone wants it
               const tidied = wanted && scans.waiting === undefined ? await tidyOf(ctx, source, workOptions(ctx, id, 0.8, 0.98, scans.cost), tidying === 'auto') : undefined;
               if (tidied !== undefined) { await save(tidied); }
-              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures);
+              const report = answerOf(merged(imported.report, scans.report, ...(tidied === undefined ? [] : [tidied.report]), await lettersOf(ctx, source)), made.pictures, onlyScans(source));
               const cost = scans.cost + (tidied?.cost ?? 0);
               const waiting = scans.waiting ?? tidied?.waiting;
               ctx.log.info('artifacts.imported', { id, format: read.format, size: stat.size ?? null, pages: read.pages ?? null, pictures: made.pictures, dropped: report.dropped.length, cost });
-              return ctx.done({ ...written, lost: report.dropped, report, ...(cost === 0 ? {} : { cost }), ...(waiting === undefined ? {} : { waiting }) }, { undo: made.undo });
+              return ctx.done({ ...written, lost: report.dropped, report, ...slotsOf(source, plainly.slots), ...(cost === 0 ? {} : { cost }), ...(waiting === undefined ? {} : { waiting }) }, { undo: made.undo });
             } catch (error) {
               if (error instanceof ImportRefused) { return ctx.invalid([{ path: 'uri', message: `${name} can't be imported. ${error.message}` }]); }
               throw error;
@@ -1061,9 +1083,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             if (read.truncated) { lost.push(`Only the first ${String(read.text.length)} characters were read; the rest was left out.`); }
             if (/!\[[^\]]*\]\((?!hub:|file:)/.test(source)) { lost.push('Pictures inside the file were not kept as resources; their places are marked.'); }
           }
+          if (uses === 'look' && isLookKind(kind)) { source = lookTemplate(kind, source); }
           const written = await write(ctx, valueOf(kind, source, undefined), { before: null, how: 'import' });
           if (typeof written === 'string') { return ctx.invalid([{ path: 'uri', message: written }]); }
-          return ctx.done({ ...written.written, lost, report: { kept: [], approximated: changed, dropped: lost, pictures: 0 } }, { undo: written.undo });
+          return ctx.done({ ...written.written, ...slotsOf(source), lost, report: { kept: [], approximated: changed, dropped: lost, pictures: 0 } }, { undo: written.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
       },
@@ -1240,8 +1263,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           }
           const bad = filled.problems.filter((problem) => problem.severity === 'error');
           if (bad.length > 0) { return ctx.invalid(bad.map((problem) => ({ path: 'template', message: problem.message }))); }
+          // a template that gives only its look has a few words that show it, which nobody wants in theirs
+          const bare = template.uses === 'look' && isLookKind(kind);
           const value = {
-            kind, title: args.title.trim(), about: `Made from the template "${record.value.title}".`, source: filled.source,
+            kind, title: args.title.trim(), about: `Made from the template "${record.value.title}".`, source: bare ? startWithLook(kind, filled.source, args.title.trim()) : filled.source,
             tags: args.tags === undefined ? record.value.tags : [...new Set(args.tags.map((tag) => tag.trim().toLowerCase()))],
             madeFrom: { template: record.id, version: record.version, ...(args.values === undefined ? {} : { values: values.values }) },
             ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
@@ -1250,11 +1275,36 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof written === 'string') { return ctx.invalid([{ path: 'values', message: written }]); }
           ctx.log.info('artifacts.from_template', { id: written.written.artifact.id, template: record.id, fill: how, unfilled: filled.unfilled.length });
           const next = [
-            'It is a copy of the template.',
+            bare ? 'It has the look of the template and nothing in it yet.' : 'It is a copy of the template.',
             filled.unfilled.length === 0 ? 'Write its content now from the chat' : `Replace each slot still written as {{…}} (${filled.unfilled.join(', ')}) from the chat, and write the rest`,
             `with the edit fns for a ${kind}${template.guide === undefined ? '' : ', following `guide`'}; ask the person for what you don't know.`,
           ].join(' ');
           return ctx.done({ ...written.written, unfilled: filled.unfilled, ...(how === 'values' ? {} : { next, ...(template.guide === undefined ? {} : { guide: template.guide }) }) }, { undo: written.undo });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      apply_look: {
+        async run(args, ctx) {
+          const target = await load(ctx.data, args.id);
+          if (typeof target === 'string') { return ctx.invalid([{ path: 'id', message: target }]); }
+          const none = noLook(target.value.kind);
+          if (none !== undefined) { return ctx.invalid([{ path: 'id', message: none }]); }
+          const id = args.from ?? target.value.madeFrom?.template;
+          if (id === undefined) { return ctx.invalid([{ path: 'from', message: `"${target.value.title}" wasn't made from a template: say whose look it gets (artifacts/templates lists them).` }]); }
+          const from = await loadAny(ctx.data, id);
+          if (typeof from === 'string') { return ctx.invalid([{ path: 'from', message: from }]); }
+          if (from.value.kind !== target.value.kind) { return ctx.invalid([{ path: 'from', message: `"${from.value.title}" is a ${from.value.kind}, and "${target.value.title}" a ${target.value.kind}: a look goes only between two of a kind.` }]); }
+          let made: { applied: LookPart[]; skipped: string[] } = { applied: [], skipped: [] };
+          let at = 'id';
+          const written = await change(ctx, args.id, args.expect, undefined, (value) => {
+            const look = applyLook(value.kind, value.source, from.value.source, args.parts);
+            if (!look.ok) { at = 'parts'; return look.problem; }
+            made = { applied: look.applied, skipped: look.skipped };
+            return { source: look.source };
+          });
+          if (typeof written === 'string') { return ctx.invalid([{ path: at, message: written }]); }
+          ctx.log.info('artifacts.look', { id: args.id, from: id, applied: made.applied.length });
+          return ctx.done({ ...written.written, ...made }, { undo: written.undo });
         },
         undo: (payload, ctx) => restore(ctx.data, payload),
       },

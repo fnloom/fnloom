@@ -19,6 +19,7 @@ import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { pictureSize } from '../pipeline.ts';
 import { svgToPng } from '../render/offload.ts';
 import { excelFormat } from '../sheet/xlsx-charts.ts';
+import { slotPicture } from '../office-template.ts';
 import { designLook, type Segment } from './design.ts';
 import { LINE, wrapped, type SetText } from './fit.ts';
 import type { MadeSlide, ReadPicture, SheetChart, SheetCharts } from './make.ts';
@@ -548,7 +549,7 @@ export async function deckPptx(front: DeckFront, title: string, made: readonly M
     const h = LOGO_HEIGHT * IN;
     logoWidth = h * (logo.width / Math.max(1, logo.height));
     const [v, side] = front.logoAt.split('-');
-    drawnLogo.push({ data: logo.data, altText: 'Logo', x: side === 'left' ? mx : width - mx - logoWidth, y: v === 'top' ? 12 * IN : height - 12 * IN - h, w: logoWidth, h });
+    drawnLogo.push({ data: logo.data, altText: slotPicture(front.logo ?? '') ?? 'Logo', x: side === 'left' ? mx : width - mx - logoWidth, y: v === 'top' ? 12 * IN : height - 12 * IN - h, w: logoWidth, h });
   }
   objects.push(...drawnLogo.map((image) => ({ image })));
   const footers = (look: Look): Array<{ text: string; options: TextOptions }> => {

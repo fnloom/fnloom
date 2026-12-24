@@ -8,7 +8,7 @@ import type { ResultTable } from '@fnloom/core';
 import type { ChartGround } from '@fnloom/system-widgets';
 import type { Code, Image, Root } from 'mdast';
 import { readWidgetFence, widgetTitle, type WidgetEmbed } from '../shared/embeds.ts';
-import type { ArtifactKind, ExportFormat } from '../shared/types.ts';
+import { isOfficeTemplate, OFFICE_TEMPLATES, type ArtifactKind, type ExportFormat, type TemplateValue } from '../shared/types.ts';
 import { browserOnly } from './check.ts';
 import { ommlOf } from './markdown/omml.ts';
 import { typstMaths } from './markdown/typst-maths.ts';
@@ -25,6 +25,7 @@ import { makeDeckFile } from './deck/make.ts';
 import { makePageFile } from './page/make.ts';
 import { Recent } from './recent.ts';
 import { makeSheetFile } from './sheet/files.ts';
+import { heldSlots, slotPicture, templateFile } from './office-template.ts';
 
 /** An SVG drawing and its size in CSS pixels. */
 export interface Drawing {
@@ -85,6 +86,9 @@ export const MIMES: Readonly<Record<ExportFormat, { mime: string; ext: string }>
   csv: { mime: 'text/csv', ext: 'csv' },
   json: { mime: 'application/json', ext: 'json' },
   pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx' },
+  dotx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template', ext: 'dotx' },
+  potx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.template', ext: 'potx' },
+  xltx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.template', ext: 'xltx' },
 };
 
 const encoder = new TextEncoder();
@@ -290,7 +294,8 @@ async function docxAssets(embeds: Embeds): Promise<DocxAssets> {
     if ('problem' in read) { images.set(url, read); continue; }
     if (read.mime === 'image/svg+xml') {
       const png = await svgToPng(new TextDecoder().decode(read.bytes), { width: 1200 });
-      images.set(url, { bytes: png.bytes, type: 'png', width: png.width, height: png.height });
+      const slot = slotPicture(url);
+      images.set(url, { bytes: png.bytes, type: 'png', width: png.width, height: png.height, ...(slot === undefined ? {} : { alt: slot }) });
     } else if (read.mime === 'image/png' || read.mime === 'image/jpeg') {
       const size = pictureSize(read.bytes, read.mime);
       images.set(url, { bytes: read.bytes, type: read.mime === 'image/png' ? 'png' : 'jpg', width: size.width, height: size.height });
@@ -365,9 +370,15 @@ export async function makeFile(input: Parameters<typeof makeFileNow>[0], outside
   }
 }
 
-async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }, outside: Outside): Promise<Made | { problem: string }> {
+async function makeFileNow(input: { template?: TemplateValue | undefined; id?: string; kind: ArtifactKind; title: string; source: string; format: ExportFormat; page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }, outside: Outside): Promise<Made | { problem: string }> {
   const { kind, source, format } = input;
   const type = MIMES[format];
+  if (isOfficeTemplate(format)) {
+    // a template's slots are held aside while the file is written; a sheet's cells keep theirs as text
+    const held = input.template === undefined || kind === 'sheet' ? undefined : heldSlots(source, input.template);
+    const made = await makeFileNow({ ...input, source: held?.source ?? source, title: held === undefined ? input.title : held.text(input.title), format: OFFICE_TEMPLATES[format] }, held === undefined ? outside : { ...outside, resource: async (uri) => held.picture(uri) ?? await outside.resource(uri) });
+    return 'problem' in made ? made : { ...made, bytes: templateFile(made.bytes, format, held), ...type };
+  }
   if (kind === 'sheet') { return makeSheetFile({ id: input.id ?? '', title: input.title, source, format, range: input.range, sheet: input.sheet, width: input.width }, outside); }
   if (kind === 'deck') {
     if (format !== 'pdf' && format !== 'pptx' && format !== 'png' && format !== 'html' && format !== 'md') { return { problem: `A deck exports as pdf, pptx, png, html or md, not ${format}.` }; }

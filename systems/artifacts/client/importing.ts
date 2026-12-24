@@ -18,6 +18,8 @@ export interface ReportView {
   /** What this kind of file can't tell us: to compare with the file itself. */
   readonly unsure?: readonly string[] | undefined;
   readonly pictures: number;
+  /** The document is nothing but pictures of scanned pages. */
+  readonly onlyScans?: boolean | undefined;
 }
 
 /** Model work on an import that waits for the person to agree to its cost. */
@@ -32,6 +34,17 @@ export interface WaitingView {
 export function waitingWords({ cost }: WaitingView): string {
   return `Finishing this takes a model that ${cost === undefined ? 'has no known price' : `should cost about ${formatCost(cost)}`}, so it waits for your OK.`;
 }
+
+/** What a template keeps of the file it is made from: only its look, or its text and slots too. */
+export type TemplateKeeps = 'look' | 'both';
+
+/** Word, PowerPoint and Excel files, their templates, and the like of them from elsewhere. */
+const OFFICE_FILES = ['.docx', '.dotx', '.docm', '.pptx', '.potx', '.pptm', '.xlsx', '.xltx', '.xlsm', '.odt', '.odp', '.ods', '.rtf', '.pdf'] as const;
+
+/** What a template of a file is offered for: the kinds with a look to keep, and any for a whole one. */
+export const TEMPLATE_EXTENSIONS: Readonly<Record<TemplateKeeps, readonly string[]>> = {
+  look: [...OFFICE_FILES], both: [...OFFICE_FILES, '.md', '.markdown', '.html', '.htm', '.csv', '.mmd', '.mermaid'],
+};
 
 /** The files the picker offers: what `artifacts/import` reads. */
 export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.pptx', '.potx', '.odp', '.xlsx', '.xlsm', '.xltx', '.ods', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
@@ -49,26 +62,31 @@ export interface ImportJob {
   readonly artifact?: { readonly id: string; readonly title: string; readonly kind: ArtifactKind };
   readonly report?: ReportView;
   readonly waiting?: WaitingView;
+  /** What is kept of it, when it becomes a template. */
+  readonly keeps?: TemplateKeeps;
+  /** The slots found in it, as they are written. */
+  readonly slots?: readonly string[];
 }
 
 /** What importing needs of the hub. */
 export interface ImportHub {
   /** Keep a file as a hub resource; `progress` gets the part sent (0 to 1). */
   upload(file: File, progress: (sent: number) => void, signal: AbortSignal): Promise<ResourceUri>;
-  /** Run `artifacts/import` on it. */
-  read(uri: ResourceUri): Promise<RunOutcome>;
+  /** Run `artifacts/import` on it, as a template of its look or whole when `keeps` says so. */
+  read(uri: ResourceUri, keeps?: TemplateKeeps): Promise<RunOutcome>;
 }
 
 const Kept = z.object({ uri: ResourceUri });
 const Lines = z.array(z.string());
 /** A report as an import's result has it. */
-export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, unsure: Lines.optional(), pictures: z.number() });
+export const Report = z.object({ kept: Lines, approximated: Lines, dropped: Lines, unsure: Lines.optional(), pictures: z.number(), onlyScans: z.boolean().optional() });
 /** Waiting model work as an import's result has it. */
 export const Waiting = z.object({ run: RunId, cost: z.number().optional() });
 const Imported = z.object({
   artifact: z.object({ id: z.string(), title: z.string(), kind: z.enum(ARTIFACT_KINDS) }),
   report: Report,
   waiting: Waiting.optional(),
+  slots: z.array(z.object({ path: z.string() })).optional(),
 });
 
 /** The hub is busy and took nothing in (a 503): the same request may be sent again. */
@@ -125,16 +143,16 @@ export function importHub(host: Pick<PageHost, 'hub' | 'runs'>, put: typeof send
       if (!kept.ok) { throw new Error(kept.problem); }
       return Kept.parse(kept.output).uri;
     },
-    read: (uri) => run('artifacts/import', { uri }),
+    read: (uri, keeps) => run('artifacts/import', { uri, ...(keeps === undefined ? {} : { as: 'template', uses: keeps }) }),
   };
 }
 
 /** The fn that tidies a document. */
 export const TIDY = QualifiedName.parse('artifacts/doc_tidy');
 
-/** Whether an import is one that tidying can help: a document read out of a file, not one that was Markdown already. */
-export function canTidy(kind: ArtifactKind | undefined, file: string): boolean {
-  return kind === 'document' && !/\.(md|markdown|txt)$/i.test(file);
+/** Whether an import is one that tidying can help: a document read out of a file, not one that was Markdown already or has no text yet. */
+export function canTidy(kind: ArtifactKind | undefined, file: string, report?: ReportView): boolean {
+  return kind === 'document' && report?.onlyScans !== true && !/\.(md|markdown|txt)$/i.test(file);
 }
 
 /** Why a file isn't uploaded at all, or undefined. */
@@ -147,7 +165,7 @@ export function cantImport(file: Pick<File, 'name' | 'size'>): string | undefine
 export class Importer {
   readonly #hub: ImportHub;
   readonly #made: () => void;
-  readonly #waiting: Array<{ readonly id: number; readonly file: File }> = [];
+  readonly #waiting: Array<{ readonly id: number; readonly file: File; readonly keeps: TemplateKeeps | undefined }> = [];
   readonly #stops = new Map<number, AbortController>();
   #next = 1;
   #working = false;
@@ -161,18 +179,18 @@ export class Importer {
     this.#made = made;
   }
 
-  /** Take files in; resolves when none is on its way any more. */
-  async add(files: Iterable<File>): Promise<void> {
+  /** Take files in, as templates when `keeps` is given; resolves when none is on its way any more. */
+  async add(files: Iterable<File>, keeps?: TemplateKeeps): Promise<void> {
     for (const file of files) {
       const id = this.#next++;
       const problem = cantImport(file);
-      this.jobs.value = [{ id, name: file.name, progress: 0, ...(problem === undefined ? { state: 'waiting' } : { state: 'failed', problem }) }, ...this.jobs.value];
-      if (problem === undefined) { this.#waiting.push({ id, file }); }
+      this.jobs.value = [{ id, name: file.name, progress: 0, ...(keeps === undefined ? {} : { keeps }), ...(problem === undefined ? { state: 'waiting' } : { state: 'failed', problem }) }, ...this.jobs.value];
+      if (problem === undefined) { this.#waiting.push({ id, file, keeps }); }
     }
     if (this.#working) { return; }
     this.#working = true;
     try {
-      for (let next = this.#waiting.shift(); next !== undefined; next = this.#waiting.shift()) { await this.#import(next.id, next.file); }
+      for (let next = this.#waiting.shift(); next !== undefined; next = this.#waiting.shift()) { await this.#import(next.id, next.file, next.keeps); }
     } finally {
       this.#working = false;
     }
@@ -190,7 +208,7 @@ export class Importer {
     this.jobs.value = this.jobs.value.map((job) => (job.id === id ? { ...job, ...change } : job));
   }
 
-  async #import(id: number, file: File): Promise<void> {
+  async #import(id: number, file: File, keeps: TemplateKeeps | undefined): Promise<void> {
     const stop = new AbortController();
     this.#stops.set(id, stop);
     try {
@@ -198,10 +216,10 @@ export class Importer {
       const uri = await this.#hub.upload(file, (progress) => { this.#set(id, { progress }); }, stop.signal);
       if (stop.signal.aborted) { return; }
       this.#set(id, { state: 'reading', progress: 1 });
-      const outcome = await this.#hub.read(uri);
+      const outcome = await this.#hub.read(uri, keeps);
       if (!outcome.ok) { this.#set(id, { state: 'failed', problem: outcome.problem }); return; }
-      const { artifact, report, waiting } = Imported.parse(outcome.output);
-      this.#set(id, { state: 'done', artifact, report, ...(waiting === undefined ? {} : { waiting }) });
+      const { artifact, report, waiting, slots } = Imported.parse(outcome.output);
+      this.#set(id, { state: 'done', artifact, report, ...(waiting === undefined ? {} : { waiting }), ...(slots === undefined ? {} : { slots: slots.map((slot) => slot.path) }) });
       this.#made();
     } catch (error) {
       if (!stop.signal.aborted) { this.#set(id, { state: 'failed', problem: error instanceof Error ? error.message : 'The file could not be imported.' }); }

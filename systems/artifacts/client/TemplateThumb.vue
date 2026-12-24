@@ -32,7 +32,7 @@ watch(() => `${props.template.id}:${String(props.template.version)}`, async () =
 </script>
 
 <template>
-  <div class="thumb" :class="template.value.kind" aria-hidden="true" inert data-testid="template-thumb">
+  <div class="glimpse" :class="template.value.kind" aria-hidden="true" inert data-testid="template-thumb">
     <template v-if="template.value.kind === 'sheet'">
       <component :is="parts.Image" v-if="parts && picture !== undefined" :src="picture" :uri="picture" where="artifact" size="full" mime="image/png" :name="`${template.value.title}.png`" alt="" :actions="false" />
       <span v-else-if="failed" class="none">No picture</span>
@@ -42,7 +42,8 @@ watch(() => `${props.template.id}:${String(props.template.version)}`, async () =
 </template>
 
 <style scoped>
-.thumb { position: relative; height: 11rem; overflow: hidden; background: var(--surface-2); pointer-events: none; }
+/* not named thumb: the app picture sizes itself by that name, and would be a small square in here */
+.glimpse { position: relative; height: var(--glimpse, 11rem); overflow: hidden; background: var(--surface-2); pointer-events: none; }
 /* drawn wide and made small, so text wraps as it does on a page */
 .paper { width: 250%; transform: scale(0.4); transform-origin: 0 0; }
 .document .paper { width: 210%; min-height: 26rem; margin: var(--space-3) 0 0 8%; padding: 2.5rem; background: var(--surface); box-shadow: 0 1px 8px rgb(0 0 0 / 14%); }
@@ -50,5 +51,8 @@ watch(() => `${props.template.id}:${String(props.template.version)}`, async () =
 /* a page fills its card, without its frame's own controls */
 .page :deep(.tools) { display: none; }
 .page :deep(.frame) { height: 28rem; border: 0; border-radius: 0; }
+/* all of a sheet's picture, no larger than it is */
+.sheet :deep(img) { max-height: var(--glimpse, 11rem); width: auto; margin: 0 auto; border-radius: 0; }
+.sheet :deep(.frame) { border-radius: 0; }
 .none { display: grid; height: 100%; place-items: center; color: var(--text-faint); font-size: var(--text-xs); }
 </style>

@@ -2,7 +2,7 @@
 /**
  * The files being imported on the Artifacts page, a card each: how far its upload is, that it is being read, then the
  * artifact it became with what the import kept, changed and left out (`ImportReport`) and what may be done next
- * (`ImportNext`), or why it was refused.
+ * (`ImportNext`), or why it was refused. One that became a template says which slots were found in it.
  */
 import type { RunId } from '@fnloom/core';
 import type { SharedComponents } from '@fnloom/sdk';
@@ -13,6 +13,13 @@ import { kindLabel } from './library.ts';
 
 defineProps<{ jobs: readonly ImportJob[]; components: Pick<SharedComponents, 'Badge' | 'Button' | 'Icon'> }>();
 const emit = defineEmits<{ open: [id: string]; remove: [id: number]; look: [run: RunId]; tidy: [artifact: { readonly id: string; readonly title: string }] }>();
+
+/** The slots a template has, in a line: the ones inside a list or group go with it. */
+function slotLine(slots: readonly string[]): string {
+  const names = slots.filter((path) => !/[.[]/.test(path));
+  if (names.length === 0) { return 'No slots found. Write {{name}} in its text where a value goes, or let the agent write it.'; }
+  return `${String(names.length)} ${names.length === 1 ? 'slot' : 'slots'} to fill: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${String(names.length - 8)} more` : ''}. Check their types in Template settings.`;
+}
 
 /** What a card says of a file on its way. */
 function progressWords(job: ImportJob): string {
@@ -34,6 +41,7 @@ function progressWords(job: ImportJob): string {
           <p class="name">{{ job.artifact?.title ?? job.name }}</p>
           <p v-if="job.state === 'done'" class="from">
             <component :is="components.Badge" v-if="job.artifact" tone="neutral">{{ kindLabel(job.artifact.kind) }}</component>
+            <component :is="components.Badge" v-if="job.keeps" tone="neutral">{{ job.keeps === 'look' ? 'Look only' : 'Template' }}</component>
             <span>from {{ job.name }}</span>
           </p>
           <p v-else-if="job.state === 'failed'" class="problem" role="alert">{{ job.problem }}</p>
@@ -52,9 +60,10 @@ function progressWords(job: ImportJob): string {
           />
         </div>
       </header>
+      <p v-if="job.keeps === 'both' && job.slots" class="slots report" data-testid="import-slots">{{ slotLine(job.slots) }}</p>
       <ImportReport v-if="job.report" :report="job.report" class="report" />
       <ImportNext
-        v-if="job.artifact && (job.waiting || canTidy(job.artifact.kind, job.name))" :waiting="job.waiting" :components="components" class="report"
+        v-if="job.artifact && job.keeps !== 'look' && (job.waiting || canTidy(job.artifact.kind, job.name, job.report))" :waiting="job.waiting" :components="components" class="report"
         @look="job.waiting && emit('look', job.waiting.run)" @tidy="emit('tidy', job.artifact)"
       />
     </li>
@@ -73,6 +82,7 @@ p { margin: 0; }
 .name { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .from { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .from > span { min-width: 0; }
+.slots { color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .problem { color: var(--danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s ease; }

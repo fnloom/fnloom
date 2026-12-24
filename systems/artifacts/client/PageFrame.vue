@@ -100,7 +100,7 @@ function loaded(event: Event): void {
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .spacer { flex: 1; }
 .note { color: var(--text-faint); font-size: var(--text-xs); }
-.frame { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; }
+.frame { width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
 .closed { display: grid; place-items: center; margin: 0; padding: var(--space-4); box-sizing: border-box; background: var(--surface-2); color: var(--text-muted); font-size: var(--text-sm); text-align: center; }
 .h-s .frame { height: 240px; }
 .h-m .frame { height: min(60dvh, 640px); }

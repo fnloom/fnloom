@@ -182,5 +182,5 @@ function logoOf(bytes: Uint8Array, own: LookFacts | undefined, limits: ImportLim
   const { logo } = own ?? {};
   const file = logo === undefined ? undefined : openZip(bytes, limits, (path) => path === logo.path)[logo.path];
   const picture = file === undefined ? undefined : pictures.add(file, 'the logo');
-  return logo === undefined || picture === undefined ? {} : { logo: { picture, corner: logo.corner } };
+  return logo === undefined || picture === undefined ? {} : { logo: { picture, corner: logo.corner, ...(logo.slot === undefined ? {} : { slot: logo.slot }) } };
 }

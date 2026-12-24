@@ -58,7 +58,7 @@ export type Inline =
   | { readonly kind: 'math'; readonly tex: string }
   /** A page number, or a mail-merge field by its name (a template's slot). */
   | { readonly kind: 'field'; readonly field: 'page' | 'pages' }
-  | { readonly kind: 'field'; readonly field: 'merge'; readonly name: string };
+  | { readonly kind: 'field'; readonly field: 'merge'; readonly name: string; /** How it writes its value, as a slot does (`date {} "D MMM YYYY"`). */ readonly format?: string; readonly look?: RunLook };
 
 export interface Heading {
   readonly kind: 'heading';
@@ -217,6 +217,8 @@ export interface LookHints {
   readonly page?: PageSetup;
   readonly header?: RunningLine;
   readonly footer?: RunningLine;
+  /** The merge fields in them, each `«name»` there, with how it writes its value ('' for as it is). */
+  readonly mergeFields?: Readonly<Record<string, string>>;
   /** The first page has a header and footer of its own (often none). */
   readonly differentFirstPage?: true;
   /** The text's own style has both edges straight. */
@@ -230,7 +232,7 @@ export interface LookHints {
   /** Slides show their numbers. */
   readonly slideNumbers?: true;
   /** A picture on every page or slide (`Picture.id`). */
-  readonly logo?: { readonly picture: string; readonly corner: LogoCorner };
+  readonly logo?: { readonly picture: string; readonly corner: LogoCorner; /** Its alt text, when that is a slot (`{{logo}}`). */ readonly slot?: string };
 }
 
 /** Where something sits on a slide, as parts (0 to 1) of its width and height. */

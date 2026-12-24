@@ -46,6 +46,6 @@ watch(() => JSON.stringify(props.embed), () => { void load(); }, { immediate: tr
 
 <style scoped>
 .widget { margin: 0; min-width: 0; }
-.note { margin: 0; padding: var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--text-dim); font-size: var(--text-sm); }
+.note { margin: 0; padding: var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-dim); font-size: var(--text-sm); }
 .problem { color: var(--danger); }
 </style>

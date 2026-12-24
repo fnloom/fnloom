@@ -4,7 +4,7 @@
  * by its form, by the agent, or copied, and an artifact saved as a template and taken off again.
  */
 import type { Json } from '@fnloom/core';
-import { APP_COMPONENTS, type PageHost, type RunOutcome, type SharedComponents, type SystemClient } from '@fnloom/sdk';
+import { APP_COMPONENTS, PAGE_HOST, type PageHost, type RunOutcome, type SharedComponents, type SystemClient } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -18,7 +18,8 @@ import UiTextarea from '../../../packages/web/src/ui/UiTextarea.vue';
 import type { ArtifactsContract } from '../shared/index.ts';
 import LibraryPage from './LibraryPage.vue';
 import { previewHost, TEMPLATES, type Held } from './preview/host.ts';
-import { draftProblem, draftsOf, filling, sampleSource, slotsOf, startSlots } from './templates.ts';
+import PictureInput from './PictureInput.vue';
+import { draftProblem, draftsOf, filling, formSlots, madeUp, previewOf, sampleSource, slotsOf, startSlots } from './templates.ts';
 
 const slot = (tag: string): Component => defineComponent({ props: ['title', 'emptyTitle', 'empty'], setup(props, { slots }) { return () => h(tag, { 'data-title': String(props['title'] ?? '') }, props['empty'] === true ? String(props['emptyTitle']) : slots['default']?.()); } });
 const Markdown = defineComponent((props: { source: string }) => () => h('div', { class: 'md' }, props.source), { props: ['source'] });
@@ -26,6 +27,7 @@ const Markdown = defineComponent((props: { source: string }) => () => h('div', {
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only the parts these pages draw
 const components = {
   Frame: slot('main'), LoadState: slot('section'), Icon: slot('i'), Badge: slot('em'), Image: defineComponent({ props: ['uri'], setup: (props) => () => h('img', { 'data-uri': String(props['uri']) }) }),
+  RecordPicker: defineComponent({ props: ['modelValue', 'type'], emits: ['update:modelValue'], setup: (props, { emit }) => () => h('button', { 'data-testid': 'record-picker', 'data-type': String(props['type']), onClick: () => { emit('update:modelValue', ['rec_01JIMG0000000000000000000']); } }) }),
   Markdown, Input: UiInput, Select: UiSelect, Textarea: UiTextarea, Button: UiButton, Banner: UiBanner, Form: GinForm,
 } as unknown as SharedComponents;
 
@@ -65,6 +67,24 @@ describe('slot rows', () => {
     expect(changed['props']).toMatchObject({ a: { type: { name: 'hub/LongText' } }, c: { type: { options: { values: { One: 'One', Two: 'Two' } } } } });
     expect(changed['props']).not.toHaveProperty('a.default');
     expect(draftsOf(undefined)).toEqual([]);
+  });
+
+  it('reads and writes sample values, and keeps the ones it has no field for', () => {
+    const slots = { name: 'obj', props: { who: { type: { name: 'text' } }, due: { type: { name: 'date' } }, fee: { type: { name: 'artifacts/Money' } }, tags: { type: { name: 'list', generic: { V: { name: 'text' } } } }, data: { type: { name: 'any' } },
+      items: { type: { name: 'list', generic: { V: { name: 'obj', props: { name: { type: { name: 'text' } }, qty: { type: { name: 'num' } } } } } } } } };
+    const had = { who: 'Ada', fee: 12.5, tags: ['a', 'b'], data: { x: 1 }, items: [{ name: 'One', qty: 1 }, { name: 'Two' }], gone: 1 };
+    const rows = draftsOf(slots, had);
+    expect(rows.map((row) => row.sample)).toEqual(['Ada', '', '12.5', 'a, b', '', '']);
+    const { gone: _gone, ...kept } = had;
+    expect(previewOf(rows, had)).toEqual(kept);
+    const set = (name: string, sample: string) => rows.map((row) => (row.name === name ? { ...row, sample } : row));
+    expect(previewOf(set('due', '2026-03-01'), had)).toMatchObject({ due: '2026-03-01' });
+    expect(previewOf(set('who', ''), had)).not.toHaveProperty('who');
+    expect(previewOf(rows.map((row) => (row.name === 'items' ? { ...row, fields: row.fields.map((field) => ({ ...field, sample: field.name === 'qty' ? '3' : field.sample })) } : row)), had)).toMatchObject({ items: [{ name: 'One', qty: 3 }, { name: 'Two' }] });
+    expect(draftProblem(set('due', 'soon'))).toContain('date like 2026-03-01');
+    expect(draftProblem(set('fee', 'much'))).toContain('number');
+    expect(previewOf(draftsOf(slots), undefined)).toBeUndefined();
+    expect(rows.slice(0, 3).map(madeUp)).toEqual(['Who', '2026-01-15', '100']);
   });
 
   it('says what stops a save', () => {
@@ -153,6 +173,66 @@ describe('using a template', () => {
   });
 });
 
+describe('using a look', () => {
+  const RAN = { ...WRITTEN, applied: ['type', 'colors'], skipped: ['logo: it has none, so yours stays'] };
+  it('puts a template\'s look on the open document, the words untouched, and takes it off again', async () => {
+    const { wrapper, ran, query, notes } = await page([LETTER], { outcome: (fn) => (fn === 'artifacts/apply_look' ? { ok: true, output: RAN } : { ok: true, output: null }) });
+    await wrapper.get('[data-testid=artifact-use-look]').trigger('click');
+    expect(query['look']).toBe('pick');
+    await flushPromises();
+    const choices = wrapper.findAll('[data-testid=look-choice]');
+    expect(choices.map((choice) => choice.get('.name').text())).toEqual(['Client invoice', 'Weekly report']);
+    await choices[0]?.trigger('click');
+    await flushPromises();
+    expect(ran).toEqual([{ fn: 'artifacts/apply_look', args: { id: LETTER, from: INVOICE, expect: 1 } }]);
+    expect(text(wrapper, 'look-put')).toMatch(/look of Client invoice now.*logo: it has none/s);
+    await wrapper.get('[data-testid=look-undo]').trigger('click');
+    await flushPromises();
+    expect(ran.at(-1)).toEqual({ fn: 'artifacts/revert', args: { id: LETTER, version: 1 } });
+    expect(notes).toEqual(['Taken off']);
+    expect(wrapper.find('[data-testid=look-put]').exists()).toBe(false);
+    await wrapper.get('[data-testid=look-close]').trigger('click');
+    expect(query['look']).toBe('');
+  });
+
+  it('says why one didn\'t go on, and isn\'t offered where a look means nothing', async () => {
+    const { wrapper } = await page([LETTER], { query: { look: 'pick' }, outcome: () => ({ ok: false, problem: 'It changed since.' }) });
+    await wrapper.get('[data-testid=look-choice]').trigger('click');
+    await flushPromises();
+    expect(text(wrapper, 'look-problem')).toContain('It changed since.');
+    for (const id of ['rec_01JTPL0000000000000000004', 'rec_01JTPL0000000000000000005']) { expect((await page([id])).wrapper.find('[data-testid=artifact-use-look]').exists()).toBe(false); }
+  });
+});
+
+describe('the picture input', () => {
+  const input = (modelValue: string | undefined, hosted: boolean, readonly = false) => mount(PictureInput, { props: { modelValue, problems: [], readonly }, global: { provide: { [APP_COMPONENTS]: components, ...(hosted ? { [PAGE_HOST]: previewHost([], components).host } : {}) } } });
+  it('takes one of the person\'s images, an address, or nothing', async () => {
+    const wrapper = input('hub://resources/uploads/a.png', true);
+    await flushPromises();
+    expect(wrapper.get('img').attributes('data-uri')).toBe('hub://resources/uploads/a.png');
+    await wrapper.get('[data-testid=picture-images]').trigger('click');
+    expect(wrapper.get('[data-testid=record-picker]').attributes('data-type')).toBe('images/Image');
+    await wrapper.get('[data-testid=record-picker]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-testid=picture-address]').trigger('click');
+    await wrapper.get('[data-testid=picture-typed] input').setValue(' hub://resources/uploads/b.png ');
+    await wrapper.get('[data-testid=picture-remove]').trigger('click');
+    expect(wrapper.emitted('update:modelValue')).toEqual([['images:rec_01JIMG0000000000000000000'], ['hub://resources/uploads/b.png'], [undefined]]);
+  });
+
+  it('says why a file is no picture, asks only for the address without a page, and shows it alone to read', async () => {
+    const wrapper = input(undefined, true);
+    const file = wrapper.get<HTMLInputElement>('[data-testid=picture-file]');
+    Object.defineProperty(file.element, 'files', { value: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] });
+    await file.trigger('change');
+    expect(wrapper.get('[data-testid=picture-problem]').text()).toContain('PNG');
+    const bare = input('', false);
+    expect(bare.find('[data-testid=picture-upload]').exists()).toBe(false);
+    expect(bare.find('[data-testid=picture-typed]').exists()).toBe(true);
+    expect(input('hub://resources/uploads/a.png', false, true).text()).toBe('hub://resources/uploads/a.png');
+  });
+});
+
 describe('saving as a template', () => {
   it('finds the slots, takes their types and words, and keeps them', async () => {
     const { wrapper, ran, query, notes } = await page([LETTER], { outcome: () => ({ ok: true, output: { ...WRITTEN, slots: [] } }) });
@@ -163,6 +243,7 @@ describe('saving as a template', () => {
       ['name', 'text'], ['start', 'date'], ['manager', 'obj'], ['manager.name', 'text'], ['sessions', 'list'], ['sessions.title', 'text'], ['sessions.time', 'text'], ['parking', 'bool'], ['fee', 'money'],
     ]);
     await rows[0]?.get('.asks input').setValue('Who joins');
+    await rows[0]?.get('.sample input').setValue('Bea');
     await rows[8]?.get('select').setValue('enum');
     expect(wrapper.get('[role=alert]').text()).toContain('fee its choices');
     expect(wrapper.get('[data-testid=template-save]').attributes('disabled')).toBeDefined();
@@ -179,7 +260,7 @@ describe('saving as a template', () => {
       args: {
         id: LETTER, expect: 1,
         template: {
-          uses: 'both', guide: 'Be warm.', category: 'letter',
+          uses: 'both', guide: 'Be warm.', category: 'letter', preview: { name: 'Bea' },
           slots: { props: { name: { docs: 'Who joins', type: { name: 'text' } }, fee: { type: { name: 'enum' } }, sessions: { type: { generic: { V: { props: { time: { type: { name: 'optional' } } } } } } } } },
         },
       },
@@ -187,6 +268,19 @@ describe('saving as a template', () => {
     expect(JSON.stringify(ran[0]?.args)).not.toContain('parking');
     expect(query['template']).toBe('');
     expect(notes).toEqual(['Saved as a template']);
+  });
+
+  it('asks for slots in plain words, keeping what the template says of them', () => {
+    const money = { name: 'artifacts/Money' };
+    const text = { type: { name: 'text' } };
+    expect(formSlots({ name: 'obj', props: {
+      fee: { type: { name: 'optional', generic: { T: money } } }, price: { docs: 'What it costs', type: money }, who: text,
+      rows: { type: { name: 'list', generic: { V: { name: 'obj', props: { photo: { type: { name: 'artifacts/Picture' } } } } } } },
+    } })).toEqual({ name: 'obj', props: {
+      fee: { docs: 'An amount, such as 1200.50.', type: { name: 'optional', generic: { T: money } } }, price: { docs: 'What it costs', type: money }, who: text,
+      rows: { type: { name: 'list', generic: { V: { name: 'obj', props: { photo: { docs: 'The picture shown there.', type: { name: 'artifacts/Picture' } } } } } } },
+    } });
+    expect(formSlots(undefined)).toBeUndefined();
   });
 
   it('shows a template with sample values, uses it, and stops it being one', async () => {

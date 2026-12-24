@@ -36,7 +36,7 @@ import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 import { wordSources } from './word-sources.ts';
 
 /** A picture for Word: PNG or JPEG bytes and its size in pixels. */
-export type DocxPicture = { readonly bytes: Uint8Array; readonly type: 'png' | 'jpg'; readonly width: number; readonly height: number; readonly caption?: string; readonly stamp?: string } | { readonly problem: string };
+export type DocxPicture = { readonly bytes: Uint8Array; readonly type: 'png' | 'jpg'; readonly width: number; readonly height: number; readonly caption?: string; readonly stamp?: string; /** The alt text it has whatever stands around it (a template's slot). */ readonly alt?: string } | { readonly problem: string };
 
 /** The pictures a document needs: fences by start offset, images by URL, and the maths Word can't hold as an equation by `display:tex` or `inline:tex`. */
 export interface DocxAssets {
@@ -219,6 +219,12 @@ const FLOAT_GAP = 13;
 /** The space inside a box, in twentieths of a point. */
 const BOX_PAD = 200;
 const ALIGN = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED } as const;
+
+/** The alt text of a picture: its own (a template's slot), else the one written with it. */
+function named({ alt: own }: Drawn, written = ''): { altText?: { title: string; description: string; name: string } } {
+  const alt = own ?? written;
+  return alt === '' ? {} : { altText: { title: alt, description: alt, name: alt } };
+}
 
 /** The converter over one tree. */
 class DocxWriter {
@@ -658,7 +664,7 @@ class DocxWriter {
     let tall = picture.height / 2;
     if (height !== undefined) { width = (picture.width / picture.height) * height; tall = height; }
     if (width > this.#widest) { tall = (tall * this.#widest) / width; width = this.#widest; }
-    return new ImageRun({ type: picture.type, data: picture.bytes, transformation: { width: Math.round(width), height: Math.round(tall) }, ...(alt === '' ? {} : { altText: { title: alt, description: alt, name: alt } }) });
+    return new ImageRun({ type: picture.type, data: picture.bytes, transformation: { width: Math.round(width), height: Math.round(tall) }, ...named(picture, alt) });
   }
 
   /** Maths as Word's own equation, else the picture made of it, else its LaTeX. */
@@ -969,7 +975,7 @@ function lookTitle(front: FrontMatter, look: DocLook, assets: DocxAssets): Parag
     const width = logo.width / 2;
     const height = logo.height / 2;
     const scale = Math.min(1, (LOGO_BOX.width * PIXELS) / width, (LOGO_BOX.height * PIXELS) / height);
-    out.push(new Paragraph({ alignment: look.titleAlign === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT, children: [new ImageRun({ type: logo.type, data: logo.bytes, transformation: { width: Math.round(width * scale), height: Math.round(height * scale) } })] }));
+    out.push(new Paragraph({ alignment: look.titleAlign === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT, children: [new ImageRun({ type: logo.type, data: logo.bytes, transformation: { width: Math.round(width * scale), height: Math.round(height * scale) }, ...named(logo) })] }));
   }
   if (front.title !== undefined) { out.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(front.title)] })); }
   if (front.subtitle !== undefined) { out.push(new Paragraph({ style: 'Subtitle', children: [new TextRun(front.subtitle)] })); }

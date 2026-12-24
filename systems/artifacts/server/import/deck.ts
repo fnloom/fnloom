@@ -9,6 +9,7 @@ import type { BlockContent, DefinitionContent, PhrasingContent, RootContent } fr
 import { stringify } from 'yaml';
 import { contrast, contrastOn, fillText, luminance, MIN_CONTRAST, mix, readFill, readPictureAlt, resolveLook, type Fill } from '../../shared/deck-look.ts';
 import { slideText } from '../deck/ops.ts';
+import { MARK } from '../marks.ts';
 import { slugOf, type DeckLayout, type SlideStyle } from '../deck/parse.ts';
 import { SLIDE_SIZES } from '../deck/typst.ts';
 import { cleanText, mathLine, phrasing, type InlineContext } from './inlines.ts';
@@ -234,7 +235,8 @@ class Writer {
 
   /** A slide's id: from its title, once in the deck. */
   #id(title: string, number: number): string {
-    const slug = slugOf(title);
+    // a slot in the title names nothing yet
+    const slug = slugOf(title.replace(MARK, ''));
     const base = slug === '' ? `s${String(number)}` : slug;
     let id = base;
     for (let count = 2; this.#ids.has(id); count += 1) { id = `${base}-${String(count)}`; }

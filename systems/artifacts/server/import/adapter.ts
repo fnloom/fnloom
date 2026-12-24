@@ -1,7 +1,7 @@
 /** What a parser's adapter is given and gives: the seam that lets one format change parsers. */
 import type { TableLook } from '../../shared/deck-look.ts';
 import type { ChartPart } from './charts.ts';
-import type { TableShape } from './docx-look.ts';
+import type { MergeFields, TableShape } from './docx-look.ts';
 import type { FieldLink } from './docx-refs.ts';
 import type { ImportLimits } from './limits.ts';
 import type { PictureStore } from './pictures.ts';
@@ -32,7 +32,7 @@ export interface SlideFacts {
 /** What reading the file's own parts found, for what the parser doesn't say. */
 export interface AdapterFacts {
   readonly tables?: readonly TableShape[];
-  readonly mergeFields?: ReadonlySet<string>;
+  readonly mergeFields?: MergeFields;
   readonly commented?: ReadonlyMap<string, string>;
   /** The file's equations as LaTeX, in order. */
   readonly equations?: readonly string[];

@@ -148,6 +148,10 @@ describe('a chat', () => {
     // a record's note on where a picture came from doesn't hand over the original
     expect([...filesHeld({ file: 'hub://resources/images/1.png', note: `kept from ${a}` })]).toEqual(['hub://resources/images/1.png']);
     expect([...filesHeld({ source: `![pic](${a}) {"src":"hub://resources/c.png"}` })]).toEqual(expect.arrayContaining([a, 'hub://resources/c.png']));
+    // a deck's or document's logo, and a slide's background, stand after their name
+    expect(filesHeld({ source: `---\ntitle: x\nlogo: ${a}\n---\n` }).has(a)).toBe(true);
+    expect(filesHeld({ source: `# One\n\n<!-- background: ${a} -->\n` }).has(a)).toBe(true);
+    expect(filesHeld({ source: `See the logo: ${a}` }).has(a)).toBe(false);
     expect([...filesShown(`![pic](${a}) and [link](hub://resources/b.txt) <img src="hub://resources/c.png">`)]).toEqual([a, 'hub://resources/c.png']);
     expect([...filesOfMessage(message([{ type: 'text', text: `[link](${a})` }], { role: 'assistant' }))]).toEqual([]);
   });

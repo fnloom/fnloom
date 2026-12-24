@@ -397,5 +397,10 @@ export function isBodyMarker(html: string): boolean {
   return /^<!--\s*column\s*-->$/i.test(html.trim()) || boxOpen(html) !== undefined || isBoxClose(html) || /^<!--\s*table\s*:/i.test(html.trim());
 }
 
+/** The height a slide drawn as HTML (720 px, less its padding) leaves for a picture, in its pixels: less a line of title when it has one. */
+export function pictureRoom(scale: number, titled: boolean): number {
+  return 720 - 48 - 58 - (titled ? Math.round(68 * scale) : 0);
+}
+
 /** A callout's marker at the start of a blockquote's text (`[!note]`, `[!tip] A title`). */
 export const CALLOUT_MARK = /^\[!(note|tip|important|warning|caution)\][ \t]*([^\n]*)\n?/i;

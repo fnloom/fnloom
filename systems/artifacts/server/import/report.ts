@@ -56,6 +56,7 @@ const THINGS = {
   'page-size': ['page size', 'page sizes'],
   spelling: ['spelling of another tool', 'spellings of other tools'],
   content: ['part of the file', 'parts of the file'],
+  'look-part': ['part of its look', 'parts of its look'],
 } as const satisfies Record<string, readonly [string, string]>;
 export type Thing = keyof typeof THINGS;
 

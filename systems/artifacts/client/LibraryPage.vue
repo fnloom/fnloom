@@ -2,7 +2,7 @@
 /**
  * The Artifacts page (`/s/artifacts/library`): the person's documents, diagrams, sheets, decks and pages, or the
  * shared library (`?library=shared`), searched by the hub (`?q=`) and filtered by kind (`?kind=`), newest change first.
- * Files dropped on the list, or picked with Upload, become artifacts (`importing.ts`), each with a card that says what
+ * Files dropped on the list, or picked with Upload, become artifacts (templates, on their tab) (`importing.ts`), each with a card that says what
  * its import kept and left out.
  * Each row stacks its title, its about (two lines at most) and a line with its kind, errors and when it changed.
  * `/s/artifacts/library/<id>` opens one in tabs (`?tab=`): View (the default), its live preview (a document as its exports
@@ -14,7 +14,8 @@
  *
  * The Templates tab (`?library=templates`) is a gallery of the person's templates and the shared ones, by category
  * (`?category=`); `/s/artifacts/library/use/<id>` makes an artifact from one (a form of its slots, or the agent). "Save as
- * template" on an open artifact is the slot editor (`?template=edit`); a template's View shows its sample values.
+ * template" on an open artifact is the slot editor (`?template=edit`); a template's View shows its sample values. "Use a
+ * look" puts a template's look on the open one (`?look=pick`, `UseLook`).
  */
 import type { ResourceUri } from '@fnloom/core';
 import type { PageViewOf } from '@fnloom/sdk';
@@ -24,10 +25,12 @@ import ArtifactPreview from './ArtifactPreview.vue';
 import { DOCUMENT_READER } from './document-frame.ts';
 import DocumentPages from './DocumentPages.vue';
 import ImportCards from './ImportCards.vue';
-import { Importer, IMPORT_EXTENSIONS, importHub, TIDY } from './importing.ts';
+import { Importer, IMPORT_EXTENSIONS, importHub, TIDY, type TemplateKeeps } from './importing.ts';
 import TemplateEditor from './TemplateEditor.vue';
 import TemplateGallery from './TemplateGallery.vue';
 import { sampleSource } from './templates.ts';
+import TemplateUpload from './TemplateUpload.vue';
+import UseLook from './UseLook.vue';
 import UseTemplate from './UseTemplate.vue';
 import { checkLine, downloadsOf, kindLabel, Library, libraryHub, type DownloadChoice, type LibraryScope, type Opened, type VersionRow } from './library.ts';
 
@@ -60,7 +63,7 @@ const tabOpen = computed(() => (templatesTab.value ? 'templates' : scope.value))
 const EMPTY: Readonly<Record<LibraryScope | 'templates', { title: string; body: string }>> = {
   mine: { title: 'No artifacts yet', body: 'Ask in a chat for a document, diagram, spreadsheet, slide deck or small web page to keep, or upload a file: Word, PowerPoint, Excel, PDF, Markdown and more.' },
   shared: { title: 'Nothing shared yet', body: 'Open one of your artifacts and Share it to put a copy here for everyone.' },
-  templates: { title: 'No templates yet', body: 'Open an artifact you make again and again and pick Save as template, or ask for one in a chat.' },
+  templates: { title: 'No templates yet', body: 'Open an artifact you make again and again and pick Save as template, upload your Word, PowerPoint or Excel template, or ask for one in a chat.' },
 };
 const ICONS: Readonly<Record<ArtifactKind, string>> = { document: 'file', diagram: 'graph', sheet: 'grid', deck: 'image', page: 'globe' };
 
@@ -86,7 +89,14 @@ watch(() => [search.value, kindFilter.value, scopeQuery.value, openId.value, use
 
 // ─── Importing files ───
 const importer = new Importer(importHub(view.host), () => { if (openId.value === undefined && useId.value === undefined) { void loadList(); } });
-const imports = importer.jobs;
+/** The files on their way that the tab shows: templates on theirs, the rest on the lists. */
+const imports = computed(() => importer.jobs.value.filter((job) => (job.keeps !== undefined) === templatesTab.value));
+/** Files that wait for what a template keeps of them (none yet when it is asked first). */
+const uploading = shallowRef<readonly File[] | undefined>(undefined);
+function takeTemplates(files: readonly File[], keeps: TemplateKeeps): void {
+  uploading.value = undefined;
+  void importer.add(files, keeps);
+}
 const picker = ref<HTMLInputElement | null>(null);
 /** Files are being dragged over the list. */
 const dragging = ref(false);
@@ -107,8 +117,6 @@ function picked(event: Event): void {
 function over(event: DragEvent): void {
   if (!carriesFiles(event)) { return; }
   event.preventDefault();
-  // a template is made from an artifact, never from a file: the pointer says a drop does nothing there
-  if (templatesTab.value) { if (event.dataTransfer !== null) { event.dataTransfer.dropEffect = 'none'; } return; }
   dragging.value = true;
 }
 function left(event: DragEvent): void {
@@ -120,7 +128,8 @@ function dropped(event: DragEvent): void {
   dragging.value = false;
   if (!carriesFiles(event)) { return; }
   event.preventDefault();
-  if (!templatesTab.value) { take(event.dataTransfer?.files); }
+  if (templatesTab.value) { uploading.value = [...event.dataTransfer?.files ?? []]; return; }
+  take(event.dataTransfer?.files);
 }
 
 function when(at: number): string {
@@ -269,6 +278,16 @@ const templateQuery = view.host.query.bind('template');
 const editing = computed(() => templateQuery.value === 'edit' && !readOnly.value);
 function useTemplate(id: string): void { view.host.go({ page: 'library', path: ['use', id] }); }
 function toTemplates(): void { view.host.go({ page: 'library', path: [], query: { library: 'templates' } }); }
+const lookQuery = view.host.query.bind('look');
+/** Whether the open one can take a look: a page's is its own CSS, a diagram's its lines. */
+const takesLook = computed(() => !readOnly.value && (opened.value?.value.kind === 'document' || opened.value?.value.kind === 'deck' || opened.value?.value.kind === 'sheet'));
+/** A look was put on, or taken off again: read the artifact as it is now. */
+async function lookChanged(checked: CheckResult | undefined): Promise<void> {
+  const current = opened.value;
+  if (current === undefined) { return; }
+  await loadOne(current.id);
+  check.value = checked;
+}
 /** A template's picture, drawn by the hub with its sample values. */
 const drawTemplate = async (id: string): Promise<ResourceUri> => (await library.render(id, 1)).uri;
 /** The slot editor saved: read the artifact again (the hub tidies what it keeps) and show its check. */
@@ -373,12 +392,14 @@ async function restore(from: number): Promise<void> {
         <div class="kinds" role="group" aria-label="Kind">
           <Button v-for="choice in KINDS" :key="choice.value" size="sm" :variant="(kindFilter.value ?? '') === choice.value ? 'secondary' : 'ghost'" :data-testid="`artifacts-kind-${choice.value || 'all'}`" @click="kindFilter.value = choice.value">{{ choice.label }}</Button>
         </div>
-        <template v-if="!templatesTab">
+        <Button v-if="templatesTab" size="sm" variant="primary" icon="upload" class="upload" title="Make a template from a Word, PowerPoint, Excel or other file. You can also drop it on this page." :aria-expanded="uploading !== undefined" data-testid="templates-upload" @click="uploading = uploading === undefined ? [] : undefined">Upload</Button>
+        <template v-else>
           <Button size="sm" variant="primary" icon="upload" class="upload" title="Word, PowerPoint, Excel, OpenDocument, RTF, EPUB, PDF, Markdown, HTML, CSV or Mermaid files. You can also drop them on this page." data-testid="artifacts-upload" @click="picker?.click()">Upload</Button>
           <input ref="picker" type="file" multiple hidden :accept="IMPORT_EXTENSIONS.join(',')" aria-label="Files to import" data-testid="artifacts-files" @change="picked">
         </template>
       </div>
-      <ImportCards v-if="imports.length > 0 && !templatesTab" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" @look="view.host.goRun($event)" @tidy="tidy" />
+      <TemplateUpload v-if="templatesTab && uploading !== undefined" :files="uploading" :components="view.host.components" @take="takeTemplates" @cancel="uploading = undefined" />
+      <ImportCards v-if="imports.length > 0" :jobs="imports" :components="{ Badge, Button, Icon }" @open="openItem" @remove="importer.remove($event)" @look="view.host.goRun($event)" @tidy="tidy" />
       <LoadState
         :loading="loading && !loaded" :problem="problem" :ready="loaded" :empty="loaded && items.length === 0" empty-icon="file"
         :empty-title="search.value.trim() !== '' ? `No ${templatesTab ? 'templates' : 'artifacts'} match` : EMPTY[tabOpen].title"
@@ -425,9 +446,10 @@ async function restore(from: number): Promise<void> {
         <Button v-else size="sm" variant="ghost" icon="users" :loading="sharing" data-testid="artifact-share" @click="share">Share</Button>
         <Button v-if="!readOnly" size="sm" variant="ghost" icon="clock" data-testid="artifact-versions" @click="showVersions">Versions</Button>
         <Button v-if="!readOnly" size="sm" variant="ghost" icon="layers" :disabled="changed" data-testid="artifact-save-template" @click="templateQuery.value = editing ? '' : 'edit'">{{ opened.value.template === undefined ? 'Save as template' : 'Template settings' }}</Button>
+        <Button v-if="takesLook" size="sm" variant="ghost" icon="palette" :disabled="changed" :aria-expanded="lookQuery.value === 'pick'" data-testid="artifact-use-look" @click="lookQuery.value = lookQuery.value === 'pick' ? '' : 'pick'">Use a look</Button>
         <Button v-if="opened.value.kind !== 'document'" size="sm" variant="ghost" icon="eye" :loading="pictureBusy" data-testid="artifact-render" @click="render">Exact look</Button>
         <Button
-          v-for="choice in downloadsOf(opened.value.kind)" :key="choice.id" size="sm" variant="ghost" icon="download"
+          v-for="choice in downloadsOf(opened.value.kind, opened.value.template !== undefined)" :key="choice.id" size="sm" variant="ghost" icon="download"
           :loading="downloading === choice.id" :data-testid="`artifact-download-${choice.id}`" @click="download(choice)"
         >
           {{ choice.label }}
@@ -435,6 +457,7 @@ async function restore(from: number): Promise<void> {
       </div>
       <p v-if="saveProblem !== ''" class="failed" role="alert">{{ saveProblem }}</p>
       <TemplateEditor v-if="editing" :key="`${opened.id}:${String(version)}`" :opened="opened" :version="version" :library="library" :host="view.host" @saved="templateSaved" @cancel="templateQuery.value = ''" />
+      <UseLook v-if="takesLook && lookQuery.value === 'pick'" :key="opened.id" :opened="opened" :version="version" :library="library" :host="view.host" :draw="drawTemplate" @changed="lookChanged" @close="lookQuery.value = ''" />
       <div v-if="check" class="check" :class="{ bad: check.errors > 0 }" data-testid="artifact-page-check">
         {{ checkLine(check) }}
         <ul v-if="check.problems.length > 0">
@@ -531,7 +554,7 @@ async function restore(from: number): Promise<void> {
 .check { margin-bottom: var(--space-3); color: var(--text-dim); font-size: var(--text-sm); }
 .check.bad { color: var(--danger); }
 .check ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
-.versions { margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.versions { margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); }
 .versions ul { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .versions li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 .versions .num { min-width: 2.5ch; font-weight: var(--weight-medium); }
@@ -544,12 +567,12 @@ async function restore(from: number): Promise<void> {
 .sample { padding-bottom: var(--space-1); }
 .label { color: var(--text-faint); font-size: var(--text-xs); }
 textarea {
-  width: 100%; min-height: 60vh; resize: vertical; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  width: 100%; min-height: 60vh; resize: vertical; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text); font: var(--text-sm) / 1.55 var(--font-mono, ui-monospace, monospace); tab-size: 2;
 }
 textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.sheet { min-height: 60vh; max-height: 80vh; overflow: auto; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.paper { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.sheet { min-height: 60vh; max-height: 80vh; overflow: auto; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.paper { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .grid-view { min-width: 0; }
 .exact { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .pager { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }

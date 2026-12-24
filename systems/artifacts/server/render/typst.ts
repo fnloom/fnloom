@@ -1,6 +1,6 @@
 /**
  * Typst, through its Node compiler (`@myriaddreamin/typst-ts-node-compiler`, a native addon: the system is hub-run, so
- * it may load one). One compiler per process with only bundled fonts; each compile maps its files (images, diagrams,
+ * it may load one). One compiler per process, with our own fonts and its own (`carried.ts`) ahead of the machine's; each compile maps its files (images, diagrams,
  * charts) into a fresh shadow folder and clears them after. A compile gives a PDF, the pages as SVG (Typst's plain
  * SVG stacks every page in one drawing, so it is cut into pages here), and its errors with where they are.
  */
@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { NodeCompiler } from '@myriaddreamin/typst-ts-node-compiler';
 import { z } from 'zod';
+import { carriedFonts, pinned } from './carried.ts';
 import { deckFonts, sansFonts } from './fonts.ts';
 
 /** One of the compiler's diagnostics, as far as it is read. */
@@ -45,9 +46,9 @@ const WORKSPACE = resolve('/fnloom-artifacts');
 
 let compiler: NodeCompiler | undefined;
 
-/** The one compiler, made on first use with Inter and the deck fonts beside Typst's own fonts. */
+/** The one compiler, made on first use with Inter, the deck fonts and Typst's own given to it, so none of the machine's stands in for one. */
 function typst(): NodeCompiler {
-  compiler ??= NodeCompiler.create({ workspace: WORKSPACE, fontArgs: [{ fontBlobs: [...sansFonts(), ...deckFonts()] }] });
+  compiler ??= NodeCompiler.create({ workspace: WORKSPACE, fontArgs: [{ fontBlobs: [...sansFonts(), ...deckFonts(), ...carriedFonts()] }] });
   return compiler;
 }
 
@@ -89,7 +90,7 @@ export function compileTypstHere(source: string, files: ReadonlyMap<string, Uint
   const c = typst();
   try {
     for (const [name, bytes] of files) { c.mapShadow(shadowPath(name), Buffer.from(bytes)); }
-    const result = c.compile({ mainFileContent: source });
+    const result = c.compile({ mainFileContent: pinned(source, sansFonts().slice(0, 1)) });
     const diagnostics = result.takeDiagnostics();
     const problems = diagnostics === null ? [] : problemsOf(source, diagnostics.shortDiagnostics);
     const doc = result.result;
