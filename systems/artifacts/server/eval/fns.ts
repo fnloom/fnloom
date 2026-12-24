@@ -72,7 +72,8 @@ function answerForm(asked: Asked): string {
 /** What one item's subagent is told. */
 export function itemCommand(asked: Asked, item: Item, lent: readonly Lent[]): string {
   return [
-    `Do one task for one item, a ${asked.what}, and answer for it.`,
+    // its first words are its name wherever it asks the person something, so they say which item it works on
+    `${JSON.stringify(item.at.replace(/\s+/g, ' ').slice(0, 40))}: do one task for this item, a ${asked.what}, and answer for it.`,
     taskText(asked),
     '<fns>', ...lent.map((fn) => `- ${fn.name}: ${fn.description}`), '</fns>',
     `These are all the fns you may use, and they are in your tools already: call them directly, as your first step where the task needs one, without searching for or loading fns, context or guides first. They really run. Call only what the task needs, and at most ${String(MOST_CALLS)} times in all. Never make a call that changes or sends something a second time, also when it failed.`,
@@ -205,6 +206,7 @@ export async function evaluateWithFns(ctx: EvalCtx & { readonly fns: Pick<FnCall
   }
   const cap = agreed === undefined ? limit : capFor(agreed);
   const before = answers.size + failed.size;
+  ctx.progress.set(before / Math.max(1, items.length), `Did ${String(before)} of ${String(items.length)}, calling ${names}`);
   const got = await ask(open, {
     step, signal: ctx.signal, cap, each: true,
     progress: (done) => { ctx.progress.set((done + before) / Math.max(1, items.length), `Did ${String(done + before)} of ${String(items.length)}`); },
