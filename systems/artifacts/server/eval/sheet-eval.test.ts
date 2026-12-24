@@ -107,6 +107,7 @@ describe('sheet_eval', { timeout: 60_000 }, () => {
     made.rule = (text, field, by) => { if (by === 'decide') { throw new Error('400 not a call I take'); } return rule(text, field, by) ?? 'Delivery'; };
     const all = await made.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'About?', options: OPTIONS });
     expect(all.result).toMatchObject({ complete: true, answered: 3, failed: [], models: ['Test chat'], rechecked: 0 });
+    expect(all.result.says).toContain('Test chat answered 3 of them because Test decide, which an admin set for decisions, could not: ');
     made.rule = (text, field, by) => (by === 'decide' && text.includes('odd') ? undefined : rule(text, field, by) ?? 'Price');
     const one = await made.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'About?', options: OPTIONS, fresh: true });
     expect(one.result).toMatchObject({ complete: true, answered: 3, failed: [], models: ['Test decide', 'Test chat'] });

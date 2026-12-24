@@ -67,6 +67,8 @@ export interface EvalDone {
   readonly rechecked: number;
   readonly cost: number;
   readonly models: readonly string[];
+  /** What the decision model could not do and the model that writes did instead, with why. */
+  readonly passedOn?: { readonly items: number; readonly from: string; readonly to: string; readonly why: string };
   /** After a sample: how many items are left and what they should cost. */
   readonly rest?: { readonly items: number; readonly cost?: number };
   readonly waiting?: WaitingValue;
@@ -230,11 +232,15 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
   const undone: readonly Item[] = behind === undefined || ctx.signal.aborted || first.stopped === 'cost' || (!behind.unsure && first.answers.size > 0) ? [] : [...first.failed.keys()];
   const doubtful = [...(stronger === undefined || first.stopped !== undefined ? [] : [...first.answers].filter(([, answer]) => unsure(asked, answer)).map(([item]) => item)), ...undone];
   let [spent, rechecked] = [first.cost, 0];
+  let passedOn: EvalDone['passedOn'];
   if (behind !== undefined && doubtful.length > 0) {
-    if (undone.length > 0) { ctx.log.warn('artifacts.eval.passed-on', { items: undone.length, from: model.name, to: behind.model.name, problem: [...first.failed.values()][0]?.why ?? '' }); }
+    const why = [...first.failed.values()][0]?.why ?? '';
+    if (undone.length > 0) { ctx.log.warn('artifacts.eval.passed-on', { items: undone.length, from: model.name, to: behind.model.name, problem: why }); }
     const second = await ask(doubtful, { step: behind.step, signal: ctx.signal, cap: cap - spent, progress: progress(0.85, 0.15, 'Checked again') });
     spent += second.cost;
     rechecked = [...second.answers.keys()].filter((item) => answers.has(item)).length;
+    const did = undone.filter((item) => second.answers.has(item)).length;
+    if (did > 0) { passedOn = { items: did, from: model.name, to: behind.model.name, why }; }
     if (second.answers.size > 0) {
       if (answers.size === remembered) { names.pop(); }
       names.push(behind.model.name);
@@ -256,7 +262,7 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
   // it stopped as nothing worked: not so when the other model did it
   const stopped = first.stopped === 'error' && first.failed.size === 0 ? undefined : first.stopped;
   ctx.log.info('artifacts.eval', { fn: work.fn, items: open.length, cost: spent, rechecked, failed: first.failed.size, stopped: stopped ?? null });
-  const done: EvalDone = { ...base, answers, failed: first.failed, left: first.left, rechecked, cost: spent, ...(stopped === undefined ? {} : { stopped }), ...rest };
+  const done: EvalDone = { ...base, answers, failed: first.failed, left: first.left, rechecked, cost: spent, ...(passedOn === undefined ? {} : { passedOn }), ...(stopped === undefined ? {} : { stopped }), ...rest };
   if (first.stopped !== 'cost') { return done; }
   const left = estimate(unique([...first.left]), step, stronger?.step);
   const what = `${work.title}: the ${String(first.left.size)} left`;
