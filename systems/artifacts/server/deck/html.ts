@@ -6,7 +6,7 @@
  * panels, callouts and table looks match the PDF's; notes are left out.
  */
 import type { Root, RootContent } from 'mdast';
-import { boxColors, calloutColors, panelLook, titleOn, type Fill, type Look } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, panelLook, pictureRoom, titleOn, type Fill, type Look } from '../../shared/deck-look.ts';
 import { escapeHtml, htmlBody, type HtmlAssets } from '../markdown/html.ts';
 import type { Embeds } from '../pipeline.ts';
 import { fontFaceCss, type Italics } from '../render/fonts.ts';
@@ -69,11 +69,12 @@ function slideSection(made: MadeSlide, index: number, front: DeckFront, logo: st
   let body = many
     ? `<div class="columns" style="grid-template-columns: repeat(${String(count)}, 1fr)">${[...columns.slice(0, count - 1), columns.slice(count - 1).join('\n')].map((column) => `<div>${column}</div>`).join('')}</div>`
     : `<div class="body">${columns.join('\n')}</div>`;
-  // inline pictures at the size their alt text gives
+  // inline pictures at the size their alt text gives, but never taller than the slide has room for under its title
+  const room = `max-height: ${String(pictureRoom(look.scale, design.title !== undefined))}px; object-fit: contain`;
   for (const [url, spec] of design.sizes) {
     const image = assets.images.get(url);
     if (image === undefined || 'problem' in image) { continue; }
-    const style = spec.width !== undefined ? `width: ${String(spec.width)}px; max-height: none` : spec.height !== undefined ? `height: ${String(spec.height)}px; width: auto; max-height: none` : 'width: 100%; max-height: none';
+    const style = spec.width !== undefined ? `width: ${String(spec.width)}px; ${room}` : spec.height !== undefined ? `height: ${String(spec.height)}px; width: auto; ${room}` : `width: 100%; ${room}`;
     body = body.split(`<img src="${image.dataUrl}"`).join(`<img style="${style}" src="${image.dataUrl}"`);
   }
   const picture = (url: string | undefined): string | undefined => {

@@ -13,7 +13,7 @@ import { parseSlide } from '../markdown/parse.ts';
 import type { Outside } from '../pipeline.ts';
 import { slideDesign } from './design.ts';
 import { checkDeck, insertSlide, makeDeckFile, parseDeck, readSlide, replaceSlide, setDeckBrand, setDeckStyle } from './index.ts';
-import { makeSlides } from './make.ts';
+import { makeSlides, placedSize } from './make.ts';
 import { dropDanglingOverrides, dropUndefinedAxisIds } from './pptx-tidy.ts';
 import { compileTypst } from '../render/offload.ts';
 import { deckTypst } from './typst.ts';
@@ -202,6 +202,11 @@ describe('the look and the slide dialect', () => {
     expect(readPictureAlt('bg right:40% contain A hill')).toEqual({ bg: true, side: 'right', share: 0.4, fit: 'contain', alt: 'A hill' });
     expect(readPictureAlt('bg fit')).toMatchObject({ bg: true, fit: 'contain' });
     expect(readPictureAlt('w:400 Team')).toEqual({ bg: false, width: 400, alt: 'Team' });
+    // a size it was given holds, except where the slide has no room for it: then it shrinks whole
+    const budget = { width: 800, height: 300 };
+    expect(placedSize({ width: 400, height: 400 }, { width: 800 }, budget, 400)).toEqual({ width: 400, height: 400 });
+    expect(placedSize({ width: 400, height: 200 }, { width: 800 }, budget, 400)).toEqual({ width: 600, height: 300 });
+    expect(placedSize({ width: 400, height: 400 }, { height: 800 }, budget, 400)).toEqual({ width: 400, height: 400 });
     expect(readPictureAlt('right Team')).toEqual({ bg: false, alt: 'right Team' });
     expect(readPictureAlt('fit')).toEqual({ bg: false, grow: true, alt: '' });
   });
@@ -582,7 +587,7 @@ Two
     expect(html).toContain('class="callout callout-tip"');
     expect(html).toContain('class="box plain-links"');
     expect(html).toContain('class="table table-striped"');
-    expect(html).toContain('<img style="width: 300px; max-height: none"');
+    expect(html).toContain('<img style="width: 300px; max-height: 536px; object-fit: contain"');
     expect(html).toContain('<span class="footer">ACME review</span>');
     expect(html).toContain('class="logo logo-bottom-left"');
     expect((html.match(/class="footer"/g) ?? []).length).toBe(9);

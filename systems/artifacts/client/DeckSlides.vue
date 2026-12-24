@@ -9,7 +9,7 @@
  * look of a slide (Typst's own, as in the PDF and PNG) is the page's Exact look.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { titleOn } from '../shared/deck-look.ts';
+import { pictureRoom, titleOn } from '../shared/deck-look.ts';
 import { cssFill, type SlideView, type ViewBlock } from './deck-view.ts';
 import { deckSlides } from './library.ts';
 
@@ -56,6 +56,7 @@ function faceStyle(view: SlideView): Record<string, string> {
     '--deck-stripe': look.stripe,
     '--deck-scale': String(look.scale),
     '--deck-basis': String(basis.value),
+    '--deck-room': String(pictureRoom(look.scale, view.title !== '')),
     // the app's other colours (a chart's, a button's) follow the slide's light or dark, not the page's
     colorScheme: look.dark ? 'dark' : 'light',
     '--surface': look.base,
@@ -194,7 +195,7 @@ function branded(layout: string): boolean {
 .layout-agenda .column :deep(ul), .layout-agenda .column :deep(ol) { list-style: none; counter-reset: agenda; padding: 0; }
 .layout-agenda .column :deep(li) { counter-increment: agenda; display: flex; align-items: center; gap: 0.55em; margin: 0 0 0.5em; }
 .layout-agenda .column :deep(li)::before { content: counter(agenda); flex: none; display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--deck-accent); color: var(--deck-on-accent); font-size: 0.8em; font-weight: 700; }
-/* as tall as the exported slide lets a picture be, so it never covers the title however small the slide is drawn */
+/* as tall as the exported slide lets a picture be, however small the slide is drawn */
 .slide .face .content :deep(img) { max-height: calc(380 / var(--deck-basis) * 100cqw); }
 .picture { position: absolute; top: 0; bottom: 0; overflow: hidden; }
 .backdrop { left: 0; right: 0; }
@@ -215,7 +216,7 @@ function branded(layout: string): boolean {
 .table-minimal :deep(th) { background: none; border-bottom: 2px solid currentColor; }
 .table-grid :deep(td), .table-grid :deep(th) { border: 1px solid var(--border); }
 .table-accent-header :deep(th) { background: var(--deck-accent); color: var(--deck-on-accent); }
-.slide .face .sized :deep(img) { width: 100%; height: auto; max-height: none; }
+.slide .face .sized :deep(img) { width: 100%; height: auto; max-height: calc(var(--deck-room) / var(--deck-basis) * 100cqw); object-fit: contain; }
 .footer, .page { position: absolute; bottom: 1.3cqw; color: var(--text-dim); font-size: calc(16 * var(--deck-scale) / var(--deck-basis) * 100cqw); }
 .footer { left: 5cqw; }
 .footer.shifted { left: 16cqw; }

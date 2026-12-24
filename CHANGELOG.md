@@ -128,6 +128,8 @@ same version.
 - An import of a presentation names the shapes without words it leaves out, and under **Check against the file** the slides
   drawn with boxes of their own; one of a spreadsheet names there the formulas that come to something else than the file says.
 - A chart fence takes `"asOf": false`, which leaves out the "data as of" line; imported charts have it.
+- A picture given a width on a slide is made smaller when it would cover the slide's title or footer (it did on the page and in
+  PDF, PNG and HTML; PowerPoint files were right).
 - A deck exported to PowerPoint has real title placeholders (its outline view and screen readers find them), and its
   pictures carry their descriptions.
 - A sheet's chart whose first column is years or dates is drawn as a chart; it was drawn as a table.

@@ -8,6 +8,7 @@
 import type { ResultTable } from '@fnloom/core';
 import type { z } from 'zod';
 import { chartLook, type ChartLook } from '@fnloom/system-widgets';
+import { pictureRoom } from '../../shared/deck-look.ts';
 import { SheetChartFence, readWidgetFence } from '../../shared/embeds.ts';
 import type { ParsedDoc } from '../markdown/parse.ts';
 import { parseSlide, walkTree } from '../markdown/parse.ts';
@@ -74,12 +75,12 @@ export function fit(size: { width: number; height: number }, budget: { width: nu
   return Math.min(most, budget.width / Math.max(1, size.width), budget.height / Math.max(1, size.height));
 }
 
-/** A picture's size in points as a slide's flow draws it: its own words (w:, h:, fit), else fitted to the room. */
-export function placedSize(pixels: { width: number; height: number }, spec: { width?: number | undefined; height?: number | undefined; grow?: boolean | undefined } | undefined, budget: { width: number; height: number }): { width: number; height: number } {
+/** A picture's size in points as a slide's flow draws it: its own words (w:, h:, fit), else fitted to the budget; never taller than `room`. */
+export function placedSize(pixels: { width: number; height: number }, spec: { width?: number | undefined; height?: number | undefined; grow?: boolean | undefined } | undefined, budget: { width: number; height: number }, room = Number.POSITIVE_INFINITY): { width: number; height: number } {
   const size = { width: pixels.width * PT, height: pixels.height * PT };
   const aspect = size.height / Math.max(1, size.width);
-  if (spec?.width !== undefined) { const width = Math.min(spec.width * PT, budget.width); return { width, height: width * aspect }; }
-  if (spec?.height !== undefined) { const height = spec.height * PT; const width = Math.min(height / Math.max(0.01, aspect), budget.width); return { width, height: width * aspect }; }
+  if (spec?.width !== undefined) { const width = Math.min(spec.width * PT, budget.width, room / Math.max(0.01, aspect)); return { width, height: width * aspect }; }
+  if (spec?.height !== undefined) { const height = Math.min(spec.height * PT, room); const width = Math.min(height / Math.max(0.01, aspect), budget.width); return { width, height: width * aspect }; }
   const scale = fit(size, budget, spec?.grow === true ? Number.POSITIVE_INFINITY : 1);
   return { width: size.width * scale, height: size.height * scale };
 }
@@ -93,6 +94,7 @@ async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, f
   };
   const span = textSpan(front.size, made.design);
   const budget = pictureBudget(made.slide.layout, front.size, made.design.title !== undefined, flowPictures(made.design), span.width);
+  const room = pictureRoom(lookOf(front).scale, made.design.title !== undefined) * PT;
   const fences = new Map<number, Asset>();
   for (const [offset, drawn] of made.embeds.fences) {
     if ('problem' in drawn) { fences.set(offset, drawn); continue; }
@@ -106,7 +108,7 @@ async function slideAssets(made: MadeSlide, front: DeckFront, raster: boolean, f
   for (const [url, read] of made.embeds.images) {
     const asset = await pictureAsset(url, read, map, raster);
     if ('problem' in asset) { images.set(url, asset); continue; }
-    const size = placedSize({ width: asset.width / PT, height: asset.height / PT }, made.design.sizes.get(url), budget);
+    const size = placedSize({ width: asset.width / PT, height: asset.height / PT }, made.design.sizes.get(url), budget, room);
     images.set(url, { ...asset, ...size });
   }
   const placed = (url: string | undefined): Asset | undefined => (url === undefined ? undefined : images.get(url));
