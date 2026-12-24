@@ -85,4 +85,6 @@ export interface Asked {
   readonly fields: readonly Field[];
   /** What the items are, for the model: "row of a sheet", "slide". */
   readonly what: string;
+  /** A ranking: the highest are listed first, this many. */
+  readonly top?: number;
 }

@@ -37,7 +37,7 @@ import {
 } from './types.ts';
 
 import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
-import { EVAL_ARGS, EVAL_RESULT, EVAL_USE, EvalNotes, Waiting } from './eval.ts';
+import { EVAL_ARGS, EVAL_RESULT, EVAL_USE, EvalNotes, REWRITE_RESULT, Waiting } from './eval.ts';
 import { artifactsEvents } from './events.ts';
 
 export * from './config.ts';
@@ -140,6 +140,8 @@ const ImportReportShape = g.obj({
   pictures: g.field(g.num({ min: 0, whole: true }), { docs: 'How many pictures were kept as hub resources.' }),
 });
 export type WaitingValue = Infer<typeof Waiting>;
+/** What doc_rewrite and deck_rewrite answer. */
+const RewriteResult = g.obj({ ...REWRITE_RESULT, artifact: ArtifactView, check: g.optional(Check) });
 /** What model work on a document answers beside the document. */
 const ModelWork = {
   artifact: ArtifactView, check: Check,
@@ -802,6 +804,33 @@ export const artifacts = system('artifacts', {
         ungrouped: true,
         tags: ['artifacts', 'write'],
       }),
+      doc_rewrite: fn({
+        group: 'documents',
+        description: 'Rewrite every section of a document, or a range of them, by one instruction: translate it, change its tone or its reader, tighten it, fix its spelling, use one word for a thing throughout. A model does each section on its own, and all of it lands as one change.',
+        instructions: [
+          'Use it when the same change goes for the whole document or many sections: it is faster than reading and replacing each yourself, and doesn\'t fill your chat. For one section, or a change that needs you to think about how they fit together, use artifacts/doc_replace_section; for exact words use artifacts/edit.',
+          'Each section is rewritten alone, seeing only your `instructions` and its own text, so say everything it needs: the reader, the tone, the language, what words to use for what.',
+          'Diagrams, widgets, code, pictures, formulas, links\' addresses, ids, headings\' levels and a template\'s slots stay as they are, and so do pictures\' captions. A rewrite with a number or link that is neither in the section nor in your instructions is refused: that section stays as it was and is listed in `failed`.',
+          'A section the person changed meanwhile isn\'t written over; it is listed in `moved`. One undo takes all of it back. Over the admin\'s cost limit it answers `waiting` instead: tell the person the cost and end your turn. Read `complete` before you say it is done.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          instructions: g.field(g.text({ minLength: 1, maxLength: 20_000 }), { docs: 'What to change in every section, for a model that sees nothing else of what you know.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first section, from 1 (`n` in artifacts/doc_outline).' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last section, included.' }),
+          fresh: g.field(g.optional(g.bool()), { docs: 'Rewrite anew what was rewritten by the same instructions before (usually that is used again, for free).' }),
+        }),
+        returns: RewriteResult,
+        undo: Before,
+        progress: linear,
+        examples: [
+          { args: { id: 'rec_01JDOC0000000000000000000', instructions: 'Translate into Spanish (Spain), formal "usted". Keep product names in English.' } },
+          { args: { id: 'rec_01JDOC0000000000000000000', instructions: 'Rewrite for someone new to the subject: short sentences, and explain each term where it first comes up.', start: 2, end: 5 } },
+        ],
+        status: phases('Rewriting {args.id}…', 'Rewrote {output.artifact.title}', 'The rewrite failed', 'Rewriting documents'),
+        effects: WRITE,
+        tags: ['artifacts', 'write'],
+      }),
       doc_insert: fn({
         group: 'documents',
         description: 'Insert Markdown into a document: at its start, at its end, or after a section (and its sub-sections). Returns the new version and its check.',
@@ -1420,6 +1449,34 @@ export const artifacts = system('artifacts', {
         status: phases('Rewriting slide {args.slide}…', 'Rewrote slide {args.slide}', 'Rewriting slide {args.slide} failed', 'Rewriting slides'),
         effects: WRITE,
         ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      deck_rewrite: fn({
+        group: 'decks',
+        description: 'Rewrite every slide of a deck, or a range of them, by one instruction: translate it, change its tone or its reader, tighten it, fix its spelling, use one word for a thing throughout. A model does each slide on its own, and all of it lands as one change.',
+        instructions: [
+          'Use it when the same change goes for the whole deck or many slides: it is faster than reading and replacing each yourself, and doesn\'t fill your chat. For one slide, or a change that needs you to think about how they fit together, use artifacts/deck_replace_slide; for exact words use artifacts/edit.',
+          'Each slide is rewritten alone, seeing only your `instructions` and its own text, so say everything it needs: the reader, the tone, the language, what words to use for what.',
+          'Diagrams, widgets, code, pictures, formulas, links\' addresses, ids, the layout and a template\'s slots stay as they are, and so do pictures\' captions. A rewrite with a number or link that is neither in the slide nor in your instructions is refused: that slide stays as it was and is listed in `failed`.',
+          'A slide the person changed meanwhile isn\'t written over; it is listed in `moved`. One undo takes all of it back. Over the admin\'s cost limit it answers `waiting` instead: tell the person the cost and end your turn. Read `complete` before you say it is done.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          instructions: g.field(g.text({ minLength: 1, maxLength: 20_000 }), { docs: 'What to change in every slide, for a model that sees nothing else of what you know.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first slide, from 1 (`n` in artifacts/deck_outline).' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last slide, included.' }),
+          notes: g.field(g.optional(g.bool()), { docs: 'Rewrite the speaker notes too (default false: they stay as they are).' }),
+          fresh: g.field(g.optional(g.bool()), { docs: 'Rewrite anew what was rewritten by the same instructions before (usually that is used again, for free).' }),
+        }),
+        returns: RewriteResult,
+        undo: Before,
+        progress: linear,
+        examples: [
+          { args: { id: 'rec_01JDEC0000000000000000000', instructions: 'Make every bullet at most eight words. Keep the titles.' } },
+          { args: { id: 'rec_01JDEC0000000000000000000', instructions: 'Rewrite for someone new to the subject: short sentences, and explain each term where it first comes up.', start: 2, end: 5 } },
+        ],
+        status: phases('Rewriting {args.id}…', 'Rewrote {output.artifact.title}', 'The rewrite failed', 'Rewriting decks'),
+        effects: WRITE,
         tags: ['artifacts', 'write'],
       }),
       deck_insert_slide: fn({

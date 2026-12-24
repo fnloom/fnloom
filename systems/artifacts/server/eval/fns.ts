@@ -13,7 +13,7 @@ import { modelFor, type EvalModel } from './models.ts';
 import { itemTokens, tokensOf } from './pack.ts';
 import { fenced, legal, taskText, writtenStep } from './steps.ts';
 import type { Answer, Asked, Item, ItemCall, Packed, Step, Tokens, Unanswered } from './types.ts';
-import { noModel, propose, type EvalCtx, type EvalDone, type EvalSetup, type EvalWork } from './work.ts';
+import { noModel, propose, summing, type EvalCtx, type EvalDone, type EvalSetup, type EvalWork } from './work.ts';
 
 /** The most rounds of fn calls one item gets, the most calls of a model, and how long it may take. */
 const LIMITS = { maxSteps: 12, maxCalls: 24, timeout: 10 * 60_000 } as const;
@@ -63,6 +63,7 @@ export async function lentFns(names: readonly string[], fns: Pick<FnCalls, 'getF
 function answerForm(asked: Asked): string {
   const [first, ...more] = asked.fields;
   if (first !== undefined && more.length === 0) {
+    if (first.levels !== undefined) { return 'Your last message is only a number from 0 (the lowest level) to 100 (the highest); use the whole range between levels.'; }
     return first.options === undefined ? 'Your last message is only the answer itself, without how you got it.' : 'Your last message is exactly one of the options, as it is written there, and nothing else.';
   }
   return `Your last message is only a JSON object with an answer for each name: {${asked.fields.map((field) => `${JSON.stringify(field.name)}: ${field.options === undefined ? '"…"' : '"one of its options"'}`).join(', ')}}.`;
@@ -87,6 +88,7 @@ export function answersOf(asked: Asked, text: string): Record<string, string | n
   const [first, ...more] = asked.fields;
   if (first === undefined) { return undefined; }
   if (more.length === 0) {
+    if (first.levels !== undefined) { const score = /^\d+(?:\.\d+)?$/.test(plain) ? legal(first, Number(plain)) : undefined; return score === undefined ? undefined : { [first.name]: score }; }
     const value = legal(first, plain) ?? (first.options === undefined ? undefined : legal(first, plain.replace(/^["'*]+|["'*.]+$/g, '')));
     return value === undefined ? undefined : { [first.name]: value };
   }
@@ -189,7 +191,8 @@ export async function evaluateWithFns(ctx: EvalCtx & { readonly fns: Pick<FnCall
   const remembered = answers.size;
   const open = items.filter((item) => !answers.has(item) && !failed.has(item));
   const base = { asked: items, remembered, rechecked: 0, models: [model.name], fns: true as const };
-  const guess = step.cost(open);
+  const [asking, after] = [step.cost(open), summing(ai, setup.models, work)];
+  const guess = asking === undefined || after === undefined ? undefined : asking + after;
   const limit = setup.askOver;
   const agreed = setup.spend.agreed(ctx.run.id);
   const names = lent.map((fn) => fn.name).join(', ');

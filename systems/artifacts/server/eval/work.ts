@@ -13,6 +13,7 @@ import { ask, type AskedOf } from './engine.ts';
 import { hashOf, type EvalMemory } from './memory.ts';
 import { EVAL_ROLES, modelFor, type EvalModel, type EvalRole } from './models.ts';
 import { decidable, decideStep, taskText, writtenStep } from './steps.ts';
+import { summaryCost, sumUp } from './summary.ts';
 import type { Answer, Asked, Item, Step, Unanswered } from './types.ts';
 
 /** Under this likelihood a decision model's pick is asked again of the model that writes. */
@@ -43,6 +44,10 @@ export interface EvalWork {
   /** Only this many, to see how the answers look. */
   readonly sample?: number | undefined;
   readonly fresh?: boolean | undefined;
+  /** What one text over all the answers should say. */
+  readonly summary?: string | undefined;
+  /** Another way to answer than a decision or a packed answer (a rewrite), by the text model. */
+  readonly by?: ((ai: HarnessAi, model: EvalModel) => Step) | undefined;
   /** The fn and the args a run of it is proposed with, when the person has to agree to the cost. */
   readonly fn: string;
   readonly args: Json;
@@ -67,6 +72,8 @@ export interface EvalDone {
   readonly waiting?: WaitingValue;
   /** Its items could call fns, so nothing of it is kept for another call. */
   readonly fns?: true;
+  /** One text over all the answers, or why there is none though it was asked for. */
+  readonly summary?: { readonly text: string } | { readonly problem: string };
 }
 
 /** The items' unique contents. */
@@ -130,6 +137,34 @@ function stepsFor(ai: HarnessAi, asked: Asked, pictures: boolean, set: EvalSetup
   return written ?? { missing: noModel(role) };
 }
 
+/** The text model with a step of its own. */
+function writtenBy(ai: HarnessAi, by: NonNullable<EvalWork['by']>, set: EvalSetup['models']): { step: Step; model: EvalModel; stronger?: undefined } | { missing: string } {
+  const model = modelFor(ai, 'text', set);
+  return model === undefined ? { missing: noModel('text') } : { step: by(ai, model), model };
+}
+
+/** What summing up should cost; 0 when it isn't asked for. */
+export function summing(ai: HarnessAi, set: EvalSetup['models'], work: Pick<EvalWork, 'summary' | 'items' | 'sample'>): number | undefined {
+  const model = work.summary === undefined || work.sample !== undefined ? undefined : modelFor(ai, 'text', set);
+  return model === undefined ? 0 : summaryCost(model, work.items.length);
+}
+
+/** An eval with its answers summed up, when that was asked for and everything it can have is there. */
+export async function summed(ctx: EvalCtx, setup: EvalSetup, work: EvalWork, done: EvalDone): Promise<EvalDone> {
+  if (work.summary === undefined || work.sample !== undefined || done.waiting !== undefined || ctx.signal.aborted || done.answers.size === 0) { return done; }
+  const ai = await ctx.ai();
+  const model = modelFor(ai, 'text', setup.models);
+  if (model === undefined) { return { ...done, summary: { problem: noModel('text') } }; }
+  ctx.progress.set(1, 'Summing up');
+  try {
+    const { text, cost } = await sumUp(ai, model, work.asked, work.summary, done, ctx.signal);
+    return { ...done, cost: done.cost + cost, models: [...new Set([...done.models, model.name])], summary: text === '' ? { problem: 'the model wrote nothing' } : { text } };
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    return { ...done, summary: { problem: error instanceof Error ? error.message : String(error) } };
+  }
+}
+
 /** Whether an answer has a pick the model was unsure of. */
 const unsure = (asked: Asked, answer: Answer): boolean => asked.fields.some((field) => field.options !== undefined && (answer.sure?.[field.name] ?? 1) < UNSURE);
 
@@ -150,7 +185,7 @@ function settled(asked: Asked, first: Answer, second: Answer): Answer {
 export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): Promise<EvalDone | { missing: string }> {
   const ai = await ctx.ai();
   const { asked } = work;
-  const steps = stepsFor(ai, asked, work.pictures, setup.models);
+  const steps = work.by === undefined ? stepsFor(ai, asked, work.pictures, setup.models) : writtenBy(ai, work.by, setup.models);
   if ('missing' in steps) { return steps; }
   const { step, model, stronger } = steps;
   const some = work.sample === undefined ? work.items : work.items.slice(0, work.sample);
@@ -164,11 +199,13 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
   const base = { asked: some, remembered, rechecked: 0, failed: new Map<Item, Unanswered>(), left: new Set<Item>(), cost: 0, models: names };
   const later = work.items.slice(some.length).filter((item) => memory.get(item) === undefined);
   const rest = work.sample === undefined || later.length === 0 ? {} : restOf(later, step, stronger?.step);
-  if (open.length === 0) { return { ...base, answers, ...rest }; }
+  const limit = setup.askOver;
+  const after = summing(ai, setup.models, work);
+  if (open.length === 0 && after !== undefined && (after === 0 || after <= limit)) { return { ...base, answers, ...rest }; }
 
   const agreed = setup.spend.agreed(ctx.run.id);
-  const cost = estimate(unique(open), step, stronger?.step);
-  const limit = setup.askOver;
+  const asking = estimate(unique(open), step, stronger?.step);
+  const cost = asking === undefined || after === undefined ? undefined : asking + after;
   const wait = (what: string, price: number | undefined, says: string): Promise<WaitingValue> => propose(ctx, setup, work, { what, model: model.name, cost: price, cap: capOf(price ?? 0, limit), says });
   if (agreed === undefined && !(limit > 0 && cost !== undefined && cost <= limit)) {
     const waiting = await wait(work.title, cost, `${work.title} with ${model.name} ${costWords(cost)}${cost === undefined ? '' : `, over the ${formatCost(limit)} an admin set for asking first`}, so it waits for the person to agree. Nothing was asked of a model yet. Tell them what it will cost and end your turn; once they agree it runs.`);

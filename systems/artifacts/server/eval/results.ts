@@ -2,13 +2,17 @@
 import { formatCost, type InputProblem } from '@fnloom/core';
 import { MOST_FIELDS, type EvalArgsValue, type EvalResultValue } from '../../shared/eval.ts';
 import type { EvalDone } from './work.ts';
-import type { Asked, Field, ItemCall, Option } from './types.ts';
+import type { Asked, Field, Item, ItemCall, Option } from './types.ts';
 
 /** The most answers and failures listed in a result; the rest is in its resource. */
 const LISTED = 100;
 const FAILURES = 50;
 /** The name a single answer has inside. */
 export const SINGLE = 'answer';
+
+/** The levels of a ranking that names none, and how many it lists. */
+const LEVELS = ['Not at all', 'A little', 'Partly', 'Mostly', 'Completely'];
+const TOP = 20;
 
 type GivenOption = NonNullable<EvalArgsValue['options']>[number];
 
@@ -22,8 +26,12 @@ function optionsOf(given: readonly GivenOption[]): Option[] | string {
 }
 
 /** What is asked of every item, from the args; or what is wrong with them. */
-export function askedOf(args: Pick<EvalArgsValue, 'instructions' | 'options' | 'fields'>, what: string): Asked | InputProblem[] {
+export function askedOf(args: Pick<EvalArgsValue, 'instructions' | 'options' | 'fields' | 'rank'>, what: string): Asked | InputProblem[] {
   const { instructions } = args;
+  if (args.rank !== undefined) {
+    if (args.options !== undefined || args.fields !== undefined) { return [{ path: 'rank', message: 'Give rank (a score for each item), options or fields, only one of them.' }]; }
+    return { instructions, what, fields: [{ name: SINGLE, levels: args.rank.levels ?? LEVELS }], top: args.rank.top ?? TOP };
+  }
   if (args.fields === undefined) {
     const options = args.options === undefined ? undefined : optionsOf(args.options);
     if (typeof options === 'string') { return [{ path: 'options', message: options }]; }
@@ -61,6 +69,7 @@ export function saysOf(done: EvalDone, blank: number, one: string, saved?: strin
     calls.length === 0 ? '' : `Calls made: ${calls.map((call) => `${call.fn} ${String(call.count)}`).join(', ')}${broken === 0 ? '' : `; ${String(broken)} of them FAILED or were refused (\`calls\` of each says which)`}.`,
     done.fns !== true || (left.size === 0 && failed.size === 0) || done.waiting !== undefined ? '' : 'Calling this again does everything again, so name only what is not done.',
     blank === 0 ? '' : `${plural(blank, one)} ${blank === 1 ? 'was' : 'were'} blank and not asked about.`,
+    done.summary !== undefined && 'problem' in done.summary ? `The summary could NOT be written: ${done.summary.problem}. The answers are kept, so calling again pays only for it.` : '',
     done.rest === undefined ? '' : `This was a sample: ${plural(done.rest.items, one)} left${done.rest.cost === undefined ? '' : `, which should cost about ${formatCost(done.rest.cost)}`}.`,
   ].filter((line) => line !== '').join(' ');
 }
@@ -83,7 +92,8 @@ const listedCalls = (calls: readonly ItemCall[] | undefined): { calls?: ItemCall
 /** One answer as a result lists it. */
 function listed(done: EvalDone, asked: Asked, doubt: number): EvalResultValue['results'] {
   const single = asked.fields.length === 1 && asked.fields[0]?.name === SINGLE;
-  return done.asked.flatMap((item) => {
+  const score = (item: Item): number => Number(done.answers.get(item)?.values[SINGLE] ?? -1);
+  return (asked.top === undefined ? done.asked : [...done.asked].sort((a, b) => score(b) - score(a))).flatMap((item) => {
     const answer = done.answers.get(item);
     if (answer === undefined) { return []; }
     const sure = Math.min(1, ...Object.values(answer.sure ?? {}));
@@ -114,14 +124,15 @@ function countsOf(done: EvalDone, asked: Asked): Record<string, number> | undefi
 export async function resultOf(
   done: EvalDone, asked: Asked, options: { readonly blank: number; readonly one: string; readonly saved?: { readonly words: string; readonly all: boolean }; readonly keep: (text: string) => Promise<string | undefined> },
 ): Promise<EvalResultValue> {
-  const all = options.saved === undefined || done.fns === true ? listed(done, asked, DOUBT) : [];
+  const most = Math.min(LISTED, asked.top ?? LISTED);
+  const all = options.saved === undefined || done.fns === true || asked.top !== undefined ? listed(done, asked, DOUBT) : [];
   const failed = done.asked.flatMap((item) => { const why = done.failed.get(item); return why === undefined ? [] : [{ at: item.at, why: why.why, ...listedCalls(why.calls) }]; });
-  const more = all.length > LISTED || failed.length > FAILURES ? await options.keep(JSON.stringify({ results: all, failed }, null, 1)) : undefined;
+  const more = all.length > most || failed.length > FAILURES ? await options.keep(JSON.stringify({ results: all, failed }, null, 1)) : undefined;
   const counts = countsOf(done, asked);
   return {
     says: saysOf(done, options.blank, options.one, options.saved?.words),
-    complete: failed.length === 0 && callsOf(done).every((call) => call.failed === 0) && done.left.size === 0 && done.rest === undefined && done.waiting === undefined && options.saved?.all !== false,
-    results: all.slice(0, LISTED), ...(counts === undefined ? {} : { counts }), answered: done.answers.size, blank: options.blank, failed: failed.slice(0, FAILURES), left: done.left.size,
+    complete: failed.length === 0 && !(done.summary !== undefined && 'problem' in done.summary) && callsOf(done).every((call) => call.failed === 0) && done.left.size === 0 && done.rest === undefined && done.waiting === undefined && options.saved?.all !== false,
+    results: all.slice(0, most), ...(done.summary === undefined || 'problem' in done.summary ? {} : { summary: done.summary.text }), ...(counts === undefined ? {} : { counts }), answered: done.answers.size, blank: options.blank, failed: failed.slice(0, FAILURES), left: done.left.size,
     remembered: done.remembered, rechecked: done.rechecked, cost: done.cost, models: [...done.models],
     ...(done.rest === undefined ? {} : { rest: done.rest }), ...(more === undefined ? {} : { more }), ...(done.waiting === undefined ? {} : { waiting: done.waiting }),
   };

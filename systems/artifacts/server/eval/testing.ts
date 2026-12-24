@@ -41,7 +41,9 @@ export interface EvalKit { readonly kit: Kit; readonly calls: EvalCall[]; readon
 
 export interface EvalKitOptions { readonly models?: readonly HubModelInfo[]; readonly config?: ArtifactsConfigValue; readonly cost?: number; readonly cache?: string;
   /** The fns the person may use (false: there, but it can't be used now), and what an item's subagent does. */
-  readonly fns?: Readonly<Record<string, boolean>>; readonly subagent?: (handed: Handed) => Handback | Promise<Handback>;
+  readonly fns?: Readonly<Record<string, boolean>>;
+  /** What a call that isn't about packed items answers (a summary, a rewrite), from all it read. */
+  readonly write?: (read: string) => string; readonly subagent?: (handed: Handed) => Handback | Promise<Handback>;
 }
 
 /** Serve the system with models that answer by `rule`. */
@@ -77,6 +79,10 @@ export async function evalKit(rule: Rule, options: EvalKitOptions = {}): Promise
     const read = JSON.stringify(forward.request.messages);
     const parts = forward.request.messages.flatMap((message) => (typeof message.content === 'string' ? [{ type: 'text', content: message.content }] : message.content ?? []));
     const text = parts.map((part) => (part.type === 'text' && 'content' in part && typeof part.content === 'string' ? part.content : '')).join('\n');
+    if (options.write !== undefined && !text.includes('<item n=')) {
+      calls.push({ by: 'chat', items: [], pictures: 0, read: text });
+      return said(options.write(text), cost);
+    }
     const items = itemsIn(text);
     calls.push({ by: 'chat', items, pictures: parts.filter((part) => part.type === 'image').length, read });
     const schema = JSON.stringify(forward.request.responseFormat ?? '');
