@@ -3,7 +3,7 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.15.0 (2026-12-24)
 
 - **A subagent starts with the fns it was named**: the fns in `hub/subagent`'s `fns` (names, not patterns; the first 12)
   are in its tools from its first step, so it no longer spends steps on finding and loading them.
@@ -161,6 +161,9 @@ same version.
   language, another tone), each checked so links, pictures, widgets and numbers stay.
 - **What isn't done is said**: items that failed, were left or were changed meanwhile are listed with why, on the card and
   to the model. Answers are remembered, so calling again asks only what is missing or changed (not with `fns`).
+- **Slides and pages looked at as pictures** can be judged by a decision model on OpenRouter too, at a fraction of a cent
+  for a deck; its pictures weren't sent in a form those models read.
+- **The cost is said for what it is**: a free model costs nothing, and a model with no known price is named, instead of a guess.
 - **Three model settings of its own** on the artifacts system's page: **Artifacts: decisions**, **Artifacts: text** and
   **Artifacts: vision**; empty, they use the hub's Decide, Chat and image description models. Answers a decision model is
   unsure of, or can't give, are asked of the text model. Work estimated over **Ask first over** waits for your OK.
@@ -193,6 +196,8 @@ same version.
   Word, for its Mailings, and `{{name}}` text in PowerPoint and Excel; repeats with the slots in them, and the tags
   of a condition, stay text in Word too, which has no field for them. A picture slot is a grey picture named after its slot. All of them are slots again
   when the file is imported.
+- **What is made from a template keeps its own pictures**, and so does a copy of an artifact or one given a template's look:
+  removing the template, or its pictures, leaves them as they are.
 - **A picture slot** is filled by uploading a picture or picking one of your images; it asked for an address. The slot
   editor has each slot's **sample value**, used in the template's picture.
 - Diagrams drawn without the browser show Mermaid's character codes (`#34;`) as the characters.
@@ -237,6 +242,9 @@ same version.
   light slide in the dark app had pale labels and a phone showed only its top.
 - An email address in angle brackets is a link in a chat and on a slide, where the brackets showed.
 - What a fn refuses on a system's page is said in its own words, and a hub picture that didn't arrive is asked for again.
+- **Pictures of a sheet** show a number too wide for its column as `###` and cut off a long word at the cell's edge, where
+  both ran over the next cell.
+- A slide with a picture behind its text is no longer said to have text too pale to read, judged by a colour that isn't there.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
 
 ## 0.14.3 (2026-12-23)

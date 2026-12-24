@@ -457,8 +457,8 @@ Say in one or two sentences what this system is for and who would use it.
   },
   "dependencies": {
     "@ayepi/env": "^0.11.0",
-    "@fnloom/core": "^0.14.3 || 0.0.0",
-    "@fnloom/sdk": "^0.14.3 || 0.0.0",
+    "@fnloom/core": "^0.15.0 || 0.0.0",
+    "@fnloom/sdk": "^0.15.0 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
   },
@@ -18097,7 +18097,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.14.3";
+const SDK_VERSION: "0.15.0";
 ```
 
 #### `hubRangeFor`
