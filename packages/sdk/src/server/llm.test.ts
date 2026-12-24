@@ -319,7 +319,7 @@ describe('every other modality through the hub (`model`)', () => {
     expect(embedded.embeddings).toEqual([{ embedding: [4], index: 0 }]);
   });
 
-  it('answers aeye decision calls through the hub (ctx.ai().decide), text or a conversation, and refuses images', async () => {
+  it('answers aeye decision calls through the hub (ctx.ai().decide), text or a conversation, its pictures by ref', async () => {
     const content = new MemoryContent();
     const { answer } = modalHub(content);
     const { access, models } = scriptedHub([], answer);
@@ -335,7 +335,21 @@ describe('every other modality through the hub (`model`)', () => {
     const viaAi = await ai.decide.get({ input: [{ role: 'user', content: 'hi' }], questions });
     expect(viaAi.answers).toEqual({ relevant: { type: 'predicate', probability: 0.75 } });
     expect(models[1]).toMatchObject({ modality: 'decide', input: [{ role: 'user', content: 'hi' }] });
-    await expect(provider.decide({ input: 'x', questions, images: ['data:image/png;base64,AA=='] }, {})).rejects.toThrow(/no images/);
+    await provider.decide({ input: 'x', questions, images: ['data:image/png;base64,iVBORw0KGgo=', new Uint8Array([255, 216])] }, {});
+    const sent = models[2];
+    expect(sent?.modality === 'decide' ? sent.images?.map(({ mime, size }) => [mime, size]) : undefined).toEqual([['image/png', 8], ['image/jpeg', 2]]);
+  });
+
+  it('sends a call\'s pictures by ref when they are too large for a link message, and in it otherwise', async () => {
+    const content = new MemoryContent();
+    const { access, forwards } = scriptedHub([() => [{ type: 'chunk', chunk: { content: 'ok', finishReason: 'stop' } }, done()], () => [{ type: 'chunk', chunk: { content: 'ok', finishReason: 'stop' } }, done()]]);
+    const ai = await hubAiOf({ hub: access, content, run });
+    const ask = (bytes: Uint8Array) => ai.chat.get({ messages: [{ role: 'user', content: [{ type: 'text', content: 'What is it?' }, { type: 'image', content: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}` }] }] });
+    await ask(new Uint8Array(10));
+    await ask(new Uint8Array(900_000));
+    const parts = forwards.map(({ request }) => { const made = request.messages[0]?.content; return typeof made === 'string' ? undefined : made?.[1]; });
+    expect(parts[0]?.content).toMatch(/^data:image\/png/);
+    expect(parts[1]).toMatchObject({ type: 'image', content: '', ref: { mime: 'image/png', size: 900_000 } });
   });
 
   it('refuses an answer of another modality', async () => {

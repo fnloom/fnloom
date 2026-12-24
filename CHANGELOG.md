@@ -5,6 +5,9 @@ same version.
 
 ## Unreleased
 
+- **A subagent starts with the fns it was named**: the fns in `hub/subagent`'s `fns` (names, not patterns; the first 12)
+  are in its tools from its first step, so it no longer spends steps on finding and loading them.
+
 ### Security
 
 - **Files the hub keeps are private to whoever they belong to.** On a hub with several people, what you upload or attach,
@@ -111,6 +114,8 @@ same version.
   **Check against the file** names what no PDF tells (highlights, underlines, the colour of single words, text boxes).
 - **Letters the hub can't draw are said**: Chinese, Japanese, Korean, Thai and other scripts need a font on the machine
   the hub runs on for Pages, PDF and pictures; an import whose letters would be empty boxes there says which (decks and sheets too).
+  On a Linux server without Chinese, Japanese and Korean fonts, the admins are told once which package to install, and the
+  artifacts config page's renderers check says it too.
 - **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
   so and what to do.
 - A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).
@@ -138,6 +143,27 @@ same version.
   pictures carry their descriptions.
 - A sheet's chart whose first column is years or dates is drawn as a chart; it was drawn as a table.
 - Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
+
+### Artifacts: one question for every row, section or slide
+
+- **`artifacts/sheet_eval`, `artifacts/doc_eval` and `artifacts/deck_eval`** do one task for every row or cell of a sheet,
+  section or page of a document, or slide of a deck: pick from given answers, write one, or give several named answers
+  from one read. Many items go to a model at once, so a few hundred rows take seconds to minutes and don't fill the chat.
+  Pages and slides can be looked at as pictures too.
+- **Into the sheet**: `saveTo` writes the answers beside the rows as one change (one undo). It refuses cells that hold
+  something unless told to overwrite, and never writes beside a row that was changed while it worked.
+- **Rank and sum up**: `rank` scores every item and lists the highest; `summary` writes one text over all the answers.
+- **Fns for each item**: `fns` names fns the model may call while it works on an item, any fn the person can use, with the
+  same approvals as in the chat. What was called for each item is in the result; nothing is called twice for an item.
+- **`artifacts/doc_rewrite` and `artifacts/deck_rewrite`** make one change to every section or slide (shorter, another
+  language, another tone), each checked so links, pictures, widgets and numbers stay.
+- **What isn't done is said**: items that failed, were left or were changed meanwhile are listed with why, on the card and
+  to the model. Answers are remembered, so calling again asks only what is missing or changed (not with `fns`).
+- **Three model settings of its own** on the artifacts system's page: **Artifacts: decisions**, **Artifacts: text** and
+  **Artifacts: vision**; empty, they use the hub's Decide, Chat and image description models. Answers a decision model is
+  unsure of, or can't give, are asked of the text model. Work estimated over **Ask first over** waits for your OK.
+- **For authors**: a fn's `passesFns` names the arg through which its caller hands it fns for the subagents it starts, and
+  a system can send pictures to a model by reference (their hash), so many fit in one call.
 
 ### Artifacts: templates
 
@@ -180,6 +206,8 @@ same version.
   Office's has its text a little smaller. A big number in a serif deck is in Times New Roman, whose digits all stand on
   the line. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
   keep theirs.
+- **A system that names a decision, speech, picture or embedding model gets that model**: named as the hub lists it, with
+  its provider, the call failed ("does not exist"); only the model set for the role worked.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.

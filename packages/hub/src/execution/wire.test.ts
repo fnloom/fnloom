@@ -10,7 +10,7 @@ import { agentTools, PendingCalls } from './tools.ts';
 import { TestCatalog } from './testing.ts';
 import {
   chunkFromWire, chunkToWire, isObjectSchema, messageFromWire, messageToWire, replyText, requestFromWire, requestToWire, responseToWire, tokensOf,
-  usageToWire,
+  usageToWire, withContent,
 } from './wire.ts';
 
 /** A run a person watches, reading five rows of a table. */
@@ -21,6 +21,22 @@ describe('tool names', () => {
     expect(modelFnName('fs/read')).toBe('fs__read');
     expect(modelFnName('fs/Entry.reveal')).toBe('fs__Entry__reveal');
     expect(modelFnName(`fs/${'x'.repeat(80)}`)).toHaveLength(64);
+  });
+});
+
+describe('uploaded content', () => {
+  const ref = { hash: 'a'.repeat(64), size: 3, mime: 'image/png' };
+  const request = { messages: [{ role: 'user' as const, content: [{ type: 'text' as const, content: 'look' }, { type: 'image' as const, content: '', ref }] }] };
+
+  it('is read into the request as a data URL before the call', async () => {
+    const read = await withContent(request, { read: () => Promise.resolve(new Uint8Array([1, 2, 3])) });
+    expect(read.messages[0]?.content).toEqual([{ type: 'text', content: 'look' }, { type: 'image', content: 'data:image/png;base64,AQID' }]);
+    const plain = { messages: [{ role: 'user' as const, content: 'hi' }] };
+    expect(await withContent(plain, undefined)).toBe(plain);
+  });
+
+  it('is refused by a hub that reads none', async () => {
+    await expect(withContent(request, undefined)).rejects.toThrow(/reads no uploaded content/);
   });
 });
 

@@ -242,6 +242,8 @@ export interface FnDef<T extends FnTypes> {
   readonly parallelClaims: readonly string[];
   /** Whether the hub also asks its implementation's `claims(args, ctx)` before an agent's call starts. */
   readonly dynamicClaims: boolean;
+  /** The arg through which its caller hands it fns for its subagents (`FnDecl.passesFns`). */
+  readonly passesFns: string | undefined;
   /** Its args check before approval: the keys of the deps it calls (`fn({ check })`); undefined when it has none. */
   readonly check: { readonly calls: readonly string[] } | undefined;
   /** Phantom: lets the SDK read T back out of a def. Never set at runtime. */
@@ -376,6 +378,14 @@ export interface FnInput<
    */
   dynamicClaims?: true;
   /**
+   * The arg, a list of fn names, through which its caller hands it fns: `passesFns: 'fns'`. A fn's code calls only its
+   * `deps`, and so does a `hub/subagent` it starts; with this, that subagent may also use the fns this arg names in
+   * this call (pass them on as its `fns`). Nothing else changes: each call still runs as the person, asks as the chat's
+   * own calls do, and is held to what the caller itself may use. For a fn that does its caller's work with its caller's
+   * tools, item by item.
+   */
+  passesFns?: keyof NoInfer<A> & string;
+  /**
    * Check a call's args before the policies and any approval, for what the args type can't say (another fn's args, a
    * name that must exist): the hub asks the implementation's `check(args, ctx)` once the args parse, and problems end
    * the run as invalid input (the model fixes the call; nobody is asked). `true` for a check that calls nothing, or
@@ -438,6 +448,7 @@ export function fn<
     roles: def.roles,
     parallelClaims: [...(def.parallelClaims ?? [])],
     dynamicClaims: def.dynamicClaims === true,
+    passesFns: def.passesFns,
     check: checkOf(def.check),
   };
 }
@@ -533,6 +544,7 @@ export function kindFn<N extends `${string}/${string}`, P, A, R, const T extends
     roles: undefined,
     parallelClaims: [],
     dynamicClaims: false,
+    passesFns: undefined,
     check: undefined,
   };
 }

@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, reactive, type Component } from 'vue';
 import type { ArtifactsContract, ArtifactViewValue } from '../shared/index.ts';
 import ArtifactCard from './ArtifactCard.vue';
+import EvalCard from './EvalCard.vue';
 import ArtifactPreview from './ArtifactPreview.vue';
 import module from './index.ts';
 import LibraryPage from './LibraryPage.vue';
@@ -170,16 +171,59 @@ function fakeSystem(): { system: SystemClient<ArtifactsContract['defs']>; runs: 
     sheet_rows: start('sheet_rows'), sheet_cols: start('sheet_cols'), sheet_format: start('sheet_format'), sheet_sheets: start('sheet_sheets'), sheet_name: start('sheet_name'),
     sheet_sort: start('sheet_sort'), sheet_chart: start('sheet_chart'), sheet_check: start('sheet_check'), sheet_table: start('sheet_table'),
     sheet_layout: start('sheet_layout'), sheet_rule: start('sheet_rule'), sheet_table_style: start('sheet_table_style'), sheet_validate: start('sheet_validate'),
-    sheet_annotate: start('sheet_annotate'), sheet_looks: start('sheet_looks'),
-    deck_outline: start('deck_outline'), deck_read_slide: start('deck_read_slide'), deck_replace_slide: start('deck_replace_slide'), deck_insert_slide: start('deck_insert_slide'),
+    sheet_eval: start('sheet_eval'), sheet_annotate: start('sheet_annotate'), sheet_looks: start('sheet_looks'),
+    deck_outline: start('deck_outline'), deck_eval: start('deck_eval'), deck_rewrite: start('deck_rewrite'), doc_rewrite: start('doc_rewrite'), doc_eval: start('doc_eval'), deck_read_slide: start('deck_read_slide'), deck_replace_slide: start('deck_replace_slide'), deck_insert_slide: start('deck_insert_slide'),
     deck_move_slide: start('deck_move_slide'), deck_remove_slide: start('deck_remove_slide'), deck_notes: start('deck_notes'), deck_style: start('deck_style'), deck_brand: start('deck_brand'),
     page_outline: start('page_outline'), page_read: start('page_read'), page_edit: start('page_edit'),
     templates: start('templates'), template_slots: start('template_slots'), from_template: start('from_template'), template_set: start('template_set'),
   };
   // the config page's checks answer nothing here (config.test.ts gives its own)
   const unanswered = <R>(): Delivery<R> => { const result = Promise.reject(new Error('no config actions here')); result.catch(() => undefined); return { id: undefined, status: 'failed', result }; };
-  return { system: { online: true, send: { artifact_defaults: unanswered, check_renderers: unanswered }, run }, runs };
+  return { system: { online: true, send: { artifact_defaults: unanswered, check_renderers: unanswered, eval_models: unanswered }, run }, runs };
 }
+
+describe('the card of a bulk run', () => {
+  function card(result: object) {
+    const paths: string[] = [];
+    const chat: ChatHost = { ask: () => Promise.resolve(true), settled: () => Promise.resolve({ ok: true, output: null }), navigate: (path) => { paths.push(path); }, attach: () => Promise.resolve(true) };
+    return { wrapper: mount(EvalCard, { props: { artifact: VIEW, result }, global: { provide: { [APP_COMPONENTS]: components, [CHAT_HOST]: chat } } }), paths };
+  }
+
+  it('shows the counts and answers, what each item called, and what has no answer, never as done', async () => {
+    const results = Array.from({ length: 10 }, (_, index) => ({ at: `row ${String(index + 2)}`, value: index === 0 ? 'No' : 'Yes', ...(index === 0 ? { sure: 0.41, calls: [{ fn: 'notes/add', count: 2, failed: 1 }] } : {}) }));
+    const { wrapper, paths } = card({
+      says: '10 of 12 have an answer.', complete: false, results, counts: { No: 1, Yes: 9 }, summary: 'Mostly **yes**.', answered: 10, cost: 0.004, models: ['Quick'], more: 'hub://resources/private/a/all.json',
+      failed: [{ at: 'row 12', why: 'The model gave no answer.', calls: [{ fn: 'notes/add', count: 1, failed: 0 }] }], saved: { range: 'C2:C13', cells: 9, moved: ['row 13'] },
+    });
+    expect(wrapper.get('[data-testid=eval-incomplete]').text()).toBe('Not complete');
+    expect(wrapper.findAll('[data-testid=eval-counts] li').map((one) => one.text())).toEqual(['Yes 9', 'No 1']);
+    expect(wrapper.get('[data-testid=eval-summary]').text()).toBe('Mostly **yes**.');
+    expect(wrapper.text()).toContain('Done by Quick, $0.004');
+    expect(wrapper.findAll('tbody tr')).toHaveLength(8);
+    expect(wrapper.get('tbody tr').text()).toMatch(/row 2.*No.*not sure \(41%\).*notes\/add 2 times \(1 failed\)/s);
+    await wrapper.get('[data-testid=eval-all]').trigger('click');
+    expect(wrapper.findAll('tbody tr')).toHaveLength(10);
+    expect(wrapper.get('[data-testid=eval-failed]').text()).toMatch(/row 12: The model gave no answer\..*Called before that: notes\/add\./s);
+    expect(wrapper.get('[data-testid=eval-moved]').text()).toContain('row 13');
+    await wrapper.get('[data-testid=eval-more]').trigger('click');
+    expect(paths).toEqual(['/resources?uri=hub%3A%2F%2Fresources%2Fprivate%2Fa%2Fall.json']);
+  });
+
+  it('offers to look at a run that waits, has a column for each named answer, and lists what a rewrite changed', async () => {
+    const waiting = card({ says: 'It should cost about $2.00.', complete: false, results: [], failed: [], waiting: { run: 'run_01JDOC0000000000000000000', cost: 2, says: 'x' } });
+    expect(waiting.wrapper.get('[data-testid=eval-incomplete]').text()).toBe('Waiting for your OK');
+    await waiting.wrapper.get('[data-testid=eval-look]').trigger('click');
+    expect(waiting.paths).toEqual(['/run/run_01JDOC0000000000000000000']);
+    const sample = card({ says: '4 rows answered. This was a sample.', complete: false, results: [{ at: 'B2', value: 'Yes' }], failed: [], rest: { items: 396, cost: 0.02 } });
+    expect(sample.wrapper.get('[data-testid=eval-incomplete]').text()).toBe('A sample');
+    const named = card({ says: 'Done.', complete: true, results: [{ at: 'Goals', values: { topic: 'Price', score: 40 } }], failed: [] });
+    expect(named.wrapper.find('[data-testid=eval-incomplete]').exists()).toBe(false);
+    expect(named.wrapper.findAll('thead th').map((one) => one.text())).toEqual(['Item', 'topic', 'score']);
+    const rewrite = card({ says: 'Rewrote 2.', complete: false, changed: ['Goals', 'Plan'], failed: [], moved: ['Costs'], notes: [] });
+    expect(rewrite.wrapper.get('[data-testid=eval-changed]').text()).toBe('Rewritten: Goals, Plan');
+    expect(rewrite.wrapper.get('[data-testid=eval-moved]').text()).toContain('Costs');
+  });
+});
 
 describe('the chat card', () => {
   function card(chat: ChatHost | undefined, source: string | undefined) {

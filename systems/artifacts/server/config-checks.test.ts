@@ -22,5 +22,8 @@ describe('the artifacts config', () => {
     expect(found.diagrams).toEqual({ ok: false, problem: 'Mermaid didn’t load' });
     expect(found.pdf.ok).toBe(true);
     expect(found.pictures.ok).toBe(true);
+    expect(found.fonts).toBeUndefined();
+    const fonts = { advice: () => Promise.resolve('Install fonts-noto-cjk.') };
+    expect(await checkRenderers({ mermaid: { check: () => Promise.resolve({ ok: true, type: 'flowchart' }) }, fonts })).toMatchObject({ fonts: 'Install fonts-noto-cjk.' });
   }, 60_000);
 });

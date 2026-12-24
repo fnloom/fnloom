@@ -173,7 +173,7 @@ describe('reading a deck', () => {
   it('outlines a deck and gives its search text', () => {
     const outline = deckOutline(DECK);
     expect(outline).toMatchObject({ title: 'Spring launch', theme: 'light', size: '16:9' });
-    expect(outline.slides[1]).toEqual({ id: 'goals', layout: 'content', title: 'Goals', words: 12, notes: true, embeds: 0 });
+    expect(outline.slides[1]).toEqual({ n: 2, id: 'goals', layout: 'content', title: 'Goals', words: 12, notes: true, embeds: 0 });
     const text = deckText(DECK);
     expect(text).toContain('Spring launch');
     expect(text).toContain('Ship the beta');

@@ -6,8 +6,9 @@
  *   `FNLOOM_SUBAGENT_MAX_DEPTH`, or from a subagent its caller gave no `limits.depth`, it is refused (`subagent-depth`)
  *   with its caller told to do the work itself. `FNLOOM_AGENT_MAX_DEPTH` holds as for any agent.
  * - **Which fns.** Every list its caller's chat was held to, the fns of an agent outside a chat that called it (a saved
- *   llm fn's own list), the deps of a system's fn that called it, what a hub MCP that called it exposes, and its own
- *   `fns`: a fn it uses must match each.
+ *   llm fn's own list), the deps of a system's fn that called it (with the fns its caller handed it in the arg it
+ *   declares, `FnDecl.passesFns`, and then what that caller was held to as well), what a hub MCP that called it exposes,
+ *   and its own `fns`: a fn it uses must match each.
  *   An exact name that names no fn the person may use is refused as invalid input, so the model fixes it.
  * - **Its limits.** Its own time and spend, not what the calling turn has left: what was asked, else the hub's
  *   defaults for subagents (the admin's, else `FNLOOM_SUBAGENT_TIME` and `FNLOOM_SUBAGENT_COST`). Out of the box there is no
@@ -28,7 +29,7 @@
 import type { NotificationInput } from '../chat/index.ts';
 import {
   formatCost, isSettled, LIMIT_ENV_DEFAULTS, LIMIT_FIELDS, limitValueText, limitWords, namesModel, withinCeiling, type LimitField, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
-  type InputProblem, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentArgs, type SubagentCall, type SubagentResolvedLimits,
+  type InputProblem, type Json, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentArgs, type SubagentCall, type SubagentResolvedLimits,
   type SubagentScope, type SubagentStatus, type Turn,
 } from '@fnloom/core';
 import { hub, LlmPayloadType, parseValue } from '@fnloom/sdk';
@@ -165,11 +166,13 @@ async function scopeOf(
   }
   const depthLeft = Math.max(0, Math.min(args.limits?.depth ?? 0, max - level, above === undefined ? Number.POSITIVE_INFINITY : above.depthLeft - 1));
   const lists = [...(above?.fns ?? [])];
-  const callers = await callerList(deps, self);
-  if (callers !== undefined) lists.push(callers);
+  const called = await callerLists(deps, self);
+  lists.push(...called.lists);
   // started through a hub MCP: never more than it exposes
-  const mcp = above === undefined ? await deps.mcpScope?.(self.caller) : undefined;
-  if (mcp !== undefined) lists.push([...mcp.fns]);
+  for (const caller of above === undefined ? called.callers : []) {
+    const mcp = await deps.mcpScope?.(caller);
+    if (mcp !== undefined) lists.push([...mcp.fns]);
+  }
   if (args.fns !== undefined) {
     const own = args.fns.map(fnPattern);
     await checkNames(deps, own, turn.user.id);
@@ -235,21 +238,38 @@ function turnLimits(limits: ResolvedLimits, own: SubagentResolvedLimits): Resolv
 /**
  * The fns the run that called `hub/subagent` was held to, which its subagent may not go past: a saved llm fn's (an
  * agent outside a chat calls only its own list), a system fn's deps. A chat's agent and the hub's own fns hold it to
- * nothing more than the chat (its lists are the session's).
+ * nothing more than the chat (its lists are the session's). A system fn handed fns by its caller (`FnDecl.passesFns`)
+ * may pass those on too, but no more than that caller could use itself, so what the caller was held to counts as well.
+ * `callers`: who made each of these calls.
  */
-async function callerList(deps: SubagentFnDeps, self: Run): Promise<string[] | undefined> {
-  if (self.parent === undefined) return undefined;
-  const parent = await deps.runs().get(self.parent);
-  if (parent === undefined) return undefined;
-  if (parent.kind === AGENT_KIND) {
-    // a chat's own agent: a turn's root, or a subagent's
-    if (parent.parent === undefined || isSubagentAgent(parent)) return undefined;
+async function callerLists(deps: SubagentFnDeps, self: Run): Promise<{ lists: string[][]; callers: Run['caller'][] }> {
+  const lists: string[][] = [];
+  const callers = [self.caller];
+  for (let run = self; run.parent !== undefined;) {
+    const parent = await deps.runs().get(run.parent);
+    if (parent === undefined) break;
+    if (parent.kind === AGENT_KIND) {
+      // a chat's own agent: a turn's root, or a subagent's
+      if (parent.parent === undefined || isSubagentAgent(parent)) break;
+      const fn = await deps.catalog().fn(parent.fn);
+      lists.push(fn === undefined ? [] : [...parseValue(LlmPayloadType, fn.decl.payload).tools]);
+      break;
+    }
+    if (parent.system === HUB_SYSTEM) break;
     const fn = await deps.catalog().fn(parent.fn);
-    return fn === undefined ? [] : [...parseValue(LlmPayloadType, fn.decl.payload).tools];
+    const handed = fn === undefined ? [] : handedFns(fn.decl.passesFns, parent.args);
+    lists.push(fn === undefined ? [] : [...fn.decl.deps, ...handed]);
+    if (handed.length === 0) break;
+    callers.push(parent.caller);
+    run = parent;
   }
-  if (parent.system === HUB_SYSTEM) return undefined;
-  const fn = await deps.catalog().fn(parent.fn);
-  return fn === undefined ? [] : [...fn.decl.deps];
+  return { lists, callers };
+}
+
+/** The fns a call's args name in the arg its fn takes them in. */
+function handedFns(arg: string | undefined, args: Json): string[] {
+  const given = arg === undefined || typeof args !== 'object' || args === null || Array.isArray(args) ? undefined : args[arg];
+  return Array.isArray(given) ? given.flatMap((name) => (typeof name === 'string' ? [fnPattern(name)] : [])) : [];
 }
 
 /** Every exact name in `fns` must name a fn the person may use; a pattern may match none yet. */
@@ -356,7 +376,8 @@ async function resultOf(
   for (const child of children) {
     const failed = child.status === 'failed' || child.status === 'invalid-input' || child.status === 'cancelled' ? 1 : 0;
     const was = byFn.get(child.fn);
-    byFn.set(child.fn, { fn: child.fn, count: (was?.count ?? 0) + 1, failed: (was?.failed ?? 0) + failed });
+    const open = (was?.open ?? 0) + (isSettled(child.status) ? 0 : 1);
+    byFn.set(child.fn, { fn: child.fn, count: (was?.count ?? 0) + 1, failed: (was?.failed ?? 0) + failed, ...(open === 0 ? {} : { open }) });
   }
   const { status, reason } = endOf(at.outcome);
   // the limits as they are now: a person may have raised them while it worked

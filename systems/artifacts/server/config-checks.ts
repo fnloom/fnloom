@@ -45,6 +45,8 @@ async function timed(work: () => Promise<unknown>, now: () => number): Promise<{
 /** What the renderers check tries. */
 export interface Renderers {
   readonly mermaid: { check(source: string): Promise<MermaidCheck> };
+  /** What fonts to install for letters that can't be drawn here, in words. */
+  readonly fonts?: { advice(): Promise<string | undefined> };
 }
 
 /** Try each renderer on a tiny sample; never throws. */
@@ -55,5 +57,6 @@ export async function checkRenderers(renderers: Renderers, now: () => number = (
   }, now);
   const pdf = await timed(() => (compileTypst('= A heading\n\nA line of text.')), now);
   const pictures = await timed(() => svgToPng('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#2563eb"/></svg>'), now);
-  return { diagrams, pdf, pictures };
+  const fonts = pdf.ok ? await renderers.fonts?.advice().catch(() => undefined) : undefined;
+  return { diagrams, pdf, pictures, ...(fonts === undefined ? {} : { fonts }) };
 }
