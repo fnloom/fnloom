@@ -57,7 +57,7 @@ import type { CommentsMode, ImportReport } from './import/report.ts';
 import { SpendApprovals } from './import/spend.ts';
 import { looksPoor } from './import/tidy.ts';
 import type { ChartBlock, ImportTree, Picture } from './import/tree.ts';
-import type { ImportedSlots, WrittenImport } from './import/writer.ts';
+import type { ImportedSlots } from './import/writer.ts';
 import { insertAfter, moveSection, outline, outlineDetails, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import { setDocStyle } from './markdown/style.ts';
@@ -66,6 +66,7 @@ import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { toLiveHtml } from './markdown/html.ts';
 import { placeholder } from './office-template.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
+import { copiesIn, filesNamed, filesSwapped, picturesAt } from './own-pictures.ts';
 import { Recent } from './recent.ts';
 import { coloredCode, makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
@@ -227,6 +228,14 @@ async function restoreShared(data: Data, before: { id: string; value: SharedValu
 type WriteCtx = { readonly data: Data } & Pick<FnCtx<FnTypes>, 'emit' | 'run'>;
 
 /** What a write is, beyond a plain change: a new artifact imported or copied, or a revert to an older version. */
+/** What keeping files as resources needs of a run. */
+type KeepCtx = Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } };
+
+/** Where each picture's copy is, by the picture's own uri, for those that were kept (`kept`: by the copy's name). */
+function copied(pictures: ReadonlyMap<string, Picture>, kept: ReadonlyMap<string, string>): Map<string, string> {
+  return new Map([...pictures].flatMap(([uri, { id }]) => { const own = kept.get(id); return own === undefined ? [] : [[uri, own] as const]; }));
+}
+
 type WriteHow = 'import' | 'copy' | 'template' | { readonly revertedTo: number };
 
 /** How long changes of one artifact in one run are told as one `artifact.changed` (ms). */
@@ -484,16 +493,37 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     }
   }
 
+  /** Keep pictures as resources under an artifact, by their names; one that can't be kept is left out. */
+  function keptUnder(ctx: KeepCtx, id: string, pictures: readonly Picture[]): Promise<ReadonlyMap<string, string>> {
+    return keepPictures(pictures, async (picture) => {
+      try {
+        const content = await deps.uploads.upload(ctx.signal, picture.bytes, picture.mime);
+        return ResourceRecord.parse(await ctx.fns.importResource({ content, name: picture.id, path: outputPath(id) })).uri;
+      } catch (error) {
+        ctx.signal.throwIfAborted();
+        ctx.log.warn('artifacts.import.picture', { id, picture: picture.id, problem: error instanceof Error ? error.message : String(error) });
+        return undefined;
+      }
+    });
+  }
+
+  /** Save a new artifact made from another, with its own copies of the pictures it took over from that one's source. */
+  async function writeOwn(ctx: WriteCtx & KeepCtx & Pick<FnCtx<FnTypes>, 'resources'>, value: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, from: string, how: WriteHow): Promise<{ written: WrittenValue; undo: BeforeValue } | string> {
+    const theirs = new Set(filesNamed(from));
+    const pictures = await picturesAt(ctx, filesNamed(value.source).filter((uri) => theirs.has(uri)));
+    return importDocument(ctx, value, [...pictures.values()], (kept) => ({ source: filesSwapped(value.source, copied(pictures, kept)) }), how);
+  }
+
   /**
    * Save an imported document or deck. Its pictures are kept as resources under the artifact, whose id only saving gives: it is
    * saved without them first, then with them, and one whose second save doesn't come is taken out again.
    */
-  async function importDocument(
-    ctx: WriteCtx & Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } },
-    value: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, pictures: readonly Picture[], make: (uris: ReadonlyMap<string, string>) => WrittenImport,
-  ): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; document?: WrittenImport } | string> {
+  async function importDocument<W extends { readonly source: string }>(
+    ctx: WriteCtx & KeepCtx,
+    value: Omit<ArtifactValue, 'text' | 'errors' | 'warnings'>, pictures: readonly Picture[], make: (uris: ReadonlyMap<string, string>) => W, how: WriteHow = 'import',
+  ): Promise<{ written: WrittenValue; undo: BeforeValue; pictures: number; document?: W } | string> {
     if (pictures.length === 0) {
-      const written = await write(ctx, value, { before: null, how: 'import' });
+      const written = await write(ctx, value, { before: null, how });
       return typeof written === 'string' ? written : { ...written, pictures: 0 };
     }
     const plain = await write(ctx, value, { before: null, quiet: true });
@@ -502,18 +532,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const first = RecordId.parse(plain.undo.id);
     let done = false;
     try {
-      const uris = await keepPictures(pictures, async (picture) => {
-        try {
-          const content = await deps.uploads.upload(ctx.signal, picture.bytes, picture.mime);
-          return ResourceRecord.parse(await ctx.fns.importResource({ content, name: picture.id, path: outputPath(first) })).uri;
-        } catch (error) {
-          ctx.signal.throwIfAborted();
-          ctx.log.warn('artifacts.import.picture', { id: first, picture: picture.id, problem: error instanceof Error ? error.message : String(error) });
-          return undefined;
-        }
-      });
+      const uris = await keptUnder(ctx, first, pictures);
       const document = make(uris);
-      const written = await write(ctx, { ...value, source: document.source }, { id: first, expect: version, before: null, how: 'import' });
+      const written = await write(ctx, { ...value, source: document.source }, { id: first, expect: version, before: null, how });
       if (typeof written === 'string') { return written; }
       done = true;
       return { ...written, pictures: uris.size, document };
@@ -1202,7 +1223,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             ...(record.value.template === undefined ? {} : { template: record.value.template }),
             ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           };
-          const written = await write(ctx, value, { before: null, how: 'copy' });
+          const written = await writeOwn(ctx, value, record.value.source, 'copy');
           if (typeof written === 'string') { return ctx.invalid([{ path: 'id', message: written }]); }
           await ctx.emit('artifact.copied', { artifact: written.written.artifact.id, from: record.id, kind: record.value.kind, title: written.written.artifact.title, by: ctx.run.user.id });
           return ctx.done(written.written, { undo: written.undo });
@@ -1271,7 +1292,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
             madeFrom: { template: record.id, version: record.version, ...(args.values === undefined ? {} : { values: values.values }) },
             ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }), madeBy: ctx.run.id,
           };
-          const written = await write(ctx, value, { before: null, how: 'template' });
+          const written = await writeOwn(ctx, value, source, 'template');
           if (typeof written === 'string') { return ctx.invalid([{ path: 'values', message: written }]); }
           ctx.log.info('artifacts.from_template', { id: written.written.artifact.id, template: record.id, fill: how, unfilled: filled.unfilled.length });
           const next = [
@@ -1296,11 +1317,18 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (from.value.kind !== target.value.kind) { return ctx.invalid([{ path: 'from', message: `"${from.value.title}" is a ${from.value.kind}, and "${target.value.title}" a ${target.value.kind}: a look goes only between two of a kind.` }]); }
           let made: { applied: LookPart[]; skipped: string[] } = { applied: [], skipped: [] };
           let at = 'id';
+          // the look's pictures (a logo) as the target's own: those it has already, else kept once it is known which it takes
+          const lookOn = (value: ArtifactValue) => applyLook(value.kind, value.source, filesSwapped(from.value.source, copiesIn(value.source, from.value.source)), args.parts);
+          const first = lookOn(target.value);
+          const theirs = new Set(filesNamed(from.value.source));
+          const had = new Set(filesNamed(target.value.source));
+          const pictures = await picturesAt(ctx, first.ok ? filesNamed(first.source).filter((uri) => theirs.has(uri) && !had.has(uri)) : []);
+          const own = pictures.size === 0 ? new Map<string, string>() : copied(pictures, await keptUnder(ctx, target.id, [...pictures.values()]));
           const written = await change(ctx, args.id, args.expect, undefined, (value) => {
-            const look = applyLook(value.kind, value.source, from.value.source, args.parts);
+            const look = lookOn(value);
             if (!look.ok) { at = 'parts'; return look.problem; }
             made = { applied: look.applied, skipped: look.skipped };
-            return { source: look.source };
+            return { source: filesSwapped(look.source, own) };
           });
           if (typeof written === 'string') { return ctx.invalid([{ path: at, message: written }]); }
           ctx.log.info('artifacts.look', { id: args.id, from: id, applied: made.applied.length });

@@ -401,6 +401,41 @@ describe('artifacts', () => {
     expect((await running.run('import', { uri: 'hub://resources/uploads/app.html', as: 'template' })).outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'uses', message: matching(/page_edit.*both/) }] } });
   }, 60_000);
 
+  it('gives an artifact made from another its own copies of the pictures, not those the person put in', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const { kit: running, seen } = await start({ files: { 'logo.png': { bytes: png, mime: 'image/png' }, 'pier.png': { bytes: png, mime: 'image/png' }, 'mine.png': { bytes: png, mime: 'image/png' }, 'terms.pdf': { bytes: png, mime: 'application/pdf' } } });
+    const at = (name: string) => `hub://resources/uploads/${name}`;
+    const sourceOf = (id: string) => Stored.parse(running.records('Artifact').find((record) => record.id === id)?.value).source;
+    const source = `---\nlogo: "${at('logo.png')}"\n---\n\n# For {{client}}\n\n![Pier](${at('pier.png')})\n\n![Gone](${at('gone.png')})\n\n{{photo}}\n\n[Terms](${at('terms.pdf')})\n`;
+    const { id } = (await running.call('create', { kind: 'document', title: 'Letter', source })).result.artifact;
+    await running.call('template_set', { id, template: { slots: { name: 'obj', props: { client: { type: { name: 'text' } }, photo: { type: { name: 'artifacts/Picture' } } } } } });
+    const made = (await running.call('from_template', { template: id, title: 'Acme', values: { client: 'Acme', photo: at('mine.png') } })).result;
+    const own = [...seen.kept.keys()];
+    expect(own).toHaveLength(2);
+    for (const uri of own) { expect(uri).toMatch(new RegExp(`^hub://resources/artifacts/${made.artifact.id}/copy-[0-9a-f]{12}\\.png$`)); }
+    const text = sourceOf(made.artifact.id);
+    for (const uri of own) { expect(text).toContain(uri); }
+    expect(text).not.toContain(at('logo.png'));
+    expect(text).not.toContain(at('pier.png'));
+    // the person's own picture, one that can't be read and what isn't a picture stay as they are named
+    for (const name of ['mine.png', 'gone.png', 'terms.pdf']) { expect(text).toContain(at(name)); }
+    expect(sourceOf(id)).toContain(at('logo.png'));
+    // told once, as made from a template
+    expect(running.hub.emitted('artifacts/artifact.created').map((emit) => emit.payload)).toContainEqual(expect.objectContaining({ artifact: made.artifact.id, how: 'template' }));
+    // a copy has its own too
+    const copy = (await running.call('copy', { id })).result.artifact;
+    expect(sourceOf(copy.id)).toContain(`hub://resources/artifacts/${copy.id}/copy-`);
+    expect(sourceOf(copy.id)).not.toContain(at('pier.png'));
+    // a look's logo is kept once: put on again it is the same already
+    const plain = (await running.call('create', { kind: 'document', title: 'Plain', source: '# Plain\n' })).result.artifact;
+    const before = seen.kept.size;
+    expect((await running.call('apply_look', { id: plain.id, from: id })).result.applied).toContain('logo');
+    expect(sourceOf(plain.id)).toContain(`hub://resources/artifacts/${plain.id}/copy-`);
+    expect(seen.kept.size).toBe(before + 1);
+    expect((await running.call('apply_look', { id: plain.id, from: id })).result.applied).toEqual([]);
+    expect(seen.kept.size).toBe(before + 1);
+  }, 60_000);
+
   it('makes a template of a presentation or a spreadsheet: its look on another, or whole with the slots in it', async () => {
     const fixture = (name: string) => ({ bytes: new Uint8Array(readFileSync(new URL(`./import/test-fixtures/${name}`, import.meta.url))) });
     const { kit: running } = await start({ files: { 'review.pptx': fixture('powerpoint-review.pptx'), 'budget.xlsx': fixture('excel-budget.xlsx'), 'quote.xltx': { bytes: toXlsx({ sheets: [{ name: 'Quote', cells: { A1: 'For {{client}}', A2: '{{#each items}}{{name}}', B2: '{{price}}{{/each}}' } }] }) } } });

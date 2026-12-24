@@ -629,6 +629,7 @@ export const artifacts = system('artifacts', {
         args: g.obj({ id: IdArg, title: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'The copy\'s title.' }) }),
         returns: Written,
         undo: Before,
+        deps: { importResource: hub.fns.resource_import },
         examples: [{ args: { id: 'rec_01JSHA0000000000000000000', title: 'Our budget' } }],
         status: phases('Copying {args.id}…', 'Copied to {output.artifact.title}', 'Copying {args.id} failed', 'Copying artifacts'),
         effects: { mode: 'write', writes: ['artifacts/Artifact'], reads: ['artifacts/Artifact', 'artifacts/SharedArtifact'] },
@@ -686,6 +687,7 @@ export const artifacts = system('artifacts', {
           next: g.field(g.optional(g.text()), { docs: 'What to do now.' }),
         }),
         undo: Before,
+        deps: { importResource: hub.fns.resource_import },
         examples: [
           { args: { template: 'rec_01JTPL0000000000000000000', title: 'Invoice for Acme', values: { client: 'Acme', due: '2026-03-01', items: [{ name: 'Design', price: 1200 }] } } },
           { args: { template: 'rec_01JTPL0000000000000000000', title: 'March report', fill: 'model' }, note: 'Copied, then written by you from the chat and its guide.' },
@@ -715,6 +717,7 @@ export const artifacts = system('artifacts', {
           skipped: g.field(g.list(g.text()), { docs: 'The parts that didn\'t, and why.' }),
         }),
         undo: Before,
+        deps: { importResource: hub.fns.resource_import },
         examples: [
           { args: { id: 'rec_01JDOC0000000000000000000', from: 'rec_01JTPL0000000000000000000' } },
           { args: { id: 'rec_01JDOC0000000000000000000', from: 'rec_01JTPL0000000000000000000', parts: ['colors', 'type'] }, note: 'Only its colours and fonts.' },
