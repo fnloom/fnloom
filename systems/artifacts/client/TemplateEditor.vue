@@ -59,7 +59,6 @@ function keep(): void {
       <h2>{{ had === undefined ? 'Save as template' : 'Template settings' }}</h2>
       <p>New artifacts are made from it. In the source, write <code v-pre>{{client}}</code> where a value goes, and <code v-pre>{{#each items}}…{{/each}}</code> around what repeats. A sample is what the template shows until someone fills it in.</p>
     </header>
-    <Banner v-if="problem !== ''" tone="danger">{{ problem }}</Banner>
     <div class="group">
       <h3>Slots</h3>
       <SlotRows v-if="rows.length > 0" :rows="rows" @change="rows = $event" />
@@ -75,6 +74,8 @@ function keep(): void {
       <Input v-model="category" label="Category" placeholder="invoice" data-testid="template-category" />
       <Select v-model="uses" label="What it gives" :options="USES" />
     </div>
+    <!-- by the button that was pressed: the slots above can be longer than the screen -->
+    <Banner v-if="problem !== ''" tone="danger" data-testid="template-save-problem">{{ problem }}</Banner>
     <div class="buttons">
       <Button v-if="had !== undefined" variant="ghost" :disabled="busy" data-testid="template-stop" @click="save(null)">Stop being a template</Button>
       <span class="spacer" />

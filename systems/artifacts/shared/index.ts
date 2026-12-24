@@ -26,8 +26,8 @@ import { agents, context, fn, g, hub, imageAction, linear, system, type, type In
 import { CHART_LEGENDS, MAX_CHART_COLOURS, widgets } from '@fnloom/system-widgets';
 import { web } from '@fnloom/system-web';
 import { images } from '@fnloom/system-images';
-import { GinObjTypeDef, ResultTable } from '@fnloom/core';
-import { ginAs } from '@fnloom/sdk';
+import { ResultTable } from '@fnloom/core';
+import { ginAs, json } from '@fnloom/sdk';
 import { FRONT_KEYS } from './doc-look.ts';
 import { CITATION_STYLES } from './sources.ts';
 import { SHEET_CHARTS } from './sheet.ts';
@@ -202,8 +202,12 @@ export const Picture = type({
   display: { label: 'Picture', icon: 'image' },
 });
 
-/** A template's slots, as args take them and fns give them. */
-const SlotsType = ginAs(GinObjTypeDef);
+/**
+ * A template's slots, as args take them: a gin object type, as plain JSON. A `typ` would refuse the types slots are
+ * made of (`artifacts/Money`, `hub/LongText`): the hub knows only the types a fn's own args name. The fn checks the
+ * type itself (`slotsProblems`).
+ */
+const SlotsType = json();
 /** Values for a template's slots, by name. */
 const SlotValues = g.record(g.any());
 /** An invoice's slots, for examples. */
@@ -463,7 +467,7 @@ export const artifacts = system('artifacts', {
         instructions: [
           'Use it when the person wants the file ("send me a PDF", "a Word version", "an image of the diagram"). The result is a hub resource: tell the person its name; the card in the chat has a Download button, and the Artifacts page too.',
           'Widgets in a document are drawn with their data as it is now, and frozen into the file. Exporting the same version again gives the same file without making it again.',
-          'dotx, potx and xltx open in Office as a new file each time. Of a template, they carry its slots: as merge fields in Word (what repeats or is under a condition stays written as {{…}}, which Word has no field for), as {{…}} text in PowerPoint and Excel; artifacts/import with as template reads them back as slots. Of any other artifact, they carry its content.',
+          'dotx, potx and xltx open in Office as a new file each time. Of a template, they carry its slots: as merge fields in Word ({{#each}} with the slots in it, and the {{#if}} tags, stay written as they are, which Word has no field for), as {{…}} text in PowerPoint and Excel; artifacts/import with as template reads them back as slots. Of any other artifact, they carry its content.',
           'Only when the person asks for the file in a folder on their machine, save the resource there with fs/save_resource (its uri and the path).',
         ].join(' '),
         args: g.obj({
@@ -655,7 +659,7 @@ export const artifacts = system('artifacts', {
         description: 'A template\'s slots: their gin type, each with what it is for, the paths its source uses, the ones it declares and never uses, and the {{…}} in it that are not slots.',
         instructions: 'Use it to see what values artifacts/from_template takes, or what is left to declare after changing a template\'s source. A list\'s fields are written items[].name.',
         args: g.obj({ id: IdArg }),
-        returns: g.obj({ slots: g.optional(SlotsType), rows: g.list(SlotInfo), guide: g.optional(g.text()), used: g.list(g.text()), unused: g.list(g.text()), undeclared: g.list(g.text()) }),
+        returns: g.obj({ slots: g.field(g.optional(SlotsType), { docs: 'The slots, as a gin object type.' }), rows: g.list(SlotInfo), guide: g.optional(g.text()), used: g.list(g.text()), unused: g.list(g.text()), undeclared: g.list(g.text()) }),
         examples: [{ args: { id: 'rec_01JTPL0000000000000000000' } }],
         status: phases('Reading the slots of {args.id}…', 'Read the slots of {args.id}', 'Reading the slots of {args.id} failed', 'Reading slots'),
         effects: READ,
@@ -733,7 +737,7 @@ export const artifacts = system('artifacts', {
         args: g.obj({
           id: IdArg,
           template: g.field(g.nullable(g.obj({
-            slots: g.field(g.optional(SlotsType), { docs: 'The slots, as a gin object type.' }),
+            slots: g.field(g.optional(SlotsType), { docs: 'The slots, as a gin object type: {"name": "obj", "props": {"client": {"docs": "Who it is for", "type": {"name": "text"}}}}.' }),
             guide: g.field(g.optional(g.text({ maxLength: 2000 })), { docs: 'How to fill or extend it.' }),
             uses: g.field(g.optional(g.enum(TEMPLATE_USES)), { docs: 'What it gives: its content, only its look, or both (default).' }),
             category: g.field(g.optional(g.text({ maxLength: 40 })), { docs: 'One word: invoice, report, pitch.' }),
