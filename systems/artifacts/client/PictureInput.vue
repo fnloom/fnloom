@@ -30,23 +30,35 @@ const dragging = ref(false);
 let stop: AbortController | undefined;
 onBeforeUnmount(() => stop?.abort());
 
+/** A library image's current picture, or '' when it can't be read. */
+async function pictureOf(image: string): Promise<string> {
+  return /\]\((hub:[^)\s]+)/.exec(await library?.withImages(`![](${image})`).catch(() => '') ?? '')?.[1] ?? '';
+}
+
 /** The picture as the browser can show it: a library image is its current one. */
 const shown = ref('');
 watch(address, async (now) => {
   problem.value = '';
   if (!IMAGE.test(now)) { shown.value = now; return; }
   shown.value = '';
-  const [, uri = ''] = /\]\((hub:[^)\s]+)/.exec(await library?.withImages(`![](${now})`).catch(() => '') ?? '') ?? [];
+  const uri = await pictureOf(now);
   if (address.value === now) { shown.value = uri; }
 }, { immediate: true });
 const uri = computed(() => ResourceUri.safeParse(shown.value).data);
-const picked = computed(() => { const id = IMAGE.exec(address.value)?.[1]; return id === undefined ? [] : [id]; });
+/** The image picked last, and the picture it gave. */
+const last = ref<{ id: string; uri: string }>();
+const picked = computed(() => { const id = last.value !== undefined && last.value.uri === address.value ? last.value.id : IMAGE.exec(address.value)?.[1]; return id === undefined ? [] : [id]; });
 
 function set(value: string): void { emit('update:modelValue', value.trim() === '' ? undefined : value.trim()); }
-function pick(ids: readonly string[]): void {
+/** The picture itself, not `images:<id>`: only the image's owner reads that, and what is filled in may be shared. */
+async function pick(ids: readonly string[]): Promise<void> {
   const id = ids.at(-1);
-  set(id === undefined ? '' : `images:${id}`);
-  if (id !== undefined) { asking.value = ''; }
+  if (id === undefined) { set(''); return; }
+  asking.value = '';
+  const image = `images:${id}`;
+  const uri = await pictureOf(image) || image;
+  last.value = { id, uri };
+  set(uri);
 }
 
 async function take(file: File | undefined): Promise<void> {

@@ -213,6 +213,7 @@ describe('the picture input', () => {
     await wrapper.get('[data-testid=picture-images]').trigger('click');
     expect(wrapper.get('[data-testid=record-picker]').attributes('data-type')).toBe('images/Image');
     await wrapper.get('[data-testid=record-picker]').trigger('click');
+    await flushPromises();
     await wrapper.get('[data-testid=picture-address]').trigger('click');
     await wrapper.get('[data-testid=picture-typed] input').setValue(' hub://resources/uploads/b.png ');
     await wrapper.get('[data-testid=picture-remove]').trigger('click');

@@ -29,6 +29,8 @@ const MAX_DEPTH = 10;
 const IN_TEXT = /hub:\/\/resources\/[^\s"'<>`\\|]+/g;
 /** What stands before a URI that is linked or embedded: markdown's and CSS's parenthesis, a quote, an attribute, an autolink. */
 const HOLDS = new Set(['(', '"', '\'', '<', '=']);
+/** A picture a document or deck names on a line of its own: its logo (front matter), or a slide's background (a comment). */
+const SET = /^[ \t]*(?:<!--[ \t]*)?(?:logo|background):[ \t]*(hub:\/\/resources\/[^\s"'<>`\\|]+)/gim;
 /** A picture markdown or HTML shows. */
 const SHOWN = /!\[[^\]]*\]\(\s*<?(hub:\/\/resources\/[^\s<>]+?)>?(?:\s+["'][^\n]*?["'])?\s*\)|<img\b[^>]*?\bsrc\s*=\s*["']?(hub:\/\/resources\/[^\s"'>]+)/gi;
 
@@ -65,7 +67,7 @@ export function filesNamed(value: unknown): Set<string> {
   return out;
 }
 
-/** The files a record holds: a string that is the file's URI, or one that links or embeds it. Prose that only mentions a file isn't one. */
+/** The files a record holds: a string that is the file's URI, or one that links or embeds it, or sets it as a logo or background. Prose that only mentions a file isn't one. */
 export function filesHeld(value: unknown): Set<string> {
   const out = new Set<string>();
   for (const text of strings(value)) {
@@ -73,6 +75,7 @@ export function filesHeld(value: unknown): Set<string> {
     for (const match of text.matchAll(IN_TEXT)) {
       if (match.index === 0 || HOLDS.has(text.charAt(match.index - 1))) { for (const uri of candidates(match[0])) { out.add(uri); } }
     }
+    for (const [, set = ''] of text.matchAll(SET)) { for (const uri of candidates(set)) { out.add(uri); } }
   }
   return out;
 }

@@ -13,7 +13,7 @@ same version.
 - **Files the hub keeps are private to whoever they belong to.** On a hub with several people, what you upload or attach,
   and what is made for you (exports, pictures), is seen by you and the admins until you share it: open it on the
   **Resources** page and choose under **Sharing**. Sharing a chat or an artifact also gives its readers the files it uses or
-  was exported to, and taking the sharing back takes them away again. Only a file's owner or an admin renames or deletes it.
+  was exported to (its pictures, its logo and its slides' backgrounds too), and taking the sharing back takes them away again. Only a file's owner or an admin renames or deletes it.
 - **Files already on a hub** become their uploader's or maker's when the hub starts on this version; one nobody can be
   named for is shown to admins only. Pages fetched from the web and files from context sources stay open to everyone.
 - **A file imported into an artifact is read in a process of its own**, with limits on its time, its heap and all the
