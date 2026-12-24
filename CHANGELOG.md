@@ -182,6 +182,7 @@ same version.
 - **A chart whose look sets only some of its parts is drawn**; it showed an error.
 - **Charts on the page**: a sheet's charts have their titles, and one on a slide takes the slide's colours and size, where a
   light slide in the dark app had pale labels and a phone showed only its top.
+- An email address in angle brackets is a link in a chat and on a slide, where the brackets showed.
 - What a fn refuses on a system's page is said in its own words, and a hub picture that didn't arrive is asked for again.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
 
