@@ -4,6 +4,7 @@
  "size": "16:9",
  "slides": [
   {
+   "n": 1,
    "id": "goals-not-an-id",
    "layout": "content",
    "title": "Goals {#not-an-id}",
@@ -12,6 +13,7 @@
    "embeds": 0
   },
   {
+   "n": 2,
    "id": "panel",
    "layout": "content",
    "title": "Panel",

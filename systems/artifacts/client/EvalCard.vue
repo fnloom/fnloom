@@ -23,7 +23,8 @@ const columns = computed(() => answerColumns(view.value));
 const called = computed(() => view.value.results.some((one) => (one.calls ?? []).length > 0));
 const moved = computed(() => [...view.value.moved, ...(view.value.saved?.moved ?? [])]);
 const counts = computed(() => Object.entries(view.value.counts).sort(([, a], [, b]) => b - a));
-const cost = computed(() => costWords(view.value));
+// nothing was done yet by a model that waits for the person
+const cost = computed(() => (view.value.waiting !== undefined && view.value.cost === 0 ? '' : costWords(view.value)));
 
 function look(): void { if (view.value.waiting !== undefined) { chat?.navigate(`/run/${view.value.waiting.run}`); } }
 function more(): void { if (view.value.more !== undefined) { chat?.navigate(`/resources?uri=${encodeURIComponent(view.value.more)}`); } }

@@ -198,7 +198,7 @@ describe('the card of a bulk run', () => {
     expect(wrapper.get('[data-testid=eval-incomplete]').text()).toBe('Not complete');
     expect(wrapper.findAll('[data-testid=eval-counts] li').map((one) => one.text())).toEqual(['Yes 9', 'No 1']);
     expect(wrapper.get('[data-testid=eval-summary]').text()).toBe('Mostly **yes**.');
-    expect(wrapper.text()).toContain('Done by Quick, less than $0.01');
+    expect(wrapper.text()).toContain('Done by Quick, $0.004');
     expect(wrapper.findAll('tbody tr')).toHaveLength(8);
     expect(wrapper.get('tbody tr').text()).toMatch(/row 2.*No.*not sure \(41%\).*notes\/add 2 times \(1 failed\)/s);
     await wrapper.get('[data-testid=eval-all]').trigger('click');

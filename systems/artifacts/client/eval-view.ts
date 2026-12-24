@@ -3,7 +3,7 @@
  * and the two rewrites, with each item's answers and calls in words. What has no answer, was left or was not written is
  * always its own part, never folded into the answers.
  */
-import { RunId } from '@fnloom/core';
+import { formatCost, RunId } from '@fnloom/core';
 import { z } from 'zod';
 
 const Calls = z.array(z.object({ fn: z.string(), count: z.number(), failed: z.number() })).optional();
@@ -65,6 +65,5 @@ export function callWords(calls: EvalViewValue['failed'][number]['calls']): stri
 /** Which models did it and what it cost, in words; empty when no model was asked. */
 export function costWords({ cost, models }: Pick<EvalViewValue, 'cost' | 'models'>): string {
   const by = models.length === 0 ? '' : `Done by ${models.join(' and ')}`;
-  const price = cost === 0 ? '' : cost < 0.01 ? 'less than $0.01' : `$${cost.toFixed(2)}`;
-  return [by, price].filter((part) => part !== '').join(', ');
+  return [by, cost === 0 ? '' : formatCost(cost)].filter((part) => part !== '').join(', ');
 }

@@ -60,7 +60,7 @@ const NAMED_FNS = 12;
 
 /** The fns the caller named for this subagent one by one (no patterns), as far as it may use them: it was given them for its job, so it need not look for them first. */
 function namedFns(scope: SubagentScope): QualifiedName[] {
-  const named = (scope.limits?.fns ?? []).flatMap((fn) => { const name = QualifiedName.safeParse(fn); return name.success ? [name.data] : []; });
+  const named = (scope.limits.fns ?? []).flatMap((fn) => { const name = QualifiedName.safeParse(fn); return name.success ? [name.data] : []; });
   return [...new Set(named)].filter((name) => subagentAllows(scope, name)).slice(0, NAMED_FNS);
 }
 
