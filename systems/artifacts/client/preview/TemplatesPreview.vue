@@ -29,7 +29,7 @@ const props = defineProps<{ view: string; sheetPicture: string; dressed: Readonl
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only the parts these views draw
 const components = { Frame: AppPage, LoadState, Badge: UiBadge, Banner: UiBanner, Button: UiButton, Icon: UiIcon, Input: UiInput, Markdown: UiMarkdown, Select: UiSelect, Textarea: UiTextarea, Form: GinForm, Image: UiImage, RecordPicker: PageRecordPicker } as unknown as SharedComponents;
 provide(APP_COMPONENTS, components);
-const picture: InputMount = { component: PictureField, props: { system: { online: true, send: {}, run: {} } }, decode: (value) => value, encode: (value) => Json.optional().parse(value) };
+const picture: InputMount = { component: PictureField, props: { readonly: false, system: { online: true, send: {}, run: {} } }, decode: (value) => value, encode: (value) => Json.optional().parse(value) };
 provide(DIAGRAMS, new MermaidRenderer());
 provide(GIN_INPUTS, (type) => (type === 'artifacts/Picture' ? picture : undefined));
 provide(IMAGE_RESOLVER, (uri: ResourceUri) => Promise.resolve(uri.endsWith('/sheet.png') ? props.sheetPicture : `/pictures/${uri.slice('hub://resources/'.length)}`));

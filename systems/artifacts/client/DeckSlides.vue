@@ -194,6 +194,8 @@ function branded(layout: string): boolean {
 .layout-agenda .column :deep(ul), .layout-agenda .column :deep(ol) { list-style: none; counter-reset: agenda; padding: 0; }
 .layout-agenda .column :deep(li) { counter-increment: agenda; display: flex; align-items: center; gap: 0.55em; margin: 0 0 0.5em; }
 .layout-agenda .column :deep(li)::before { content: counter(agenda); flex: none; display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--deck-accent); color: var(--deck-on-accent); font-size: 0.8em; font-weight: 700; }
+/* as tall as the exported slide lets a picture be, so it never covers the title however small the slide is drawn */
+.slide .face .content :deep(img) { max-height: calc(380 / var(--deck-basis) * 100cqw); }
 .picture { position: absolute; top: 0; bottom: 0; overflow: hidden; }
 .backdrop { left: 0; right: 0; }
 /* a placed picture (or the logo) is only its picture: it fills its box, with no frame and no actions button */

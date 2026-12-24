@@ -128,7 +128,7 @@ summary { min-height: 1.75rem; color: var(--text-dim); font-size: var(--text-xs)
 .look:hover { border-color: var(--accent); }
 .look:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .look:disabled { cursor: progress; opacity: 0.7; }
-.look :deep(.thumb) { height: 7rem; }
+.look :deep(.glimpse) { height: 7rem; }
 .name, .note { padding: var(--space-2) var(--space-2) 0; overflow-wrap: anywhere; }
 .name { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .note { padding-top: 0; color: var(--text-faint); font-size: var(--text-xs); }
