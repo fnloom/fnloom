@@ -554,7 +554,7 @@ async function restore(from: number): Promise<void> {
 .check { margin-bottom: var(--space-3); color: var(--text-dim); font-size: var(--text-sm); }
 .check.bad { color: var(--danger); }
 .check ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
-.versions { margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.versions { margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); }
 .versions ul { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .versions li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 .versions .num { min-width: 2.5ch; font-weight: var(--weight-medium); }
@@ -567,12 +567,12 @@ async function restore(from: number): Promise<void> {
 .sample { padding-bottom: var(--space-1); }
 .label { color: var(--text-faint); font-size: var(--text-xs); }
 textarea {
-  width: 100%; min-height: 60vh; resize: vertical; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  width: 100%; min-height: 60vh; resize: vertical; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text); font: var(--text-sm) / 1.55 var(--font-mono, ui-monospace, monospace); tab-size: 2;
 }
 textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.sheet { min-height: 60vh; max-height: 80vh; overflow: auto; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.paper { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.sheet { min-height: 60vh; max-height: 80vh; overflow: auto; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.paper { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .grid-view { min-width: 0; }
 .exact { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .pager { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }

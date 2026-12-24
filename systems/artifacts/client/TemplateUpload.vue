@@ -53,7 +53,7 @@ h2 { margin: 0; font-size: var(--text-md, 1rem); }
 .files { margin: 0; color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
 .choice {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); min-width: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); min-width: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface-2); color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .choice:hover { border-color: var(--accent); }

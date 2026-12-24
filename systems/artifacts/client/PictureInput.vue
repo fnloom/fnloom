@@ -117,10 +117,10 @@ function over(event: DragEvent): void {
 </template>
 
 <style scoped>
-.picture { display: grid; gap: var(--space-2); min-width: 0; border-radius: var(--radius-md); }
+.picture { display: grid; gap: var(--space-2); min-width: 0; border-radius: var(--radius); }
 .picture.dragging { outline: 2px dashed var(--accent); outline-offset: 4px; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
-.shown, .empty { flex: none; width: 4rem; height: 4rem; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.shown, .empty { flex: none; width: 4rem; height: 4rem; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .empty { display: grid; place-items: center; border-style: dashed; background: var(--surface-2); color: var(--text-faint); }
 .bad .empty { border-color: var(--danger); }
 .ways { display: grid; flex: 1 1 12rem; gap: var(--space-1); min-width: 0; }

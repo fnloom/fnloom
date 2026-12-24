@@ -113,7 +113,7 @@ const undo = (): Promise<void> => doing('undo', async () => {
 header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-2); }
 h2 { margin: 0; font-size: var(--text-md, 1rem); }
 header p, .put p { margin: 0; color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.put { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.put { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius); background: var(--surface-2); }
 .put p { color: var(--text); }
 summary { min-height: 1.75rem; color: var(--text-dim); font-size: var(--text-xs); line-height: 1.75rem; cursor: pointer; }
 .put ul { margin: 0; padding-left: var(--space-4); color: var(--text-dim); font-size: var(--text-sm); }
@@ -122,7 +122,7 @@ summary { min-height: 1.75rem; color: var(--text-dim); font-size: var(--text-xs)
 .strip { display: flex; gap: var(--space-3); margin: 0; padding: 2px 2px var(--space-2); list-style: none; overflow-x: auto; }
 .strip > li { flex: 0 0 min(11rem, 60vw); min-width: 0; }
 .look {
-  display: grid; align-content: start; width: 100%; height: 100%; padding: 0 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: inherit; font: inherit;
+  display: grid; align-content: start; width: 100%; height: 100%; padding: 0 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit;
   text-align: left; cursor: pointer; overflow: hidden;
 }
 .look:hover { border-color: var(--accent); }

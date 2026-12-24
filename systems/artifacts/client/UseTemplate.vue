@@ -78,13 +78,13 @@ const ask = (): Promise<void> => doing('agent', () => props.host.openChat({ titl
 <style scoped>
 .use { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--space-6, 2rem); }
 .fill { display: grid; gap: var(--space-4); min-width: 0; }
-.agent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-2); }
+.agent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius); background: var(--surface-2); }
 .agent p { flex: 1 1 14rem; margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .look { display: grid; gap: var(--space-2); min-width: 0; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .label { color: var(--text-faint); font-size: var(--text-xs); }
-.paper, .picture { max-height: 70vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.paper, .picture { max-height: 70vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .paper { padding: var(--space-4); }
 .picture { height: auto; min-height: 11rem; }
 .guide { margin: 0; color: var(--text-dim); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

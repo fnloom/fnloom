@@ -165,7 +165,7 @@ function branded(layout: string): boolean {
 /* the slide's size in its own pixels (1280 wide), scaled to the box: 1cqw is a hundredth of the slide's width */
 .face {
   /* sized by its box, so it has no width of its own: at least a small slide where the box shrinks to its content */
-  position: relative; width: 100%; min-width: 200px; overflow: hidden; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius-md);
+  position: relative; width: 100%; min-width: 200px; overflow: hidden; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
 .content {

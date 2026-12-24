@@ -131,7 +131,7 @@ async function download(format: ExportFormat): Promise<void> {
 .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .failed { margin: 0; color: var(--danger); font-size: var(--text-sm); }
 .frame {
-  max-height: 22rem; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md);
+  max-height: 22rem; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface);
 }
 </style>

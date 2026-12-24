@@ -75,5 +75,5 @@ const pieces = computed(() => (props.kind === 'document' || props.kind === 'diag
 <style scoped>
 .preview { display: grid; gap: var(--space-2); min-width: 0; }
 .plain { margin: 0; white-space: pre-wrap; font: inherit; }
-.problem { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--danger); font-size: var(--text-sm); }
+.problem { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--danger); font-size: var(--text-sm); }
 </style>
