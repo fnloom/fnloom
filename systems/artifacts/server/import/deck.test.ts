@@ -135,6 +135,18 @@ describe('a deck of ours', () => {
     expect(written.source).toContain('### Left\n\nWords on the left\n\n<!-- column -->\n\n### Right\n\nWords on the right');
     expect(parseDeck(written.source).slides[1]?.notes).toBe('Slow down here.');
   });
+
+  it('keeps the fonts it was given when a file PowerPoint saved goes out and comes in again', async () => {
+    const first = (await imported('review.pptx', file('powerpoint-review.pptx'))).written;
+    const outside = { browserMermaid: () => Promise.resolve(undefined), widget: () => Promise.resolve({ problem: 'none' }), resource: () => Promise.resolve({ problem: 'none' }) } satisfies Outside;
+    const made = await makeDeckFile({ title: 'Review', source: first.source, format: 'pptx' }, outside);
+    if ('problem' in made) { throw new Error(made.problem); }
+    const { tree, written } = await imported('again.pptx', made.bytes);
+    // the file names Arial and Georgia, which stand for ours
+    expect(tree.look).toMatchObject({ font: 'sans', fontName: 'Inter', headingFont: 'serif', headingFontName: 'Lora' });
+    expect(parseDeck(written.source).front.headingFont).toBe(parseDeck(first.source).front.headingFont);
+    expect(outline(written.source).map(([, title]) => title)).toEqual(outline(first.source).map(([, title]) => title));
+  });
 });
 
 describe('what a slide says', () => {
