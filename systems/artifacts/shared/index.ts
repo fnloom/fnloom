@@ -755,7 +755,8 @@ export const artifacts = system('artifacts', {
         }),
         returns: g.obj({ ...EVAL_RESULT, notes: EvalNotes, artifact: ArtifactView }),
         progress: linear,
-        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read },
+        passesFns: 'fns',
+        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read, subagent: hub.fns.subagent, getFn: hub.fns.fns_get },
         examples: [
           { args: { id: 'rec_01JDOC0000000000000000000', kind: 'section', instructions: 'Does this section commit someone to do something by a date?', options: ['Yes', 'No'] } },
           { args: { id: 'rec_01JDOC0000000000000000000', kind: 'page-image', instructions: 'How does this printed page look?', options: ['Fine', { value: 'Mostly empty', means: 'More than half the page is white, and it isn\'t a title page' }, { value: 'Cut off', means: 'A table, picture or line runs off the page or is split badly' }] } },
@@ -938,10 +939,12 @@ export const artifacts = system('artifacts', {
         }),
         undo: Before,
         progress: linear,
-        deps: { importResource: hub.fns.resource_import },
+        passesFns: 'fns',
+        deps: { importResource: hub.fns.resource_import, subagent: hub.fns.subagent, getFn: hub.fns.fns_get },
         examples: [
           { args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:B400', instructions: 'What is this customer comment mainly about?', options: ['Price', 'Delivery', { value: 'Product', means: 'The thing itself: quality, size, a fault' }, 'Something else'], saveTo: 'C2:C400' } },
           { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:D60', instructions: 'Read this order.', fields: { late: { instructions: 'Did it arrive after the promised date?', options: ['Yes', 'No', 'Not said'] }, note: { instructions: 'One short sentence for the account manager.' } }, saveTo: 'E2' }, note: 'Two columns, E and F.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:A40', instructions: 'Each cell is the path of a file. Read it with fs/read and say in one sentence what it is for.', fns: ['fs__read'], saveTo: 'B2' }, note: 'Each row needs something looked up: fs/read runs for every one.' },
           { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:A900', instructions: 'Is this a company or a person?', options: ['Company', 'Person', 'Can\'t tell'], sample: 5 }, note: 'A look first: five answers and what the rest costs.' },
         ],
         status: phases('Reading {args.range} of {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating sheets'),
@@ -1385,7 +1388,8 @@ export const artifacts = system('artifacts', {
         }),
         returns: g.obj({ ...EVAL_RESULT, notes: EvalNotes, artifact: ArtifactView }),
         progress: linear,
-        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read },
+        passesFns: 'fns',
+        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read, subagent: hub.fns.subagent, getFn: hub.fns.fns_get },
         examples: [
           { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide-image', instructions: 'Can someone at the back of a room read and follow this slide?', options: ['Yes', { value: 'Too crowded', means: 'Too much text or too many things at once' }, { value: 'Hard to read', means: 'Small text or weak contrast' }] } },
           { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide', instructions: 'The one thing this slide says, in at most ten words.', start: 2, end: 9 } },

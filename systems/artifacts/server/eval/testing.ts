@@ -33,9 +33,16 @@ export async function* said(text: string, cost: number): AsyncGenerator<LlmForwa
   yield { type: 'done', usage: { input: 1, output: 1 }, cost, interaction: mintId('llmInteraction'), model: 'test' };
 }
 
-export interface EvalKit { readonly kit: Kit; readonly calls: EvalCall[]; rule: Rule; before?: (() => Promise<void>) | undefined }
+/** What an item's subagent was handed, and what it gives back. */
+export interface Handed { readonly item: string; readonly command: string; readonly fns: readonly string[]; readonly limits: Json; readonly key: string }
+export interface Handback { readonly answer: string; readonly status?: 'done' | 'stopped' | 'cancelled'; readonly reason?: string; readonly calls?: ReadonlyArray<{ fn: string; count: number; failed: number; open?: number }>; readonly cost?: number }
 
-export interface EvalKitOptions { readonly models?: readonly HubModelInfo[]; readonly config?: ArtifactsConfigValue; readonly cost?: number; readonly cache?: string }
+export interface EvalKit { readonly kit: Kit; readonly calls: EvalCall[]; readonly handed: Handed[]; rule: Rule; before?: (() => Promise<void>) | undefined }
+
+export interface EvalKitOptions { readonly models?: readonly HubModelInfo[]; readonly config?: ArtifactsConfigValue; readonly cost?: number; readonly cache?: string;
+  /** The fns the person may use (false: there, but it can't be used now), and what an item's subagent does. */
+  readonly fns?: Readonly<Record<string, boolean>>; readonly subagent?: (handed: Handed) => Handback | Promise<Handback>;
+}
 
 /** Serve the system with models that answer by `rule`. */
 export async function evalKit(rule: Rule, options: EvalKitOptions = {}): Promise<EvalKit> {
@@ -44,7 +51,8 @@ export async function evalKit(rule: Rule, options: EvalKitOptions = {}): Promise
   const impl = createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads, ...(options.cache === undefined ? {} : { cache: options.cache }) });
   const kit = await testHub(artifacts, impl, { serve: { files: uploads.factory }, ...(options.config === undefined ? {} : { config: options.config }) });
   const calls: EvalCall[] = [];
-  const made: EvalKit = { kit, calls, rule };
+  const handed: Handed[] = [];
+  const made: EvalKit = { kit, calls, handed, rule };
   const cost = options.cost ?? 0.001;
   const { hub: fake } = kit;
   const kept = new Map<string, ContentRef>();
@@ -86,6 +94,19 @@ export async function evalKit(rule: Rule, options: EvalKitOptions = {}): Promise
   };
   fake.onCall = async (call) => {
     await fake.peer().call('child', { parent: call.parent, key: call.key, run: mintId('run') });
+    if (call.fn === hub.fns.fns_get.name) {
+      const { fn } = z.object({ fn: z.string() }).parse(call.args);
+      const there = options.fns?.[fn];
+      if (there === undefined) { return { status: 'failed', error: { class: 'caller', code: 'not-found', message: `no such fn ${fn}` } }; }
+      return { status: 'done', result: Json.parse({ fn, kind: 'native', description: `Does ${fn}.`, version: 1, available: there, ...(there ? {} : { blocked: { code: 'other-system', reason: 'its system is off' } }) }) };
+    }
+    if (call.fn === hub.fns.subagent.name) {
+      const args = z.object({ command: z.string(), fns: z.array(z.string()), limits: Json }).parse(call.args);
+      const one: Handed = { ...args, item: /<item>\n([\s\S]*)\n<\/item>/.exec(args.command)?.[1] ?? '', key: call.key };
+      handed.push(one);
+      const back = await options.subagent?.(one) ?? { answer: '' };
+      return { status: 'done', result: Json.parse({ status: 'done', calls: [], steps: 1, modelCalls: 1, tokens: 1, cost: 0.001, time: 1, run: mintId('run'), session: mintId('session'), limits: { maxSpend: 1, timeout: 1000, depth: 0 }, ...back }) };
+    }
     if (call.fn !== hub.fns.resource_import.name) { return fake.fns.settle(call) ?? { status: 'done', result: null }; }
     const args = z.object({ path: z.string(), name: z.string(), content: ContentRef }).parse(call.args);
     const uri = `hub://resources/${args.path}/${args.name}`;

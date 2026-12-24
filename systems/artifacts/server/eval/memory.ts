@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import type { Answer, Item } from './types.ts';
+import type { Answer, Item, Unanswered } from './types.ts';
 
 /** How long answers are kept after the last one of their question. */
 const KEEP_FOR = 30 * 24 * 60 * 60 * 1000;
@@ -53,9 +53,45 @@ export class Remembered {
   }
 }
 
+const Calls = z.array(z.object({ fn: z.string(), count: z.number(), failed: z.number() })).optional();
+const Entry = z.object({
+  k: z.string(),
+  answer: z.object({ values: z.record(z.string(), z.union([z.string(), z.number()])), fresh: z.literal(true).optional(), calls: Calls }).optional(),
+  failed: z.object({ why: z.string(), final: z.literal(true).optional(), calls: Calls }).optional(),
+});
+
+/** What became of an item. */
+export interface Ended { readonly answer?: Answer; readonly failed?: Unanswered }
+
+/**
+ * What a run whose items called fns had done before it stopped to ask for more money, for the one run that goes on with
+ * the rest. Items are known by their place and content: two alike were each done.
+ */
+export class Journal {
+  readonly #file: string | undefined;
+  readonly #ended: Map<string, Ended>;
+
+  constructor(ended: Map<string, Ended>, file?: string) { this.#ended = ended; this.#file = file; }
+
+  static #name(item: Item): string { return `${item.at}\n${item.key}`; }
+
+  get(item: Item): Ended | undefined { return this.#ended.get(Journal.#name(item)); }
+
+  keep(ended: ReadonlyArray<Ended & { readonly item: Item }>): void {
+    const lines = ended.map(({ item, answer, failed }) => {
+      const one: Ended = { ...(answer === undefined ? {} : { answer }), ...(failed === undefined ? {} : { failed }) };
+      this.#ended.set(Journal.#name(item), one);
+      return JSON.stringify({ k: Journal.#name(item), ...one });
+    });
+    if (this.#file !== undefined) { appendFileSync(this.#file, lines.map((line) => `${line}\n`).join('')); }
+  }
+}
+
 /** The folder answers are kept in. */
 export class EvalMemory {
   readonly #folder: string | undefined;
+  /** The journals of runs that wait, without a folder. */
+  readonly #journals = new Map<string, Map<string, Ended>>();
 
   /** `cache`: the system's cache folder; without one (tests) nothing is remembered between runs. */
   constructor(cache?: string) { this.#folder = cache === undefined ? undefined : join(cache, 'eval-answers'); }
@@ -66,6 +102,29 @@ export class EvalMemory {
     const folder = join(this.#folder, artifact);
     mkdirSync(folder, { recursive: true });
     return new Remembered(join(folder, `${question}.jsonl`), fresh);
+  }
+
+  /** What was done before a run that goes on with the rest; empty for any other run. */
+  journal(artifact: string, run: string): Journal {
+    if (this.#folder === undefined) {
+      const ended = this.#journals.get(run) ?? new Map<string, Ended>();
+      this.#journals.set(run, ended);
+      return new Journal(ended);
+    }
+    const folder = join(this.#folder, artifact);
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, `run-${run}.jsonl`);
+    const ended = new Map<string, Ended>();
+    for (const line of existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []) {
+      try {
+        const { k, answer, failed } = Entry.parse(JSON.parse(line));
+        ended.set(k, {
+          ...(answer === undefined ? {} : { answer: { values: answer.values, ...(answer.fresh === undefined ? {} : { fresh: true }), ...(answer.calls === undefined ? {} : { calls: answer.calls }) } }),
+          ...(failed === undefined ? {} : { failed: { why: failed.why, final: true, ...(failed.calls === undefined ? {} : { calls: failed.calls }) } }),
+        });
+      } catch { /* not a whole line */ }
+    }
+    return new Journal(ended, file);
   }
 
   /** Forget what was asked about an artifact that is gone. */

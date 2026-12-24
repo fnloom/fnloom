@@ -52,6 +52,8 @@ export interface Unanswered {
   readonly why: string;
   /** Asking again could do something twice, so it isn't asked again. */
   readonly final?: true;
+  /** Nobody answered an approval it needs, so the items after it would only pile up more: no more are started. */
+  readonly halt?: true;
   readonly calls?: readonly ItemCall[];
 }
 

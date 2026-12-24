@@ -2,7 +2,7 @@
 import { formatCost, type InputProblem } from '@fnloom/core';
 import { MOST_FIELDS, type EvalArgsValue, type EvalResultValue } from '../../shared/eval.ts';
 import type { EvalDone } from './work.ts';
-import type { Asked, Field, Option } from './types.ts';
+import type { Asked, Field, ItemCall, Option } from './types.ts';
 
 /** The most answers and failures listed in a result; the rest is in its resource. */
 const LISTED = 100;
@@ -50,15 +50,35 @@ export function saysOf(done: EvalDone, blank: number, one: string, saved?: strin
   const reasons = new Map<string, number>();
   failed.forEach(({ why }) => reasons.set(why, (reasons.get(why) ?? 0) + 1));
   const why = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([text, count]) => (reasons.size === 1 ? text : `${text} (${String(count)})`)).join('; ');
-  const cause = done.waiting !== undefined ? 'it waits for the person to agree to the cost' : done.stopped === 'cancelled' ? 'it was stopped' : 'it reached the cost it may have';
+  const cause = done.waiting !== undefined ? 'it waits for the person to agree to the cost' : done.stopped === 'cancelled' ? 'it was stopped' : done.stopped === 'approval' ? 'nobody answered an approval it needs, so no more were started' : 'it reached the cost it may have';
+  const [next] = left;
+  const calls = callsOf(done);
+  const broken = calls.reduce((sum, call) => sum + call.failed, 0);
   return [
-    `${plural(answers.size, one)} answered${done.remembered === 0 ? '' : ` (${String(done.remembered)} from before, for free)`}${saved === undefined ? '' : `, ${saved}`}.`,
+    `${plural(answers.size, one)} answered${done.remembered === 0 ? '' : ` (${String(done.remembered)} from before${done.fns === true ? '' : ', for free'})`}${saved === undefined ? '' : `, ${saved}`}.`,
     failed.size === 0 ? '' : `${plural(failed.size, one)} FAILED and ${failed.size === 1 ? 'has' : 'have'} no answer: ${why}.`,
-    left.size === 0 ? '' : `${plural(left.size, one)} NOT done: ${cause}.`,
+    left.size === 0 ? '' : `${plural(left.size, one)} NOT done${done.fns === true && next !== undefined ? ` (from ${next.at} on)` : ''}: ${cause}.`,
+    calls.length === 0 ? '' : `Calls made: ${calls.map((call) => `${call.fn} ${String(call.count)}`).join(', ')}${broken === 0 ? '' : `; ${String(broken)} of them FAILED or were refused (\`calls\` of each says which)`}.`,
+    done.fns !== true || (left.size === 0 && failed.size === 0) || done.waiting !== undefined ? '' : 'Calling this again does everything again, so name only what is not done.',
     blank === 0 ? '' : `${plural(blank, one)} ${blank === 1 ? 'was' : 'were'} blank and not asked about.`,
     done.rest === undefined ? '' : `This was a sample: ${plural(done.rest.items, one)} left${done.rest.cost === undefined ? '' : `, which should cost about ${formatCost(done.rest.cost)}`}.`,
   ].filter((line) => line !== '').join(' ');
 }
+
+/** The calls all items made, by fn. */
+function callsOf(done: EvalDone): ItemCall[] {
+  const all = new Map<string, ItemCall>();
+  for (const one of [...done.answers.values(), ...done.failed.values()]) {
+    for (const call of one.calls ?? []) {
+      const was = all.get(call.fn);
+      all.set(call.fn, { fn: call.fn, count: (was?.count ?? 0) + call.count, failed: (was?.failed ?? 0) + call.failed });
+    }
+  }
+  return [...all.values()];
+}
+
+/** The calls of one item as a result lists them; none when there are none. */
+const listedCalls = (calls: readonly ItemCall[] | undefined): { calls?: ItemCall[] } => (calls === undefined ? {} : { calls: [...calls] });
 
 /** One answer as a result lists it. */
 function listed(done: EvalDone, asked: Asked, doubt: number): EvalResultValue['results'] {
@@ -68,7 +88,7 @@ function listed(done: EvalDone, asked: Asked, doubt: number): EvalResultValue['r
     if (answer === undefined) { return []; }
     const sure = Math.min(1, ...Object.values(answer.sure ?? {}));
     const value = answer.values[SINGLE];
-    return [{ at: item.at, ...(single ? (value === undefined ? {} : { value }) : { values: { ...answer.values } }), ...(sure < doubt ? { sure: Math.round(sure * 100) / 100 } : {}) }];
+    return [{ at: item.at, ...(single ? (value === undefined ? {} : { value }) : { values: { ...answer.values } }), ...(sure < doubt ? { sure: Math.round(sure * 100) / 100 } : {}), ...listedCalls(answer.calls) }];
   });
 }
 
@@ -94,13 +114,13 @@ function countsOf(done: EvalDone, asked: Asked): Record<string, number> | undefi
 export async function resultOf(
   done: EvalDone, asked: Asked, options: { readonly blank: number; readonly one: string; readonly saved?: { readonly words: string; readonly all: boolean }; readonly keep: (text: string) => Promise<string | undefined> },
 ): Promise<EvalResultValue> {
-  const all = options.saved === undefined ? listed(done, asked, DOUBT) : [];
-  const failed = done.asked.flatMap((item) => { const why = done.failed.get(item); return why === undefined ? [] : [{ at: item.at, why: why.why }]; });
+  const all = options.saved === undefined || done.fns === true ? listed(done, asked, DOUBT) : [];
+  const failed = done.asked.flatMap((item) => { const why = done.failed.get(item); return why === undefined ? [] : [{ at: item.at, why: why.why, ...listedCalls(why.calls) }]; });
   const more = all.length > LISTED || failed.length > FAILURES ? await options.keep(JSON.stringify({ results: all, failed }, null, 1)) : undefined;
   const counts = countsOf(done, asked);
   return {
     says: saysOf(done, options.blank, options.one, options.saved?.words),
-    complete: failed.length === 0 && done.left.size === 0 && done.rest === undefined && done.waiting === undefined && options.saved?.all !== false,
+    complete: failed.length === 0 && callsOf(done).every((call) => call.failed === 0) && done.left.size === 0 && done.rest === undefined && done.waiting === undefined && options.saved?.all !== false,
     results: all.slice(0, LISTED), ...(counts === undefined ? {} : { counts }), answered: done.answers.size, blank: options.blank, failed: failed.slice(0, FAILURES), left: done.left.size,
     remembered: done.remembered, rechecked: done.rechecked, cost: done.cost, models: [...done.models],
     ...(done.rest === undefined ? {} : { rest: done.rest }), ...(more === undefined ? {} : { more }), ...(done.waiting === undefined ? {} : { waiting: done.waiting }),

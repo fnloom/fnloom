@@ -33,11 +33,12 @@ import { checkRenderers, effectiveSettings, machineDefaults } from './config-che
 import { applyEdits } from './edits.ts';
 import { EvalMemory } from './eval/memory.ts';
 import { roleChoices } from './eval/models.ts';
+import { evaluateWithFns, lentFns, type FnsCtx } from './eval/fns.ts';
 import { deckItems, docItems, type PageItems } from './eval/pages.ts';
 import { askedOf, resultOf } from './eval/results.ts';
 import { sheetItems, writeAnswers, type SheetItems } from './eval/sheet.ts';
 import type { Asked } from './eval/types.ts';
-import { evaluate as evaluateItems, type EvalCtx, type EvalDone, type EvalSetup } from './eval/work.ts';
+import { evaluate as evaluateItems, type EvalCtx, type EvalDone, type EvalSetup, type EvalWork } from './eval/work.ts';
 import type { EvalArgsValue, EvalResultValue } from '../shared/eval.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
@@ -603,10 +604,21 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     return ctx.done({ ...result, saved: { range, cells: made.changed, moved: moved.slice(0, 100) }, ...written.written }, { undo: written.undo });
   }
 
+  /** Do an eval, its items calling the fns its caller named, if any; or say what is wrong with those. */
+  async function evalItems(ctx: EvalCtx & FnsCtx, work: EvalWork, fns: readonly string[] | undefined): Promise<EvalDone | { missing: string } | { invalid: InputProblem[] }> {
+    if (fns === undefined) { return evaluateItems(ctx, evalSetup(), work); }
+    // a sample would do the first items for real, and the whole call do them again
+    if (work.sample !== undefined) { return { invalid: [{ path: 'sample', message: 'Not together with fns: a sample would really make its calls, and the full call would make them again. Give a few items instead, then the rest.' }] }; }
+    if (work.pictures) { return { invalid: [{ path: 'fns', message: 'Fns can\'t be called about pictures: use the kind that reads text.' }] }; }
+    const lent = await lentFns(fns, ctx.fns, ctx.signal);
+    const [first] = lent;
+    return first !== undefined && 'path' in first ? { invalid: lent.flatMap((one) => ('path' in one ? [one] : [])) } : evaluateWithFns(ctx, evalSetup(), work, lent.flatMap((one) => ('name' in one ? [one] : [])));
+  }
+
   /** Ask about every page, section or slide of an artifact. */
   async function evalPages<O>(
     args: EvalArgsValue & { id: string },
-    ctx: EvalCtx & PipelineCtx & { readonly data: Data; readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } } & Ending<PagesEval, O>,
+    ctx: EvalCtx & PipelineCtx & FnsCtx & { readonly data: Data; readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } } & Ending<PagesEval, O>,
     work: { fn: 'doc_eval' | 'deck_eval'; kind: ArtifactKind; one: 'page' | 'section' | 'slide'; what: string; pictures: boolean; items: (source: string, outside: Outside) => Promise<PageItems | InputProblem> },
   ): Promise<O> {
     const { one } = work;
@@ -619,10 +631,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     if ('message' in plan) { return ctx.invalid([plan]); }
     const { items, blank, notes } = plan;
     if (items.length === 0) { return ctx.invalid([{ path: 'id', message: `There is nothing on ${blank === 1 ? `that ${one}` : `any of those ${one}s`} to ask about.` }]); }
-    const done = await evaluateItems(ctx, evalSetup(), {
+    const done = await evalItems(ctx, {
       artifact: record.id, asked, items, blank, pictures: work.pictures, sample: args.sample, fresh: args.fresh, fn: work.fn, args: jsonOf(args),
       title: `Go through ${String(items.length)} ${one}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
-    });
+    }, args.fns);
+    if ('invalid' in done) { return ctx.invalid(done.invalid); }
     if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
     const result = { ...await resultOf(done, asked, { blank, one, keep: (text) => keepText(ctx, record.id, text) }), ...(notes.length === 0 ? {} : { notes: [...notes] }), artifact: viewOf(record) };
     return ctx.signal.aborted ? ctx.cancelled({ partial: result }) : ctx.done(result);
@@ -1203,10 +1216,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if ('message' in plan) { return ctx.invalid([plan]); }
           const { items, blank, per } = plan;
           if (items.length === 0) { return ctx.invalid([{ path: 'range', message: 'Every cell of the range is blank: there is nothing to ask about.' }]); }
-          const done = await evaluateItems(ctx, evalSetup(), {
+          const done = await evalItems(ctx, {
             artifact: record.id, asked, items, blank, pictures: false, sample: args.sample, fresh: args.fresh, fn: 'sheet_eval', args: jsonOf(args),
             title: `Go through ${String(items.length)} ${per}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
-          });
+          }, args.fns);
+          if ('invalid' in done) { return ctx.invalid(done.invalid); }
           if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
           const keepAll = (text: string): Promise<string | undefined> => keepText(ctx, record.id, text);
           const nothing = { artifact: viewOf(record) };

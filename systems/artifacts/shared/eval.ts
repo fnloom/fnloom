@@ -14,6 +14,8 @@ export const Waiting = g.obj({
 
 /** The most options a question may have. */
 export const MOST_OPTIONS = 100;
+/** The most fns an item may be given. */
+export const MOST_FNS = 20;
 /** The most named answers from one read. */
 export const MOST_FIELDS = 12;
 
@@ -31,26 +33,30 @@ export const EVAL_ARGS = {
   options: g.field(g.optional(OptionsArg), { docs: 'The answers there are: the answer is always exactly one of them. Plain values (["Yes", "No"]) or {value, means}: say what a value means wherever it could be read two ways, it makes the answers better. Give one for "none of these" when that can happen. Left out, the answer is free text.' }),
   fields: g.field(g.optional(g.record(FieldArg)), { docs: `Several named answers from one read of each item, instead of a single one: {"topic": {"options": ["Price", "Quality"]}, "summary": {"instructions": "One sentence"}}. Cheaper than calling once for each. At most ${String(MOST_FIELDS)}; not together with \`options\`.` }),
   sample: g.field(g.optional(g.num({ min: 1, max: 100, whole: true })), { docs: 'Do only this many items, the first ones, and say what the rest should cost: a cheap look at the answers before a large run. Nothing is saved anywhere, and the full call after it doesn\'t pay for them again.' }),
+  fns: g.field(g.optional(g.list(g.text({ minLength: 1 }), { minLength: 1, maxLength: MOST_FNS })), { docs: 'Fns the model may CALL while it works on an item, by full name as your tools spell them (["fs__read", "notes__add"]): only these, for each item on its own. They really run, once or more for every item, so 300 rows can mean 300 or more calls, and what they change or send is not undone with this call\'s undo. Each call is the person\'s: the same rules, refusals and approvals as when you call it. Say in `instructions` exactly what to call them for and when not to. Leave it out when the item\'s own content is enough: it is many times slower and costlier than without. Not with `sample` or a kind of picture.' }),
   fresh: g.field(g.optional(g.bool()), { docs: 'Ask everything again. Usually an item asked the same thing before gives the answer it gave then, for free; only changed items are asked.' }),
 } as const;
 
 /** One answer: a text, or a number for a score (text first, or "007" would be read as 7). */
 const AnswerValue = g.or([g.text(), g.num()]);
 
+const CallsMade = g.field(g.optional(g.list(g.obj({ fn: g.text(), count: g.num({ min: 1, whole: true }), failed: g.num({ min: 0, whole: true }) }))), { docs: 'With `fns`: what was called for it, how often, and how many of those calls failed or were refused.' });
+
 /** What the three evals answer. */
 export const EVAL_RESULT = {
   says: g.field(g.text(), { docs: 'What was done and what was not, in words: how many have an answer, how many failed, were left or were blank.' }),
-  complete: g.field(g.bool(), { docs: 'true only when every item that isn\'t blank has an answer (and it was saved, where it is saved). When false, tell the person what is missing (`says`, `failed`, `waiting`); never report the work as done.' }),
+  complete: g.field(g.bool(), { docs: 'true only when every item that isn\'t blank has an answer (and it was saved, where it is saved) and, with `fns`, no call failed. When false, tell the person what is missing (`says`, `failed`, `waiting`); never report the work as done.' }),
   results: g.field(g.list(g.obj({
     at: g.field(g.text(), { docs: 'Which item.' }),
     value: g.optional(AnswerValue),
     values: g.field(g.optional(g.record(AnswerValue)), { docs: 'With `fields`: the answers by name.' }),
     sure: g.field(g.optional(g.num({ min: 0, max: 1 })), { docs: 'How sure the model was, when it was not very.' }),
-  })), { docs: 'The answers in order: the first 100 (`more` has them all). Empty when they were saved to the sheet.' }),
+    calls: CallsMade,
+  })), { docs: 'The answers in order: the first 100 (`more` has them all). Empty when they were saved to the sheet, but not with `fns`.' }),
   counts: g.field(g.optional(g.record(g.num({ min: 0, whole: true }))), { docs: 'How many got each option ("Yes": 12), with fields as "topic: Price". It covers all answers, also those not listed.' }),
   answered: g.num({ min: 0, whole: true }),
   blank: g.field(g.num({ min: 0, whole: true }), { docs: 'Items with nothing in them, which weren\'t asked about.' }),
-  failed: g.field(g.list(g.obj({ at: g.text(), why: g.text() })), { docs: 'Items without an answer, with why (the first 50; `says` counts them all). Calling again with the same args asks only these.' }),
+  failed: g.field(g.list(g.obj({ at: g.text(), why: g.text(), calls: CallsMade })), { docs: 'Items without an answer, with why (the first 50; `says` counts them all). Calling again with the same args asks only these; with `fns` it does every item again, so name only these then, and look at their `calls` first: what they did is done.' }),
   left: g.field(g.num({ min: 0, whole: true }), { docs: 'Items not asked, because it stopped or waits.' }),
   remembered: g.field(g.num({ min: 0, whole: true }), { docs: 'Answers used from before, for free.' }),
   rechecked: g.field(g.num({ min: 0, whole: true }), { docs: 'Answers the first model was unsure of, which a stronger one gave.' }),
@@ -74,6 +80,7 @@ export type EvalArgsValue = Infer<typeof ArgsShape>;
 export const EVAL_USE = [
   'The items are done in bulk by models an admin sets for this, many to a call, so it is far faster and cheaper than reading them yourself one by one, and it doesn\'t fill your chat.',
   'Each item is judged alone: it can\'t compare items or count across them (`counts` does that).',
+  'With `fns` the model also calls the fns you name for each item ("look up each customer in the database and say if they are active", "add a note for each complaint"): they really run for every item, so name only the ones it needs, and only when the person wants that done for all of them. Such answers are never remembered.',
   'Over the admin\'s cost limit it answers `waiting` instead: tell the person the cost and end your turn. Read `complete` before you say it is done.',
 ].join(' ');
 

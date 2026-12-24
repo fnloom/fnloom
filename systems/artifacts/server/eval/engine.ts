@@ -31,7 +31,7 @@ export interface AskedOf {
   readonly failed: Map<Item, Unanswered>;
   /** Those never asked, or asked and not answered, because it stopped first. */
   readonly left: Set<Item>;
-  readonly stopped?: 'cost' | 'cancelled' | 'error';
+  readonly stopped?: 'cost' | 'cancelled' | 'error' | 'approval';
   readonly cost: number;
 }
 
@@ -75,7 +75,10 @@ export async function ask(items: readonly Item[], options: AskOptions): Promise<
         if (answer !== undefined) {
           options.answered?.(item, answer);
           all.forEach((copy) => answers.set(copy, answer));
-        } else if (why?.final === true) { all.forEach((copy) => failed.set(copy, why)); } else { rest.push(item); }
+        } else if (why?.final === true) {
+          all.forEach((copy) => failed.set(copy, why));
+          if (why.halt === true) { stopped ??= 'approval'; }
+        } else { rest.push(item); }
       }
       if (rest.length > 0) { again(rest, pack.round, (item) => made.unanswered.get(item)?.why ?? 'the model gave no answer for it'); }
     } catch (error) {

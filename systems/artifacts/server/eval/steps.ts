@@ -126,7 +126,7 @@ function answersIn(text: string, decoded: { readonly ok: true; readonly value: {
 }
 
 /** The option an answer names, forgiving only its case and the space around it. */
-function legal(field: Field, value: unknown): string | number | undefined {
+export function legal(field: Field, value: unknown): string | number | undefined {
   if (field.levels !== undefined) { return typeof value === 'number' && value >= 0 && value <= 100 ? Math.round(value * 10) / 10 : undefined; }
   if (typeof value !== 'string') { return undefined; }
   const text = value.trim();
