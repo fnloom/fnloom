@@ -5,6 +5,9 @@ same version.
 
 ## Unreleased
 
+- **A subagent starts with the fns it was named**: the fns in `hub/subagent`'s `fns` (names, not patterns; the first 12)
+  are in its tools from its first step, so it no longer spends steps on finding and loading them.
+
 ### Security
 
 - **A file imported into an artifact is read in a process of its own**, with limits on its time, its heap and all the

@@ -33,7 +33,7 @@ describe('an eval with fns', () => {
     // the same name twice is done twice: a call may do something each time
     expect(made.handed.map(({ item }) => item)).toEqual(['Ada', 'Bo', 'Ada']);
     expect(new Set(made.handed.map(({ key }) => key)).size).toBe(3);
-    expect(made.handed[0]).toMatchObject({ fns: ['notes/read'], limits: { depth: 0, maxSteps: 12, model: 'openrouter/test-chat' } });
+    expect(made.handed[0]).toMatchObject({ fns: ['notes/read'], limits: { depth: 0, maxSteps: 24, model: 'openrouter/test-chat' } });
     expect(result).toMatchObject({ complete: true, counts: { Active: 2, Gone: 1 }, results: [{ at: 'A2', value: 'Active', calls: [{ fn: 'notes/read', count: 1, failed: 0 }] }, {}, {}] });
     expect(result.says).toContain('Calls made: notes/read 3.');
     expect(cells()).toMatchObject({ B2: 'Active', B3: 'Gone', B4: 'Active' });

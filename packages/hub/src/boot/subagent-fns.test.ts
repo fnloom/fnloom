@@ -113,7 +113,7 @@ describe('handing work to a subagent', () => {
     const first = provider.requests.length;
     provider.script(
       calls([['hub__subagent', { command: 'Check how run run_x is going and say so in one line.', fns: ['hub__run_status', 'hub__runs_list'], limits: { maxSteps: 4 } }]]),
-      // it loads the fn the hub suggested, then calls it
+      // loading a fn it already has does no harm
       calls([['hub__fns_load', { fns: ['hub/run_status'] }]]),
       calls([['hub__run_status', { run: 'run_x' }]]),
       says('Run run_x does not exist.'),
@@ -136,11 +136,11 @@ describe('handing work to a subagent', () => {
       expect((await service.sessions.list(ADA, {})).items.map((s) => s.id)).not.toContain(own.id);
       expect(ownTurn).toMatchObject({ parentTurn: turn, status: 'done', root: agent.id });
       expect(agent).toMatchObject({ parent: call.id, status: 'done', kind: 'hub/llm' });
-      // its first message: the command, and the suggestions the hub found for it, leaving out the fn it may not use
+      // its first message: the command, with no suggestion of the fns it already has or of one it may not use
       const message = (await store.table('messages').find({ where: { turn: ownTurn.id, role: 'user' }, limit: 1 })).items[0];
       const parts = JSON.stringify(message?.parts);
       expect(parts).toContain('Check how run run_x is going');
-      expect(parts).toContain('hub/run_status');
+      expect(parts).not.toContain('hub/run_status');
       expect(parts).not.toContain('hub/sessions_list');
       // the subagent's prompt: its command (never the chat's message), its tools within its list, no hub/subagent
       const childRequest = JSON.stringify(provider.requests.at(first + 1)?.messages);
@@ -150,6 +150,8 @@ describe('handing work to a subagent', () => {
       expect(JSON.stringify(provider.requests.at(first + 1)?.messages[0])).toContain('connect accounts or set up services');
       const tools = toolNames(first + 1);
       expect(tools).toContain('hub__fns_search');
+      // the fns its caller named are there from its first step
+      expect(tools).toEqual(expect.arrayContaining(['hub__run_status', 'hub__runs_list']));
       expect(tools).not.toContain('hub__subagent');
       expect(tools).not.toContain('hub__sessions_list');
       // its spend adds to the calling run and turn
