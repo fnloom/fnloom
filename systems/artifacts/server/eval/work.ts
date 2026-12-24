@@ -123,16 +123,20 @@ export function noModel(role: EvalRole): string {
   return `No model is set for this: an admin picks one as "${EVAL_ROLES[role]}" on the artifacts system's settings page, or sets ${uses} in Settings, Models.`;
 }
 
+/** The model that writes, behind a decision model: `unsure` when it also settles the picks that one is unsure of. */
+interface Strong { readonly step: Step; readonly model: EvalModel; readonly unsure: boolean }
+
 /** The models and steps for what is asked: decisions when every answer is picked, with the model that writes to fall back on. */
-function stepsFor(ai: HarnessAi, asked: Asked, pictures: boolean, set: EvalSetup['models']): { step: Step; model: EvalModel; stronger?: { step: Step; model: EvalModel } } | { missing: string } {
+function stepsFor(ai: HarnessAi, asked: Asked, pictures: boolean, set: EvalSetup['models']): { step: Step; model: EvalModel; stronger?: Strong } | { missing: string } {
   const decides = decidable(asked) ? modelFor(ai, 'decisions', set) : undefined;
   const role = pictures ? 'vision' as const : 'text' as const;
   const writes = modelFor(ai, role, set);
   const written = writes === undefined ? undefined : { step: writtenStep(ai, writes, asked, pictures), model: writes };
   if (decides !== undefined && (!pictures || decides.sees)) {
     // a scale's middle is an answer like any other: only picks are asked again, or a ranking would mix two judges
-    const again = written !== undefined && written.model.id !== decides.id && asked.fields.some((field) => field.options !== undefined);
-    return { step: decideStep(ai, decides, asked, pictures), model: decides, ...(again ? { stronger: written } : {}) };
+    const picks = asked.fields.some((field) => field.options !== undefined);
+    const other = written !== undefined && written.model.id !== decides.id;
+    return { step: decideStep(ai, decides, asked, pictures), model: decides, ...(other ? { stronger: { ...written, unsure: picks } } : {}) };
   }
   return written ?? { missing: noModel(role) };
 }
@@ -187,7 +191,8 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
   const { asked } = work;
   const steps = work.by === undefined ? stepsFor(ai, asked, work.pictures, setup.models) : writtenBy(ai, work.by, setup.models);
   if ('missing' in steps) { return steps; }
-  const { step, model, stronger } = steps;
+  const { step, model, stronger: behind } = steps;
+  const stronger = behind?.unsure === true ? behind : undefined;
   const some = work.sample === undefined ? work.items : work.items.slice(0, work.sample);
   const question = hashOf(String(VERSION), ctx.run.user.id, asked.what, taskText(asked), String(work.pictures), model.id, model.name, stronger?.model.id ?? '', stronger?.model.name ?? '');
   const memory = setup.memory.of(work.artifact, question, work.fresh === true);
@@ -220,24 +225,38 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
     answered: (item, answer) => { if (stronger === undefined || !unsure(asked, answer)) { memory.keep(item, answer); } },
   });
   first.answers.forEach((answer, item) => answers.set(item, answer));
-  const doubtful = stronger === undefined || first.stopped !== undefined ? [] : [...first.answers].filter(([, answer]) => unsure(asked, answer)).map(([item]) => item);
+  // what the decision model could not do (it can't take the call, or it declined) the model that writes does; a ranking
+  // only as a whole, so one judge scores every item
+  const undone: readonly Item[] = behind === undefined || ctx.signal.aborted || first.stopped === 'cost' || (!behind.unsure && first.answers.size > 0) ? [] : [...first.failed.keys()];
+  const doubtful = [...(stronger === undefined || first.stopped !== undefined ? [] : [...first.answers].filter(([, answer]) => unsure(asked, answer)).map(([item]) => item)), ...undone];
   let [spent, rechecked] = [first.cost, 0];
-  if (stronger !== undefined && doubtful.length > 0) {
-    const second = await ask(doubtful, { step: stronger.step, signal: ctx.signal, cap: cap - spent, progress: progress(0.85, 0.15, 'Checked again') });
+  if (behind !== undefined && doubtful.length > 0) {
+    if (undone.length > 0) { ctx.log.warn('artifacts.eval.passed-on', { items: undone.length, from: model.name, to: behind.model.name, problem: [...first.failed.values()][0]?.why ?? '' }); }
+    const second = await ask(doubtful, { step: behind.step, signal: ctx.signal, cap: cap - spent, progress: progress(0.85, 0.15, 'Checked again') });
     spent += second.cost;
-    rechecked = second.answers.size;
-    if (rechecked > 0) { names.push(stronger.model.name); }
+    rechecked = [...second.answers.keys()].filter((item) => answers.has(item)).length;
+    if (second.answers.size > 0) {
+      if (answers.size === remembered) { names.pop(); }
+      names.push(behind.model.name);
+    }
     const written = new Set<string>();
     for (const item of doubtful) {
       const [was, now] = [answers.get(item), second.answers.get(item)];
-      if (was === undefined || now === undefined) { continue; }
-      const answer = settled(asked, was, now);
+      if (now === undefined) {
+        const why = first.failed.get(item);
+        if (why !== undefined) { first.failed.set(item, second.failed.get(item) ?? { ...why, why: `${why.why}; ${behind.model.name} was not asked about it, as that would pass the cost limit` }); }
+        continue;
+      }
+      const answer = was === undefined ? now : settled(asked, was, now);
+      first.failed.delete(item);
       answers.set(item, answer);
       if (!written.has(item.key)) { written.add(item.key); memory.keep(item, answer); }
     }
   }
-  ctx.log.info('artifacts.eval', { fn: work.fn, items: open.length, cost: spent, rechecked, failed: first.failed.size, stopped: first.stopped ?? null });
-  const done: EvalDone = { ...base, answers, failed: first.failed, left: first.left, rechecked, cost: spent, ...(first.stopped === undefined ? {} : { stopped: first.stopped }), ...rest };
+  // it stopped as nothing worked: not so when the other model did it
+  const stopped = first.stopped === 'error' && first.failed.size === 0 ? undefined : first.stopped;
+  ctx.log.info('artifacts.eval', { fn: work.fn, items: open.length, cost: spent, rechecked, failed: first.failed.size, stopped: stopped ?? null });
+  const done: EvalDone = { ...base, answers, failed: first.failed, left: first.left, rechecked, cost: spent, ...(stopped === undefined ? {} : { stopped }), ...rest };
   if (first.stopped !== 'cost') { return done; }
   const left = estimate(unique([...first.left]), step, stronger?.step);
   const what = `${work.title}: the ${String(first.left.size)} left`;

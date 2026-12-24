@@ -101,6 +101,21 @@ describe('sheet_eval', { timeout: 60_000 }, () => {
     expect(result.results.find((one) => one.at === 'A4')).toEqual({ at: 'A4', value: 'Price' });
   });
 
+  it('has the model that writes do what the decision model can\'t, all of it or a row', async () => {
+    const { made, id } = await sheet([['late'], ['dear'], ['odd']], ['Said']);
+    const { rule } = made;
+    made.rule = (text, field, by) => { if (by === 'decide') { throw new Error('400 not a call I take'); } return rule(text, field, by) ?? 'Delivery'; };
+    const all = await made.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'About?', options: OPTIONS });
+    expect(all.result).toMatchObject({ complete: true, answered: 3, failed: [], models: ['Test chat'], rechecked: 0 });
+    made.rule = (text, field, by) => (by === 'decide' && text.includes('odd') ? undefined : rule(text, field, by) ?? 'Price');
+    const one = await made.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'About?', options: OPTIONS, fresh: true });
+    expect(one.result).toMatchObject({ complete: true, answered: 3, failed: [], models: ['Test decide', 'Test chat'] });
+    // a ranking keeps one judge: all by the other model, or none
+    made.rule = (text, _field, by) => (by === 'decide' && text.includes('odd') ? undefined : by === 'decide' ? '1' : '50');
+    const ranked = await made.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'How bad?', rank: {} });
+    expect(ranked.result).toMatchObject({ complete: false, answered: 2, models: ['Test decide'] });
+  });
+
   it('remembers answers: only changed rows are asked, and everything with fresh', async () => {
     const { made, id } = await sheet(comments, ['Comment']);
     const args = { id, range: 'A2:A6', instructions: 'x', options: OPTIONS };

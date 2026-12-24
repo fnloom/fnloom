@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ask } from './engine.ts';
 import { EvalMemory } from './memory.ts';
-import { decidePack, packed, tokensOf, writtenPack } from './pack.ts';
+import { DECIDE_QUESTIONS, decidePack, packed, tokensOf, writtenPack } from './pack.ts';
 import type { Answer, Item, Packed, Step } from './types.ts';
 
 const items = (count: number, text = (index: number) => `text ${String(index)}`): Item[] => Array.from({ length: count }, (_, index) => ({ at: `A${String(index + 1)}`, text: text(index), key: text(index) }));
@@ -90,7 +90,7 @@ describe('asking about many items', () => {
 describe('packs', () => {
   const model = { id: 'm', name: 'M', window: 100_000, sees: true };
   it('are full for decisions and smaller for written answers, by whichever limit comes first', () => {
-    expect(decidePack({ ...model, maxQuestions: 1000 }, 1, false).items).toBe(1000);
+    expect(decidePack({ ...model, maxQuestions: 1000 }, 1, false).items).toBe(DECIDE_QUESTIONS);
     expect(decidePack({ ...model, maxQuestions: 64, maxRequestBytes: 65_536 }, 3, false)).toEqual({ items: 21, tokens: 75_000, bytes: 58_982 });
     expect(writtenPack(model, false).items).toBeLessThan(decidePack(model, 1, false).items);
     const long = items(10, (index) => `${String(index)}${'x'.repeat(4000)}`);

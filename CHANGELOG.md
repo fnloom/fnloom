@@ -129,7 +129,7 @@ same version.
   to the model. Answers are remembered, so calling again asks only what is missing or changed (not with `fns`).
 - **Three model settings of its own** on the artifacts system's page: **Artifacts: decisions**, **Artifacts: text** and
   **Artifacts: vision**; empty, they use the hub's Decide, Chat and image description models. Answers a decision model is
-  unsure of are asked again of the text model. Work estimated over **Ask first over** waits for your OK.
+  unsure of, or can't give, are asked of the text model. Work estimated over **Ask first over** waits for your OK.
 - **For authors**: a fn's `passesFns` names the arg through which its caller hands it fns for the subagents it starts, and
   a system can send pictures to a model by reference (their hash), so many fit in one call.
 

@@ -1,18 +1,18 @@
 /**
- * How many items one call takes. A decision model's answers cost nothing and don't run into each other, so its packs
- * are filled up to the model's own limits; a model that writes its answers gets smaller ones, since a long list of
- * answers is cut off or mixes items up more easily. The sizes were chosen by measuring (`scripts/eval-packs.ts`).
+ * How many items one call takes. A decision model's answers cost nothing and don't run into each other, so its packs are
+ * large; a model that writes its answers gets smaller ones, since a long list of answers is cut off or mixes items up
+ * more easily. The sizes were chosen by measuring items whose right answers are known (`scripts/eval-packs.ts`).
  */
 import type { EvalModel } from './models.ts';
 import type { Item, Tokens } from './types.ts';
 
-/** The most text items one text call answers. */
+/** The most text items one text call answers: as right at 10 as at 160, past 40 only slower (3.5 s a call, 12 s at 160) and no cheaper. */
 export const TEXT_PACK = 40;
-/** The most pictures one vision call answers. */
+/** The most pictures one vision call answers: as right up to 32, and 16 is only 2% cheaper than 8 but answers later. */
 export const PICTURE_PACK = 8;
-/** The most pictures one decision call judges. */
+/** The most pictures one decision call judges: all right at 16, a third wrong at 32. */
 export const DECIDE_PICTURES = 16;
-/** The questions a decision call takes when the model doesn't say how many it may. */
+/** The most questions one decision call takes, also when the model allows more: all right at 500, the first wrong ones at 1,000. */
 export const DECIDE_QUESTIONS = 500;
 /** The most tokens of items a text call reads: long sections are packed fewer to a call. */
 export const TEXT_TOKENS = 24_000;
@@ -42,7 +42,7 @@ export interface PackSize { readonly items: number; readonly tokens: number; rea
 
 /** How big a decision pack may be: every limit of the model's, whichever comes first. */
 export function decidePack(model: EvalModel, fields: number, pictures: boolean): PackSize {
-  const questions = Math.max(1, Math.floor((model.maxQuestions ?? DECIDE_QUESTIONS) / Math.max(1, fields)));
+  const questions = Math.max(1, Math.floor(Math.min(model.maxQuestions ?? DECIDE_QUESTIONS, DECIDE_QUESTIONS) / Math.max(1, fields)));
   return { items: pictures ? Math.min(DECIDE_PICTURES, questions) : questions, tokens: Math.floor((model.window || WINDOW) * FILL), bytes: Math.min(MOST_BYTES, Math.floor((model.maxRequestBytes ?? MOST_BYTES) * 0.9)) };
 }
 
