@@ -3,10 +3,11 @@
  * who may see it, from where it came from (`resources/ownership.ts`), and what shared chats, shared records and context
  * items already use of them is written down (`resources/uses.ts`), so what was shared stays shared.
  *
- * It reads and writes a page at a time and only fills what is missing, so running it again changes nothing. Until it has
- * reached a row, `resourceVisible` answers by the same rule from the row's source.
+ * It reads and writes a page at a time and only fills what is missing, so running it again changes nothing. One file is
+ * finished last, after the uses are written: a hub stopped halfway still has a file to fill at its next start, and
+ * writes the uses then. Until it has reached a row, `resourceVisible` answers by the same rule from the row's source.
  */
-import type { ContextRecord, DataRecord, ResourceRecord } from '@fnloom/core';
+import type { ContextRecord, DataRecord, ResourceRecord, ShareRule } from '@fnloom/core';
 import { sql, type SqlBool } from 'kysely';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import { FileOwners } from '../resources/ownership.ts';
@@ -32,16 +33,27 @@ export async function fillFileOwners(store: HubStore, clock: () => number): Prom
   if (items.length === 0) return 0;
   const owners = new FileOwners(store);
   let filled = 0;
+  /** The first file filled: it gets its `share` only once the uses are written. */
+  let last: { readonly uri: ResourceRecord['uri']; readonly share: ShareRule } | undefined;
   let cursor: string | undefined;
   do {
     if (cursor !== undefined) await yieldToLoop();
     const page = await table.find({ where: { system: HUB_SYSTEM }, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
     const missing = page.items.filter((record) => record.share === undefined);
-    await table.putAll(await Promise.all(missing.map(async (record): Promise<ResourceRecord> => ({ ...record, ...await owners.of(record.source) }))));
+    const records = await Promise.all(missing.map(async (record) => ({ ...record, ...await owners.of(record.source) })));
+    const [first, ...others] = records;
+    if (last === undefined && first !== undefined) {
+      const { share, ...unfinished } = first;
+      last = { uri: first.uri, share };
+      await table.putAll([unfinished, ...others]);
+    } else {
+      await table.putAll(records);
+    }
     filled += missing.length;
     cursor = page.cursor;
   } while (cursor !== undefined);
   await fillFileUses(store, clock);
+  if (last !== undefined) await table.update(last.uri, { share: last.share });
   return filled;
 }
 

@@ -240,4 +240,23 @@ describe('the data step', () => {
     expect(await allRows(store.table('resources'))).toEqual(rows);
     expect(await allRows(store.table('fileUses'))).toMatchObject([{ uri: sent, kind: 'chat', holder: CHAT, by: ADA, at: 100 }]);
   });
+
+  it('writes what shared chats use at the next start when the hub stopped before it had', async () => {
+    await store.table('sessions').insert(session(CHAT));
+    await share(CHAT, BO);
+    const sent = await keep(file('uploads/sent.txt'), upload(ADA), { shared: false });
+    const other = await keep(file('uploads/other.txt'), upload(ADA), { shared: false });
+    await store.table('messages').insert(message([{ type: 'file', ref: { hash: 'a'.repeat(64), size: 1, mime: 'text/plain' }, name: 'sent.txt', uri: sent }]));
+
+    // the clock is first read for a use: the hub stops there, with the owners written
+    await expect(fillFileOwners(store, () => { throw new Error('stopped'); })).rejects.toThrow('stopped');
+    expect(await allRows(store.table('fileUses'))).toEqual([]);
+    for (const uri of [sent, other]) { expect(await seers(uri)).toEqual([ADA, ROOT]); }
+
+    expect(await fillFileOwners(store, () => 100)).toBe(1);
+    expect(await seers(sent)).toEqual([ADA, BO, ROOT]);
+    expect(await seers(other)).toEqual([ADA, ROOT]);
+    expect((await allRows(store.table('resources'))).every((row) => row.share !== undefined)).toBe(true);
+    expect(await fillFileOwners(store, () => 200)).toBe(0);
+  });
 });
