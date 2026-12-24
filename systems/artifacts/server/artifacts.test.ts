@@ -395,7 +395,7 @@ describe('artifacts', () => {
 
   it('makes a template of a presentation or a spreadsheet: its look on another, or whole with the slots in it', async () => {
     const fixture = (name: string) => ({ bytes: new Uint8Array(readFileSync(new URL(`./import/test-fixtures/${name}`, import.meta.url))) });
-    const { kit: running } = await start({ files: { 'review.pptx': fixture('powerpoint-review.pptx'), 'budget.xlsx': fixture('excel-budget.xlsx'), 'quote.xltx': { bytes: await toXlsx({ sheets: [{ name: 'Quote', cells: { A1: 'For {{client}}', A2: '{{#each items}}{{name}}', B2: '{{price}}{{/each}}' } }] }) } } });
+    const { kit: running } = await start({ files: { 'review.pptx': fixture('powerpoint-review.pptx'), 'budget.xlsx': fixture('excel-budget.xlsx'), 'quote.xltx': { bytes: toXlsx({ sheets: [{ name: 'Quote', cells: { A1: 'For {{client}}', A2: '{{#each items}}{{name}}', B2: '{{price}}{{/each}}' } }] }) } } });
     const sourceOf = (id: string) => Stored.parse(running.records('Artifact').find((record) => record.id === id)?.value).source;
     const look = (await running.call('import', { uri: 'hub://resources/uploads/review.pptx', as: 'template' })).result;
     expect(look).toMatchObject({ artifact: { kind: 'deck', title: 'review', template: { uses: 'look' } }, slots: [], check: { errors: 0 } });

@@ -6,7 +6,7 @@
 import { isJsonObject, type Json } from '@fnloom/core';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
 import { fillText } from '../shared/slot-fill.ts';
-import { own, readSlots, requiredSlots, sampleOf, slotTypes, words } from '../shared/slots.ts';
+import { own, readSlots, requiredSlots, sampleOf, slotTypes } from '../shared/slots.ts';
 import type { ArtifactValue, TemplateValue } from '../shared/types.ts';
 
 /** The types the slot editor offers, in words. */
@@ -95,7 +95,7 @@ function sampleValue(type: SlotChoice, text: string): Json | undefined {
 
 /** What stands in for a slot without a sample of its own, for its field's hint. */
 export function madeUp(draft: SlotDraft): string {
-  return sampleText(sampleOf(slotTypes({ name: 'obj', props: { [draft.name]: { type: defOf(draft) } } }).root.fields?.get(draft.name) ?? { kind: 'text' }, draft.name));
+  return sampleText(sampleOf(slotTypes({ name: 'obj', props: { [draft.name]: { type: defOf(draft) } } }).root.fields?.get(draft.name) ?? { kind: 'text', docs: '', required: false }, draft.name));
 }
 
 /** The sample values of the rows, over the ones the template had: what no row shows (a list's later items, data) stays. */

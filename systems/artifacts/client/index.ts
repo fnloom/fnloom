@@ -10,7 +10,7 @@ import { artifacts, type ArtifactsContract } from '../shared/index.ts';
 import ArtifactCard from './ArtifactCard.vue';
 import ArtifactsConfig from './ArtifactsConfig.vue';
 import LibraryPage from './LibraryPage.vue';
-import PictureInput from './PictureInput.vue';
+import PictureField from './PictureField.vue';
 import { IMAGE_ACTIONS } from './image-actions.ts';
 import { Report, Waiting, type ReportView, type WaitingView } from './importing.ts';
 
@@ -62,7 +62,7 @@ export default client(artifacts, {
       deck_remove_slide: card<'deck_remove_slide'>(), deck_notes: card<'deck_notes'>(), deck_style: card<'deck_style'>(), page_edit: card<'page_edit'>(),
     },
   },
-  inputs: { Picture: PictureInput },
+  inputs: { Picture: PictureField },
   imageActions: IMAGE_ACTIONS,
   pages: { LibraryPage },
   configs: { ArtifactsConfig },

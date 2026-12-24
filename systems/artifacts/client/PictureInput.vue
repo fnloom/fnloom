@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The input for a picture (`artifacts/Picture`): shown as it is, picked from the person's images, uploaded or dropped on
+ * The input for a picture (`PictureField` gives it to forms as the input of `artifacts/Picture`): shown as it is, picked from the person's images, uploaded or dropped on
  * it, or its address typed. Uploading and picking need the page around it (`PAGE_HOST`); in a form elsewhere only the
  * address is asked for. With `readonly` it is the picture alone.
  */
