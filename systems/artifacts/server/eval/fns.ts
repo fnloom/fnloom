@@ -69,11 +69,14 @@ function answerForm(asked: Asked): string {
   return `Your last message is only a JSON object with an answer for each name: {${asked.fields.map((field) => `${JSON.stringify(field.name)}: ${field.options === undefined ? '"…"' : '"one of its options"'}`).join(', ')}}.`;
 }
 
+/** An item by name: as it is for a row, cell, page or slide; quoted and short for a heading, which is content. */
+function nameOf(item: Item): string { return /^[a-z]* ?[A-Z]*\d+$/.test(item.at) ? item.at : JSON.stringify(item.at.replace(/\s+/g, ' ').slice(0, 40)); }
+
 /** What one item's subagent is told. */
 export function itemCommand(asked: Asked, item: Item, lent: readonly Lent[]): string {
   return [
     // its first words are its name wherever it asks the person something, so they say which item it works on
-    `${JSON.stringify(item.at.replace(/\s+/g, ' ').slice(0, 40))}: do one task for this item, a ${asked.what}, and answer for it.`,
+    `${nameOf(item)}: do one task for this item, a ${asked.what}, and answer for it.`,
     taskText(asked),
     '<fns>', ...lent.map((fn) => `- ${fn.name}: ${fn.description}`), '</fns>',
     `These are all the fns you may use, and they are in your tools already: call them directly, as your first step where the task needs one, without searching for or loading fns, context or guides first. They really run. Call only what the task needs, and at most ${String(MOST_CALLS)} times in all. Never make a call that changes or sends something a second time, also when it failed.`,

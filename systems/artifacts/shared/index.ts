@@ -722,7 +722,7 @@ export const artifacts = system('artifacts', {
       doc_outline: fn({
         group: 'documents',
         description: 'A document\'s outline: every heading with its section key, level, words, embeds, figures, tables and callouts, its id and whether it starts a page, the total words, and everything with an id. A cheap map of a long document.',
-        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0. A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1").',
+        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0. A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1"). To answer one question about every section or page use artifacts/doc_eval, and to change every section the same way artifacts/doc_rewrite, rather than reading them one by one.',
         args: g.obj({ id: IdArg }),
         returns: g.obj({
           artifact: ArtifactView,
@@ -910,7 +910,7 @@ export const artifacts = system('artifacts', {
       sheet_outline: fn({
         group: 'sheets',
         description: 'A sheet artifact\'s workbook at a glance: each sheet\'s name, used range (A1:F40), first row (its headers), how many cells, formulas and errors it has, its charts and frozen panes, and the named ranges.',
-        instructions: 'Use it first on a workbook you didn\'t just make, before reading or changing it: it says which sheets and ranges there are, so artifacts/sheet_read reads only what you need. Ranges are A1 ranges; a sheet other than the first is named before them (Budget!A1:D20).',
+        instructions: 'Use it first on a workbook you didn\'t just make, before reading or changing it: it says which sheets and ranges there are, so artifacts/sheet_read reads only what you need. Ranges are A1 ranges; a sheet other than the first is named before them (Budget!A1:D20). When every row needs reading and one thing decided or written about it, don\'t read them: artifacts/sheet_eval does it for all of them in one call.',
         args: g.obj({ id: IdArg }),
         returns: g.obj({ artifact: ArtifactView, sheets: g.list(SheetOutlineShape), names: g.list(g.obj({ name: g.text(), ref: g.text() })) }),
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000' } }],
@@ -924,7 +924,7 @@ export const artifacts = system('artifacts', {
         instructions: [
           'Use it to see a sheet before changing it, and after a change to check the numbers. `range` is an A1 range (B2:F20, C:C, 3:5), with the sheet named when it isn\'t the first (Budget!A1:F20); left out, the sheet\'s whole used range (`sheet` picks the sheet, default the first).',
           '`show` is values (default: what each cell shows), formulas (what was typed) or both (formulas with their results). Errors show as #DIV/0!, #NAME? and so on; `errors` counts them.',
-          'At most 200 rows and 3000 cells come back; `more` says what was left out, so read it with a smaller range.',
+          'At most 200 rows and 3000 cells come back; `more` says what was left out, so read it with a smaller range. To classify, translate, rate or write something about each of many rows, read only a few to see what they are like and give the rest to artifacts/sheet_eval.',
         ].join(' '),
         args: g.obj({
           id: IdArg,
@@ -1390,7 +1390,7 @@ export const artifacts = system('artifacts', {
       deck_outline: fn({
         group: 'decks',
         description: 'A deck artifact\'s slides in order: each slide\'s id, layout, title, words, whether it has speaker notes and its embeds; and the deck\'s title, theme and size.',
-        instructions: 'Use it before reading or changing a deck. Slide ids are stable (they don\'t change when slides move): pass them to artifacts/deck_read_slide, artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide and artifacts/deck_notes.',
+        instructions: 'Use it before reading or changing a deck. Slide ids are stable (they don\'t change when slides move): pass them to artifacts/deck_read_slide, artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide and artifacts/deck_notes. To answer one question about every slide use artifacts/deck_eval, and to change every slide the same way artifacts/deck_rewrite, rather than reading them one by one.',
         args: g.obj({ id: IdArg }),
         returns: g.obj({ artifact: ArtifactView, title: g.optional(g.text()), theme: g.text(), size: g.text(), slides: g.list(g.obj({ n: g.field(g.num({ min: 1, whole: true }), { docs: 'Its number, from 1.' }), id: g.text(), layout: g.text(), title: g.text(), words: g.num({ min: 0, whole: true }), notes: g.bool(), embeds: g.num({ min: 0, whole: true }) })) }),
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000' } }],
@@ -1753,7 +1753,7 @@ export const artifacts = system('artifacts', {
           '',
           '## The same thing for every row, section or slide',
           '',
-          'When every row or cell of a sheet, every section or page of a document, or every slide of a deck needs reading and one thing done about it, don\'t read them all yourself: artifacts/sheet_eval, artifacts/doc_eval and artifacts/deck_eval give each item to a model the admin chose and answer in one call.',
+          'When every row or cell of a sheet, every section or page of a document, or every slide of a deck needs reading and one thing done about it (what each one is about, how it sounds, a translation), don\'t read them all yourself, and don\'t guess it with formulas that look for words: artifacts/sheet_eval, artifacts/doc_eval and artifacts/deck_eval give each item to a model the admin chose and answer in one call.',
           '',
           '- Give `options` whenever the answer is one of a few: it is the fastest and cheapest, always exactly one of them, and counted for you. `fields` gives several answers from one read, `rank` scores the items and lists the highest, `summary` sums the answers up.',
           '- sheet_eval writes the answers next to the rows with `saveTo`, as one change. Try `sample: 5` first on a long list and look at the answers.',
@@ -1777,7 +1777,7 @@ export const artifacts = system('artifacts', {
           '',
           'Every change is a version: artifacts/versions lists them, artifacts/diff compares two, artifacts/revert brings one back.',
         ].join('\n'),
-        fns: [fns.create, fns.edit, fns.doc_outline, fns.sheet_set, fns.deck_outline, fns.page_edit, fns.render, fns.export, fns.templates, fns.from_template],
+        fns: [fns.create, fns.edit, fns.doc_outline, fns.sheet_set, fns.sheet_eval, fns.deck_outline, fns.page_edit, fns.render, fns.export, fns.templates, fns.from_template],
         tags: ['artifacts'],
       }),
       basics: context({
