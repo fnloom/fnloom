@@ -836,7 +836,8 @@ export class AeyeLlm implements RefreshableEngine {
 
   /** One decision call; aeye refuses one over the model's `maxQuestions` or `maxRequestBytes` (callers split, `models/decide.ts`). */
   decide(input: DecideCall, ctx: HubCallContext, signal?: AbortSignal): Promise<DecisionResponse> {
-    const request: DecisionRequest = { input: input.input, questions: input.questions, ...modelOf(input.metadata) };
+    const images = input.images?.map((image) => `data:${image.mime};base64,${Buffer.from(image.bytes).toString('base64')}`);
+    const request: DecisionRequest = { input: input.input, questions: input.questions, ...(images === undefined ? {} : { images }), ...modelOf(input.metadata) };
     return this.#ai.decide.get(request, contextOf(ctx, { modality: 'decide', request }, input.metadata, signal));
   }
 

@@ -109,6 +109,8 @@ export interface Spoken {
 /** Typed answers about an input from a decision model, within its `maxQuestions`. */
 export interface DecideCall {
   readonly input: string | Message[];
+  /** Pictures shared with the model, in order. */
+  readonly images?: readonly MadeImage[];
   readonly questions: DecisionQuestions;
   readonly metadata: HubCallMetadata;
 }

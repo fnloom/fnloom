@@ -15,6 +15,7 @@ import type { DecisionResponse } from '@aeye/ai';
 import type { Request } from '@aeye/core';
 import { retry } from '@ayepi/core/retry';
 import { isSettled, MAIN_INSTANCE, SystemName, type ActorId, type InstanceName, type LlmForward, type LlmForwardChunk, type LlmRequest, type ModelChoice, type Priority, type RunId, type SessionId, type TurnId } from '@fnloom/core';
+import type { ContentStore } from '../api/index.ts';
 import type { ModelSite, SiteAttribution } from '../models/index.ts';
 import { actingAsHub } from '../store/acting.ts';
 import { Channel } from './channel.ts';
@@ -26,7 +27,7 @@ import type { EngineModel, ExecutionDeps, LlmEngine } from './ports.ts';
 import { transientDelay, type ExecutionQueues } from './queues.ts';
 import { CallReceipts, LlmCallScope, type HubCallContext } from './scope.ts';
 import { servedPerson } from './serving.ts';
-import { AnswerDecoder, ChunkWriter, requestFromWire } from './wire.ts';
+import { AnswerDecoder, ChunkWriter, requestFromWire, withContent } from './wire.ts';
 
 /** What the gateway uses. */
 export interface GatewayDeps extends Pick<ExecutionDeps, 'store' | 'clock' | 'log' | 'settings'> {
@@ -34,6 +35,8 @@ export interface GatewayDeps extends Pick<ExecutionDeps, 'store' | 'clock' | 'lo
   readonly queues: Pick<ExecutionQueues, 'llm'>;
   readonly llm: LlmEngine;
   readonly models: Pick<ModelResolver, 'resolve'>;
+  /** Reads what a system uploaded for its call (`LlmContentPart.ref`). */
+  readonly content?: Pick<ContentStore, 'read'>;
   /** Wait between attempts; rejects when the signal aborts (default `abortableSleep`). */
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -77,7 +80,7 @@ export class HubLlmGateway implements LlmGateway {
     }
     let request: Request;
     try {
-      request = requestFromWire(input.request);
+      request = requestFromWire(await withContent(input.request, this.#deps.content));
     } catch (error) {
       yield { type: 'error', kind: 'tool', message: messageOf(error) };
       return;

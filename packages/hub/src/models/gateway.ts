@@ -84,7 +84,8 @@ export class HubModelGateway implements ModelGateway {
         return { modality: 'speech', audio: await content.put(out.value.audio, out.value.mime), ...receipt(out) };
       }
       case 'decide': {
-        const out = await llm.decide({ input: decisionInputFromWire(request.input), questions: request.questions, metadata }, site, signal);
+        const images = request.images === undefined || request.images.length === 0 ? undefined : await Promise.all(request.images.map((ref, index) => this.#picture(ref, `picture ${index + 1}`)));
+        const out = await llm.decide({ input: decisionInputFromWire(request.input), questions: request.questions, metadata, ...(images === undefined ? {} : { images }) }, site, signal);
         return { modality: 'decide', answers: DecisionAnswers.parse(out.value.answers), ...receipt(out) };
       }
     }

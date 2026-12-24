@@ -7,6 +7,7 @@
  */
 import { z } from 'zod';
 import { Json, LlmInteractionId, RunId, Usd } from './primitives.ts';
+import { ContentRef } from './resources.ts';
 
 /** Which model to use: a model id, a named category, or automatic selection by weights. */
 export const ModelChoice = z.union([
@@ -32,10 +33,14 @@ export function namesModel(name: string, model: { readonly id: string; readonly 
 export const LlmToolCall = z.object({ id: z.string(), name: z.string(), arguments: z.string(), invalid: z.string().optional() });
 export type LlmToolCall = z.infer<typeof LlmToolCall>;
 
-/** One part of a multi-part message. `content` is text, a URL or a data URL. */
+/**
+ * One part of a multi-part message. `content` is text, a URL or a data URL. `ref`: bytes too large to ride in a link
+ * message, uploaded as content first (`content` is empty then); the hub reads them before the call.
+ */
 export const LlmContentPart = z.object({
   type: z.enum(['text', 'image', 'file', 'audio', 'video']),
   content: z.string(),
+  ref: ContentRef.optional(),
   format: z.string().optional(),
   name: z.string().optional(),
 });

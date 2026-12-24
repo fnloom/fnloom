@@ -105,6 +105,13 @@ describe('the model gateway', () => {
     expect(asked[1]).toMatchObject({ input: { input: [{ role: 'user', content: 'hi' }], metadata: { model: 'other' } } });
   });
 
+  it('reads a decision\'s pictures from the content store, in order', async () => {
+    const { gateway, asked, content } = await rig({ decide: { model: 'judge', provider: 'ollama' } });
+    const images = [await content.put(new Uint8Array([1, 2]), 'image/png'), await content.put(new Uint8Array([3]), 'image/jpeg')];
+    await gateway.forward({ modality: 'decide', input: 'x', images, questions: { a: { type: 'predicate', instructions: 'Is it red?' } } }, SITE, live());
+    expect(asked[0]?.input).toMatchObject({ images: [{ bytes: new Uint8Array([1, 2]), mime: 'image/png' }, { bytes: new Uint8Array([3]), mime: 'image/jpeg' }] });
+  });
+
   it('refuses a decision with no decide role set', async () => {
     const { gateway } = await rig();
     await expect(gateway.forward({ modality: 'decide', input: 'x', questions: { a: { type: 'predicate', instructions: 'A?' } } }, SITE, live())).rejects.toThrow(/No model is set for decide/);
