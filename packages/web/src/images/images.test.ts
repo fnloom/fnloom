@@ -402,7 +402,7 @@ describe('the app\'s picture', () => {
     vi.useFakeTimers();
     try {
       const resolve = vi.fn(() => Promise.resolve('https://hub.test/dl/cat.png'));
-      const wrapper = mount(UiImage, { props: { src: CAT, where: 'page' }, global: { provide: { [IMAGE_RESOLVER as symbol]: resolve } } });
+      const wrapper = mount(defineComponent({ setup() { provide(IMAGE_RESOLVER, resolve); return () => h(UiImage, { src: CAT, where: 'page' }); } }));
       await vi.advanceTimersByTimeAsync(0);
       for (const wait of [1000, 3000, 8000]) {
         await wrapper.get('img').trigger('error');
