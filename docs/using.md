@@ -509,6 +509,20 @@ happens, each message with who wrote it.
 - Each change of who may use a chat is the auditable event `permission.changed` (kind `chat`, with the chat's title and
   the person's name and email).
 
+### Who sees your files
+
+On a hub with more than one person, a file you upload or attach, and one made for you (an export, a picture), is yours: only
+you and the hub's admins see it. To let others see it, open it on the **Resources** page and choose under **Sharing**: only
+you, chosen people or groups, or everyone.
+
+- **Sharing a chat** also shows its people the files you sent, made or read in it, and **sharing an artifact** the pictures
+  it shows and the files it was exported to. A context item others can see shows them its pictures. Taking the sharing
+  back, or deleting the thing, takes that away again.
+- Someone it is shared with can read it, download it and make context from it; only you or an admin rename or delete it.
+- Pages fetched from the web and files a context source imports are for everyone.
+- Files that were on the hub before this became their uploader's or maker's. One the hub can't name anyone for is shown to
+  admins only: they can share it.
+
 ## Give it more to work with
 
 - **Files:** the fs system serves the folder you started `fnloom` in. Ask about its files, or have it run commands.
@@ -593,7 +607,7 @@ happens, each message with who wrote it.
   sheet, document or deck come from the widgets system. A sheet can look finished, and the look goes into its picture
   and its Excel file: number formats, fonts, borders, merged titles, banded tables with totals and filter buttons,
   colours that follow the values (colour scales, data bars, icons, over-limit cells in red), dropdowns and input
-  limits, notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
+  limits, charts (Excel's own, over the same cells), notes and links on cells, hidden columns, and protection that leaves only the input cells editable in Excel.
   A document can have its own page and look: a theme (classic, modern, report, memo) with your accent, fonts and
   spacing; paper, margins, columns and landscape pages; a header, footer and page numbers; a title page, contents and
   numbered headings ("make it a formal report with a title page and page numbers"). In the
@@ -606,9 +620,10 @@ happens, each message with who wrote it.
   into plain Markdown that reads well anywhere; **Markdown (source)** keeps the document exactly as it is. The Word file keeps them as
   Word's own styles and sections, so you can restyle it there.
   **Upload** a file on the Artifacts page (or drop it there, or give it in a chat: "turn this into a document"): Word,
-  OpenDocument, RTF, EPUB, PDF and Markdown files become documents, Excel and CSV files sheets, HTML files pages, Mermaid
-  files diagrams. A Word file keeps its headings, lists, tables, pictures, links, footnotes, equations,
-  cross-references, citations and their sources, page setup, header and footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
+  OpenDocument, RTF, EPUB, PDF and Markdown files become documents, PowerPoint and OpenDocument presentations decks,
+  Excel, OpenDocument and CSV spreadsheets sheets, HTML files pages, Mermaid files diagrams. A Word file keeps its headings, lists,
+  tables, pictures, links, footnotes, equations, cross-references, citations and their sources, page setup, header and
+  footer, fonts and accent. Each import says what it kept, what it kept in another form and what it left out: tracked
   changes are taken as accepted, and comments are listed there (ask for them "as notes" to have them in the text). A PDF
   keeps its headings, columns in reading order, lists, tables, footnotes, links, pictures, and its header and footer:
   exactly when the program that made it tagged them, else as well as the look of the page tells, so check the tables.
@@ -621,8 +636,16 @@ happens, each message with who wrote it.
   the structure came out poor, **Ask the agent to tidy** on the import's card: a model puts headings, lists and tables
   right, and any part that comes back with other words is left as it was. Either is asked of you first when it should
   cost over 25 cents (an admin can change that on the artifacts system's page).
+  A presentation (`.pptx`, `.potx`, `.odp`) keeps its titles, bullets, tables, pictures,
+  speaker notes, links and slide size, with its colours, fonts, logo and footer as the deck's own; its charts become ours,
+  and their numbers a sheet beside the deck that you can change. Shapes, SmartArt and animations have no match here:
+  their words are kept as text, and slides are laid out our way, not to the millimetre. A spreadsheet (`.xlsx`, `.xltx`,
+  `.ods`) keeps its formulas, formats, tables, colours that follow the values, dropdowns and limits, notes and charts (an
+  `.ods` without the colours that follow the values). A formula we can't work out keeps its last value, and one that comes to
+  something else than the file says is named under **Check against the file**, as are slides drawn with boxes of their own. Macros are never
+  run, and nothing outside the file is fetched. Save an old `.ppt` or `.xls` as `.pptx` or `.xlsx` first.
   Decks take a theme (light, dark, classic, midnight, paper, bold, ocean, forest) with your own accent, background
-  (even a gradient), text colour, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
+  (even a gradient), text and title colours, fonts and size; a footer, slide numbers and a logo on every slide; per-slide
   backgrounds and pictures (full-bleed or beside the text); callouts, coloured panels and table looks; and layouts such
   as three columns, a comparison, a big number and an agenda. Ask for them in words ("dark theme in our brand orange,
   logo bottom right"). The PowerPoint file uses the nearest font every Office has (Arial for Inter), so it

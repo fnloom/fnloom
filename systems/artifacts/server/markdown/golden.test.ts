@@ -79,7 +79,7 @@ describe('documents without new syntax', () => {
   it('a deck\'s slides read no directives', async () => {
     const deck = parseDeck(read('deck.md'));
     const nothing = () => Promise.resolve({ problem: 'nothing here' });
-    const made = await makeSlides(deck.slides, { browserMermaid: () => Promise.resolve(undefined), widget: nothing, resource: nothing });
+    const made = await makeSlides(deck.front, deck.slides, { browserMermaid: () => Promise.resolve(undefined), widget: nothing, resource: nothing });
     const typst = made.map((one) => slideMarkup(one.slide, one.design, deck.front, { fences: new Map(), images: new Map() }, []));
     await expect(`${JSON.stringify(deckOutline(read('deck.md')), null, 1)}\n${deckText(read('deck.md'))}\n${typst.join('\n')}\n${deckHtml(deck.front, 'T', made)}`).toMatchFileSnapshot(golden('deck.txt'));
   });

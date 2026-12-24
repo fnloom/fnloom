@@ -20,7 +20,7 @@ export function resourcesPlugin(hub: HubServices, auth: ReturnType<typeof authPl
       const { library, forms, reader, context } = hub.resources;
       /** The URI, or a 404 when the person may not see it (it reads as if it weren't there). */
       const seen = async <U extends string>(user: UserView, uri: U): Promise<U> => {
-        if (!(await hub.access.scope(user.id)).seesUri(uri)) { throw reject(404, 'NO_RESOURCE', `there is no resource ${uri}`); }
+        if (!await (await hub.access.scope(user.id)).seesUri(uri)) { throw reject(404, 'NO_RESOURCE', `there is no resource ${uri}`); }
         return uri;
       };
       return {
@@ -28,7 +28,7 @@ export function resourcesPlugin(hub: HubServices, auth: ReturnType<typeof authPl
         browseResources: async ({ data, user }) => {
           if (data.query !== undefined) { return { ...(await reads.lists.page('resources', data.query, user)), facets: [] }; }
           const access = await hub.access.scope(user.id);
-          return library.browse(data, { actor: user.id, timeZone: placeOf(user).timeZone }, (uri) => access.seesUri(uri));
+          return library.browse(data, { actor: user.id, timeZone: placeOf(user).timeZone }, (uris) => access.seesUris(uris));
         },
         resourceForms: async ({ data, user }) => forms.forms(await seen(user, data.uri), { actor: user.id }),
         readResource: async ({ data, user }) => reader.read({ ...data, uri: await seen(user, data.uri) }, { actor: user.id }),

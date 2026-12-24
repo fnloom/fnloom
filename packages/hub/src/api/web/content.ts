@@ -16,6 +16,7 @@ import { plugin } from '@ayepi/plugin';
 import { contentSlice, DICTATION_SAMPLE_RATE, type DictationAudio, type DictationHeard } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { BudgetRefused, causeOf } from '../../execution/errors.ts';
+import { mayGiveContent } from '../../resources/ownership.ts';
 import type { FullHandlers } from './access.ts';
 import type { authPlugin } from './auth.ts';
 
@@ -58,6 +59,8 @@ export function contentPlugin(hub: HubServices, auth: ReturnType<typeof authPlug
       transcribe: async ({ data, user, signal }) => {
         const { language } = await dictationModel(hub);
         if (!data.audio.mime.startsWith('audio/')) { throw reject(422, 'NOT_AUDIO', `a recording is audio, not ${data.audio.mime}`); }
+        const sees = async (uris: readonly string[]): Promise<ReadonlySet<string>> => (await hub.access.scope(user.id)).seesUris(uris);
+        if (!(await mayGiveContent({ store: hub.store, content, sees }, data.audio.hash, user.id))) { throw reject(404, 'CONTENT_NOT_FOUND', `no content ${data.audio.hash}; upload it first`); }
         const heard = await hub.models.gateway.forward({
           modality: 'transcribe', audio: data.audio, ...(language === undefined ? {} : { language }),
         }, { purpose: DICTATION_PURPOSE, actor: user.id }, signal, 'dictate').catch((error: unknown) => { throw overBudget(error); });

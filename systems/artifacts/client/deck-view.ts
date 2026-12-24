@@ -67,7 +67,7 @@ export function readFront(yaml: string): { theme: DeckTheme; look: Look; brand: 
   const font: DeckFont | undefined = pick('font', DECK_FONTS);
   const headingFont: DeckFont | undefined = pick('headingFont', DECK_FONTS);
   const scale: DeckScale | undefined = pick('scale', DECK_SCALES);
-  const look = resolveLook({ theme, accent: fields.get('accent'), background: fields.get('background'), text: fields.get('text'), font, headingFont, scale });
+  const look = resolveLook({ theme, accent: fields.get('accent'), background: fields.get('background'), text: fields.get('text'), titleColor: fields.get('titleColor'), font, headingFont, scale });
   const footer = fields.get('footer');
   const logo = fields.get('logo');
   return {

@@ -21,7 +21,9 @@ const props = withDefaults(defineProps<{
   compact?: boolean;
   /** Why it is only its owner's and cannot change; shown locked to "only" when set. */
   fixed?: string | undefined;
-}>(), { label: 'Who can use it', title: 'Sharing', compact: false, fixed: undefined });
+  /** A line under the choice (who else sees it, and why). */
+  note?: string;
+}>(), { label: 'Who can use it', title: 'Sharing', compact: false, fixed: undefined, note: '' });
 
 const stores = useStoresIfAny();
 const access = stores?.chat.access;
@@ -65,6 +67,7 @@ async function save(next: ShareRule): Promise<void> {
     <p v-if="view.problem.value !== ''" class="problem">{{ view.problem.value }}</p>
     <UiVisibility v-else-if="rule !== undefined" v-model="rule" :people="people" :label="label" :owner="ownerName" :readonly="fixed !== undefined || view.value.value?.editable === false" />
     <p v-if="fixed !== undefined" class="note" data-testid="access-fixed">{{ fixed }}</p>
+    <p v-if="note !== ''" class="note">{{ note }}</p>
     <p v-if="access?.saving.problem.value" class="problem" role="alert">{{ access.saving.problem.value }}</p>
   </UiCard>
 </template>

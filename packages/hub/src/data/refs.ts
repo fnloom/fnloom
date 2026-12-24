@@ -34,7 +34,7 @@ export function idsIn(value: unknown, field: string): string[] {
 }
 
 /** The ids among `ids` that name nothing of a ref's target (`store` reads as the hub). */
-async function missingOf(store: HubStore, to: RecordRefTarget, ids: readonly string[], known: (type: QualifiedName) => boolean): Promise<string[]> {
+async function missingOf(store: HubStore, to: RecordRefTarget, ids: readonly string[], known: (type: QualifiedName) => boolean, mayName: (uri: string) => Promise<boolean>): Promise<string[]> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return [];
   if (isRecordTarget(to)) {
@@ -48,7 +48,7 @@ async function missingOf(store: HubStore, to: RecordRefTarget, ids: readonly str
   for (const id of unique) {
     if (to === 'resource') {
       const uri = ResourceUri.safeParse(id);
-      if (!uri.success || await store.table('resources').get(uri.data) === undefined) missing.push(id);
+      if (!uri.success || await store.table('resources').get(uri.data) === undefined || !(await mayName(uri.data))) missing.push(id);
       continue;
     }
     const actorId = ActorId.safeParse(id);
@@ -66,10 +66,10 @@ const targetWords = (to: RecordRefTarget): string => (to === 'actor' ? 'person o
  * Why a value's refs are refused, one line per field: the ids it names that aren't there. `known` says whether the hub
  * has a stored type (a ref to one it doesn't have isn't checked).
  */
-export async function refProblems(store: HubStore, storage: RecordStorage, value: unknown, known: (type: QualifiedName) => boolean): Promise<Array<{ readonly field: string; readonly message: string }>> {
+export async function refProblems(store: HubStore, storage: RecordStorage, value: unknown, known: (type: QualifiedName) => boolean, mayName: (uri: string) => Promise<boolean>): Promise<Array<{ readonly field: string; readonly message: string }>> {
   const problems: Array<{ field: string; message: string }> = [];
   for (const [field, ref] of Object.entries(storage.refs ?? {})) {
-    const missing = await missingOf(store, ref.to, idsIn(value, field), known);
+    const missing = await missingOf(store, ref.to, idsIn(value, field), known, mayName);
     if (missing.length > 0) problems.push({ field, message: `no ${targetWords(ref.to)} ${missing.join(', ')}` });
   }
   return problems;

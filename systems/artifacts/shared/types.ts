@@ -148,7 +148,7 @@ export const Written = g.obj({ artifact: ArtifactView, check: Check });
 export type WrittenValue = Infer<typeof Written>;
 
 /** How a write is undone: the record as it was before (null when the write made it). */
-export const Before = g.obj({ id: g.text(), value: g.nullable(ArtifactShape) });
+export const Before = g.obj({ id: g.text(), value: g.nullable(ArtifactShape), also: g.field(g.optional(g.list(g.text())), { docs: 'Artifacts made along with it (the sheet an imported deck\'s charts are over), which go with it.' }) });
 export type BeforeValue = Infer<typeof Before>;
 
 /** One artifact, by id. */

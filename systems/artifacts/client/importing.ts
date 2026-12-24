@@ -4,7 +4,7 @@
  * own run. One file at a time, so a folder of them doesn't fill the hub with work; each keeps its card, with what the
  * import kept, changed and left out, or why it was refused.
  */
-import { ContentRef, QualifiedName, ResourceUri, RunId } from '@fnloom/core';
+import { ContentRef, formatCost, QualifiedName, ResourceUri, RunId } from '@fnloom/core';
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { computed, shallowRef } from 'vue';
 import { z } from 'zod';
@@ -30,11 +30,11 @@ export interface WaitingView {
 
 /** What is asked of the person, in words. */
 export function waitingWords({ cost }: WaitingView): string {
-  return `Finishing this takes a model that ${cost === undefined ? 'has no known price' : `should cost about $${cost.toFixed(2)}`}, so it waits for your OK.`;
+  return `Finishing this takes a model that ${cost === undefined ? 'has no known price' : `should cost about ${formatCost(cost)}`}, so it waits for your OK.`;
 }
 
 /** The files the picker offers: what `artifacts/import` reads. */
-export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.xlsx', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
+export const IMPORT_EXTENSIONS = ['.docx', '.dotx', '.docm', '.odt', '.rtf', '.epub', '.pdf', '.md', '.markdown', '.txt', '.html', '.htm', '.pptx', '.potx', '.odp', '.xlsx', '.xlsm', '.xltx', '.ods', '.csv', '.tsv', '.mmd', '.mermaid'] as const;
 /** The largest file that is uploaded, in bytes (the import refuses larger ones too). */
 export const MAX_FILE = 100 * 1024 * 1024;
 
@@ -71,6 +71,29 @@ const Imported = z.object({
   waiting: Waiting.optional(),
 });
 
+/** The hub is busy and took nothing in (a 503): the same request may be sent again. */
+export class HubBusy extends Error {
+  readonly status = 503;
+  constructor() { super('The hub is busy right now: try again in a minute.'); }
+}
+
+/** How long to wait before each new try while the hub is busy, in ms: about half a minute in all. */
+const BUSY_WAITS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
+
+/** Do what the hub may be too busy for: tried again after each wait while it says so. */
+async function onceFree<T>(ask: () => Promise<T>, waits: readonly number[], signal: AbortSignal): Promise<T> {
+  for (const wait of waits) {
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 503)) { throw error; }
+      await new Promise((done) => { setTimeout(done, wait); });
+      signal.throwIfAborted();
+    }
+  }
+  return ask();
+}
+
 /** Send bytes to a presigned place: `XMLHttpRequest` is what tells how much has gone. */
 function send(url: string, file: File, progress: (sent: number) => void, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -78,7 +101,7 @@ function send(url: string, file: File, progress: (sent: number) => void, signal:
     request.open('PUT', url);
     if (file.type !== '') { request.setRequestHeader('content-type', file.type); }
     request.upload.onprogress = (event) => { if (event.lengthComputable && event.total > 0) { progress(event.loaded / event.total); } };
-    request.onload = () => { if (request.status >= 200 && request.status < 300) { resolve(); } else { reject(new Error(`The upload failed (${String(request.status)}).`)); } };
+    request.onload = () => { if (request.status >= 200 && request.status < 300) { resolve(); } else { reject(request.status === 503 ? new HubBusy() : new Error(`The upload failed (${String(request.status)}).`)); } };
     request.onerror = () => { reject(new Error('The upload failed: check your connection.')); };
     request.onabort = () => { reject(new DOMException('The upload was stopped.', 'AbortError')); };
     signal.addEventListener('abort', () => { request.abort(); }, { once: true });
@@ -86,17 +109,17 @@ function send(url: string, file: File, progress: (sent: number) => void, signal:
   });
 }
 
-/** Importing over the page's hub. */
-export function importHub(host: Pick<PageHost, 'hub' | 'runs'>, put: typeof send = send): ImportHub {
+/** Importing over the page's hub; an upload the hub is too busy for is sent again after each of `waits` (ms). */
+export function importHub(host: Pick<PageHost, 'hub' | 'runs'>, put: typeof send = send, waits: readonly number[] = BUSY_WAITS): ImportHub {
   const upload = host.hub.caller('upload');
   const uploaded = host.hub.caller('uploaded');
   let runs: ReturnType<PageHost['runs']> | undefined;
   const run = (fn: string, args: Parameters<ReturnType<PageHost['runs']>['run']>[1]) => (runs ??= host.runs({ title: () => 'Imports' })).run(QualifiedName.parse(fn), args);
   return {
     async upload(file, progress, signal) {
-      const placed = await upload.call({ name: file.name, mime: file.type === '' ? 'application/octet-stream' : file.type, size: file.size });
-      await put(placed.url, file, progress, signal);
-      const content = ContentRef.parse(await uploaded.call({ upload: placed.upload }));
+      const placed = await onceFree(() => upload.call({ name: file.name, mime: file.type === '' ? 'application/octet-stream' : file.type, size: file.size }), waits, signal);
+      await onceFree(() => put(placed.url, file, progress, signal), waits, signal);
+      const content = ContentRef.parse(await onceFree(() => uploaded.call({ upload: placed.upload }), waits, signal));
       signal.throwIfAborted();
       const kept = await run('hub/resource_import', { content, name: file.name });
       if (!kept.ok) { throw new Error(kept.problem); }

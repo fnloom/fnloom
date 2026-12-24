@@ -1,18 +1,20 @@
 /** Build 6: the pieces without a rig of their own: the auto mode gate and approval fns, the link's models and reads, and the Systems page's calls to a host. */
 import { reject } from '@ayepi/core';
-import { ApprovalId, InstanceName, MAIN_INSTANCE, QualifiedName, RunId, SectionKey, SessionId, SystemName, noFnStats, type FnRecord, type RunSettled, type LinkSession, type ModelRoleView, type Session } from '@fnloom/core';
+import { ApprovalId, InstanceName, MAIN_INSTANCE, QualifiedName, ResourceUri, RunId, SectionKey, SessionId, SystemName, noFnStats, type FnRecord, type RunSettled, type LinkSession, type ModelRoleView, type ReadWant, type Session } from '@fnloom/core';
+import { pdfFile } from '@fnloom/sdk/server/documents/testing';
 import { describe, expect, it } from 'vitest';
 import { openScope } from '../access/index.ts';
 import { SessionModeGate } from '../fns/gate.ts';
 import { linkModels } from '../models/create.ts';
 import { linkReadHandlers } from '../link/reads.ts';
 import { chatInstanceReads, INSTANCE_OFF } from '../resources/chat-instances.ts';
-import { routedRoot } from '../resources/testing.ts';
+import { resourcesRig, routedRoot } from '../resources/testing.ts';
 import { viaHost } from '../api/admin-ops.ts';
 import { RunRefused } from '../execution/errors.ts';
 import type { RunInput } from '../execution/index.ts';
 import { linkPayload, testStore } from '../testing.ts';
 import { ALICE, ALICE_INFO, OPEN_LIMITS } from '../execution/testing.ts';
+import { seeing } from '../access/testing.ts';
 
 /** A matcher for text containing `text`. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -51,6 +53,12 @@ describe('auto mode and fns that always ask', () => {
   });
 });
 
+/** Link reads that never read a resource of the hub's own. */
+const noOwn = {
+  forms: () => ({ snapshot: () => Promise.reject(new Error('not read')), primary: () => Promise.reject(new Error('not read')) }),
+  content: () => ({ put: () => Promise.reject(new Error('not kept')), read: () => Promise.reject(new Error('not read')) }),
+};
+
 /** A session row for the gate. */
 function sessionRow(): Session {
   return {
@@ -87,13 +95,14 @@ describe('link reads as the run\'s person', () => {
     const readers: string[] = [];
     const handlers = linkReadHandlers({
       store: () => store,
-      access: (actor) => { readers.push(actor); return Promise.resolve({ ...openScope(actor), seesUri: (uri: string) => !uri.includes('private') }); },
+      access: (actor) => { readers.push(actor); return Promise.resolve({ ...openScope(actor), ...seeing((uri: string) => !uri.includes('private')) }); },
       router: () => ({ read: (uri) => Promise.resolve({ stat: { uri, name: 'a', type: 'file', version: 'v1' }, text: { inline: 'whole' } }) }),
       reader: () => ({
         read: (args) => Promise.resolve({ uri: args.uri, form: 'raw', text: `section ${args.section ?? ''}`, offset: 0, total: 9, truncated: false, forms: [], offers: [] }),
         outline: () => Promise.resolve([]),
       }),
       pairing: () => ({ grant: () => Promise.reject(reject(403, 'NO', 'no')) }),
+      ...noOwn,
     });
     const fs: LinkSession = { system: FS, instance: MAIN_INSTANCE, boot: 'b' };
     const call = <T>(data: T, link: LinkSession = fs) => linkPayload(data, link);
@@ -109,6 +118,59 @@ describe('link reads as the run\'s person', () => {
     await expect(handlers.resourceSections(call({ uri: 'file:///work/a.md', run: RunId.parse('run_1') }))).rejects.toMatchObject({ status: 403, code: 'RUN_SETTLED' });
     await store.table('runs').update(RunId.parse('run_1'), { undo: { file: 'a.md' } });
     expect(await handlers.resourceSections(call({ uri: 'file:///work/a.md', run: RunId.parse('run_1') }))).toEqual([]);
+  });
+});
+
+describe('link reads of the hub\'s own resources', () => {
+  it('answer a system with an upload\'s record, bytes and text, long text by reference, and hide what the reader may not see', async () => {
+    const r = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 } });
+    await r.store.table('turns').insert({ id: 'trn_1', actor: ALICE, user: ALICE_INFO, time: { now: 0, timeZone: 'UTC', local: '' }, status: 'running', limits: OPEN_LIMITS, cost: 0, errors: 'feed-back', createdAt: 0 });
+    await r.store.table('runs').insert({
+      id: RunId.parse('run_1'), fn: QualifiedName.parse('fs/read'), fnVersion: 'v1', kind: 'native', system: FS, root: RunId.parse('run_1'), turn: 'trn_1', key: 'k', actor: ALICE, caller: ALICE,
+      args: {}, status: 'running', allowed: { cancel: true, pause: false, background: false }, cost: 0, totalCost: 0, priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 0,
+    });
+    await r.store.table('systems').insert({ name: FS, description: '', status: 'connected', enabled: { functions: true, renderers: true }, version: '1', manifestHash: 'm', actor: ALICE });
+    const handlers = linkReadHandlers({
+      store: () => r.store,
+      access: (actor) => Promise.resolve({ ...openScope(actor), ...seeing((uri: string) => !uri.includes('private')) }),
+      router: () => ({ read: () => Promise.reject(new Error('no system serves it')) }),
+      reader: () => r.reader,
+      forms: () => r.forms,
+      content: () => r.content,
+      pairing: () => ({ grant: () => Promise.reject(reject(403, 'NO', 'no')) }),
+    });
+    const keep = async (name: string, text: string) => {
+      const content = await r.content.put(new TextEncoder().encode(text), 'text/markdown');
+      return { content, uri: (await r.library.import({ content, name }, { actor: ALICE })).uri };
+    };
+    const link: LinkSession = { system: FS, instance: MAIN_INSTANCE, boot: 'b' };
+    const read = (uri: ResourceUri, want: ReadWant[], sections?: SectionKey[]) => handlers.resource(linkPayload({ uri, want, run: RunId.parse('run_1'), ...(sections === undefined ? {} : { sections }) }, link));
+    const small = await keep('a.md', '# Intro\n\nHello there.\n\n# Usage\n\nPress it.');
+    const plain = await read(small.uri, []);
+    expect(plain.stat).toMatchObject({ uri: small.uri, name: 'a.md' });
+    expect(plain).not.toHaveProperty('bytes');
+    expect(plain).not.toHaveProperty('text');
+    expect(await read(small.uri, ['bytes', 'links', 'text'])).toMatchObject({ bytes: { hash: small.content.hash }, links: [], text: { inline: containing('Hello there.') } });
+    const [, usage] = await handlers.resourceSections(linkPayload({ uri: small.uri }, link));
+    if (usage === undefined) throw new Error('no second section');
+    const only = await read(small.uri, ['text'], [usage.key]);
+    expect(only.text).toEqual({ inline: containing('Press it.') });
+    expect(only.text).not.toEqual({ inline: containing('Hello there.') });
+
+    // a table's own text, and a PDF's as models read it
+    expect((await read((await keep('a.csv', 'Item,Cost\nTea,3')).uri, ['text'])).text).toEqual({ inline: 'Item,Cost\nTea,3' });
+    const pdf = await r.library.import({ content: await r.content.put(pdfFile([['Hello from a page']]), 'application/pdf'), name: 'a.pdf' }, { actor: ALICE });
+    expect((await read(pdf.uri, ['text'])).text).toEqual({ inline: containing('Hello from a page') });
+
+    const long = await keep('long.md', 'A line of text.\n\n'.repeat(8_000));
+    const { text } = await read(long.uri, ['text']);
+    if (text === undefined || !('ref' in text)) throw new Error('long text was not sent by reference');
+    expect(new TextDecoder().decode(await r.content.read(text.ref, 0, text.ref.size))).toContain('A line of text.');
+
+    await expect(read(ResourceUri.parse('hub://resources/uploads/2026-11-07/none.md'), [])).rejects.toMatchObject({ status: 404 });
+    await expect(read((await keep('private.md', 'secret')).uri, [])).rejects.toMatchObject({ status: 404 });
+    // a system reads no person's files by itself
+    await expect(handlers.resource(linkPayload({ uri: small.uri, want: ['text' as const] }, link))).rejects.toMatchObject({ status: 404 });
   });
 });
 
@@ -134,6 +196,7 @@ describe('link reads for a run in a chat', () => {
       router: () => ({ read: (uri) => { reads.push(uri); return Promise.resolve({ stat: { uri, name: 'a', type: 'file', version: 'v1' }, text: { inline: 'whole' } }); } }),
       reader: () => ({ read: () => Promise.reject(new Error('not read')), outline: () => Promise.resolve([]) }),
       pairing: () => ({ grant: () => Promise.reject(reject(403, 'NO', 'no')) }),
+      ...noOwn,
       inChat: chatInstanceReads({ store: () => store, roots: () => [routedRoot(FS, laptop), routedRoot(FS, MAIN_INSTANCE)] }),
     });
     const fs: LinkSession = { system: FS, instance: MAIN_INSTANCE, boot: 'b' };

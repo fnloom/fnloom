@@ -31,6 +31,7 @@ import { LibraryFetcher, WEB, WebSystemFetcher } from './fetch.ts';
 import { NO_CONTENT, StoreFormService } from './forms.ts';
 import { DraftSweeper } from './drafts.ts';
 import { HubResourceLibrary } from './library.ts';
+import { FileUses } from './uses.ts';
 import { HubImageQuestions } from './images.ts';
 import { HubFormModels } from './models.ts';
 import { LinkRawReader, linkSource } from './raw.ts';
@@ -56,7 +57,11 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
   });
   const forms = new StoreFormService({
     store, content, raw, converters, models, log, clock, settings, tasks: () => hub.workers.tasks,
-    onForms: (record) => { bus.publish('resource.forms', { uri: record.uri, forms: badges(record) }); },
+    onForms: (record) => {
+      const open = !isHubUri(record.uri) || record.share?.visibility === 'public';
+      const people = open ? undefined : [...(record.owner === undefined ? [] : [record.owner]), ...(record.share?.visibility === 'shared' ? record.share.with : [])];
+      bus.publish('resource.forms', { uri: record.uri, forms: badges(record), ...(people === undefined ? {} : { people }) });
+    },
     // a chat's agent never reads what an instance it turned off serves
     inChat: chatInstanceReads({ store: () => store, roots: () => hub.link.resources.roots() }),
   });
@@ -68,7 +73,10 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     webConnected: () => hub.link.connections.connection(WEB) !== undefined, runs: () => hub.execution.runs, content, hubActor,
     fallback: new LibraryFetcher({ converters, settings }),
   });
-  const library = new HubResourceLibrary({ store, content, forms: () => forms, fetcher, converters, indexer: () => hub.index.indexer, bus, log, clock, settings, hubActor });
+  const uses = new FileUses(store, clock);
+  const library = new HubResourceLibrary({
+    access: (actor) => hub.access.scope(actor), uses, store, content, forms: () => forms, fetcher, converters, indexer: () => hub.index.indexer, bus, log, clock, settings, hubActor,
+  });
   // draft pictures a model showed while it worked: removed in the background once their run has ended
   const drafts = new DraftSweeper({ store, library: () => library, log, clock, hubActor, hours: settings.FNLOOM_DRAFT_HOURS });
   const onContext = (name: QualifiedName): void => { bus.publish('context.changed', { name }); };
@@ -79,6 +87,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     onDecided: (decided) => { bus.publish('context.decision', decided); },
     onGroupChanged: ({ by, group, action }) => { bus.publish('permission.changed', { by, change: { kind: 'context-group', group, action } }); },
     notify: (input) => hub.chat.notifications.notify(input), proposalDays: settings.FNLOOM_CONTEXT_PROPOSAL_DAYS, contextMinChars: settings.FNLOOM_CONTEXT_MIN_CHARS,
+    used: async (name, item, by) => { await uses.context(name, item, by); },
     moveLinks: async (keep, drop, by) => { await questions.review.moveLinks(keep, drop, by); },
   });
   const context = new StoreContextLibrary({
@@ -193,6 +202,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     },
   };
   let stop: (() => void) | undefined;
+  let stopUses: (() => void) | undefined;
   let stopQuestions: (() => void) | undefined;
   let stopSweep: (() => void) | undefined;
   let stopDrafts: (() => void) | undefined;
@@ -200,7 +210,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
   let stopSourceSystems: (() => void) | undefined;
   return {
     services: {
-      library, forms, reader, context, questions, owners, sweep, groupDeletion: new GroupDeletion({ store, log, owners: () => owners, sources: () => sources, removal: () => removal }), folders: new ContextFolders({ store, owners: () => owners, clock }), insight, sources,
+      library, uses, forms, reader, context, questions, owners, sweep, groupDeletion: new GroupDeletion({ store, log, owners: () => owners, sources: () => sources, removal: () => removal }), folders: new ContextFolders({ store, owners: () => owners, clock }), insight, sources,
       // a model that can't see reads an image as a block it can ask about while the describe role has a model
       content: new FormMessageContent({ forms, reader, content, log, answersImages: async () => (await models.model('description')) !== undefined, tasks: () => hub.workers.tasks }),
       images: new HubImageQuestions({ forms, content, models, tasks: () => hub.workers.tasks }),
@@ -209,6 +219,11 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     hooks: {
       work: {
         up: () => {
+          // a finished message's files are used by its chat
+          stopUses = bus.subscribe('message', ({ message }) => {
+            if (message.status !== 'done') { return; }
+            uses.message(message).catch((error: unknown) => { log.warn('resources.uses.message-failed', { message: message.id, error: String(error) }); });
+          });
           stop = hub.index.indexer.readWith(indexReader); stopQuestions = questions.worker.start(); stopSweep = sweep.start(); stopDrafts = drafts.start();
           // saved context traces past their keeping, removed every few hours
           pruneTraces = setInterval(() => { void insight.tracer.prune().catch((error: unknown) => { log.warn('context.traces.prune-failed', { error: String(error) }); }); }, 6 * 3_600_000);
@@ -217,7 +232,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
           stopSourceSystems = watchLiveSources({ kinds: systemKinds, sourceKinds, sources, store, bus, log });
           return Promise.resolve();
         },
-        pre: () => { stop?.(); stopQuestions?.(); stopSweep?.(); stopDrafts?.(); stopSourceSystems?.(); clearInterval(pruneTraces); return Promise.resolve(); },
+        pre: () => { stop?.(); stopUses?.(); stopQuestions?.(); stopSweep?.(); stopDrafts?.(); stopSourceSystems?.(); clearInterval(pruneTraces); return Promise.resolve(); },
       },
     },
   };

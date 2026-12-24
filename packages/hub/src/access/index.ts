@@ -1,6 +1,7 @@
 /**
  * The access module (build 4): who may see and use each system, fn, context item, resource root and person's
- * connection. A thing with no stored row is `public` and owned by whoever added it, so earlier data keeps working.
+ * connection. A thing with no stored row is `public` and owned by whoever added it, so earlier data keeps working; a
+ * file the hub keeps says who sees it on its own record, and a person's is theirs alone until they share it.
  * Admins see everything. Every read, list, query, suggestion and fn call asks an `AccessScope` made for the person
  * asking, so they all answer the same way.
  *
@@ -72,10 +73,21 @@ export interface AccessScope {
   mayUse(record: FnRef): boolean;
   /** A type: its system visible, and its audience (`TypeDecl.audience`) letting the person in when it has one. */
   seesType(record: TypeRef): boolean;
-  /** A context item: its system and itself visible, and the resource it was made from when it was. */
+  /**
+   * A context item: its system and itself visible, and the roots of the resource it was made from when it was (never that
+   * file's own sharing: an item made from a person's upload is seen as its group says, the upload itself stays theirs).
+   */
   seesContext(record: ContextRef): boolean;
-  /** A resource: the closest root above it with a visibility, and the system serving it, visible. */
-  seesUri(uri: string): boolean;
+  /**
+   * A resource, by its URI: a system's by `seesRoot`; a file the hub keeps by its own record, as the database says
+   * (`store/visibility.ts`, `resourceVisible`). A URI the hub keeps no file at is seen by nobody but an admin, so it
+   * answers as a file someone may not see does.
+   */
+  seesUri(uri: string): Promise<boolean>;
+  /** `seesUri` for many, in as few reads as the store allows: those seen. */
+  seesUris(uris: readonly string[]): Promise<ReadonlySet<string>>;
+  /** A resource's roots alone: the closest root above it with a visibility, and the system serving it, visible. */
+  seesRoot(uri: string): boolean;
   /** How a per-person fn stands for this person (with a call's args, `ConnectionGate.fn`); undefined for any other fn. */
   connection(record: FnRef, args?: Json): FnConnection | undefined;
   /**
@@ -126,7 +138,9 @@ export function openScope(actor: ActorId): AccessScope {
     seesType: () => true,
     mayUse: () => true,
     seesContext: () => true,
-    seesUri: () => true,
+    seesUri: () => Promise.resolve(true),
+    seesUris: (uris) => Promise.resolve(new Set(uris)),
+    seesRoot: () => true,
     connection: () => undefined,
   };
 }

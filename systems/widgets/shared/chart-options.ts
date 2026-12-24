@@ -48,6 +48,44 @@ export type ChartOptions = z.infer<typeof ChartOptions>;
 /** The colours charts take when none are given, in a light theme (the app's light palette, and exports). */
 export const CHART_COLOURS: readonly string[] = ['#4b5fd0', '#d06a2c', '#1d8a62', '#c2408e', '#2283a8', '#9a8414', '#7a46b5', '#c8414a'];
 
+const GroundColour = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb');
+
+/** What a drawn chart stands on when it isn't white paper: the colour behind it, and the text and lines that read there. */
+export const ChartGround = z.object({
+  /** The colour behind the chart, which is drawn without a background of its own. */
+  background: GroundColour,
+  text: GroundColour,
+  /** Axis labels and the legend. */
+  muted: GroundColour,
+  /** Axis and grid lines. */
+  grid: GroundColour,
+}).strict();
+export type ChartGround = z.infer<typeof ChartGround>;
+
+/** A colour's relative luminance (WCAG). */
+function luminance(colour: string): number {
+  const part = (at: number) => { const c = Number.parseInt(colour.slice(at, at + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5);
+}
+
+/** Whether a background is dark. */
+export function isDark(background: string): boolean {
+  return luminance(background) < 0.2;
+}
+
+/** The usual series colours on a background: on a dark one, each made lighter until it stands out (WCAG's 3:1 for graphics). */
+export function chartColoursOn(background: string): string[] {
+  if (!isDark(background)) { return [...CHART_COLOURS]; }
+  const behind = luminance(background) + 0.05;
+  return CHART_COLOURS.map((colour) => {
+    let made = colour;
+    for (let step = 1; step < 10 && (luminance(made) + 0.05) / behind < 3.5; step += 1) {
+      made = `#${[1, 3, 5].map((at) => { const value = Number.parseInt(colour.slice(at, at + 2), 16); return Math.round(value + (255 - value) * step * 0.1).toString(16).padStart(2, '0'); }).join('')}`;
+    }
+    return made;
+  });
+}
+
 /** What is wrong with a chart's look that its schema can't say: an axis whose min is not below its max. */
 export function chartOptionProblems(options: ChartOptions): string[] {
   const axis = options.axis;

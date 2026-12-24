@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { h } from 'vue';
-import { SystemName } from '@fnloom/core';
+import { ResourceUri, SystemName } from '@fnloom/core';
 import { fakeChat, fakeChatApi } from '../../chat/test/fakes.ts';
 import { fakeStores, providingExtensions, severalPeopleExtensions } from '../../test/fakes.ts';
 import { fakePickerApi } from '../../test/pickers.ts';
@@ -47,6 +47,17 @@ describe('AccessControl', () => {
     expect(choices).toEqual(['Only Ann', 'Ann and chosen people', 'Everyone']);
     expect(document.querySelector('[data-testid="access-fixed"]')?.textContent).toBe('Written for its author alone.');
     expect(document.querySelector('[data-testid="visibility-choice"] [aria-checked="true"]')?.textContent.trim()).toBe('Only Ann');
+  });
+
+  it('sets who sees a file the hub keeps, and says who else sees it', async () => {
+    const file = { kind: 'file', uri: ResourceUri.parse('hub://resources/uploads/plan.txt') } as const;
+    const api = withHub(true, () => h(AccessControl, { target: file, note: 'Also seen in a shared chat.' }));
+    await flushPromises();
+    expect(document.querySelector('[data-testid="access-control"]')?.textContent).toContain('Also seen in a shared chat.');
+    const only = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="visibility-choice"] button')).find((b) => b.textContent.includes('Only me'));
+    only?.click();
+    await flushPromises();
+    expect(api.setAccess.calls).toEqual([[{ target: file, sharing: { visibility: 'private', with: [] } }]]);
   });
 });
 

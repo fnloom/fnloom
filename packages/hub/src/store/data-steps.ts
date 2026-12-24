@@ -30,6 +30,7 @@ import type { HubStore } from './index.ts';
 import { migrateFnNames } from './migrate-fn-names.ts';
 import { rebuildGroupTree, syncGroupTree } from './context-tree.ts';
 import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from './column-fills.ts';
+import { fillFileOwners, fillFileUses } from './file-owners.ts';
 import { contextScope, fillContextScope } from './derived.ts';
 import { backfillToolCosts, repriceToolCosts } from '../execution/tool-costs.ts';
 import { markDefaultAccounts } from '../connections/accounts.ts';
@@ -65,6 +66,12 @@ export const HUB_DATA_STEPS = {
    * Again after any other version started on the data: an older hub writes items without them.
    */
   contextScope: { id: 'store.context-scope', rev: 1, kind: 'data', since: '0.10.0', onVersionChange: true },
+  /**
+   * Files the hub keeps get their owner and who may see them (`file-owners.ts`): an upload is its uploader's alone until
+   * they share it. Again after any other version started on the data: an older hub keeps files without them. An older
+   * hub reads neither, so nothing it shows changes.
+   */
+  fileOwners: { id: 'store.file-owners', rev: 1, kind: 'data', since: '0.15.0', onVersionChange: true },
   /** Cost and tokens by tool (`execution/tool-costs.ts`) for chat calls recorded before shares were kept, and each fn run's own share. */
   toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.12.0' },
   /** Tool cost shares that add up to more than their call cost (token weights once read as dollars), split again. */
@@ -127,6 +134,7 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.feedbackItems.id]: [fillFeedbackItems],
   [HUB_DATA_STEPS.syncSpend.id]: [fillSyncSpend],
   [HUB_DATA_STEPS.contextScope.id]: [fillContextScope, contextScope],
+  [HUB_DATA_STEPS.fileOwners.id]: [fillFileOwners, fillFileUses],
   [HUB_DATA_STEPS.toolCosts.id]: [backfillToolCosts],
   [HUB_DATA_STEPS.toolCostsRepriced.id]: [repriceToolCosts],
   [HUB_DATA_STEPS.defaultAccounts.id]: [markDefaultAccounts],
@@ -145,7 +153,7 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 /** Every data step header the hub has. */
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
-    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp,
+    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.fileOwners, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp,
     HUB_DATA_STEPS.eventsCatalog, HUB_DATA_STEPS.eventsSeqFloor, HUB_DATA_STEPS.databaseQueries,
     HUB_DATA_STEPS.claudeHubMcpSecrets];
 }

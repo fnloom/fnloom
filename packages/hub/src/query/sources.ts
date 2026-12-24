@@ -30,6 +30,7 @@ import type { Order, Table, Where } from '../store/index.ts';
 import { evaluate, valuesOf, type Evaluation } from './evaluate.ts';
 import type { FieldAccessors, ListSource, QueryViewer } from './index.ts';
 import type { QueryEnv } from './env.ts';
+import { isHubUri } from '../resources/rules.ts';
 import { ownSessionsOnly, resourceVisible, sessionVisible, typeVisible } from '../store/visibility.ts';
 
 /** Each list's row: the record its endpoint lists. */
@@ -171,10 +172,12 @@ export function listSources(
   const page = settings.FNLOOM_QUERY_PAGE;
   const sql = { store, access: hub.access, page, scan: max, total: true } as const;
   return {
-    // a resource is listed to whoever sees it: its system, and the closest root above it (SQL, `resourceVisible`)
+    // a resource is listed to whoever sees it, by the database (`resourceVisible`): a system's by its roots, checked again
+    // on each row; a file the hub keeps by its own record, which only the database reads
     resources: new SqlSource({
       ...sql, list: 'resources', table: 'resources', columns: RESOURCE_COLUMNS, text: RESOURCE_TEXT,
-      visible: (viewer) => ({ sql: () => resourceVisible(viewer) }), sees: (access, row) => access.seesUri(row.uri),
+      visible: (viewer) => ({ sql: (dialect) => resourceVisible(dialect, viewer) }),
+      sees: (access, row) => (isHubUri(row.uri) ? access.admin || access.viewer !== undefined : access.seesRoot(row.uri)),
       fields: {
         name: (r) => r.stat.name, system: (r) => r.system, family: (r) => familyOf(r.stat.format, r.stat.mime), source: (r) => r.source?.from ?? 'system',
         forms: (r) => r.forms ?? [], size: (r) => r.stat.size, seenAt: (r) => r.seenAt, modifiedAt: (r) => r.stat.modifiedAt,

@@ -15,11 +15,11 @@ import type { Asset, DocAssets } from '../markdown/typst.ts';
 import { makeEmbeds, MIMES, pictureSize, type Embeds, type Made, type Outside } from '../pipeline.ts';
 import { compileTypst, svgToPng } from '../render/offload.ts';
 import { shadowName, type TypstOutput } from '../render/typst.ts';
-import { slideDesign, type SlideDesign } from './design.ts';
+import { chartGrounds, designLook, slideDesign, type SlideDesign } from './design.ts';
 import { deckHtml } from './html.ts';
 import { parseDeck, type DeckFront, type Slide } from './parse.ts';
 import { deckPptx } from './pptx.ts';
-import { deckTypst, flowPictures, pictureBudget, textSpan, type DeckAssets, type PagePictures } from './typst.ts';
+import { deckTypst, flowPictures, lookOf, pictureBudget, textSpan, type DeckAssets, type PagePictures } from './typst.ts';
 
 /** The formats a deck exports to. */
 export type DeckFormat = 'pdf' | 'pptx' | 'png' | 'html' | 'md';
@@ -56,12 +56,12 @@ export interface SheetChart {
   readonly look: ChartLook;
 }
 
-/** Make every slide's embeds, its backdrop and split pictures among its pictures. */
-export async function makeSlides(slides: readonly Slide[], outside: Outside): Promise<MadeSlide[]> {
+/** Make every slide's embeds, its charts in the colours of what they stand on, its backdrop and split pictures among its pictures. */
+export async function makeSlides(front: DeckFront, slides: readonly Slide[], outside: Outside): Promise<MadeSlide[]> {
   return Promise.all(slides.map(async (slide) => {
     const doc = parseSlide(slide.markdown);
     const design = slideDesign(slide, doc);
-    const embeds = await makeEmbeds(doc, outside);
+    const embeds = await makeEmbeds(doc, outside, chartGrounds(design, designLook(lookOf(front), design), slide.layout === 'comparison'));
     for (const placed of [design.backdrop, design.split]) {
       if (placed !== undefined && !embeds.images.has(placed.url)) { embeds.images.set(placed.url, await outside.resource(placed.url)); }
     }
@@ -176,7 +176,7 @@ export async function makeDeckFile(input: { title: string; source: string; forma
   const deck = parseDeck(input.source);
   const count = deck.slides.length;
   if (input.format === 'md') { return { bytes: encoder.encode(input.source), ...type, pages: count, notes: [] }; }
-  const made = await makeSlides(deck.slides, outside);
+  const made = await makeSlides(deck.front, deck.slides, outside);
   const logo = deck.front.logo === undefined ? undefined : await outside.resource(deck.front.logo);
   const notes = made.flatMap((one) => one.embeds.notes);
   if (logo !== undefined && 'problem' in logo) { notes.push(`The logo ${deck.front.logo ?? ''} could not be read: ${logo.problem}`); }

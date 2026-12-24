@@ -10,6 +10,7 @@ import { ginAs, hub, wireType } from '@fnloom/sdk';
 import { testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { widgets } from '../shared/index.ts';
+import { CHART_COLOURS, chartColoursOn } from '../shared/chart-options.ts';
 import { DrawnWidget, type WidgetSpec } from '../shared/spec.ts';
 import { widgetsEnv } from './env.ts';
 import { createWidgetsImpl } from './impl.ts';
@@ -75,6 +76,16 @@ describe('widgets/draw', () => {
     expect(drawn.svg).toBeUndefined();
   });
 
+  it('draws a chart whose look says only some of its parts', async () => {
+    const running = await start();
+    const [chart, ...rest] = SPEC.visuals;
+    if (chart === undefined) { throw new Error('no chart'); }
+    const options = { legend: 'top' as const, axis: { format: '$#,##0' } };
+    const spec = jsonOf({ ...SPEC, visuals: [{ ...chart, options }, ...rest] });
+    expect((await draw(running, { spec, format: 'result' })).result?.visuals[0]?.options).toEqual(options);
+    expect((await draw(running, { spec, format: 'svg' })).svg).toMatch(/\$\d+/);
+  });
+
   it('says why instead of drawing: not a widget, unknown, an unreadable source; and refuses both or neither', async () => {
     const running = await start('fails');
     expect((await draw(running, { widget: 'database/not_a_widget', format: 'svg' })).problem).toMatch(/is not a widget/);
@@ -94,6 +105,18 @@ describe('drawing on the server', () => {
     expect(drawn.svg).toContain('…and more rows');
     expect(drawn.svg).toContain('…');
     expect(drawn.height).toBe(24 * 7 + 2);
+  });
+
+  it('draws clear, in colours that read there, on a ground that isn\'t white paper', () => {
+    const visuals = [{ visual: 'category', style: 'bar', bind: { x: ['month'], y: ['total'] } }];
+    const ground = { background: '#0f172a', text: '#e2e8f0', muted: '#98a1b2', grid: '#3d4559' };
+    const [paper, dark] = [widgetSvg({ ...result, visuals }, { width: 400, height: 200 }), widgetSvg({ ...result, visuals }, { width: 400, height: 200 }, ground)];
+    expect('svg' in paper && paper.svg).toMatch(/fill="#ffffff"|fill="#fff"|fill="rgb\(255,255,255\)"/);
+    expect('svg' in dark && dark.svg).toMatch(/#98a1b2/);
+    expect('svg' in dark && dark.svg).not.toMatch(/#ffffff|"#fff"|#5b5f69/);
+    expect(chartColoursOn('#ffffff')).toEqual(CHART_COLOURS);
+    expect(chartColoursOn('#0f172a')).not.toEqual(CHART_COLOURS);
+    expect(tableSvg(TABLE, 300, 5, ground).svg).not.toContain('#ffffff');
   });
 
   it('draws only the table when no chart is offered', () => {

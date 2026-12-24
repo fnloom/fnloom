@@ -5,7 +5,7 @@ import { ALICE, bytes, resourcesRig, statOf } from './testing.ts';
 
 const who = { actor: ALICE };
 /** Every resource visible. */
-const all = (): boolean => true;
+const all = (uris: readonly string[]): Promise<ReadonlySet<string>> => Promise.resolve(new Set(uris));
 const PAGE = '<html><head><title>Docs page</title></head><body><main><h1>Docs</h1><p>Words.</p></main></body></html>';
 
 describe('hub resources', () => {
@@ -116,7 +116,7 @@ describe('browsing', () => {
     const bySource = await r.library.browse({ group: 'source' }, who, all);
     expect(bySource.facets).toEqual([{ value: 'upload', label: 'Uploads', count: 3 }, { value: 'system:fs', label: 'fs', count: 1 }]);
     // what the asker can't see is out of the counts and the page, not only the items
-    const hidden = await r.library.browse({ group: 'source', limit: 2 }, who, (uri) => !uri.startsWith('file://'));
+    const hidden = await r.library.browse({ group: 'source', limit: 2 }, who, (uris) => Promise.resolve(new Set(uris.filter((uri) => !uri.startsWith('file://')))));
     expect(hidden.facets).toEqual([{ value: 'upload', label: 'Uploads', count: 3 }]);
     expect(hidden.items).toHaveLength(2);
     expect(hidden.cursor).toBe('2');

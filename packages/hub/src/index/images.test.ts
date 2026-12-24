@@ -28,6 +28,7 @@ import { StoreIndexer, imageVectorHash } from './indexer.ts';
 import { IndexSearch } from './search.ts';
 import { Sectioning } from './sectioning.ts';
 import type { ResourceRouter } from '../link/index.ts';
+import { seeing } from '../access/testing.ts';
 
 const q = (name: string) => QualifiedName.parse(name);
 const DOCUMENT = q('vectors/document');
@@ -449,7 +450,7 @@ describe('embedders that embed pictures, from systems', () => {
 describe('who sees a picture', () => {
   it('sees an image resource as its URI, and a context item\'s picture with the item', async () => {
     const hidden = ResourceUri.parse('hub://resources/pics/secret.png');
-    const scope = { ...openScope(ActorId.parse('act_member')), seesUri: (uri: string) => uri !== hidden, seesContext: (item: { name: string }) => item.name !== 'shop/secret' };
+    const scope = { ...openScope(ActorId.parse('act_member')), ...seeing((uri: string) => uri !== hidden), seesContext: (item: { name: string }) => item.name !== 'shop/secret' };
     const lookups = { context: () => Promise.resolve(undefined), type: () => Promise.resolve(undefined) };
     expect(await seesHit(scope, lookups, { kind: 'image', key: CAR })).toBe(true);
     expect(await seesHit(scope, lookups, { kind: 'image', key: hidden })).toBe(false);

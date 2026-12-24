@@ -6,15 +6,33 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { strToU8 } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readImport, smallPage, useFileJobs } from './offload.ts';
 import { ImportProcess, type ImportProcessOptions } from './process.ts';
 import { readImportHere } from './read.ts';
-import { longDocx, notesDocx, picturesDocx, structureDocx } from './test-fixtures/golden.ts';
+import { toXlsx } from '../sheet/index.ts';
+import { editPart, longDocx, notesDocx, picturesDocx, repack, structureDocx } from './test-fixtures/golden.ts';
 
 const BREAKING = new URL('./test-fixtures/breaking-entry.ts', import.meta.url);
 const RTF = strToU8('{\\rtf1\\ansi Still here.\\par}');
+
+const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`./test-fixtures/${name}`, import.meta.url)));
+
+/** A slide with more paragraphs than the heap holds. */
+const crowdedPptx = () => repack(fixture('powerpoint-review.pptx'), (parts) => { editPart(parts, 'ppt/slides/slide2.xml', (xml) => xml.replace('</p:txBody>', `${'<a:p><a:r><a:t>x</a:t></a:r></a:p>'.repeat(400_000)}</p:txBody>`)); });
+/** Formulas that each come to a text twice as long as the one above: the engine's memory is its own, outside the heap. */
+const DOUBLING = Array.from({ length: 40 }, (_unused, index) => (index === 0 ? 'REPT("a",30000)' : `A${String(index)}&A${String(index)}`));
+const doublingXlsx = () => repack(toXlsx({ sheets: [{ name: 'S', cells: { A1: 1 } }] }), (parts) => {
+  const rows = DOUBLING.map((formula, index) => `<row r="${String(index + 1)}"><c r="A${String(index + 1)}" t="str"><f>${formula.replace(/&/g, '&amp;')}</f></c></row>`).join('');
+  editPart(parts, 'xl/worksheets/sheet1.xml', (xml) => xml.replace(/<sheetData[\s\S]*(?:<\/sheetData>|<sheetData\/>)/, `<sheetData>${rows}</sheetData>`));
+});
+const doublingOds = () => repack(fixture('excel-budget.ods'), (parts) => {
+  const spelled = (formula: string) => formula.replace(/A\d+/g, (key) => `[.${key}]`).replace(/,/g, ';').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const rows = DOUBLING.map((formula) => `<table:table-row><table:table-cell table:formula="of:=${spelled(formula)}"/></table:table-row>`).join('');
+  editPart(parts, 'content.xml', (xml) => xml.replace(/(<table:table [^>]*table:name="Budget"[^>]*>)[\s\S]*?<\/table:table>/, `$1${rows}</table:table>`));
+});
 
 /** A matcher for text matching a pattern, typed as what it stands in for. */
 const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
@@ -53,6 +71,18 @@ describe('a file read in a process of its own', () => {
   it('is stopped when it takes too much memory', async () => {
     use({ heapMb: 128 });
     await expect(readImport('a.docx', await longDocx(300_000))).rejects.toMatchObject({ name: 'ImportRefused', why: 'memory' });
+  }, 180_000);
+
+  it('gives a presentation and a spreadsheet as this one would', async () => {
+    use();
+    for (const name of ['powerpoint-review.pptx', 'powerpoint-review.odp', 'excel-budget.xlsx', 'excel-budget.ods']) { expect(await readImport(name, fixture(name)), name).toEqual(await readImportHere(name, fixture(name))); }
+  }, 180_000);
+
+  it.each([['a.pptx', crowdedPptx, 'powerpoint-review.pptx'], ['a.xlsx', doublingXlsx, 'excel-budget.xlsx'], ['a.ods', doublingOds, 'excel-budget.ods']] as const)('refuses %s made to fill the memory, and reads the next', async (name, make, next) => {
+    use({ heapMb: 128, memoryMb: 1_024 });
+    const [broken, after] = await Promise.allSettled([readImport(name, make()), readImport(next, fixture(next))]);
+    expect(broken).toMatchObject({ status: 'rejected', reason: { name: 'ImportRefused', why: 'memory' } });
+    expect(after).toMatchObject({ status: 'fulfilled', value: { format: next.slice(next.lastIndexOf('.') + 1) } });
   }, 180_000);
 
   // the memory is outside the heap for `bytes`, and `length` asks for a text longer than V8 makes

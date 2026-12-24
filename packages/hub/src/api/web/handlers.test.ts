@@ -9,6 +9,7 @@ import {
 } from '@fnloom/core';
 import { openScope } from '../../access/index.ts';
 import { rig, webRig, type Fakes } from '../testing/rig.ts';
+import { seeing } from '../../access/testing.ts';
 
 const sessionId = SessionId.parse('ses_1');
 const runId = RunId.parse('run_1');
@@ -258,7 +259,7 @@ describe('finding as a member', () => {
     ];
     let reads = 0;
     const { web, as } = await recorded({
-      access: { scope: (actor) => Promise.resolve({ ...openScope(actor), admin: false, seesFn: (fn) => fn.name !== secret, mayUse: (fn) => fn.name !== secret, seesUri: (uri) => !uri.startsWith('fs://private/') }) },
+      access: { scope: (actor) => Promise.resolve({ ...openScope(actor), admin: false, seesFn: (fn) => fn.name !== secret, mayUse: (fn) => fn.name !== secret, ...seeing((uri) => !uri.startsWith('fs://private/')) }) },
       index: {
         suggest: { consider: () => Promise.resolve({ offered: [secret, read].map((name) => ({ kind: 'fn' as const, name, description: name, score: 0.9 })), hidden: [] }) },
         search: { search: async (query) => { const kept: SearchHit[] = []; for (const hit of hits) { if (await query.keep?.(hit) ?? true) { kept.push(hit); } } return kept; } },

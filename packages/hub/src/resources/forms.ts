@@ -317,11 +317,16 @@ export class StoreFormService implements FormService {
     const kinds = kindsOf(forms);
     const primary = primaryOf(familyOfStat(record.stat), kinds);
     if (record.primary === primary && (record.forms ?? []).join() === kinds.join()) { return record; }
-    const latest = await this.#o.store.table('resources').get(record.uri);
-    if (latest === undefined) { return record; }
-    const next: Snapshot = { ...latest, raw: record.raw, forms: kinds, ...(primary === undefined ? {} : { primary }) };
-    if (primary === undefined) { delete next.primary; }
-    await this.#o.store.table('resources').put(next);
+    // the row as it is inside the transaction: who sees a file may have changed since it was read
+    const next = await this.#o.store.tx(async (tx): Promise<Snapshot | undefined> => {
+      const latest = await tx.table('resources').get(record.uri);
+      if (latest === undefined) { return undefined; }
+      const row: Snapshot = { ...latest, raw: record.raw, forms: kinds, ...(primary === undefined ? {} : { primary }) };
+      if (primary === undefined) { delete row.primary; }
+      await tx.table('resources').put(row);
+      return row;
+    });
+    if (next === undefined) { return record; }
     this.#o.onForms?.(next);
     return next;
   }

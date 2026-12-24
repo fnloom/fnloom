@@ -91,7 +91,10 @@ export const ROUTES: { readonly [E in HubEventName]?: Route<E> } = {
   'catalog.changed': (_data, to) => { to.everyone({ type: 'capabilities' }); },
   'fn.stats': ({ fn, system, stats }, to) => { to.everyone({ type: 'fn', fn, system, stats }); },
   'capabilities.changed': (_data, to) => { to.everyone({ type: 'capabilities' }); },
-  'resource.forms': ({ uri, forms }, to) => { to.everyone({ type: 'resource', uri, forms }); },
+  // a person's file is named only to them and those it is shared with
+  'resource.forms': ({ uri, forms, people }, to) => {
+    if (people === undefined) { to.everyone({ type: 'resource', uri, forms }); } else { to.people(people, { type: 'resource', uri, forms }); }
+  },
   'context.changed': ({ name }, to) => { to.everyone({ type: 'context', name }); },
   'ctx.trace.step': ({ trace, by, step }, to) => { to.people([by], { type: 'trace', trace, step }); },
   'context.source': ({ source, group, change, to: people }, to) => { to.people(people, { type: 'source', source, group, change }); },

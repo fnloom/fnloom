@@ -7,7 +7,7 @@ summary: "Resources, embedders and sectioners a system serves."
 question: "How does a system serve files or documents as resources?"
 when: "When a system serves files or documents as resources, or adds an embedder or a sectioner."
 askedBy: "system"
-lastModified: "2026-12-23"
+lastModified: "2026-12-24"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -44,6 +44,12 @@ of their own: pass `createDocumentRegistry(undefined, { apart: files })`, where 
 (`@fnloom/sdk/server/file-process`) whose entry is your `server/main.ts`, and have that entry call `serveDocumentJob`
 when `fileRole()` says it was started for a file (`systems/web/server/main.ts` does this). Close `files` when the system
 stops.
+
+A file a fn keeps with the hub (`hub/resource_import`, a file it sends) is the run's person's, seen by them and the admins
+until they share it. `ctx.resources` reads a `hub://resources/…` URI as the run's person: one they may not see reads as
+missing. Keep a file made for a stored record under `<your system>/<record id>/` (`path`): people who see a record everyone
+sees also see the files its value holds (a field, a link or an embed, not a mention in prose) and those kept under its id, and a shared copy that names its original in a
+`sharedFrom` field also gives the files made of the original as it was shared.
 
 Serve resources for things that live outside the hub (files, pages, an external store); records of a stored type
 need none, since the hub already keeps and searches them ([Stored types and the data system](context:fs/authoring.data)). The fs system is the

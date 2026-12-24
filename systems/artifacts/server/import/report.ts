@@ -16,6 +16,14 @@ const THINGS = {
   picture: ['picture', 'pictures'],
   float: ['picture beside the text', 'pictures beside the text'],
   chart: ['chart', 'charts'],
+  formula: ['formula', 'formulas'],
+  rule: ['conditional format', 'conditional formats'],
+  validation: ['data validation rule', 'data validation rules'],
+  name: ['named range', 'named ranges'],
+  sheet: ['sheet', 'sheets'],
+  'hidden-sheet': ['hidden sheet', 'hidden sheets'],
+  pivot: ['pivot table', 'pivot tables'],
+  macro: ['set of macros', 'sets of macros'],
   footnote: ['footnote', 'footnotes'],
   comment: ['comment', 'comments'],
   'tracked-change': ['tracked change', 'tracked changes'],
@@ -24,12 +32,15 @@ const THINGS = {
   math: ['equation', 'equations'],
   'text-box': ['text box', 'text boxes'],
   diagram: ['SmartArt diagram', 'SmartArt diagrams'],
+  shape: ['shape without words', 'shapes without words'],
   object: ['embedded object', 'embedded objects'],
   toc: ['table of contents', 'tables of contents'],
   header: ['header or footer', 'headers and footers'],
   section: ['section with its own pages', 'sections with their own pages'],
   font: ['font', 'fonts'],
   slide: ['slide', 'slides'],
+  'hidden-slide': ['hidden slide', 'hidden slides'],
+  'slide-section': ['named group of slides', 'named groups of slides'],
   'speaker-notes': ['slide with speaker notes', 'slides with speaker notes'],
   animation: ['slide with animations', 'slides with animations'],
   page: ['page', 'pages'],
@@ -40,6 +51,7 @@ const THINGS = {
   letters: ['script that can\'t be drawn here', 'scripts that can\'t be drawn here'],
   link: ['link', 'links'],
   logo: ['logo', 'logos'],
+  background: ['background', 'backgrounds'],
   style: ['text style', 'text styles'],
   'page-size': ['page size', 'page sizes'],
   spelling: ['spelling of another tool', 'spellings of other tools'],
@@ -105,6 +117,23 @@ export function reportLine(item: ReportItem): string {
 export function reportLines(report: ImportReport): Record<Outcome, string[]> {
   const of = (outcome: Outcome) => report.items.filter((item) => item.outcome === outcome).map(reportLine);
   return { kept: of('kept'), approximated: of('approximated'), dropped: of('dropped'), unsure: of('unsure') };
+}
+
+/** A formula's cell, what the file says it came to and what it comes to here. */
+export interface Result {
+  readonly where: string;
+  readonly held: unknown;
+  readonly made: unknown;
+}
+
+/** Name the formulas that come to something else here than in the file. */
+export function reportResults(report: ReportBuilder, results: readonly Result[]): void {
+  const plain = (value: unknown) => typeof value === 'string' ? value.replace(/^'/, '') : value ?? '';
+  const near = (one: unknown, other: unknown) => typeof one === 'number' && typeof other === 'number' ? Math.abs(one - other) <= 1e-6 * Math.max(1, Math.abs(one)) : one === other;
+  const apart = results.filter(({ held, made }) => !near(plain(held), plain(made)));
+  if (apart.length === 0) { return; }
+  const [one, names] = [apart.length === 1, apart.slice(0, MAX_WHERE).map(({ where }) => where).join(', ')];
+  report.add('unsure', 'formula', { how: `${String(apart.length)} formula${one ? ' comes' : 's come'} to something else here than in the file (${names}${apart.length > MAX_WHERE ? ', …' : ''}). One that follows today's date does; compare ${one ? 'it' : 'the others'} with the file.` });
 }
 
 /** How many comments a report lists. */

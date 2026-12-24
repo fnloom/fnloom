@@ -244,6 +244,7 @@ export interface DeckStyle {
   readonly accent?: string | null | undefined;
   readonly background?: string | null | undefined;
   readonly text?: string | null | undefined;
+  readonly titleColor?: string | null | undefined;
   readonly font?: string | null | undefined;
   readonly headingFont?: string | null | undefined;
   readonly scale?: string | null | undefined;
@@ -274,13 +275,13 @@ function isOneOf(value: string | null | undefined, names: readonly string[]): bo
 }
 
 /**
- * Set the deck's title, theme, size and look over the theme (accent, background, text colour, fonts, scale) in its
+ * Set the deck's title, theme, size and look over the theme (accent, background, text and title colours, fonts, scale) in its
  * front matter; other keys are kept. A text colour that reads poorly on the background is refused with the contrast.
  */
 export function setDeckStyle(source: string, style: DeckStyle): DeckEdit {
   if (!isOneOf(style.theme, DECK_THEMES)) { return { ok: false, problem: `"${style.theme ?? ''}" is not a theme: use ${DECK_THEMES.join(', ')}.` }; }
   if (!isOneOf(style.size, DECK_SIZES)) { return { ok: false, problem: `"${style.size ?? ''}" is not a size: use 16:9 or 4:3.` }; }
-  for (const key of ['accent', 'text'] as const) {
+  for (const key of ['accent', 'text', 'titleColor'] as const) {
     const value = style[key];
     if (value !== undefined && value !== null && hexColor(value) === undefined) { return { ok: false, problem: `"${value}" is not a colour for ${key}: use #rrggbb (#1d4ed8).` }; }
   }
@@ -293,7 +294,7 @@ export function setDeckStyle(source: string, style: DeckStyle): DeckEdit {
   if (!isOneOf(style.scale, DECK_SCALES)) { return { ok: false, problem: `"${style.scale ?? ''}" is not a scale: use ${DECK_SCALES.join(', ')}.` }; }
   const color = (value: string | null | undefined) => (value === undefined || value === null ? value : hexColor(value));
   return setFront(source, {
-    title: style.title, theme: style.theme, size: style.size, accent: color(style.accent), background: style.background, text: color(style.text),
+    title: style.title, theme: style.theme, size: style.size, accent: color(style.accent), background: style.background, text: color(style.text), titleColor: color(style.titleColor),
     font: style.font, headingFont: style.headingFont, scale: style.scale,
   });
 }

@@ -80,6 +80,7 @@ import { markDefaultAccounts } from '../connections/accounts.ts';
 import { rebuildGroupTree } from '../store/context-tree.ts';
 import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from '../store/column-fills.ts';
 import { fillContextScope } from '../store/derived.ts';
+import { fillFileOwners } from '../store/file-owners.ts';
 import { connectionsModule } from '../connections/create.ts';
 import { fnsModule } from '../fns/create.ts';
 import { workersModule } from '../workers/create.ts';
@@ -184,6 +185,8 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           dataStep(HUB_DATA_STEPS.feedbackItems, () => fillFeedbackItems(store)),
           dataStep(HUB_DATA_STEPS.syncSpend, () => fillSyncSpend(store)),
           dataStep(HUB_DATA_STEPS.contextScope, () => fillContextScope(store)),
+          // files kept before they had owners: whose each is, and what shared things already use of them
+          dataStep(HUB_DATA_STEPS.fileOwners, () => fillFileOwners(store, clock)),
           // cost and tokens by tool for chat calls recorded before they were kept, split at the models' known prices
           dataStep(HUB_DATA_STEPS.toolCosts, () => backfillToolCosts(store, log, (model) => knownModels.find((one) => one.id === model)?.pricing.text)),
           // shares kept while a free or priceless model's call was split at a dollar a token, split again
@@ -240,6 +243,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           store: () => hub.store, capabilities: () => hub.capabilities, bus: () => hub.bus, clock: hub.clock, log: hub.log,
         }), linkReadsPlugin({
           store: () => hub.store, access: (actor) => hub.access.scope(actor), router: () => hub.link.resources, reader: () => hub.resources.reader, pairing: () => hub.link.pairing,
+          forms: () => hub.resources.forms, content: () => hub.api.content, uses: () => hub.resources.uses,
           inChat: chatInstanceReads({ store: () => hub.store, roots: () => hub.link.resources.roots() }),
         })],
       };
@@ -270,6 +274,8 @@ const chatModule: ModuleFactory<'chat'> = ({ hub, hubActor }) => {
     ledger: { remaining: (limits, who) => hub.execution.ledger.remaining(limits, who) },
     // a sent message's files become hub resources the model reads in one call (`chat/files.ts`)
     files: resourceFiles(() => hub.resources, () => hub.api.content),
+    // sharing a chat shares the files it uses (`resources/uses.ts`)
+    uses: () => hub.resources.uses,
     // the contextor's flexible budget for the message, so context a chooser loads into it is sized to the room left
     promptRoom: async ({ session, text, actor }) => {
       const { budget } = await hub.contextor.planner.preview(session, text, actor);

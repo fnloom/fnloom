@@ -3,9 +3,9 @@
  *
  * - **Front matter** (optional, YAML between `---` lines at the very top): `title`, `author`, `date`, `theme`
  *   (one of DECK_THEMES; default light), `size` (`16:9` or `4:3`; default 16:9); the look over the theme:
- *   `accent`, `text` (#rrggbb), `background` (#rrggbb or `gradient:#a,#b`), `font` and `headingFont` (one of
- *   DECK_FONTS), `scale` (small, normal, large); and the brand on every slide: `footer`, `numbers` (default true),
- *   `logo` (a resource uri), `logoAt` (a corner; default top-right), `skipTitle` (not on title slides; default true).
+ *   `accent`, `text` and `titleColor` (#rrggbb; titles are in the accent without one), `background` (#rrggbb or
+ *   `gradient:#a,#b`), `font` and `headingFont` (one of DECK_FONTS), `scale` (small, normal, large); and the brand on
+ *   every slide: `footer`, `numbers` (default true), `logo` (a resource uri), `logoAt` (a corner; default top-right), `skipTitle` (not on title slides; default true).
  * - **Slides** are separated by a line that is only `---` (outside code fences). The front matter's own lines don't count.
  * - **Directives** are HTML comments on their own lines inside a slide:
  *   - `<!-- slide: goals -->` the slide's stable id (lowercase letters, digits and dashes, unique in the deck). Slides
@@ -54,6 +54,8 @@ export interface DeckFront {
   readonly accent?: string;
   readonly background?: string;
   readonly text?: string;
+  /** The titles' colour, when it isn't the accent. */
+  readonly titleColor?: string;
   readonly font?: DeckFont;
   readonly headingFont?: DeckFont;
   readonly scale?: DeckScale;
@@ -252,6 +254,7 @@ function readLookFields(fields: Record<string, unknown>, problems: string[]): Om
   };
   const accent = color('accent');
   const text = color('text');
+  const titleColor = color('titleColor');
   const backgroundText = textOf(fields['background']);
   const background = backgroundText === undefined ? undefined : readFill(backgroundText) === undefined ? undefined : backgroundText;
   if (backgroundText !== undefined && background === undefined) { problems.push('front matter `background` must be a colour like #0f172a or a gradient like gradient:#0f172a,#1e3a8a (in quotes).'); }
@@ -264,7 +267,7 @@ function readLookFields(fields: Record<string, unknown>, problems: string[]): Om
   const numbers = yesNo(fields, 'numbers', problems);
   const skipTitle = yesNo(fields, 'skipTitle', problems);
   return {
-    ...(accent === undefined ? {} : { accent }), ...(background === undefined ? {} : { background }), ...(text === undefined ? {} : { text }),
+    ...(accent === undefined ? {} : { accent }), ...(background === undefined ? {} : { background }), ...(text === undefined ? {} : { text }), ...(titleColor === undefined ? {} : { titleColor }),
     ...(font === undefined ? {} : { font }), ...(headingFont === undefined ? {} : { headingFont }), ...(scale === undefined ? {} : { scale }),
     ...(footer === undefined ? {} : { footer }), ...(logo === undefined ? {} : { logo }),
     numbers: numbers ?? true, logoAt: logoAt ?? 'top-right', skipTitle: skipTitle ?? true,
@@ -283,7 +286,7 @@ export function readDeckFront(yaml: string | undefined): { front: DeckFront; pro
   }
   if (data === null || data === undefined) { return { front: fallback, problems: [] }; }
   const parsed = Fields.safeParse(data);
-  if (!parsed.success || Array.isArray(data)) { return { front: fallback, problems: ['The front matter must be key: value lines (title, author, date, theme, size, accent, background, text, font, headingFont, scale, footer, numbers, logo, logoAt, skipTitle).'] }; }
+  if (!parsed.success || Array.isArray(data)) { return { front: fallback, problems: ['The front matter must be key: value lines (title, author, date, theme, size, accent, background, text, titleColor, font, headingFont, scale, footer, numbers, logo, logoAt, skipTitle).'] }; }
   const fields = parsed.data;
   const problems: string[] = [];
   const theme = DECK_THEMES.find((one) => one === fields['theme']);
