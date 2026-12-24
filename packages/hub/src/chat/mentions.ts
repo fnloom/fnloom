@@ -108,7 +108,7 @@ export class HubMentions implements MentionProvider {
       }
       case hub.mentions.resources.name: {
         const { uri, section } = parseValue(hub.mentions.resources.target, target);
-        if (!access.seesUri(uri)) { return undefined; }
+        if (!(await access.seesUri(uri))) { return undefined; }
         const resource = ResourceUri.safeParse(uri);
         const subtitle = section === undefined ? uri : `${uri} § ${section}`;
         return { title: resourceLabel(uri), subtitle, ...(resource.success ? { open: { resource: resource.data, title: resourceLabel(uri) } } : {}) };
@@ -134,7 +134,7 @@ export class HubMentions implements MentionProvider {
       }
       case hub.mentions.resources.name: {
         const { uri, section } = parseValue(hub.mentions.resources.target, target);
-        if (!access.seesUri(uri)) { return `The resource ${uri}, which the hub does not know.`; }
+        if (!(await access.seesUri(uri))) { return `The resource ${uri}, which the hub does not know.`; }
         return section === undefined ? `The resource ${uri}.` : `The section "${section}" of the resource ${uri}.`;
       }
       default: throw new ChatError('not-found', `The hub has no mention provider ${ask.provider}.`);

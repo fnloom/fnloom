@@ -106,7 +106,7 @@ export function resourceFiles(resources: () => FileResources, content: () => Pic
         const folder = folderOf(record.uri);
         const at = folder === undefined ? {} : { path: folder };
         const json = await content().put(new TextEncoder().encode(JSON.stringify(file.markup)), 'application/json');
-        const markup = await resources().library.import({ content: json, name: `${stem(file.name)}.markup.json`, ...at }, asking);
+        const markup = await resources().library.import({ content: json, name: `${stem(file.name)}.markup.json`, ...at }, asking, { trusted: true });
         const marked = file.marked === undefined ? undefined : await resources().library.import({ content: file.marked, name: `${stem(file.name)}.marked.${extensionOf(file.marked)}`, ...at }, asking);
         return { uri: record.uri, markupUri: markup.uri, ...(marked === undefined ? {} : { markedUri: marked.uri }) };
       }

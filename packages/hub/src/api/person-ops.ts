@@ -94,7 +94,7 @@ export function exploreOperations(hub: HubServices): ExploreOperations {
   const router = () => hub.link.resources;
   const seen = async (uri: string, user: UserView) => {
     const scope = await hub.access.scope(user.id);
-    if (!scope.seesUri(uri)) throw reject(404, 'RESOURCE_NOT_FOUND', `no resource ${uri}`);
+    if (!(await scope.seesUri(uri))) throw reject(404, 'RESOURCE_NOT_FOUND', `no resource ${uri}`);
     return scope;
   };
   return {
@@ -102,12 +102,13 @@ export function exploreOperations(hub: HubServices): ExploreOperations {
       const scope = await hub.access.scope(user.id);
       if (!scope.seesSystem(data.system)) throw reject(404, 'SYSTEM_NOT_FOUND', `no system ${data.system}`);
       const instance = data.instance ?? MAIN_INSTANCE;
-      return router().roots().filter((r) => r.system === data.system && r.instance === instance && scope.seesUri(r.root.uri)).map((r) => r.root);
+      return router().roots().filter((r) => r.system === data.system && r.instance === instance && scope.seesRoot(r.root.uri)).map((r) => r.root);
     },
     explore_list: async (data, user) => {
       const scope = await seen(data.uri, user);
       const page = await router().list(data.uri, data.cursor);
-      return { ...page, items: page.items.filter((item) => scope.seesUri(item.uri)) };
+      const shown = await scope.seesUris(page.items.map((item) => item.uri));
+      return { ...page, items: page.items.filter((item) => shown.has(item.uri)) };
     },
     explore_read: async (data, user) => {
       await seen(data.uri, user);

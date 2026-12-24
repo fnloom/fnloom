@@ -173,7 +173,7 @@ export class NotifyMeService {
     const chat = await store.table('sessions').get(caller.session);
     if (chat === undefined) throw new NotifyMeRefused('no-chat', 'This chat is gone.');
     const root = await this.#rootOf(chat);
-    const link = await this.#link(args, root);
+    const link = await this.#link(args, root, caller.user.id);
     // the people of the chat who get its notifications: everyone who chose all, and the turn's person unless they chose none
     const people = peopleOf(await runningChat(store, root)).filter((p) => p.notify === 'all' || (p.notify === 'replies' && p.actor === caller.user.id));
     if (people.length === 0) throw new NotifyMeRefused('nobody', 'Nobody in this chat takes its notifications (their notification setting for this chat is off). Tell them here in the chat instead.');
@@ -201,7 +201,7 @@ export class NotifyMeService {
     const answerable = settings.answers && ((args.actions?.length ?? 0) > 0 || args.reply === true);
     const expiresAt = now + settings.tokenHours * HOUR;
     // its pictures' links last as long as its answer window, and no longer
-    const pictures = await this.#pictures(args, under.map((p) => p.actor), expiresAt - now);
+    const pictures = await this.#pictures(args, caller.user.id, under.map((p) => p.actor), expiresAt - now);
     const delivered: NotifyMeDelivery[] = [];
     for (const person of under) {
       const choice = choices.get(person.actor) ?? NOTIFY_ME_PERSON_DEFAULT;
@@ -278,7 +278,7 @@ export class NotifyMeService {
   }
 
   /** Where the notice leads: the chat, or a run, resource or message in it, each checked. */
-  async #link(args: NotifyMeArgs, root: Session): Promise<NotificationLink> {
+  async #link(args: NotifyMeArgs, root: Session, by: ActorId): Promise<NotificationLink> {
     const given = args.link ?? {};
     const keys = (['run', 'resource', 'message'] as const).filter((key) => given[key] !== undefined);
     if (keys.length > 1) throw new NotifyMeRefused('link', 'Give `link` at most one of run, resource or message.');
@@ -296,7 +296,8 @@ export class NotifyMeService {
     }
     if (given.resource !== undefined) {
       const known = await store.table('resources').get(given.resource);
-      if (known === undefined) throw new NotifyMeRefused('link', `There is no resource ${given.resource}.`);
+      // one the run's own person may not open reads as one that isn't there
+      if (known === undefined || !(await this.#deps.seesUri(by, given.resource))) throw new NotifyMeRefused('link', `There is no resource ${given.resource}.`);
       // every person told must be able to open it: checked with the people below (`#pictures` checks pictures the same way)
       for (const person of peopleOf(root)) {
         if (!(await this.#deps.seesUri(person.actor, given.resource))) throw new NotifyMeRefused('link', `Not everyone in this chat may open ${given.resource}, so a notice can't lead there.`);
@@ -310,13 +311,14 @@ export class NotifyMeService {
    * Links to the notice's pictures, good for `ttl` ms (its answer window, `tokenHours`, and no longer): image resources
    * of the hub every person told may open; never a web address.
    */
-  async #pictures(args: NotifyMeArgs, people: readonly ActorId[], ttl: number): Promise<{ image?: string; icon?: string }> {
+  async #pictures(args: NotifyMeArgs, by: ActorId, people: readonly ActorId[], ttl: number): Promise<{ image?: string; icon?: string }> {
     const out: { image?: string; icon?: string } = {};
     for (const which of ['image', 'icon'] as const) {
       const uri = args[which];
       if (uri === undefined) continue;
       const row = await this.#deps.store().table('resources').get(uri);
-      const raw = row?.raw;
+      // one the run's own person may not open reads as one that isn't there
+      const raw = row !== undefined && (await this.#deps.seesUri(by, uri)) ? row.raw : undefined;
       if (raw === undefined || !raw.mime.startsWith('image/')) throw new NotifyMeRefused('picture', `${which}: ${uri} is not an image resource of this hub. Give the uri of an image the person may open, never a web address.`);
       for (const person of people) {
         if (!(await this.#deps.seesUri(person, uri))) throw new NotifyMeRefused('picture', `${which}: not everyone told may open ${uri}.`);

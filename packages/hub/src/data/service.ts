@@ -28,6 +28,7 @@ import type { DataAsker, DataService } from './index.ts';
 import type { DataQueryService } from './query/service.ts';
 import type { RecordChangeBy, RecordEvents } from '../events/records.ts';
 import { applyRemovalRules, idsIn, refProblems, type RefType, type RefUse, type RemovalOutcome } from './refs.ts';
+import type { FileUses } from '../resources/uses.ts';
 
 /** What the data service uses. */
 export interface DataDeps {
@@ -57,6 +58,8 @@ export interface DataDeps {
    * exactly when the changes commit; what it returns tells the bus once they have. Absent (a test), none are written.
    */
   readonly events?: () => Pick<RecordEvents, 'write'> | undefined;
+  /** Files a record everyone sees names are seen with it (`resources/uses.ts`). Absent (a test), no uses are kept. */
+  readonly uses?: () => Pick<FileUses, 'record' | 'dropHolder'>;
 }
 
 /** A removal that applied declared refs: the refs it cleared, or why it was refused. */
@@ -323,7 +326,7 @@ export class StoreDataService implements DataService {
         throw reject(409, 'RECORD_MOVED_ON', `${existing.id} is at version ${String(existing.version)}, not ${String(input.expect)}: read it again and redo the change`);
       }
       // each declared ref names something there now, read in this transaction so a removal can't slip between
-      const missing = await refProblems(tx, stored.type.records, input.value, known);
+      const missing = await refProblems(tx, stored.type.records, input.value, known, this.#mayName(asker, existing));
       if (missing.length > 0) { throw reject(400, 'RECORD_REF_MISSING', `the value doesn't fit ${stored.type.name}: ${missing.map((m) => `${m.field}: ${m.message}`).join('; ')}`); }
       const title = this.#titleOf(stored, input.value);
       const next = DataRecord.parse({
@@ -338,6 +341,7 @@ export class StoreDataService implements DataService {
       return { record: next, before: existing, published };
     });
     published?.();
+    await this.#deps.uses?.().record(record, asker.actor);
     await this.#index(stored, record);
     this.#changed(record, before === undefined ? 'created' : 'updated', before?.value, record.value);
     return record;
@@ -360,8 +364,8 @@ export class StoreDataService implements DataService {
     if (type?.records === undefined || !asker.access.seesType(type)) { return [{ path: 'type', message: `no stored type ${input.type}` }]; }
     const stored: Stored = { type: { ...type, records: type.records }, fields: recordFields(type.def) };
     if (!this.#writes(stored, asker)) { return [{ path: 'type', message: adminsOnly(type.name) }]; }
-    const refs = async (arg: 'value' | 'set', value: unknown): Promise<InputProblem[]> =>
-      (await refProblems(this.#deps.store, stored.type.records, value, await this.#knownTypes(stored))).map((problem) => ({ path: `${arg}.${problem.field}`, message: problem.message }));
+    const refs = async (arg: 'value' | 'set', value: unknown, before?: DataRecord): Promise<InputProblem[]> =>
+      (await refProblems(this.#deps.store, stored.type.records, value, await this.#knownTypes(stored), this.#mayName(asker, before))).map((problem) => ({ path: `${arg}.${problem.field}`, message: problem.message }));
     if (!('set' in input)) {
       const problems = (await this.#deps.catalog.check(type.system, type.def, input.value)).map((problem) => problemAt('value', problem));
       return problems.length > 0 ? problems : refs('value', input.value);
@@ -373,7 +377,7 @@ export class StoreDataService implements DataService {
     if (current === undefined || !this.#sees(current, stored, asker)) { return []; }
     const value = typeof current.value === 'object' && current.value !== null && !Array.isArray(current.value) ? current.value : {};
     const problems = (await this.#deps.catalog.check(type.system, type.def, merged(type.def, value, input.set))).map((problem) => problemAt('set', problem));
-    return problems.length > 0 ? problems : refs('set', input.set);
+    return problems.length > 0 ? problems : refs('set', input.set, current);
   }
 
   async remove(input: RecordRemove, asker: DataAsker): Promise<boolean> {
@@ -418,6 +422,7 @@ export class StoreDataService implements DataService {
     }
     if (removed === undefined) { return false; }
     published?.();
+    await this.#deps.uses?.().dropHolder('record', removed.id);
     for (const { before, after } of outcome.cleared) {
       const holder = holders.get(after.type);
       if (holder !== undefined) { await this.#index(holder, after); }
@@ -448,6 +453,15 @@ export class StoreDataService implements DataService {
   /** Who made a change, for the events about it. */
   #who(asker: DataAsker): Pick<RefsApplied, 'by' | 'bySystem' | 'run'> {
     return { by: asker.actor, ...(asker.system === undefined ? {} : { bySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }) };
+  }
+
+  /**
+   * Whether a ref may name a resource: one the asker sees, or one the record named already. One they may not see reads
+   * as one that isn't there.
+   */
+  #mayName(asker: DataAsker, before: DataRecord | undefined): (uri: string) => Promise<boolean> {
+    const named = before === undefined ? '' : JSON.stringify(before.value);
+    return async (uri) => named.includes(JSON.stringify(uri)) || asker.access.seesUri(uri);
   }
 
   /** Every stored type the catalog has, as the ref rules read them. */

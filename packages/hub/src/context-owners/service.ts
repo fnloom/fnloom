@@ -27,7 +27,7 @@ import type { HubStore, Where } from '../store/index.ts';
 import type { PeopleRules } from '../access/people.ts';
 import { activeAdmins } from '../api/events.ts';
 import { allRows, firstRow, rows } from '../store/rows.ts';
-import { ContextHistory, type ChangeMeta } from './history.ts';
+import { ContextHistory, type ChangeMeta, type ContextUsed } from './history.ts';
 import type { PairRule } from '../questions/duplicates.ts';
 import { changeMode, decidersOf, manages, maySee, modelOutside, ownerAsker, ownGroup, owns, placed, textEditable, type OwnerAsker } from './rights.ts';
 import type { ContextDecision } from '../bus.ts';
@@ -71,6 +71,8 @@ export interface ContextOwnersDeps {
   readonly notify?: (input: NotificationInput) => Promise<unknown>;
   /** Point the links into a merged-away item, its mentions and its own drawn links at the kept one (`ContextReview.moveLinks`). */
   readonly moveLinks?: (keep: QualifiedName, drop: QualifiedName, by: ActorId) => Promise<void>;
+  /** Told of each item written, and by whom (`ContextUsed`). */
+  readonly used?: ContextUsed;
   /** How long an open proposal waits before it expires (days). */
   readonly proposalDays: number;
   readonly random?: IdRandom;
@@ -129,7 +131,7 @@ export class ContextOwnership {
 
   constructor(deps: ContextOwnersDeps) {
     this.#deps = deps;
-    this.history = new ContextHistory({ store: deps.store, clock: deps.clock, ...(deps.random === undefined ? {} : { random: deps.random }) });
+    this.history = new ContextHistory({ store: deps.store, clock: deps.clock, used: deps.used, ...(deps.random === undefined ? {} : { random: deps.random }) });
   }
 
   get hubActor(): ActorId {

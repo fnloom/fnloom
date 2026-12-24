@@ -15,6 +15,7 @@ import type { LinkService } from '../link/index.ts';
 import type { Decider, ModelRoles } from '../models/index.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ChatEnv } from './env.ts';
+import type { FileUses } from '../resources/uses.ts';
 
 /** The hub settings chat reads: its own slice, and the shared ones it follows. */
 export interface ChatSettings {
@@ -65,6 +66,8 @@ export interface ChatDeps {
    * model by their content ref only.
    */
   readonly files?: AttachedFiles;
+  /** What the files of a chat's people are used in: collected when it is shared, gone with it. Absent (some tests): none are kept. */
+  readonly uses?: () => Pick<FileUses, 'collect'>;
 }
 
 /** How a sent message's files become resources the model reads (`ChatDeps.files`). */

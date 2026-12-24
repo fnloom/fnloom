@@ -509,6 +509,20 @@ happens, each message with who wrote it.
 - Each change of who may use a chat is the auditable event `permission.changed` (kind `chat`, with the chat's title and
   the person's name and email).
 
+### Who sees your files
+
+On a hub with more than one person, a file you upload or attach, and one made for you (an export, a picture), is yours: only
+you and the hub's admins see it. To let others see it, open it on the **Resources** page and choose under **Sharing**: only
+you, chosen people or groups, or everyone.
+
+- **Sharing a chat** also shows its people the files you sent, made or read in it, and **sharing an artifact** the pictures
+  it shows and the files it was exported to. A context item others can see shows them its pictures. Taking the sharing
+  back, or deleting the thing, takes that away again.
+- Someone it is shared with can read it, download it and make context from it; only you or an admin rename or delete it.
+- Pages fetched from the web and files a context source imports are for everyone.
+- Files that were on the hub before this became their uploader's or maker's. One the hub can't name anyone for is shown to
+  admins only: they can share it.
+
 ## Give it more to work with
 
 - **Files:** the fs system serves the folder you started `fnloom` in. Ask about its files, or have it run commands.

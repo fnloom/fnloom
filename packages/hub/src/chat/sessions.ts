@@ -53,12 +53,12 @@ export function audienceOf(session: Session): ActorId[] {
 
 /** Sessions on the store. */
 export class StoreSessionService implements SessionService {
-  readonly #deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'runs' | 'settings' | 'log'>;
+  readonly #deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'runs' | 'settings' | 'log' | 'uses'>;
   readonly #people: People;
   readonly #presence: PresenceTracker;
   readonly #streams: StreamBuffer;
 
-  constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'runs' | 'settings' | 'log'>, people: People, presence: PresenceTracker, streams: StreamBuffer) {
+  constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'runs' | 'settings' | 'log' | 'uses'>, people: People, presence: PresenceTracker, streams: StreamBuffer) {
     this.#deps = deps;
     this.#people = people;
     this.#presence = presence;
@@ -140,6 +140,8 @@ export class StoreSessionService implements SessionService {
       }
       return { updated: saved, unsuggested: false };
     });
+    // the files its people sent, made and read in it are seen with it now (and no longer, once it isn't shared)
+    if (access !== 'none') { await this.#deps.uses?.().collect(id); }
     if (unsuggested) { bus.publish('chat.suggestions', { session: id, texts: [] }); }
     // someone who may no longer send here stops working here: what they started (and its subagents) is cancelled, and
     // its approvals with it, which nobody else could answer
@@ -251,6 +253,7 @@ export class StoreSessionService implements SessionService {
       }
       // the people it was shared with stop finding it
       for (const person of audienceOf(session)) { await tx.table('sessionShares').remove({ session: id, user: person }); }
+      await tx.table('fileUses').removeWhere({ kind: 'chat', holder: id });
       await tx.table('priorityRules').remove(sessionPriorityRule(id));
       return count;
     });

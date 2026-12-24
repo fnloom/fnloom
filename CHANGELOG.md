@@ -7,6 +7,12 @@ same version.
 
 ### Security
 
+- **Files the hub keeps are private to whoever they belong to.** On a hub with several people, what you upload or attach,
+  and what is made for you (exports, pictures), is seen by you and the admins until you share it: open it on the
+  **Resources** page and choose under **Sharing**. Sharing a chat or an artifact also gives its readers the files it uses or
+  was exported to, and taking the sharing back takes them away again. Only a file's owner or an admin renames or deletes it.
+- **Files already on a hub** become their uploader's or maker's when the hub starts on this version; one nobody can be
+  named for is shown to admins only. Pages fetched from the web and files from context sources stay open to everyone.
 - **A file imported into an artifact is read in a process of its own**, with limits on its time, its heap and all the
   memory it holds. One made to hang, fill the memory or crash its reader is refused in plain words and ends only that
   process, where it could end the whole artifacts system before. The system may start processes for this (`system.json`:

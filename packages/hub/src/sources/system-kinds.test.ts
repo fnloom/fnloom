@@ -203,7 +203,7 @@ describe('a kind whose sources each use one instance (fs)', () => {
       instances: () => Promise.resolve([{ name: InstanceName.parse('laptop'), description: 'On the laptop', connected: true }, { name: InstanceName.parse('server'), description: 'On the server', connected: false }]),
       rootUri: (_system, instance, root) => (instance === 'laptop' ? `file://laptop/${root}` : undefined),
       // Bob may use fs, but not the laptop's "secret" root
-      access: (actor) => Promise.resolve({ seesSystem: () => actor === BOB, seesUri: (uri: string) => !uri.endsWith('/secret') }),
+      access: (actor) => Promise.resolve({ seesSystem: () => actor === BOB, seesRoot: (uri: string) => !uri.endsWith('/secret') }),
       token: () => Promise.resolve(TOKEN), has: () => true, log: memoryLog().log,
     });
     await systems.refresh();

@@ -3,9 +3,13 @@
  * visibility: `private` (only its owner), `shared` (its owner plus the people and groups in `with`), `public`
  * (everyone). The hub enforces it on every read, list, query, suggestion and fn call. A thing with no stored row is
  * `public` and owned by whoever added it, so build 3 data keeps working. A hub with one person shows none of this.
+ *
+ * A file the hub keeps (`hub://resources/…`) is the exception: it says who sees it on its own record
+ * (`ResourceRecord.owner` and `share`), and one a person uploaded or made is `private` until they share it.
  */
 import { z } from 'zod';
 import { ActorId, ConnectionId, LocalName, QualifiedName, RunId, SystemName, Timestamp } from './primitives.ts';
+import { ResourceUri } from './resources.ts';
 
 /** Who may see and use a thing. */
 export const VISIBILITIES = ['private', 'shared', 'public'] as const;
@@ -22,17 +26,21 @@ export const Sharing = z.object({ owner: ActorId, visibility: Visibility, with: 
 export type Sharing = z.infer<typeof Sharing>;
 
 /** The kinds of thing that carry a visibility. */
-export const ACCESS_TARGET_KINDS = ['system', 'fn', 'context', 'root', 'connection'] as const;
+export const ACCESS_TARGET_KINDS = ['system', 'fn', 'context', 'root', 'connection', 'file'] as const;
 export const AccessTargetKind = z.enum(ACCESS_TARGET_KINDS);
 export type AccessTargetKind = z.infer<typeof AccessTargetKind>;
 
-/** The thing a visibility is about. `root` is a resource root's URI (`hub://web/crawls/...`, `fs://repo`). */
+/**
+ * The thing a visibility is about. `root` is a resource root's URI (`hub://web/crawls/...`, `fs://repo`); `file` is one
+ * file the hub keeps (`hub://resources/uploads/…`), whose sharing is on its own record, as a connection's is.
+ */
 export const AccessTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('system'), system: SystemName }),
   z.object({ kind: z.literal('fn'), fn: QualifiedName }),
   z.object({ kind: z.literal('context'), context: QualifiedName }),
   z.object({ kind: z.literal('root'), uri: z.string().min(1) }),
   z.object({ kind: z.literal('connection'), connection: ConnectionId }),
+  z.object({ kind: z.literal('file'), uri: ResourceUri }),
 ]);
 export type AccessTarget = z.infer<typeof AccessTarget>;
 
@@ -44,6 +52,7 @@ export function accessKey(target: AccessTarget): string {
     case 'context': return `context:${target.context}`;
     case 'root': return `root:${target.uri}`;
     case 'connection': return `connection:${target.connection}`;
+    case 'file': return `file:${target.uri}`;
   }
 }
 

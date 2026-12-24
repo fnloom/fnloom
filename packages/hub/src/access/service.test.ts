@@ -137,9 +137,9 @@ describe('visibility', () => {
     await access.set(ADA, { kind: 'root', uri: 'hub://web/crawls' }, { visibility: 'private', with: [] });
     await access.set(ADA, { kind: 'root', uri: 'hub://web/crawls/shared' }, { visibility: 'public', with: [] });
     const ben = await access.scope(BEN);
-    expect(ben.seesUri('hub://web/crawls/site/page.md')).toBe(false);
-    expect(ben.seesUri('hub://web/crawls/shared/page.md')).toBe(true);
-    expect(ben.seesUri('hub://web/crawlsother')).toBe(true);
+    expect(ben.seesRoot('hub://web/crawls/site/page.md')).toBe(false);
+    expect(ben.seesRoot('hub://web/crawls/shared/page.md')).toBe(true);
+    expect(ben.seesRoot('hub://web/crawlsother')).toBe(true);
     const made = { name: QualifiedName.parse('hub/resource/page'), system: SystemName.parse('hub'), origin: { type: 'resource' as const, uri: 'hub://web/crawls/site/page.md' as const, version: 'v', copy: 'snapshot' as const } };
     expect(ben.seesContext(made)).toBe(false);
   });
