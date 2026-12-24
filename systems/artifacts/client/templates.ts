@@ -204,6 +204,34 @@ export function sampleSource(value: Pick<ArtifactValue, 'kind' | 'template'>, so
   }
 }
 
+/** What a person filling a form reads under a slot whose template says nothing of it: the types' own docs are written for models. */
+const HINTS: Readonly<Record<string, string>> = {
+  'artifacts/Money': 'An amount, such as 1200.50.',
+  'artifacts/Picture': 'The picture shown there.',
+  'artifacts/Markdown': 'Markdown is formatted: headings, lists, bold.',
+  'hub/LongText': 'It may run over many lines.',
+};
+
+/** A template's slots as its form asks for them: a slot without docs whose type has a plain hint gets it, at any depth. */
+export function formSlots(def: Json | undefined): Json | undefined {
+  if (!isJsonObject(def)) { return def; }
+  const { props, generic } = def;
+  return {
+    ...def,
+    ...(isJsonObject(generic) ? { generic: Object.fromEntries(Object.entries(generic).map(([key, inner]) => [key, formSlots(inner) ?? inner])) } : {}),
+    ...(isJsonObject(props) ? { props: Object.fromEntries(Object.entries(props).map(([key, prop]) => [key, hinted(prop)])) } : {}),
+  };
+}
+
+/** One slot with its hint, when it has no docs. */
+function hinted(prop: Json): Json {
+  if (!isJsonObject(prop)) { return prop; }
+  const type = formSlots(prop['type']);
+  const name = own(bare(type).def, 'name');
+  const hint = typeof name === 'string' ? own(HINTS, name) : undefined;
+  return { ...prop, ...(type === undefined ? {} : { type }), ...(typeof hint === 'string' && (prop['docs'] ?? '') === '' ? { docs: hint } : {}) };
+}
+
 /** How a template is filled: whether it has slots at all, and whether a person must give some (then the form comes first). */
 export function filling(template: TemplateValue | undefined): { form: boolean; formFirst: boolean } {
   const { root } = slotTypes(template?.slots);

@@ -19,7 +19,7 @@ import type { ArtifactsContract } from '../shared/index.ts';
 import LibraryPage from './LibraryPage.vue';
 import { previewHost, TEMPLATES, type Held } from './preview/host.ts';
 import PictureInput from './PictureInput.vue';
-import { draftProblem, draftsOf, filling, madeUp, previewOf, sampleSource, slotsOf, startSlots } from './templates.ts';
+import { draftProblem, draftsOf, filling, formSlots, madeUp, previewOf, sampleSource, slotsOf, startSlots } from './templates.ts';
 
 const slot = (tag: string): Component => defineComponent({ props: ['title', 'emptyTitle', 'empty'], setup(props, { slots }) { return () => h(tag, { 'data-title': String(props['title'] ?? '') }, props['empty'] === true ? String(props['emptyTitle']) : slots['default']?.()); } });
 const Markdown = defineComponent((props: { source: string }) => () => h('div', { class: 'md' }, props.source), { props: ['source'] });
@@ -267,6 +267,19 @@ describe('saving as a template', () => {
     expect(JSON.stringify(ran[0]?.args)).not.toContain('parking');
     expect(query['template']).toBe('');
     expect(notes).toEqual(['Saved as a template']);
+  });
+
+  it('asks for slots in plain words, keeping what the template says of them', () => {
+    const money = { name: 'artifacts/Money' };
+    const text = { type: { name: 'text' } };
+    expect(formSlots({ name: 'obj', props: {
+      fee: { type: { name: 'optional', generic: { T: money } } }, price: { docs: 'What it costs', type: money }, who: text,
+      rows: { type: { name: 'list', generic: { V: { name: 'obj', props: { photo: { type: { name: 'artifacts/Picture' } } } } } } },
+    } })).toEqual({ name: 'obj', props: {
+      fee: { docs: 'An amount, such as 1200.50.', type: { name: 'optional', generic: { T: money } } }, price: { docs: 'What it costs', type: money }, who: text,
+      rows: { type: { name: 'list', generic: { V: { name: 'obj', props: { photo: { docs: 'The picture shown there.', type: { name: 'artifacts/Picture' } } } } } } },
+    } });
+    expect(formSlots(undefined)).toBeUndefined();
   });
 
   it('shows a template with sample values, uses it, and stops it being one', async () => {

@@ -9,13 +9,14 @@ import type { PageHost } from '@fnloom/sdk';
 import { computed, ref } from 'vue';
 import ArtifactPreview from './ArtifactPreview.vue';
 import { FROM_TEMPLATE, type Library, type Opened } from './library.ts';
-import { filling, sampleSource } from './templates.ts';
+import { filling, formSlots, sampleSource } from './templates.ts';
 import TemplateThumb from './TemplateThumb.vue';
 
 const props = defineProps<{ template: Opened; library: Library; host: PageHost; draw: (id: string) => Promise<ResourceUri> }>();
 const emit = defineEmits<{ made: [id: string]; cancel: []; open: [] }>();
 const { Input, Button, Form, Banner } = props.host.components;
 const settings = computed(() => props.template.value.template);
+const slots = computed(() => formSlots(settings.value?.slots));
 const how = computed(() => filling(settings.value));
 const title = ref('');
 const busy = ref<'form' | 'agent' | ''>('');
@@ -56,7 +57,7 @@ const ask = (): Promise<void> => doing('agent', () => props.host.openChat({ titl
         <p>{{ how.formFirst ? 'Rather not fill this in? A chat opens with a copy, and the agent fills it from what you tell it.' : lookOnly ? 'The agent writes it with you, in this look: a chat opens to say what it is about.' : 'The agent writes it with you: a chat opens with a copy to work on.' }}</p>
         <Button :variant="how.formFirst ? 'secondary' : 'primary'" icon="sparkles" :loading="busy === 'agent'" data-testid="template-agent" @click="ask">{{ lookOnly ? 'Write with the agent' : 'Fill with the agent' }}</Button>
       </div>
-      <Form v-if="how.form" :type="settings?.slots" submit-label="Make it" @submit="make" @cancel="emit('cancel')" />
+      <Form v-if="how.form" :type="slots" submit-label="Make it" @submit="make" @cancel="emit('cancel')" />
       <div v-else class="buttons">
         <Button variant="ghost" @click="emit('cancel')">Cancel</Button>
         <Button variant="secondary" :icon="lookOnly ? 'plus' : 'copy'" :loading="busy === 'form'" data-testid="template-copy" @click="make({})">{{ lookOnly ? 'Start empty' : 'Copy it as it is' }}</Button>
