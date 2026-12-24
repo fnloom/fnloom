@@ -67,8 +67,8 @@ function valignOf(valign: CellLook['valign']): string {
 
 /**
  * The Typst table of a range, as the cells show: formats and table looks, borders, merged cells, row heights, the
- * evaluated look of conditional formatting (`rules`, from the hub), note markers and links; hidden rows and columns
- * are left out.
+ * evaluated look of conditional formatting (`rules`, from the hub), note markers and links; a number too wide for its
+ * column is #s and a word is cut off; hidden rows and columns are left out.
  */
 export function rangeTypst(evaluated: Evaluated, index: number, area: Area, rules: ReadonlyMap<string, RuleLook> = new Map()): string {
   const sheet = evaluated.book.sheets[index];
@@ -106,6 +106,13 @@ export function rangeTypst(evaluated: Evaluated, index: number, area: Area, rule
       if (rule.icon !== undefined) { body = `#text(fill: ${colour(rule.icon.color)})[${rule.icon.glyph}] ${body}`; }
       if (look.indent !== undefined && look.indent > 0) { body = `#pad(left: ${String(look.indent * 7.5)}pt)[${body}]`; }
       const numeric = typeof result?.value === 'number';
+      // nothing is drawn over the cell beside it: a number its column is too narrow for is #s, as in Excel, and a word is cut off. Measured only when it could be too wide
+      const room = (sheet.widths?.[colName(col)] ?? PLAIN_WIDTH) * 0.75 - 8;
+      const longest = numeric ? text : text.split(/\s+/).reduce((most, word) => (word.length > most.length ? word : most), '');
+      if (!spanned && longest.length * (look.size ?? 8.5) * 0.8 > room) {
+        const [measured, instead] = numeric ? [body, 'repeat[\\#]'] : [escape(longest), `block(width: 100%, clip: true, inset: (bottom: 2pt))[${body}]`];
+        body = `#layout(room => if measure([${measured}]).width > room.width { ${instead} } else [${body}])`;
+      }
       const align = look.align ?? (numeric ? 'right' : 'left');
       if (rule.bar !== undefined) {
         body = `#block(width: 100%)[#place(left + horizon, rect(width: ${String(Math.round(rule.bar.value * 100))}%, height: 1.15em, fill: ${colour(rule.bar.color)}.transparentize(40%), stroke: none))#align(${align})[${body}]]`;

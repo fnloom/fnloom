@@ -13,7 +13,7 @@ import {
 import type { Outside } from '../pipeline.ts';
 import {
   addSheet, checkAssertions, checkSheet, clearRange, copyFormula, defineName, evaluate, evaluatedOf, fillRange, findRange, formatRange, fromCsv, fromXlsx,
-  looksLikeCsv, makeSheetFile, normalizeSheet, outlineBook, parseCsv, rangeTable, readGrid, removeSheet, renameSheet, restructure, setCells, setChart, setFrozen,
+  looksLikeCsv, makeSheetFile, normalizeSheet, outlineBook, parseCsv, rangeTable, rangeTypst, readGrid, removeSheet, renameSheet, restructure, setCells, setChart, setFrozen,
   setWidths, sheetText, shiftFormula, sortRange, sourceOf, toCsv, toXlsx,
 } from './index.ts';
 import { renameInFormula, removeSheetInFormula, refsOf } from './refs.ts';
@@ -364,6 +364,14 @@ describe('sheet files', () => {
     expect(normalizeSheet(writeWorkbook(BUDGET))).toContain('"shown"');
     expect(sourceOf(BUDGET)).toContain('"B4": "$1,650.50"');
     expect(evaluatedOf('{bad')).toMatchObject({ problem: anyText });
+  });
+
+  it('draws a number too wide for its column as #s and cuts off a word, not over the cell beside it', async () => {
+    const book: Workbook = { sheets: [{ name: 'S', cells: { A1: 5, B1: 1234567, C1: 1234567, B2: 'Price' }, widths: { B: 20 } }] };
+    const typst = rangeTypst(evaluate(book), 0, { top: 1, left: 1, bottom: 2, right: 3 });
+    expect(typst.match(/repeat\[/g)).toHaveLength(1);
+    expect(typst.match(/clip: true/g)).toHaveLength(1);
+    expect(await makeSheetFile({ id: 'rec_1', title: 'S', source: writeWorkbook(book), format: 'png' }, outside())).toHaveProperty('bytes');
   });
 
   it('makes XLSX, CSV, JSON and a PNG of a range with its chart', async () => {
