@@ -104,9 +104,9 @@ export class SpendApprovals {
   }
 }
 
-/** What work would cost, in words that follow its name. */
-export function costWords(cost: number | undefined): string {
-  return cost === undefined ? 'has a cost that isn\'t known (the model has no price)' : `should cost about ${formatCost(cost)}`;
+/** What work would cost, in words that follow its name; `unpriced`: the model whose price isn't known, when it isn't the one just named. */
+export function costWords(cost: number | undefined, unpriced = 'the model'): string {
+  return cost === undefined ? `has a cost that isn't known (${unpriced} has no price)` : `should cost about ${formatCost(cost)}`;
 }
 
 /** The approval card for model work: what it will do, on which model, and what it should cost. */

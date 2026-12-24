@@ -93,21 +93,21 @@ function estimate(items: readonly Item[], step: Step, stronger: Step | undefined
 }
 
 /** The card that asks for the cost of an eval. */
-export function evalPreview(what: string, model: string, cost: number | undefined, limit: number, cap: number, calls = false): ApprovalPreview {
+export function evalPreview(what: string, model: string, cost: number | undefined, limit: number, cap: number, calls = false, unpriced?: string): ApprovalPreview {
   const over = cost === undefined ? '' : `, over the ${formatCost(limit)} an admin set for asking first`;
   const stops = !Number.isFinite(cap) ? '' : calls ? ` It starts no more once it has cost ${formatCost(cap)}, and asks again.` : ` It stops and asks again before it costs more than ${formatCost(cap)}.`;
   const more = calls ? 'That is a rough guess: it depends on how much each one needs. This agrees to the cost only: what it calls still asks you as it would in the chat.' : 'Answers it already has are kept and not paid for twice.';
   return {
     title: `${what}: ${cost === undefined ? 'cost not known' : `about ${formatCost(cost)}`}`,
-    parts: [{ type: 'text', text: `**${what}** with ${model} **${costWords(cost)}**${over}.${stops} ${more}` }],
+    parts: [{ type: 'text', text: `**${what}** with ${model} **${costWords(cost, unpriced)}**${over}.${stops} ${more}` }],
     irreversible: false,
   };
 }
 
 /** Propose the run that does the work once the person agrees to its cost. */
-export async function propose(ctx: EvalCtx, setup: EvalSetup, work: Pick<EvalWork, 'fn' | 'args'>, ask: { readonly what: string; readonly model: string; readonly cost: number | undefined; readonly cap: number; readonly calls?: boolean; readonly says: string }): Promise<WaitingValue> {
+export async function propose(ctx: EvalCtx, setup: EvalSetup, work: Pick<EvalWork, 'fn' | 'args'>, ask: { readonly what: string; readonly model: string; readonly cost: number | undefined; readonly cap: number; readonly calls?: boolean; readonly unpriced?: string | undefined; readonly says: string }): Promise<WaitingValue> {
   const { cost } = ask;
-  const proposed = await ctx.propose(work.fn, again(work.args), { preview: evalPreview(ask.what, ask.model, cost, setup.askOver, ask.cap, ask.calls), approver: 'person', ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }) });
+  const proposed = await ctx.propose(work.fn, again(work.args), { preview: evalPreview(ask.what, ask.model, cost, setup.askOver, ask.cap, ask.calls, ask.unpriced), approver: 'person', ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }) });
   setup.spend.proposed(proposed.run, cost ?? 0);
   ctx.log.info('artifacts.spend.asked', { run: proposed.run, fn: work.fn, cost: cost ?? null, limit: setup.askOver });
   return { run: proposed.run, ...(cost === undefined ? {} : { cost }), says: ask.says };
@@ -213,9 +213,11 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
   const agreed = setup.spend.agreed(ctx.run.id);
   const asking = estimate(unique(open), step, stronger?.step);
   const cost = asking === undefined || after === undefined ? undefined : asking + after;
-  const wait = (what: string, price: number | undefined, says: string): Promise<WaitingValue> => propose(ctx, setup, work, { what, model: model.name, cost: price, cap: capOf(price ?? 0, limit), says });
+  // what makes a cost unknown may be a model beside the one that does most of it
+  const unpriced = [model, ...(stronger === undefined ? [] : [stronger.model]), ...(work.summary === undefined ? [] : [modelFor(ai, 'text', setup.models)])].find((one) => one !== undefined && one.price === undefined)?.name;
+  const wait = (what: string, price: number | undefined, says: string): Promise<WaitingValue> => propose(ctx, setup, work, { what, model: model.name, cost: price, cap: capOf(price ?? 0, limit), unpriced, says });
   if (agreed === undefined && !(limit > 0 && cost !== undefined && cost <= limit)) {
-    const waiting = await wait(work.title, cost, `${work.title} with ${model.name} ${costWords(cost)}${cost === undefined ? '' : `, over the ${formatCost(limit)} an admin set for asking first`}, so it waits for the person to agree. Nothing was asked of a model yet. Tell them what it will cost and end your turn; once they agree it runs.`);
+    const waiting = await wait(work.title, cost, `${work.title} with ${model.name} ${costWords(cost, unpriced)}${cost === undefined ? '' : `, over the ${formatCost(limit)} an admin set for asking first`}, so it waits for the person to agree. Nothing was asked of a model yet. Tell them what it will cost and end your turn; once they agree it runs.`);
     return { ...base, answers, left: new Set(open), waiting };
   }
 
@@ -266,7 +268,7 @@ export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): 
   if (first.stopped !== 'cost') { return done; }
   const left = estimate(unique([...first.left]), step, stronger?.step);
   const what = `${work.title}: the ${String(first.left.size)} left`;
-  return { ...done, waiting: await wait(what, left, `It reached ${formatCost(cap)}, the most it may cost without asking: ${String(answers.size)} of ${String(many)} are answered and kept, and going on ${costWords(left)}. It waits for the person to agree. Tell them and end your turn; once they agree it goes on with the rest.`) };
+  return { ...done, waiting: await wait(what, left, `It reached ${formatCost(cap)}, the most it may cost without asking: ${String(answers.size)} of ${String(many)} are answered and kept, and going on ${costWords(left, unpriced)}. It waits for the person to agree. Tell them and end your turn; once they agree it goes on with the rest.`) };
 }
 
 /** What is left after a sample, and what it should cost. */

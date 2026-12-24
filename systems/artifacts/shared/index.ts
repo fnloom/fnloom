@@ -802,7 +802,7 @@ export const artifacts = system('artifacts', {
           { args: { id: 'rec_01JDOC0000000000000000000', kind: 'page-image', instructions: 'How does this printed page look?', options: ['Fine', { value: 'Mostly empty', means: 'More than half the page is white, and it isn\'t a title page' }, { value: 'Cut off', means: 'A table, picture or line runs off the page or is split badly' }] } },
         ],
         status: phases('Looking through {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating documents'),
-        effects: READ,
+        effects: { ...READ, keeps: ['resources'] },
         tags: ['artifacts', 'read'],
       }),
       doc_read_section: fn({
@@ -1462,7 +1462,7 @@ export const artifacts = system('artifacts', {
           { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide', instructions: 'The one thing this slide says, in at most ten words.', start: 2, end: 9 } },
         ],
         status: phases('Looking through {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating decks'),
-        effects: READ,
+        effects: { ...READ, keeps: ['resources'] },
         tags: ['artifacts', 'read'],
       }),
       deck_read_slide: fn({

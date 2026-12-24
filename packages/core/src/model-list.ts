@@ -10,10 +10,15 @@ import { ModelRole } from './model-calls.ts';
 import type { ListQuery, PriceBand } from './query.ts';
 
 
+/** Whether a model is a provider's free variant (`vendor/model:free`), which is often listed with no price at all. */
+export function isFreeVariant(id: string): boolean {
+  return id.endsWith(':free');
+}
+
 /** A model's price band. Free: both prices zero, or a provider's free variant (`:free`) with no price listed. */
 export function priceBand(model: Pick<ModelInfo, 'pricing' | 'id'>): PriceBand {
   const pricing = model.pricing;
-  if (pricing === undefined) { return /:free$/.test(model.id) ? 'free' : 'unknown'; }
+  if (pricing === undefined) { return isFreeVariant(model.id) ? 'free' : 'unknown'; }
   if (pricing.input === 0 && pricing.output === 0) { return 'free'; }
   if (pricing.input < 0.5) { return 'under $0.50'; }
   return pricing.input <= 3 ? '$0.50 to $3' : 'over $3';

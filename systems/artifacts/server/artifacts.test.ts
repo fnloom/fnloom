@@ -133,6 +133,14 @@ describe('artifacts', () => {
     expect(manifest.fns.map((fn) => fn.name)).toContain('doc_replace_section');
   });
 
+  // else the hub works out that it writes, and refuses it as a read when it asks for the cost first
+  it('says that a fn that reads and can import a resource keeps it', async () => {
+    const manifest = await manifestOf(artifacts, { version: '0.1.0' });
+    const reads = manifest.fns.filter((fn) => fn.effects?.mode === 'read' && fn.deps.includes(QualifiedName.parse('hub/resource_import')));
+    expect(reads.map((fn) => fn.name)).toEqual(expect.arrayContaining(['doc_eval', 'deck_eval']));
+    expect(reads.filter((fn) => fn.effects?.keeps?.includes('resources') !== true).map((fn) => fn.name)).toEqual([]);
+  });
+
   it('creates a document as the person\'s record with its text and check, and undo removes it', async () => {
     const { kit: running } = await start();
     const { result } = await running.call('create', { kind: 'document', title: ' Launch plan ', source: DOC, tags: ['Work', 'work'] });

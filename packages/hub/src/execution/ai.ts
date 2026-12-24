@@ -17,7 +17,7 @@ import {
 } from '@aeye/ai';
 import { models as knownModels } from '@aeye/models';
 import { deprecatedSince, isDeprecated } from '../models/sync.ts';
-import { ActorId, CHATGPT_PROVIDER, compact, routesItself, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
+import { ActorId, CHATGPT_PROVIDER, compact, isFreeVariant, routesItself, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
 import { limiter, type Limiter } from '@ayepi/rate';
 import type { ModelCallLog, OpenModelCall } from '../metrics/index.ts';
 import { executionEnv } from './env.ts';
@@ -876,7 +876,9 @@ export class AeyeLlm implements RefreshableEngine {
   #view(model: ModelInfo, providers: ReadonlySet<string>, required: boolean): ModelView | null {
     const kind = ModelProvider.safeParse(model.provider);
     if (model.batchOnly === true || !kind.success || !providers.has(kind.data)) return null;
-    const text = model.pricing.text;
+    // a provider's free variant is listed without a price: it costs nothing, which isn't the same as not knowing
+    const listed = model.pricing.text;
+    const text: typeof listed = listed?.input === undefined && listed?.output === undefined && isFreeVariant(model.id) ? { input: 0, output: 0 } : listed;
     return {
       id: model.id, provider: kind.data, name: model.name, contextWindow: model.contextWindow, capabilities: [...model.capabilities], tier: model.tier,
       // a provider that doesn't know the cap says 0: no cap is known then

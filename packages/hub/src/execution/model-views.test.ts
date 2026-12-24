@@ -32,4 +32,14 @@ describe('model views', () => {
     expect(after?.pricing).toMatchObject({ input: 123, output: 456 });
   });
 
+  it('prices a provider\'s free variant at nothing, and leaves another model with no price unknown', () => {
+    const { ai, engine } = made();
+    const view = engine.models()[0];
+    const model = view === undefined ? undefined : ai.registry.getModel(`${view.provider}/${view.id}`);
+    if (model === undefined) throw new Error('no model');
+    for (const id of ['acme/tiny:free', 'acme/tiny']) ai.registry.registerModel({ ...model, id, pricing: {} });
+    const pricing = (id: string) => engine.models().find((one) => one.id === id)?.pricing;
+    expect(pricing('acme/tiny:free')).toEqual({ input: 0, output: 0 });
+    expect(pricing('acme/tiny')).toBeUndefined();
+  });
 });

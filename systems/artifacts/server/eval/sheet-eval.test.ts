@@ -175,6 +175,13 @@ describe('sheet_eval', { timeout: 60_000 }, () => {
     expect(cells()).toMatchObject({ B2: 'Delivery' });
   });
 
+  it('names the model whose price isn\'t known, not the one that does most of it', async () => {
+    const { pricing: _pricing, ...unpriced } = model('chat', { name: 'No Price' });
+    const { made, id } = await sheet(comments, ['Comment'], RULE, { models: [model('decide', { name: 'Decider' }), unpriced] });
+    const { result } = await made.kit.call('sheet_eval', { id, range: 'A2:A6', instructions: 'x', options: OPTIONS });
+    expect(result.waiting?.says).toContain('with Decider has a cost that isn\'t known (No Price has no price)');
+  });
+
   it('stops at the cost and waits for the person to go on with the rest, which then lands with what it had', async () => {
     const rows = Array.from({ length: 200 }, (_, index) => [`Comment ${String(index)} late`]);
     const { made, id, cells } = await sheet(rows, ['Comment'], RULE, { models: [model('chat')], config: { askOver: 0.05 }, cost: 0.02 });
