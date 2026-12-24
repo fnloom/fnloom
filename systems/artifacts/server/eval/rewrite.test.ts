@@ -137,6 +137,17 @@ describe('rank and summary', { timeout: 60_000 }, () => {
     expect(result.complete).toBe(false);
   });
 
+  it('reads the content of the highest items with a ranking, as a score alone says nothing', async () => {
+    let read = '';
+    const kit = await evalKit((text) => ({ pick: text.includes('fire') ? '4' : '1', sure: 1 }), { write: (all) => { read = all; return 'Fire first.'; } });
+    const id = (await kit.kit.call('create', { kind: 'sheet', title: 'Calls', source: '' })).result.artifact.id;
+    await kit.kit.call('sheet_set', { id, range: 'A1', values: [['Call'], ['A lost key'], ['A fire in the shed'], ['A flat tyre']] });
+    const { result } = await kit.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'How urgent?', rank: { top: 1 }, summary: 'What to do first' });
+    expect(result.summary).toBe('Fire first.');
+    expect(read).toContain('- A3: 100 (its content: "A fire in the shed")');
+    expect(read).not.toContain('A lost key');
+  });
+
   it('says when the summary could not be written', async () => {
     const { kit, id } = await made('sheet', BOOK, { models: [model('chat')], write: () => '' }, () => 'fine');
     const { result } = await kit.kit.call('sheet_eval', { id, range: 'A2:A4', instructions: 'x', summary: 'y' });

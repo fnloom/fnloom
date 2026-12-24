@@ -195,8 +195,12 @@ export function putSlides(source: string, answers: ReadonlyMap<Item, Answer>): P
 const some = (names: readonly string[]): string => `${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`;
 
 /** What a rewrite did and didn't do. `one`: what a piece is called ("section"). */
-export function rewriteResult(done: EvalDone, put: PutBack, one: string): RewriteResultValue {
-  const failed = [...done.failed].map(([item, { why }]) => ({ at: item.at, why }));
+export function rewriteResult(done: EvalDone, made: PutBack, one: string): RewriteResultValue {
+  // answers come as calls end: listed as they stand in the artifact
+  const place = new Map(done.asked.map((item, index) => [item.at, index]));
+  const inOrder = (names: readonly string[]): string[] => [...names].sort((a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0));
+  const put = { ...made, changed: inOrder(made.changed), moved: inOrder(made.moved) };
+  const failed = done.asked.flatMap((item) => { const why = done.failed.get(item)?.why; return why === undefined ? [] : [{ at: item.at, why }]; });
   const count = (number: number): string => `${String(number)} ${one}${number === 1 ? '' : 's'}`;
   const left = done.left.size;
   const says = [

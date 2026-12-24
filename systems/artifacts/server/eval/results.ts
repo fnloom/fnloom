@@ -58,7 +58,7 @@ export function saysOf(done: EvalDone, blank: number, one: string, saved?: strin
   const { answers, failed, left } = done;
   const reasons = new Map<string, number>();
   failed.forEach(({ why }) => reasons.set(why, (reasons.get(why) ?? 0) + 1));
-  const why = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([text, count]) => (reasons.size === 1 ? text : `${text} (${String(count)})`)).join('; ');
+  const why = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([text, count]) => (reasons.size === 1 ? text : `${text} (${String(count)})`)).join('; ').replace(/\.$/, '');
   const cause = done.waiting !== undefined ? 'it waits for the person to agree to the cost' : done.stopped === 'cancelled' ? 'it was stopped' : done.stopped === 'approval' ? 'nobody answered an approval it needs, so no more were started' : 'it reached the cost it may have';
   const [next] = left;
   const calls = callsOf(done);
@@ -70,7 +70,7 @@ export function saysOf(done: EvalDone, blank: number, one: string, saved?: strin
     calls.length === 0 ? '' : `Calls made: ${calls.map((call) => `${call.fn} ${String(call.count)}`).join(', ')}${broken === 0 ? '' : `; ${String(broken)} of them FAILED or were refused (\`calls\` of each says which)`}.`,
     done.fns !== true || (left.size === 0 && failed.size === 0) || done.waiting !== undefined ? '' : 'Calling this again does everything again, so name only what is not done.',
     blank === 0 ? '' : `${plural(blank, one)} ${blank === 1 ? 'was' : 'were'} blank and not asked about.`,
-    done.passedOn === undefined ? '' : `${done.passedOn.to} answered ${String(done.passedOn.items)} of them because ${done.passedOn.from}, which an admin set for decisions, could not: ${done.passedOn.why}.`,
+    done.passedOn === undefined ? '' : `${done.passedOn.to} answered ${String(done.passedOn.items)} of them because ${done.passedOn.from}, which an admin set for decisions, could not: ${done.passedOn.why.replace(/\.$/, '')}.`,
     done.summary !== undefined && 'problem' in done.summary ? `The summary could NOT be written: ${done.summary.problem}. The answers are kept, so calling again pays only for it.` : '',
     done.rest === undefined ? '' : `This was a sample: ${plural(done.rest.items, one)} left${done.rest.cost === undefined ? '' : `, which should cost about ${formatCost(done.rest.cost)}`}.`,
   ].filter((line) => line !== '').join(' ');
