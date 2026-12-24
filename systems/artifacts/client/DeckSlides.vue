@@ -26,7 +26,7 @@ const ratio = computed(() => (deck.value.size === '4:3' ? '4 / 3' : '16 / 9'));
 const basis = computed(() => (deck.value.size === '4:3' ? 960 : 1280));
 
 /** The slide width a live chart keeps its own size at; on a narrower one (a phone) it shrinks with the slide. */
-const CHART_BASIS = 1000;
+const CHART_BASIS = 860;
 const root = ref<HTMLElement | null>(null);
 const chartZoom = ref(1);
 let sized: ResizeObserver | undefined;
