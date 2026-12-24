@@ -33,6 +33,8 @@ import type { FetchedUrl, UrlFetcher } from './fetch.ts';
 import { StoreFormService } from './forms.ts';
 import type { Asking, FormModels, MadeForm, MadeFormInput } from './index.ts';
 import { HubResourceLibrary } from './library.ts';
+import { FileUses } from './uses.ts';
+import { openScope } from '../access/index.ts';
 import type { RawReader, RawResource } from './raw.ts';
 import { FormReader } from './reader.ts';
 import { SqliteFiles } from './sqlite-files.ts';
@@ -229,7 +231,8 @@ export async function resourcesRig(options: { pieceTokens?: number; maxRows?: nu
   });
   const forms = new StoreFormService({ store, content, raw, converters, models, log, clock, settings, tasks: () => tasks, onForms: (record) => { changed.push(record.uri); }, ...(options.inChat === undefined ? {} : { inChat: options.inChat }) });
   const reader = new FormReader({ store, content, forms, readChars: settings.FNLOOM_READ_CHARS, ...(options.sectionShape === undefined ? {} : { sectionShape: options.sectionShape }) });
-  const library = new HubResourceLibrary({ store, content, forms: () => forms, fetcher, converters, indexer: () => indexer, bus, log, clock, settings, hubActor: HUB_ACTOR });
+  const uses = new FileUses(store, clock);
+  const library = new HubResourceLibrary({ access: (actor) => Promise.resolve(openScope(actor)), uses, store, content, forms: () => forms, fetcher, converters, indexer: () => indexer, bus, log, clock, settings, hubActor: HUB_ACTOR });
   const contexts: QualifiedName[] = [];
   // context owners and groups: always made; wired into the library and context as questions only with `owners`
   const notices: NotificationInput[] = [];
@@ -238,6 +241,7 @@ export async function resourcesRig(options: { pieceTokens?: number; maxRows?: nu
     // the hub's people rules, when a test gives the capabilities they read
     ...(options.capabilities === undefined ? {} : { people: new PeopleRules({ store, capabilities: options.capabilities }) }),
     notify: (input) => { notices.push(input); return Promise.resolve(); }, proposalDays: 30,
+    used: async (name, item, by) => { await uses.context(name, item, by); },
     moveLinks: async (keep, drop, by) => { await questions.review.moveLinks(keep, drop, by); },
     // as the resources module wires them
     onDecided: (decided) => { bus.publish('context.decision', decided); },
@@ -272,8 +276,7 @@ export async function resourcesRig(options: { pieceTokens?: number; maxRows?: nu
     splitter: () => new MetadataExtractor({ llm: () => chat, model: writeModel, clock }), checkChoice: () => Promise.resolve(sweepModel.check), settings: { nearest: 6, max: 100 },
   });
   const folders = new ContextFolders({ store, owners: () => owners, clock });
-  return {
-    store, log, records, time, clock, bus, content, raw, models, converters, graph, indexer, fetcher, changed, contexts, settings, forms, reader, library, context, questions, chat, decisions, metadataModel, planModel, planRuns,
+  return { uses, store, log, records, time, clock, bus, content, raw, models, converters, graph, indexer, fetcher, changed, contexts, settings, forms, reader, library, context, questions, chat, decisions, metadataModel, planModel, planRuns,
     owners, sweep, folders, notices, sweepModel,
   };
 }

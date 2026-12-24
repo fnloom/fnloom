@@ -14,6 +14,7 @@ import { RunRefused } from '../execution/errors.ts';
 import type { RunInput } from '../execution/index.ts';
 import { linkPayload, testStore } from '../testing.ts';
 import { ALICE, ALICE_INFO, OPEN_LIMITS } from '../execution/testing.ts';
+import { seeing } from '../access/testing.ts';
 
 /** A matcher for text containing `text`. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -94,7 +95,7 @@ describe('link reads as the run\'s person', () => {
     const readers: string[] = [];
     const handlers = linkReadHandlers({
       store: () => store,
-      access: (actor) => { readers.push(actor); return Promise.resolve({ ...openScope(actor), seesUri: (uri: string) => !uri.includes('private') }); },
+      access: (actor) => { readers.push(actor); return Promise.resolve({ ...openScope(actor), ...seeing((uri: string) => !uri.includes('private')) }); },
       router: () => ({ read: (uri) => Promise.resolve({ stat: { uri, name: 'a', type: 'file', version: 'v1' }, text: { inline: 'whole' } }) }),
       reader: () => ({
         read: (args) => Promise.resolve({ uri: args.uri, form: 'raw', text: `section ${args.section ?? ''}`, offset: 0, total: 9, truncated: false, forms: [], offers: [] }),
@@ -131,7 +132,7 @@ describe('link reads of the hub\'s own resources', () => {
     await r.store.table('systems').insert({ name: FS, description: '', status: 'connected', enabled: { functions: true, renderers: true }, version: '1', manifestHash: 'm', actor: ALICE });
     const handlers = linkReadHandlers({
       store: () => r.store,
-      access: (actor) => Promise.resolve({ ...openScope(actor), seesUri: (uri: string) => !uri.includes('private') }),
+      access: (actor) => Promise.resolve({ ...openScope(actor), ...seeing((uri: string) => !uri.includes('private')) }),
       router: () => ({ read: () => Promise.reject(new Error('no system serves it')) }),
       reader: () => r.reader,
       forms: () => r.forms,

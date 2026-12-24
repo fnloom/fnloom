@@ -50,6 +50,7 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
     refsApplied: (event) => { hub.bus.publish('record.refs', event); },
     // each change's hub event, written in its own transaction (`events/records.ts`)
     events: () => hub.events.records,
+    uses: () => hub.resources.uses,
   });
   const indexes = new RecordIndexSync(hub);
   return {

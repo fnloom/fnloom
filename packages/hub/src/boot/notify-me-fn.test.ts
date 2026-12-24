@@ -28,7 +28,7 @@ async function world() {
   const hub = {
     store: w.store, clock: () => w.deps.clock(), bus: w.bus, log: w.deps.log,
     chat: { notifications: w.chat.notifications, turns: w.chat.turns },
-    access: { scope: () => Promise.resolve({ seesUri: (uri: ResourceUri) => uri !== HIDDEN }) },
+    access: { scope: () => Promise.resolve({ seesUri: (uri: ResourceUri) => Promise.resolve(uri !== HIDDEN) }) },
     api: { content: { presignDownload: (ref: { hash: string }, name: string, ttl: number) => { presigned.push({ hash: ref.hash, name, ttl }); return Promise.resolve(`/files/content/${ref.hash}/${name}?sig=x`); } } },
   };
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the notice service reads only these services

@@ -222,8 +222,9 @@ describe('hub/notify_me\'s links and pictures', () => {
     await w.settings({ tokenHours: 2 });
     await w.service.send(w.caller(), { title: 'x', body: 'y', icon: 'files://pics/cat.png' });
     expect(w.presigned.at(-1)).toEqual({ name: 'icon.png', ttl: 2 * 3_600_000 });
-    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', image: hidden })).rejects.toThrow(/may open/);
-    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', link: { resource: hidden } })).rejects.toThrow(/can't lead there/);
+    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', image: hidden })).rejects.toThrow(/not an image resource/);
+    // one the person themself may not open reads as one that isn't there
+    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', link: { resource: hidden } })).rejects.toThrow(/There is no resource/);
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', icon: 'https://evil.example/x.png' })).rejects.toThrow(/not an image resource/);
   });
 });

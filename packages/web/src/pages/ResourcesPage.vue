@@ -277,6 +277,11 @@ function notice(text: string, tone: 'ok' | 'danger'): void {
 
     <PanelHost v-model:open="panel" :inline="roomy" :phone="phone" :label="panelTitle">
       <PanelFrame :title="panelTitle" :subtitle="panelSubtitle" @close="panel = false">
+        <!-- a file the hub keeps says who sees it itself; a system's resource follows its root (above) -->
+        <AccessControl
+          v-if="openedStat !== undefined && openedStat.uri === opened && isHubResource(openedStat.uri)" class="sharing" :target="{ kind: 'file', uri: openedStat.uri }" label="Who can see it" compact
+          note="Also seen by whoever sees a chat, an artifact or a context item its owner used it in."
+        />
         <ResourceViewer
           v-if="opened !== '' && query.uri" v-model:mode="mode" v-model:page="page" v-model:line="line" :uri="query.uri" v-bind="query.section === undefined ? {} : { section: query.section }"
           @navigate="open" @notice="notice" @context="(made) => toastContextMade(toasts, made, openContext)" @opened="openedStat = $event"
@@ -314,6 +319,7 @@ function notice(text: string, tone: 'ok' | 'danger'): void {
 .resources.split { grid-template-columns: minmax(0, 1fr) minmax(420px, 1fr); }
 .resources.rail.split { grid-template-columns: var(--tree) 1px minmax(0, 1fr) minmax(420px, 1fr); }
 .tree { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-5) var(--space-3); }
+.sharing { margin-bottom: var(--space-3); }
 .main { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .resources.split :deep([data-testid='chat-panel']) { min-height: 0; overflow: hidden; }
 .list { display: grid; align-content: start; gap: var(--space-3); min-width: 0; }

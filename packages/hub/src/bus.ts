@@ -77,7 +77,8 @@ export interface HubEvents {
    */
   'resources.roots': { system: SystemName; instance?: InstanceName; roots: readonly ResourceRoot[]; atConnect?: boolean };
   /** A resource's forms or primary form changed (a form was made), so browsers refresh its badges and open viewer. */
-  'resource.forms': { uri: ResourceUri; forms: FormKind[] };
+  /** `people`: who sees a file that isn't everyone's; absent for one everyone may see. */
+  'resource.forms': { uri: ResourceUri; forms: FormKind[]; people?: ActorId[] | undefined };
   /** A context item was written, linked or forgotten. */
   'context.changed': { name: QualifiedName };
   /** A step of a context trace (`core/context-trace.ts`), for the person running it: the Search tab's tree fills live. */

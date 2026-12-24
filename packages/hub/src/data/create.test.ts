@@ -42,6 +42,7 @@ async function world() {
     },
     index: { indexer: { upsert: () => Promise.resolve(), remove: () => Promise.resolve() } },
     events: { records: new QuietRecordEvents({ service: () => fake('events.service') }) },
+    resources: { uses: { record: () => Promise.resolve(0), dropHolder: () => Promise.resolve() } },
   });
   const catalog = new StoreCatalog({ store: r.store, bus: new RecordingBus(), log: memoryLog().log, clock: () => 1, describer: { describe: () => Promise.resolve({ problems: [] }) } });
   holder.catalog = catalog;

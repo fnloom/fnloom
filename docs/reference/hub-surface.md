@@ -679,7 +679,7 @@ Your settings, how you sign in, who sees what, and per-person connections.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
-| `hub/access_set` | Set who may see a system, fn, resource root or connection: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ target, sharing … }` |
+| `hub/access_set` | Set who may see a system, fn, resource root, connection or file the hub keeps: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ target, sharing … }` |
 | `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, who it is shared with, its name ("work"), or make it their default account (the one used when a call names none). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ connection, settings?, fns?, share?, name?, isDefault? … }` |
 | `hub/connection_disconnect` | Disconnect one of the person's connected accounts. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{
   /* connection id */ connection: text
@@ -1225,7 +1225,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `accessInfo` | POST | signed in | `{}` | `AccessInfo` |  | Whether the hub has more than one person (the web shows who-can-see controls only then). |
 | `access` | POST | signed in | `{ targets: AccessTarget[] }` | `AccessView[]` |  | Who can see each of up to 200 items, and whether the person may change it (its owner or an admin). |
-| `setAccess` | POST | signed in | `{ target: AccessTarget, sharing: { visibility, with } }` | `AccessView` | `hub/access_set` | Set who may see a system, fn, resource root or connection: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update). |
+| `setAccess` | POST | signed in | `{ target: AccessTarget, sharing: { visibility, with } }` | `AccessView` | `hub/access_set` | Set who may see a system, fn, resource root, connection or file the hub keeps: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update). |
 
 ### `connections`
 

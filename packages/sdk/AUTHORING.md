@@ -7539,6 +7539,12 @@ of their own: pass `createDocumentRegistry(undefined, { apart: files })`, where 
 when `fileRole()` says it was started for a file (`systems/web/server/main.ts` does this). Close `files` when the system
 stops.
 
+A file a fn keeps with the hub (`hub/resource_import`, a file it sends) is the run's person's, seen by them and the admins
+until they share it. `ctx.resources` reads a `hub://resources/…` URI as the run's person: one they may not see reads as
+missing. Keep a file made for a stored record under `<your system>/<record id>/` (`path`): people who see a record everyone
+sees also see the files its value holds (a field, a link or an embed, not a mention in prose) and those kept under its id, and a shared copy that names its original in a
+`sharedFrom` field also gives the files made of the original as it was shared.
+
 Serve resources for things that live outside the hub (files, pages, an external store); records of a stored type
 need none, since the hub already keeps and searches them (**Stored types and the data system**). The fs system is the
 reference provider (`systems/fs/server/resources.ts`).
@@ -8209,12 +8215,12 @@ This is the hub contract as the SDK declares it now:
     folder?: text{minLength=1},
     content?: obj{hash: text, size: num{whole=true, min=0}, mime: text},
     path?: text
-  }) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, seenAt … }
+  }) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, owner?, share?, seenAt … }
   ```
 - `hub/resource_rename`: Rename a hub resource.
 
   ```text
-  (obj{uri: text, name: text{minLength=1}}) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, seenAt … }
+  (obj{uri: text, name: text{minLength=1}}) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, owner?, share?, seenAt … }
   ```
 - `hub/resource_delete`: Delete a hub resource; says how many messages, context items and runs still point at it.
 
@@ -8282,7 +8288,7 @@ This is the hub contract as the SDK declares it now:
     relation: enum<text>{imports, brings, suggests, parent, next, related, mentions, about, learned}
   }) => obj{ok: bool}
   ```
-- `hub/access_set`: Set who may see a system, fn, resource root or connection: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update).
+- `hub/access_set`: Set who may see a system, fn, resource root, connection or file the hub keeps: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update).
 
   ```text
   (obj{ target, sharing … }) => obj{ target, sharing, editable … }

@@ -22,6 +22,9 @@ export interface ChangeMeta {
   readonly reason?: string | undefined;
 }
 
+/** Told of an item as it was written (undefined: gone) and by whom, so the pictures it shows are seen with it (`resources/uses.ts`). */
+export type ContextUsed = (name: QualifiedName, item: ContextRecord | undefined, by: ActorId) => Promise<void>;
+
 /** An item as a version keeps it. */
 export function snapshotOf(record: ContextRecord): ContextSnapshot {
   return {
@@ -35,11 +38,13 @@ export class ContextHistory {
   readonly #store: HubStore;
   readonly #clock: () => number;
   readonly #random: IdRandom | undefined;
+  readonly #used: ContextUsed | undefined;
 
-  constructor(deps: { readonly store: HubStore; readonly clock: () => number; readonly random?: IdRandom }) {
+  constructor(deps: { readonly store: HubStore; readonly clock: () => number; readonly random?: IdRandom; readonly used?: ContextUsed | undefined }) {
     this.#store = deps.store;
     this.#clock = deps.clock;
     this.#random = deps.random;
+    this.#used = deps.used;
   }
 
   /** An item's changes, oldest first. */
@@ -79,6 +84,11 @@ export class ContextHistory {
       ...(meta.reason === undefined ? {} : { reason: meta.reason.slice(0, 2000) }), ...(after === undefined ? {} : { snapshot: snapshotOf(after) }),
     };
     await table.put(row);
+    if (this.#used !== undefined) {
+      // a proposal's words are its maker's, whoever accepted it
+      const by = meta.proposal === undefined ? meta.by : (await this.#store.table('contextProposals').get(meta.proposal))?.by ?? meta.by;
+      await this.#used(name, after, by);
+    }
     // only the last versions keep the item; older rows stay as the audit
     const versions = [...rows, row].filter((one) => one.snapshot !== undefined);
     for (const old of versions.slice(0, Math.max(0, versions.length - CONTEXT_VERSIONS_KEPT))) {

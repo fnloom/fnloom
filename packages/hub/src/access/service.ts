@@ -1,6 +1,6 @@
 /**
  * Visibility on the hub store: the `access` rows, the people and groups they name, and the per-person connections' own
- * sharing (a connection's `share`, not an `access` row). A one-target question (`sharing`, `give`, `own`) reads that
+ * sharing (a connection's `share`, not an `access` row; a kept file's too, on its resource record). A one-target question (`sharing`, `give`, `own`) reads that
  * target's row by its key. A person's scope reads only the rows that keep them out and the groups given to or kept from
  * them (none for an admin), and keeps them while the access generation stays the same: every write of a group, a
  * membership or an access row changes it, so a second hub process or a direct write is seen at the next request, and a
@@ -8,7 +8,7 @@
  */
 import { reject } from '@ayepi/core';
 import {
-  accessKey, contextPlacement, personGroupId, personOfGroup, WELL_KNOWN_GROUPS, type ContextGroupId, isUnsettled, scopeReads, qualify, type AccessInfo, type AccessRecord, type AccessTarget, type AccessView, type ActorId, type FnShare, type FnUsable, type Sharing, type ShareRule, type SystemName, type UserConnection,
+  accessKey, contextPlacement, HUB_RESOURCE_ROOT, personGroupId, personOfGroup, WELL_KNOWN_GROUPS, type ContextGroupId, isUnsettled, scopeReads, qualify, type AccessInfo, type AccessRecord, type AccessTarget, type AccessView, type ActorId, type FnShare, type FnUsable, type ResourceRecord, type Sharing, type ShareRule, type SystemName, type UserConnection,
 } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import type { Catalog } from '../catalog/index.ts';
@@ -16,6 +16,7 @@ import { allRows, PAGE } from '../store/rows.ts';
 import { ACCESS_GENERATION } from '../store/context-tree.ts';
 import { accessRowsFor, letsInSharing, treeGroupsIn, type Viewer, type ViewerRules } from '../store/visibility.ts';
 import type { HubStore } from '../store/index.ts';
+import { FileOwners, filesSeen } from '../resources/ownership.ts';
 import type { PeopleRules } from './people.ts';
 import type { AccessScope, AccessService, ConnectionGate, ContextRef } from './index.ts';
 import { ActorScope, letsIn } from './scope.ts';
@@ -65,7 +66,8 @@ export class StoreAccessService implements AccessService {
     const { rows, sets } = await this.#kept(base);
     const viewer: Viewer = { ...base, rules: viewerRules(rows, base) };
     const contextGroups = this.#contextGroups(viewer, sets);
-    return new ActorScope({ actor, admin, groups, rows, gate: await this.#deps.gate(actor, groups), systemOf: this.#deps.systemOf, contextGroups, viewer });
+    const files = (uris: readonly string[]): Promise<ReadonlySet<string>> => filesSeen(this.#deps.store, viewer, uris);
+    return new ActorScope({ actor, admin, groups, rows, gate: await this.#deps.gate(actor, groups), systemOf: this.#deps.systemOf, contextGroups, viewer, files });
   }
 
   /**
@@ -136,6 +138,7 @@ export class StoreAccessService implements AccessService {
       const connection = await this.#connection(target);
       return { owner: connection.owner, ...connection.share };
     }
+    if (target.kind === 'file') return this.#fileSharing(await this.#file(target));
     const row = await this.#store().access.get(accessKey(target));
     return row?.sharing ?? { owner: await this.#ownerOf(target), visibility: 'public', with: [] };
   }
@@ -150,6 +153,13 @@ export class StoreAccessService implements AccessService {
         views.push({ target, sharing: { owner: connection.owner, ...connection.share }, editable: scope.admin || connection.owner === asker });
         continue;
       }
+      if (target.kind === 'file') {
+        const record = (await scope.seesUri(target.uri)) ? await this.#store().resources.get(target.uri) : undefined;
+        if (record === undefined || !target.uri.startsWith(HUB_RESOURCE_ROOT)) continue;
+        const sharing = await this.#fileSharing(record);
+        views.push({ target, sharing, editable: scope.admin || sharing.owner === asker });
+        continue;
+      }
       if (!scope.sees(target)) continue;
       const sharing = await this.sharing(target);
       views.push({ target, sharing, editable: scope.admin || sharing.owner === asker });
@@ -161,6 +171,8 @@ export class StoreAccessService implements AccessService {
     // who sees a context item is its group's (`context-owners`): one item seen by fewer people goes in a sub-group
     if (target.kind === 'context') { throw reject(422, 'USE_GROUPS', 'who sees a context item is set by its group: move it into a group (hub/ctx_move), or make a sub-group with narrower rules (hub/ctx_group_add)'); }
     const scope = await this.scope(asker);
+    // a file someone may not see is missing, not refused
+    if (target.kind === 'file' && !(await scope.seesUri(target.uri))) { throw noFile(target.uri); }
     const current = await this.sharing(target);
     if (!scope.admin && current.owner !== asker) { throw reject(403, 'NOT_OWNER', 'only its owner or an admin can change who sees this'); }
     await this.#exists(target);
@@ -207,6 +219,9 @@ export class StoreAccessService implements AccessService {
     await this.#deps.people?.onlyOwn(shared.with, { sharing: true });
     if (target.kind === 'connection') {
       await this.#store().connections.update(target.connection, { share: shared, updatedAt: this.#deps.clock() });
+    } else if (target.kind === 'file') {
+      const { owner: whose } = await this.#fileSharing(await this.#file(target));
+      await this.#store().resources.update(target.uri, { share: shared, ...(whose === this.#deps.hubActor ? {} : { owner: whose }) });
     } else {
       const record: AccessRecord = { key: accessKey(target), target, sharing: { owner, ...shared }, scoped: scopeReads({ target, sharing: { owner, ...shared } }), setBy: by, updatedAt: this.#deps.clock() };
       await this.#store().access.put(record);
@@ -218,7 +233,7 @@ export class StoreAccessService implements AccessService {
   }
 
   #store() {
-    return { access: this.#deps.store.table('access'), connections: this.#deps.store.table('connections') };
+    return { access: this.#deps.store.table('access'), connections: this.#deps.store.table('connections'), resources: this.#deps.store.table('resources') };
   }
 
   /**
@@ -245,8 +260,21 @@ export class StoreAccessService implements AccessService {
     return connection;
   }
 
+  /** A file the hub keeps, or 404 (a system's resource too: its roots say who sees it). */
+  async #file(target: Extract<AccessTarget, { kind: 'file' }>): Promise<ResourceRecord> {
+    const record = target.uri.startsWith(HUB_RESOURCE_ROOT) ? await this.#store().resources.get(target.uri) : undefined;
+    if (record === undefined) { throw noFile(target.uri); }
+    return record;
+  }
+
+  /** A file's owner and visibility, from its record (worked out from where it came from for a row without them). */
+  async #fileSharing(record: ResourceRecord): Promise<Sharing> {
+    const { owner, share } = record.share === undefined ? await new FileOwners(this.#deps.store).of(record.source) : { owner: record.owner, share: record.share };
+    return { owner: owner ?? this.#deps.hubActor, ...share };
+  }
+
   /** Who added a thing that has no row: a fn's or a memory's author, else the hub. */
-  async #ownerOf(target: Exclude<AccessTarget, { kind: 'connection' }>): Promise<ActorId> {
+  async #ownerOf(target: Exclude<AccessTarget, { kind: 'connection' | 'file' }>): Promise<ActorId> {
     switch (target.kind) {
       case 'fn': return (await this.#deps.catalog.fn(target.fn))?.addedBy ?? this.#deps.hubActor;
       case 'context': {
@@ -256,6 +284,11 @@ export class StoreAccessService implements AccessService {
       case 'system': case 'root': return this.#deps.hubActor;
     }
   }
+}
+
+/** The answer for a file that isn't there, or that the asker may not see. */
+function noFile(uri: string): Error {
+  return reject(404, 'NOT_FOUND', `there is no resource ${uri}`);
 }
 
 /** How many people's scope reads one hub process keeps at most. */

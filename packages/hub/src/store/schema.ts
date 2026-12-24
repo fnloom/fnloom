@@ -87,6 +87,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   llmInteractions: [['queuedAt'], ['turn'], ['run'], ['session', 'queuedAt'], ['status']],
   // and the resources list newest first
   resources: [['system'], ['seenAt']],
+  // what uses a file, and the files something uses (`fileVisible`)
+  fileUses: [['uri'], ['kind', 'holder']],
   sections: [['uri', 'version']],
   index: [['kind'], ['system'], ['embedder'], ['embedder', 'kind', 'parent']],
   notifications: [['user', 'createdAt'], ['user', 'read'], ['user', 'key', 'read']],
@@ -212,6 +214,8 @@ export const TABLE_JSON_INDEXES: { readonly [K in TableName]?: ReadonlyArray<Jso
     // the planner's injected items, of every system
     { column: 'decl', path: '$.inject' },
   ],
+  // the kept files that hold some content (`resources/ownership.ts`)
+  resources: [{ column: 'raw', path: '$.hash' }],
 };
 
 /** The columns of one table: field name → how it is stored. */

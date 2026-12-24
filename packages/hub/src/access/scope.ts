@@ -1,8 +1,9 @@
 /**
  * One person's view of visibility: the stored rows, the groups they are in and their per-person connections, checked
- * without further reads.
+ * without further reads. Only a file the hub keeps is asked of the database (`seesUri`): files are many, and each says
+ * who sees it on its own record.
  */
-import { ADMIN_TAG, accessKey, seesOrigin, splitName, SystemName, type QualifiedName, type SessionId, type AccessRecord, type AccessTarget, type ActorId, type Sharing, type ShareRule, type Json } from '@fnloom/core';
+import { ADMIN_TAG, HUB_RESOURCE_ROOT, accessKey, seesOrigin, splitName, SystemName, type QualifiedName, type SessionId, type AccessRecord, type AccessTarget, type ActorId, type Sharing, type ShareRule, type Json } from '@fnloom/core';
 import type { AccessScope, ConnectionGate, ContextRef, FnConnection, FnRef, TypeRef } from './index.ts';
 import type { Viewer } from '../store/visibility.ts';
 
@@ -38,6 +39,8 @@ export interface ScopeParts {
   readonly contextGroups?: (record: ContextRef) => boolean;
   /** The same rules for the database (`AccessScope.viewer`). */
   readonly viewer?: Viewer | undefined;
+  /** Which of these files the hub keeps the person sees (`filesSeen`). Absent (a scope made without the store): none. */
+  readonly files?: (uris: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
 /** A person's scope over the rows as they were when it was made. */
@@ -91,10 +94,21 @@ export class ActorScope implements AccessScope {
   seesContext(record: ContextRef): boolean {
     if (!this.seesSystem(record.system) || !this.sees({ kind: 'context', context: record.name })) return false;
     if (!this.admin && this.#parts.contextGroups?.(record) === false) return false;
-    return record.origin?.type !== 'resource' || this.seesUri(record.origin.uri);
+    return record.origin?.type !== 'resource' || this.seesRoot(record.origin.uri);
   }
 
-  seesUri(uri: string): boolean {
+  async seesUri(uri: string): Promise<boolean> {
+    return (await this.seesUris([uri])).has(uri);
+  }
+
+  async seesUris(uris: readonly string[]): Promise<ReadonlySet<string>> {
+    if (this.admin) return new Set(uris);
+    const kept = uris.filter((uri) => uri.startsWith(HUB_RESOURCE_ROOT));
+    const files = kept.length === 0 ? new Set<string>() : await this.#parts.files?.(kept) ?? new Set<string>();
+    return new Set(uris.filter((uri) => (uri.startsWith(HUB_RESOURCE_ROOT) ? files.has(uri) : this.seesRoot(uri))));
+  }
+
+  seesRoot(uri: string): boolean {
     if (this.admin) return true;
     const system = this.#parts.systemOf(uri);
     if (system !== undefined && !this.seesSystem(system)) return false;

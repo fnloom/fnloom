@@ -25,6 +25,7 @@ import type {
   SessionId, ContextProposalId, ForgetResult, RememberResult, ContextGroupId, ContextSourceId, NewContextStatus,
 } from '@fnloom/core';
 import type { PrimaryText } from '../index/index.ts';
+import type { FileUses } from './uses.ts';
 import type { ContextQuestions } from '../questions/index.ts';
 import type { ContextOwnership } from '../context-owners/service.ts';
 import type { ContextSweeper } from '../context-owners/sweep.ts';
@@ -47,7 +48,11 @@ export interface Asking {
 /** The hub's own resources under `hub://resources/`. */
 export interface ResourceLibrary {
   /** A URL (through the web system when it is connected, a plain fetch otherwise) or uploaded content into a hub resource. */
-  import(args: ResourceImportArgs, who: Asking): Promise<ResourceRecord>;
+  /**
+   * `trusted`: the content was handed over by the hub's own code or a system, not named by a person or a model, so it
+   * isn't checked as theirs to give.
+   */
+  import(args: ResourceImportArgs, who: Asking, options?: { readonly trusted?: boolean }): Promise<ResourceRecord>;
   /** A fn's output (an attachment, a generated image, a recording) kept as a hub resource. */
   keep(input: { content: ContentRef; name: string; run: RunId; fn: QualifiedName }): Promise<ResourceRecord>;
   /**
@@ -58,12 +63,11 @@ export interface ResourceLibrary {
   rename(uri: ResourceUri, name: string, who: Asking): Promise<ResourceRecord>;
   /** Hub resources only; refused with the count of what still refers to it unless nothing does. */
   remove(uri: ResourceUri, who: Asking): Promise<{ deleted: boolean; referencedBy: number }>;
-  /** Every resource the hub knows (hub and system ones), with the facets of one grouping. */
   /**
-   * A page of the resources `visible` lets through (the asker's access, and an MCP's reach), with the groups' counts
-   * over those alone.
+   * A page of the resources the hub knows (hub and system ones) that `seen` lets through (the asker's access, and an
+   * MCP's reach; asked for many at once), with the groups' counts over those alone.
    */
-  browse(query: ResourceQuery, who: Asking, visible: (uri: string) => boolean): Promise<ResourcePage>;
+  browse(query: ResourceQuery, who: Asking, seen: (uris: readonly string[]) => Promise<ReadonlySet<string>>): Promise<ResourcePage>;
 }
 
 /** Converting raw content with `@aeye/resources` (the shared registry). A seam for tests. */
@@ -203,6 +207,8 @@ export interface ContextLibrary {
 /** The resources module's services (`HubServices.resources`). */
 export interface ResourceServices {
   readonly library: ResourceLibrary;
+  /** What people's files are used in: who else sees them follows it (`uses.ts`). */
+  readonly uses: FileUses;
   readonly forms: FormService;
   readonly reader: ResourceReader;
   readonly content: MessageContent;

@@ -43,7 +43,7 @@ export function findPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
         return hover === undefined ? {} : { hover };
       },
       resource: async ({ data, user, signal }) => {
-        if (!(await hub.access.scope(user.id)).seesUri(data.uri)) { throw reject(404, 'NO_RESOURCE', `there is no resource ${data.uri}`); }
+        if (!(await (await hub.access.scope(user.id)).seesUri(data.uri))) { throw reject(404, 'NO_RESOURCE', `there is no resource ${data.uri}`); }
         return link.resources.read(data.uri, data.want, signal);
       },
     }));
