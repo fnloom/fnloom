@@ -4,9 +4,10 @@
  * side of a split slide, inline sizes), and its own background, dimming, text colour and alignment. Worked out from
  * the slide's Markdown tree without changing it, so one parse serves every format.
  */
+import type { ChartGround } from '@fnloom/system-widgets';
 import type { Heading, Image, RootContent, Table } from 'mdast';
 import {
-  boxOpen, isBoxClose, readFill, readPictureAlt, readSlideBackground, slideLook, tableLookOf,
+  boxColors, boxOpen, calloutColors, isBoxClose, mix, readFill, readPictureAlt, readSlideBackground, slideLook, tableLookOf,
   type CalloutKind, type Fill, type Look, type PictureSpec, type SlideAlign, type SlideSide, type TableLook,
 } from '../../shared/deck-look.ts';
 import { calloutOf } from '../markdown/directives.ts';
@@ -124,6 +125,31 @@ export function segmentsOf(nodes: readonly RootContent[]): Segment[] {
   // a panel left open ends with its column
   if (box !== undefined) { out.push({ kind: 'box', tone: box.tone, inner: flatSegments(box.nodes) }); }
   return out;
+}
+
+/** The colours a chart takes from what is behind it. */
+function groundOn(background: string, text: string): ChartGround {
+  return { background, text, muted: mix(text, background, 0.35), grid: mix(background, text, 0.22) };
+}
+
+/**
+ * What each chart of a slide stands on, by its fence's offset: the slide, or the panel or callout it is in. A slide
+ * with a picture behind it gives none, so a chart there keeps white paper of its own and can be read on any picture.
+ */
+export function chartGrounds(design: SlideDesign, look: Look, comparison: boolean): Map<number, ChartGround> {
+  const grounds = new Map<number, ChartGround>();
+  if (design.backdrop !== undefined) { return grounds; }
+  const visit = (segments: readonly Segment[], ground: ChartGround): void => {
+    for (const segment of segments) {
+      if (segment.kind === 'box') { const { fill, text } = boxColors(segment.tone, look); visit(segment.inner, groundOn(fill, text)); continue; }
+      const on = segment.kind === 'callout' ? groundOn(calloutColors(segment.callout, look).fill, look.text) : ground;
+      for (const node of walkTree({ type: 'root', children: segmentNodes([segment]) })) {
+        if (node.type === 'code' && node.lang === 'widget') { grounds.set(node.position?.start.offset ?? -1, on); }
+      }
+    }
+  };
+  for (const column of design.columns) { visit(column, groundOn(comparison ? look.code : look.base, look.text)); }
+  return grounds;
 }
 
 /** Every node of some segments, in order (for counting pictures and the like). */

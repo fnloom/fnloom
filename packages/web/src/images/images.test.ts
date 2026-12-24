@@ -398,6 +398,25 @@ describe('the app\'s picture', () => {
     expect(wrapper.get('.opener').attributes('aria-label')).toBe('Open picture: cat.png, 1 mark');
   });
 
+  it('asks again for a hub picture that did not arrive, and says so when it never does', async () => {
+    vi.useFakeTimers();
+    try {
+      const resolve = vi.fn(() => Promise.resolve('https://hub.test/dl/cat.png'));
+      const wrapper = mount(defineComponent({ setup() { provide(IMAGE_RESOLVER, resolve); return () => h(UiImage, { src: CAT, where: 'page' }); } }));
+      await vi.advanceTimersByTimeAsync(0);
+      for (const wait of [1000, 3000, 8000]) {
+        await wrapper.get('img').trigger('error');
+        expect(wrapper.find('.placeholder').exists()).toBe(true);
+        await vi.advanceTimersByTimeAsync(wait);
+        expect(wrapper.find('img').exists()).toBe(true);
+      }
+      expect(resolve).toHaveBeenCalledTimes(4);
+      await wrapper.get('img').trigger('error');
+      expect(wrapper.text()).toContain('The picture couldn\'t be loaded');
+      wrapper.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('draws plain with actions off: no corner menu', () => {
     const wrapper = mount(defineComponent({ render: () => h(UiImage, { src: 'x.png', where: 'page', actions: false }) }));
     expect(wrapper.find('[data-testid=image-menu]').exists()).toBe(false);

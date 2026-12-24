@@ -46,7 +46,8 @@ const chosen = defineModel<VisualChoice | undefined>('choice', { default: undefi
 const emit = defineEmits<{ copied: [ok: boolean]; drill: [row: number]; range: [range: VisualRange]; item: [value: string] }>();
 const slots = defineSlots<{ context?: () => unknown; lead?: () => unknown; tools?: () => unknown; settings?: (props: { close: () => void }) => unknown }>();
 
-const palette = usePalette();
+const root = ref<HTMLElement | null>(null);
+const palette = usePalette(root);
 const every = computed(() => [...props.visuals, ...props.others.filter((o) => !props.visuals.some((v) => v.visual.name === o.visual.name))]);
 const shown = computed(() => chosenVisual(every.value, chosen.value));
 const optionOf = (v: RankedVisual): SegmentOption<string> => ({ value: v.visual.name, label: v.visual.label, icon: v.visual.icon });
@@ -136,7 +137,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', onKey); });
 </script>
 
 <template>
-  <div class="result" :class="{ full }" data-testid="result-view" :data-visual="shown?.ranked.visual.name" :data-style="shown?.style" :role="full ? 'dialog' : undefined" :aria-label="full ? title : undefined">
+  <div ref="root" class="result" :class="{ full }" data-testid="result-view" :data-visual="shown?.ranked.visual.name" :data-style="shown?.style" :role="full ? 'dialog' : undefined" :aria-label="full ? title : undefined">
     <div class="tools">
       <div v-if="slots.context || slots.lead" class="context">
         <slot name="context" />

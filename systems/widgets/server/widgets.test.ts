@@ -198,6 +198,12 @@ describe('save_widget', () => {
     const first = await kit.call('save_widget', { name: 'tasks_by_stage', description: 'Tasks by stage.', spec: SPEC });
     expect(first.result).toEqual({ fn: 'widgets/tasks_by_stage', version: 1, created: true });
     expect(kit.hub.fns.kept.get('widgets/tasks_by_stage')?.saved).toMatchObject({ kind: WIDGET_KIND, share: { visibility: 'private', with: [] } });
+    // a chart's look with only some of its parts is kept as it is
+    const [chart, ...rest] = SPEC.visuals;
+    if (chart === undefined) { throw new Error('no chart'); }
+    const look = { axis: { format: '0%' } };
+    const styled = await kit.call('save_widget', { name: 'tasks_styled', description: 'With a look.', spec: { ...SPEC, visuals: [{ ...chart, options: look }, ...rest] } });
+    expect(styled.result).toMatchObject({ fn: 'widgets/tasks_styled', created: true });
     const second = await kit.call('save_widget', { name: 'tasks_by_stage', description: 'Again.', spec: SPEC });
     expect(second.result.fn).toBe('widgets/tasks_by_stage_2');
     const changed = await kit.call('save_widget', { name: 'tasks_by_stage', description: 'As a pie.', spec: SPEC, replace: 'widgets/tasks_by_stage' });

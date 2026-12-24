@@ -1,7 +1,7 @@
 /**
  * The chart palette: the `--chart-1` … `--chart-8` tokens and the text, grid, surface, ok and danger colours of the theme shown,
  * resolved to colours ECharts can read (it parses hex and rgb, not `oklch()` or `light-dark()`). Read once per theme
- * change by `usePalette`; every chart is drawn from the value it gets, never from the DOM, so a test passes a fixed one.
+ * change by `usePalette`, where the chart stands (a slide has colours of its own); every chart is drawn from the value it gets, never from the DOM, so a test passes a fixed one.
  */
 import { CHART_PALETTE_SIZE } from '@fnloom/core';
 import type { VisualPalette } from '@fnloom/sdk';
@@ -59,15 +59,16 @@ export function chartColor(css: string): string {
 }
 
 /**
- * The palette of the theme shown: each token resolved through a hidden probe's `color` (custom properties hold
+ * The palette of the theme shown at `at` (the page, or an element with colours of its own, a slide): each token resolved through a hidden probe's `color` (custom properties hold
  * `light-dark()` unresolved), falling back on the light palette for any token the page lacks.
  */
-export function readPalette(doc: Document = document): ChartPalette {
+export function readPalette(doc: Document = document, at: HTMLElement = doc.body): ChartPalette {
   const view = doc.defaultView;
   if (view === null) { return LIGHT_PALETTE; }
+  const scheme = view.getComputedStyle(at).colorScheme;
   const probe = doc.createElement('span');
   probe.style.display = 'none';
-  doc.body.append(probe);
+  at.append(probe);
   const read = (token: string, fallback: string): string => {
     probe.style.color = '';
     probe.style.color = `var(${token})`;
@@ -79,19 +80,19 @@ export function readPalette(doc: Document = document): ChartPalette {
       series: SERIES_TOKENS.map((token, i) => read(token, LIGHT_PALETTE.series[i] ?? LIGHT_PALETTE.text)),
       text: read('--text', LIGHT_PALETTE.text), muted: read('--text-dim', LIGHT_PALETTE.muted), grid: read('--border', LIGHT_PALETTE.grid),
       surface: read('--surface', LIGHT_PALETTE.surface), up: read('--ok', LIGHT_PALETTE.up), down: read('--danger', LIGHT_PALETTE.down),
-      font: view.getComputedStyle(doc.body).fontFamily || LIGHT_PALETTE.font, dark: isDark(doc),
+      font: view.getComputedStyle(at).fontFamily || LIGHT_PALETTE.font, dark: scheme === 'dark' || (scheme !== 'light' && isDark(doc)),
     };
   } finally {
     probe.remove();
   }
 }
 
-/** The palette of the theme shown, read again when the app's theme or the device's preference changes. */
-export function usePalette(): Readonly<Ref<ChartPalette>> {
+/** The palette of the theme shown where `at` stands (else the page's), read again when the app's theme or the device's preference changes. */
+export function usePalette(at?: Readonly<Ref<HTMLElement | null>>): Readonly<Ref<ChartPalette>> {
   const palette = shallowRef<ChartPalette>(LIGHT_PALETTE);
   let observer: MutationObserver | undefined;
   let media: MediaQueryList | undefined;
-  const update = (): void => { palette.value = readPalette(); };
+  const update = (): void => { palette.value = readPalette(document, at?.value ?? document.body); };
   onMounted(() => {
     update();
     observer = new MutationObserver(update);

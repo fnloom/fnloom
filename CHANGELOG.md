@@ -104,10 +104,33 @@ same version.
   formulas made plain text, pictures taken from beside the text and tables whose merged cells may stand apart, and under
   **Check against the file** names what no PDF tells (highlights, underlines, the colour of single words, text boxes).
 - **Letters the hub can't draw are said**: Chinese, Japanese, Korean, Thai and other scripts need a font on the machine
-  the hub runs on for Pages, PDF and pictures; an import whose letters would be empty boxes there says which.
+  the hub runs on for Pages, PDF and pictures; an import whose letters would be empty boxes there says which (decks and sheets too).
 - **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
   so and what to do.
 - A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).
+- **PowerPoint and OpenDocument presentations become decks** (`.pptx`, `.potx`, `.odp`): titles, bullets with their levels,
+  tables, pictures (large ones beside or behind the text), speaker notes, links, sections and slide size, with the theme's
+  colours, fonts, logo and footer as the deck's own. Their charts are drawn over a new sheet that holds the numbers.
+  Undo takes the deck and the sheet away.
+- **Spreadsheets keep their charts, tables and rules** (`.xlsx`, `.xlsm`, `.xltx`): charts become ours, over the same cells
+  where they can be, else over a sheet of formulas; tables, colours that follow the values, input limits and theme
+  colours come along, and a formula our engine can't work out keeps its last value. **OpenDocument spreadsheets**
+  (`.ods`) come with values, formulas, merges, formats, names, notes, dropdowns and charts. Old `.xls` and binary `.xlsb`
+  files say to save them as `.xlsx`.
+- **A sheet's charts are in its Excel file**, as Excel's own over the same cells, in their kind, colours, axis and labels, so
+  they follow the numbers there and come back when the file is imported (a waterfall and a pareto as plain columns).
+- **Charts on a dark deck are drawn on the slide's background**, with axes, legends and captions that read there, in PDF,
+  PNG, PowerPoint and HTML; they stood in a white box.
+- A deck's tables are as wide as the slide in every format, their columns sized by what they hold; and slide titles have
+  more room under them where the slide has it to spare.
+- **`titleColor`** in a deck's look (`artifacts/deck_style`) gives the slide titles a colour of their own; imported decks keep
+  theirs. An import also says when a background became one colour in place of a gradient, picture or pattern.
+- An import of a presentation names the shapes without words it leaves out, and under **Check against the file** the slides
+  drawn with boxes of their own; one of a spreadsheet names there the formulas that come to something else than the file says.
+- A chart fence takes `"asOf": false`, which leaves out the "data as of" line; imported charts have it.
+- A deck exported to PowerPoint has real title placeholders (its outline view and screen readers find them), and its
+  pictures carry their descriptions.
+- A sheet's chart whose first column is years or dates is drawn as a chart; it was drawn as a table.
 - Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
 
 ### Artifacts: templates
@@ -154,6 +177,13 @@ same version.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.
+- **Uploads on the Artifacts page are read.** A system couldn't read a file the hub keeps, so every upload there failed;
+  now it can, for the person whose run asks and only what they may read. An upload the hub is too busy for is sent again.
+- **A chart whose look sets only some of its parts is drawn**; it showed an error.
+- **Charts on the page**: a sheet's charts have their titles, and one on a slide takes the slide's colours and size, where a
+  light slide in the dark app had pale labels and a phone showed only its top.
+- An email address in angle brackets is a link in a chat and on a slide, where the brackets showed.
+- What a fn refuses on a system's page is said in its own words, and a hub picture that didn't arrive is asked for again.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
 
 ## 0.14.3 (2026-12-23)

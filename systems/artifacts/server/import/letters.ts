@@ -1,5 +1,5 @@
 /**
- * Whether the letters of an imported document can be drawn here. Our own fonts hold Latin, Greek and Cyrillic; for any
+ * Whether the letters of an imported file can be drawn here. Our own fonts hold Latin, Greek and Cyrillic; for any
  * other script Typst takes a font of the machine the hub runs on, which a desktop has and a bare server or container
  * hasn't: its letters are then empty boxes in the pages, the PDF and the pictures. So the letters are set once and
  * looked at. The View and a Word file use the fonts of whoever opens them.
@@ -38,10 +38,17 @@ export async function undrawable(text: string, compile: (source: string) => Prom
   return found.filter((_one, index) => [...glyphsOf(pages[index] ?? '')].some((glyph) => boxes.has(glyph))).map(({ name }) => name);
 }
 
-/** What a document's report says of letters that can't be drawn here. */
-export async function lettersReport(text: string): Promise<ImportReport> {
+/** Where an artifact's letters are drawn with the machine's fonts, and where with those of whoever opens it. */
+const DRAWN = {
+  document: 'in Pages, the PDF and pictures (View and Word use your own fonts)',
+  deck: 'in the PDF and pictures (the slides here and PowerPoint use your own fonts)',
+  sheet: 'in its pictures (the grid and Excel use your own fonts)',
+} as const;
+
+/** What an import's report says of letters that can't be drawn here. */
+export async function lettersReport(text: string, kind: keyof typeof DRAWN = 'document'): Promise<ImportReport> {
   const report = new ReportBuilder();
   const missing = await undrawable(text);
-  report.add('approximated', 'letters', { count: missing.length, how: 'the machine the hub runs on has no font for it, so its letters are empty boxes in Pages, the PDF and pictures (View and Word use your own fonts)', where: missing });
+  report.add('approximated', 'letters', { count: missing.length, how: `the machine the hub runs on has no font for it, so its letters are empty boxes ${DRAWN[kind]}`, where: missing });
   return report.done();
 }

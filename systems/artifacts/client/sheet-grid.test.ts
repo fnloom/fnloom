@@ -116,6 +116,14 @@ describe('the sheet grid draws a sheet\'s looks', () => {
   });
 });
 
+describe('the sheet grid\'s charts', () => {
+  it('names each chart above it', () => {
+    const book: Workbook = { sheets: [{ name: 'S', cells: { A1: 'Item', B1: 'Cost', A2: 'Rent', B2: 5 }, charts: [{ title: 'Costs', range: 'A1:B2', type: 'bar' }] }] };
+    const grid = mount(SheetGrid, { props: { source: writeWorkbook(book), id: 'rec_1', widget: vi.fn(() => new Promise<never>(() => undefined)) } });
+    expect(grid.get('.chart-title').text()).toBe('Costs');
+  });
+});
+
 describe('the library reads a sheet\'s rule looks', () => {
   it('asks artifacts/sheet_looks and gives its cells, or a problem', async () => {
     const readFn = vi.fn((call: { fn: QualifiedName; args: Json }) => Promise.resolve<Json>(JSON.stringify(call.args).includes('Bad') ? { nope: true } : { sheet: 'S', cells: [{ cell: 'A1', fill: '#ffffff' }] }));

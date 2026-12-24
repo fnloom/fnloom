@@ -7,8 +7,9 @@
  * same markup on pages of automatic height to say which slides are too full and by how much.
  */
 import type { Root, RootContent, Table } from 'mdast';
-import { boxColors, calloutColors, panelLook, resolveLook, type Fill, type Look } from '../../shared/deck-look.ts';
+import { boxColors, calloutColors, mix, panelLook, resolveLook, titleOn, type Fill, type Look } from '../../shared/deck-look.ts';
 import { parseSlide, walkTree, type ParsedDoc } from '../markdown/parse.ts';
+import { contentWidths, gridOf } from '../markdown/tables.ts';
 import { str, typstBody, type Asset, type DocAssets } from '../markdown/typst.ts';
 import { compileTypst } from '../render/offload.ts';
 import { shadowName, TypstFailed } from '../render/typst.ts';
@@ -115,26 +116,40 @@ export function deckPreamble(front: DeckFront, measure: boolean): string {
 /** The table fill the documents' converter writes, which slides replace with their look's. */
 const DOC_TABLE_FILL = 'fill: (_, y) => if y == 0 { luma(240) },';
 
-/** Markup of some nodes, tables given the look's header fill. */
-function markupOf(nodes: RootContent[], assets: DocAssets, problems: string[], look: Look): string {
+/** How the documents' converter writes a drawing's caption, which slides give their own secondary colour. */
+const DOC_CAPTION = '#text(size: 0.85em, fill: luma(90))';
+
+/**
+ * Some nodes through the documents' own converter, their tables as wide as the room they have: columns share it by what
+ * they hold (`contentWidths`), as the PowerPoint and HTML files draw them.
+ */
+function bodyOf(nodes: RootContent[], assets: DocAssets, problems: string[]): string {
   const tree: Root = { type: 'root', children: nodes };
   const out = typstBody(tree, assets);
   problems.push(...out.problems);
-  return out.source.split(DOC_TABLE_FILL).join(`fill: (_, y) => if y == 0 { ${rgb(look.code)} },`);
+  const tables = [...walkTree(tree)].filter((node) => node.type === 'table');
+  let at = 0;
+  return out.source.replace(/#table\(\n {2}columns: \d+,/g, (whole) => {
+    const table = tables[at];
+    at += 1;
+    return table === undefined ? whole : `#table(\n  columns: (${contentWidths(gridOf(table)).map((width) => `${String(Math.round(width * 10_000) / 100)}fr`).join(', ')},),`;
+  });
+}
+
+/** Markup of some nodes, tables given the look's header fill. */
+function markupOf(nodes: RootContent[], assets: DocAssets, problems: string[], look: Look): string {
+  return bodyOf(nodes, assets, problems).split(DOC_TABLE_FILL).join(`fill: (_, y) => if y == 0 { ${rgb(look.code)} },`).split(DOC_CAPTION).join(`#text(size: 0.85em, fill: ${rgb(look.dim)})`);
 }
 
 /** A table in one of the looks. */
 function tableMarkup(node: Table, look: Look, kind: string, assets: DocAssets, problems: string[]): string {
-  const tree: Root = { type: 'root', children: [node] };
-  const out = typstBody(tree, assets);
-  problems.push(...out.problems);
   const fill = {
     striped: `fill: (_, y) => if y == 0 { ${rgb(look.code)} } else if calc.even(y) { ${rgb(look.stripe)} },\n  stroke: (_, y) => if y == 0 { (bottom: 1pt + ${rgb(look.rule)}) } else { none },`,
     minimal: `fill: none,\n  stroke: (_, y) => if y == 0 { (bottom: 1.2pt + ${rgb(look.text)}) } else { (bottom: 0.5pt + ${rgb(look.rule)}) },`,
     grid: `fill: (_, y) => if y == 0 { ${rgb(look.code)} },\n  stroke: 0.9pt + ${rgb(look.rule)},`,
     'accent-header': `fill: (_, y) => if y == 0 { ${rgb(look.accent)} },\n  stroke: 0.5pt + ${rgb(look.rule)},`,
   }[kind] ?? `fill: (_, y) => if y == 0 { ${rgb(look.code)} },`;
-  const table = out.source.split(DOC_TABLE_FILL).join(fill);
+  const table = bodyOf([node], assets, problems).split(DOC_TABLE_FILL).join(fill);
   return kind === 'accent-header' ? `#[#show table.cell.where(y: 0): set text(fill: ${rgb(look.onAccent)})\n${table}]` : table;
 }
 
@@ -151,7 +166,7 @@ function segmentsMarkup(segments: readonly Segment[], look: Look, assets: DocAss
       }
       case 'box': {
         const colors = boxColors(segment.tone, look);
-        const inner = panelLook(look, colors);
+        const inner = { ...panelLook(look, colors), dim: mix(colors.text, colors.fill, 0.35) };
         const links = inner.accent === look.accent ? '' : `#show link: set text(fill: ${rgb(inner.accent)})\n`;
         return `#block(width: 100%, fill: ${rgb(colors.fill)}, radius: 8pt, inset: 14pt)[#set text(fill: ${rgb(colors.text)})\n${links}${segmentsMarkup(segment.inner, inner, assets, problems)}]`;
       }
@@ -173,15 +188,21 @@ function comparisonColumn(segments: readonly Segment[], look: Look, assets: DocA
   return `#block(width: 100%, fill: ${rgb(look.code)}, radius: 8pt, inset: 12pt)[\n${band}\n${segmentsMarkup(rest, look, assets, problems)}\n]`;
 }
 
-/** A slide's markup (without the block around it). */
-export function slideMarkup(slide: Slide, design: SlideDesign, front: DeckFront, assets: DocAssets, problems: string[]): string {
+/** The least room between a slide's title and what is under it, and the room it has when the slide isn't full, in points. */
+const TITLE_GAP = 16;
+const TITLE_GAP_ROOMY = 30;
+/** What the last line's letters reach under it, which a block's height leaves out. */
+const TAILS = 8;
+
+/** A slide's markup (without the block around it); `gap` is the room under its title, as Typst. */
+export function slideMarkup(slide: Slide, design: SlideDesign, front: DeckFront, assets: DocAssets, problems: string[], gap = `${String(TITLE_GAP)}pt`): string {
   const look = designLook(lookOf(front), design);
   const title = design.title === undefined ? '' : markupOf([{ type: 'paragraph', children: design.title.children }], assets, problems, look);
   const columns = design.columns.map((column) => segmentsMarkup(column, look, assets, problems));
   const body = columns.join('\n\n');
   const heading = fonts(look.heading.typst);
-  const titleColor = design.color === undefined ? look.accent : look.text;
-  const titleBlock = title === '' ? '' : `#block(width: 100%, below: 16pt)[#text(font: ${heading}, size: ${sized(32, look)}, weight: "bold", fill: ${rgb(titleColor)})[${title}]]\n`;
+  const titleColor = titleOn(look, design.color);
+  const titleBlock = title === '' ? '' : `#block(width: 100%, below: ${gap})[#text(font: ${heading}, size: ${sized(32, look)}, weight: "bold", fill: ${rgb(titleColor)})[${title}]]\n`;
   const side = design.align === 'center' ? 'center' : 'left';
   const grid = (count: number, cells: string[]) => `#grid(columns: (${Array.from({ length: count }, () => '1fr').join(', ')}), column-gutter: ${String(GUTTER)}pt, ${cells.map((cell) => `[\n${cell}\n]`).join(', ')})`;
   let markup: string;
@@ -368,7 +389,12 @@ export function deckTypst(front: DeckFront, slides: readonly TypstSlide[], deck:
   const problems: string[] = [];
   const pages = slides.map(({ slide, design, assets, pictures }) => {
     const span = textSpan(front.size, design);
-    const inner = `#block(width: ${String(span.width)}pt, height: ${String(room.height)}pt, clip: true, breakable: false)[\n${slideMarkup(slide, design, front, assets, problems)}\n]`;
+    const titled = design.title !== undefined && !['title', 'title-image', 'section', 'big-number'].includes(slide.layout);
+    const box = `block(width: ${String(span.width)}pt, height: ${String(room.height)}pt, clip: true, breakable: false`;
+    // a title has PowerPoint's room under it, as far as the slide has any left: a full one keeps the least, which the check measures
+    const inner = titled
+      ? `#context {\n  let slide(gap) = [\n${slideMarkup(slide, design, front, assets, problems, 'gap')}\n]\n  let left = ${String(room.height - TAILS)}pt - measure(block(width: ${String(span.width)}pt, slide(${String(TITLE_GAP)}pt))).height\n  ${box}, slide(${String(TITLE_GAP)}pt + calc.max(0pt, calc.min(${String(TITLE_GAP_ROOMY - TITLE_GAP)}pt, left))))\n}`
+      : `#${box})[\n${slideMarkup(slide, design, front, assets, problems)}\n]`;
     const placed = span.offset > 0 ? `#pad(left: ${String(span.offset)}pt)[${inner}]` : inner;
     return `#page(${pageArgs(front, slide, design, pictures, deck)})[\n${placed}\n]`;
   });

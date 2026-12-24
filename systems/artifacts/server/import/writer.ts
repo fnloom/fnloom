@@ -5,7 +5,7 @@
  */
 import type { ArtifactKind } from '../../shared/types.ts';
 import type { CommentsMode, ImportReport } from './report.ts';
-import type { ImportContent, ImportTree } from './tree.ts';
+import type { ChartBlock, ImportContent, ImportTree } from './tree.ts';
 
 /** What a writer is told beside the tree. */
 export interface WriteOptions {
@@ -13,6 +13,8 @@ export interface WriteOptions {
   readonly pictureUri: (id: string) => string | undefined;
   /** Whether comments become `> [!note]` callouts, report lines (see `reportComments`) or nothing. */
   readonly comments: CommentsMode;
+  /** Where the numbers of a deck's chart are, in a sheet artifact; undefined when they are in none, and it is written as a table. */
+  readonly chartRange?: (chart: ChartBlock, title: string) => { readonly sheet: string; readonly range: string } | undefined;
 }
 
 /** What a writer gives: the artifact's source, and the tree's report with what this format couldn't say added. */

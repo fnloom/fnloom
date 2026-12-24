@@ -129,7 +129,8 @@ function namesColumns(table: Table): boolean {
 export function tableNodes(table: Table, context: InlineContext, caption: Caption | undefined): RootContent[] {
   const { report } = context;
   const all = table.rows.length;
-  const header = table.header === 0 && namesColumns(table) ? 1 : table.header >= all ? Math.min(1, all - 1) : table.header > MAX_HEADER ? 1 : table.header;
+  // a slide has only Markdown's own table, whose first row is its header
+  const header = context.slide === true || (table.header === 0 && namesColumns(table)) ? 1 : table.header >= all ? Math.min(1, all - 1) : table.header > MAX_HEADER ? 1 : table.header;
   const { places, cut } = gridOf(table, header);
   report.add('approximated', 'table', { count: Math.min(1, cut), how: 'a cell merged from the header into the rows was parted' });
   let lined = false;
@@ -138,6 +139,7 @@ export function tableNodes(table: Table, context: InlineContext, caption: Captio
     const cells = row.filter((place): place is TableCell => typeof place === 'object');
     const bold = y < header && cells.every((cell) => cell.blocks.every((block) => block.kind === 'paragraph' && block.inlines.every(isBold)));
     return { type: 'tableRow', children: row.map((place) => {
+      if (context.slide === true && typeof place === 'string') { return { type: 'tableCell', children: [] }; }
       if (place === 'left') { return { type: 'tableCell', children: [raw('<')] }; }
       if (place === 'up') { return { type: 'tableCell', children: [raw('^')] }; }
       filled ||= place.fill !== undefined && y >= header;
@@ -155,6 +157,10 @@ export function tableNodes(table: Table, context: InlineContext, caption: Captio
     // Markdown's own header row stays empty when the table has none
     children: header === 0 ? [{ type: 'tableRow', children: Array.from({ length: table.columns }, () => ({ type: 'tableCell', children: [] })) }, ...rows] : rows,
   };
+  if (context.slide === true) {
+    report.add('approximated', 'table', { count: Number(merged), how: 'merged cells are parted, their words in the first' });
+    return [...(caption === undefined ? [] : [{ type: 'paragraph' as const, children: [{ type: 'strong' as const, children: [text(caption.text)] }] }]), node];
+  }
   if (!merged && widths === undefined && caption === undefined && header === 1) { return [node]; }
   return [{ type: 'containerDirective', name: 'table', attributes: { ...captionAttributes(caption), ...(widths === undefined ? {} : { widths }), ...(header === 1 ? {} : { header: String(header) }) }, children: [node] }];
 }

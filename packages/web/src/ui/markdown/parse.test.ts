@@ -39,6 +39,7 @@ describe('parseInline', () => {
     expect(parseInline('[docs](https://example.com/a "Title")')).toEqual([{ type: 'link', href: 'https://example.com/a', children: [text('docs')] }]);
     expect(parseInline('![logo](/img/logo.png)')).toEqual([{ type: 'image', src: '/img/logo.png', alt: 'logo' }]);
     expect(parseInline('<mailto:a@b.co>')).toEqual([{ type: 'link', href: 'mailto:a@b.co', children: [text('a@b.co')] }]);
+    expect(parseInline('<ops@example.com>')).toEqual([{ type: 'link', href: 'mailto:ops@example.com', children: [text('ops@example.com')] }]);
     expect(parseInline('see https://example.com/x.')).toEqual([text('see '), { type: 'link', href: 'https://example.com/x', children: [text('https://example.com/x')] }, text('.')]);
     expect(parseInline('[a [nested] b](/x)')).toEqual([{ type: 'link', href: '/x', children: [text('a [nested] b')] }]);
   });

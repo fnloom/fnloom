@@ -1,7 +1,7 @@
 import { BUILT_IN_ENTRIES, columnFacts, rankVisuals, type ResultColumn, type ResultTable } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { chartColor, LIGHT_PALETTE } from './palette.ts';
+import { chartColor, LIGHT_PALETTE, readPalette } from './palette.ts';
 import ValueVisual from './ValueVisual.vue';
 
 const col = (name: string, kind: ResultColumn['kind']): ResultColumn => ({ name, kind, nullable: true });
@@ -29,5 +29,16 @@ describe('the chart palette', () => {
     expect(chartColor('oklch(1 0 0)')).toBe('#ffffff');
     expect(chartColor('oklch(0 0 0 / 0.5)')).toBe('#00000080');
     expect(chartColor('rgb(1, 2, 3)')).toBe('rgb(1, 2, 3)');
+  });
+
+  it('is read where the chart stands: a slide has its own font and its own light or dark', () => {
+    const slide = document.createElement('div');
+    slide.style.fontFamily = 'Georgia';
+    slide.style.setProperty('color-scheme', 'dark');
+    document.body.append(slide);
+    expect(readPalette(document, slide)).toMatchObject({ font: 'Georgia', dark: true });
+    expect(readPalette().dark).toBe(false);
+    expect(slide.children).toHaveLength(0);
+    slide.remove();
   });
 });

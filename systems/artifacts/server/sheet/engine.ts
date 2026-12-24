@@ -18,7 +18,9 @@ import {
 } from '../../shared/sheet.ts';
 import { bordersOf, formatLayers, hiddenOf, layLook, linkTarget, mergeAreas, runsOf, sheetLooks, type CellLook, type Layer } from '../../shared/sheet-look.ts';
 import { numberFormat, type CellBorder } from '../../shared/sheet-style.ts';
-import { excelIconSets, readRules, withRules } from './rules.ts';
+import { ReportBuilder, reportResults, type Result } from '../import/report.ts';
+import { excelIconSets, readRules, withRules, type ResolveColour } from './rules.ts';
+import { chartNotes, chartParts } from './xlsx-charts.ts';
 import { addExtras, MAX_UNLOCKED_CELLS, readExtras, type SheetExtras } from './xlsx-extras.ts';
 
 /** IronCalc's cell type for an error value. */
@@ -314,11 +316,12 @@ export function xlsxNotes(book: Workbook): string[] {
   const notes: string[] = [];
   if (book.sheets.some((sheet) => (sheet.rules ?? []).some((entry) => entry.rule.kind === 'icons' && entry.rule.set === 'stars'))) { notes.push('Star icons are written as Excel\'s three-symbol icon set (Excel\'s basic icon sets have no stars).'); }
   if (book.sheets.some((sheet) => (sheet.validations ?? []).some((validation) => Array.isArray(validation.list) && validation.list.join(',').length > 255))) { notes.push('A dropdown list longer than 255 characters is left out of the XLSX: keep its items in a range and point the list at it.'); }
+  notes.push(...chartNotes(book));
   if (book.sheets.filter((sheet) => (sheet.tables ?? []).filter((table) => table.filter === true).length > 1).length > 0) { notes.push('A sheet has filter buttons on one range only in Excel: the first table with filter has them.'); }
   return notes;
 }
 
-/** The workbook as an XLSX file (with every formula's value cached, so viewers show numbers before recalculating). */
+/** The workbook as an XLSX file, its charts as Excel's own (with every formula's value cached, so viewers show numbers before recalculating). */
 export function toXlsx(book: Workbook): Uint8Array {
   const model = buildModel(book);
   model.evaluate();
@@ -329,7 +332,11 @@ export function toXlsx(book: Workbook): Uint8Array {
     saver.saveToXlsx(file);
     return new Uint8Array(readFileSync(file));
   });
-  return addExtras(bytes, book.sheets.map(extrasOf), PLAIN_WIDTH);
+  const evaluated = book.sheets.some((sheet) => (sheet.charts ?? []).length > 0) ? evaluate(book) : undefined;
+  return addExtras(bytes, book.sheets.map((sheet) => {
+    const [extras, charts] = [extrasOf(sheet), evaluated === undefined ? [] : chartParts(evaluated, sheet)];
+    return charts.length === 0 ? extras : { ...extras, charts };
+  }), PLAIN_WIDTH);
 }
 
 /** An IronCalc border style as ours. */
@@ -341,11 +348,6 @@ function borderStyleOf(style: string): CellBorder['style'] {
   }
 }
 
-/** A colour IronCalc gives as #rrggbb (theme colours are left out). */
-function hexColour(color: unknown): string | undefined {
-  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : undefined;
-}
-
 /** Our font of a font name, or undefined when it is the workbook's own. */
 function fontOf(name: string, plain: string): CellFormat['font'] {
   if (name === plain || name === '') { return undefined; }
@@ -355,7 +357,7 @@ function fontOf(name: string, plain: string): CellFormat['font'] {
 }
 
 /** Our format of an IronCalc style, keeping only what differs from a plain cell (`plain`, the workbook's default). */
-function formatOf(style: CellStyle, plain?: CellStyle): CellFormat {
+function formatOf(style: CellStyle, hexColour: ResolveColour, plain?: CellStyle): CellFormat {
   const format: Record<string, unknown> = {};
   if (style.num_fmt !== '' && style.num_fmt.toLowerCase() !== 'general') { format['format'] = style.num_fmt; }
   if (style.font.b) { format['bold'] = true; }
@@ -365,8 +367,9 @@ function formatOf(style: CellStyle, plain?: CellStyle): CellFormat {
   if (plain !== undefined && style.font.sz !== plain.font.sz && style.font.sz >= 6 && style.font.sz <= 48) { format['size'] = style.font.sz; }
   const font = plain === undefined ? undefined : fontOf(style.font.name, plain.font.name);
   if (font !== undefined) { format['font'] = font; }
-  if (typeof style.font.color === 'string' && !/^#0{6}$/.test(style.font.color)) { format['color'] = style.font.color; }
-  if (typeof style.fill.color === 'string' && style.fill.color.toUpperCase() !== '#FFFFFF') { format['fill'] = style.fill.color; }
+  const [color, fill] = [hexColour(style.font.color), hexColour(style.fill.color)];
+  if (color !== undefined && color !== '#000000' && color !== hexColour(plain?.font.color)) { format['color'] = color; }
+  if (fill !== undefined && fill !== '#ffffff') { format['fill'] = fill; }
   const horizontal = style.alignment?.horizontal;
   if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') { format['align'] = horizontal; }
   const vertical = style.alignment?.vertical;
@@ -427,8 +430,11 @@ export function rangesOf(cells: ReadonlyArray<{ row: number; col: number; format
   return out;
 }
 
-/** An XLSX file read into a workbook, with what it left out. */
-export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } {
+/** The most cells of a sheet, formulas and rules an import names in its report. */
+const MAX_NAMED = 5;
+
+/** An XLSX file read into a workbook; what it kept and left out goes to `report`. */
+export function fromXlsx(bytes: Uint8Array, report = new ReportBuilder()): { book: Workbook } {
   return withTemp((folder) => {
     const file = join(folder, 'book.xlsx');
     writeFileSync(file, bytes);
@@ -436,7 +442,11 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
     model.evaluate();
     const user = UserModel.fromXlsx(file, 'en', 'UTC', 'en');
     const extras = readExtras(bytes);
-    const lost = ['Charts and pictures are not kept.'];
+    // a theme's colour, or one written with its own hash
+    const colour: ResolveColour = (color) => { const hex = color === undefined ? '' : typeof color === 'string' ? color : user.resolveColor(color); return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : undefined; };
+    const unread: string[] = [];
+    const results: Result[] = [];
+    let formulas = 0;
     const props = model.getWorksheetsProperties();
     const sheets: SheetData[] = props.map((prop) => ({ name: prop.name, cells: {} }));
     const plains = props.map((_, index) => model.getCellStyle(index, MAX_ROW, MAX_COL));
@@ -448,13 +458,20 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
       const formula = model.getCellFormula(sheet, row, col);
       const value = model.getCellValue(sheet, row, col);
       let input: CellInput | undefined;
-      if (formula !== null && formula !== '') { input = formula.startsWith('=') ? formula : `=${formula}`; }
+      const kept = extras[sheet]?.cached.get(a1({ row, col }));
+      const type: number = model.getCellType(sheet, row, col);
+      if (formula !== null && formula !== '' && type === ERROR_TYPE && kept !== undefined) { input = kept; unread.push(`${target.name}!${a1({ row, col })}`); }
+      else if (formula !== null && formula !== '') {
+        input = formula.startsWith('=') ? formula : `=${formula}`; formulas += 1;
+        if (kept !== undefined) { results.push({ where: `${target.name}!${a1({ row, col })}`, held: kept, made: value }); }
+      }
       else if (typeof value === 'number' || typeof value === 'boolean') { input = value; }
       else if (typeof value === 'string' && value !== '') { input = /^[=']/.test(value) || parseNumber(value) !== undefined ? `'${value}` : value; }
       if (input !== undefined) { target.cells[a1({ row, col })] = input; }
-      const format = formatOf(model.getCellStyle(sheet, row, col), plains[sheet]);
+      const style = model.getCellStyle(sheet, row, col);
+      const format = formatOf(style, colour, plains[sheet]);
       // a link is drawn as one without a format of its own
-      if (linked[sheet]?.has(a1({ row, col })) === true && format.color?.toUpperCase() === LINK_COLOUR) { delete format.color; delete format.underline; }
+      if (linked[sheet]?.has(a1({ row, col })) === true && (typeof style.font.color !== 'string' || format.color?.toUpperCase() === LINK_COLOUR)) { delete format.color; delete format.underline; }
       const indent = extras[sheet]?.indent.get(a1({ row, col }));
       styledCells[sheet]?.push({ row, col, format: indent === undefined ? format : { ...format, indent: Math.min(indent, 10) } });
     }
@@ -489,9 +506,9 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
         links[a1({ row: link.row, col: link.column })] = link.type === 'External' ? link.target : link.location;
       }
       if (Object.keys(links).length > 0) { sheet.links = links; }
-      const ruled = readRules(user, index);
-      if (ruled.rules.length > 0) { sheet.rules = ruled.rules.slice(0, 200); }
-      if (ruled.lost.length > 0) { lost.push(`On ${sheet.name}, conditional formats with no rule here were left out: ${ruled.lost.slice(0, 5).join('; ')}.`); }
+      const ruled = readRules(user, index, colour);
+      if (ruled.rules.length > 0) { sheet.rules = ruled.rules.slice(0, 200); report.add('kept', 'rule', { count: sheet.rules.length }); }
+      report.add('dropped', 'rule', { count: ruled.lost.length + Math.max(0, ruled.rules.length - 200), how: 'of a kind we have none of', where: ruled.lost.slice(0, MAX_NAMED).map(({ range }) => `${sheet.name}!${range}`) });
       const extra = extras[index];
       if (extra !== undefined) {
         if (extra.merges.length > 0) { sheet.merges = extra.merges.slice(0, 1000); }
@@ -499,19 +516,28 @@ export function fromXlsx(bytes: Uint8Array): { book: Workbook; lost: string[] } 
         if (Object.keys(extra.notes).length > 0) { sheet.notes = extra.notes; }
         if (extra.filter !== undefined) { sheet.tables = [{ range: extra.filter, look: 'none', filter: true }]; }
         if (extra.protect !== undefined) { sheet.protect = extra.protect.editable.length === 0 ? {} : { editable: extra.protect.editable }; }
-        const tab = extra.tab ?? hexColour(props[index]?.color)?.toLowerCase();
+        const tab = extra.tab ?? colour(props[index]?.color);
         if (tab !== undefined) { sheet.tab = tab; }
         if (extra.gridlines === false) { sheet.gridlines = false; }
-        if (extra.lost.length > 0) { lost.push(`On ${sheet.name}, data validation with no rule here was left out: ${extra.lost.slice(0, 5).join('; ')}.`); }
+        report.add('kept', 'validation', { count: Math.min(200, extra.validations.length) });
+        report.add('kept', 'comment', { count: Object.keys(extra.notes).length, how: 'as notes on their cells' });
+        report.add('dropped', 'validation', { count: extra.lost.length, how: 'of a kind we have none of', where: extra.lost.slice(0, MAX_NAMED).map((range) => `${sheet.name}!${range}`) });
       }
     });
     const names: Record<string, string> = {};
     for (const name of model.getDefinedNameList()) {
-      if (name.scope === undefined) { names[name.name] = name.formula; } else { lost.push(`The sheet-scoped name ${name.name} was left out.`); }
+      // Excel's own names (print areas, filters) are said another way or not at all
+      if (/^_xlnm\./i.test(name.name) || /^(?:print_area|print_titles|_filterdatabase)$/i.test(name.name)) { continue; }
+      if (name.scope === undefined) { names[name.name] = name.formula; } else { report.add('dropped', 'name', { how: 'of one sheet only', where: name.name }); }
     }
     const hidden = props.filter((prop) => prop.state !== 'visible').map((prop) => prop.name);
-    if (hidden.length > 0) { lost.push(`Hidden sheets came in as plain sheets: ${hidden.join(', ')}.`); }
-    return { book: { sheets, ...(Object.keys(names).length > 0 ? { names } : {}) }, lost };
+    report.add('kept', 'sheet', { count: sheets.length });
+    report.add('kept', 'formula', { count: formulas });
+    report.add('kept', 'name', { count: Object.keys(names).length });
+    report.add('approximated', 'formula', { count: unread.length, how: 'kept as its last value, which ours can\'t work out', where: unread.slice(0, MAX_NAMED) });
+    reportResults(report, results);
+    report.add('approximated', 'hidden-sheet', { count: hidden.length, how: 'shown like the others', where: hidden });
+    return { book: { sheets, ...(Object.keys(names).length > 0 ? { names } : {}) } };
   });
 }
 
