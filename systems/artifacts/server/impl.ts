@@ -8,7 +8,7 @@
  * widgets system, the web system's browser, resources) arrives through `ArtifactsDeps` and the run's deps.
  */
 import { createTwoFilesPatch } from 'diff';
-import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, type ContentRef, type UndoOutcome } from '@fnloom/core';
+import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, jsonOf, type ContentRef, type UndoOutcome } from '@fnloom/core';
 import type { widgets } from '@fnloom/system-widgets';
 import type { web } from '@fnloom/system-web';
 import { IMAGE_LINK, type images } from '@fnloom/system-images';
@@ -31,6 +31,13 @@ import { CellFormat, SheetRule, SheetValidation } from '../shared/sheet-style.ts
 import { checkOf, checkSource } from './check.ts';
 import { checkRenderers, effectiveSettings, machineDefaults } from './config-checks.ts';
 import { applyEdits } from './edits.ts';
+import { EvalMemory } from './eval/memory.ts';
+import { roleChoices } from './eval/models.ts';
+import { askedOf, resultOf } from './eval/results.ts';
+import { sheetItems, writeAnswers, type SheetItems } from './eval/sheet.ts';
+import type { Asked } from './eval/types.ts';
+import { evaluate as evaluateItems, type EvalDone, type EvalSetup } from './eval/work.ts';
+import type { EvalResultValue } from '../shared/eval.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
@@ -343,7 +350,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   // the settings a run uses: the config's over the machine's, current from the last start or config change
   let s = deps.settings;
   const spend = deps.spend ?? new SpendApprovals();
-  const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); };
+  const memory = new EvalMemory(deps.cache);
+  let evalModels: ArtifactsConfigValue['evalModels'];
+  /** What evals use now: the admin's models and limit. */
+  const evalSetup = (): EvalSetup => ({ spend, memory, askOver: s.ARTIFACTS_ASK_OVER, models: evalModels });
+  const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); evalModels = config?.evalModels; };
   const check = (kind: ArtifactKind, source: string): Promise<CheckResult> => checkSource(kind, source, { mermaid: (text) => deps.mermaid.check(text) }, s.ARTIFACTS_CHECK_PROBLEMS);
 
   /** The check of an artifact: a template's slots, and its source as it is once they are filled with sample values. */
@@ -545,6 +556,41 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     return ctx.done({ ...written.written, ...result }, { undo: written.undo });
   }
 
+  /** Keep a long result as a resource under its artifact; undefined when it couldn't be kept. */
+  async function keepText(ctx: Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, id: string, text: string): Promise<string | undefined> {
+    try {
+      const content = await deps.uploads.upload(ctx.signal, new TextEncoder().encode(text), 'application/json');
+      return ResourceRecord.parse(await ctx.fns.importResource({ content, name: `eval-${content.hash.slice(0, 12)}.json`, path: outputPath(id) })).uri;
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      ctx.log.warn('artifacts.eval.not-kept', { id, problem: error instanceof Error ? error.message : String(error) });
+      return undefined;
+    }
+  }
+
+  /** Write an eval's answers into its sheet as it is now, but not where a cell changed since it was read. */
+  async function saveAnswers<O>(
+    ctx: Answering<EvalResultValue & { artifact: ArtifactViewValue; check?: CheckResult; saved?: { range: string; cells: number; moved: string[] } }, O>,
+    work: { id: string; title: string; was: Workbook; plan: SheetItems; asked: Asked; done: EvalDone; keep: (text: string) => Promise<string | undefined> },
+  ): Promise<O> {
+    const { plan, asked, done } = work;
+    let made = { changed: 0, saved: 0, moved: [] as string[] };
+    const save = () => kindWrite(ctx, work.id, undefined, 'sheet', (source) => sheetChange(source, (book) => {
+      const written = writeAnswers(book, work.was, plan, asked, done.answers);
+      if (written.ok) { made = { changed: written.changed, saved: written.saved ?? 0, moved: written.moved ?? [] }; }
+      return written;
+    }, () => undefined));
+    let written = await save();
+    // someone saved between the reading and the writing: once more on what they saved
+    for (let again = 0; again < 3 && typeof written === 'string' && written.includes('changed since version'); again += 1) { written = await save(); }
+    if (typeof written === 'string') { return ctx.invalid([{ path: 'saveTo', message: `The answers could not be saved: ${written} They are kept, so calling again with the same args costs nothing more.` }]); }
+    const range = plan.target ?? '';
+    const { moved } = made;
+    const words = `${String(made.saved)} saved to ${range}${moved.length === 0 ? '' : `; ${String(moved.length)} NOT saved because the person changed their cells meanwhile (${moved.slice(0, 5).join(', ')}${moved.length > 5 ? ', …' : ''}): call again for them`}`;
+    const result = await resultOf(done, asked, { blank: plan.blank, one: plan.per, saved: { words, all: moved.length === 0 }, keep: work.keep });
+    return ctx.done({ ...result, saved: { range, cells: made.changed, moved: moved.slice(0, 100) }, ...written.written }, { undo: written.undo });
+  }
+
   /** Change a deck artifact's source. */
   function deckWrite(ctx: WriteCtx, id: string, expect: number | undefined, make: (source: string) => { source: string } | string) {
     return kindWrite(ctx, id, expect, 'deck', make);
@@ -627,12 +673,13 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
 
   return {
     lifecycle: {
-      started: (ctx) => { configure(ctx.config); return Promise.resolve(); },
+      started: (ctx) => { configure(ctx.config); memory.prune(); return Promise.resolve(); },
       configured: (ctx) => { configure(ctx.config); return Promise.resolve(); },
     },
     // the config page's checks (`configComponent.actions`): the machine's settings, and each renderer tried
     actions: {
       artifact_defaults: () => Promise.resolve(machineDefaults(deps.settings)),
+      eval_models: async (_input, ctx) => roleChoices(await ctx.ai()),
       check_renderers: () => checkRenderers({ mermaid: deps.mermaid }),
     },
     fns: {
@@ -941,6 +988,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const record = await load(ctx.data, args.id);
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           await ctx.data.remove(Artifact, record.id);
+          memory.forget(record.id);
           await ctx.emit('artifact.removed', { artifact: record.id, kind: record.value.kind, title: record.value.title, by: ctx.run.user.id });
           return ctx.done({ removed: true, title: record.value.title }, { undo: { id: record.id, value: record.value } });
         },
@@ -1103,6 +1151,37 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if ('problem' in evaluated) { return ctx.invalid([{ path: 'id', message: `${evaluated.problem} Fix it with artifacts/rewrite.` }]); }
           return ctx.done({ artifact: viewOf(record), ...outlineBook(evaluated) });
         },
+      },
+      sheet_eval: {
+        async run(args, ctx) {
+          // answers that aren't saved can be about a shared copy too
+          const record = args.saveTo === undefined ? await loadKind(ctx.data, args.id, 'sheet') : await load(ctx.data, args.id);
+          if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+          if (record.value.kind !== 'sheet') { return ctx.invalid([{ path: 'id', message: `${args.id} is a ${record.value.kind}, not a sheet.` }]); }
+          const asked = askedOf(args, 'row of a table, or one cell');
+          if (Array.isArray(asked)) { return ctx.invalid(asked); }
+          const read = evaluatedOf(record.value.source);
+          if ('problem' in read) { return ctx.invalid([{ path: 'id', message: `The sheet's source doesn't read (${read.problem}); fix it with artifacts/rewrite first.` }]); }
+          const plan = sheetItems(read, args, asked, args.fields !== undefined);
+          if ('message' in plan) { return ctx.invalid([plan]); }
+          const { items, blank, per } = plan;
+          if (items.length === 0) { return ctx.invalid([{ path: 'range', message: 'Every cell of the range is blank: there is nothing to ask about.' }]); }
+          const done = await evaluateItems(ctx, evalSetup(), {
+            artifact: record.id, asked, items, blank, pictures: false, sample: args.sample, fresh: args.fresh, fn: 'sheet_eval', args: jsonOf(args),
+            title: `Go through ${String(items.length)} ${per}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
+          });
+          if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
+          const keepAll = (text: string): Promise<string | undefined> => keepText(ctx, record.id, text);
+          const nothing = { artifact: viewOf(record) };
+          // what waits to go on, was only a sample or was stopped is not half written
+          if (args.saveTo === undefined || args.sample !== undefined || done.waiting !== undefined || ctx.signal.aborted || done.answers.size === 0) {
+            const words = args.saveTo === undefined ? undefined : { words: 'nothing saved to the sheet yet', all: false };
+            const result = { ...await resultOf(done, asked, { blank, one: per, ...(words === undefined || args.sample !== undefined ? {} : { saved: words }), keep: keepAll }), ...nothing };
+            return ctx.signal.aborted ? ctx.cancelled({ partial: result }) : ctx.done(result);
+          }
+          return saveAnswers(ctx, { id: record.id, title: record.value.title, was: read.book, plan, asked, done, keep: keepAll });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
       },
       sheet_read: {
         async run(args, ctx) {

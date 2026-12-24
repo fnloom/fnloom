@@ -1,0 +1,213 @@
+/**
+ * One eval from its items to its answers: the model that answers them, the person asked first when it costs more than
+ * the admin's limit, what is remembered, the engine, and the stronger model asked again about what the decision model
+ * was unsure of. The fns make the items and put the answers where they go (`sheet.ts`, `pages.ts`).
+ */
+import { formatCost, type ApprovalPreview, type Json } from '@fnloom/core';
+import type { FnCtx, FnTypes, Proposals } from '@fnloom/sdk';
+import type { HarnessAi } from '@fnloom/sdk/server';
+import type { ArtifactsConfigValue } from '../../shared/config.ts';
+import type { WaitingValue } from '../../shared/index.ts';
+import { costWords, type SpendApprovals } from '../import/spend.ts';
+import { ask, type AskedOf } from './engine.ts';
+import { hashOf, type EvalMemory } from './memory.ts';
+import { EVAL_ROLES, modelFor, type EvalModel, type EvalRole } from './models.ts';
+import { decidable, decideStep, taskText, writtenStep } from './steps.ts';
+import type { Answer, Asked, Item, Step, Unanswered } from './types.ts';
+
+/** Under this likelihood a decision model's pick is asked again of the model that writes. */
+export const UNSURE = 0.6;
+/** The part of the items expected to be asked again, for the estimate. */
+const AGAIN = 0.1;
+/** Changed when what is asked of a model changes, so older answers aren't used for it. */
+const VERSION = 1;
+
+/** What an eval needs of a run. */
+export type EvalCtx = Pick<FnCtx<FnTypes>, 'signal' | 'run' | 'log'> & Proposals & { readonly ai: () => Promise<HarnessAi>; readonly progress: { set(part: number, message?: string): void } };
+
+export interface EvalSetup {
+  readonly spend: SpendApprovals;
+  readonly memory: EvalMemory;
+  /** The cost over which the person is asked first, in US dollars. */
+  readonly askOver: number;
+  readonly models: ArtifactsConfigValue['evalModels'];
+}
+
+export interface EvalWork {
+  readonly artifact: string;
+  readonly asked: Asked;
+  readonly items: readonly Item[];
+  /** How many of them have nothing in them; they aren't asked about. */
+  readonly blank: number;
+  readonly pictures: boolean;
+  /** Only this many, to see how the answers look. */
+  readonly sample?: number | undefined;
+  readonly fresh?: boolean | undefined;
+  /** The fn and the args a run of it is proposed with, when the person has to agree to the cost. */
+  readonly fn: string;
+  readonly args: Json;
+  /** The work in words that go on "with <model>": "Answer 300 rows". */
+  readonly title: string;
+}
+
+/** What an eval gave. */
+export interface EvalDone {
+  readonly answers: ReadonlyMap<Item, Answer>;
+  readonly failed: ReadonlyMap<Item, Unanswered>;
+  readonly left: ReadonlySet<Item>;
+  readonly stopped?: AskedOf['stopped'];
+  readonly asked: readonly Item[];
+  readonly remembered: number;
+  /** How many the stronger model was asked again. */
+  readonly rechecked: number;
+  readonly cost: number;
+  readonly models: readonly string[];
+  /** After a sample: how many items are left and what they should cost. */
+  readonly rest?: { readonly items: number; readonly cost?: number };
+  readonly waiting?: WaitingValue;
+}
+
+/** The items' unique contents. */
+const unique = (items: readonly Item[]): Item[] => [...new Map(items.map((item) => [item.key, item])).values()];
+
+/** What asking about some items should cost, or undefined when a price isn't known. */
+function estimate(items: readonly Item[], step: Step, stronger: Step | undefined): number | undefined {
+  const of = (some: readonly Item[], by: Step): number | undefined => by.packs(some).reduce<number | undefined>((sum, pack) => {
+    const cost = by.cost(pack);
+    return sum === undefined || cost === undefined ? undefined : sum + cost;
+  }, 0);
+  const once = of(items, step);
+  const again = stronger === undefined ? 0 : of(items, stronger);
+  return once === undefined || again === undefined ? undefined : once + again * AGAIN;
+}
+
+/** The card that asks for the cost of an eval. */
+export function evalPreview(what: string, model: string, cost: number | undefined, limit: number, cap: number): ApprovalPreview {
+  const over = cost === undefined ? '' : `, over the ${formatCost(limit)} an admin set for asking first`;
+  return {
+    title: `${what}: ${cost === undefined ? 'cost not known' : `about ${formatCost(cost)}`}`,
+    parts: [{ type: 'text', text: `**${what}** with ${model} **${costWords(cost)}**${over}.${Number.isFinite(cap) ? ` It stops and asks again before it costs more than ${formatCost(cap)}.` : ''} Answers it already has are kept and not paid for twice.` }],
+    irreversible: false,
+  };
+}
+
+/** The most a run may cost: what the person agreed to with as much again, else the limit asking starts at. */
+function capOf(agreed: number | undefined, limit: number): number {
+  if (agreed === undefined) { return limit; }
+  return agreed === 0 ? Number.POSITIVE_INFINITY : Math.max(limit, agreed * 2);
+}
+
+/** Why there is no model for some work, with what an admin can do. */
+export function noModel(role: EvalRole): string {
+  const uses = role === 'vision' ? 'a model for "Describe images"' : 'a chat model';
+  return `No model is set for this: an admin picks one as "${EVAL_ROLES[role]}" on the artifacts system's settings page, or sets ${uses} in Settings, Models.`;
+}
+
+/** The models and steps for what is asked: decisions when every answer is picked, with the model that writes to fall back on. */
+function stepsFor(ai: HarnessAi, asked: Asked, pictures: boolean, set: EvalSetup['models']): { step: Step; model: EvalModel; stronger?: { step: Step; model: EvalModel } } | { missing: string } {
+  const decides = decidable(asked) ? modelFor(ai, 'decisions', set) : undefined;
+  const role = pictures ? 'vision' as const : 'text' as const;
+  const writes = modelFor(ai, role, set);
+  const written = writes === undefined ? undefined : { step: writtenStep(ai, writes, asked, pictures), model: writes };
+  if (decides !== undefined && (!pictures || decides.sees)) {
+    // a scale's middle is an answer like any other: only picks are asked again, or a ranking would mix two judges
+    const again = written !== undefined && written.model.id !== decides.id && asked.fields.some((field) => field.options !== undefined);
+    return { step: decideStep(ai, decides, asked, pictures), model: decides, ...(again ? { stronger: written } : {}) };
+  }
+  return written ?? { missing: noModel(role) };
+}
+
+/** Whether an answer has a pick the model was unsure of. */
+const unsure = (asked: Asked, answer: Answer): boolean => asked.fields.some((field) => field.options !== undefined && (answer.sure?.[field.name] ?? 1) < UNSURE);
+
+/** The stronger model's answer in place of the unsure picks. */
+function settled(asked: Asked, first: Answer, second: Answer): Answer {
+  const values: Record<string, string | number> = { ...first.values };
+  const sure: Record<string, number> = { ...first.sure };
+  for (const field of asked.fields) {
+    const value = second.values[field.name];
+    if (field.options === undefined || value === undefined || (sure[field.name] ?? 1) >= UNSURE) { continue; }
+    values[field.name] = value;
+    Reflect.deleteProperty(sure, field.name);
+  }
+  return { values, sure };
+}
+
+/** Do an eval, or say why it can't be done; over the admin's limit the person is asked first. */
+export async function evaluate(ctx: EvalCtx, setup: EvalSetup, work: EvalWork): Promise<EvalDone | { missing: string }> {
+  const ai = await ctx.ai();
+  const { asked } = work;
+  const steps = stepsFor(ai, asked, work.pictures, setup.models);
+  if ('missing' in steps) { return steps; }
+  const { step, model, stronger } = steps;
+  const some = work.sample === undefined ? work.items : work.items.slice(0, work.sample);
+  const question = hashOf(String(VERSION), ctx.run.user.id, asked.what, taskText(asked), String(work.pictures), model.id, model.name, stronger?.model.id ?? '', stronger?.model.name ?? '');
+  const memory = setup.memory.of(work.artifact, question, work.fresh === true);
+  const answers = new Map<Item, Answer>();
+  for (const item of some) { const had = memory.get(item); if (had !== undefined) { answers.set(item, had); } }
+  const remembered = answers.size;
+  const open = some.filter((item) => !answers.has(item));
+  const names = [model.name];
+  const base = { asked: some, remembered, rechecked: 0, failed: new Map<Item, Unanswered>(), left: new Set<Item>(), cost: 0, models: names };
+  const later = work.items.slice(some.length).filter((item) => memory.get(item) === undefined);
+  const rest = work.sample === undefined || later.length === 0 ? {} : restOf(later, step, stronger?.step);
+  if (open.length === 0) { return { ...base, answers, ...rest }; }
+
+  const agreed = setup.spend.agreed(ctx.run.id);
+  const cost = estimate(unique(open), step, stronger?.step);
+  const limit = setup.askOver;
+  const propose = async (what: string, price: number | undefined, words: string): Promise<WaitingValue> => {
+    const proposed = await ctx.propose(work.fn, again(work.args), { preview: evalPreview(what, model.name, price, limit, capOf(price ?? 0, limit)), approver: 'person', ...(ctx.run.session === undefined ? {} : { chat: ctx.run.session }) });
+    setup.spend.proposed(proposed.run, price ?? 0);
+    ctx.log.info('artifacts.spend.asked', { run: proposed.run, fn: work.fn, cost: price ?? null, limit });
+    return { run: proposed.run, ...(price === undefined ? {} : { cost: price }), says: words };
+  };
+  if (agreed === undefined && !(limit > 0 && cost !== undefined && cost <= limit)) {
+    const waiting = await propose(work.title, cost, `${work.title} with ${model.name} ${costWords(cost)}${cost === undefined ? '' : `, over the ${formatCost(limit)} an admin set for asking first`}, so it waits for the person to agree. Nothing was asked of a model yet. Tell them what it will cost and end your turn; once they agree it runs.`);
+    return { ...base, answers, left: new Set(open), waiting };
+  }
+
+  const cap = capOf(agreed, limit);
+  const many = some.length;
+  const progress = (part: number, whole: number, words: string) => (done: number, of: number) => { ctx.progress.set(part + (done / Math.max(1, of)) * whole, `${words} ${String(done + remembered)} of ${String(many)}`); };
+  const first = await ask(open, {
+    step, signal: ctx.signal, cap, progress: progress(0, stronger === undefined ? 1 : 0.85, 'Answered'),
+    answered: (item, answer) => { if (stronger === undefined || !unsure(asked, answer)) { memory.keep(item, answer); } },
+  });
+  first.answers.forEach((answer, item) => answers.set(item, answer));
+  const doubtful = stronger === undefined || first.stopped !== undefined ? [] : [...first.answers].filter(([, answer]) => unsure(asked, answer)).map(([item]) => item);
+  let [spent, rechecked] = [first.cost, 0];
+  if (stronger !== undefined && doubtful.length > 0) {
+    const second = await ask(doubtful, { step: stronger.step, signal: ctx.signal, cap: cap - spent, progress: progress(0.85, 0.15, 'Checked again') });
+    spent += second.cost;
+    rechecked = second.answers.size;
+    if (rechecked > 0) { names.push(stronger.model.name); }
+    const written = new Set<string>();
+    for (const item of doubtful) {
+      const [was, now] = [answers.get(item), second.answers.get(item)];
+      if (was === undefined || now === undefined) { continue; }
+      const answer = settled(asked, was, now);
+      answers.set(item, answer);
+      if (!written.has(item.key)) { written.add(item.key); memory.keep(item, answer); }
+    }
+  }
+  ctx.log.info('artifacts.eval', { fn: work.fn, items: open.length, cost: spent, rechecked, failed: first.failed.size, stopped: first.stopped ?? null });
+  const done: EvalDone = { ...base, answers, failed: first.failed, left: first.left, rechecked, cost: spent, ...(first.stopped === undefined ? {} : { stopped: first.stopped }), ...rest };
+  if (first.stopped !== 'cost') { return done; }
+  const left = estimate(unique([...first.left]), step, stronger?.step);
+  const what = `${work.title}: the ${String(first.left.size)} left`;
+  return { ...done, waiting: await propose(what, left, `It reached ${formatCost(cap)}, the most it may cost without asking: ${String(answers.size)} of ${String(many)} are answered and kept, and going on ${costWords(left)}. It waits for the person to agree. Tell them and end your turn; once they agree it goes on with the rest.`) };
+}
+
+/** What is left after a sample, and what it should cost. */
+function restOf(items: readonly Item[], step: Step, stronger: Step | undefined): { rest: { items: number; cost?: number } } {
+  const cost = estimate(unique(items), step, stronger);
+  return { rest: { items: items.length, ...(cost === undefined ? {} : { cost }) } };
+}
+
+/** The args of the run that goes on: its answers so far are used, so it isn't `fresh` again. */
+function again(args: Json): Json {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) { return args; }
+  const { fresh: _fresh, ...rest } = args;
+  return rest;
+}

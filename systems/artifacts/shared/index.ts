@@ -37,9 +37,11 @@ import {
 } from './types.ts';
 
 import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
+import { EVAL_ARGS, EVAL_RESULT, EVAL_USE, Waiting } from './eval.ts';
 import { artifactsEvents } from './events.ts';
 
 export * from './config.ts';
+export * from './eval.ts';
 export * from './types.ts';
 export * from './embeds.ts';
 export * from './sheet.ts';
@@ -136,12 +138,6 @@ const ImportReportShape = g.obj({
   dropped: g.field(g.list(g.text()), { docs: 'Left out, a comment with its words: "1 comment: Bea on "the fee": Is it audited?".' }),
   unsure: g.field(g.optional(g.list(g.text())), { docs: 'What this kind of file never tells us, so it may or may not have been there: for the person to compare with the file.' }),
   pictures: g.field(g.num({ min: 0, whole: true }), { docs: 'How many pictures were kept as hub resources.' }),
-});
-/** Model work that waits for the person to agree to its cost. */
-export const Waiting = g.obj({
-  run: g.field(g.text(), { docs: 'The proposed run: it starts once the person agrees.' }),
-  cost: g.field(g.optional(g.num({ min: 0 })), { docs: 'What it should cost, in US dollars; not there when the model has no price.' }),
-  says: g.text(),
 });
 export type WaitingValue = Infer<typeof Waiting>;
 /** What model work on a document answers beside the document. */
@@ -883,6 +879,46 @@ export const artifacts = system('artifacts', {
         status: phases('Reading {args.id}…', 'Read {output.sheet}!{output.range}', 'Reading {args.id} failed', 'Reading sheets'),
         effects: READ,
         tags: ['artifacts', 'read'],
+      }),
+      sheet_eval: fn({
+        group: 'sheets',
+        description: 'Do one task for every row or cell of a sheet\'s range with a model, in bulk: classify, tag, extract, translate, rate or write a line about each, with answers of your choosing (`options`) or free text, and save the answers next to them (`saveTo`) or get them back with counts.',
+        instructions: [
+          'Use it for work that needs reading each row: "which of these comments are complaints", "translate column B into column C", "pull the city out of each address". For arithmetic, lookups and exact text matches use formulas instead (artifacts/sheet_set, artifacts/sheet_fill): they are free and stay up to date.',
+          EVAL_USE,
+          '`range`: the cells to read, without the header row (A2:A500, B2:D500, Data!B2:B500). For a row of several columns the model sees each cell with its column\'s name, read from the sheet\'s first row by itself.',
+          '`saveTo`: where the answers go. As many rows as `range` and one column wide (with `fields`, one column for each, in their order), or just its first cell (D2): one answer for each row. As large as a `range` of several columns: one answer for each cell. Its cells must be empty unless `overwrite`. Everything lands as one change, so one undo removes it; a row whose cells the person changed meanwhile isn\'t written, and is listed. With `saveTo` the result has counts and failures but not the answers: read them with artifacts/sheet_read if you need them.',
+          'Without `saveTo` nothing is saved, the answers come back, and `per` says whether each row or each cell gets one.',
+          'Before several hundred rows with instructions you haven\'t tried, call it with `sample: 5` first and look at the answers.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          range: g.field(g.text({ minLength: 1 }), { docs: 'The cells to read, without the header row: A2:A500, B2:D500, C:C.' }),
+          sheet: SheetArg,
+          ...EVAL_ARGS,
+          per: g.field(g.optional(g.enum(['row', 'cell'])), { docs: 'Without saveTo: one answer for each row (default) or for each cell. With saveTo its size decides, and this isn\'t read.' }),
+          saveTo: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where to write the answers: a range, or its first cell. Left out, they are returned instead.' }),
+          overwrite: g.field(g.optional(g.bool()), { docs: 'Write over what saveTo holds. Only when the person wants it replaced.' }),
+        }),
+        returns: g.obj({
+          ...EVAL_RESULT,
+          saved: g.field(g.optional(g.obj({
+            range: g.text(), cells: g.field(g.num({ min: 0, whole: true }), { docs: 'How many cells changed.' }),
+            moved: g.field(g.list(g.text()), { docs: 'Rows or cells that were changed while this ran: their answers were NOT written. Call it again for them.' }),
+          })), { docs: 'What was written, with saveTo.' }),
+          artifact: ArtifactView, check: g.optional(Check),
+        }),
+        undo: Before,
+        progress: linear,
+        deps: { importResource: hub.fns.resource_import },
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:B400', instructions: 'What is this customer comment mainly about?', options: ['Price', 'Delivery', { value: 'Product', means: 'The thing itself: quality, size, a fault' }, 'Something else'], saveTo: 'C2:C400' } },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:D60', instructions: 'Read this order.', fields: { late: { instructions: 'Did it arrive after the promised date?', options: ['Yes', 'No', 'Not said'] }, note: { instructions: 'One short sentence for the account manager.' } }, saveTo: 'E2' }, note: 'Two columns, E and F.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:A900', instructions: 'Is this a company or a person?', options: ['Company', 'Person', 'Can\'t tell'], sample: 5 }, note: 'A look first: five answers and what the rest costs.' },
+        ],
+        status: phases('Reading {args.range} of {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating sheets'),
+        effects: WRITE,
+        tags: ['artifacts', 'write'],
       }),
       sheet_set: fn({
         group: 'sheets',
