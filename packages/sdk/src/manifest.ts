@@ -93,6 +93,7 @@ export function fnDecl(name: string, def: AnyFnDef): FnDecl {
     ...(def.roles === undefined || def.roles.length === 0 ? {} : { roles: [...def.roles] }),
     ...(def.parallelClaims.length === 0 ? {} : { parallelClaims: [...def.parallelClaims] }),
     ...(def.dynamicClaims ? { dynamicClaims: true } : {}),
+    ...(def.passesFns === undefined ? {} : { passesFns: def.passesFns }),
     ...(def.check === undefined ? {} : { check: { deps: def.check.calls.map((local) => checkDep(def, local)) } }),
   };
 }

@@ -3307,6 +3307,7 @@ A **fn** is something people, agents and code can run: a name, a description, ty
 | `flags` | `true`: before every run the hub asks `flags(args, ctx)` which sensitive files it would touch (below) | `flags` must be implemented |
 | `parallelClaims` | what its calls operate on, as templates filled from the args (`['file:{args.path}']`, `'*'` to run alone), so an agent's calls that clash run in order (below) | tokens are checked against the args |
 | `dynamicClaims` | `true`: before an agent's call starts the hub also asks `claims(args, ctx)` (below) | `claims` must be implemented |
+| `passesFns` | the arg (a list of fn names) through which the caller hands it fns for its subagents (below) | its `hub.fns.subagent` dep may be given those names as `fns` |
 | `check` | `true`, or `{ calls: ['getFn'] }` naming the read deps it calls: before the policies and any approval the hub asks `check(args, ctx)` what is wrong with a call's args (below) | `check` must be implemented; its `ctx.fns` has only the deps it names, and a name that isn't a dep doesn't compile |
 
 _From `scripts/docs/example/shared/index.ts`:_
@@ -3390,6 +3391,14 @@ add: {
 
 Fns can also be added and removed while the system runs: `running.add(name, fn({ … }), impl)` returns the new fn's
 typed ref, and `running.remove(ref)` removes it (**The server**).
+
+**Working with the caller's fns.** A fn's code calls only its `deps`, and so does a subagent it starts with
+`hub.fns.subagent`. A fn that does its caller's work item by item with its caller's tools (`artifacts/sheet_eval`) takes
+their names as an arg and declares `passesFns: 'fns'`: its subagents may then also use the fns that arg names in that
+call. Nothing else changes: each call runs as the person, asks for approval as the chat's own calls do (the cards show in
+the chat, each subagent's together), and is held to what the caller itself may use. Look each name up first with
+`hub.fns.fns_get`, say in the arg's docs that the fns really run, and read `calls` in the subagent's result: a call that
+may have changed something must not be made again, and one with `open` still waits for the person.
 
 **Validation hooks.** `validate: { input, output }` adds checks the hub asks the system for around a run. `input(ctx,
 args, state)` runs before the run starts: `{ ok: false, reason }` means the fn can't run now, and the model reads "Not
@@ -3712,6 +3721,14 @@ interface FnInput<
    */
   dynamicClaims?: true;
   /**
+   * The arg, a list of fn names, through which its caller hands it fns: `passesFns: 'fns'`. A fn's code calls only its
+   * `deps`, and so does a `hub/subagent` it starts; with this, that subagent may also use the fns this arg names in
+   * this call (pass them on as its `fns`). Nothing else changes: each call still runs as the person, asks as the chat's
+   * own calls do, and is held to what the caller itself may use. For a fn that does its caller's work with its caller's
+   * tools, item by item.
+   */
+  passesFns?: keyof NoInfer<A> & string;
+  /**
    * Check a call's args before the policies and any approval, for what the args type can't say (another fn's args, a
    * name that must exist): the hub asks the implementation's `check(args, ctx)` once the args parse, and problems end
    * the run as invalid input (the model fixes the call; nobody is asked). `true` for a check that calls nothing, or
@@ -3801,6 +3818,8 @@ interface FnDef<T extends FnTypes> {
   readonly parallelClaims: readonly string[];
   /** Whether the hub also asks its implementation's `claims(args, ctx)` before an agent's call starts. */
   readonly dynamicClaims: boolean;
+  /** The arg through which its caller hands it fns for its subagents (`FnDecl.passesFns`). */
+  readonly passesFns: string | undefined;
   /** Its args check before approval: the keys of the deps it calls (`fn({ check })`); undefined when it has none. */
   readonly check: { readonly calls: readonly string[] } | undefined;
   /** Phantom: lets the SDK read T back out of a def. Never set at runtime. */
@@ -7539,6 +7558,12 @@ of their own: pass `createDocumentRegistry(undefined, { apart: files })`, where 
 when `fileRole()` says it was started for a file (`systems/web/server/main.ts` does this). Close `files` when the system
 stops.
 
+A file a fn keeps with the hub (`hub/resource_import`, a file it sends) is the run's person's, seen by them and the admins
+until they share it. `ctx.resources` reads a `hub://resources/…` URI as the run's person: one they may not see reads as
+missing. Keep a file made for a stored record under `<your system>/<record id>/` (`path`): people who see a record everyone
+sees also see the files its value holds (a field, a link or an embed, not a mention in prose) and those kept under its id, and a shared copy that names its original in a
+`sharedFrom` field also gives the files made of the original as it was shared.
+
 Serve resources for things that live outside the hub (files, pages, an external store); records of a stored type
 need none, since the hub already keeps and searches them (**Stored types and the data system**). The fs system is the
 reference provider (`systems/fs/server/resources.ts`).
@@ -8209,12 +8234,12 @@ This is the hub contract as the SDK declares it now:
     folder?: text{minLength=1},
     content?: obj{hash: text, size: num{whole=true, min=0}, mime: text},
     path?: text
-  }) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, seenAt … }
+  }) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, owner?, share?, seenAt … }
   ```
 - `hub/resource_rename`: Rename a hub resource.
 
   ```text
-  (obj{uri: text, name: text{minLength=1}}) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, seenAt … }
+  (obj{uri: text, name: text{minLength=1}}) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, owner?, share?, seenAt … }
   ```
 - `hub/resource_delete`: Delete a hub resource; says how many messages, context items and runs still point at it.
 
@@ -8282,7 +8307,7 @@ This is the hub contract as the SDK declares it now:
     relation: enum<text>{imports, brings, suggests, parent, next, related, mentions, about, learned}
   }) => obj{ok: bool}
   ```
-- `hub/access_set`: Set who may see a system, fn, resource root or connection: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update).
+- `hub/access_set`: Set who may see a system, fn, resource root, connection or file the hub keeps: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update).
 
   ```text
   (obj{ target, sharing … }) => obj{ target, sharing, editable … }
@@ -11932,8 +11957,8 @@ class HarnessProvider implements Provider<HarnessProviderConfig> {
   createExecutor(): <C, M>(request: Request, _context: C, metadata?: M, signal?: AbortSignal) => Promise<Response>;
   embed(request: EmbeddingRequest, ctx?: AIContextAny): Promise<EmbeddingResponse>;
   /**
-  * Typed answers from a decision model, through the hub (the `decide` role's model unless the call names one). Images
-  * don't cross the link yet, so a request with images is refused rather than answered without them.
+  * Typed answers from a decision model, through the hub (the `decide` role's model unless the call names one). Its
+  * pictures go up as content first, in order, for a model that sees.
   */
   decide(request: DecisionRequest, ctx?: AIContextAny): Promise<DecisionResponse>;
   generateImage(request: ImageGenerationRequest, ctx: AIContextAny): Promise<ImageGenerationResponse>;
@@ -11944,7 +11969,7 @@ class HarnessProvider implements Provider<HarnessProviderConfig> {
 }
 ```
 
-Refers to: [`ModelChoice`](#core-modelchoice).
+Refers to: [`LlmRequest`](#core-llmrequest), [`ModelChoice`](#core-modelchoice).
 
 #### `HarnessProviderConfig`
 
@@ -26423,6 +26448,7 @@ type PreviewAnswer = {
       } | undefined;
       parallelClaims?: string[] | undefined;
       dynamicClaims?: boolean | undefined;
+      passesFns?: string | undefined;
       check?: {
         deps: `${string}/${string}`[];
       } | undefined;
@@ -27436,6 +27462,11 @@ type LlmForward = {
       content: string | {
         type: "file" | "text" | "image" | "audio" | "video";
         content: string;
+        ref?: {
+          hash: string;
+          size: number;
+          mime: string;
+        } | undefined;
         format?: string | undefined;
         name?: string | undefined;
       }[];
@@ -27594,6 +27625,11 @@ type LlmRequest = {
     content: string | {
       type: "file" | "text" | "image" | "audio" | "video";
       content: string;
+      ref?: {
+        hash: string;
+        size: number;
+        mime: string;
+      } | undefined;
       format?: string | undefined;
       name?: string | undefined;
     }[];
@@ -27884,6 +27920,7 @@ type FnDecl = {
   } | undefined;
   parallelClaims?: string[] | undefined;
   dynamicClaims?: boolean | undefined;
+  passesFns?: string | undefined;
   check?: {
     deps: `${string}/${string}`[];
   } | undefined;
@@ -28417,6 +28454,7 @@ type Manifest = {
     } | undefined;
     parallelClaims?: string[] | undefined;
     dynamicClaims?: boolean | undefined;
+    passesFns?: string | undefined;
     check?: {
       deps: `${string}/${string}`[];
     } | undefined;
@@ -29103,6 +29141,7 @@ type ManifestPatch = {
       } | undefined;
       parallelClaims?: string[] | undefined;
       dynamicClaims?: boolean | undefined;
+      passesFns?: string | undefined;
       check?: {
         deps: `${string}/${string}`[];
       } | undefined;
@@ -29821,6 +29860,11 @@ type ModelForward = ({
     content: string | {
       type: "file" | "text" | "image" | "audio" | "video";
       content: string;
+      ref?: {
+        hash: string;
+        size: number;
+        mime: string;
+      } | undefined;
       format?: string | undefined;
       name?: string | undefined;
     }[];
@@ -29847,6 +29891,11 @@ type ModelForward = ({
     instructions: string;
     levels: string[];
   }>;
+  images?: {
+    hash: string;
+    size: number;
+    mime: string;
+  }[] | undefined;
   model?: {
     model: string;
   } | {
@@ -31320,6 +31369,7 @@ type FnRecord = {
     } | undefined;
     parallelClaims?: string[] | undefined;
     dynamicClaims?: boolean | undefined;
+    passesFns?: string | undefined;
     check?: {
       deps: `${string}/${string}`[];
     } | undefined;

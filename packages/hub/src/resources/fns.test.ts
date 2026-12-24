@@ -14,6 +14,7 @@ import { LedgerSpend } from '../execution/spend.ts';
 import { memoryLog, RecordingBus } from '../testing.ts';
 import { bytes, madePdf, resourcesRig, routedRoot, statOf } from './testing.ts';
 import { fake } from '../api/testing/rig.ts';
+import { seeing } from '../access/testing.ts';
 
 /** A matcher for text containing `text`. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -43,7 +44,7 @@ async function started(scope: () => ReachScope | undefined = () => undefined, ac
   // sections as written (one per heading): tiny documents here test the fns, not shaping
   const resources = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 }, ...inChat });
   const services: ResourceServices = {
-    library: resources.library, forms: resources.forms, reader: resources.reader, context: resources.context, questions: resources.questions,
+    library: resources.library, uses: resources.uses, forms: resources.forms, reader: resources.reader, context: resources.context, questions: resources.questions,
     owners: resources.owners, sweep: resources.sweep, folders: resources.folders, sources: fake<ResourceServices['sources']>('sources'), groupDeletion: fake<ResourceServices['groupDeletion']>('groupDeletion'),
     content: { parts: () => Promise.resolve([{ type: 'text', content: 'the text', name: 'a.md' }]) },
     images: new HubImageQuestions({ forms: resources.forms, content: resources.content, models: resources.models }),
@@ -175,7 +176,7 @@ describe('context made from a resource', () => {
     const hide = { private: false };
     const sees = (at: string): boolean => !(hide.private && at.startsWith('file://main/private'));
     const { r, resources, turn } = await started(undefined, (actor) => ({
-      ...openScope(actor), seesUri: sees, seesContext: (record) => record.origin?.type !== 'resource' || sees(record.origin.uri),
+      ...openScope(actor), ...seeing(sees), seesContext: (record) => record.origin?.type !== 'resource' || sees(record.origin.uri),
     }));
     resources.raw.serve({ stat: statOf(uri, { format: 'markdown' }), bytes: bytes('# Plan\nsecret plan\n') });
     const made = await call(r, turn, 'ctx_from_resource', { uri });

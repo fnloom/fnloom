@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ActorId, ApprovalId, NotificationId, PairingId, PushId, QualifiedName, RunId, SectionRuleId, SessionId, SystemName, Timestamp } from '../primitives.ts';
 import { ContentRef, FormKind, ResourceLink, ResourceStat, ResourceUri, SectionKey, SectionMatch } from '../resources.ts';
 import { ResourceSource } from '../resource-forms.ts';
+import { ShareRule } from '../access.ts';
 import { NotifyAction, NotifyAnswered, NotifyMeLink, NotifyUrgency } from '../notify-me.ts';
 
 /** The hub's row for a resource. */
@@ -21,9 +22,39 @@ export const ResourceRecord = z.object({
   forms: z.array(FormKind).optional(),
   /** The form sectioning, the index and the LLM read by default. */
   primary: FormKind.optional(),
+  /**
+   * A file the hub keeps for a person (an upload, something they made): whose it is. Absent on a file meant for everyone
+   * (a web page, a context source's), on a system's resource, and on a kept file nobody can be named for.
+   */
+  owner: ActorId.optional(),
+  /**
+   * Who may see a file the hub keeps, besides its owner and the admins: `private` for a person's own until they share it.
+   * A `private` file with no owner is the admins' alone. Absent on a system's resource (its roots say who sees it).
+   */
+  share: ShareRule.optional(),
   seenAt: Timestamp,
 });
 export type ResourceRecord = z.infer<typeof ResourceRecord>;
+
+/** What can use a person's file, so that whoever sees it sees the file: a chat, a stored record everyone sees, a context item. */
+export const FileUseKind = z.enum(['chat', 'record', 'context']);
+export type FileUseKind = z.infer<typeof FileUseKind>;
+
+/**
+ * A person's file used by something others may see: a chat it was attached or read in, a shared record that names it or
+ * was exported to it (a shared artifact), a context item that shows it. Whoever sees the `holder` now sees the file, so
+ * unsharing or deleting the holder takes that away. Written only for a file whose owner put it there (`by`): naming
+ * someone else's file gives nobody anything.
+ */
+export const FileUse = z.object({
+  uri: ResourceUri,
+  kind: FileUseKind,
+  /** The chat's, record's or context item's id. */
+  holder: z.string().min(1),
+  by: ActorId,
+  at: Timestamp,
+});
+export type FileUse = z.infer<typeof FileUse>;
 
 /** A user's choice of sectioner for some resources. More specific matches win; a user's rule beats a system's default. */
 export const SectionRule = z.object({ id: SectionRuleId, match: SectionMatch, sectioner: QualifiedName, setBy: ActorId });

@@ -37,9 +37,11 @@ import {
 } from './types.ts';
 
 import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
+import { EVAL_ARGS, EVAL_RESULT, EVAL_USE, EvalNotes, REWRITE_RESULT, Waiting } from './eval.ts';
 import { artifactsEvents } from './events.ts';
 
 export * from './config.ts';
+export * from './eval.ts';
 export * from './types.ts';
 export * from './embeds.ts';
 export * from './sheet.ts';
@@ -138,13 +140,9 @@ const ImportReportShape = g.obj({
   pictures: g.field(g.num({ min: 0, whole: true }), { docs: 'How many pictures were kept as hub resources.' }),
   onlyScans: g.field(g.optional(g.bool()), { docs: 'The document is nothing but scanned pages still kept as pictures: there is no text to edit or tidy until artifacts/doc_read_scans reads them.' }),
 });
-/** Model work that waits for the person to agree to its cost. */
-export const Waiting = g.obj({
-  run: g.field(g.text(), { docs: 'The proposed run: it starts once the person agrees.' }),
-  cost: g.field(g.optional(g.num({ min: 0 })), { docs: 'What it should cost, in US dollars; not there when the model has no price.' }),
-  says: g.text(),
-});
 export type WaitingValue = Infer<typeof Waiting>;
+/** What doc_rewrite and deck_rewrite answer. */
+const RewriteResult = g.obj({ ...REWRITE_RESULT, artifact: ArtifactView, check: g.optional(Check) });
 /** What model work on a document answers beside the document. */
 const ModelWork = {
   artifact: ArtifactView, check: Check,
@@ -270,7 +268,7 @@ export const artifacts = system('artifacts', {
     { segment: LIBRARY_PAGE, title: 'Artifacts', description: 'Your documents, diagrams, sheets, decks and pages, and the shared library: open one to edit it beside a live preview, see its versions, download or share it.', icon: 'file', nav: 'main', component: 'LibraryPage' },
   ],
   // its config page (client/ArtifactsConfig.vue): the renderers checked, and the machine's settings shown and changed
-  configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'check_renderers'] },
+  configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'eval_models', 'check_renderers'] },
 })
   // nothing is needed to start: an empty config keeps the machine's settings
   .with({ types: { Artifact, SharedArtifact, Markdown, Money, Picture }, config: ArtifactsConfig, actions: CONFIG_ACTIONS, events: artifactsEvents })
@@ -762,19 +760,48 @@ export const artifacts = system('artifacts', {
       doc_outline: fn({
         group: 'documents',
         description: 'A document\'s outline: every heading with its section key, level, words, embeds, figures, tables and callouts, its id and whether it starts a page, the total words, and everything with an id. A cheap map of a long document.',
-        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0. A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1").',
+        instructions: 'Use it before reading or changing part of a long document. Each section\'s `key` is its heading path ("Results > Q3"); pass it to artifacts/doc_read_section, artifacts/doc_replace_section, artifacts/doc_insert or artifacts/doc_move_section. "(root)" is the text before the first heading. A count left out is 0. A section with an `id` can be named by it instead ("#results"), which stays right when its heading changes. `labels` lists everything with an id ({#costs}) and what a :ref[costs] to it says ("Table 1"). To answer one question about every section or page use artifacts/doc_eval, and to change every section the same way artifacts/doc_rewrite, rather than reading them one by one.',
         args: g.obj({ id: IdArg }),
         returns: g.obj({
           artifact: ArtifactView,
           title: g.optional(g.text()),
           words: g.num({ min: 0, whole: true }),
           preamble: g.num({ min: 0, whole: true }),
-          sections: g.list(g.obj({ key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }),
+          sections: g.list(g.obj({ n: g.field(g.num({ min: 1, whole: true }), { docs: 'Its place, from 1: the start and end of artifacts/doc_eval.' }), key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }),
             id: g.optional(g.text()), pageBreak: g.optional(g.bool()), figures: g.optional(g.num({ min: 1, whole: true })), tables: g.optional(g.num({ min: 1, whole: true })), callouts: g.optional(g.num({ min: 1, whole: true })) })),
           labels: g.optional(g.list(g.obj({ id: g.text(), kind: g.enum(['figure', 'table', 'section', 'equation', 'callout']), text: g.text(), caption: g.optional(g.text()) }))),
         }),
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000' } }],
         status: phases('Outlining {args.id}…', 'Outlined {output.artifact.title}', 'Outlining {args.id} failed', 'Outlining documents'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      doc_eval: fn({
+        group: 'documents',
+        description: 'Do one task for every page or section of a document with a model, in bulk: classify, check against a rule, extract or write a line about each, reading its text or looking at a picture of each page as it prints.',
+        instructions: [
+          'Use it for work that needs reading each part: "which sections make a promise with a date", "one line on what each section says", "does any page look half empty or have a table cut off". To find exact words use artifacts/search or read the document.',
+          EVAL_USE,
+          '`kind` is what each item is. "section": a heading with its own text as Markdown, without the sections under it (each of those is an item of its own); results name it by its key, which artifacts/doc_read_section and artifacts/doc_replace_section take. "page": the text of a printed page. "page-image": a picture of a printed page, for what only shows when you see it (layout, charts, pictures, white space); it costs more than text.',
+          '`start` and `end` count from 1 and include both: pages by number, sections by `n` in artifacts/doc_outline. Left out, the whole document is done, with the text before its first heading as "(root)".',
+          'It changes nothing.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          kind: g.field(g.enum(['section', 'page', 'page-image']), { docs: 'What each item is: a section\'s text, a page\'s text, or a page\'s picture.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first page or section, from 1.' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last page or section, included.' }),
+          ...EVAL_ARGS,
+        }),
+        returns: g.obj({ ...EVAL_RESULT, notes: EvalNotes, artifact: ArtifactView }),
+        progress: linear,
+        passesFns: 'fns',
+        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read, subagent: hub.fns.subagent, getFn: hub.fns.fns_get },
+        examples: [
+          { args: { id: 'rec_01JDOC0000000000000000000', kind: 'section', instructions: 'Does this section commit someone to do something by a date?', options: ['Yes', 'No'] } },
+          { args: { id: 'rec_01JDOC0000000000000000000', kind: 'page-image', instructions: 'How does this printed page look?', options: ['Fine', { value: 'Mostly empty', means: 'More than half the page is white, and it isn\'t a title page' }, { value: 'Cut off', means: 'A table, picture or line runs off the page or is split badly' }] } },
+        ],
+        status: phases('Looking through {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating documents'),
         effects: READ,
         tags: ['artifacts', 'read'],
       }),
@@ -813,6 +840,33 @@ export const artifacts = system('artifacts', {
         status: phases('Rewriting {args.section}…', 'Rewrote {args.section}', 'Rewriting {args.section} failed', 'Rewriting sections'),
         effects: WRITE,
         ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      doc_rewrite: fn({
+        group: 'documents',
+        description: 'Rewrite every section of a document, or a range of them, by one instruction: translate it, change its tone or its reader, tighten it, fix its spelling, use one word for a thing throughout. A model does each section on its own, and all of it lands as one change.',
+        instructions: [
+          'Use it when the same change goes for the whole document or many sections: it is faster than reading and replacing each yourself, and doesn\'t fill your chat. For one section, or a change that needs you to think about how they fit together, use artifacts/doc_replace_section; for exact words use artifacts/edit.',
+          'Each section is rewritten alone, seeing only your `instructions` and its own text, so say everything it needs: the reader, the tone, the language, what words to use for what.',
+          'Diagrams, widgets, code, pictures, formulas, links\' addresses, ids, headings\' levels and a template\'s slots stay as they are, and so do pictures\' captions. A rewrite with a number or link that is neither in the section nor in your instructions is refused: that section stays as it was and is listed in `failed`.',
+          'A section the person changed meanwhile isn\'t written over; it is listed in `moved`. One undo takes all of it back. Over the admin\'s cost limit it answers `waiting` instead: tell the person the cost and end your turn. Read `complete` before you say it is done.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          instructions: g.field(g.text({ minLength: 1, maxLength: 20_000 }), { docs: 'What to change in every section, for a model that sees nothing else of what you know.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first section, from 1 (`n` in artifacts/doc_outline).' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last section, included.' }),
+          fresh: g.field(g.optional(g.bool()), { docs: 'Rewrite anew what was rewritten by the same instructions before (usually that is used again, for free).' }),
+        }),
+        returns: RewriteResult,
+        undo: Before,
+        progress: linear,
+        examples: [
+          { args: { id: 'rec_01JDOC0000000000000000000', instructions: 'Translate into Spanish (Spain), formal "usted". Keep product names in English.' } },
+          { args: { id: 'rec_01JDOC0000000000000000000', instructions: 'Rewrite for someone new to the subject: short sentences, and explain each term where it first comes up.', start: 2, end: 5 } },
+        ],
+        status: phases('Rewriting {args.id}…', 'Rewrote {output.artifact.title}', 'The rewrite failed', 'Rewriting documents'),
+        effects: WRITE,
         tags: ['artifacts', 'write'],
       }),
       doc_insert: fn({
@@ -894,7 +948,7 @@ export const artifacts = system('artifacts', {
       sheet_outline: fn({
         group: 'sheets',
         description: 'A sheet artifact\'s workbook at a glance: each sheet\'s name, used range (A1:F40), first row (its headers), how many cells, formulas and errors it has, its charts and frozen panes, and the named ranges.',
-        instructions: 'Use it first on a workbook you didn\'t just make, before reading or changing it: it says which sheets and ranges there are, so artifacts/sheet_read reads only what you need. Ranges are A1 ranges; a sheet other than the first is named before them (Budget!A1:D20).',
+        instructions: 'Use it first on a workbook you didn\'t just make, before reading or changing it: it says which sheets and ranges there are, so artifacts/sheet_read reads only what you need. Ranges are A1 ranges; a sheet other than the first is named before them (Budget!A1:D20). When every row needs reading and one thing decided or written about it, don\'t read them: artifacts/sheet_eval does it for all of them in one call.',
         args: g.obj({ id: IdArg }),
         returns: g.obj({ artifact: ArtifactView, sheets: g.list(SheetOutlineShape), names: g.list(g.obj({ name: g.text(), ref: g.text() })) }),
         examples: [{ args: { id: 'rec_01JSHE0000000000000000000' } }],
@@ -908,7 +962,7 @@ export const artifacts = system('artifacts', {
         instructions: [
           'Use it to see a sheet before changing it, and after a change to check the numbers. `range` is an A1 range (B2:F20, C:C, 3:5), with the sheet named when it isn\'t the first (Budget!A1:F20); left out, the sheet\'s whole used range (`sheet` picks the sheet, default the first).',
           '`show` is values (default: what each cell shows), formulas (what was typed) or both (formulas with their results). Errors show as #DIV/0!, #NAME? and so on; `errors` counts them.',
-          'At most 200 rows and 3000 cells come back; `more` says what was left out, so read it with a smaller range.',
+          'At most 200 rows and 3000 cells come back; `more` says what was left out, so read it with a smaller range. To classify, translate, rate or write something about each of many rows, read only a few to see what they are like and give the rest to artifacts/sheet_eval.',
         ].join(' '),
         args: g.obj({
           id: IdArg,
@@ -921,6 +975,48 @@ export const artifacts = system('artifacts', {
         status: phases('Reading {args.id}…', 'Read {output.sheet}!{output.range}', 'Reading {args.id} failed', 'Reading sheets'),
         effects: READ,
         tags: ['artifacts', 'read'],
+      }),
+      sheet_eval: fn({
+        group: 'sheets',
+        description: 'Do one task for every row or cell of a sheet\'s range with a model, in bulk: classify, tag, extract, translate, rate or write a line about each, with answers of your choosing (`options`) or free text, and save the answers next to them (`saveTo`) or get them back with counts.',
+        instructions: [
+          'Use it for work that needs reading each row: "which of these comments are complaints", "translate column B into column C", "pull the city out of each address". For arithmetic, lookups and exact text matches use formulas instead (artifacts/sheet_set, artifacts/sheet_fill): they are free and stay up to date.',
+          EVAL_USE,
+          '`range`: the cells to read, without the header row (A2:A500, B2:D500, Data!B2:B500). For a row of several columns the model sees each cell with its column\'s name, read from the sheet\'s first row by itself.',
+          '`saveTo`: where the answers go. As many rows as `range` and one column wide (with `fields`, one column for each, in their order), or just its first cell (D2): one answer for each row. As large as a `range` of several columns: one answer for each cell. Its cells must be empty unless `overwrite`. Everything lands as one change, so one undo removes it; a row whose cells the person changed meanwhile isn\'t written, and is listed. With `saveTo` the result has counts and failures but not the answers: read them with artifacts/sheet_read if you need them.',
+          'Without `saveTo` nothing is saved, the answers come back, and `per` says whether each row or each cell gets one.',
+          'Before several hundred rows with instructions you haven\'t tried, call it with `sample: 5` first and look at the answers.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          range: g.field(g.text({ minLength: 1 }), { docs: 'The cells to read, without the header row: A2:A500, B2:D500, C:C.' }),
+          sheet: SheetArg,
+          ...EVAL_ARGS,
+          per: g.field(g.optional(g.enum(['row', 'cell'])), { docs: 'Without saveTo: one answer for each row (default) or for each cell. With saveTo its size decides, and this isn\'t read.' }),
+          saveTo: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where to write the answers: a range, or its first cell. Left out, they are returned instead.' }),
+          overwrite: g.field(g.optional(g.bool()), { docs: 'Write over what saveTo holds. Only when the person wants it replaced.' }),
+        }),
+        returns: g.obj({
+          ...EVAL_RESULT,
+          saved: g.field(g.optional(g.obj({
+            range: g.text(), cells: g.field(g.num({ min: 0, whole: true }), { docs: 'How many cells changed.' }),
+            moved: g.field(g.list(g.text()), { docs: 'Rows or cells that were changed while this ran: their answers were NOT written. Call it again for them.' }),
+          })), { docs: 'What was written, with saveTo.' }),
+          artifact: ArtifactView, check: g.optional(Check),
+        }),
+        undo: Before,
+        progress: linear,
+        passesFns: 'fns',
+        deps: { importResource: hub.fns.resource_import, subagent: hub.fns.subagent, getFn: hub.fns.fns_get },
+        examples: [
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'B2:B400', instructions: 'What is this customer comment mainly about?', options: ['Price', 'Delivery', { value: 'Product', means: 'The thing itself: quality, size, a fault' }, 'Something else'], saveTo: 'C2:C400' } },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:D60', instructions: 'Read this order.', fields: { late: { instructions: 'Did it arrive after the promised date?', options: ['Yes', 'No', 'Not said'] }, note: { instructions: 'One short sentence for the account manager.' } }, saveTo: 'E2' }, note: 'Two columns, E and F.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:A40', instructions: 'Each cell is the path of a file. Read it with fs/read and say in one sentence what it is for.', fns: ['fs__read'], saveTo: 'B2' }, note: 'Each row needs something looked up: fs/read runs for every one.' },
+          { args: { id: 'rec_01JSHE0000000000000000000', range: 'A2:A900', instructions: 'Is this a company or a person?', options: ['Company', 'Person', 'Can\'t tell'], sample: 5 }, note: 'A look first: five answers and what the rest costs.' },
+        ],
+        status: phases('Reading {args.range} of {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating sheets'),
+        effects: WRITE,
+        tags: ['artifacts', 'write'],
       }),
       sheet_set: fn({
         group: 'sheets',
@@ -1332,11 +1428,40 @@ export const artifacts = system('artifacts', {
       deck_outline: fn({
         group: 'decks',
         description: 'A deck artifact\'s slides in order: each slide\'s id, layout, title, words, whether it has speaker notes and its embeds; and the deck\'s title, theme and size.',
-        instructions: 'Use it before reading or changing a deck. Slide ids are stable (they don\'t change when slides move): pass them to artifacts/deck_read_slide, artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide and artifacts/deck_notes.',
+        instructions: 'Use it before reading or changing a deck. Slide ids are stable (they don\'t change when slides move): pass them to artifacts/deck_read_slide, artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide and artifacts/deck_notes. To answer one question about every slide use artifacts/deck_eval, and to change every slide the same way artifacts/deck_rewrite, rather than reading them one by one.',
         args: g.obj({ id: IdArg }),
-        returns: g.obj({ artifact: ArtifactView, title: g.optional(g.text()), theme: g.text(), size: g.text(), slides: g.list(g.obj({ id: g.text(), layout: g.text(), title: g.text(), words: g.num({ min: 0, whole: true }), notes: g.bool(), embeds: g.num({ min: 0, whole: true }) })) }),
+        returns: g.obj({ artifact: ArtifactView, title: g.optional(g.text()), theme: g.text(), size: g.text(), slides: g.list(g.obj({ n: g.field(g.num({ min: 1, whole: true }), { docs: 'Its number, from 1.' }), id: g.text(), layout: g.text(), title: g.text(), words: g.num({ min: 0, whole: true }), notes: g.bool(), embeds: g.num({ min: 0, whole: true }) })) }),
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000' } }],
         status: phases('Outlining {args.id}…', 'Outlined {output.artifact.title}', 'Outlining {args.id} failed', 'Outlining decks'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      deck_eval: fn({
+        group: 'decks',
+        description: 'Do one task for every slide of a deck with a model, in bulk: classify, check against a rule, extract or write a line about each, reading its text and notes or looking at a picture of each slide.',
+        instructions: [
+          'Use it for work that needs looking at each slide: "which slides are too crowded", "is every slide\'s title a full claim", "one line on each slide for the agenda".',
+          EVAL_USE,
+          '`kind` is what each item is. "slide": its Markdown and speaker notes. "slide-image": a picture of the slide as it is shown, for what only shows when you see it (crowding, contrast, charts, pictures); it costs more than text, and speaker notes aren\'t on it.',
+          '`start` and `end` are slide numbers from 1, both included (`n` in artifacts/deck_outline); left out, the whole deck is done. Results name a slide by its number and id, "slide 3 (goals)": the id goes to artifacts/deck_read_slide and artifacts/deck_replace_slide.',
+          'It changes nothing.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          kind: g.field(g.enum(['slide', 'slide-image']), { docs: 'What each item is: a slide\'s text and notes, or its picture.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first slide, from 1.' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last slide, included.' }),
+          ...EVAL_ARGS,
+        }),
+        returns: g.obj({ ...EVAL_RESULT, notes: EvalNotes, artifact: ArtifactView }),
+        progress: linear,
+        passesFns: 'fns',
+        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read, subagent: hub.fns.subagent, getFn: hub.fns.fns_get },
+        examples: [
+          { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide-image', instructions: 'Can someone at the back of a room read and follow this slide?', options: ['Yes', { value: 'Too crowded', means: 'Too much text or too many things at once' }, { value: 'Hard to read', means: 'Small text or weak contrast' }] } },
+          { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide', instructions: 'The one thing this slide says, in at most ten words.', start: 2, end: 9 } },
+        ],
+        status: phases('Looking through {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating decks'),
         effects: READ,
         tags: ['artifacts', 'read'],
       }),
@@ -1362,6 +1487,34 @@ export const artifacts = system('artifacts', {
         status: phases('Rewriting slide {args.slide}…', 'Rewrote slide {args.slide}', 'Rewriting slide {args.slide} failed', 'Rewriting slides'),
         effects: WRITE,
         ungrouped: true,
+        tags: ['artifacts', 'write'],
+      }),
+      deck_rewrite: fn({
+        group: 'decks',
+        description: 'Rewrite every slide of a deck, or a range of them, by one instruction: translate it, change its tone or its reader, tighten it, fix its spelling, use one word for a thing throughout. A model does each slide on its own, and all of it lands as one change.',
+        instructions: [
+          'Use it when the same change goes for the whole deck or many slides: it is faster than reading and replacing each yourself, and doesn\'t fill your chat. For one slide, or a change that needs you to think about how they fit together, use artifacts/deck_replace_slide; for exact words use artifacts/edit.',
+          'Each slide is rewritten alone, seeing only your `instructions` and its own text, so say everything it needs: the reader, the tone, the language, what words to use for what.',
+          'Diagrams, widgets, code, pictures, formulas, links\' addresses, ids, the layout and a template\'s slots stay as they are, and so do pictures\' captions. A rewrite with a number or link that is neither in the slide nor in your instructions is refused: that slide stays as it was and is listed in `failed`.',
+          'A slide the person changed meanwhile isn\'t written over; it is listed in `moved`. One undo takes all of it back. Over the admin\'s cost limit it answers `waiting` instead: tell the person the cost and end your turn. Read `complete` before you say it is done.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          instructions: g.field(g.text({ minLength: 1, maxLength: 20_000 }), { docs: 'What to change in every slide, for a model that sees nothing else of what you know.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first slide, from 1 (`n` in artifacts/deck_outline).' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last slide, included.' }),
+          notes: g.field(g.optional(g.bool()), { docs: 'Rewrite the speaker notes too (default false: they stay as they are).' }),
+          fresh: g.field(g.optional(g.bool()), { docs: 'Rewrite anew what was rewritten by the same instructions before (usually that is used again, for free).' }),
+        }),
+        returns: RewriteResult,
+        undo: Before,
+        progress: linear,
+        examples: [
+          { args: { id: 'rec_01JDEC0000000000000000000', instructions: 'Make every bullet at most eight words. Keep the titles.' } },
+          { args: { id: 'rec_01JDEC0000000000000000000', instructions: 'Rewrite for someone new to the subject: short sentences, and explain each term where it first comes up.', start: 2, end: 5 } },
+        ],
+        status: phases('Rewriting {args.id}…', 'Rewrote {output.artifact.title}', 'The rewrite failed', 'Rewriting decks'),
+        effects: WRITE,
         tags: ['artifacts', 'write'],
       }),
       deck_insert_slide: fn({
@@ -1638,6 +1791,16 @@ export const artifacts = system('artifacts', {
           '- Most of it: artifacts/rewrite with the whole new source.',
           '- Pass `expect` with the version you read, so a change the person made in the editor meanwhile isn\'t lost; if it is refused, read again and redo the change.',
           '',
+          '## The same thing for every row, section or slide',
+          '',
+          'When every row or cell of a sheet, every section or page of a document, or every slide of a deck needs reading and one thing done about it (what each one is about, how it sounds, a translation), don\'t read them all yourself, and don\'t guess it with formulas that look for words: artifacts/sheet_eval, artifacts/doc_eval and artifacts/deck_eval give each item to a model the admin chose and answer in one call.',
+          '',
+          '- Give `options` whenever the answer is one of a few: it is the fastest and cheapest, always exactly one of them, and counted for you. `fields` gives several answers from one read, `rank` scores the items and lists the highest, `summary` sums the answers up.',
+          '- sheet_eval writes the answers next to the rows with `saveTo`, as one change. Try `sample: 5` first on a long list and look at the answers.',
+          '- `fns` lets the model call the fns you name for each item, for work that needs a lookup or an action on each. Those calls really happen, for every item.',
+          '- artifacts/doc_rewrite and artifacts/deck_rewrite make the same change to every section or slide (shorter, another language, another tone).',
+          '- Read `says` and `complete` in the result: items that failed, were left or were changed meanwhile are listed, and are not done.',
+          '',
           '## Looking at it',
           '',
           'After big layout changes (a new table, diagram, chart or slide, a long rewrite), or when the person asks how it looks, artifacts/render draws one page, slide, range or page as a picture; look at it with hub/resource_send and its uri. Don\'t render after every small edit, and fix check errors first.',
@@ -1654,7 +1817,7 @@ export const artifacts = system('artifacts', {
           '',
           'Every change is a version: artifacts/versions lists them, artifacts/diff compares two, artifacts/revert brings one back.',
         ].join('\n'),
-        fns: [fns.create, fns.edit, fns.doc_outline, fns.sheet_set, fns.deck_outline, fns.page_edit, fns.render, fns.export, fns.templates, fns.from_template],
+        fns: [fns.create, fns.edit, fns.doc_outline, fns.sheet_set, fns.sheet_eval, fns.deck_outline, fns.page_edit, fns.render, fns.export, fns.templates, fns.from_template],
         tags: ['artifacts'],
       }),
       basics: context({

@@ -8,7 +8,7 @@ import { Actor, ActorSetting, Approval, AuthSession, Credential, Membership, Pol
 import { AgentNotice } from '../notify-me.ts';
 import { ChatMessage, Session, SessionShare } from './chat.ts';
 import { Compaction } from './compaction.ts';
-import { IndexEntry, Notification, PushSubscription, ResourceRecord, SectionRule } from './content.ts';
+import { FileUse, IndexEntry, Notification, PushSubscription, ResourceRecord, SectionRule } from './content.ts';
 import { DeliveryRecord, HandlerCall, LlmInteraction, Run, StateField, Turn } from './runs.ts';
 import { BudgetRule, LedgerEntry, ModelCategory, PriorityRule, ProviderRecord, Reservation, Secret } from './spend.ts';
 import { ContextRecord, FnRecord, KindRecord, PairingRequest, PairingToken, SystemManifest, SystemRecord, TypeRecord } from './systems.ts';
@@ -123,6 +123,7 @@ export const HUB_TABLES = {
   deliveries: byField(DeliveryRecord, 'id'),
   llmInteractions: byField(LlmInteraction, 'id'),
   resources: byField(ResourceRecord, 'uri'),
+  fileUses: byFields(FileUse, 'uri', 'kind', 'holder'),
   sections: byFields(SectionRow, 'uri', 'version', 'key'),
   sectionRules: byField(SectionRule, 'id'),
   index: byFields(IndexEntry, 'embedder', 'kind', 'key'),

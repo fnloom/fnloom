@@ -124,6 +124,7 @@ export class AbsoluteRemoval {
       const sections = await allRows(store.table('sections'), { where: { uri } });
       await store.tx(async (tx) => {
         for (const section of sections) await tx.table('sections').remove(section);
+        await tx.table('fileUses').removeWhere({ uri });
         await tx.table('resources').remove(uri);
       });
       if (sections.length > 0) await indexer().remove('section', sections.map((section) => sectionIndexKey(uri, section.key)));

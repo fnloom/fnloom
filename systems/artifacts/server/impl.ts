@@ -8,7 +8,7 @@
  * widgets system, the web system's browser, resources) arrives through `ArtifactsDeps` and the run's deps.
  */
 import { createTwoFilesPatch } from 'diff';
-import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, type ContentRef, type UndoOutcome } from '@fnloom/core';
+import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, jsonOf, type ContentRef, type InputProblem, type UndoOutcome } from '@fnloom/core';
 import type { widgets } from '@fnloom/system-widgets';
 import type { web } from '@fnloom/system-web';
 import { IMAGE_LINK, type images } from '@fnloom/system-images';
@@ -31,6 +31,16 @@ import { CellFormat, SheetRule, SheetValidation } from '../shared/sheet-style.ts
 import { checkOf, checkSource } from './check.ts';
 import { checkRenderers, effectiveSettings, machineDefaults } from './config-checks.ts';
 import { applyEdits } from './edits.ts';
+import { EvalMemory } from './eval/memory.ts';
+import { roleChoices } from './eval/models.ts';
+import { evaluateWithFns, lentFns, type FnsCtx } from './eval/fns.ts';
+import { deckPieces, docPieces, putSections, putSlides, rewriteResult, rewriteStep, type Pieces, type PutBack } from './eval/rewrite.ts';
+import { deckItems, docItems, type PageItems } from './eval/pages.ts';
+import { askedOf, resultOf, SINGLE } from './eval/results.ts';
+import { sheetItems, writeAnswers, type SheetItems } from './eval/sheet.ts';
+import type { Asked } from './eval/types.ts';
+import { evaluate as evaluateItems, summed, type EvalCtx, type EvalDone, type EvalSetup, type EvalWork } from './eval/work.ts';
+import type { EvalArgsValue, EvalResultValue, RewriteResultValue } from '../shared/eval.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
@@ -59,6 +69,7 @@ import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { Recent } from './recent.ts';
 import { coloredCode, makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
+import type { MissingFonts } from './render/missing-fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
 import { SAMPLE_PICTURE, slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
@@ -77,6 +88,8 @@ export interface ArtifactsDeps {
   readonly uploads: { upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef> };
   /** The runs people were asked about for their cost (only in memory when left out). */
   readonly spend?: SpendApprovals;
+  /** Whether Chinese, Japanese and Korean can be drawn here (not looked at when left out). */
+  readonly fonts?: MissingFonts;
   /** A folder files read for an import may be kept in (`import/pdf-assets.ts`). */
   readonly cache?: string;
 }
@@ -225,6 +238,20 @@ interface Answering<R, O> extends Pick<FnCtx<FnTypes>, 'emit' | 'run'> {
   invalid(problems: Array<{ path: string; message: string }>): O;
 }
 
+/** What a rewrite that changed nothing is saved as: not at all. */
+const NOTHING_NEW = 'Nothing was changed.';
+
+/** What doc_eval and deck_eval answer. */
+type PagesEval = EvalResultValue & { artifact: ArtifactViewValue; notes?: string[] };
+
+/** The ways a run that changes nothing ends. */
+interface Ending<R, O> {
+  done(result: R): O;
+  invalid(problems: InputProblem[]): O;
+  cancelled(options: { partial: R }): O;
+  fail(kind: 'caller', message: string, options: { code: string }): O;
+}
+
 /** The rows of cells sheet_set takes, as typed values. */
 const CellRows = z.array(z.array(CellInput.nullable()));
 
@@ -351,7 +378,11 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   // the settings a run uses: the config's over the machine's, current from the last start or config change
   let s = deps.settings;
   const spend = deps.spend ?? new SpendApprovals();
-  const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); };
+  const memory = new EvalMemory(deps.cache);
+  let evalModels: ArtifactsConfigValue['evalModels'];
+  /** What evals use now: the admin's models and limit. */
+  const evalSetup = (): EvalSetup => ({ spend, memory, askOver: s.ARTIFACTS_ASK_OVER, models: evalModels });
+  const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); evalModels = config?.evalModels; };
   const check = (kind: ArtifactKind, source: string): Promise<CheckResult> => checkSource(kind, source, { mermaid: (text) => deps.mermaid.check(text) }, s.ARTIFACTS_CHECK_PROBLEMS);
 
   /** The check of an artifact: a template's slots, and its source as it is once they are filled with sample values. */
@@ -581,6 +612,117 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     return ctx.done({ ...written.written, ...result }, { undo: written.undo });
   }
 
+  /** Keep a long result as a resource under its artifact; undefined when it couldn't be kept. */
+  async function keepText(ctx: Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, id: string, text: string): Promise<string | undefined> {
+    try {
+      const content = await deps.uploads.upload(ctx.signal, new TextEncoder().encode(text), 'application/json');
+      return ResourceRecord.parse(await ctx.fns.importResource({ content, name: `eval-${content.hash.slice(0, 12)}.json`, path: outputPath(id) })).uri;
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      ctx.log.warn('artifacts.eval.not-kept', { id, problem: error instanceof Error ? error.message : String(error) });
+      return undefined;
+    }
+  }
+
+  /** Write an eval's answers into its sheet as it is now, but not where a cell changed since it was read. */
+  async function saveAnswers<O>(
+    ctx: Answering<EvalResultValue & { artifact: ArtifactViewValue; check?: CheckResult; saved?: { range: string; cells: number; moved: string[] } }, O>,
+    work: { id: string; title: string; was: Workbook; plan: SheetItems; asked: Asked; done: EvalDone; keep: (text: string) => Promise<string | undefined> },
+  ): Promise<O> {
+    const { plan, asked, done } = work;
+    let made: { changed: number; saved: number; moved: string[] } = { changed: 0, saved: 0, moved: [] };
+    const save = () => kindWrite(ctx, work.id, undefined, 'sheet', (source) => sheetChange(source, (book) => {
+      const written = writeAnswers(book, work.was, plan, asked, done.answers);
+      if (written.ok) { made = { changed: written.changed, saved: written.saved ?? 0, moved: written.moved ?? [] }; }
+      return written;
+    }, () => undefined));
+    let written = await save();
+    // someone saved between the reading and the writing: once more on what they saved
+    for (let again = 0; again < 3 && typeof written === 'string' && written.includes('changed since version'); again += 1) { written = await save(); }
+    if (typeof written === 'string') { return ctx.invalid([{ path: 'saveTo', message: `The answers could not be saved: ${written} They are kept, so calling again with the same args costs nothing more.` }]); }
+    const range = plan.target ?? '';
+    const { moved } = made;
+    const words = `${String(made.saved)} saved to ${range}${moved.length === 0 ? '' : `; ${String(moved.length)} NOT saved because the person changed their cells meanwhile (${moved.slice(0, 5).join(', ')}${moved.length > 5 ? ', …' : ''}): call again for them`}`;
+    const result = await resultOf(done, asked, { blank: plan.blank, one: plan.per, saved: { words, all: moved.length === 0 }, keep: work.keep });
+    return ctx.done({ ...result, saved: { range, cells: made.changed, moved: moved.slice(0, 100) }, ...written.written }, { undo: written.undo });
+  }
+
+  /** Do an eval, its items calling the fns its caller named, if any; or say what is wrong with those. */
+  async function evalItems(ctx: EvalCtx & FnsCtx, work: EvalWork, fns: readonly string[] | undefined): Promise<EvalDone | { missing: string } | { invalid: InputProblem[] }> {
+    if (fns === undefined) {
+      const done = await evaluateItems(ctx, evalSetup(), work);
+      return 'missing' in done ? done : summed(ctx, evalSetup(), work, done);
+    }
+    // a sample would do the first items for real, and the whole call do them again
+    if (work.sample !== undefined) { return { invalid: [{ path: 'sample', message: 'Not together with fns: a sample would really make its calls, and the full call would make them again. Give a few items instead, then the rest.' }] }; }
+    if (work.pictures) { return { invalid: [{ path: 'fns', message: 'Fns can\'t be called about pictures: use the kind that reads text.' }] }; }
+    const lent = await lentFns(fns, ctx.fns, ctx.signal);
+    const [first] = lent;
+    if (first !== undefined && 'path' in first) { return { invalid: lent.flatMap((one) => ('path' in one ? [one] : [])) }; }
+    const done = await evaluateWithFns(ctx, evalSetup(), work, lent.flatMap((one) => ('name' in one ? [one] : [])));
+    return 'missing' in done ? done : summed(ctx, evalSetup(), work, done);
+  }
+
+  /** Rewrite every piece of an artifact with the text model, and save what came of it as one change. */
+  async function rewritePieces<O>(
+    args: { id: string; instructions: string; fresh?: boolean | undefined },
+    ctx: EvalCtx & Pick<FnCtx<FnTypes>, 'emit'> & { readonly data: Data; done(result: RewriteResultValue & { artifact: ArtifactViewValue; check?: CheckResult }, options?: { undo: BeforeValue }): O; invalid(problems: InputProblem[]): O; cancelled(): O; fail(kind: 'caller', message: string, options: { code: string }): O },
+    work: { fn: 'doc_rewrite' | 'deck_rewrite'; kind: 'document' | 'deck'; one: string; pieces: (source: string) => Pieces | InputProblem; put: (source: string, answers: EvalDone['answers']) => PutBack },
+  ): Promise<O> {
+    const { one } = work;
+    const record = await load(ctx.data, args.id);
+    if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+    if (record.value.kind !== work.kind) { return ctx.invalid([{ path: 'id', message: `${args.id} is a ${record.value.kind}, not a ${work.kind}.` }]); }
+    const plan = work.pieces(record.value.source);
+    if ('message' in plan) { return ctx.invalid([plan]); }
+    const { items, blank } = plan;
+    if (items.length === 0) { return ctx.invalid([{ path: 'id', message: 'There are no words there to rewrite.' }]); }
+    const done = await evaluateItems(ctx, evalSetup(), {
+      artifact: record.id, items, blank, pictures: false, fresh: args.fresh, fn: work.fn, args: jsonOf(args), by: (ai, model) => rewriteStep(ai, model, args.instructions, `${one} of a ${work.kind === 'deck' ? 'presentation' : 'document'}`),
+      asked: { instructions: args.instructions, what: `rewritten ${one}`, fields: [{ name: SINGLE }] }, title: `Rewrite ${String(items.length)} ${one}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
+    });
+    if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
+    // stopped by the person: nothing is half written, and what was made is used again
+    if (ctx.signal.aborted) { return ctx.cancelled(); }
+    let put: PutBack = { source: record.value.source, changed: [], same: [], moved: [] };
+    let written: Awaited<ReturnType<typeof kindWrite>> | undefined;
+    if (done.waiting === undefined && done.answers.size > 0) {
+      const save = () => kindWrite(ctx, record.id, undefined, work.kind, (source) => { put = work.put(source, done.answers); return put.changed.length === 0 ? NOTHING_NEW : { source: put.source }; });
+      written = await save();
+      for (let again = 0; again < 3 && typeof written === 'string' && written.includes('changed since version'); again += 1) { written = await save(); }
+      if (typeof written === 'string' && written !== NOTHING_NEW) { return ctx.invalid([{ path: 'id', message: `The rewrite could not be saved: ${written} It is kept, so calling again with the same args costs nothing more.` }]); }
+    }
+    const saved = typeof written === 'object' ? written : undefined;
+    const result = { ...rewriteResult(done, put, one), artifact: saved === undefined ? viewOf(record) : saved.written.artifact, ...(saved === undefined ? {} : { check: saved.written.check }) };
+    return saved === undefined ? ctx.done(result) : ctx.done(result, { undo: saved.undo });
+  }
+
+  /** Ask about every page, section or slide of an artifact. */
+  async function evalPages<O>(
+    args: EvalArgsValue & { id: string },
+    ctx: EvalCtx & PipelineCtx & FnsCtx & { readonly data: Data; readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } } & Ending<PagesEval, O>,
+    work: { fn: 'doc_eval' | 'deck_eval'; kind: ArtifactKind; one: 'page' | 'section' | 'slide'; what: string; pictures: boolean; items: (source: string, outside: Outside) => Promise<PageItems | InputProblem> },
+  ): Promise<O> {
+    const { one } = work;
+    const record = await loadKind(ctx.data, args.id, work.kind);
+    if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+    const asked = askedOf(args, work.what);
+    if (Array.isArray(asked)) { return ctx.invalid(asked); }
+    ctx.progress.set(0, work.pictures ? `Drawing the ${one}s` : `Reading the ${one}s`);
+    const plan = await work.items(record.value.source, outsideOf(ctx, s));
+    if ('message' in plan) { return ctx.invalid([plan]); }
+    const { items, blank, notes } = plan;
+    if (items.length === 0) { return ctx.invalid([{ path: 'id', message: `There is nothing on ${blank === 1 ? `that ${one}` : `any of those ${one}s`} to ask about.` }]); }
+    const done = await evalItems(ctx, {
+      artifact: record.id, asked, items, blank, pictures: work.pictures, sample: args.sample, fresh: args.fresh, summary: args.summary, fn: work.fn, args: jsonOf(args),
+      title: `Go through ${String(items.length)} ${one}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
+    }, args.fns);
+    if ('invalid' in done) { return ctx.invalid(done.invalid); }
+    if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
+    const result = { ...await resultOf(done, asked, { blank, one, keep: (text) => keepText(ctx, record.id, text) }), ...(notes.length === 0 ? {} : { notes: [...notes] }), artifact: viewOf(record) };
+    return ctx.signal.aborted ? ctx.cancelled({ partial: result }) : ctx.done(result);
+  }
+
   /** Change a deck artifact's source. */
   function deckWrite(ctx: WriteCtx, id: string, expect: number | undefined, make: (source: string) => { source: string } | string) {
     return kindWrite(ctx, id, expect, 'deck', make);
@@ -663,13 +805,20 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
 
   return {
     lifecycle: {
-      started: (ctx) => { configure(ctx.config); return Promise.resolve(); },
+      started: (ctx) => {
+        configure(ctx.config);
+        memory.prune();
+        // drawing the letters takes a moment: the system serves meanwhile
+        void deps.fonts?.tell((notice) => ctx.notifyAdmins(notice)).catch((error: unknown) => { ctx.log.warn('artifacts.fonts.not-told', { problem: error instanceof Error ? error.message : String(error) }); });
+        return Promise.resolve();
+      },
       configured: (ctx) => { configure(ctx.config); return Promise.resolve(); },
     },
     // the config page's checks (`configComponent.actions`): the machine's settings, and each renderer tried
     actions: {
       artifact_defaults: () => Promise.resolve(machineDefaults(deps.settings)),
-      check_renderers: () => checkRenderers({ mermaid: deps.mermaid }),
+      eval_models: async (_input, ctx) => roleChoices(await ctx.ai()),
+      check_renderers: () => checkRenderers({ mermaid: deps.mermaid, ...(deps.fonts === undefined ? {} : { fonts: deps.fonts }) }),
     },
     fns: {
       create: {
@@ -1008,6 +1157,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           const record = await load(ctx.data, args.id);
           if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
           await ctx.data.remove(Artifact, record.id);
+          memory.forget(record.id);
           await ctx.emit('artifact.removed', { artifact: record.id, kind: record.value.kind, title: record.value.title, by: ctx.run.user.id });
           return ctx.done({ removed: true, title: record.value.title }, { undo: { id: record.id, value: record.value } });
         },
@@ -1198,6 +1348,38 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           return ctx.done({ artifact: viewOf(record), ...outlineBook(evaluated) });
         },
       },
+      sheet_eval: {
+        async run(args, ctx) {
+          // answers that aren't saved can be about a shared copy too
+          const record = args.saveTo === undefined ? await loadKind(ctx.data, args.id, 'sheet') : await load(ctx.data, args.id);
+          if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+          if (record.value.kind !== 'sheet') { return ctx.invalid([{ path: 'id', message: `${args.id} is a ${record.value.kind}, not a sheet.` }]); }
+          const asked = askedOf(args, 'row of a table, or one cell');
+          if (Array.isArray(asked)) { return ctx.invalid(asked); }
+          const read = evaluatedOf(record.value.source);
+          if ('problem' in read) { return ctx.invalid([{ path: 'id', message: `The sheet's source doesn't read (${read.problem}); fix it with artifacts/rewrite first.` }]); }
+          const plan = sheetItems(read, args, asked, args.fields !== undefined);
+          if ('message' in plan) { return ctx.invalid([plan]); }
+          const { items, blank, per } = plan;
+          if (items.length === 0) { return ctx.invalid([{ path: 'range', message: 'Every cell of the range is blank: there is nothing to ask about.' }]); }
+          const done = await evalItems(ctx, {
+            artifact: record.id, asked, items, blank, pictures: false, sample: args.sample, fresh: args.fresh, summary: args.summary, fn: 'sheet_eval', args: jsonOf(args),
+            title: `Go through ${String(items.length)} ${per}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
+          }, args.fns);
+          if ('invalid' in done) { return ctx.invalid(done.invalid); }
+          if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
+          const keepAll = (text: string): Promise<string | undefined> => keepText(ctx, record.id, text);
+          const nothing = { artifact: viewOf(record) };
+          // what waits to go on, was only a sample or was stopped is not half written
+          if (args.saveTo === undefined || args.sample !== undefined || done.waiting !== undefined || ctx.signal.aborted || done.answers.size === 0) {
+            const words = args.saveTo === undefined ? undefined : { words: 'nothing saved to the sheet yet', all: false };
+            const result = { ...await resultOf(done, asked, { blank, one: per, ...(words === undefined || args.sample !== undefined ? {} : { saved: words }), keep: keepAll }), ...nothing };
+            return ctx.signal.aborted ? ctx.cancelled({ partial: result }) : ctx.done(result);
+          }
+          return saveAnswers(ctx, { id: record.id, title: record.value.title, was: read.book, plan, asked, done, keep: keepAll });
+        },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
       sheet_read: {
         async run(args, ctx) {
           const record = await loadKind(ctx.data, args.id, 'sheet');
@@ -1342,6 +1524,12 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           return ctx.done({ artifact: viewOf(record), ...deckOutline(record.value.source) });
         },
       },
+      deck_eval: {
+        run: (args, ctx) => evalPages(args, ctx, {
+          fn: 'deck_eval', kind: 'deck', one: 'slide', what: args.kind === 'slide' ? 'slide of a presentation, as Markdown with its speaker notes' : 'picture of a slide of a presentation', pictures: args.kind === 'slide-image',
+          items: (source, outside) => deckItems(source, args.kind, args, outside),
+        }),
+      },
       deck_read_slide: {
         async run(args, ctx) {
           const record = await loadKind(ctx.data, args.id, 'deck');
@@ -1356,6 +1544,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           ...(args.markdown === undefined ? {} : { markdown: args.markdown }), ...(args.layout === undefined ? {} : { layout: args.layout }), ...(args.notes === undefined ? {} : { notes: args.notes }),
           background: args.background, dim: args.dim, color: args.color, align: args.align,
         }))),
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      deck_rewrite: {
+        run: (args, ctx) => rewritePieces(args, ctx, { fn: 'deck_rewrite', kind: 'deck', one: 'slide', pieces: (source) => deckPieces(source, args, args.notes === true), put: putSlides }),
         undo: (payload, ctx) => restore(ctx.data, payload),
       },
       deck_insert_slide: {
@@ -1424,8 +1616,15 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (record.value.kind !== 'document') { return ctx.invalid([{ path: 'id', message: `${args.id} is a ${record.value.kind}; outlines are for documents (artifacts/diagram_outline for diagrams).` }]); }
           const found = outline(record.value.source);
           const details = outlineDetails(record.value.source);
-          return ctx.done({ artifact: viewOf(record), ...(found.title === undefined ? {} : { title: found.title }), words: found.words, preamble: found.preamble, sections: found.sections.map((section, index) => ({ ...section, ...details.sections[index] })), ...(details.labels.length === 0 ? {} : { labels: details.labels }) });
+          return ctx.done({ artifact: viewOf(record), ...(found.title === undefined ? {} : { title: found.title }), words: found.words, preamble: found.preamble, sections: found.sections.map((section, index) => ({ n: index + 1, ...section, ...details.sections[index] })), ...(details.labels.length === 0 ? {} : { labels: details.labels }) });
         },
+      },
+      doc_eval: {
+        run: (args, ctx) => evalPages(args, ctx, {
+          fn: 'doc_eval', kind: 'document', one: args.kind === 'section' ? 'section' : 'page', pictures: args.kind === 'page-image',
+          what: args.kind === 'section' ? 'section of a document, as Markdown' : args.kind === 'page' ? 'printed page of a document, as text' : 'picture of a printed page of a document',
+          items: (source, outside) => docItems(source, args.kind, args, outside, ctx.signal),
+        }),
       },
       doc_read_section: {
         async run(args, ctx) {
@@ -1448,6 +1647,10 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (typeof written === 'string') { return ctx.invalid([{ path: problem === undefined ? 'id' : 'section', message: written }]); }
           return ctx.done(written.written, { undo: written.undo });
         },
+        undo: (payload, ctx) => restore(ctx.data, payload),
+      },
+      doc_rewrite: {
+        run: (args, ctx) => rewritePieces(args, ctx, { fn: 'doc_rewrite', kind: 'document', one: 'section', pieces: (source) => docPieces(source, args), put: putSections }),
         undo: (payload, ctx) => restore(ctx.data, payload),
       },
       doc_insert: {

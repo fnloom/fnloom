@@ -7,11 +7,13 @@
  * artifacts is asked for and shown.
  */
 import type { ConfigViewOf } from '@fnloom/sdk';
-import { ConfigAdvanced, ConfigCheck, ConfigNumber, ConfigPage, ConfigSection, ConfigStart, ConfigToggle } from '@fnloom/sdk/client-ui';
+import { ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigNumber, ConfigPage, ConfigSection, ConfigStart, ConfigToggle } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { computed, onMounted, ref, watch } from 'vue';
-import type { artifacts } from '../shared/index.ts';
-import { artifactsProblems, EMPTY_CONFIG, renderersOutcome, USUAL_SETTINGS, withField, type ArtifactsConfigDraft, type MachineSettings } from './config.ts';
+import type { artifacts, EvalModelChoicesValue } from '../shared/index.ts';
+import {
+  artifactsProblems, EMPTY_CONFIG, EVAL_ROLES, evalModelOptions, renderersOutcome, USUAL_SETTINGS, withEvalModel, withField, type ArtifactsConfigDraft, type MachineSettings,
+} from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof artifacts>>();
 
@@ -32,6 +34,12 @@ const at = (path: string): string => problemAt(own.value, path) || problemAt(typ
 const machine = ref<MachineSettings>(USUAL_SETTINGS);
 onMounted(async () => {
   try { machine.value = await props.system.send.artifact_defaults({}).result; } catch { /* the usual settings stay shown */ }
+});
+
+// ── the bulk work's models: each role's choices, with what an empty one uses ──
+const evalModels = ref<EvalModelChoicesValue>();
+onMounted(async () => {
+  try { evalModels.value = await props.system.send.eval_models({}).result; } catch { /* only the usual one and what is saved can be chosen */ }
 });
 
 async function checkRenderers(): Promise<CheckOutcome> {
@@ -70,10 +78,25 @@ const advancedOpen = ref(config.value.readLines !== undefined || config.value.ma
       />
     </ConfigSection>
 
-    <ConfigSection title="Reading files with a model" about="A model can read an imported file’s scanned pages and tidy its structure." icon="sparkles" testid="artifacts-reading">
+    <ConfigSection
+      title="Work done by a model" icon="sparkles"
+      about="A model can read an imported file’s scanned pages, tidy its structure, and work through a sheet’s rows, a document’s sections or a deck’s slides."
+      testid="artifacts-reading"
+    >
       <ConfigNumber
         :model-value="config.askOver" label="Ask first over" help="The person agrees before a model does work estimated over this. 0 asks every time." suffix="dollars" :fallback="machine.askOver" :min="0" :max="1000"
         :problem="at('askOver')" testid="artifacts-ask-over" @update:model-value="set('askOver', $event)"
+      />
+    </ConfigSection>
+
+    <ConfigSection
+      title="Models for bulk work" about="Which models work through rows, sections, pages and slides when the chat asks one thing about all of them. Only artifacts uses these."
+      icon="sparkles" testid="artifacts-eval-models"
+    >
+      <ConfigChoice
+        v-for="role in EVAL_ROLES" :key="role.key" :model-value="config.evalModels?.[role.key] ?? ''" :label="role.label" :help="role.help" look="select"
+        :options="evalModelOptions(role.key, evalModels, config.evalModels?.[role.key])" :testid="`artifacts-eval-${role.key}`"
+        @update:model-value="set('evalModels', withEvalModel(config.evalModels, role.key, $event))"
       />
     </ConfigSection>
 

@@ -56,6 +56,7 @@ export const modelsModule: ModuleFactory<'models'> = ({ hub }) => {
       listen: (input, site, signal) => hub.execution.llm.listen(input, site, signal),
       speech: (input, site, signal) => hub.execution.llm.speech(input, site, signal),
       decide: (input, site, signal) => hub.execution.llm.decide(input, site, signal),
+      models: () => hub.execution.llm.models(),
     },
     content: { put: (bytes, mime) => hub.api.content.put(bytes, mime), read: (ref, offset, length) => hub.api.content.read(ref, offset, length) },
     maxImageInput: hub.settings.modelEnv.FNLOOM_IMAGE_MAX_INPUT,

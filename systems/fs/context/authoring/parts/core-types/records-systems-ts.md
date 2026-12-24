@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/systems.ts."
 question: "Which core types does packages/core/src/records/systems.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/systems.ts."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-24"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.registries-ts"
 suggest: "none"
@@ -155,6 +155,7 @@ type FnRecord = {
     } | undefined;
     parallelClaims?: string[] | undefined;
     dynamicClaims?: boolean | undefined;
+    passesFns?: string | undefined;
     check?: {
       deps: `${string}/${string}`[];
     } | undefined;

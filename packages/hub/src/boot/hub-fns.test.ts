@@ -14,6 +14,7 @@ import { CatalogFnViews } from '../contextor/views.ts';
 import { replyText } from '../execution/wire.ts';
 import { HubDecider } from '../models/decide.ts';
 import type { Decider, ModelSite } from '../models/index.ts';
+import { seeing } from '../access/testing.ts';
 
 /** What the model reads of a settled run's result. */
 const reads = (settled: { status: string; result?: Json }): string => (settled.status === 'done' && settled.result !== undefined ? replyText(settled.result, { rows: 5, watched: true }) : '');
@@ -424,7 +425,7 @@ describe('keeping to what the person may see', () => {
     seesFn: (record) => record.name !== 'fs/secret',
     mayUse: (record) => record.name !== 'fs/secret',
     seesContext: (record) => record.name !== 'fs/secret',
-    seesUri: (uri) => !uri.startsWith('file:///private/'),
+    ...seeing((uri) => !uri.startsWith('file:///private/')),
   });
 
   it('leaves hidden fns, context and sections out of searches, and refuses to load them', async () => {

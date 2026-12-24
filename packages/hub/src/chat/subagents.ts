@@ -3,7 +3,7 @@
  * in a chat of its own, made here: hidden (never listed, deleted with the chat it came from), for the same person,
  * with the calling chat's settings (agent, model, chat mode, contextor, fn mode, systems, system prompt) and its live
  * session state (shared, not copied), but none of its transcript, loaded fns or context: what the subagent knows is its command and what
- * the context layer brings for it. The command is its first message, read as any message is (`TurnService
+ * the context layer brings for it. The fns its caller named (`fns`) start loaded (`namedFns`). The command is its first message, read as any message is (`TurnService
  * .subagentTurn`): the hub's extras, suggestions, loads, recalled memories and hooks. Its turn sits under the calling
  * run's turn (`Turn.parentTurn`, so its spend adds to that turn too), and its agent run is a child of the `hub/subagent`
  * run (`SUBAGENT_KEY`), so the run tree, cost roll-up, cancel and the agent nesting limit all reach it.
@@ -15,7 +15,7 @@
  * and a long transcript would cost each of its steps.
  */
 import {
-  isSettled, Json, mintId, PLAN_AGENT_FN, SUBAGENT_FN, type PlanScope, type SessionInstances, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ReceivedFrom, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
+  isSettled, Json, mintId, PLAN_AGENT_FN, QualifiedName, subagentAllows, SUBAGENT_FN, type PlanScope, type SessionInstances, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ReceivedFrom, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
   type SubagentResolvedLimits, type SubagentScope, type Turn, type TurnId,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -53,6 +53,15 @@ export async function subagentTurns(store: HubStore, turn: TurnId): Promise<Turn
 /** A session's model setting, when there is one. */
 function modelOf(model: ModelChoice | undefined): { model?: ModelChoice } {
   return model === undefined ? {} : { model };
+}
+
+/** The most of the fns a caller named that start in its subagent's tools; it finds and loads the others as any chat does. */
+const NAMED_FNS = 12;
+
+/** The fns the caller named for this subagent one by one (no patterns), as far as it may use them: it was given them for its job, so it need not look for them first. */
+function namedFns(scope: SubagentScope): QualifiedName[] {
+  const named = (scope.limits.fns ?? []).flatMap((fn) => { const name = QualifiedName.safeParse(fn); return name.success ? [name.data] : []; });
+  return [...new Set(named)].filter((name) => subagentAllows(scope, name)).slice(0, NAMED_FNS);
 }
 
 /** What starting a subagent takes: the `hub/subagent` run, its turn and chat, what the subagent may do, and its command. */
@@ -162,7 +171,7 @@ export class StoreSubagentService {
       ...(from === undefined ? {} : { forkOf: from.forkOf ?? from.id }),
       subagentOf: input.run.id,
       subagent: input.scope,
-      tools: [],
+      tools: namedFns(input.scope),
       context: [],
       status: 'running',
       transcript: [],

@@ -13,7 +13,9 @@ import type { Catalog } from '../../catalog/index.ts';
 import type { FnSearch } from '../../fns/index.ts';
 import type { LlmGateway } from '../../execution/index.ts';
 import type { QueryEnv } from '../../query/env.ts';
+import type { StoreSql } from '../../store/driver.ts';
 import type { HubStore } from '../../store/index.ts';
+import { resourceVisible } from '../../store/visibility.ts';
 
 /** What `pick` reads. */
 export interface PickerDeps {
@@ -138,8 +140,12 @@ async function optionsOf(deps: PickerDeps, scope: AccessScope, source: Exclude<P
       return models.map((model) => ({ value: model.id, label: model.name, hint: model.provider }));
     }
     case 'resource': {
-      const rows = await store.table('resources').find({ limit });
-      return rows.items.filter((row) => scope.seesUri(row.uri)).map((row) => ({ value: row.uri, label: row.stat.name, hint: row.uri }));
+      // what the person sees is chosen by the database, so other people's files never use up the rows read
+      const { viewer } = scope;
+      const visible = viewer === undefined ? [] : [{ sql: (dialect: StoreSql) => resourceVisible(dialect, viewer) }];
+      const rows = await store.lists.find({ table: 'resources', fields: {}, filters: [], conditions: visible, sort: [], offset: 0, limit, count: false });
+      const seen = await scope.seesUris(rows.items.map((row) => row.uri));
+      return rows.items.filter((row) => seen.has(row.uri)).map((row) => ({ value: row.uri, label: row.stat.name, hint: row.uri }));
     }
     case 'type': {
       const rows = await store.table('types').find({ limit });

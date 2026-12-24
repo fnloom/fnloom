@@ -171,7 +171,7 @@ export const DENIED_TABLES: readonly string[] = [
 export const WRITE_DENIED_TABLES: readonly string[] = [
   ...DENIED_TABLES,
   'updates', 'updateCommands', 'updateAsks', 'updateActions', 'hubOptions',
-  'actors', 'actorSettings', 'access', 'memberships', 'policies', 'approvals', 'sessionShares', 'contextGroupGrants', 'budgets',
+  'actors', 'actorSettings', 'access', 'memberships', 'policies', 'approvals', 'sessionShares', 'fileUses', 'contextGroupGrants', 'budgets',
 ];
 
 /** Whether a table is on the deny list (no reads or changes). */

@@ -367,6 +367,11 @@ export const FnDecl = z.object({
   /** Before an agent's call starts, the hub also asks its system for its claims (`claims` on the system link), from the args and the call's context. */
   dynamicClaims: z.boolean().optional(),
   /**
+   * The arg (a list of fn names) through which its caller hands it fns: a `hub/subagent` it calls may use the fns
+   * that arg names in this call, besides its deps, and never one its own caller couldn't use.
+   */
+  passesFns: z.string().min(1).optional(),
+  /**
    * Its args are checked by its system before the policies and any approval (`checkArgs` on the system link,
    * `FnArgsCheck`): problems end the run as invalid input, so a wrong call is never put to a person.
    */

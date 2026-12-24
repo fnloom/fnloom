@@ -1039,6 +1039,7 @@ export class StoreIndexer implements Indexer {
     for (const row of rows) { await store.table('sections').remove(row); }
     await this.remove('section', rows.map((r) => sectionIndexKey(uri, r.key)));
     await this.remove('image', [uri]);
+    await store.table('fileUses').removeWhere({ uri });
     await store.table('resources').remove(uri);
   }
 

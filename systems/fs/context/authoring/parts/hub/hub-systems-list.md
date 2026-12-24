@@ -7,7 +7,7 @@ summary: "The hub contract: hub/systems_list, hub/system_get, hub/system_fns, hu
 question: "What do the hub fns hub/systems_list, hub/system_get, hub/system_fns, hub/system_logs, hub/model_roles, hub/model_limits and 39 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/systems_list, hub/system_get, hub/system_fns, hub/system_logs, hub/model_roles, hub/model_limits and 39 more."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-24"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-records-fns-generate"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -141,12 +141,12 @@ niche: "developer"
     folder?: text{minLength=1},
     content?: obj{hash: text, size: num{whole=true, min=0}, mime: text},
     path?: text
-  }) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, seenAt … }
+  }) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, owner?, share?, seenAt … }
   ```
 - `hub/resource_rename`: Rename a hub resource.
 
   ```text
-  (obj{uri: text, name: text{minLength=1}}) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, seenAt … }
+  (obj{uri: text, name: text{minLength=1}}) => obj{ uri, system, stat, links, indexedVersion?, sectioner?, source?, raw?, forms?, primary?, owner?, share?, seenAt … }
   ```
 - `hub/resource_delete`: Delete a hub resource; says how many messages, context items and runs still point at it.
 
@@ -214,7 +214,7 @@ niche: "developer"
     relation: enum<text>{imports, brings, suggests, parent, next, related, mentions, about, learned}
   }) => obj{ok: bool}
   ```
-- `hub/access_set`: Set who may see a system, fn, resource root or connection: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update).
+- `hub/access_set`: Set who may see a system, fn, resource root, connection or file the hub keeps: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update).
 
   ```text
   (obj{ target, sharing … }) => obj{ target, sharing, editable … }

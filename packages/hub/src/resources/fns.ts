@@ -45,10 +45,10 @@ function askingOf(ctx: HubFnCtx): Asking {
 
 /** What a run's caller may reach: everything outside an MCP, else what its hub MCP's rules expose. */
 interface Reach {
-  /** Whether a resource is in reach. */
-  readonly resource: (uri: string) => boolean;
+  /** Which of these resources are in reach. */
+  readonly resources: (uris: readonly string[]) => Promise<ReadonlySet<string>>;
   /** The resource's URI, or a refusal that reads as if it weren't there. */
-  readonly needResource: <U extends string>(uri: U) => U;
+  readonly needResource: <U extends string>(uri: U) => Promise<U>;
   /** The context item's name, or a refusal that reads as if it weren't there. */
   readonly needContext: (name: QualifiedName) => Promise<QualifiedName>;
   /** Whether a link's end is in reach: a context item, fn, type or resource. */
@@ -58,7 +58,8 @@ interface Reach {
 /** What the caller of a run may reach. */
 async function reachOf(deps: ResourceFnDeps, ctx: HubFnCtx): Promise<Reach> {
   const [scope, access] = await Promise.all([deps.mcpScope(ctx.request.run.caller), deps.access(ctx.request.run.user.id)]);
-  const resource = (uri: string): boolean => (scope === undefined || scope.allowsResource(uri)) && access.seesUri(uri);
+  const resources = (uris: readonly string[]): Promise<ReadonlySet<string>> => access.seesUris(scope === undefined ? uris : uris.filter((uri) => scope.allowsResource(uri)));
+  const resource = async (uri: string): Promise<boolean> => (await resources([uri])).has(uri);
   const session = ctx.request.run.session;
   const context = async (name: QualifiedName): Promise<boolean> => {
     const system = splitName(name).system;
@@ -68,9 +69,11 @@ async function reachOf(deps: ResourceFnDeps, ctx: HubFnCtx): Promise<Reach> {
       && seesContextAs(access, record ?? { name, system, origin: undefined }, session);
   };
   return {
-    resource,
-    needResource: (uri) => {
-      if (!resource(uri)) { throw reject(404, 'NO_RESOURCE', `there is no resource ${uri}`); }
+    resources,
+    needResource: async (uri) => {
+      if (!(await resource(uri))) { throw reject(404, 'NO_RESOURCE', `there is no resource ${uri}`); }
+      // a person's file read in a chat is used by it
+      if (session !== undefined) { await deps.resources().uses.inChat(session, [uri], access.actor); }
       return uri;
     },
     needContext: async (name) => {
@@ -117,11 +120,11 @@ export function registerResourceFns(fns: HubFns, deps: ResourceFnDeps): void {
   fns.register(refs.resource_list, async (args, ctx) => {
     const reach = await reachOf(deps, ctx);
     // what the caller can't reach is left out before the counts and the page
-    return deps.resources().library.browse(read.list(args), askingOf(ctx), (uri) => reach.resource(uri));
+    return deps.resources().library.browse(read.list(args), askingOf(ctx), (uris) => reach.resources(uris));
   });
   fns.register(refs.resource_read, async (args, ctx) => {
     const body = read.read(args);
-    (await reachOf(deps, ctx)).needResource(body.uri);
+    await (await reachOf(deps, ctx)).needResource(body.uri);
     return deps.resources().reader.read(body, askingOf(ctx));
   });
   fns.register(refs.ctx_get, async (args, ctx) => {
@@ -143,32 +146,32 @@ export function registerResourceFns(fns: HubFns, deps: ResourceFnDeps): void {
     return { ...item, links, backlinks };
   });
   // args arrive checked against the contract's gin types, made from these schemas; parsing adds the brands
-  fns.register(refs.resource_outline, async (args, ctx) => deps.resources().reader.outline((await reachOf(deps, ctx)).needResource(ResourceOutlineArgs.parse(args).uri), askingOf(ctx)));
+  fns.register(refs.resource_outline, async (args, ctx) => deps.resources().reader.outline(await (await reachOf(deps, ctx)).needResource(ResourceOutlineArgs.parse(args).uri), askingOf(ctx)));
   fns.register(refs.resource_send, async (args, ctx) => {
     const { uri, section } = ResourceSendArgs.parse(args);
-    (await reachOf(deps, ctx)).needResource(uri);
+    await (await reachOf(deps, ctx)).needResource(uri);
     const parts = await deps.resources().content.parts(uri, await modelOf(deps, ctx), askingOf(ctx), section === undefined ? {} : { section });
     return { parts: parts.map((part) => ({ type: part.type, chars: part.content.length, ...(part.name === undefined ? {} : { name: part.name }) })) };
   });
   fns.register(refs.image_read, async (args, ctx) => {
     const { image, question, page } = ImageReadArgs.parse(args);
-    (await reachOf(deps, ctx)).needResource(image);
+    await (await reachOf(deps, ctx)).needResource(image);
     return deps.resources().images.ask(image, question, askingOf(ctx), ctx.signal, page);
   });
 
   fns.register(refs.resource_convert, async (args, ctx) => {
     const body = write.convert(args);
-    return deps.resources().forms.ensure((await reachOf(deps, ctx)).needResource(body.uri), body.kind, askingOf(ctx));
+    return deps.resources().forms.ensure(await (await reachOf(deps, ctx)).needResource(body.uri), body.kind, askingOf(ctx));
   });
   fns.register(refs.resource_import, async (args, ctx) => deps.resources().library.import(write.import(args), askingOf(ctx)));
   fns.register(refs.resource_rename, async (args, ctx) => {
     const body = write.rename(args);
-    return deps.resources().library.rename((await reachOf(deps, ctx)).needResource(body.uri), body.name, askingOf(ctx));
+    return deps.resources().library.rename(await (await reachOf(deps, ctx)).needResource(body.uri), body.name, askingOf(ctx));
   });
-  fns.register(refs.resource_delete, async (args, ctx) => deps.resources().library.remove((await reachOf(deps, ctx)).needResource(write.delete(args).uri), askingOf(ctx)));
+  fns.register(refs.resource_delete, async (args, ctx) => deps.resources().library.remove(await (await reachOf(deps, ctx)).needResource(write.delete(args).uri), askingOf(ctx)));
   fns.register(refs.ctx_from_resource, async (args, ctx) => {
     const body = write.fromResource(args);
-    (await reachOf(deps, ctx)).needResource(body.uri);
+    await (await reachOf(deps, ctx)).needResource(body.uri);
     return deps.resources().context.fromResource(body, askingOf(ctx));
   });
   // undone through the context history (`context-owners/fns.ts` registers the undo): the run is how

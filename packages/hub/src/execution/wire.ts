@@ -7,6 +7,7 @@
 import type { Message, Request } from '@aeye/core';
 import { ChangeSet, LoadCards, PreviewProposal, promptTokenCount, ResultTable, rowsLine, ShownResult, tableModelView, type Json, type LlmMessage, type TableModelView, type TableReading, type LlmRequest, type LlmUsage } from '@fnloom/core';
 import { LlmWire } from '@fnloom/sdk/server';
+import type { ContentStore } from '../api/index.ts';
 
 export {
   AnswerDecoder, ChunkReader, ChunkWriter, chunkFromWire, chunkToWire, isObjectSchema, messageFromWire, requestFromWire, responseToWire, usageToWire,
@@ -27,6 +28,16 @@ export function messageToWire(message: Message): LlmMessage {
 /** An aeye request as it is saved with its interaction. */
 export function requestToWire(request: Request): LlmRequest {
   return recorded.request(request);
+}
+
+/** A forwarded request with the pictures and files a system uploaded for it (`LlmContentPart.ref`) read into it as data URLs. */
+export async function withContent(request: LlmRequest, content: Pick<ContentStore, 'read'> | undefined): Promise<LlmRequest> {
+  if (!request.messages.some((message) => typeof message.content !== 'string' && message.content.some((part) => part.ref !== undefined))) return request;
+  if (content === undefined) throw new Error('This hub reads no uploaded content for model calls.');
+  const messages = await Promise.all(request.messages.map(async (message) => (typeof message.content === 'string' ? message : {
+    ...message, content: await Promise.all(message.content.map(async ({ ref, ...part }) => (ref === undefined ? part : { ...part, content: `data:${ref.mime};base64,${Buffer.from(await content.read(ref, 0, ref.size)).toString('base64')}` }))),
+  })));
+  return { ...request, messages };
 }
 
 /**

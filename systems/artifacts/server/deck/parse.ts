@@ -477,10 +477,10 @@ export function deckText(source: string): string {
 }
 
 /** A deck's outline: its look and each slide's id, layout, title, words, whether it has notes, and its embeds. */
-export function deckOutline(source: string): { title?: string; theme: DeckTheme; size: DeckSize; slides: Array<{ id: string; layout: DeckLayout; title: string; words: number; notes: boolean; embeds: number }> } {
+export function deckOutline(source: string): { title?: string; theme: DeckTheme; size: DeckSize; slides: Array<{ n: number; id: string; layout: DeckLayout; title: string; words: number; notes: boolean; embeds: number }> } {
   const deck = parseDeck(source);
   return {
     ...(deck.front.title === undefined ? {} : { title: deck.front.title }), theme: deck.front.theme, size: deck.front.size,
-    slides: deck.slides.map((slide) => ({ id: slide.id, layout: slide.layout, title: slide.title, words: slide.words, notes: slide.notes !== '', embeds: slide.embeds })),
+    slides: deck.slides.map((slide) => ({ n: slide.index + 1, id: slide.id, layout: slide.layout, title: slide.title, words: slide.words, notes: slide.notes !== '', embeds: slide.embeds })),
   };
 }

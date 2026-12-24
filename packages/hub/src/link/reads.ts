@@ -20,6 +20,7 @@ import { PROPOSED_KEY } from '../execution/runs.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ResourceRouter } from './index.ts';
 import type { StorePairingService } from './pairing.ts';
+import type { FileUses } from '../resources/uses.ts';
 
 const endpoints = hubLinkSpec.endpoints;
 
@@ -42,6 +43,8 @@ export interface LinkReadDeps {
   /** The hub's own resources, and the store their long text is fetched from. */
   readonly forms: () => Pick<FormService, 'snapshot' | 'primary'>;
   readonly content: () => Pick<ContentStore, 'put' | 'read'>;
+  /** A person's file read in a chat is used by it (`resources/uses.ts`). Absent in a test that keeps no uses. */
+  readonly uses?: () => Pick<FileUses, 'inChat'>;
   readonly pairing: () => Pick<StorePairingService, 'grant'>;
   /** Refuses a read for a run in a chat of a resource on an instance the chat turned off (`resources/chat-instances.ts`). */
   readonly inChat?: ChatInstanceReads;
@@ -74,8 +77,9 @@ export async function readerOf(deps: Pick<LinkReadDeps, 'store' | 'access'>, lin
 }
 
 /** A resource the reader may not see reads as missing, as it does in the browser. */
-function needSeen(scope: AccessScope, uri: ResourceUri): void {
-  if (!scope.seesUri(uri)) throw refuse(404, 'RESOURCE_NOT_FOUND', `no resource ${uri}`);
+async function needSeen(deps: Pick<LinkReadDeps, 'uses'>, scope: AccessScope, uri: ResourceUri, asking: Asking): Promise<void> {
+  if (!(await scope.seesUri(uri))) throw refuse(404, 'RESOURCE_NOT_FOUND', `no resource ${uri}`);
+  if (asking.session !== undefined) await deps.uses?.().inChat(asking.session, [uri], asking.actor);
 }
 
 /**
@@ -97,7 +101,7 @@ export function linkReadHandlers(deps: LinkReadDeps): ReadsHandlers {
   return {
     resource: async ({ data, link, signal }): Promise<ResourceRead> => {
       const { asking, scope } = await readerOf(deps, link, data.run);
-      needSeen(scope, data.uri);
+      await needSeen(deps, scope, data.uri, asking);
       // a whole read goes straight to the instance, past the forms service's own check
       await deps.inChat?.(data.uri, asking);
       const { uri, sections } = data;
@@ -110,7 +114,7 @@ export function linkReadHandlers(deps: LinkReadDeps): ReadsHandlers {
     },
     resourceSections: async ({ data, link }) => {
       const { asking, scope } = await readerOf(deps, link, data.run);
-      needSeen(scope, data.uri);
+      await needSeen(deps, scope, data.uri, asking);
       return deps.reader().outline(data.uri, asking);
     },
     grantPairing: ({ data, link }) => deps.pairing().grant(data, { system: link.system, instance: link.instance }),

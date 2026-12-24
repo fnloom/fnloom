@@ -66,7 +66,7 @@ export const SubagentArgs = z.object({
    * `limits` give it fresh time, spend and steps from now.
    */
   resume: SessionId.optional().describe('A stopped subagent to carry on (the `session` its result gave): it keeps its chat and what it found, reads `command` as your follow-up, and gets fresh limits. Left out: a new subagent.'),
-  fns: z.array(z.string().trim().min(1)).min(1).max(SUBAGENT_FNS_MAX).optional().describe('Only these fns, by name (`fs__read`) or pattern (`fs__*` for a system\'s, `database__main__*`, `*` for any): it can use nothing else, besides finding and loading fns. Left out, it may use what you may. It never gets a fn you can\'t use.'),
+  fns: z.array(z.string().trim().min(1)).min(1).max(SUBAGENT_FNS_MAX).optional().describe('Only these fns, by name (`fs__read`) or pattern (`fs__*` for a system\'s, `database__main__*`, `*` for any): it can use nothing else, besides finding and loading fns. The ones you name (the first 12) are in its tools from the start. Left out, it may use what you may. It never gets a fn you can\'t use.'),
 });
 export type SubagentArgs = z.infer<typeof SubagentArgs>;
 
@@ -79,6 +79,8 @@ export const SubagentCall = z.object({
   fn: FnNameValue,
   count: z.number().int().min(1),
   failed: z.number().int().min(0),
+  /** How many had not ended when it answered: they wait for the person's approval, or run on in the background. */
+  open: z.number().int().min(1).optional(),
 });
 export type SubagentCall = z.infer<typeof SubagentCall>;
 

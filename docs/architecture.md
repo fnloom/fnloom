@@ -563,6 +563,31 @@ Reply all, or `@agent` / `@chat`. A message sent while the chat's agent answers 
 closes the answer it had streamed and answers on below it; a final answer written meanwhile stands and the turn carries
 on. An answer that ended without one covers every message left unanswered (`ChatMessage.covers`).
 
+### Files the hub keeps, and who sees them
+
+A file the hub keeps (`hub://resources/…`) says who sees it on its own row: `ResourceRecord.owner` and `share`. What a
+person uploads or a run makes for them is theirs and `private` until they share it; a web page, a crawl and a context
+source's file are nobody's and open (their folder's root sharing still narrows them); a file nobody can be named for (no
+source kept, or a run that is gone) is the admins' alone. `resources/ownership.ts` (`FileOwners`) is that one rule, for a
+new file and for one kept before files had owners.
+
+Who sees a file is one SQL condition, `resourceVisible` (`store/visibility.ts`): lists filter by it in the database, and
+`AccessScope.seesUri` / `seesUris` run it for the URIs asked about, so they can't disagree. Its owner sees it, whoever its
+`share` lets in, and whoever sees something its owner used it in now (`fileUses`, written by `resources/uses.ts`):
+
+- a chat its people sent it in, made it in, read it in or showed it in (the chat's owner and those in `sessionShares`);
+- a stored record everyone who sees its type sees, whose value holds it (a field, a link or an embed; "kept from <file>" in
+  a note doesn't count, so sharing a cropped picture never gives its original), or that it was exported to
+  (`<system>/<record id>/…`; for a shared copy, `sharedFrom`, the files made of the original as it was shared);
+- a context item that shows it as a picture.
+
+A use names the thing, never the people, so unsharing or deleting the thing takes the file away with nothing to undo, and
+a use counts only when the file's owner put it there. A file someone may not see answers 404 everywhere, its content's hash
+too (`mayGiveContent`). Seeing it is enough to read, download and make context from it; only its owner or an admin renames,
+deletes or shares it (`access` / `setAccess` with a `file` target; 403 for those it is shared with). A system reads files in
+a run as the run's person. The data step `store.file-owners` (`store/file-owners.ts`) gives older rows their owners and
+writes down what shared things already used.
+
 ### Model lists: batch-only variants
 
 Some providers list a copy of a model that runs only in provider batches (aeye's `ModelInfo.batchOnly`, such as

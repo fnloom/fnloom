@@ -5,6 +5,7 @@ import { FixtureCatalog } from '../../chat/testing.ts';
 import { queryEnv } from '../../query/env.ts';
 import { testStore } from '../../testing.ts';
 import { matchScore, pick, type PickerDeps } from './pickers.ts';
+import { seeing } from '../../access/testing.ts';
 
 const ADA = ActorId.parse('act_ada');
 const person = (id: string, name: string): Actor => ({ id: ActorId.parse(id), kind: 'user', name, email: `${name}@x`, role: 'member', about: '', createdAt: 0, disabled: false });
@@ -70,7 +71,7 @@ describe('pick', () => {
   });
 
   it('reads systems, context, people, groups, resources, types and kinds from the store', async () => {
-    const deps = await world({ seesUri: (uri) => !uri.includes('secret') });
+    const deps = await world({ ...seeing((uri) => !uri.includes('secret')) });
     const fs = SystemName.parse('fs');
     await deps.store.table('systems').insert({ name: fs, description: 'Files.', status: 'connected', enabled: { functions: true, renderers: true }, version: '1', manifestHash: 'h', actor: ADA });
     await deps.store.table('context').insert(new FixtureCatalog().addContext('fs', { name: 'guide', description: 'How to use fs.' }));

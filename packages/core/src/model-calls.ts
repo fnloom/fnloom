@@ -194,8 +194,11 @@ export const ModelForward = z.discriminatedUnion('modality', [
   ImageForwardShape,
   z.object({ modality: z.literal('transcribe'), audio: ContentRef, model: ModelChoice.optional(), language: z.string().optional() }),
   z.object({ modality: z.literal('speech'), text: z.string().min(1), model: ModelChoice.optional(), voice: z.string().optional(), format: SpeechFormat.optional() }),
-  /** Typed answers about `input` from a decision model (the `decide` role's unless `model` names one), within its `maxQuestions`. */
-  z.object({ modality: z.literal('decide'), input: DecisionInput, questions: DecisionQuestions, model: ModelChoice.optional() }),
+  /**
+   * Typed answers about `input` (and `images`, in order, for a model that sees) from a decision model (the `decide`
+   * role's unless `model` names one), within its `maxQuestions` and `maxRequestBytes`: a caller with more splits its questions.
+   */
+  z.object({ modality: z.literal('decide'), input: DecisionInput, images: z.array(ContentRef).max(256).optional(), questions: DecisionQuestions, model: ModelChoice.optional() }),
 ]).and(z.object({ run: RunId.optional() }));
 export type ModelForward = z.infer<typeof ModelForward>;
 

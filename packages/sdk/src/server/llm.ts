@@ -98,6 +98,7 @@ export function aeyeModelOf(model: HubModelInfo, id: string = hubModelId(model),
     ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
     // aeye refuses a decision call over it, so a system splits its questions by it
     ...(model.maxQuestions === undefined ? {} : { maxQuestions: model.maxQuestions }),
+    ...(model.maxRequestBytes === undefined ? {} : { maxRequestBytes: model.maxRequestBytes }),
   };
 }
 
@@ -183,6 +184,10 @@ function isModelLink(hub: HubAccess | ModelLink): hub is ModelLink {
 function modelLinkOf(config: HarnessProviderConfig): ModelLink {
   return isModelLink(config.hub) ? config.hub : new HubModelLink(config.hub);
 }
+
+/** The most characters of pictures and files a request carries in itself; over it each goes up as content (a link message may be 4 MB). */
+const INLINE_MOST = 1_000_000;
+const DATA_URL = /^data:([^;,]*)(?:;[^;,]*)*;base64,/i;
 
 const NO_CONTENT_MESSAGE = 'This model link moves no content: give the provider a content transfer.';
 
@@ -292,7 +297,7 @@ export class HarnessProvider implements Provider<HarnessProviderConfig> {
    */
   async *forward(request: Request, model: ModelChoice | undefined, signal?: AbortSignal): AsyncGenerator<Chunk, Response> {
     const forward = {
-      request: wireRequest(await deferRequest(request)),
+      request: await this.#byRef(wireRequest(await deferRequest(request)), signal),
       stream: true,
       ...(this.config.run === undefined ? {} : { run: this.config.run }),
       ...(model === undefined ? {} : { model }),
@@ -326,6 +331,24 @@ export class HarnessProvider implements Provider<HarnessProviderConfig> {
     return getResponseFromChunks(chunks, served);
   }
 
+  /**
+   * A request whose pictures and files are too large for a link message, with each uploaded as content and sent by its
+   * ref, so a call may show many pictures. A smaller request, or one over a link that moves no content, is as it was.
+   */
+  async #byRef(request: LlmRequest, signal: AbortSignal | undefined): Promise<LlmRequest> {
+    const inline = request.messages.reduce((sum, { content }) => sum + (typeof content === 'string' ? 0 : content.reduce((all, part) => all + (part.content.startsWith('data:') ? part.content.length : 0), 0)), 0);
+    if (inline <= INLINE_MOST || this.#content === NO_CONTENT) { return request; }
+    const messages = await Promise.all(request.messages.map(async (message) => (typeof message.content === 'string' ? message : {
+      ...message, content: await Promise.all(message.content.map(async (part) => {
+        const data = part.type === 'text' ? null : DATA_URL.exec(part.content);
+        if (data === null) { return part; }
+        const ref = await this.#content.upload(new Uint8Array(Buffer.from(part.content.slice(data[0].length), 'base64')), data[1] ?? 'application/octet-stream', signal);
+        return { ...part, content: '', ref };
+      })),
+    })));
+    return { ...request, messages };
+  }
+
   createStreamer() {
     return <C, M>(request: Request, _context: C, metadata?: M, signal?: AbortSignal): AsyncGenerator<Chunk, Response> =>
       this.forward(request, this.choiceFor(metadata), signal);
@@ -350,14 +373,19 @@ export class HarnessProvider implements Provider<HarnessProviderConfig> {
   }
 
   /**
-   * Typed answers from a decision model, through the hub (the `decide` role's model unless the call names one). Images
-   * don't cross the link yet, so a request with images is refused rather than answered without them.
+   * Typed answers from a decision model, through the hub (the `decide` role's model unless the call names one). Its
+   * pictures go up as content first, in order, for a model that sees.
    */
   async decide(request: DecisionRequest, ctx?: AIContextAny): Promise<DecisionResponse> {
-    if (request.images !== undefined && request.images.length > 0) { throw new Error('Decision calls through the hub take no images yet.'); }
     const model = this.choiceFor(ctx?.metadata);
+    const images = request.images === undefined || request.images.length === 0 ? undefined : await Promise.all(request.images.map(async (picture) => {
+      const file = await toFile(picture);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // bytes given bare say no type: a JPEG by its first bytes, else a PNG
+      return this.#content.upload(bytes, file.type.startsWith('image/') ? file.type : bytes[0] === 0xff ? 'image/jpeg' : 'image/png', ctx?.signal);
+    }));
     const { answers, cost, model: served } = await this.#models.decide({
-      input: decisionInputToWire(request.input), questions: request.questions, ...(model === undefined ? {} : { model }),
+      input: decisionInputToWire(request.input), questions: request.questions, ...(images === undefined ? {} : { images }), ...(model === undefined ? {} : { model }),
     }, ctx?.signal);
     return { answers, model: served, usage: { cost } };
   }

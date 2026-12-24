@@ -36,7 +36,7 @@ export interface SystemKindsDeps {
   /** The URI of the root an instance serves under a name, while it is connected. */
   readonly rootUri?: (system: SystemName, instance: InstanceName, root: string) => string | undefined;
   /** What a person may see: systems, and resource roots by URI. */
-  readonly access?: (actor: ActorId) => Promise<{ seesSystem(system: string): boolean; seesUri(uri: string): boolean }>;
+  readonly access?: (actor: ActorId) => Promise<{ seesSystem(system: string): boolean; seesRoot(uri: string): boolean }>;
   /** A fresh token for a provider connection its owner owns; throws `ConnectionNeeded`. */
   readonly token: (connection: string, owner: ContextSourceRecord['owner']) => Promise<ProviderToken>;
   readonly has: (capability: CapabilityName) => boolean;
@@ -133,9 +133,9 @@ export class SystemSourceKinds {
   }
 
   /** Whether a person sees the root a value starts with on an instance (unknown while the instance is away: `away`). */
-  #seesRoot(offer: Offer, instance: InstanceName, value: string, access: { seesUri(uri: string): boolean }, away: boolean): boolean {
+  #seesRoot(offer: Offer, instance: InstanceName, value: string, access: { seesRoot(uri: string): boolean }, away: boolean): boolean {
     const uri = this.#deps.rootUri?.(offer.system, instance, rootOf(value));
-    return uri === undefined ? away : access.seesUri(uri);
+    return uri === undefined ? away : access.seesRoot(uri);
   }
 
   /**

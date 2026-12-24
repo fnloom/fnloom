@@ -4,7 +4,7 @@
  * own run. One file at a time, so a folder of them doesn't fill the hub with work; each keeps its card, with what the
  * import kept, changed and left out, or why it was refused.
  */
-import { ContentRef, QualifiedName, ResourceUri, RunId } from '@fnloom/core';
+import { ContentRef, formatCost, QualifiedName, ResourceUri, RunId } from '@fnloom/core';
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { computed, shallowRef } from 'vue';
 import { z } from 'zod';
@@ -32,7 +32,7 @@ export interface WaitingView {
 
 /** What is asked of the person, in words. */
 export function waitingWords({ cost }: WaitingView): string {
-  return `Finishing this takes a model that ${cost === undefined ? 'has no known price' : `should cost about $${cost.toFixed(2)}`}, so it waits for your OK.`;
+  return `Finishing this takes a model that ${cost === undefined ? 'has no known price' : `should cost about ${formatCost(cost)}`}, so it waits for your OK.`;
 }
 
 /** What a template keeps of the file it is made from: only its look, or its text and slots too. */

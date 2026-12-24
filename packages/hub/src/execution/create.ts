@@ -10,6 +10,7 @@ import { hubLinkSpec, Json, RunId, WORKERS_OPTION, ZDR_OPTION, type ActorId } fr
 import { ActionMessages } from './action-messages.ts';
 import { COLD_GPU_WAIT, ColdGpuModels, type GpuSetting } from '../models/cold-gpu.ts';
 import { spec } from '@ayepi/core';
+import type { ContentStore } from '../api/index.ts';
 import type { HubServices, ModuleContext, ModuleFactory } from '../boot/index.ts';
 import { AeyeLlm, createHubAi, HubAiHooks, modelLimiter, SwitchingLlm } from './ai.ts';
 import { HubAgentLoop, type AgentLoopDeps } from './agent.ts';
@@ -117,6 +118,8 @@ export interface ExecutionInput extends ExecutionDeps, Pick<AgentLoopDeps, 'enri
   readonly modelDefaults?: Pick<ModelDefaults, 'choose'> | undefined;
   /** The model data the hub AI is built with, kept fresh daily (`models/sync.ts`); the installed data when absent. */
   readonly modelCatalog?: ModelCatalog | undefined;
+  /** Reads what a system uploaded for its LLM call (`LlmContentPart.ref`); absent, such a call is refused. */
+  readonly content?: Pick<ContentStore, 'read'>;
 }
 
 /** The execution services every other module sees. */
@@ -473,6 +476,8 @@ export function executionModule(options: {
       ...metricsPorts(hub),
       // images and shown resources as each call's model takes them, read through the resources module when a call is made
       media: new ConversationMedia({ content: () => hub.resources.content, models: () => hub.execution.llm.models(), maxChars: hub.settings.resourcesEnv.FNLOOM_READ_CHARS }),
+      // what a system uploaded for its LLM call, read when the call is made
+      content: { read: (ref, offset, length) => hub.api.content.read(ref, offset, length) },
       // the job queue backend's ports (`FNLOOM_QUEUE`), the store's own by default
       ports: jobQueue ?? hub.store.ports,
       llm: options.llm?.(hub) ?? { stored: new JoinedProviderSource([storedProviders(hub, hubActor), systemProviders(hub), chatgptPlans(hub)]), models: () => modelCatalog.list() },
