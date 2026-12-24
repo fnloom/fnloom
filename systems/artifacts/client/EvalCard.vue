@@ -8,7 +8,7 @@
 import { APP_COMPONENTS, CHAT_HOST } from '@fnloom/sdk';
 import { computed, inject, ref } from 'vue';
 import type { ArtifactViewValue } from '../shared/index.ts';
-import { answerColumns, answerIn, callWords, costWords, EvalView, FIRST } from './eval-view.ts';
+import { answerColumns, answerIn, callWords, costWords, EvalView, FIRST, markOf } from './eval-view.ts';
 import { libraryHref } from './library.ts';
 
 const props = defineProps<{ artifact: ArtifactViewValue; result: object }>();
@@ -16,6 +16,7 @@ const props = defineProps<{ artifact: ArtifactViewValue; result: object }>();
 const chat = inject(CHAT_HOST, undefined);
 const parts = inject(APP_COMPONENTS, undefined);
 const view = computed(() => EvalView.parse(props.result));
+const mark = computed(() => markOf(view.value));
 const all = ref(false);
 const shown = computed(() => (all.value ? view.value.results : view.value.results.slice(0, FIRST)));
 const columns = computed(() => answerColumns(view.value));
@@ -34,7 +35,7 @@ function more(): void { if (view.value.more !== undefined) { chat?.navigate(`/re
       <div class="words">
         <h3 class="title">
           {{ artifact.title }}
-          <component :is="parts.Badge" v-if="parts && !view.complete" :tone="view.waiting ? 'neutral' : 'warn'" data-testid="eval-incomplete">{{ view.waiting ? 'Waiting for your OK' : 'Not complete' }}</component>
+          <component :is="parts.Badge" v-if="parts && mark" :tone="mark.tone" data-testid="eval-incomplete">{{ mark.words }}</component>
         </h3>
         <p class="says" data-testid="eval-says">{{ view.says }}</p>
         <p v-if="cost !== ''" class="cost">{{ cost }}</p>

@@ -98,7 +98,8 @@ function listed(done: EvalDone, asked: Asked, doubt: number): EvalResultValue['r
   return (asked.top === undefined ? done.asked : [...done.asked].sort((a, b) => score(b) - score(a))).flatMap((item) => {
     const answer = done.answers.get(item);
     if (answer === undefined) { return []; }
-    const sure = Math.min(1, ...Object.values(answer.sure ?? {}));
+    // a score between two levels is no doubtful one, so a ranking says nothing of it
+    const sure = asked.top === undefined ? Math.min(1, ...Object.values(answer.sure ?? {})) : 1;
     const value = answer.values[SINGLE];
     return [{ at: item.at, ...(single ? (value === undefined ? {} : { value }) : { values: { ...answer.values } }), ...(sure < doubt ? { sure: Math.round(sure * 100) / 100 } : {}), ...listedCalls(answer.calls) }];
   });

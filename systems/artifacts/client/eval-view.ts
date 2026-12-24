@@ -26,8 +26,18 @@ export const EvalView = z.object({
   notes: Lines,
   more: z.string().optional(),
   waiting: z.object({ run: RunId }).optional(),
+  rest: z.object({}).optional(),
+  left: z.number().default(0),
 });
 export type EvalViewValue = z.infer<typeof EvalView>;
+
+/** The mark beside the title when not everything is done: it waits, it was only a sample, or something is missing. */
+export function markOf(view: EvalViewValue): { readonly words: string; readonly tone: 'neutral' | 'warn' } | undefined {
+  if (view.complete) { return undefined; }
+  if (view.waiting !== undefined) { return { words: 'Waiting for your OK', tone: 'neutral' }; }
+  const sample = view.rest !== undefined && view.failed.length === 0 && view.left === 0 && view.moved.length === 0 && (view.saved?.moved ?? []).length === 0;
+  return sample ? { words: 'A sample', tone: 'neutral' } : { words: 'Not complete', tone: 'warn' };
+}
 
 /** The answers a card lists before "Show all". */
 export const FIRST = 8;

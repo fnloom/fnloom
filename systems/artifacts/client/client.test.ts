@@ -214,6 +214,8 @@ describe('the card of a bulk run', () => {
     expect(waiting.wrapper.get('[data-testid=eval-incomplete]').text()).toBe('Waiting for your OK');
     await waiting.wrapper.get('[data-testid=eval-look]').trigger('click');
     expect(waiting.paths).toEqual(['/run/run_01JDOC0000000000000000000']);
+    const sample = card({ says: '4 rows answered. This was a sample.', complete: false, results: [{ at: 'B2', value: 'Yes' }], failed: [], rest: { items: 396, cost: 0.02 } });
+    expect(sample.wrapper.get('[data-testid=eval-incomplete]').text()).toBe('A sample');
     const named = card({ says: 'Done.', complete: true, results: [{ at: 'Goals', values: { topic: 'Price', score: 40 } }], failed: [] });
     expect(named.wrapper.find('[data-testid=eval-incomplete]').exists()).toBe(false);
     expect(named.wrapper.findAll('thead th').map((one) => one.text())).toEqual(['Item', 'topic', 'score']);
