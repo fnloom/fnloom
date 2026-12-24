@@ -111,7 +111,7 @@ export async function deckItems(source: string, kind: DeckItems, span: Span, out
     return { items, blank: some.length - items.length, notes: [] };
   }
   // the whole deck is set, so slide numbers are right
-  const made = await makeSlides(deck.slides, outside);
+  const made = await makeSlides(deck.front, deck.slides, outside);
   const logo = deck.front.logo === undefined ? undefined : await outside.resource(deck.front.logo);
   const out = await compileDeck(deck.front, made, true, logo);
   const drawn = some.flatMap((slide) => { const svg = out.svgs[slide.index]; return svg === undefined ? [] : [{ at: slideAt(slide), text: `slide ${String(slide.index + 1)} of ${String(deck.slides.length)}`, svg }]; });
