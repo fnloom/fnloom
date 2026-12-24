@@ -61,6 +61,9 @@ export const EVAL_RESULT = {
   waiting: g.field(g.optional(Waiting), { docs: 'It waits for the person to agree to the cost: tell them and end your turn.' }),
 } as const;
 
+/** What a picture of a page or slide doesn't show. */
+export const EvalNotes = g.field(g.optional(g.list(g.text())), { docs: 'With pictures: what could not be drawn on them (a chart, a photo), so the answers don\'t count it.' });
+
 const ResultShape = g.obj(EVAL_RESULT);
 export type EvalResultValue = Infer<typeof ResultShape>;
 /** The shared args as a run gets them. */

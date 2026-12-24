@@ -8,7 +8,7 @@
  * widgets system, the web system's browser, resources) arrives through `ArtifactsDeps` and the run's deps.
  */
 import { createTwoFilesPatch } from 'diff';
-import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, jsonOf, type ContentRef, type UndoOutcome } from '@fnloom/core';
+import { RecordId, ResourceRecord, ResourceUri, RecordVersionsPage, ResourceReadResult, isGinTypeDef, Json, jsonOf, type ContentRef, type InputProblem, type UndoOutcome } from '@fnloom/core';
 import type { widgets } from '@fnloom/system-widgets';
 import type { web } from '@fnloom/system-web';
 import { IMAGE_LINK, type images } from '@fnloom/system-images';
@@ -33,11 +33,12 @@ import { checkRenderers, effectiveSettings, machineDefaults } from './config-che
 import { applyEdits } from './edits.ts';
 import { EvalMemory } from './eval/memory.ts';
 import { roleChoices } from './eval/models.ts';
+import { deckItems, docItems, type PageItems } from './eval/pages.ts';
 import { askedOf, resultOf } from './eval/results.ts';
 import { sheetItems, writeAnswers, type SheetItems } from './eval/sheet.ts';
 import type { Asked } from './eval/types.ts';
-import { evaluate as evaluateItems, type EvalDone, type EvalSetup } from './eval/work.ts';
-import type { EvalResultValue } from '../shared/eval.ts';
+import { evaluate as evaluateItems, type EvalCtx, type EvalDone, type EvalSetup } from './eval/work.ts';
+import type { EvalArgsValue, EvalResultValue } from '../shared/eval.ts';
 import type { ArtifactsSettings } from './env.ts';
 import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { documentWriter } from './import/document.ts';
@@ -224,6 +225,17 @@ interface Answering<R, O> extends Pick<FnCtx<FnTypes>, 'emit' | 'run'> {
   readonly data: Data;
   done(result: R, options: { undo: BeforeValue }): O;
   invalid(problems: Array<{ path: string; message: string }>): O;
+}
+
+/** What doc_eval and deck_eval answer. */
+type PagesEval = EvalResultValue & { artifact: ArtifactViewValue; notes?: string[] };
+
+/** The ways a run that changes nothing ends. */
+interface Ending<R, O> {
+  done(result: R): O;
+  invalid(problems: InputProblem[]): O;
+  cancelled(options: { partial: R }): O;
+  fail(kind: 'caller', message: string, options: { code: string }): O;
 }
 
 /** The rows of cells sheet_set takes, as typed values. */
@@ -589,6 +601,31 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const words = `${String(made.saved)} saved to ${range}${moved.length === 0 ? '' : `; ${String(moved.length)} NOT saved because the person changed their cells meanwhile (${moved.slice(0, 5).join(', ')}${moved.length > 5 ? ', …' : ''}): call again for them`}`;
     const result = await resultOf(done, asked, { blank: plan.blank, one: plan.per, saved: { words, all: moved.length === 0 }, keep: work.keep });
     return ctx.done({ ...result, saved: { range, cells: made.changed, moved: moved.slice(0, 100) }, ...written.written }, { undo: written.undo });
+  }
+
+  /** Ask about every page, section or slide of an artifact. */
+  async function evalPages<O>(
+    args: EvalArgsValue & { id: string },
+    ctx: EvalCtx & PipelineCtx & { readonly data: Data; readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } } & Ending<PagesEval, O>,
+    work: { fn: 'doc_eval' | 'deck_eval'; kind: ArtifactKind; one: 'page' | 'section' | 'slide'; what: string; pictures: boolean; items: (source: string, outside: Outside) => Promise<PageItems | InputProblem> },
+  ): Promise<O> {
+    const { one } = work;
+    const record = await loadKind(ctx.data, args.id, work.kind);
+    if (typeof record === 'string') { return ctx.invalid([{ path: 'id', message: record }]); }
+    const asked = askedOf(args, work.what);
+    if (Array.isArray(asked)) { return ctx.invalid(asked); }
+    ctx.progress.set(0, work.pictures ? `Drawing the ${one}s` : `Reading the ${one}s`);
+    const plan = await work.items(record.value.source, outsideOf(ctx, s));
+    if ('message' in plan) { return ctx.invalid([plan]); }
+    const { items, blank, notes } = plan;
+    if (items.length === 0) { return ctx.invalid([{ path: 'id', message: `There is nothing on ${blank === 1 ? `that ${one}` : `any of those ${one}s`} to ask about.` }]); }
+    const done = await evaluateItems(ctx, evalSetup(), {
+      artifact: record.id, asked, items, blank, pictures: work.pictures, sample: args.sample, fresh: args.fresh, fn: work.fn, args: jsonOf(args),
+      title: `Go through ${String(items.length)} ${one}${items.length === 1 ? '' : 's'} of "${record.value.title}"`,
+    });
+    if ('missing' in done) { return ctx.fail('caller', done.missing, { code: 'no-model' }); }
+    const result = { ...await resultOf(done, asked, { blank, one, keep: (text) => keepText(ctx, record.id, text) }), ...(notes.length === 0 ? {} : { notes: [...notes] }), artifact: viewOf(record) };
+    return ctx.signal.aborted ? ctx.cancelled({ partial: result }) : ctx.done(result);
   }
 
   /** Change a deck artifact's source. */
@@ -1327,6 +1364,12 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           return ctx.done({ artifact: viewOf(record), ...deckOutline(record.value.source) });
         },
       },
+      deck_eval: {
+        run: (args, ctx) => evalPages(args, ctx, {
+          fn: 'deck_eval', kind: 'deck', one: 'slide', what: args.kind === 'slide' ? 'slide of a presentation, as Markdown with its speaker notes' : 'picture of a slide of a presentation', pictures: args.kind === 'slide-image',
+          items: (source, outside) => deckItems(source, args.kind, args, outside),
+        }),
+      },
       deck_read_slide: {
         async run(args, ctx) {
           const record = await loadKind(ctx.data, args.id, 'deck');
@@ -1409,8 +1452,15 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
           if (record.value.kind !== 'document') { return ctx.invalid([{ path: 'id', message: `${args.id} is a ${record.value.kind}; outlines are for documents (artifacts/diagram_outline for diagrams).` }]); }
           const found = outline(record.value.source);
           const details = outlineDetails(record.value.source);
-          return ctx.done({ artifact: viewOf(record), ...(found.title === undefined ? {} : { title: found.title }), words: found.words, preamble: found.preamble, sections: found.sections.map((section, index) => ({ ...section, ...details.sections[index] })), ...(details.labels.length === 0 ? {} : { labels: details.labels }) });
+          return ctx.done({ artifact: viewOf(record), ...(found.title === undefined ? {} : { title: found.title }), words: found.words, preamble: found.preamble, sections: found.sections.map((section, index) => ({ n: index + 1, ...section, ...details.sections[index] })), ...(details.labels.length === 0 ? {} : { labels: details.labels }) });
         },
+      },
+      doc_eval: {
+        run: (args, ctx) => evalPages(args, ctx, {
+          fn: 'doc_eval', kind: 'document', one: args.kind === 'section' ? 'section' : 'page', pictures: args.kind === 'page-image',
+          what: args.kind === 'section' ? 'section of a document, as Markdown' : args.kind === 'page' ? 'printed page of a document, as text' : 'picture of a printed page of a document',
+          items: (source, outside) => docItems(source, args.kind, args, outside, ctx.signal),
+        }),
       },
       doc_read_section: {
         async run(args, ctx) {

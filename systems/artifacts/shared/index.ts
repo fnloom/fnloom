@@ -37,7 +37,7 @@ import {
 } from './types.ts';
 
 import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
-import { EVAL_ARGS, EVAL_RESULT, EVAL_USE, Waiting } from './eval.ts';
+import { EVAL_ARGS, EVAL_RESULT, EVAL_USE, EvalNotes, Waiting } from './eval.ts';
 import { artifactsEvents } from './events.ts';
 
 export * from './config.ts';
@@ -727,12 +727,40 @@ export const artifacts = system('artifacts', {
           title: g.optional(g.text()),
           words: g.num({ min: 0, whole: true }),
           preamble: g.num({ min: 0, whole: true }),
-          sections: g.list(g.obj({ key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }),
+          sections: g.list(g.obj({ n: g.field(g.num({ min: 1, whole: true }), { docs: 'Its place, from 1: the start and end of artifacts/doc_eval.' }), key: g.text(), level: g.num({ min: 1, max: 6, whole: true }), heading: g.text(), words: g.num({ min: 0, whole: true }), embeds: g.num({ min: 0, whole: true }),
             id: g.optional(g.text()), pageBreak: g.optional(g.bool()), figures: g.optional(g.num({ min: 1, whole: true })), tables: g.optional(g.num({ min: 1, whole: true })), callouts: g.optional(g.num({ min: 1, whole: true })) })),
           labels: g.optional(g.list(g.obj({ id: g.text(), kind: g.enum(['figure', 'table', 'section', 'equation', 'callout']), text: g.text(), caption: g.optional(g.text()) }))),
         }),
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000' } }],
         status: phases('Outlining {args.id}…', 'Outlined {output.artifact.title}', 'Outlining {args.id} failed', 'Outlining documents'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      doc_eval: fn({
+        group: 'documents',
+        description: 'Do one task for every page or section of a document with a model, in bulk: classify, check against a rule, extract or write a line about each, reading its text or looking at a picture of each page as it prints.',
+        instructions: [
+          'Use it for work that needs reading each part: "which sections make a promise with a date", "one line on what each section says", "does any page look half empty or have a table cut off". To find exact words use artifacts/search or read the document.',
+          EVAL_USE,
+          '`kind` is what each item is. "section": a heading with its own text as Markdown, without the sections under it (each of those is an item of its own); results name it by its key, which artifacts/doc_read_section and artifacts/doc_replace_section take. "page": the text of a printed page. "page-image": a picture of a printed page, for what only shows when you see it (layout, charts, pictures, white space); it costs more than text.',
+          '`start` and `end` count from 1 and include both: pages by number, sections by `n` in artifacts/doc_outline. Left out, the whole document is done, with the text before its first heading as "(root)".',
+          'It changes nothing.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          kind: g.field(g.enum(['section', 'page', 'page-image']), { docs: 'What each item is: a section\'s text, a page\'s text, or a page\'s picture.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first page or section, from 1.' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last page or section, included.' }),
+          ...EVAL_ARGS,
+        }),
+        returns: g.obj({ ...EVAL_RESULT, notes: EvalNotes, artifact: ArtifactView }),
+        progress: linear,
+        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read },
+        examples: [
+          { args: { id: 'rec_01JDOC0000000000000000000', kind: 'section', instructions: 'Does this section commit someone to do something by a date?', options: ['Yes', 'No'] } },
+          { args: { id: 'rec_01JDOC0000000000000000000', kind: 'page-image', instructions: 'How does this printed page look?', options: ['Fine', { value: 'Mostly empty', means: 'More than half the page is white, and it isn\'t a title page' }, { value: 'Cut off', means: 'A table, picture or line runs off the page or is split badly' }] } },
+        ],
+        status: phases('Looking through {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating documents'),
         effects: READ,
         tags: ['artifacts', 'read'],
       }),
@@ -1332,9 +1360,37 @@ export const artifacts = system('artifacts', {
         description: 'A deck artifact\'s slides in order: each slide\'s id, layout, title, words, whether it has speaker notes and its embeds; and the deck\'s title, theme and size.',
         instructions: 'Use it before reading or changing a deck. Slide ids are stable (they don\'t change when slides move): pass them to artifacts/deck_read_slide, artifacts/deck_replace_slide, artifacts/deck_insert_slide, artifacts/deck_move_slide, artifacts/deck_remove_slide and artifacts/deck_notes.',
         args: g.obj({ id: IdArg }),
-        returns: g.obj({ artifact: ArtifactView, title: g.optional(g.text()), theme: g.text(), size: g.text(), slides: g.list(g.obj({ id: g.text(), layout: g.text(), title: g.text(), words: g.num({ min: 0, whole: true }), notes: g.bool(), embeds: g.num({ min: 0, whole: true }) })) }),
+        returns: g.obj({ artifact: ArtifactView, title: g.optional(g.text()), theme: g.text(), size: g.text(), slides: g.list(g.obj({ n: g.field(g.num({ min: 1, whole: true }), { docs: 'Its number, from 1.' }), id: g.text(), layout: g.text(), title: g.text(), words: g.num({ min: 0, whole: true }), notes: g.bool(), embeds: g.num({ min: 0, whole: true }) })) }),
         examples: [{ args: { id: 'rec_01JDEC0000000000000000000' } }],
         status: phases('Outlining {args.id}…', 'Outlined {output.artifact.title}', 'Outlining {args.id} failed', 'Outlining decks'),
+        effects: READ,
+        tags: ['artifacts', 'read'],
+      }),
+      deck_eval: fn({
+        group: 'decks',
+        description: 'Do one task for every slide of a deck with a model, in bulk: classify, check against a rule, extract or write a line about each, reading its text and notes or looking at a picture of each slide.',
+        instructions: [
+          'Use it for work that needs looking at each slide: "which slides are too crowded", "is every slide\'s title a full claim", "one line on each slide for the agenda".',
+          EVAL_USE,
+          '`kind` is what each item is. "slide": its Markdown and speaker notes. "slide-image": a picture of the slide as it is shown, for what only shows when you see it (crowding, contrast, charts, pictures); it costs more than text, and speaker notes aren\'t on it.',
+          '`start` and `end` are slide numbers from 1, both included (`n` in artifacts/deck_outline); left out, the whole deck is done. Results name a slide by its number and id, "slide 3 (goals)": the id goes to artifacts/deck_read_slide and artifacts/deck_replace_slide.',
+          'It changes nothing.',
+        ].join(' '),
+        args: g.obj({
+          id: IdArg,
+          kind: g.field(g.enum(['slide', 'slide-image']), { docs: 'What each item is: a slide\'s text and notes, or its picture.' }),
+          start: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The first slide, from 1.' }),
+          end: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The last slide, included.' }),
+          ...EVAL_ARGS,
+        }),
+        returns: g.obj({ ...EVAL_RESULT, notes: EvalNotes, artifact: ArtifactView }),
+        progress: linear,
+        deps: { importResource: hub.fns.resource_import, drawWidget: widgets.fns.draw, renderPage: web.fns.render, readImage: images.fns.read },
+        examples: [
+          { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide-image', instructions: 'Can someone at the back of a room read and follow this slide?', options: ['Yes', { value: 'Too crowded', means: 'Too much text or too many things at once' }, { value: 'Hard to read', means: 'Small text or weak contrast' }] } },
+          { args: { id: 'rec_01JDEC0000000000000000000', kind: 'slide', instructions: 'The one thing this slide says, in at most ten words.', start: 2, end: 9 } },
+        ],
+        status: phases('Looking through {args.id}…', 'Answered {output.answered} in {output.artifact.title}', 'The eval failed', 'Evaluating decks'),
         effects: READ,
         tags: ['artifacts', 'read'],
       }),
