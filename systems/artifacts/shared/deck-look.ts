@@ -39,6 +39,7 @@ export type SlideAlign = (typeof SLIDE_ALIGNS)[number];
 
 /** The font families behind a deck font (`book` is the classic theme's own, not one a deck picks by name). */
 export type FontKey = DeckFont | 'book';
+const FONT_KEYS: readonly FontKey[] = [...DECK_FONTS, 'book'];
 
 /** A font family as each renderer names it: Typst (bundled), PowerPoint (by name), CSS (with stand-ins). */
 export interface FontFace {
@@ -46,26 +47,41 @@ export interface FontFace {
   readonly name: string;
   /** Typst's name: it reads a width (Condensed) as the font's stretch, not its family. */
   readonly typst: string;
+  /** PowerPoint's: one every Office has, on Windows and Mac alike. */
   readonly ppt: string;
+  /** PowerPoint's for a big number, where `ppt` has old-style digits (Georgia's go below the line, unlike the deck's). */
+  readonly pptNumber?: string;
   readonly css: string;
 }
 
 /**
  * The fonts. Typst draws with the bundled files (Inter, Lora, Nunito, Barlow Condensed) and its own (Libertinus Serif,
- * DejaVu Sans Mono), so PDF and PNG look the same everywhere; an HTML file embeds the ones it uses; PowerPoint names
- * them, and a machine without one shows a stand-in; the app's slide view uses them when the device has them.
+ * DejaVu Sans Mono), so PDF and PNG look the same everywhere; an HTML file embeds the ones it uses; a PowerPoint
+ * file holds no fonts, so it names the nearest one Office has; the app's slide view uses them when the device has them.
  */
 export const FONT_FACES: Readonly<Record<FontKey, FontFace>> = {
-  sans: { name: 'Inter', typst: 'Inter', ppt: 'Inter', css: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
-  serif: { name: 'Lora', typst: 'Lora', ppt: 'Lora', css: 'Lora, Georgia, "Times New Roman", serif' },
+  sans: { name: 'Inter', typst: 'Inter', ppt: 'Arial', css: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+  serif: { name: 'Lora', typst: 'Lora', ppt: 'Georgia', pptNumber: 'Times New Roman', css: 'Lora, Georgia, "Times New Roman", serif' },
   mono: { name: 'DejaVu Sans Mono', typst: 'DejaVu Sans Mono', ppt: 'Consolas', css: '"DejaVu Sans Mono", ui-monospace, Consolas, Menlo, monospace' },
-  rounded: { name: 'Nunito', typst: 'Nunito', ppt: 'Nunito', css: 'Nunito, ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Varela Round", system-ui, sans-serif' },
-  condensed: { name: 'Barlow Condensed', typst: 'Barlow', ppt: 'Barlow Condensed', css: '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif' },
-  book: { name: 'Libertinus Serif', typst: 'Libertinus Serif', ppt: 'Georgia', css: 'Georgia, "Libertinus Serif", serif' },
+  rounded: { name: 'Nunito', typst: 'Nunito', ppt: 'Trebuchet MS', css: 'Nunito, ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Varela Round", system-ui, sans-serif' },
+  condensed: { name: 'Barlow Condensed', typst: 'Barlow', ppt: 'Arial Narrow', css: '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif' },
+  book: { name: 'Libertinus Serif', typst: 'Libertinus Serif', ppt: 'Georgia', pptNumber: 'Times New Roman', css: 'Georgia, "Libertinus Serif", serif' },
 };
 
-/** What PowerPoint shows instead when a machine lacks a font. */
-export const PPT_STAND_INS: Readonly<Record<string, string>> = { Inter: 'Calibri or Arial', Lora: 'Georgia', Nunito: 'Calibri', 'Barlow Condensed': 'Arial Narrow' };
+/** The name of a deck's font scheme in PowerPoint: it says which of our fonts its headings and text are, so the file read back has them again. */
+export function pptFontScheme(heading: FontFace, body: FontFace): string {
+  const key = (face: FontFace) => FONT_KEYS.find((one) => FONT_FACES[one].name === face.name) ?? 'sans';
+  return `Deck (${key(heading)}, ${key(body)})`;
+}
+
+/** Which of our fonts a font scheme's name says its headings and text are; undefined for a scheme that isn't ours. */
+export function readPptFontScheme(name: string | undefined): { readonly heading: FontFace; readonly body: FontFace } | undefined {
+  const said = /^Deck \((\w+), (\w+)\)$/.exec(name ?? '');
+  const face = (key: string | undefined) => { const found = FONT_KEYS.find((one) => one === key); return found === undefined ? undefined : FONT_FACES[found]; };
+  const heading = face(said?.[1]);
+  const body = face(said?.[2]);
+  return heading === undefined || body === undefined ? undefined : { heading, body };
+}
 
 /** A named theme: its colours and fonts. */
 export interface ThemePreset {

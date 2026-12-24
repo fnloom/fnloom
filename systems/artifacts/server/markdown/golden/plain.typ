@@ -57,8 +57,8 @@ Inline $x^2 : y$ and a note#footnote[The note: with #strong[bold].] and #link("h
 
 #block(stroke: 0.5pt + luma(180), inset: 8pt, width: 100%)[#text(fill: luma(90))[Missing: not drawn]]{not attributes}
 
-#align(center, layout(size => image("/f/d.svg", width: calc.min(300pt, size.width), alt: "Diagram")))
-#align(center)[#text(size: 0.85em, fill: luma(90))[Drawn]]
+#block(width: 100%, breakable: false)[#align(center, layout(size => image("/f/d.svg", width: calc.min(300pt, size.width), alt: "Diagram")))
+#align(center)[#text(size: 0.85em, fill: luma(90))[Drawn]]]
 
 #block(stroke: 0.5pt + luma(180), inset: 8pt, width: 100%)[#text(fill: luma(90))[no widgets]]
 

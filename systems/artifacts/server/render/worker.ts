@@ -9,7 +9,7 @@ import { checkMermaidHere } from '../mermaid/check.ts';
 import { drawPure } from '../mermaid/draw.ts';
 import { svgToPngHere } from './png.ts';
 import type { JobAnswer } from './pool.ts';
-import { compileTypstHere } from './typst.ts';
+import { colorCodeHere, compileTypstHere } from './typst.ts';
 
 const Id = z.number().int();
 
@@ -18,6 +18,7 @@ export const JobMessage = z.discriminatedUnion('job', [
   z.object({ id: Id, job: z.literal('mermaidCheck'), args: z.tuple([z.string()]) }),
   z.object({ id: Id, job: z.literal('drawPure'), args: z.tuple([z.string()]) }),
   z.object({ id: Id, job: z.literal('svgToPng'), args: z.tuple([z.string(), z.object({ width: z.number().optional(), background: z.string().optional() })]) }),
+  z.object({ id: Id, job: z.literal('colorCode'), args: z.tuple([z.array(z.object({ lang: z.string(), text: z.string() }))]) }),
   z.object({ id: Id, job: z.literal('compileTypst'), args: z.tuple([z.string(), z.map(z.string(), z.instanceof(Uint8Array))]) }),
 ]);
 export type JobMessage = z.infer<typeof JobMessage>;
@@ -28,6 +29,7 @@ async function runJob(message: JobMessage): Promise<unknown> {
     case 'mermaidCheck': return checkMermaidHere(message.args[0]);
     case 'drawPure': return drawPure(message.args[0]);
     case 'svgToPng': return svgToPngHere(message.args[0], message.args[1]);
+    case 'colorCode': return colorCodeHere(message.args[0]);
     case 'compileTypst': return compileTypstHere(message.args[0], message.args[1]);
   }
 }

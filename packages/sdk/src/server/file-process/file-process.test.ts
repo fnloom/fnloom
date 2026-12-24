@@ -38,11 +38,19 @@ describe('a file read in a process of its own', { timeout: 180_000 }, () => {
     expect(stopped).toEqual([]);
   });
 
-  it.each([['json', 'memory'], ['heap', 'memory'], ['bytes', 'memory'], ['length', 'memory'], ['crash', 'broken'], ['exit', 'broken'], ['hang', 'too-slow']])('that breaks it (%s) is refused, and the next is read', async (job, why) => {
-    const reads = use({ heapMb: 128, memoryMb: 1_024, ...(job === 'hang' ? { timeout: 30_000 } : {}) });
+  it.each([['json', 'memory'], ['heap', 'memory'], ['bytes', 'memory'], ['length', 'memory'], ['deep', 'memory'], ['crash', 'broken'], ['exit', 'broken'], ['hang', 'too-slow']])('that breaks it (%s) is refused, and the next is read', async (job, why) => {
+    // the next one has as long, and on a busy machine its process alone takes seconds to start
+    const reads = use({ heapMb: 128, memoryMb: 1_024, ...(job === 'hang' ? { timeout: 20_000 } : {}) });
     const [broken, next] = await Promise.allSettled([reads.run(job), reads.run('fine')]);
     expect(broken).toMatchObject({ status: 'rejected', reason: { name: 'FileProcessError', why, broke: true } });
     expect(next).toMatchObject({ status: 'fulfilled', value: 'fine' });
+  });
+
+  it('is given and answers no more than it may', async () => {
+    const reads = use({ jobSize: { json: 100, bytes: 100 }, answerSize: { json: 1_000, bytes: 10 } });
+    expect(await reads.run({ bytes: new Uint8Array(5) })).toEqual({ bytes: new Uint8Array(5) });
+    await expect(reads.run({ bytes: new Uint8Array(50) })).rejects.toMatchObject({ why: 'too-big' });
+    await expect(reads.run('x'.repeat(500))).rejects.toMatchObject({ name: 'FileProcessError' });
   });
 
   it('is not read at all where no process can be started', async () => {

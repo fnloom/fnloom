@@ -15,6 +15,7 @@ import { CALLOUT_LOOKS, hexColor, mix } from '../../shared/deck-look.ts';
 import { PAPERS, RUNNING_SIDES, TOC_DEPTH, resolveDocLook, runningParts, type DocLook, type RunningLine } from '../../shared/doc-look.ts';
 import { readWidgetFence } from '../../shared/embeds.ts';
 import { fontFaceCss, fontFaces, type Italics } from '../render/fonts.ts';
+import type { CodePiece } from '../render/typst.ts';
 import { attribute, calloutName, classesOf, labelled } from './directives.ts';
 import { captionOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Figure, type Figures, type Placement } from './figures.ts';
 import type { Piece } from './citations.ts';
@@ -24,12 +25,20 @@ import { LIVE_STYLE, liveBox, liveLookStyle, livePicture } from './live.ts';
 import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
 import { References } from './references.ts';
 import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
+import { readTex } from './tex.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
 
 /** What the HTML embeds: SVG for fences by start offset, data URLs for pictures by their URL. */
 export interface HtmlAssets {
   readonly fences: ReadonlyMap<number, { readonly svg: string; readonly caption?: string; readonly stamp?: string } | { readonly problem: string }>;
   readonly images: ReadonlyMap<string, { readonly dataUrl: string } | { readonly problem: string }>;
+  /** Code in its colours, by `codeKey`; what isn't there is plain. */
+  readonly code?: ReadonlyMap<string, readonly CodePiece[]> | undefined;
+}
+
+/** The key a block of code is kept under. */
+export function codeKey(lang: string, text: string): string {
+  return `${lang}\n${text}`;
 }
 
 /** HTML-escaped text. */
@@ -441,7 +450,9 @@ class HtmlWriter {
       return `<figure>${asset.svg}${asset.caption === undefined ? '' : `<figcaption>${escapeHtml(asset.caption)}</figcaption>`}</figure>`;
     }
     const cls = lang === undefined || lang === '' ? '' : ` class="language-${escapeHtml(lang)}"`;
-    return `<pre${this.#live ? ' data-live="code"' : ''}><code${cls}>${escapeHtml(value)}</code></pre>`;
+    const pieces = lang === undefined ? undefined : this.#assets.code?.get(codeKey(lang, value));
+    const words = pieces === undefined ? escapeHtml(value) : pieces.map(({ text, color }) => (color === undefined ? escapeHtml(text) : `<span${this.#live ? ` class="tint" style="--x: ${color}"` : ` style="color: ${color}"`}>${escapeHtml(text)}</span>`)).join('');
+    return `<pre${this.#live ? ' data-live="code"' : ''}><code${cls}>${words}</code></pre>`;
   }
 
   /** The place of a diagram or widget the app draws. */
@@ -472,7 +483,7 @@ class HtmlWriter {
   }
 
   math(tex: string, display: boolean): string {
-    return katex.renderToString(tex, { displayMode: display, output: 'mathml', throwOnError: false });
+    return katex.renderToString(readTex(tex), { displayMode: display, output: 'mathml', throwOnError: false });
   }
 
   image(url: string | undefined, alt: string, size = ''): string {
@@ -570,8 +581,8 @@ export function toHtml(tree: Root, front: FrontMatter, title: string, assets: Ht
 const NOTHING_DRAWN: HtmlAssets = { fences: new Map(), images: new Map() };
 
 /** Write a parsed document for the app's View, with the fonts it is set in apart. */
-export function toLiveHtml(tree: Root, front: FrontMatter, title: string): { readonly html: string; readonly fonts: ReadonlyArray<{ readonly name: string; readonly css: string }> } {
-  return write(tree, front, title, NOTHING_DRAWN, true);
+export function toLiveHtml(tree: Root, front: FrontMatter, title: string, code: HtmlAssets['code'] = new Map()): { readonly html: string; readonly fonts: ReadonlyArray<{ readonly name: string; readonly css: string }> } {
+  return write(tree, front, title, { ...NOTHING_DRAWN, code }, true);
 }
 
 function write(tree: Root, front: FrontMatter, title: string, assets: HtmlAssets, live: boolean): { html: string; fonts: Array<{ name: string; css: string }> } {

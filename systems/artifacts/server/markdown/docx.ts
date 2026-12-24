@@ -12,8 +12,8 @@
  * caption fields; columns are Word's sections; boxes are a shaded cell; merged cells are Word's.
  */
 import {
-  AlignmentType, Bookmark, BorderStyle, Column, ColumnBreak, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, Header, HeadingLevel, HorizontalPositionAlign, HorizontalPositionRelativeFrom, ImageRun, InternalHyperlink, LevelFormat, LevelSuffix, LineRuleType, OverlapType,
-  Math as OfficeMath, Packer, PageNumber, PageOrientation, Paragraph, RelativeHorizontalPosition, Run, SectionType, ShadingType, SimpleField, Tab, Table, TableAnchorType, TableCell, TableLayoutType, TableOfContents, TableRow,
+  AlignmentType, Bookmark, BorderStyle, Column, ColumnBreak, Document, ExternalHyperlink, FileChild, Footer, FootnoteReferenceRun, Header, HeadingLevel, HorizontalPositionAlign, HorizontalPositionRelativeFrom, ImageRun, InternalHyperlink, LeaderType, LevelFormat, LevelSuffix, LineRuleType, OverlapType,
+  Math as OfficeMath, Packer, PageNumber, PageOrientation, PageReference, Paragraph, RelativeHorizontalPosition, Run, SectionType, ShadingType, SimpleField, Tab, Table, TableAnchorType, TableCell, TableLayoutType, TableOfContents, TableRow,
   TableBorders, TabStopType, TextRun, TextWrappingSide, TextWrappingType, VerticalAlignSection, VerticalAlignTable, VerticalPositionRelativeFrom, WidthType, XmlComponent,
   type IBorderOptions, type IParagraphOptions, type IParagraphStyleOptions, type IRunOptions, type ISectionOptions, type ISectionPropertiesOptions, type IStylesOptions, type ITableOptions, type IXmlableObject, type ParagraphChild,
 } from 'docx';
@@ -29,7 +29,7 @@ import { captionOf, FLOAT_SHARE, onlyImage, placementOf, separateFloats, type Fi
 import { headingsOf, startsPage, tocDepth, type Headings } from './headings.ts';
 import { boxOf, columnsOf, docColors, settingOf, spaceOf, type Columns, type TextSetting } from './layout.ts';
 import { ommlOf } from './omml.ts';
-import { definitionsOf, isPhrasing, type FrontMatter } from './parse.ts';
+import { definitionsOf, isPhrasing, walkTree, type FrontMatter } from './parse.ts';
 import { References, type Target } from './references.ts';
 import { contentWidths, gridOf, tableOf, type TableSpec } from './tables.ts';
 import { LOGO_BOX, SPAN_SIZES } from './typst.ts';
@@ -76,7 +76,10 @@ interface Look {
 }
 
 /** What a section holds. */
-type Block = Paragraph | Table | TableOfContents;
+type Block = Paragraph | Table | TableOfContents | NumberedContents;
+
+/** What a cell can hold: anything but a contents list. */
+const inCell = (blocks: readonly Block[]) => blocks.filter((part): part is Paragraph | Table => part instanceof Paragraph || part instanceof Table);
 
 /** Blocks on pages that lie the same way, in the same columns. */
 interface Stretch {
@@ -111,9 +114,10 @@ function spacer(height: number, children: ParagraphChild[] = []): Paragraph {
 
 /** One mark of a field: where it begins, where what it shows begins, or where it ends. */
 class FieldMark extends XmlComponent {
-  constructor(type: 'begin' | 'separate' | 'end') {
+  constructor(type: 'begin' | 'separate' | 'end', dirty = false) {
     super('w:fldChar');
-    this.root.push({ _attr: { 'w:fldCharType': type } });
+    // Word works out a dirty field when it opens the file
+    this.root.push({ _attr: { 'w:fldCharType': type, ...(dirty ? { 'w:dirty': 'true' } : {}) } });
   }
 }
 
@@ -130,6 +134,37 @@ class FieldRun extends Run {
   constructor(look: IRunOptions, child: XmlComponent) {
     super(look);
     this.root.push(child);
+  }
+}
+
+/** An element of Word's with others in it. */
+class Element extends XmlComponent {
+  constructor(name: string, children: readonly (XmlComponent | { readonly _attr: Record<string, string> })[]) {
+    super(name);
+    this.root.push(...children);
+  }
+}
+
+/** One line of a contents list: its heading's bookmark, how deep it is, and what it says. */
+interface ContentsLine { readonly bookmark: string; readonly depth: number; readonly text: string }
+
+/**
+ * Word's own contents list with the headings' numbers in it from the start. `docx` fills one in from the headings
+ * without their numbers, which Word adds only when someone updates the whole list.
+ */
+class NumberedContents extends FileChild {
+  constructor(title: string, levels: string, width: number, lines: readonly ContentsLine[]) {
+    super('w:sdt');
+    const say = (name: string, value: string) => new Element(name, [{ _attr: { 'w:val': value } }]);
+    const start = [new FieldRun({}, new FieldMark('begin', true)), new FieldRun({}, new FieldCode(`TOC \\h \\o "${levels}"`)), new FieldRun({}, new FieldMark('separate'))];
+    const paragraphs = lines.map(({ bookmark, depth, text }, index) => new Paragraph({
+      style: `TOC${String(depth)}`, tabStops: [{ type: TabStopType.RIGHT, position: width, leader: LeaderType.DOT }],
+      children: [...(index === 0 ? start : []), new InternalHyperlink({ anchor: bookmark, children: [new TextRun(text), new TextRun({ children: [new Tab()] }), new PageReference(bookmark, { hyperlink: true })] })],
+    }));
+    this.root.push(
+      new Element('w:sdtPr', [say('w:alias', title), new Element('w:docPartObj', [say('w:docPartGallery', 'Table of Contents'), new Element('w:docPartUnique', [])])]),
+      new Element('w:sdtContent', [...paragraphs, new Paragraph({ children: [new FieldRun({}, new FieldMark('end'))] })]),
+    );
   }
 }
 
@@ -206,6 +241,8 @@ class DocxWriter {
   readonly #names = new Map<string, string>();
   readonly #marked = new Set<string>();
   readonly #figures: Figures;
+  /** Whether the document has a contents list with numbers in it, whose lines lead to the headings. */
+  readonly #numberedContents: boolean;
   /** How runs look in the container being written: its text's colour. */
   #run: Look = {};
   /** How paragraphs are set in the container being written. */
@@ -218,6 +255,7 @@ class DocxWriter {
     this.#doc = doc;
     this.#styled = doc.look.styled;
     this.#figures = doc.references.figures;
+    this.#numberedContents = doc.look.numbered && (doc.look.toc !== undefined || [...walkTree(tree)].some((node) => node.type === 'leafDirective' && node.name === 'toc'));
     const found = definitionsOf(tree);
     this.#defs = found.defs;
     this.#notes = found.notes;
@@ -226,7 +264,18 @@ class DocxWriter {
   get listCount(): number { return this.#lists; }
 
   blocks(nodes: readonly RootContent[], indent = 0): Block[] {
-    return separateFloats(nodes).flatMap((node) => this.block(node, indent));
+    let before: RootContent | undefined;
+    return separateFloats(nodes).flatMap((node) => {
+      const made = [...this.#between(before, node), ...this.block(node, indent)];
+      before = node;
+      return made;
+    });
+  }
+
+  /** What parts two callouts in a row, which Word would draw as one: a line of no height. */
+  #between(before: RootContent | undefined, node: RootContent): Paragraph[] {
+    const isCallout = (one: RootContent | undefined) => one?.type === 'containerDirective' && calloutName(one) !== undefined;
+    return isCallout(before) && isCallout(node) ? [spacer(1)] : [];
   }
 
   /**
@@ -236,6 +285,7 @@ class DocxWriter {
   stretches(nodes: readonly RootContent[], broken = false): Stretch[] {
     const out: Stretch[] = [{ landscape: false, blocks: [] }];
     let pending = broken;
+    let before: RootContent | undefined;
     const flow = (list: readonly RootContent[], landscape: boolean): void => {
       for (const node of separateFloats(list)) {
         if (node.type === 'leafDirective' && node.name === 'pagebreak') { pending = true; continue; }
@@ -263,7 +313,8 @@ class DocxWriter {
         if (made.length === 0) { continue; }
         // a table or a figure can't start a page by itself: a line of no height before it does
         if (breaks && node.type !== 'heading' && !plain) { out.at(-1)?.blocks.push(new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT }, children: [] })); }
-        out.at(-1)?.blocks.push(...made);
+        out.at(-1)?.blocks.push(...(breaks ? [] : this.#between(before, node)), ...made);
+        before = node;
         pending = false;
       }
     };
@@ -334,8 +385,14 @@ class DocxWriter {
       heading: HEADINGS[Math.min(node.depth, 6) - 1] ?? HeadingLevel.HEADING_6, ...(breaks ? { pageBreakBefore: true } : {}),
       ...this.#numbering(node), ...(this.#set.alignment === undefined ? {} : { alignment: this.#set.alignment }),
       // the paragraph's own mark colours its number
-      ...(this.#run.color === undefined ? {} : { run: { color: this.#run.color } }), children: this.marked(named, this.inline(node.children, this.#run)),
+      ...(this.#run.color === undefined ? {} : { run: { color: this.#run.color } }), children: this.#listed(node, this.marked(named, this.inline(node.children, this.#run))),
     });
+  }
+
+  /** A heading in the bookmark a numbered contents list leads to. */
+  #listed(node: Heading, children: ParagraphChild[]): ParagraphChild[] {
+    const place = this.#numberedContents ? [...this.#doc.headings.entries.keys()].indexOf(node) + 1 : 0;
+    return place === 0 || children.length === 0 ? children : [new Bookmark({ id: `_Toc${String(place)}`, children })];
   }
 
   /** How deep a heading's number is, where its style doesn't already say it (a level left out above it); none for one left out of the numbers. */
@@ -365,7 +422,7 @@ class DocxWriter {
   /** Blocks in one cell of their own: a fill, a bar, or nothing drawn (columns inside something else). */
   cell(blocks: readonly Block[], look: { readonly fill?: string; readonly bar?: string; readonly pad: number; readonly width?: number; readonly middle?: boolean }): TableCell {
     const none = { style: BorderStyle.NONE, size: 0, color: 'auto' };
-    const inner = blocks.filter((part): part is Paragraph | Table => !(part instanceof TableOfContents));
+    const inner = inCell(blocks);
     return new TableCell({
       borders: { top: none, right: none, bottom: none, left: look.bar === undefined ? none : { style: BorderStyle.SINGLE, size: 24, color: look.bar } },
       ...(look.fill === undefined ? {} : { shading: { type: ShadingType.CLEAR, fill: look.fill, color: 'auto' } }),
@@ -443,7 +500,7 @@ class DocxWriter {
       }));
     }
     const none = { style: BorderStyle.NONE, size: 0, color: 'auto' };
-    const inner = this.blocks(content).filter((part): part is Paragraph | Table => !(part instanceof TableOfContents));
+    const inner = inCell(this.blocks(content));
     const cell = new TableCell({
       borders: { top: none, right: none, bottom: none, left: { style: BorderStyle.SINGLE, size: 24, color: hex(color) } }, shading, margins: { top: 100, bottom: 100, left: 180, right: 140 },
       children: [new Paragraph({ children: title }), ...inner, ...(inner.at(-1) instanceof Table ? [new Paragraph({ children: [] })] : [])],
@@ -457,7 +514,13 @@ class DocxWriter {
     if (entries.size === 0) { return []; }
     const words = typeof title === 'string' ? (title === '' ? [] : [new TextRun(title)]) : this.inline(title, {});
     const heading = words.length === 0 ? [] : [new Paragraph({ ...(this.#styled ? { style: 'TOCHeading' } : {}), children: words })];
-    return [...heading, new TableOfContents(typeof title === 'string' && title !== '' ? title : 'Contents', { hyperlink: true, headingStyleRange: `${String(base)}-${String(Math.min(6, base + depth - 1))}` })];
+    const name = typeof title === 'string' && title !== '' ? title : 'Contents';
+    const last = Math.min(6, base + depth - 1);
+    const levels = `${String(base)}-${String(last)}`;
+    const { look } = this.#doc;
+    const lines = [...entries.values()].flatMap((one, index) => (one.depth > last || one.text === '' ? [] : [{ bookmark: `_Toc${String(index + 1)}`, depth: one.depth, text: one.number === undefined ? one.text : `${one.number} ${one.text}` }]));
+    if (look.numbered && lines.length > 0) { return [...heading, new NumberedContents(name, levels, Math.round((textWidth(look, false) * TWIPS) / look.columns), lines)]; }
+    return [...heading, new TableOfContents(name, { hyperlink: true, headingStyleRange: levels })];
   }
 
   /** A quoted paragraph: indented, with a bar on its left. */
@@ -589,13 +652,13 @@ class DocxWriter {
     return out;
   }
 
-  imageRun(picture: Exclude<DocxPicture, { problem: string }>, height?: number): ImageRun {
+  imageRun(picture: Exclude<DocxPicture, { problem: string }>, height?: number, alt = ''): ImageRun {
     // shown at the size it was drawn for (pixels at 2×), never wider than the text, or at a line's height for inline maths
     let width = picture.width / 2;
     let tall = picture.height / 2;
     if (height !== undefined) { width = (picture.width / picture.height) * height; tall = height; }
     if (width > this.#widest) { tall = (tall * this.#widest) / width; width = this.#widest; }
-    return new ImageRun({ type: picture.type, data: picture.bytes, transformation: { width: Math.round(width), height: Math.round(tall) } });
+    return new ImageRun({ type: picture.type, data: picture.bytes, transformation: { width: Math.round(width), height: Math.round(tall) }, ...(alt === '' ? {} : { altText: { title: alt, description: alt, name: alt } }) });
   }
 
   /** Maths as Word's own equation, else the picture made of it, else its LaTeX. */
@@ -809,7 +872,7 @@ class DocxWriter {
     const picture = url === undefined ? undefined : this.#assets.images.get(url);
     if (picture === undefined || 'problem' in picture) { return [this.run(`[${alt || 'picture'}]`, { em: true }, { color: '666666' })]; }
     if (placement.width !== undefined || placement.height !== undefined) { return [this.pictureRun(picture, this.sized(picture, placement, 1), alt)]; }
-    return [this.imageRun(picture)];
+    return [this.imageRun(picture, undefined, alt)];
   }
 }
 

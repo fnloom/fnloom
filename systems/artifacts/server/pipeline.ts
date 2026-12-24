@@ -13,14 +13,14 @@ import { browserOnly } from './check.ts';
 import { ommlOf } from './markdown/omml.ts';
 import { typstMaths } from './markdown/typst-maths.ts';
 import { toDocx, mathKey, type DocxAssets, type DocxPicture } from './markdown/docx.ts';
-import { escapeHtml, toHtml, type HtmlAssets } from './markdown/html.ts';
+import { codeKey, escapeHtml, toHtml, type HtmlAssets } from './markdown/html.ts';
 import { parseDoc, walkTree, type ParsedDoc } from './markdown/parse.ts';
 import { toPlainMarkdown } from './markdown/plain.ts';
 import { toTypst, str, type Asset, type DocAssets } from './markdown/typst.ts';
 import { drawsWithoutBrowser } from './mermaid/draw.ts';
-import { compileTypst, drawPure, svgToPng } from './render/offload.ts';
+import { colorCode, compileTypst, drawPure, svgToPng } from './render/offload.ts';
 import { RenderTimedOut } from './render/pool.ts';
-import { shadowName, TypstFailed, type TypstOutput } from './render/typst.ts';
+import { shadowName, TypstFailed, type CodePiece, type TypstOutput } from './render/typst.ts';
 import { makeDeckFile } from './deck/make.ts';
 import { makePageFile } from './page/make.ts';
 import { Recent } from './recent.ts';
@@ -325,11 +325,27 @@ export function pictureSize(bytes: Uint8Array, mime: string): { width: number; h
   return { width: 800, height: 600 };
 }
 
+/** The most code in one document that is coloured, in characters: past it, all of it is plain. */
+const COLORED_CODE = 60_000;
+
+/** A document's code in the colours its PDF has, by its text and language; empty when there is none, or it can't be coloured. */
+export async function coloredCode(doc: ParsedDoc): Promise<Map<string, readonly CodePiece[]>> {
+  const blocks = new Map([...walkTree(doc.tree)].flatMap((node) => (node.type !== 'code' || node.lang === null || node.lang === undefined || ['', 'mermaid', 'widget'].includes(node.lang) ? [] : [[codeKey(node.lang, node.value), { lang: node.lang, text: node.value }] as const])));
+  if (blocks.size === 0 || [...blocks.values()].reduce((sum, { text }) => sum + text.length, 0) > COLORED_CODE) { return new Map(); }
+  try {
+    const pieces = await colorCode([...blocks.values()]);
+    return new Map([...blocks.keys()].map((key, index) => [key, pieces[index] ?? []]));
+  } catch {
+    // plain code reads as well
+    return new Map();
+  }
+}
+
 /** The HTML file's embeds: SVG inline, pictures as data URLs. */
-function htmlAssets(embeds: Embeds): HtmlAssets {
+function htmlAssets(embeds: Embeds, code: HtmlAssets['code']): HtmlAssets {
   const fences: HtmlAssets['fences'] = new Map([...embeds.fences].map(([offset, drawn]) => [offset, 'problem' in drawn ? drawn : { svg: drawn.svg, ...captionsOf(drawn) }]));
   const images: HtmlAssets['images'] = new Map([...embeds.images].map(([url, read]) => [url, 'problem' in read ? read : { dataUrl: `data:${read.mime};base64,${Buffer.from(read.bytes).toString('base64')}` }]));
-  return { fences, images };
+  return { fences, images, code };
 }
 
 /** A whole diagram page for PDF: the drawing on a page its own size. */
@@ -379,7 +395,7 @@ async function makeFileNow(input: { id?: string; kind: ArtifactKind; title: stri
   const doc = parseDoc(source);
   const embeds = await makeEmbeds(doc, outside);
   const title = doc.front.title ?? input.title;
-  if (format === 'html') { return { bytes: encoder.encode(toHtml(doc.tree, doc.front, title, htmlAssets(embeds))), ...type, notes: embeds.notes }; }
+  if (format === 'html') { return { bytes: encoder.encode(toHtml(doc.tree, doc.front, title, htmlAssets(embeds, await coloredCode(doc)))), ...type, notes: embeds.notes }; }
   if (format === 'docx') { return { bytes: await toDocx(doc.tree, doc.front, title, await docxAssets(embeds)), ...type, notes: embeds.notes }; }
   const out = await compileDoc(doc, embeds, format === 'png');
   const notes = [...embeds.notes, ...out.problems, ...out.warnings.map((warning) => warning.message)];
