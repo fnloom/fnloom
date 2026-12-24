@@ -298,12 +298,14 @@ describe('the check', () => {
   });
 
   it('warns on poor contrast, bad looks, columns, table looks and extra background pictures', async () => {
-    const source = '---\nbackground: "#ffffff"\ntext: "#eeeeee"\naccent: "#fafafa"\nlogo: https://x/logo.png\n---\n<!-- color: #fefefe -->\n<!-- dim: 5 -->\n# A\n\n<!-- table: fancy -->\n| a |\n|--|\n| 1 |\n\n![bg](hub://r/a.png) ![bg](hub://r/b.png)\n\n---\n<!-- layout: three-column -->\n# B\n\nx\n\n<!-- column -->\n\ny\n\n---\n<!-- layout: big-number -->\nNo heading\n';
+    const source = '---\nbackground: "#ffffff"\ntext: "#eeeeee"\naccent: "#fafafa"\nlogo: https://x/logo.png\n---\n<!-- color: #fefefe -->\n<!-- dim: 5 -->\n# A\n\n<!-- table: fancy -->\n| a |\n|--|\n| 1 |\n\n![bg](hub://r/a.png) ![bg](hub://r/b.png)\n\n---\n<!-- layout: three-column -->\n<!-- color: #fefefe -->\n# B\n\nx\n\n<!-- column -->\n\ny\n\n---\n<!-- layout: big-number -->\nNo heading\n';
     const messages = (await checkDeck(source, deps)).map((problem) => `${problem.severity}: ${problem.message}`).join('\n');
     expect(messages).toMatch(/warning: The text colour #eeeeee reads poorly/);
     expect(messages).toMatch(/warning: The accent colour #fafafa/);
     expect(messages).toMatch(/error: The logo "https:\/\/x\/logo.png" is not a resource uri/);
-    expect(messages).toMatch(/text colour #fefefe reads poorly on the background of slide a/);
+    expect(messages).toMatch(/text colour #fefefe reads poorly on the background of slide b/);
+    // slide a has a picture behind its text, whose colours aren't known
+    expect(messages).not.toMatch(/background of slide a/);
     expect(messages).toMatch(/error: "5" is not a dim/);
     expect(messages).toMatch(/"fancy" is not a table look/);
     expect(messages).toMatch(/1 more are left out/);

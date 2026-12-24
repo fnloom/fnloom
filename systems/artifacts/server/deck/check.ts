@@ -75,7 +75,10 @@ export async function checkDeck(source: string, deps: CheckDeps): Promise<Proble
     if (background !== undefined && 'picture' in background && !isResourceUri(background.picture)) {
       problems.push({ severity: 'error', message: `The background picture "${background.picture}" is not a resource uri: use a hub resource (hub://…).`, ...at });
     }
-    if (slide.style.color !== undefined || (background !== undefined && 'fill' in background)) {
+    const design = slideDesign(slide, parseSlide(slide.markdown));
+    // over a picture its colours decide, and they aren't known here
+    const pictured = design.backdrop !== undefined || (background !== undefined && 'picture' in background);
+    if (!pictured && (slide.style.color !== undefined || (background !== undefined && 'fill' in background))) {
       const fill = background !== undefined && 'fill' in background ? background.fill : look.fill;
       const text = slide.style.color ?? (contrastOn(look.text, fill) >= MIN_CONTRAST ? look.text : undefined);
       if (text !== undefined) { problems.push(...contrastProblems(text, undefined, fill, `slide ${slide.id}`, slide.line)); }
@@ -83,7 +86,6 @@ export async function checkDeck(source: string, deps: CheckDeps): Promise<Proble
     if (slide.layout === 'big-number' && !/^\s*#/.test(slide.markdown)) {
       problems.push({ severity: 'warning', message: 'A big-number slide shows its first heading as the number (# 42%): start it with one.', ...at });
     }
-    const design = slideDesign(slide, parseSlide(slide.markdown));
     if (design.unused > 0) {
       problems.push({ severity: 'warning', message: `A slide draws one full-bleed picture (![bg](…)) and one side picture (![bg right](…)); ${String(design.unused)} more are left out.`, ...at });
     }
