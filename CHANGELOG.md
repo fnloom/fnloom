@@ -105,6 +105,8 @@ same version.
   **Check against the file** names what no PDF tells (highlights, underlines, the colour of single words, text boxes).
 - **Letters the hub can't draw are said**: Chinese, Japanese, Korean, Thai and other scripts need a font on the machine
   the hub runs on for Pages, PDF and pictures; an import whose letters would be empty boxes there says which.
+  On a Linux server without Chinese, Japanese and Korean fonts, the admins are told once which package to install, and the
+  artifacts config page's renderers check says it too.
 - **Clear refusals**: a file with a password, a damaged one, one past 100 MB and one of a kind that can't be read each say
   so and what to do.
 - A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).

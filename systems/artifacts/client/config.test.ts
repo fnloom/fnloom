@@ -31,6 +31,7 @@ describe('the artifacts config’s logic', () => {
   it('says what the renderers check found', () => {
     const ok = { ok: true, ms: 10 };
     expect(renderersOutcome({ diagrams: ok, pdf: ok, pictures: ok })).toEqual({ ok: true, title: 'Every renderer works here', detail: 'Diagrams 10 ms · PDF 10 ms · Pictures 10 ms' });
+    expect(renderersOutcome({ diagrams: ok, pdf: ok, pictures: ok, fonts: 'Install fonts-noto-cjk.' })).toMatchObject({ ok: true, title: 'Every renderer works here, but fonts are missing', detail: 'Install fonts-noto-cjk. · Diagrams 10 ms · PDF 10 ms · Pictures 10 ms' });
     expect(renderersOutcome({ diagrams: ok, pdf: { ok: false, problem: 'no fonts' }, pictures: ok })).toMatchObject({ ok: false, title: 'One renderer failed: pdf' });
   });
 });

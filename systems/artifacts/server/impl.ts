@@ -64,6 +64,7 @@ import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { Recent } from './recent.ts';
 import { coloredCode, makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
+import type { MissingFonts } from './render/missing-fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
 import { slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
@@ -82,6 +83,8 @@ export interface ArtifactsDeps {
   readonly uploads: { upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef> };
   /** The runs people were asked about for their cost (only in memory when left out). */
   readonly spend?: SpendApprovals;
+  /** Whether Chinese, Japanese and Korean can be drawn here (not looked at when left out). */
+  readonly fonts?: MissingFonts;
   /** A folder files read for an import may be kept in (`import/pdf-assets.ts`). */
   readonly cache?: string;
 }
@@ -766,14 +769,20 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
 
   return {
     lifecycle: {
-      started: (ctx) => { configure(ctx.config); memory.prune(); return Promise.resolve(); },
+      started: (ctx) => {
+        configure(ctx.config);
+        memory.prune();
+        // drawing the letters takes a moment: the system serves meanwhile
+        void deps.fonts?.tell((notice) => ctx.notifyAdmins(notice)).catch((error: unknown) => { ctx.log.warn('artifacts.fonts.not-told', { problem: error instanceof Error ? error.message : String(error) }); });
+        return Promise.resolve();
+      },
       configured: (ctx) => { configure(ctx.config); return Promise.resolve(); },
     },
     // the config page's checks (`configComponent.actions`): the machine's settings, and each renderer tried
     actions: {
       artifact_defaults: () => Promise.resolve(machineDefaults(deps.settings)),
       eval_models: async (_input, ctx) => roleChoices(await ctx.ai()),
-      check_renderers: () => checkRenderers({ mermaid: deps.mermaid }),
+      check_renderers: () => checkRenderers({ mermaid: deps.mermaid, ...(deps.fonts === undefined ? {} : { fonts: deps.fonts }) }),
     },
     fns: {
       create: {

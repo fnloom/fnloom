@@ -14,8 +14,8 @@ import { RENDER_WORKER_ROLE } from './render/pool.ts';
 /** Serve the system; `entry` is the module the render worker runs (the system's entry, main.ts or its bundle). */
 async function serveArtifacts(entry: URL): Promise<void> {
   // loaded here, not at the top, so the render worker (which starts this file too) loads only what it renders with
-  const [{ loggedHost, placeFolders, rendererFolder, serve }, { artifacts }, { artifactsEnv }, { createArtifactsImpl }, { MermaidChecker }, { RunUploads }, { reviveRenderError, useRenderPool }, { RenderPool }, { useFileJobs }, { ImportProcess }, { SpendApprovals }] = await Promise.all([
-    import('@fnloom/sdk/server'), import('../shared/index.ts'), import('./env.ts'), import('./impl.ts'), import('./mermaid/check.ts'), import('./outputs.ts'), import('./render/offload.ts'), import('./render/pool.ts'), import('./import/offload.ts'), import('./import/process.ts'), import('./import/spend.ts'),
+  const [{ loggedHost, placeFolders, rendererFolder, serve }, { artifacts }, { artifactsEnv }, { createArtifactsImpl }, { MermaidChecker }, { RunUploads }, { reviveRenderError, useRenderPool }, { RenderPool }, { useFileJobs }, { ImportProcess }, { SpendApprovals }, { MissingFonts }] = await Promise.all([
+    import('@fnloom/sdk/server'), import('../shared/index.ts'), import('./env.ts'), import('./impl.ts'), import('./mermaid/check.ts'), import('./outputs.ts'), import('./render/offload.ts'), import('./render/pool.ts'), import('./import/offload.ts'), import('./import/process.ts'), import('./import/spend.ts'), import('./render/missing-fonts.ts'),
   ]);
   const settings = artifactsEnv.parse();
   const { cacheDir } = placeFolders(settings.FNLOOM_SYSTEM_STATE, settings);
@@ -55,7 +55,7 @@ async function serveArtifacts(entry: URL): Promise<void> {
   const clientFolder = await rendererFolder({ main: entry.href, outDir: join(settings.FNLOOM_SYSTEM_STATE, 'client') });
 
   log.info('artifacts.serving', { hub: settings.FNLOOM_HUB });
-  const running = await serve(artifacts, createArtifactsImpl({ settings, mermaid, uploads, cache: cacheDir, spend: new SpendApprovals(join(settings.FNLOOM_SYSTEM_STATE, 'spend-asked.json')) }), {
+  const running = await serve(artifacts, createArtifactsImpl({ settings, mermaid, uploads, cache: cacheDir, spend: new SpendApprovals(join(settings.FNLOOM_SYSTEM_STATE, 'spend-asked.json')), fonts: new MissingFonts(join(settings.FNLOOM_SYSTEM_STATE, 'fonts-told.txt')) }), {
     hub: settings.FNLOOM_HUB,
     state: settings.FNLOOM_SYSTEM_STATE,
     client: clientFolder,

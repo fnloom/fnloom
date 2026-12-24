@@ -66,7 +66,7 @@ export function renderersOutcome(found: RenderersCheckValue): CheckOutcome {
   const parts = [['Diagrams', found.diagrams], ['PDF', found.pdf], ['Pictures', found.pictures]] as const;
   const failed = parts.filter(([, one]) => !one.ok);
   const line = parts.map(([name, one]) => (one.ok ? `${name} ${String(one.ms ?? 0)} ms` : `${name}: ${one.problem ?? 'failed'}`)).join(' · ');
-  if (failed.length === 0) { return { ok: true, title: 'Every renderer works here', detail: line }; }
+  if (failed.length === 0) { return { ok: true, title: found.fonts === undefined ? 'Every renderer works here' : 'Every renderer works here, but fonts are missing', detail: found.fonts === undefined ? line : `${found.fonts} · ${line}` }; }
   const names = failed.map(([name]) => name.toLowerCase());
   return { ok: false, title: `${names.length === 1 ? 'One renderer' : `${String(names.length)} renderers`} failed: ${names.join(', ')}`, detail: line };
 }

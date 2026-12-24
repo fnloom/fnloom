@@ -25,7 +25,10 @@ export type ArtifactsConfigValue = Infer<typeof ArtifactsConfig>;
 const RendererCheck = g.obj({ ok: g.bool(), ms: g.optional(g.num({ min: 0 })), problem: g.optional(g.text()) });
 
 /** Each renderer tried: diagrams (Mermaid's checker), PDF (the typesetter) and pictures (PNG). */
-export const RenderersCheck = g.obj({ diagrams: RendererCheck, pdf: RendererCheck, pictures: RendererCheck });
+export const RenderersCheck = g.obj({
+  diagrams: RendererCheck, pdf: RendererCheck, pictures: RendererCheck,
+  fonts: g.field(g.optional(g.text()), { docs: 'What to install when this server has no font for Chinese, Japanese or Korean.' }),
+});
 export type RenderersCheckValue = Infer<typeof RenderersCheck>;
 
 /** The machine's settings: what each empty field keeps. */
