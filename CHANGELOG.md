@@ -174,6 +174,8 @@ same version.
   Office's has its text a little smaller. A big number in a serif deck is in Times New Roman, whose digits all stand on
   the line. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
   keep theirs.
+- **A system that names a decision, speech, picture or embedding model gets that model**: named as the hub lists it, with
+  its provider, the call failed ("does not exist"); only the model set for the role worked.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.

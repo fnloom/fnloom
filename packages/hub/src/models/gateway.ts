@@ -38,7 +38,7 @@ export interface ModelGatewayDeps {
   readonly store: HubStore;
   readonly log: Logger;
   readonly roles: Pick<ModelRoles, 'resolve'>;
-  readonly llm: Pick<LlmGateway, 'embed' | 'image' | 'estimateImage' | 'transcribe' | 'listen' | 'speech' | 'decide'>;
+  readonly llm: Pick<LlmGateway, 'embed' | 'image' | 'estimateImage' | 'transcribe' | 'listen' | 'speech' | 'decide' | 'models'>;
   readonly content: Pick<ContentStore, 'put' | 'read'>;
   /** The largest picture sent to a provider, in bytes (`FNLOOM_IMAGE_MAX_INPUT`; `IMAGE_MAX_INPUT` when absent). */
   readonly maxImageInput?: number;
@@ -132,7 +132,11 @@ export class HubModelGateway implements ModelGateway {
   /** The aeye selection for a call: its own choice, else its role's model on its role's provider, else selection by capability. */
   async #metadata(role: ModelRole | undefined, choice: ModelChoice | undefined): Promise<HubCallMetadata> {
     if (choice !== undefined) {
-      if ('model' in choice) return { model: choice.model };
+      if ('model' in choice) {
+        // a system names a model as it was listed to it, `<provider>/<id>`: the provider itself knows only the id
+        const listed = (await this.#deps.llm.models()).find((one) => `${one.provider}/${one.id}` === choice.model);
+        return listed === undefined ? { model: choice.model } : { model: listed.id, provider: listed.provider };
+      }
       if ('auto' in choice) return { weights: compactWeights(choice.auto) };
       const category = (await this.#deps.store.table('modelCategories').find({ where: { name: choice.category }, limit: 1 })).items[0];
       const first = category?.models[0];
