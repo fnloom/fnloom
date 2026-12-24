@@ -652,9 +652,10 @@ happens, each message with who wrote it.
   once, and **Take it off** brings back what was there. For a sheet the look is its column widths, table looks and tab
   colours; pages and diagrams have none to take.
   A template downloads as an Office template too (**Word template**, **PowerPoint template**, **Excel template**). In the
-  Word one the slots are merge fields, ready for Word's Mailings; what repeats or depends on a value stays written as
-  `{{#each items}}`, since Word has no field for it, and so do all slots in PowerPoint and Excel. Uploaded again, they are
-  slots again. Ask the agent for any other document, deck or sheet "as a Word template" to get one with its text in it.
+  Word one the slots are merge fields, ready for Word's Mailings; `{{#each items}}`, `{{#if discount}}` and the slots
+  that repeat stay written as they are, since Word has no field for them, and so do all slots in PowerPoint and Excel.
+  Uploaded again, they are slots again. Ask the agent for any other document, deck or sheet "as a Word template" to get
+  one with its text in it.
 - **Charts:** every chart comes from the widgets system, which `fnloom system install database` installs with it.
   When a fn returns rows, the result's 3-dot menu → **Settings** offers the charts that fit them (bars, lines, pies,
   calendars, timelines, networks, trees, gauges, candles, ranges, profiles, progress and more, each with its styles).

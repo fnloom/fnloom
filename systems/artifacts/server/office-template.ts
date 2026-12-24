@@ -133,8 +133,8 @@ function sampledFence(text: string, root: SlotType, template: TemplateValue): st
 }
 
 /** The box that holds a picture's place. */
-function placeholder(name: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect x="1" y="1" width="318" height="178" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6"/><text x="160" y="98" font-family="Inter" font-size="22" text-anchor="middle" fill="#475569">${xml(name.slice(0, 24))}</text></svg>`;
+export function placeholder(name: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" fill="#f1f5f9"/><rect x="7" y="7" width="306" height="166" rx="6" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6"/><text x="160" y="98" font-family="Inter" font-size="22" text-anchor="middle" fill="#475569">${xml(name.slice(0, 24))}</text></svg>`;
 }
 
 /** What the main part of each file is said to be. */

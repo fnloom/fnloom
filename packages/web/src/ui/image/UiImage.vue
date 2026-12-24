@@ -17,6 +17,7 @@ import UiImageMarkup from '../markup/UiImageMarkup.vue';
 import { overlayId, overlaySvg } from '../markup/render.ts';
 import { useLongPress } from '../press.ts';
 import { IMAGE_RESOLVER, type ImageActionContext, type ImageActionItem } from './actions.ts';
+import { SAMPLE_DRAWING, SAMPLE_PICTURE } from './sample.ts';
 import { pictureFileName, usePictureActions } from './use.ts';
 import UiImageActionBar from './UiImageActionBar.vue';
 
@@ -56,6 +57,7 @@ const shownSrc = ref('');
 const resource = computed(() => props.uri ?? asResource(props.src));
 async function find(src: string): Promise<void> {
   failed.value = false;
+  if (src === SAMPLE_PICTURE) { shownSrc.value = SAMPLE_DRAWING; return; }
   const uri = asResource(src);
   if (uri === undefined) { shownSrc.value = src; return; }
   shownSrc.value = '';

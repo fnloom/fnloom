@@ -26,7 +26,7 @@ function fromPicture(picture: string): string | undefined {
   if (!/[#0]/.test(picture)) { return undefined; }
   const money = SIGNS.find(({ sign, currency }) => picture.includes(sign) || picture.includes(currency))?.currency;
   if (money !== undefined) { return `money {} "${money}"`; }
-  return `number {} ${String(/[.,](0+)[^#0]*$/.exec(picture)?.[1]?.length ?? 0)}`;
+  return `number {} ${String(/[#0][.,](0+)[^#0]*$/.exec(picture)?.[1]?.length ?? 0)}`;
 }
 
 /** A merge field's name and how it writes its value (`date {} "D MMM YYYY"`), or undefined for another field. */
@@ -52,12 +52,13 @@ export function mergeInstruction(name: string, { format, arg, type }: Pick<SlotU
   const base = `MERGEFIELD ${/^\w+$/.test(name) ? name : `"${name}"`}`;
   if (format === 'date') { return `${base} \\@ "${toWord(arg ?? 'D MMMM YYYY')}"`; }
   if (format === 'upper' || format === 'lower') { return `${base} \\* ${format === 'upper' ? 'Upper' : 'Lower'}`; }
-  if (format === 'number' && arg !== undefined) { return `${base} \\# "#,##0${Number(arg) === 0 ? '' : `.${'0'.repeat(Number(arg))}`}"`; }
+  // `,0` parts the thousands; Word writes a space for every `#` a number doesn't fill
+  if (format === 'number' && arg !== undefined) { return `${base} \\# ",0${Number(arg) === 0 ? '' : `.${'0'.repeat(Number(arg))}`}"`; }
   if (format === 'money' || (format === undefined && type.kind === 'money')) {
     const written = formatMoney(1234.5, arg ?? 'USD');
     const sign = written.replace(/[\d.,]+/g, '').trim();
     // letters in a picture stand for themselves only in quotes
-    return `${base} \\# "${/[A-Za-z]/.test(sign) ? `'${sign} '` : sign}#,##0${'0'.repeat(/\.(\d+)/.exec(written)?.[1]?.length ?? 0).replace(/^(?=0)/, '.')}"`;
+    return `${base} \\# "${/[A-Za-z]/.test(sign) ? `'${sign} '` : sign},0${'0'.repeat(/\.(\d+)/.exec(written)?.[1]?.length ?? 0).replace(/^(?=0)/, '.')}"`;
   }
   return base;
 }

@@ -61,6 +61,7 @@ describe('merge fields', () => {
     [' MERGEFIELD due \\@ "dd/MM/yyyy" ', { name: 'due', format: 'date {} "DD/MM/YYYY"' }],
     [' MERGEFIELD total \\# "$#,##0.00" ', { name: 'total', format: 'money {} "USD"' }],
     [' MERGEFIELD total \\# "#,##0.00 €" ', { name: 'total', format: 'money {} "EUR"' }],
+    [' MERGEFIELD qty \\# ",0" ', { name: 'qty', format: 'number {} 0' }],
     [' MERGEFIELD qty \\# 0.0 ', { name: 'qty', format: 'number {} 1' }],
     [' MERGEFIELD code \\* Upper ', { name: 'code', format: 'upper {}' }],
   ])('reads %s', (instruction, field) => { expect(readMergeField(instruction)).toEqual(field); });
@@ -97,7 +98,7 @@ describe('a template as Word\'s own', () => {
     expect(file.part('[Content_Types].xml')).toContain('wordprocessingml.template.main+xml');
     const body = file.part('word/document.xml');
     expect([...body.matchAll(/<w:instrText[^>]*> (MERGEFIELD [^<]*) </g)].map((match) => match[1])).toEqual([
-      'MERGEFIELD client_name', 'MERGEFIELD client_name', 'MERGEFIELD due \\@ &quot;d MMM yyyy&quot;', 'MERGEFIELD total \\# &quot;€#,##0.00&quot;', 'MERGEFIELD qty \\# &quot;#,##0.00&quot;', 'MERGEFIELD code \\* Upper',
+      'MERGEFIELD client_name', 'MERGEFIELD client_name', 'MERGEFIELD due \\@ &quot;d MMM yyyy&quot;', 'MERGEFIELD total \\# &quot;€,0.00&quot;', 'MERGEFIELD qty \\# &quot;,0.00&quot;', 'MERGEFIELD code \\* Upper',
     ]);
     expect(body).toContain('{{#each items}}');
     // nothing they were held aside with is left

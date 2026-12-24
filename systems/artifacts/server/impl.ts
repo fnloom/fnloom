@@ -54,13 +54,14 @@ import { setDocStyle } from './markdown/style.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
 import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { toLiveHtml } from './markdown/html.ts';
+import { placeholder } from './office-template.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { Recent } from './recent.ts';
 import { coloredCode, makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
-import { slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
+import { SAMPLE_PICTURE, slotRows, slotTypes, TooManyRepeats } from '../shared/slots.ts';
 
 const { Artifact, SharedArtifact } = artifacts.types;
 
@@ -312,6 +313,8 @@ function outsideOf(ctx: PipelineCtx, settings: ArtifactsSettings): Outside {
       }
     },
     async resource(link) {
+      // a picture's slot without a sample of its own
+      if (link === SAMPLE_PICTURE) { return { bytes: new TextEncoder().encode(placeholder('Picture')), mime: 'image/svg+xml' }; }
       // a library image (`images:<id>`) is drawn as its current picture, so documents stay current with it
       const image = IMAGE_LINK.exec(link)?.[1];
       let uri = link;

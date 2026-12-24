@@ -156,8 +156,8 @@ same version.
   footer and numbered headings; a deck's its size, theme, colours, fonts, logo and footer; a sheet's its column widths,
   table looks, tab colours and gridlines. Pages and diagrams are refused with the reason.
 - **Office templates to download**: `artifacts/export` makes `dotx`, `potx` and `xltx`. A template's slots are merge fields in
-  Word, for its Mailings, and `{{name}}` text in PowerPoint and Excel; what repeats or depends on a value stays text in
-  Word too, which has no field for it. A picture slot is a grey picture named after its slot. All of them are slots again
+  Word, for its Mailings, and `{{name}}` text in PowerPoint and Excel; repeats with the slots in them, and the tags
+  of a condition, stay text in Word too, which has no field for them. A picture slot is a grey picture named after its slot. All of them are slots again
   when the file is imported.
 - **A picture slot** is filled by uploading a picture or picking one of your images; it asked for an address. The slot
   editor has each slot's **sample value**, used in the template's picture.
