@@ -263,7 +263,7 @@ export const artifacts = system('artifacts', {
     { segment: LIBRARY_PAGE, title: 'Artifacts', description: 'Your documents, diagrams, sheets, decks and pages, and the shared library: open one to edit it beside a live preview, see its versions, download or share it.', icon: 'file', nav: 'main', component: 'LibraryPage' },
   ],
   // its config page (client/ArtifactsConfig.vue): the renderers checked, and the machine's settings shown and changed
-  configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'check_renderers'] },
+  configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'eval_models', 'check_renderers'] },
 })
   // nothing is needed to start: an empty config keeps the machine's settings
   .with({ types: { Artifact, SharedArtifact, Markdown, Money, Picture }, config: ArtifactsConfig, actions: CONFIG_ACTIONS, events: artifactsEvents })
@@ -1750,6 +1750,16 @@ export const artifacts = system('artifacts', {
           '- A sheet: always the sheet_* fns, never edit or rewrite on its JSON.',
           '- Most of it: artifacts/rewrite with the whole new source.',
           '- Pass `expect` with the version you read, so a change the person made in the editor meanwhile isn\'t lost; if it is refused, read again and redo the change.',
+          '',
+          '## The same thing for every row, section or slide',
+          '',
+          'When every row or cell of a sheet, every section or page of a document, or every slide of a deck needs reading and one thing done about it, don\'t read them all yourself: artifacts/sheet_eval, artifacts/doc_eval and artifacts/deck_eval give each item to a model the admin chose and answer in one call.',
+          '',
+          '- Give `options` whenever the answer is one of a few: it is the fastest and cheapest, always exactly one of them, and counted for you. `fields` gives several answers from one read, `rank` scores the items and lists the highest, `summary` sums the answers up.',
+          '- sheet_eval writes the answers next to the rows with `saveTo`, as one change. Try `sample: 5` first on a long list and look at the answers.',
+          '- `fns` lets the model call the fns you name for each item, for work that needs a lookup or an action on each. Those calls really happen, for every item.',
+          '- artifacts/doc_rewrite and artifacts/deck_rewrite make the same change to every section or slide (shorter, another language, another tone).',
+          '- Read `says` and `complete` in the result: items that failed, were left or were changed meanwhile are listed, and are not done.',
           '',
           '## Looking at it',
           '',

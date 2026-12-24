@@ -60,7 +60,8 @@ describe('what a rewrite may not touch', () => {
     ['a link is new', '## A\n\nSee [here]⟦1⟧ and [there](https://x.y).', /a link/],
   ])('is refused when %s', (_name, now, why) => {
     const was = '## A\n\nSee [it](https://a.b) and 5.';
-    expect(restored(was, masked(was).kept, now, 'Shorter')).toMatchObject({ wrong: expect.stringMatching(why) });
+    const back = restored(was, masked(was).kept, now, 'Shorter');
+    expect('wrong' in back ? back.wrong : '').toMatch(why);
   });
 
   it('may use the numbers of the instructions, group digits otherwise and number a list', () => {

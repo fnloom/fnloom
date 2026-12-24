@@ -591,7 +591,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     work: { id: string; title: string; was: Workbook; plan: SheetItems; asked: Asked; done: EvalDone; keep: (text: string) => Promise<string | undefined> },
   ): Promise<O> {
     const { plan, asked, done } = work;
-    let made = { changed: 0, saved: 0, moved: [] as string[] };
+    let made: { changed: number; saved: number; moved: string[] } = { changed: 0, saved: 0, moved: [] };
     const save = () => kindWrite(ctx, work.id, undefined, 'sheet', (source) => sheetChange(source, (book) => {
       const written = writeAnswers(book, work.was, plan, asked, done.answers);
       if (written.ok) { made = { changed: written.changed, saved: written.saved ?? 0, moved: written.moved ?? [] }; }

@@ -55,10 +55,10 @@ describe('sheet_eval', { timeout: 60_000 }, () => {
   it('returns the answers without saveTo, for each row or each cell', async () => {
     const { made, id } = await sheet([['late', 'dear'], ['late', null]], ['One', 'Two']);
     const rows = await made.kit.call('sheet_eval', { id, range: 'A2:B3', instructions: 'About?', options: OPTIONS });
-    expect(rows.result.results.map((one) => [one.at, one.value])).toEqual([['row 2', 'Delivery'], ['row 3', 'Delivery']]);
+    expect(rows.result.results.map((one) => [one.at, String(one.value)])).toEqual([['row 2', 'Delivery'], ['row 3', 'Delivery']]);
     expect(rows.result.saved).toBeUndefined();
     const each = await made.kit.call('sheet_eval', { id, range: 'A2:B3', instructions: 'About?', options: OPTIONS, per: 'cell' });
-    expect(each.result.results.map((one) => [one.at, one.value])).toEqual([['A2', 'Delivery'], ['B2', 'Price'], ['A3', 'Delivery']]);
+    expect(each.result.results.map((one) => [one.at, String(one.value)])).toEqual([['A2', 'Delivery'], ['B2', 'Price'], ['A3', 'Delivery']]);
     expect(each.result.blank).toBe(1);
   });
 

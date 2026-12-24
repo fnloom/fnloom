@@ -110,6 +110,27 @@ same version.
 - A document with a link that has an `&` in it can be drawn as a picture again (`artifacts/render`).
 - Markdown files written with Pandoc's or VitePress's directives are put in ours when they are imported.
 
+### Artifacts: one question for every row, section or slide
+
+- **`artifacts/sheet_eval`, `artifacts/doc_eval` and `artifacts/deck_eval`** do one task for every row or cell of a sheet,
+  section or page of a document, or slide of a deck: pick from given answers, write one, or give several named answers
+  from one read. Many items go to a model at once, so a few hundred rows take seconds to minutes and don't fill the chat.
+  Pages and slides can be looked at as pictures too.
+- **Into the sheet**: `saveTo` writes the answers beside the rows as one change (one undo). It refuses cells that hold
+  something unless told to overwrite, and never writes beside a row that was changed while it worked.
+- **Rank and sum up**: `rank` scores every item and lists the highest; `summary` writes one text over all the answers.
+- **Fns for each item**: `fns` names fns the model may call while it works on an item, any fn the person can use, with the
+  same approvals as in the chat. What was called for each item is in the result; nothing is called twice for an item.
+- **`artifacts/doc_rewrite` and `artifacts/deck_rewrite`** make one change to every section or slide (shorter, another
+  language, another tone), each checked so links, pictures, widgets and numbers stay.
+- **What isn't done is said**: items that failed, were left or were changed meanwhile are listed with why, on the card and
+  to the model. Answers are remembered, so calling again asks only what is missing or changed (not with `fns`).
+- **Three model settings of its own** on the artifacts system's page: **Artifacts: decisions**, **Artifacts: text** and
+  **Artifacts: vision**; empty, they use the hub's Decide, Chat and image description models. Answers a decision model is
+  unsure of are asked again of the text model. Work estimated over **Ask first over** waits for your OK.
+- **For authors**: a fn's `passesFns` names the arg through which its caller hands it fns for the subagents it starts, and
+  a system can send pictures to a model by reference (their hash), so many fit in one call.
+
 ### Artifacts: templates
 
 - **Save any artifact as a template** and make new ones from it: a document, deck, page, diagram or sheet with slots

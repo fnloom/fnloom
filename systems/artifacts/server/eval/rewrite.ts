@@ -62,7 +62,7 @@ export function masked(text: string): { readonly text: string; readonly kept: re
 /** The headings' levels in a text. */
 const levels = (text: string): string => [...text.matchAll(/^ {0,3}(#{1,6})(?= |$)/gm)].map((match) => String(match[1]?.length)).join(',');
 /** The numbers in a text (a list's own aren't), without the signs that group their digits (a language may write them otherwise). */
-const numbers = (text: string): string[] => [...text.replace(/⟦\d+⟧/g, ' ').replace(/^[ \t>]*\d+[.)] /gm, '').replace(/(?<=\d)[.,'’   ](?=\d)/g, '').matchAll(/\d+/g)].map(([digits]) => digits);
+const numbers = (text: string): string[] => [...text.replace(/⟦\d+⟧/g, ' ').replace(/^[ \t>]*\d+[.)] /gm, '').replace(/(?<=\d)[.,'’\u00a0\u202f ](?=\d)/g, '').matchAll(/\d+/g)].map(([digits]) => digits);
 
 /** A rewritten piece with what was kept put back, or what is wrong with it. */
 export function restored(was: string, kept: readonly string[], now: string, instructions: string): { readonly text: string } | { readonly wrong: string } {

@@ -4,11 +4,12 @@
  * and checks the renderers through its config action.
  */
 import type { Delivery } from '@fnloom/sdk';
+import { ConfigChoice } from '@fnloom/sdk/client-ui';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { artifacts } from '../shared/index.ts';
-import { artifactsProblems, renderersOutcome, withField, type ArtifactsConfigDraft } from './config.ts';
+import { artifactsProblems, evalModelOptions, renderersOutcome, withEvalModel, withField, type ArtifactsConfigDraft } from './config.ts';
 import ArtifactsConfigPage from './ArtifactsConfig.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -18,6 +19,13 @@ describe('the artifacts config’s logic', () => {
     expect(withField({ renderWidth: 800 }, 'renderWidth', undefined)).toEqual({});
     expect(withField({}, 'useBrowser', false)).toEqual({ useBrowser: false });
     expect(artifactsProblems({ renderWidth: 2_000, checkProblems: 0, askOver: 2_000 })).toEqual({ askOver: ['From 0 to 1000 dollars.'], renderWidth: ['From 400 to 1600 pixels.'], checkProblems: ['From 1 to 50.'] });
+  });
+
+  it('sets a bulk role, leaves it to the usual one, and keeps a model that went away in the list', () => {
+    expect(withEvalModel({ text: 'a' }, 'vision', 'b')).toEqual({ text: 'a', vision: 'b' });
+    expect(withEvalModel({ text: 'a' }, 'text', '')).toBeUndefined();
+    const choices = { decisions: { models: [] }, text: { models: [{ id: 'a', name: 'A' }], usual: 'A' }, vision: { models: [] } };
+    expect(evalModelOptions('text', choices, 'gone').map((one) => one.label)).toEqual(['The usual one: A', 'A', 'gone (not available now)']);
   });
 
   it('says what the renderers check found', () => {
@@ -36,6 +44,7 @@ function page(config: ArtifactsConfigDraft | undefined) {
   const ok = { ok: true, ms: 12 };
   const send = {
     artifact_defaults: vi.fn((_input: unknown) => answered({ useBrowser: false, browserTimeout: 20_000, renderWidth: 1280, readLines: 400, maxSource: 1_000_000, checkProblems: 6, askOver: 0.25 })),
+    eval_models: vi.fn((_input: unknown) => answered({ decisions: { models: [{ id: 'm/quick', name: 'Quick' }], usual: 'Chatty' }, text: { models: [{ id: 'm/chatty', name: 'Chatty' }], usual: 'Chatty' }, vision: { models: [] } })),
     check_renderers: vi.fn((_input: unknown) => answered({ diagrams: ok, pdf: ok, pictures: ok })),
   };
   const { provide } = fakeHost({ hub: fakeHub({}).hub, system: 'artifacts', page: 'config' });
@@ -60,6 +69,16 @@ describe('the artifacts config page', () => {
     expect(wrapper.find('[data-testid="artifacts-ask-over"]').text()).toContain('0.25');
     // the machine draws without a browser, so its time limit is not asked
     expect(wrapper.find('[data-testid="artifacts-browser-timeout"]').exists()).toBe(false);
+  });
+
+  it('names the usual model of each bulk role, and saves one chosen', async () => {
+    const { wrapper, changes } = page({});
+    await flushPromises();
+    expect(wrapper.get('[data-testid="artifacts-eval-decisions"]').text()).toContain('Artifacts: decisions');
+    const choice = wrapper.findComponent(ConfigChoice);
+    expect(choice.props('options')).toEqual([{ value: '', label: 'The usual one: Chatty' }, { value: 'm/quick', label: 'Quick' }]);
+    await choice.setValue('m/quick');
+    expect(changes.at(-1)).toEqual({ evalModels: { decisions: 'm/quick' } });
   });
 
   it('turns the browser on over the machine’s setting, and checks the renderers', async () => {

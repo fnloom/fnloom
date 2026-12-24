@@ -54,7 +54,8 @@ export async function ask(items: readonly Item[], options: AskOptions): Promise<
   const answers = new Map<Item, Answer>();
   const failed = new Map<Item, Unanswered>();
   const queue: Array<{ items: Item[]; round: number }> = step.packs([...copies.keys()]).map((pack) => ({ items: pack, round: 1 }));
-  let [cost, going, failures, stopped, said] = [0, 0, 0, undefined as AskedOf['stopped'], ''];
+  let [cost, going, failures, said] = [0, 0, 0, ''];
+  let stopped: AskedOf['stopped'];
   const done = (): number => answers.size + failed.size;
 
   const again = (rest: readonly Item[], round: number, why: (item: Item) => string): void => {

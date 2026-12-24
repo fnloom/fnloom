@@ -14,7 +14,8 @@ export const SINGLE = 'answer';
 const LEVELS = ['Not at all', 'A little', 'Partly', 'Mostly', 'Completely'];
 const TOP = 20;
 
-type GivenOption = NonNullable<EvalArgsValue['options']>[number];
+/** An option as a caller gives it: a value, or one with what it means. */
+type GivenOption = string | { readonly value: string; readonly means: string };
 
 /** Options as given, each value once; or why they can't be used. */
 function optionsOf(given: readonly GivenOption[]): Option[] | string {

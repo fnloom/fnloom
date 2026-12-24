@@ -77,7 +77,7 @@ export async function evalKit(rule: Rule, options: EvalKitOptions = {}): Promise
   };
   fake.onLlm = (forward) => {
     const read = JSON.stringify(forward.request.messages);
-    const parts = forward.request.messages.flatMap((message) => (typeof message.content === 'string' ? [{ type: 'text', content: message.content }] : message.content ?? []));
+    const parts = forward.request.messages.flatMap((message) => (typeof message.content === 'string' ? [{ type: 'text', content: message.content }] : message.content));
     const text = parts.map((part) => (part.type === 'text' && 'content' in part && typeof part.content === 'string' ? part.content : '')).join('\n');
     if (options.write !== undefined && !text.includes('<item n=')) {
       calls.push({ by: 'chat', items: [], pictures: 0, read: text });
