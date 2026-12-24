@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/model-calls.ts."
 question: "Which core types does packages/core/src/model-calls.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/model-calls.ts."
 askedBy: "system"
-lastModified: "2026-12-18"
+lastModified: "2026-12-24"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.model-names-ts"
 suggest: "none"
@@ -263,6 +263,11 @@ type ModelForward = ({
     content: string | {
       type: "file" | "text" | "image" | "audio" | "video";
       content: string;
+      ref?: {
+        hash: string;
+        size: number;
+        mime: string;
+      } | undefined;
       format?: string | undefined;
       name?: string | undefined;
     }[];
@@ -289,6 +294,11 @@ type ModelForward = ({
     instructions: string;
     levels: string[];
   }>;
+  images?: {
+    hash: string;
+    size: number;
+    mime: string;
+  }[] | undefined;
   model?: {
     model: string;
   } | {

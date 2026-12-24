@@ -79,6 +79,8 @@ export const SubagentCall = z.object({
   fn: FnNameValue,
   count: z.number().int().min(1),
   failed: z.number().int().min(0),
+  /** How many had not ended when it answered: they wait for the person's approval, or run on in the background. */
+  open: z.number().int().min(1).optional(),
 });
 export type SubagentCall = z.infer<typeof SubagentCall>;
 

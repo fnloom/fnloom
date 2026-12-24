@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/llm.ts."
 question: "Which core types does packages/core/src/llm.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/llm.ts."
 askedBy: "system"
-lastModified: "2026-12-02"
+lastModified: "2026-12-24"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.contextdecl"
 suggest: "none"
@@ -31,6 +31,11 @@ type LlmForward = {
       content: string | {
         type: "file" | "text" | "image" | "audio" | "video";
         content: string;
+        ref?: {
+          hash: string;
+          size: number;
+          mime: string;
+        } | undefined;
         format?: string | undefined;
         name?: string | undefined;
       }[];
@@ -189,6 +194,11 @@ type LlmRequest = {
     content: string | {
       type: "file" | "text" | "image" | "audio" | "video";
       content: string;
+      ref?: {
+        hash: string;
+        size: number;
+        mime: string;
+      } | undefined;
       format?: string | undefined;
       name?: string | undefined;
     }[];

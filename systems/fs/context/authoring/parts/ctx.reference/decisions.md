@@ -7,7 +7,7 @@ summary: "The run context and services: reference: Decisions, DecideOptions, Fle
 question: "What are the exact signatures and options of Decisions, DecideOptions, Fleets, FnSearch, VaultReader, AiSource and 21 more?"
 when: "When code uses Decisions, DecideOptions, Fleets, FnSearch, VaultReader, AiSource and 21 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-24"
 parent: "fs/authoring.ctx.reference"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -342,8 +342,8 @@ class HarnessProvider implements Provider<HarnessProviderConfig> {
   createExecutor(): <C, M>(request: Request, _context: C, metadata?: M, signal?: AbortSignal) => Promise<Response>;
   embed(request: EmbeddingRequest, ctx?: AIContextAny): Promise<EmbeddingResponse>;
   /**
-  * Typed answers from a decision model, through the hub (the `decide` role's model unless the call names one). Images
-  * don't cross the link yet, so a request with images is refused rather than answered without them.
+  * Typed answers from a decision model, through the hub (the `decide` role's model unless the call names one). Its
+  * pictures go up as content first, in order, for a model that sees.
   */
   decide(request: DecisionRequest, ctx?: AIContextAny): Promise<DecisionResponse>;
   generateImage(request: ImageGenerationRequest, ctx: AIContextAny): Promise<ImageGenerationResponse>;
@@ -354,7 +354,7 @@ class HarnessProvider implements Provider<HarnessProviderConfig> {
 }
 ```
 
-Refers to: [`ModelChoice`](context:fs/authoring.core-types.llm-ts#core-modelchoice).
+Refers to: [`LlmRequest`](context:fs/authoring.core-types.llm-ts#core-llmrequest), [`ModelChoice`](context:fs/authoring.core-types.llm-ts#core-modelchoice).
 
 #### `HarnessProviderConfig`
 

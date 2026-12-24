@@ -539,6 +539,8 @@ describe('handing work to a subagent', () => {
       const [call] = await subagentRuns(turn);
       const result = SubagentResult.parse(call?.outcome?.status === 'done' ? call.outcome.result : undefined);
       expect(result.answer).toMatch(/^Blocked/);
+      // and says which call never ended
+      expect(result.calls.find((one) => one.fn === 'hub/run_status')).toMatchObject({ count: 1, failed: 0, open: 1 });
       expect(JSON.stringify(provider.requests.at(first + 3)?.messages)).toContain('still waiting for the person');
       expect(JSON.stringify(provider.requests.at(first + 3)?.messages)).not.toContain('<limit_warning>');
       // the card stays for the person
@@ -662,6 +664,41 @@ describe('hub/subagent refusing to start', () => {
     // the subagent's chat is held to the system fn's deps
     expect(session.subagent?.fns).toEqual([['hub/subagent']]);
     expect(agent.parent).toBeDefined();
+  });
+
+  it('may use the fns a system fn\'s caller handed it, never more than that caller', async () => {
+    const { store } = running.services;
+    const at = await turnIn();
+    // a system's fn that passes on the fns its caller names, and another of its fns that calls it
+    const pass = declareFn({ description: 'Do each.', args: g.obj({ fns: g.optional(g.list(g.text())) }), returns: g.text(), passesFns: 'fns', deps: { subagent: hubContract.fns.subagent } });
+    const each = system('each', { description: 'Each.' }).with({ fns: { pass } });
+    await running.services.catalog.importManifest(await manifestOf(each, { version: '1' }));
+    const over = system('over', { description: 'Over.' }).with({ fns: { all: declareFn({ description: 'Do all.', args: g.obj({}), returns: g.text(), deps: { pass: each.fns.pass, status: hubContract.fns.run_status } }) } });
+    await running.services.catalog.importManifest(await manifestOf(over, { version: '1' }));
+    const run = async (fn: string, args: Json, parent?: RunId): Promise<RunId> => {
+      const id = RunId.parse(mintId('run'));
+      await store.table('runs').insert({
+        id, fn: QualifiedName.parse(fn), fnVersion: 'v1', kind: 'native', system: SystemName.parse(fn.split('/')[0]), root: parent ?? id, ...(parent === undefined ? {} : { parent }), turn: at.turn, key: 'k', actor: ADA, caller: ADA, args, status: 'running',
+        allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: 0, priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 0,
+      });
+      return id;
+    };
+    const listsOf = async (parent: RunId): Promise<unknown> => {
+      provider.script(says('Done.'));
+      const fns = ['hub/run_status', 'hub/runs_list'];
+      const settled = await subagent({ command: 'Help.', fns }, at, parent);
+      expect(settled.status).toBe('done');
+      const mine = (await subagentRuns(at.turn)).find((one) => one.parent === parent);
+      return mine === undefined ? undefined : (await childOf(mine)).session.subagent?.fns;
+    };
+    const asked = ['hub/run_status', 'hub/runs_list'];
+    const handed = { fns: ['hub__run_status', 'hub/runs_list'] };
+    // from the chat: what it was handed, as the model spells it or not
+    expect(await listsOf(await run('each/pass', handed))).toEqual([['hub/subagent', ...asked], asked]);
+    // handed nothing: its deps alone
+    expect(await listsOf(await run('each/pass', {}))).toEqual([['hub/subagent'], asked]);
+    // under a fn that may call only its own deps, those count too
+    expect(await listsOf(await run('each/pass', handed, await run('over/all', {})))).toEqual([['hub/subagent', ...asked], ['each/pass', 'hub/run_status'], asked]);
   });
 
   it('runs on a model category the hub has', async () => {
