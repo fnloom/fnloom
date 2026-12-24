@@ -2,9 +2,9 @@
  * An entry like the system's whose reader breaks by the name of the file it is given, each in a way a hostile file
  * could; any other file is read as always.
  */
-import { serveFileJob } from '../child.ts';
+import { fileRole } from '@fnloom/sdk/server/file-process';
+import { serveImportJob } from '../child.ts';
 import { runFileJob } from '../jobs.ts';
-import { ChildSettings, FILE_ROLE } from '../role.ts';
 
 const held: unknown[] = [];
 const BREAKS: Readonly<Record<string, () => unknown>> = {
@@ -19,8 +19,9 @@ const BREAKS: Readonly<Record<string, () => unknown>> = {
   'length.rtf': () => 'x'.repeat(2 ** 30),
 };
 
-if (process.argv[2] === FILE_ROLE) {
-  serveFileJob(ChildSettings.parse(JSON.parse(process.argv[3] ?? '')), async (job) => {
+const settings = fileRole();
+if (settings !== undefined) {
+  serveImportJob(settings, async (job) => {
     // what a library prints is no part of the answer
     console.log('reading');
     if (job.job === 'read') { BREAKS[job.name]?.(); }

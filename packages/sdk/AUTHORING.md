@@ -457,8 +457,8 @@ Say in one or two sentences what this system is for and who would use it.
   },
   "dependencies": {
     "@ayepi/env": "^0.11.0",
-    "@fnloom/core": "^0.14.2 || 0.0.0",
-    "@fnloom/sdk": "^0.14.2 || 0.0.0",
+    "@fnloom/core": "^0.14.3 || 0.0.0",
+    "@fnloom/sdk": "^0.14.3 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
   },
@@ -7533,7 +7533,11 @@ URIs are absolute (`notes://all/n1`, `file:///…`) and belong to the system who
 goes through the hub (`ctx.resources.text(uri)` from any system), which routes each URI to the system that serves it.
 Build readers on `@aeye/resources` where they fit; the fs system serves folders this way. Get its registry from
 `createDocumentRegistry()` (`@fnloom/sdk/server/documents`), which reads Excel workbooks (`.xlsx`) and PDFs safely, under
-limits, and throws a `DocumentError` saying why when it can't.
+limits, and throws a `DocumentError` saying why when it can't. Read files that come from outside your system in a process
+of their own: pass `createDocumentRegistry(undefined, { apart: files })`, where `files` is a `FileProcess`
+(`@fnloom/sdk/server/file-process`) whose entry is your `server/main.ts`, and have that entry call `serveDocumentJob`
+when `fileRole()` says it was started for a file (`systems/web/server/main.ts` does this). Close `files` when the system
+stops.
 
 Serve resources for things that live outside the hub (files, pages, an external store); records of a stored type
 need none, since the hub already keeps and searches them (**Stored types and the data system**). The fs system is the
@@ -18068,7 +18072,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.14.2";
+const SDK_VERSION: "0.14.3";
 ```
 
 #### `hubRangeFor`

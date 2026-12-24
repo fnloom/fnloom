@@ -1,8 +1,10 @@
 /**
  * The artifacts system reads files for import with officeparser and pdf.js, which its bundle carries (installed, they
- * are about 85 MB, most of it an OCR engine we never run). Both look for files of their own packages when they are
- * there, so this reads real files the way a built system does: the import process's side bundled into one file, run from a
- * folder with nothing installed but the formula engine, which `system.json` lists as external (it is a native module).
+ * are about 85 MB, most of it an OCR engine we never run: the bundle has none of it but the small wrapper officeparser
+ * would start it with, and here that wrapper ends the process if anything loads it). Both look for files of their own
+ * packages when they are there, so this reads real files the way a built system does: the import process's side bundled
+ * into one file, run from a folder with nothing installed but the formula engine, which `system.json` lists as external
+ * (it is a native module).
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -12,9 +14,8 @@ import { pathToFileURL } from 'node:url';
 import { ViteBuilder } from '@fnloom/build';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readImport, useFileJobs } from '../systems/artifacts/server/import/offload.ts';
-import { FileProcess } from '../systems/artifacts/server/import/process.ts';
+import { ImportProcess } from '../systems/artifacts/server/import/process.ts';
 import { pdfWithNamedFont, scannedPdf } from '../systems/artifacts/server/import/test-fixtures/pdfs.ts';
-import { FILE_ROLE } from '../systems/artifacts/server/import/role.ts';
 import { blockText, type ImportTree } from '../systems/artifacts/server/import/tree.ts';
 
 const server = join(import.meta.dirname, '..', 'systems', 'artifacts', 'server');
@@ -24,13 +25,22 @@ const MOST = 14_000_000;
 /** The formula engine, installed beside a built system. */
 const ENGINE = '@ironcalc/nodejs';
 const ENGINE_FILE = createRequire(join(server, 'index.ts')).resolve(ENGINE);
+/** Where the OCR wrapper's own code starts in the bundle: it runs when something loads it. */
+const OCR = /(\/\/ [^\n]*tesseract\.js\/src\/index\.js\n[^\n]*=> \{)/;
+
+/** The bundle as it was built. */
+let bundle: string;
 
 let dir: string;
 beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'fnloom-import-')));
   const entry = join(dir, 'entry.js');
-  await writeFile(entry, `import { serveFileJob } from ${JSON.stringify(join(server, 'import', 'child.ts').replaceAll('\\', '/'))};\nif (process.argv[2] === '${FILE_ROLE}') { serveFileJob(JSON.parse(process.argv[3])); }\n`);
+  // The entry lies outside the repo, so it names both modules by their full path.
+  const from = (...path: string[]): string => JSON.stringify(join(import.meta.dirname, '..', ...path).replaceAll('\\', '/'));
+  await writeFile(entry, `import { fileRole } from ${from('packages', 'sdk', 'src', 'server', 'file-process', 'index.ts')};\nimport { serveImportJob } from ${from('systems', 'artifacts', 'server', 'import', 'child.ts')};\nconst settings = fileRole();\nif (settings !== undefined) { serveImportJob(settings); }\n`);
   await new ViteBuilder({ probeTimeout: 10_000, probeEnv: {} }).bundleServer({ entry, outDir: join(dir, 'out'), fileName: 'import.mjs', external: ['@resvg/resvg-js', ENGINE] });
+  bundle = await readFile(join(dir, 'out', 'import.mjs'), 'utf8');
+  await writeFile(join(dir, 'out', 'import.mjs'), bundle.replace(OCR, '$1 process.exit(86);'));
   const engine = join(dir, 'node_modules', ENGINE);
   await mkdir(engine, { recursive: true });
   await writeFile(join(engine, 'package.json'), JSON.stringify({ name: ENGINE, main: 'index.js' }));
@@ -40,7 +50,7 @@ afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
 /** What the bundled process reads of a file. */
 async function read(name: string, bytes?: Uint8Array): Promise<ImportTree> {
-  useFileJobs(new FileProcess({ entry: pathToFileURL(join(dir, 'out', 'import.mjs')) }));
+  useFileJobs(new ImportProcess({ entry: pathToFileURL(join(dir, 'out', 'import.mjs')) }));
   return readImport(name, bytes ?? new Uint8Array(await readFile(join(fixtures, name))), { cache: join(dir, 'cache') });
 }
 const wordsOf = ({ content }: ImportTree): string => (content.kind === 'document' ? blockText(content.blocks) : '');
@@ -67,7 +77,10 @@ describe('the import process, bundled', () => {
     for (const name of ['excel-budget.xlsx', 'excel-budget.ods']) { const { content: held } = await read(name); expect(held.kind === 'sheet' ? held.book.sheets : []).toHaveLength(3); }
   }, 120_000);
 
-  it('stays small', async () => {
-    expect((await readFile(join(dir, 'out', 'import.mjs'))).length).toBeLessThan(MOST);
+  it('stays small, and has no OCR engine', () => {
+    expect(Buffer.byteLength(bundle)).toBeLessThan(MOST);
+    // the tests above read their files with this wrapper ending the process, so none of them loads it
+    expect(bundle).toMatch(OCR);
+    expect(bundle).not.toMatch(/tesseract-core|traineddata/i);
   });
 });

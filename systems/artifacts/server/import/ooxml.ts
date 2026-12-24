@@ -2,7 +2,7 @@
 import type { Document, Element, ParentNode } from 'domhandler';
 import { isTag } from 'domutils';
 import type { Unzipped } from 'fflate';
-import { hexColor, type DeckFont } from '../../shared/deck-look.ts';
+import { hexColor, readPptFontScheme, type DeckFont, type FontFace } from '../../shared/deck-look.ts';
 import { readXml, type Budget } from './limits.ts';
 import { PAPERS, type PageSetup, type Paper } from './tree.ts';
 
@@ -115,8 +115,11 @@ export function readTheme(doc: Document | undefined): Theme {
     if (hex !== undefined) { colours.set(one.name.slice(2), hex); }
   }
   const font = (which: string) => { const face = at(elements, `a:fontScheme/a:${which}/a:latin`)?.attribs['typeface']; return face === '' ? undefined : face; };
-  const major = font('majorFont');
-  const minor = font('minorFont');
+  // a deck of ours names Office's fonts and says which of ours they stand for; one changed since stays as it says
+  const ours = readPptFontScheme(at(elements, 'a:fontScheme')?.attribs['name']);
+  const named = (face: string | undefined, own: FontFace | undefined) => own !== undefined && face === own.ppt ? own.name : face;
+  const major = named(font('majorFont'), ours?.heading);
+  const minor = named(font('minorFont'), ours?.body);
   return { colours, ...(major === undefined ? {} : { major }), ...(minor === undefined ? {} : { minor }) };
 }
 

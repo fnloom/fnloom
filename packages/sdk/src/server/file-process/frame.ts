@@ -1,5 +1,5 @@
 /**
- * How a file and what was read of it cross between the system and the process that reads it: one frame each way, its
+ * How a file and what was read of it cross between a process and the one that reads it: one frame each way, its
  * plain data as JSON and its bytes (a file, pictures) as they are behind it. The reader of a frame says how much it
  * takes, so an answer made to fill the memory is stopped before it is parsed.
  */

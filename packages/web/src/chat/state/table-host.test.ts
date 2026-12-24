@@ -64,6 +64,10 @@ describe('how a run ended (runEnding)', () => {
     expect(runEnding({ ...emptyRun(RUN, FN, 'cancelled'), outcome: { status: 'cancelled', error: declined }, errors: [{ attempt: 1, at: T0, error: declined, cost: 0 }] }))
       .toEqual({ ok: false, problem: 'Declined by Ana: not today' });
     expect(runEnding({ ...emptyRun(RUN, FN, 'cancelled'), outcome: { status: 'cancelled' } })).toEqual({ ok: false, problem: 'It ended cancelled.' });
+    // what the fn refused, in its own words
+    const refused = [{ path: 'uri', message: 'a.pdf can\'t be read.' }, { path: 'pages', message: 'It has 2 pages.' }];
+    expect(runEnding({ ...emptyRun(RUN, FN, 'invalid-input'), outcome: { status: 'invalid-input', invalid: { source: 'validation', problems: refused } } }))
+      .toEqual({ ok: false, problem: 'a.pdf can\'t be read. It has 2 pages.' });
     expect(runEnding({ ...emptyRun(RUN, FN, 'invalid-input'), outcome: { status: 'invalid-input', invalid: { source: 'unavailable', problems: [] } } }))
       .toEqual({ ok: false, problem: 'Not available now' });
     // an undone run keeps the outcome it was done with

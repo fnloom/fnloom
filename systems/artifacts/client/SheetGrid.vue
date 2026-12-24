@@ -333,6 +333,7 @@ const charts = computed(() => (sheet.value?.charts ?? []).map((chart) => ({
         </table>
       </div>
       <div v-for="chart in charts" :key="chart.key" class="chart">
+        <p v-if="chart.embed && chart.title !== ''" class="chart-title">{{ chart.title }}</p>
         <WidgetEmbedView v-if="chart.embed" :embed="chart.embed" :draw="widget" />
         <p v-else class="named">Chart: {{ chart.title }}</p>
       </div>
@@ -367,7 +368,8 @@ const charts = computed(() => (sheet.value?.charts ?? []).map((chart) => ({
 .icon { margin-right: 4px; font-size: 0.85em; }
 .link { color: var(--accent, #1d4ed8); text-decoration: underline; }
 .sr-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.chart { min-width: 0; }
+.chart { min-width: 0; margin-top: var(--space-3); }
+.chart-title { margin: 0; color: var(--text); font-weight: var(--weight-medium); font-size: var(--text-sm); }
 .named, .problem { margin: 0; font-size: var(--text-sm); }
 .problem { color: var(--danger); }
 </style>

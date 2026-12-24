@@ -289,7 +289,7 @@ class Writer {
       if (this.#dark) { return this.onPaper(() => this.container(node, top), 'own'); }
       const { color, label: word } = CALLOUT_LOOKS[callout];
       const title = `#text(fill: ${rgb(color)}, weight: "bold")${content(label.length === 0 ? word : this.inline(label))}`;
-      return `#block(width: 100%, fill: ${rgb(mix('#ffffff', color, 0.08))}, stroke: (left: 3pt + ${rgb(color)}), inset: (left: 12pt, rest: 9pt), radius: (right: 3pt))[${[title, this.blocks(inner)].filter((text) => text !== '').join('\n\n')}]${this.label(attribute(node, 'id'))}`;
+      return `#block(width: 100%, fill: ${rgb(mix('#ffffff', color, 0.08))}, stroke: (left: 3pt + ${rgb(color)}), inset: (left: 12pt, rest: 9pt), radius: (right: 3pt))[${over(title, this.blocks(inner))}]${this.label(attribute(node, 'id'))}`;
     }
     switch (node.name) {
       case 'landscape': return top ? `#page(flipped: true)[\n${this.blocks(inner, true)}\n]` : this.blocks(node.children, top);
@@ -334,7 +334,7 @@ class Writer {
     const { fill, text, dark } = boxOf(node, this.#look());
     const before = this.#dark;
     this.#dark = text === undefined ? before && dark : dark;
-    const body = this.set(settingOf(node), () => [label.length === 0 ? '' : `#strong${content(this.inline(label))}`, this.blocks(inner)].filter((part) => part !== '').join('\n\n'));
+    const body = this.set(settingOf(node), () => over(label.length === 0 ? '' : `#strong${content(this.inline(label))}`, this.blocks(inner)));
     this.#dark = before;
     // links and headings take the box's text colour
     const color = text ?? (before ? '#000000' : undefined);
@@ -429,7 +429,7 @@ class Writer {
   sources(node: LeafDirective): string {
     const { listed = [], anchored = false } = this.#doc?.references.sources(node) ?? {};
     if (listed.length === 0) { return ''; }
-    const title = node.children.length === 0 ? '' : `#strong${content(this.inline(node.children))}\n\n`;
+    const title = node.children.length === 0 ? '' : over(`#strong${content(this.inline(node.children))}`, '\n');
     const entries = listed.map(({ id, mark, text }) => {
       const words = `#par(justify: false${mark === undefined ? ', hanging-indent: 1.8em' : ''})${content(this.inline(text))}`;
       const label = anchored ? this.label(id) : '';
@@ -547,7 +547,7 @@ class Writer {
     if (!block) { return `#box(image(${path}, height: 1.2em, alt: ${str(alt)}))`; }
     const image = `layout(size => image(${path}, width: calc.min(${String(asset.width)}pt, size.width), alt: ${str(alt)}))`;
     const caption = asset.caption === undefined ? '' : `\n#align(center)[#text(size: 0.85em, fill: luma(90))[${escapeText(asset.caption)}]]`;
-    return `#align(center, ${image})${caption}`;
+    return caption === '' ? `#align(center, ${image})` : `#block(width: 100%, breakable: false)[#align(center, ${image})${caption}]`;
   }
 
   /** A picture in a line of text: at its own size when it gives one, else as tall as the line. */
@@ -589,6 +589,12 @@ class Writer {
       case 'html': return '';
     }
   }
+}
+
+/** A title over what it is about, never on the page before it: the space between them is a paragraph's. */
+function over(title: string, body: string): string {
+  if (title === '' || body === '') { return title + body; }
+  return `#context block(width: 100%, sticky: true, below: par.spacing)[${title}]\n${body}`;
 }
 
 /** A title block from the front matter, when it has a title. */

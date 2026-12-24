@@ -181,7 +181,9 @@ folder itself.
 Heavy work (converting a large spreadsheet, PDF or Word file, reading the pages of a scanned PDF, packing and
 unpacking systems, hashing big files, cutting long texts into sections) runs in **worker processes**, so chats and
 pages keep answering meanwhile. `fnloom start` (and so the desktop app) keeps two of them beside the hub, or one on a
-machine with 4 cores or fewer. If no worker answers, the hub does the work itself.
+machine with 4 cores or fewer. If no worker answers, the hub does the work itself,
+except that Word, Excel and PDF files are always read outside the hub's own process: then each in a short-lived process
+of its own.
 
 - **They outlast hub restarts, and nothing more.** The launcher owns them, so a hub restart or an update doesn't end
   them; a worker in the middle of a task keeps going and hands its result to the hub that comes back, so the task
@@ -236,7 +238,7 @@ another worker. `fnloom worker` options: `--pool`, `--labels`, `--slots` (tasks 
 
 | Setting | Default | What it is |
 |---|---|---|
-| `FNLOOM_WORKERS` | `auto` | `off` starts no workers: the hub does that work itself |
+| `FNLOOM_WORKERS` | `auto` | `off` starts no workers: the hub does that work itself (Word, Excel and PDF files are still read in processes of their own) |
 | `FNLOOM_WORKERS_LOCAL` | 2 (1 with 4 cores or fewer) | how many worker processes `fnloom start` keeps |
 | `FNLOOM_WORKER_MEMORY` | 2048 | the most memory one worker may use, in megabytes; a file that needs more ends the worker, not the hub |
 | `FNLOOM_WORKER_SANDBOX` | `on` | `off` runs local workers without Node's permission model |

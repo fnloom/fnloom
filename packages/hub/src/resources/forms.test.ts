@@ -1,7 +1,7 @@
 import { ResourceUri, type ConvertedVersion, type Section } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { RegistryConverters } from './converters.ts';
-import type { TaskResult } from '../workers/hub-tasks.ts';
+import { POISON, TaskFailed, type TaskResult } from '../workers/hub-tasks.ts';
 import { StoreFormService } from './forms.ts';
 import type { Converters } from './index.ts';
 import { ALICE, bytes, resourcesRig, statOf } from './testing.ts';
@@ -189,6 +189,22 @@ describe('converting through worker tasks', () => {
     // declined once, the same content isn't converted again
     await r.forms.forms(r.at, who);
     expect(r.asked).toEqual(['hub/convert']);
+  });
+
+  it('says what kept a file from being read and asks again next time, when the tasks may let it through by then', async () => {
+    let refuse = true;
+    const r = await withTasks(() => refuse
+      ? Promise.reject(new TaskFailed('this file stopped the program that read it', POISON))
+      : Promise.resolve({ output: { declined: true }, blobs: [] }));
+    expect((await r.forms.forms(r.at, who)).forms).toEqual([]);
+    expect(r.forms.problem(await r.forms.snapshot(r.at, who))).toBe('this file stopped the program that read it');
+    expect(r.asked).toHaveLength(1);
+    refuse = false;
+    await r.forms.forms(r.at, who);
+    expect(r.asked).toHaveLength(2);
+    // now it was read and declined: settled
+    await r.forms.forms(r.at, who);
+    expect(r.asked).toHaveLength(2);
   });
 
   it('takes a task that declines the content as no conversion', async () => {

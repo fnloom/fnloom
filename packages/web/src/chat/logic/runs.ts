@@ -525,6 +525,7 @@ function outcomeRead(run: RunView): boolean {
  * so a settled run hasn't ended for its waiter until its outcome is read (the result, or why it was declined, refused
  * or failed): until then this is undefined, as it is while the run hasn't settled. `read` says the record has been
  * read as often as it will be, so what is known stands (`UNREAD_OUTCOME` for a done run, else the status in words).
+ * What the fn itself refused is said in the fn's own words: a person ran it here, so no model is told anything.
  */
 export function runEnding(run: RunView, read = false): RunOutcome | undefined {
   if (!isSettled(run.status)) { return undefined; }
@@ -532,6 +533,7 @@ export function runEnding(run: RunView, read = false): RunOutcome | undefined {
   if (!known && !read) { return undefined; }
   if (run.status === 'done') { return run.outcome?.status === 'done' ? { ok: true, output: run.outcome.result } : { ok: false, problem: UNREAD_OUTCOME }; }
   const invalid = runInvalid(run);
-  const problem = runDeclined(run) ?? (invalid === undefined ? undefined : invalidLine(invalid)) ?? runError(run)?.message;
+  const refused = invalid?.source === 'validation' && invalid.problems.length > 0 ? invalid.problems.map((one) => one.message).join(' ') : undefined;
+  const problem = runDeclined(run) ?? refused ?? (invalid === undefined ? undefined : invalidLine(invalid)) ?? runError(run)?.message;
   return { ok: false, problem: problem ?? `It ended ${STATUS_LOOK[run.status].word.toLowerCase()}.` };
 }

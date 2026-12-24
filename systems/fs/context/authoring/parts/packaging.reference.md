@@ -220,7 +220,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.14.2";
+const SDK_VERSION: "0.14.3";
 ```
 
 #### `hubRangeFor`

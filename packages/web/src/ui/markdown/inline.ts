@@ -1,6 +1,6 @@
 /**
  * Inline markdown: code spans, emphasis (`*`, `_`), strong (`**`, `__`), strikethrough (`~~`), links, images,
- * autolinks (`<https://…>`, bare `https://…` and bare `file:///…`), backslash escapes and hard line breaks. A delimiter that never
+ * autolinks (`<https://…>`, `<name@host>`, bare `https://…` and bare `file:///…`), backslash escapes and hard line breaks. A delimiter that never
  * closes stays literal text, so half-streamed text renders as typed.
  */
 import { isHttpUrl } from '@fnloom/core';
@@ -189,6 +189,12 @@ export function parseInline(text: string): MdInline[] {
     }
 
     if (ch === '<') {
+      const mail = /^<([\w.+-]+@[a-z\d](?:[a-z\d.-]*[a-z\d])?)>/i.exec(rest);
+      if (mail?.[1] !== undefined) {
+        out.push({ type: 'link', href: `mailto:${mail[1]}`, children: [{ type: 'text', text: mail[1] }] });
+        i += mail[0].length;
+        continue;
+      }
       const auto = /^<((?:https?:\/\/|mailto:)[^\s<>]+)>/i.exec(rest);
       if (auto?.[1] !== undefined) {
         out.push({ type: 'link', href: auto[1], children: [{ type: 'text', text: auto[1].replace(/^mailto:/i, '') }] });

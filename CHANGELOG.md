@@ -69,7 +69,12 @@ same version.
   to edit there; the check says which can't be, and those stay a picture or the text as written. An equation the PDF
   can't set no longer stops the whole file.
 - **A section can be named by its id** (`#results`) wherever its heading path is asked for.
-- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text.
+- **Code has the same colours** in the View and an HTML file as in a PDF.
+- **Exports, tidied**: in a PDF, the title of a callout or box and the caption of a diagram stay on the page of what they
+  belong to; in Word, callouts in a row stay apart, the contents list shows the headings' numbers from the start, and
+  every picture has its alt text. `\color{red}{x}` colours only `x` in every format.
+- Documents without any of this export exactly as before, but for equations in Word, which were pictures or text, and
+  the alt text of pictures there.
 
 ### Files become documents
 
@@ -179,19 +184,40 @@ same version.
   background of their own (in that slide's colors); the text starts under a title that wraps; links are in the accent
   color; a quote isn't dimmed; charts have larger labels; callouts take less room. Links in an accent panel can be read
   (in PDF, PNG and HTML too).
+- **PowerPoint files use fonts every Office has**, on Windows and Mac: Arial, Georgia, Trebuchet MS, Arial Narrow and
+  Consolas for the deck's Inter, Lora, Nunito, Barlow Condensed and DejaVu Sans Mono, in the theme, charts and tables too.
+  They named the deck's own fonts, which most computers don't have. Text is measured in those fonts: what follows a table
+  no longer covers its last rows, long titles keep their room, and a slide that fits in the deck's font and not in
+  Office's has its text a little smaller. A big number in a serif deck is in Times New Roman, whose digits all stand on
+  the line. Imported again, such a file has the deck's own fonts back. PDF, PNG and HTML
+  keep theirs.
 - **Excel files**: columns and rows are as wide and tall as in the app (dates showed `########`), and read back from a file
   at their real size; serif and mono cells use their fonts; dashed borders show; a merged cell has its whole border; links
   look like links; the lowest value of an icon rule has its icon.
+- **Uploads on the Artifacts page are read.** A system couldn't read a file the hub keeps, so every upload there failed;
+  now it can, for the person whose run asks and only what they may read. An upload the hub is too busy for is sent again.
+- **A chart whose look sets only some of its parts is drawn**; it showed an error.
+- **Charts on the page**: a sheet's charts have their titles, and one on a slide takes the slide's colours and size, where a
+  light slide in the dark app had pale labels and a phone showed only its top.
+- An email address in angle brackets is a link in a chat and on a slide, where the brackets showed.
+- What a fn refuses on a system's page is said in its own words, and a hub picture that didn't arrive is asked for again.
 - **Conditional formats that compare with text or another cell** (`= "Open"`) work in the app and in pictures of a sheet.
 
-## 0.14.2 (2026-12-23)
+## 0.14.3 (2026-12-23)
 
-A security release: Excel files and PDFs people upload are read with maintained parsers, each document has limits on what
-reading it may cost, and dependencies are updated for their security fixes. Old `.xls` workbooks (Excel 97-2003) are no
-longer read.
+A security release: Word, Excel and PDF files people upload are read outside the hub's own process, with maintained
+parsers and limits on what reading one may cost, and dependencies are updated for their security fixes. Old `.xls`
+workbooks (Excel 97-2003) are no longer read. (0.14.2 was tagged but never published: its changes are part of this
+release.)
 
 ### Security
 
+- **Word, Excel and PDF files are always read outside the hub's own process**, whatever their size and whether or not
+  workers are running: by a free worker, or in a short-lived process of its own with limits on memory and time. A file
+  is recognised by its content as well as its name. The fs and web systems read these files the same way.
+- **A file that stops the program reading it is remembered** and not read again until it changes, fnloom is updated, or
+  an admin chooses **Try again** on Admin › Workers. Reading it says why.
+- **Word files and the pictures of scanned PDF pages have limits too**, as Excel files and PDFs already do.
 - **Excel files and PDFs are read with maintained parsers.** `xlsx` 0.18.5 (CVE-2023-30533, prototype pollution;
   CVE-2024-22363, a regular expression that can be made to run for minutes; the fixes were never published to npm) and
   `pdf-parse` 1.1.4 (which carries a pdf.js from 2018) are gone from the hub and the fs and web systems. PDFs are read
@@ -205,6 +231,11 @@ longer read.
 - **Update Node.js too**: run fnloom on Node 22.23.4, 24.22.1 or 26.12.1, or a later version of the same line. Earlier ones
   have a flaw in Node's own Brotli decoder (CVE-2026-111497) that no fnloom release can fix. The desktop app comes with
   its own Node, 24.22.3.
+
+### Added
+
+- For system authors: `FileProcess` (`@fnloom/sdk/server/file-process`) runs a job on one file in a process of its own,
+  and `createDocumentRegistry(limits, { apart })` reads documents through it.
 
 ### Changed
 

@@ -56,7 +56,7 @@ import { diagramOutline, diagramText } from './mermaid/draw.ts';
 import { toLiveHtml } from './markdown/html.ts';
 import { outputName, outputPath, outputUri, renderKey } from './outputs.ts';
 import { Recent } from './recent.ts';
-import { makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
+import { coloredCode, makeFile, MIMES, mermaidPage, type Made, type Outside } from './pipeline.ts';
 import { sansFonts } from './render/fonts.ts';
 import { checkValues, fill, sampled, slotsProblems, slotsUsed, templateProblems, unusedSlots } from './templates.ts';
 import { detectSlots, slotTexts } from '../shared/slot-detect.ts';
@@ -789,9 +789,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       },
       preview: {
         async run(args, ctx) {
-          const { html, fonts } = await previews.get(renderKey({ preview: args.source }), () => Promise.resolve().then(() => {
+          const { html, fonts } = await previews.get(renderKey({ preview: args.source }), () => Promise.resolve().then(async () => {
             const doc = parseDoc(args.source.replace(/\r\n/g, '\n'));
-            return toLiveHtml(doc.tree, doc.front, doc.front.title ?? 'Document');
+            return toLiveHtml(doc.tree, doc.front, doc.front.title ?? 'Document', await coloredCode(doc));
           }));
           const have = new Set(args.have);
           return ctx.done({ html, fonts: fonts.map(({ name, css }) => (have.has(name) ? { name } : { name, css })) });

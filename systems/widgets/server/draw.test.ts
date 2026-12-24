@@ -76,6 +76,16 @@ describe('widgets/draw', () => {
     expect(drawn.svg).toBeUndefined();
   });
 
+  it('draws a chart whose look says only some of its parts', async () => {
+    const running = await start();
+    const [chart, ...rest] = SPEC.visuals;
+    if (chart === undefined) { throw new Error('no chart'); }
+    const options = { legend: 'top' as const, axis: { format: '$#,##0' } };
+    const spec = jsonOf({ ...SPEC, visuals: [{ ...chart, options }, ...rest] });
+    expect((await draw(running, { spec, format: 'result' })).result?.visuals[0]?.options).toEqual(options);
+    expect((await draw(running, { spec, format: 'svg' })).svg).toMatch(/\$\d+/);
+  });
+
   it('says why instead of drawing: not a widget, unknown, an unreadable source; and refuses both or neither', async () => {
     const running = await start('fails');
     expect((await draw(running, { widget: 'database/not_a_widget', format: 'svg' })).problem).toMatch(/is not a widget/);

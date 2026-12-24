@@ -107,6 +107,69 @@ export function compileTypstHere(source: string, files: ReadonlyMap<string, Uint
   }
 }
 
+/** Code to colour: its language as a fence names it, and its text. */
+export interface CodeBlock {
+  readonly lang: string;
+  readonly text: string;
+}
+
+/** A piece of code, with its colour (#rrggbb) when it isn't the text's own. */
+export interface CodePiece {
+  readonly text: string;
+  readonly color?: string;
+}
+
+/** What Typst says of one word or sign of code: its block, its line (from 1), itself and its colour. */
+const Seen = z.array(z.tuple([z.number(), z.number(), z.string(), z.string()]));
+/** The text's own colour. */
+const PLAIN = '#000000';
+
+/**
+ * Code coloured as Typst colours it in a PDF, on this thread: its own grammars, read back word by word, so every
+ * export and the app's View have the same colours. A language it doesn't know gives one plain piece.
+ */
+export function colorCodeHere(blocks: readonly CodeBlock[]): CodePiece[][] {
+  const words = blocks.map(({ lang, text }, index) => `#[#show raw.line: it => { show regex("\\\\w+|\\\\S"): word => context [#metadata((${String(index)}, it.number, word.text, text.fill.to-hex()))<seen>#word]; it.body }
+#raw(block: true, lang: ${JSON.stringify(lang.replace(/[^\w.+#-]/g, ''))}, ${codeString(text)})]`);
+  const c = typst();
+  try {
+    const { result } = c.compile({ mainFileContent: `#set page(width: auto, height: auto)\n${words.join('\n')}` });
+    const seen = result === null ? [] : Seen.parse(c.query(result, { selector: '<seen>', field: 'value' }));
+    return blocks.map(({ text }, index) => piecesOf(text, seen.filter(([block]) => block === index)));
+  } finally {
+    c.evictCache(30);
+  }
+}
+
+/** A Typst string: only a backslash, a quote and line ends mean anything in one. */
+function codeString(text: string): string {
+  return `"${text.replace(/[\\"]/g, '\\$&').replace(/\r/g, '').replace(/\n/g, '\\n').replace(/\t/g, '\\t')}"`;
+}
+
+/** Code cut where its colour changes; spaces go with the word before them. */
+function piecesOf(code: string, seen: z.infer<typeof Seen>): CodePiece[] {
+  const pieces: Array<{ text: string; color: string }> = [];
+  const add = (text: string, color: string) => {
+    const last = pieces.at(-1);
+    if (last?.color === color) { last.text += text; } else if (text !== '') { pieces.push({ text, color }); }
+  };
+  const byLine = new Map<number, Array<readonly [string, string]>>();
+  for (const [, line, word, color] of seen) { byLine.set(line, [...byLine.get(line) ?? [], [word, color]]); }
+  for (const [index, line] of code.split('\n').entries()) {
+    let at = 0;
+    if (index > 0) { add('\n', pieces.at(-1)?.color ?? PLAIN); }
+    for (const [word, color] of byLine.get(index + 1) ?? []) {
+      const next = line.indexOf(word, at);
+      if (next === -1) { continue; }
+      add(line.slice(at, next), pieces.at(-1)?.color ?? PLAIN);
+      add(word, color);
+      at = next + word.length;
+    }
+    add(line.slice(at), pieces.at(-1)?.color ?? PLAIN);
+  }
+  return pieces.map(({ text, color }) => (color === PLAIN ? { text } : { text, color }));
+}
+
 /** One top-level element of an SVG: its text and tag name. */
 interface Element {
   readonly name: string;

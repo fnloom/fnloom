@@ -386,7 +386,7 @@ describe('the catalog, link and index modules', () => {
     }
     const reads = depsOf('linkReads');
     expect(call(reads, 'store')).toBe(store);
-    for (const [dep, path] of Object.entries({ router: 'link.resources', reader: 'resources.reader', pairing: 'link.pairing' })) expect(pathOf(call(reads, dep)), dep).toBe(path);
+    for (const [dep, path] of Object.entries({ router: 'link.resources', reader: 'resources.reader', forms: 'resources.forms', content: 'api.content', pairing: 'link.pairing' })) expect(pathOf(call(reads, dep)), dep).toBe(path);
     expect(pathOf(call(reads, 'access', ADA))).toBe('access.scope()');
     const inChat = depsOf('chatInstances');
     expect(call(inChat, 'store')).toBe(store);

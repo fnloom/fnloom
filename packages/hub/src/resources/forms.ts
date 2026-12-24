@@ -30,8 +30,8 @@ import type { ResourcesEnv } from './env.ts';
 import type { Asking, Converters, FormModels, FormService } from './index.ts';
 import type { ChatInstanceReads } from './chat-instances.ts';
 import type { RawReader } from './raw.ts';
-import { TaskFailed, type HubTasks } from '../workers/hub-tasks.ts';
-import { ConvertOutput, DOCUMENT_ERROR, TASK_VERSION } from '../workers/tasks.ts';
+import { NO_PROCESS, POISON, TaskFailed, type HubTasks } from '../workers/hub-tasks.ts';
+import { ConvertOutput, DOCUMENT_ERROR, MAX_VERSION_BYTES, TASK_VERSION } from '../workers/tasks.ts';
 import { estimateTokens, familyOfStat, isHubUri, kindsOf, madeKindsFor, primaryOf, textOf } from './rules.ts';
 
 /** A resource record whose raw content is in the store. */
@@ -51,7 +51,12 @@ interface ConvertFor {
 
 /** What is wrong with a file, from the error of a converter that says so in words for the person who added it (`DocumentError`). */
 function problemOf(error: unknown): string | undefined {
-  return error instanceof DocumentError || (error instanceof TaskFailed && error.kind === DOCUMENT_ERROR) ? error.message : undefined;
+  return error instanceof DocumentError || (error instanceof TaskFailed && error.kind === DOCUMENT_ERROR) || mayWork(error) ? error.message : undefined;
+}
+
+/** Whether a conversion that failed may work when it is asked for again: the tasks say at once when it can't yet. */
+function mayWork(error: unknown): error is TaskFailed {
+  return error instanceof TaskFailed && (error.kind === POISON || error.kind === NO_PROCESS);
 }
 
 /** How many declined conversions are remembered (raw hash and type), oldest forgotten first. */
@@ -101,7 +106,7 @@ export class StoreFormService implements FormService {
   readonly #converting = new Map<string, Promise<FormRecord | undefined>>();
   readonly #making = new Map<string, Promise<FormRecord>>();
   /** Raw hashes and types whose converters declined (or failed): their raw text is the LLM-ready form. With what is wrong with it, when that was said. */
-  readonly #declined = new Map<string, string | undefined>();
+  readonly #declined = new Map<string, { readonly problem: string | undefined; readonly again: boolean }>();
 
   constructor(options: StoreFormServiceOptions) {
     this.#o = options;
@@ -174,7 +179,7 @@ export class StoreFormService implements FormService {
   }
 
   problem(record: Snapshot): string | undefined {
-    return this.#declined.get(this.#declinedKey(record.raw.hash, this.#typeOf(record)));
+    return this.#declined.get(this.#declinedKey(record.raw.hash, this.#typeOf(record)))?.problem;
   }
 
   async text(form: FormRecord): Promise<string> {
@@ -183,6 +188,7 @@ export class StoreFormService implements FormService {
 
   async version(form: FormRecord): Promise<ConvertedVersion> {
     if (!isConvertedKind(form.kind)) { throw reject(422, 'NOT_CONVERTED', `a ${form.kind} form is not a converted version`); }
+    if (form.content.size > MAX_VERSION_BYTES) { throw reject(413, 'TOO_LARGE', `the ${form.kind} form is too large to read: split the file into smaller ones`); }
     return ConvertedVersion.parse(JSON.parse(new TextDecoder().decode(await this.#bytes(form.content))));
   }
 
@@ -225,19 +231,22 @@ export class StoreFormService implements FormService {
     const found = (await allRows(this.#o.store.table('forms'), { where: { hash } })).find((form) => isConvertedKind(form.kind) && current.includes(form.converter));
     if (found !== undefined) { return found; }
     const declined = this.#declinedKey(hash, type);
-    if (this.#declined.has(declined)) { return undefined; }
+    if (this.#declined.get(declined)?.again === false) { return undefined; }
     return this.#once(this.#converting, `${hash}:${type}`, urgency, async () => {
       const { content, store, clock, log } = this.#o;
       let problem: string | undefined;
+      let again = false;
       let made: { readonly kind: string; readonly converter: string; readonly json: Uint8Array; readonly chars: number; readonly tokens: number } | undefined;
       try {
         made = await this.#convert(record, type, urgency, purpose);
       } catch (error) {
         log.warn('resources.convert.failed', { uri: record.uri, hash, type, error: messageOf(error) });
         problem = problemOf(error);
+        again = mayWork(error);
         made = undefined;
       }
-      if (made === undefined) { this.#decline(declined, problem); return undefined; }
+      if (made === undefined) { this.#decline(declined, problem, again); return undefined; }
+      this.#declined.delete(declined);
       const form: FormRecord = {
         hash, kind: ConvertedKind.parse(made.kind), converter: made.converter, content: await content.put(made.json, CONVERTED_VERSION_MIME),
         chars: made.chars, tokens: made.tokens, createdAt: clock(),
@@ -328,8 +337,8 @@ export class StoreFormService implements FormService {
   }
 
   /** Remember a declined conversion (and what was wrong with the file, when that was said), forgetting the oldest past the cap. */
-  #decline(key: string, problem: string | undefined): void {
-    this.#declined.set(key, problem);
+  #decline(key: string, problem: string | undefined, again: boolean): void {
+    this.#declined.set(key, { problem, again });
     if (this.#declined.size > DECLINED_KEPT) {
       const [oldest] = this.#declined.keys();
       if (oldest !== undefined) { this.#declined.delete(oldest); }
