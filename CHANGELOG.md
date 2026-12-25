@@ -3,6 +3,18 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+- **A system's output is kept across restarts.** What each system logs, and the hub's notes on when it connected and
+  exited, are saved for `FNLOOM_LOG_KEEP` days (7), at most `FNLOOM_SYSTEM_LOG_MAX` bytes a system (100 MB). Its
+  **Output** tab narrows them by words, level and instance, and shows older lines; `hub/system_logs` also takes a run and a
+  time. Admins only, as before.
+- **Lines a system logs while the hub is away are sent once it is back**, with the time they were logged; the newest
+  `FNLOOM_LOG_OFFLINE` (2,000) are kept.
+- **What a system prints itself is in its output as it happens**: a `console.log`, a warning from Node, a crash's stack.
+  This is for systems the hub starts, built with this version of the SDK or later.
+- **Secrets the Vault holds are masked in systems' output**, and so is what follows a name like `password=` in printed lines.
+
 ## 0.15.0 (2026-12-24)
 
 - **A subagent starts with the fns it was named**: the fns in `hub/subagent`'s `fns` (names, not patterns; the first 12)

@@ -753,7 +753,7 @@ export function mockHub(options: MockHubOptions): MockHub {
         const items = shopTypes(Date.now()).filter((type) => (wanted['system'] ?? type.system) === type.system && (wanted['instance'] ?? type.instance) === type.instance);
         return { items: items.map((type) => Json.parse(type)), sort: [{ field: 'name', dir: 'asc' as const }], total: items.length };
       },
-      systemLogs: ({ data }) => admin.output(data.system, data.limit),
+      systemLogs: ({ data }) => admin.output(data),
       providers: () => admin.providers,
       configureProvider: ({ data }) => admin.saveProvider(data),
       testProvider: () => ({ ok: true, models: 12, message: 'It works: the provider answered and offers 12 models.' }),

@@ -182,8 +182,10 @@ export class LinkHandshake {
         this.#options.bus.publish('capabilities.changed', {});
       },
       log: ({ data, link }) => {
-        log.log(data.level, data.key, { system: link.system, instance: link.instance, ...data.fields });
-        this.#options.output.logged(link.system, data);
+        // one kept while the hub couldn't be reached says when it was logged
+        const late = data.at === undefined ? {} : { loggedAt: new Date(data.at).toISOString() };
+        log.log(data.level, data.key, { system: link.system, instance: link.instance, ...data.fields, ...late });
+        this.#options.output.logged({ system: link.system, instance: link.instance }, data);
       },
     };
   }

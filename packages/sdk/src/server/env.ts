@@ -26,6 +26,8 @@ export const SYSTEM_ENV = {
   pairingToken: 'FNLOOM_PAIRING_TOKEN',
   supervised: 'FNLOOM_SUPERVISED',
   restartCode: 'FNLOOM_RESTART_CODE',
+  /** `true`: the hub reads what this process prints, so its logger marks the lines it prints (`LOG_MARK`). */
+  logMark: 'FNLOOM_LOG_MARK',
   /**
    * The hub's folder of store drivers: Postgres' and SQL Server's (`pg`, `tedious`, `tarn`), which it installs when
    * a store is placed in one, and SQLite's (`better-sqlite3`, `sqlite-vec`), the hub's own, linked in before it starts
@@ -130,6 +132,8 @@ export const sdkEnv = env({
   FNLOOM_PAIRING_QR: z.enum(PAIRING_QR_MODES).default('auto'),
   FNLOOM_LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   FNLOOM_LOG_JSON: z.boolean().default(false),
+  FNLOOM_LOG_MARK: z.boolean().default(false),
+  FNLOOM_LOG_OFFLINE: z.number().int().min(0).default(2_000),
 });
 
 /** The parsed SDK tunables. */

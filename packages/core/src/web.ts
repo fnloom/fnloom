@@ -8,7 +8,7 @@ import { bearerAuth } from '@ayepi/auth';
 import { mergeSpecs, middleware, spec, use, type MergedSpec } from '@ayepi/core';
 import { telemetry } from '@ayepi/otel';
 import { z } from 'zod';
-import { BudgetView, HubWorkSpend, IndexStatus, LlmSummary, ModelInfo, OutputLine, RuleRef, SettingView } from './admin.ts';
+import { BudgetView, HubWorkSpend, IndexStatus, LlmSummary, ModelInfo, OutputLine, RuleRef, SettingView, SystemLogsQuery } from './admin.ts';
 import { MentionHover, MentionOption, ImportReport, SuggestionScore } from './manifest.ts';
 import {
   ActorId, ActorKind, ApprovalId, AutoPairId, ConnectionId, DeliveryId, Duration, HubMcpId, McpSecretId, ProviderId, HandlerCallId, InstanceName, InstanceRef, Json, LlmInteractionId, MessageId,
@@ -767,8 +767,8 @@ export const adminSlice = spec({
     systemFns: { body: z.object({ system: SystemName }), response: z.array(FnRecord), ws: 'systemFns' },
     /** What a system added beyond its fns, context and types (kinds, commands, providers, components, examples, …). */
     systemParts: { body: SystemPartsQuery, response: SystemParts, ws: 'systemParts' },
-    /** The end of a system's output, oldest first; new lines arrive on `systemLog`. */
-    systemLogs: { body: z.object({ system: SystemName, limit: z.number().int().min(1).max(2_000).optional() }), response: z.array(OutputLine), ws: 'systemLogs' },
+    /** A system's saved output: its newest lines that fit the filters, oldest first; new lines arrive on `systemLog`. */
+    systemLogs: { body: SystemLogsQuery, response: z.array(OutputLine), ws: 'systemLogs' },
     /** Every model the hub can use, or only those of one configured provider. */
     models: { body: z.object({ provider: ProviderId.optional() }), response: z.array(ModelInfo), ws: 'models' },
     /** Whether zero data retention is required, and the models in use that can't keep it. */

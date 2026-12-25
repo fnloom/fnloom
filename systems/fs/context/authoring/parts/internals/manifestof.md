@@ -7,7 +7,7 @@ summary: "Runtime internals: manifestOf, manifestBody, fnDecl, validationOf, pro
 question: "How do the SDK internals manifestOf, manifestBody, fnDecl, validationOf, providerDecl, canonicalJson and 45 more work?"
 when: "Only when debugging the SDK itself around manifestOf, manifestBody, fnDecl, validationOf, providerDecl, canonicalJson and 45 more."
 askedBy: "system"
-lastModified: "2026-12-12"
+lastModified: "2026-12-24"
 parent: "fs/authoring.internals"
 next: "fs/authoring.internals.shared-env"
 suggest: "none"
@@ -671,8 +671,8 @@ interface ProcessCommand {
   readonly cwd?: string | undefined;
   /** Set on top of the scrubbed environment (the instance's identity, `SYSTEM_ENV`, goes here). */
   readonly env?: Readonly<Record<string, string>> | undefined;
-  /** Called with each piece of what it prints (stdout and stderr) as it comes; pieces may split lines. */
-  readonly onOutput?: ((text: string) => void) | undefined;
+  /** Called with each piece it prints; pieces may split lines. */
+  readonly onOutput?: ((text: string, stream: 'stdout' | 'stderr') => void) | undefined;
 }
 ```
 

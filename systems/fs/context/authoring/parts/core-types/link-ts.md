@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/link.ts."
 question: "Which core types does packages/core/src/link.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/link.ts."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-24"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.llm-fns-ts"
 suggest: "none"
@@ -109,6 +109,8 @@ type LogLine = {
   level: "error" | "debug" | "info" | "warn";
   key: string;
   fields: Record<string, z.core.util.JSONType>;
+  at?: number | undefined;
+  seq?: number | undefined;
 };
 ```
 

@@ -8125,16 +8125,16 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{system: text}) => list<obj{ name, system, decl, version, origin, addedBy?, available, paused, disabled, stats, updatedAt … }>
   ```
-- `hub/system_logs`: The end of a system's output, oldest first. Tags: `read`.
+- `hub/system_logs`: A system's saved output, oldest first: what it logged, what its process printed, and the hub's notes on when it connected, disconnected and exited. It is kept for days and across restarts. Tags: `read`.
 
   ```text
-  (obj{
-    system: text,
-    limit?: num{whole=true, min=1, max=2000}
-  }) => list<obj{
+  (obj{ system, limit?, since?, until?, level?, instance?, run?, text? … }) => list<obj{
     at: num{whole=true},
     stream: enum<text>{stdout, stderr, hub},
-    text: text
+    text: text,
+    level?: enum<text>{debug, info, warn, error},
+    instance?: text,
+    run?: text
   }>
   ```
 - `hub/model_roles`: Which model (and provider) the hub uses for each job: chat, transcription, dictation, speech, describing images, reading text in them. Tags: `read`.
@@ -10813,6 +10813,8 @@ const SYSTEM_ENV = {
   pairingToken: 'FNLOOM_PAIRING_TOKEN',
   supervised: 'FNLOOM_SUPERVISED',
   restartCode: 'FNLOOM_RESTART_CODE',
+  /** `true`: the hub reads what this process prints, so its logger marks the lines it prints (`LOG_MARK`). */
+  logMark: 'FNLOOM_LOG_MARK',
   /**
    * The hub's folder of store drivers: Postgres' and SQL Server's (`pg`, `tedious`, `tarn`), which it installs when
    * a store is placed in one, and SQLite's (`better-sqlite3`, `sqlite-vec`), the hub's own, linked in before it starts
@@ -11133,7 +11135,9 @@ Every implementation gets a context (`ctx`) typed by what it implements.
 - `ctx.types.definitions(names)`: named types of any system, with what they reference.
 - `ctx.attach(attachmentRef, data, title)` and `ctx.link(link)`: add to the assistant message.
 - `ctx.setting(settingRef)`: the effective value of a setting for the run's person.
-- `ctx.log`: structured logs, `ctx.log.info('notes.added', { id })`.
+- `ctx.log`: structured logs, `ctx.log.info('notes.added', { id })`. The hub saves them with the run they came from, for
+  admins (the system's **Output** tab) and `hub/system_logs`; lines logged while the hub can't be reached are sent once it
+  can. What an installed system prints itself (`console.log`, a crash's stack) is saved too, but with no run or key.
 - `ctx.instance`, `ctx.dataDir`, `ctx.cacheDir`: which instance this is and its folders (**Config, events, lifecycle and
   data**).
 
@@ -23092,8 +23096,8 @@ interface ProcessCommand {
   readonly cwd?: string | undefined;
   /** Set on top of the scrubbed environment (the instance's identity, `SYSTEM_ENV`, goes here). */
   readonly env?: Readonly<Record<string, string>> | undefined;
-  /** Called with each piece of what it prints (stdout and stderr) as it comes; pieces may split lines. */
-  readonly onOutput?: ((text: string) => void) | undefined;
+  /** Called with each piece it prints; pieces may split lines. */
+  readonly onOutput?: ((text: string, stream: 'stdout' | 'stderr') => void) | undefined;
 }
 ```
 
@@ -27039,6 +27043,8 @@ type LogLine = {
   level: "error" | "debug" | "info" | "warn";
   key: string;
   fields: Record<string, z.core.util.JSONType>;
+  at?: number | undefined;
+  seq?: number | undefined;
 };
 ```
 

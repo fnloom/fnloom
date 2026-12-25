@@ -7,7 +7,7 @@ summary: "Runtime internals: SHARED_ENV, permissionArgs, ProcessGrants, CrashPol
 question: "How do the SDK internals SHARED_ENV, permissionArgs, ProcessGrants, CrashPolicy, CrashPolicyOptions, ExitDecision and 41 more work?"
 when: "Only when debugging the SDK itself around SHARED_ENV, permissionArgs, ProcessGrants, CrashPolicy, CrashPolicyOptions, ExitDecision and 41 more."
 askedBy: "system"
-lastModified: "2026-12-08"
+lastModified: "2026-12-24"
 parent: "fs/authoring.internals"
 next: "fs/authoring.internals.answerdecoder"
 suggest: "none"

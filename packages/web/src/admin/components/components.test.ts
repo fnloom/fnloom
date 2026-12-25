@@ -1,5 +1,5 @@
 import { pickIn } from '../../test/pickers.ts';
-import { ActorId, ResourceUri, SystemParts, type Json, type ProviderTestResult } from '@fnloom/core';
+import { ActorId, InstanceName, ResourceUri, SystemParts, type Json, type ProviderTestResult } from '@fnloom/core';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick, ref } from 'vue';
@@ -20,6 +20,7 @@ import InstallDialog from './InstallDialog.vue';
 import InstanceData from './InstanceData.vue';
 import InstanceFacts from './InstanceFacts.vue';
 import LoadState from './LoadState.vue';
+import LogFilters from './LogFilters.vue';
 import LogView from './LogView.vue';
 import ModelRows from './ModelRows.vue';
 import PairingCard from './PairingCard.vue';
@@ -248,6 +249,33 @@ describe('lists and cards', () => {
     expect(view.text()).toContain('Following live');
     const empty = mount(LogView, { props: { lines: [] } });
     expect(empty.text()).toContain('No output yet');
+    const none = mount(LogView, { props: { lines: [], filtered: true } });
+    expect(none.text()).toContain('No lines fit');
+  });
+
+  it('LogView offers older lines while there are some, and gives the day of a line not from today', async () => {
+    const view = mount(LogView, { props: { lines: [logLine('ok', { at: Date.UTC(2020, 0, 15, 12) })], before: true } });
+    expect(view.get('time').text()).toMatch(/15/);
+    await view.get('[data-testid=log-older]').trigger('click');
+    expect(view.emitted('older')).toHaveLength(1);
+    await view.setProps({ before: false });
+    expect(view.find('[data-testid=log-older]').exists()).toBe(false);
+  });
+
+  it('LogFilters gives the words once typing ends, and shows instances only when there are several', async () => {
+    const main = InstanceName.parse('main');
+    const view = mount(LogFilters, { props: { modelValue: {}, instances: [main] } });
+    expect(view.find('[data-testid=log-instance]').exists()).toBe(false);
+    const words = view.get('input');
+    await words.setValue(' disk ');
+    expect(view.emitted('update:modelValue')).toBeUndefined();
+    await words.trigger('keydown', { key: 'Enter' });
+    expect(view.emitted('update:modelValue')?.at(-1)).toEqual([{ text: 'disk' }]);
+    await view.setProps({ instances: [main, InstanceName.parse('laptop')] });
+    const [level, instance] = view.findAll('select');
+    await level?.setValue('warn');
+    await instance?.setValue('laptop');
+    expect(view.emitted('update:modelValue')?.at(-1)).toEqual([{ text: 'disk', level: 'warn', instance: 'laptop' }]);
   });
 
   it('ModelRows shows each model’s abilities, context and prices, a dash where none is given', () => {

@@ -246,6 +246,8 @@ another worker. `fnloom worker` options: `--pool`, `--labels`, `--slots` (tasks 
 | `FNLOOM_WORKER_POOL_TOKENS` | (none) | reusable tokens for pools, as `cpu=<token>,gpu=<token>` (at least 32 characters each), for workers you start from your own tooling |
 | `FNLOOM_WORKERS_METRICS_TOKEN` | (none) | turns on `/internal/workers/depth?pool=<name>` and `/internal/workers/metrics` (Prometheus text) for an autoscaler, read with `Authorization: Bearer <token>` |
 | `FNLOOM_LOOP_HELD` | 100 | the hub logs (and Admin › Workers lists) each time something held it longer than this many milliseconds |
+| `FNLOOM_LOG_KEEP` | 7 | days the hub's log and each system's output (its **Output** tab) are kept |
+| `FNLOOM_SYSTEM_LOG_MAX` | 104857600 | the most bytes of output kept for one system; its oldest go first |
 | `FNLOOM_LOOP_PROFILE` | `off` | `on`: a sampling profiler runs in the hub, and each `hub.loop.held` is followed by `hub.loop.profile` naming the functions that held it; costs a few percent of the hub's CPU |
 | `FNLOOM_VECTOR_THREAD` | `true` | searches by meaning, on the hub's database and in the stores it keeps for systems, run on a thread of their own |
 

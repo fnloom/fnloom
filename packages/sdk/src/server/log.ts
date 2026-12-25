@@ -1,10 +1,10 @@
 /**
  * Logging for a system process, on `@ayepi/log`. Every line is a stable dotted key plus structured fields. Lines go to
- * the local console and, while connected, to the hub (`HubLink.log`), which files them under the system and, when the
- * fields name one, the run.
+ * the local console and to the hub (`HubLink.log`), which saves them under the system and, when the fields name one, the
+ * run. Lines logged while the hub can't be reached are kept (`OfflineLines`) and sent once it can.
  */
 import { consoleTransport, createLogger, type Logger, type LogRecord, type Transport } from '@ayepi/log';
-import { Json, type JsonObject, type LogLine } from '@fnloom/core';
+import { Json, LOG_MARK, type JsonObject, type LogLine } from '@fnloom/core';
 import type { Log } from '../ctx.ts';
 import { messageOf } from './wire.ts';
 
@@ -39,9 +39,11 @@ function roundTrip(value: unknown): unknown {
 class HubTransport implements Transport {
   readonly name = 'harness-hub';
   readonly #sink: LogSink;
+  readonly #seq: () => number | undefined;
 
-  constructor(sink: LogSink) {
+  constructor(sink: LogSink, seq: () => number | undefined = () => undefined) {
     this.#sink = sink;
+    this.#seq = seq;
   }
 
   write(record: LogRecord): void {
@@ -50,7 +52,8 @@ class HubTransport implements Transport {
       if (!RECORD_KEYS.has(key)) { fields[key] = value; }
     }
     if (record.error !== undefined) { fields['error'] = record.error.message; }
-    this.#sink({ level: record.level, key: record.msg, fields: jsonFields(fields) });
+    const seq = this.#seq();
+    this.#sink({ level: record.level, key: record.msg, fields: jsonFields(fields), ...(seq === undefined ? {} : { seq }) });
   }
 }
 
@@ -58,15 +61,70 @@ class HubTransport implements Transport {
 const stderrConsole = { log: console.error, info: console.error, debug: console.error, warn: console.error, error: console.error };
 
 /**
- * Make the process logger: the console (`stderr` keeps stdout free for MCP over stdio; `none` is for tests), plus the
- * hub while connected. Secrets in fields are masked.
+ * A console transport that puts `LOG_MARK` and the line's number before each line of text it prints, so the hub that
+ * started this process tells them from what the process prints itself. It prints an unnumbered mark at once.
  */
-export function systemLogger(options: { level: 'debug' | 'info' | 'warn' | 'error'; json: boolean; sink: LogSink; console: 'stdout' | 'stderr' | 'none' }): Logger {
-  const local = options.console === 'none' ? [] : [consoleTransport(options.console === 'stderr' ? { console: stderrConsole } : {})];
+class MarkedConsole implements Transport {
+  readonly name = 'console';
+  readonly #out: Pick<Console, 'log' | 'error'>;
+  /** The number of the line printed last. */
+  seq = 0;
+
+  constructor(out: Pick<Console, 'log' | 'error'>) {
+    this.#out = out;
+    out.log(LOG_MARK);
+  }
+
+  write(record: LogRecord, text: string): void {
+    this.seq += 1;
+    const marked = text.split('\n').map((line) => `${LOG_MARK}${String(this.seq)}${LOG_MARK}${line}`).join('\n');
+    if (record.level === 'warn' || record.level === 'error') { this.#out.error(marked); } else { this.#out.log(marked); }
+  }
+}
+
+/** The lines logged while the hub couldn't be reached, oldest dropped first past the most kept. */
+export class OfflineLines {
+  readonly #max: number;
+  readonly #now: () => number;
+  #lines: LogLine[] = [];
+  #dropped = 0;
+
+  constructor(max: number, now: () => number = Date.now) {
+    this.#max = max;
+    this.#now = now;
+  }
+
+  /** Keep a line, with the time it was logged. */
+  keep(line: LogLine): void {
+    if (this.#max === 0) { return; }
+    this.#lines.push({ ...line, at: line.at ?? this.#now() });
+    if (this.#lines.length > this.#max) { this.#lines.shift(); this.#dropped += 1; }
+  }
+
+  /** What was kept, oldest first, and forget it; a line first says how many didn't fit. */
+  take(): LogLine[] {
+    const lines = this.#lines;
+    const first = lines[0];
+    const dropped = this.#dropped;
+    this.#lines = [];
+    this.#dropped = 0;
+    if (first === undefined || dropped === 0) { return lines; }
+    return [{ level: 'warn', key: 'system.log.dropped', fields: { lines: dropped, why: 'logged while the hub could not be reached' }, ...(first.at === undefined ? {} : { at: first.at }) }, ...lines];
+  }
+}
+
+/**
+ * Make the process logger: the console (`stderr` keeps stdout free for MCP over stdio; `none` is for tests), plus the
+ * hub (the sink keeps lines while it can't be reached). Secrets in fields are masked. `mark`: the hub started this
+ * process and reads what it prints, so each printed line says it is a log line.
+ */
+export function systemLogger(options: { level: 'debug' | 'info' | 'warn' | 'error'; json: boolean; sink: LogSink; console: 'stdout' | 'stderr' | 'none'; mark?: boolean }): Logger {
+  const marked = options.mark === true && options.console !== 'none' ? new MarkedConsole(options.console === 'stderr' ? stderrConsole : console) : undefined;
+  const local = marked !== undefined ? [marked] : options.console === 'none' ? [] : [consoleTransport(options.console === 'stderr' ? { console: stderrConsole } : {})];
   return createLogger({
     level: options.level,
     structured: options.json,
-    transports: [...local, new HubTransport(options.sink)],
+    transports: [...local, new HubTransport(options.sink, () => marked?.seq)],
     sanitize: { sensitiveKeys: ['password', 'authorization', 'cookie', /token$/i, /secret/i, /apikey/i, /privatekey/i], maxStringLength: 4_000, maxArrayLength: 50 },
   });
 }

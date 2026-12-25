@@ -5,6 +5,7 @@
  * `plugin` on the hub link server made with `{ peers: connections.peers }`, calls `start()` once the server is up
  * (and `supervisor.startAll()`), and `stop()` on the way down. Tests build the same thing over fakes.
  */
+import { join } from 'node:path';
 import type { Logger } from '@ayepi/log';
 import type { Peers } from '@ayepi/core';
 import { QualifiedName, type CapabilityName, type SystemLinkSpec } from '@fnloom/core';
@@ -48,7 +49,8 @@ import { clientAddress } from '../api/client-address.ts';
 import type { ProcessStarter } from '@fnloom/sdk/server';
 import { NodeInstaller, type Installer } from './process.ts';
 import { FleetRouter } from './router.ts';
-import { MemorySystemOutput } from './output.ts';
+import { OutputFiles } from './output-files.ts';
+import { KeptSystemOutput } from './output.ts';
 import { PeerResourceRouter } from './resources.ts';
 import { InstanceKeeper } from './status.ts';
 import { ConfigSecretKeeper, type ConfigVault } from './config-secrets.ts';
@@ -63,13 +65,15 @@ import { StoreDrivers, type DriverInstaller } from '../stores/drivers.ts';
 
 /** The settings the system side reads, from the env slices. */
 export interface SystemsSettings {
-  readonly hub: Pick<HubSettings['hubEnv'], 'FNLOOM_URL' | 'FNLOOM_SYSTEMS_DIR' | 'FNLOOM_STORES_DIR' | 'FNLOOM_STORE_DRIVERS_DIR'>;
+  readonly hub: Pick<HubSettings['hubEnv'], 'FNLOOM_URL' | 'FNLOOM_LOG_DIR' | 'FNLOOM_SYSTEMS_DIR' | 'FNLOOM_STORES_DIR' | 'FNLOOM_STORE_DRIVERS_DIR'>;
   readonly link: HubSettings['linkEnv'];
   readonly packaging: PackagingEnv;
   readonly model: Pick<HubSettings['modelEnv'], 'FNLOOM_EMBEDDER_DOCUMENT' | 'FNLOOM_EMBEDDER_QUERY' | 'FNLOOM_EMBED_BATCH'>;
   readonly index: IndexTuning;
   readonly search: Pick<StoreTuning, 'FNLOOM_SEARCH_RRF_K' | 'FNLOOM_SEARCH_DEPTH'> & Partial<Pick<StoreTuning, 'FNLOOM_VECTOR_THREAD'>>;
   readonly review: ReviewEnv;
+  /** Whether systems' output is saved, for how many days and how much of it. */
+  readonly logs: Pick<HubSettings['logEnv'], 'FNLOOM_LOG_FILES' | 'FNLOOM_LOG_KEEP' | 'FNLOOM_SYSTEM_LOG_MAX'>;
 }
 
 /** What the system side is built from. */
@@ -82,6 +86,8 @@ export interface SystemsOptions {
   readonly remoteBus?: Pick<EventBus, 'subscribe'> | undefined;
   readonly log: Logger;
   readonly clock: () => number;
+  /** Masks the vault's secret values in what systems log and print. */
+  readonly mask?: ((text: string) => string) | undefined;
   readonly settings: SystemsSettings;
   /** Signs the HTTP tokens systems get in their welcome. */
   readonly tokens: SystemTokens;
@@ -186,9 +192,15 @@ export function buildSystems(options: SystemsOptions) {
   });
   const storeBackups = new StoreBackups({ host: storeHost, catalog, instances, links: connections, vault: options.secrets, log, clock });
   const relay = new SystemEventRelay({ bus, remote: options.remoteBus, links: connections, catalog, log });
-  const output = new MemorySystemOutput({ bus, clock });
+  const output = new KeptSystemOutput({
+    bus, clock, mask: options.mask,
+    files: !settings.logs.FNLOOM_LOG_FILES ? undefined : new OutputFiles({
+      dir: join(settings.hub.FNLOOM_LOG_DIR, 'systems'), keep: settings.logs.FNLOOM_LOG_KEEP, max: settings.logs.FNLOOM_SYSTEM_LOG_MAX, clock,
+      failed: (system, error) => { log.warn('system.output.not-saved', { system, error: error instanceof Error ? error.message : String(error) }); },
+    }),
+  });
   const supervisor = new ProcessSupervisor({
-    store, log, clock, links: connections, pairing, config, instances, launcher: options.launcher, installer, network: grantedNetwork(grants, bus, async (system) => (await allRows(store.table('connections'), { where: { system } }))
+    store, log, clock, links: connections, pairing, config, instances, launcher: options.launcher, installer, output, network: grantedNetwork(grants, bus, async (system) => (await allRows(store.table('connections'), { where: { system } }))
       .flatMap((row) => (row.status === 'connected' && row.server !== undefined ? [row.server] : []))), stores, drivers,
     settings: {
       systemsDir: settings.hub.FNLOOM_SYSTEMS_DIR, hubLink: linkUrl(settings.hub.FNLOOM_URL), stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, storeDrivers: drivers.dir,
@@ -250,7 +262,7 @@ export function buildSystems(options: SystemsOptions) {
   });
 
   let stopIndexer: (() => void) | undefined;
-  let stopOutput: (() => void) | undefined;
+  let stopOutput: (() => Promise<void>) | undefined;
   return {
     catalog, connections, pairing, autoPairs, config, instances, resources, admin, relay, supervisor, packages, router, handshake, output, lifecycle, grants, gate, stores, moves, storeBackups,
     index: { embedders, indexer, search, suggest, sectioning, batcher, images, choices },
@@ -301,7 +313,7 @@ export function buildSystems(options: SystemsOptions) {
       await supervisor.stopAll('shutdown');
       await connections.stopAll('shutdown', settings.link.FNLOOM_STOP_TIMEOUT);
       stopIndexer?.();
-      stopOutput?.();
+      await stopOutput?.();
       relay.stop();
       await batcher.stop();
       embedders.stop();

@@ -5,19 +5,56 @@
  */
 import { z } from 'zod';
 import { SettingDecl } from './manifest.ts';
-import { BudgetId, ModelCategoryId, PolicyId, PriorityRuleId, ProviderId, QualifiedName, SystemName, Timestamp, Usd } from './primitives.ts';
+import { BudgetId, InstanceName, ModelCategoryId, PolicyId, PriorityRuleId, ProviderId, QualifiedName, SystemName, Timestamp, Usd } from './primitives.ts';
 import { ModelRole, TranscriptionStreaming } from './model-calls.ts';
 import { IndexBuild } from './embedders.ts';
 import { EmbedPrefixes } from './system-providers.ts';
 import { LlmInteraction } from './records/runs.ts';
 import { BudgetRule, ProviderKind } from './records/spend.ts';
 
+/** How much a line of output matters, least first. */
+export const OUTPUT_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
+
 /**
- * One line of a system's output: what a connected system logged over the link (`stdout` for info and below,
- * `stderr` for warnings and errors), or a note the hub wrote about it (connected, disconnected, exited).
+ * One line of a system's output: what it logged (`stdout` for info and below, `stderr` for warnings and errors), what
+ * an installed system's process printed itself, or a note the hub wrote about it (connected, disconnected, exited).
  */
-export const OutputLine = z.object({ at: Timestamp, stream: z.enum(['stdout', 'stderr', 'hub']), text: z.string() });
+export const OutputLine = z.object({
+  at: Timestamp, stream: z.enum(['stdout', 'stderr', 'hub']), text: z.string(),
+  /** Its log level. What a process printed is `info`, or `warn` on its error stream; the hub's notes are `info`. */
+  level: z.enum(OUTPUT_LEVELS).optional(),
+  /** The instance it came from. */
+  instance: InstanceName.optional(),
+  /** The run it was logged in. */
+  run: z.string().optional(),
+});
 export type OutputLine = z.infer<typeof OutputLine>;
+
+/** The most lines one read of a system's output gives. */
+export const OUTPUT_READ_MAX = 2_000;
+
+/** What to read of a system's output (`systemLogs`): its newest lines that fit everything given. */
+export const SystemLogsQuery = z.object({
+  system: SystemName,
+  limit: z.number().int().min(1).max(OUTPUT_READ_MAX).optional().describe('The most lines (default 500), the newest that fit.'),
+  since: Timestamp.optional().describe('Only lines from this time on.'),
+  until: Timestamp.optional().describe('Only lines before this time: the `at` of the oldest line read gives the ones before it.'),
+  level: z.enum(OUTPUT_LEVELS).optional().describe('This level and the ones above it: warn gives warnings and errors.'),
+  instance: InstanceName.optional().describe('Only this instance\'s lines.'),
+  run: z.string().min(1).max(200).optional().describe('Only lines logged in this run.'),
+  text: z.string().min(1).max(500).optional().describe('Only lines with these words in them, as written, in either case.'),
+});
+export type SystemLogsQuery = z.infer<typeof SystemLogsQuery>;
+
+/** Whether a line fits a read's filters (all but its limit). */
+export function outputFits(line: OutputLine, query: Omit<SystemLogsQuery, 'system' | 'limit'>): boolean {
+  return (query.since === undefined || line.at >= query.since)
+    && (query.until === undefined || line.at < query.until)
+    && (query.level === undefined || OUTPUT_LEVELS.indexOf(line.level ?? (line.stream === 'stderr' ? 'warn' : 'info')) >= OUTPUT_LEVELS.indexOf(query.level))
+    && (query.instance === undefined || line.instance === query.instance)
+    && (query.run === undefined || line.run === query.run)
+    && (query.text === undefined || line.text.toLowerCase().includes(query.text.toLowerCase()));
+}
 
 /**
  * How far the index's embedding has got (`indexStatus`): whether text is searched by meaning now (the document and

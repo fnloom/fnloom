@@ -63,7 +63,7 @@ class RecordingStarter implements ProcessStarter {
   readonly #starter = new NodeStarter({ baseEnv: process.env, nodeArgs: [], outputTail: 8_192 });
   launch(command: ProcessCommand) {
     this.commands.push(command);
-    return this.#starter.launch({ ...command, onOutput: (text) => { this.output += text; command.onOutput?.(text); } });
+    return this.#starter.launch({ ...command, onOutput: (text, stream) => { this.output += text; command.onOutput?.(text, stream); } });
   }
 }
 

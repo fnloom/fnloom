@@ -32,16 +32,16 @@ niche: "developer"
   ```text
   (obj{system: text}) => list<obj{ name, system, decl, version, origin, addedBy?, available, paused, disabled, stats, updatedAt … }>
   ```
-- `hub/system_logs`: The end of a system's output, oldest first. Tags: `read`.
+- `hub/system_logs`: A system's saved output, oldest first: what it logged, what its process printed, and the hub's notes on when it connected, disconnected and exited. It is kept for days and across restarts. Tags: `read`.
 
   ```text
-  (obj{
-    system: text,
-    limit?: num{whole=true, min=1, max=2000}
-  }) => list<obj{
+  (obj{ system, limit?, since?, until?, level?, instance?, run?, text? … }) => list<obj{
     at: num{whole=true},
     stream: enum<text>{stdout, stderr, hub},
-    text: text
+    text: text,
+    level?: enum<text>{debug, info, warn, error},
+    instance?: text,
+    run?: text
   }>
   ```
 - `hub/model_roles`: Which model (and provider) the hub uses for each job: chat, transcription, dictation, speech, describing images, reading text in them. Tags: `read`.

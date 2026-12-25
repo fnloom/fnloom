@@ -508,6 +508,11 @@ Pairing a system (a phone scanning its code, an admin approving it) signs no per
 - **Logs** are `@ayepi/log` records with a stable dotted key. `FNLOOM_LOG_JSON=true` writes JSON lines to stdout for a
   collector; `logTransports: [(settings) => Transport]` adds a transport (for example Loki's push API). Every record
   is masked by the Vault's guard before any transport sees it.
+- **Each system's output** (what it logs, what a process the hub started prints, and when it connected and exited) is
+  apart from the hub's log: JSON lines under `<log folder>/systems/<system>/`, one file a day in parts of 4 MB, masked
+  the same way. They are kept `FNLOOM_LOG_KEEP` days and at most `FNLOOM_SYSTEM_LOG_MAX` bytes a system, on the machine
+  of the hub that wrote them. Admins read them on the system's **Output** tab and with `hub/system_logs`. Printed output
+  is kept only for systems the hub starts itself, built with an SDK that marks its log lines (after 0.15).
 
 ### Scheduled jobs (`jobs`)
 

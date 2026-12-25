@@ -1,12 +1,12 @@
 import { ApiError } from '@ayepi/core/client';
-import { ActorId, BudgetId, QualifiedName, LlmInteractionId, PairingId, PolicyId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ListQuery } from '@fnloom/core';
+import { ActorId, BudgetId, QualifiedName, LlmInteractionId, PairingId, PolicyId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ListQuery, type OutputLine } from '@fnloom/core';
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { fakeCaller } from '../../test/fakes.ts';
 import { Loaded, Paged, Task } from '../../state/loaded.ts';
 import { withPage } from '../../state/query.ts';
 import { modelCallsBody } from './browsers.ts';
-import { RESTART_REASON } from './system.ts';
+import { LOG_LINES, RESTART_REASON } from './system.ts';
 import { budget, fakeAdmin, fakeAdminApi, fnRecord, installed, logLine, model, pairing, settingView, systemView, T0 } from '../test/fakes.ts';
 import { ModelsStore } from './models.ts';
 import { ModelRolesStore } from './roles.ts';
@@ -156,6 +156,32 @@ describe('SystemStore', () => {
     expect(admin.system.logs.value.value?.map((l) => l.text).at(-1)).toBe('new line');
     admin.system.unfollowLogs();
     expect(logs.size).toBe(0);
+  });
+
+  it('narrows the output, skips live lines that do not fit, and reads older ones', async () => {
+    let answer: OutputLine[] = Array.from({ length: LOG_LINES }, (_, i) => logLine(`disk ${String(i)}`, { at: T0 + i, level: 'warn' }));
+    const systemLogs = fakeCaller<'systemLogs'>(() => Promise.resolve(answer));
+    const { admin, logs } = fakeAdmin({ api: { ...fakeAdminApi(), systemLogs } });
+    await admin.system.open(fs);
+    await admin.system.followLogs({ level: 'warn', text: 'disk' });
+    expect(admin.system.logsBefore.value).toBe(true);
+    logs.push({ system: fs, line: logLine('disk fine', { level: 'info' }) });
+    logs.push({ system: fs, line: logLine('Disk full', { level: 'error' }) });
+    expect(admin.system.logs.value.value).toHaveLength(LOG_LINES);
+    expect(admin.system.logs.value.value?.at(-1)?.text).toBe('Disk full');
+
+    answer = [logLine('disk old', { at: T0 - 1, level: 'warn' })];
+    await admin.system.olderLogs();
+    expect(systemLogs.calls.flat()).toEqual([
+      { system: fs, limit: LOG_LINES, level: 'warn', text: 'disk' }, { system: fs, limit: LOG_LINES, level: 'warn', text: 'disk', until: T0 + 1 },
+    ]);
+    expect(admin.system.logs.value.value?.[0]?.text).toBe('disk old');
+    expect(admin.system.logsBefore.value).toBe(false);
+    // the older lines stay while new ones come
+    logs.push({ system: fs, line: logLine('disk again', { level: 'warn' }) });
+    expect(admin.system.logs.value.value?.[0]?.text).toBe('disk old');
+    admin.system.close();
+    expect(admin.system.logFilter.value).toEqual({});
   });
 
   it('switches one fn at once, reads the fns again, and puts it back if the hub refuses', async () => {

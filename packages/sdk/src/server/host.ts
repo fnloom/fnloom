@@ -41,7 +41,7 @@ import type { KeyStore, RunningStatus, RunningSystem, ServeOptions, SystemHost }
 import { FileJournal, type OutcomeJournal } from './journal.ts';
 import { FileKeyStore } from './keys.ts';
 import { hubClient, linkUrl, WsLinkTransport, type HubAccess, type HubLink, type LinkSocket, type LinkTransport } from './link.ts';
-import { ScopedLog, systemLogger } from './log.ts';
+import { OfflineLines, ScopedLog, systemLogger } from './log.ts';
 import { STATUS_LOG } from './supervise.ts';
 import { ManifestState } from './manifest-state.ts';
 import { McpFace } from './mcp.ts';
@@ -125,9 +125,19 @@ export interface LoggedHost {
  */
 export function loggedHost(name: string, deps: Omit<LinkHostDeps, 'logger'> = {}, output: 'stdout' | 'stderr' = 'stdout'): LoggedHost {
   const env = deps.env ?? sdkEnv.parse();
-  let toHub: (line: LogLine) => void = () => undefined;
-  const logger = systemLogger({ level: env.FNLOOM_LOG_LEVEL, json: env.FNLOOM_LOG_JSON, sink: (line) => { toHub(line); }, console: output });
-  const host = new LinkHost({ ...deps, env, logger: (sink) => { toHub = sink; return logger; } });
+  let toHub: (line: LogLine) => void;
+  // lines logged before `serve` has a host wait here, then go to it, which keeps them until the hub is reached
+  const early = new OfflineLines(env.FNLOOM_LOG_OFFLINE, deps.now);
+  toHub = (line) => { early.keep(line); };
+  const logger = systemLogger({ level: env.FNLOOM_LOG_LEVEL, json: env.FNLOOM_LOG_JSON, sink: (line) => { toHub(line); }, console: output, mark: env.FNLOOM_LOG_MARK });
+  const host = new LinkHost({
+    ...deps, env,
+    logger: (sink) => {
+      toHub = sink;
+      for (const line of early.take()) { sink(line); }
+      return logger;
+    },
+  });
   return { host, log: new ScopedLog(logger, { system: name }) };
 }
 
@@ -175,6 +185,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
   readonly #env: SdkEnv;
   readonly #logger: Logger;
   readonly #log: ScopedLog;
+  /** Log lines waiting for the hub to be reached. */
+  readonly #offline: OfflineLines;
   /** This process start, so the hub tells a restart from a reconnect. */
   readonly #boot = randomUUID();
   /** The instance this is: asked for from `FNLOOM_INSTANCE`, then the name the hub's welcome gives it. */
@@ -236,15 +248,17 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     this.#limits = LinkLimits.parse({ maxFrame: this.#env.FNLOOM_LINK_MAX_FRAME, maxChunk: this.#env.FNLOOM_LINK_MAX_CHUNK, heartbeat: this.#env.FNLOOM_LINK_HEARTBEAT });
     this.#pairingToken = options.pairingToken;
     this.#instance = this.#env[SYSTEM_ENV.instance];
+    this.#offline = new OfflineLines(this.#env.FNLOOM_LOG_OFFLINE, deps.now);
     const sink = (line: LogLine): void => {
       const hub = this.#now();
-      if (hub !== undefined) { hub.call('log', line).catch(() => undefined); }
+      if (hub === undefined) { this.#offline.keep(line); } else { this.#sendLine(hub, line); }
     };
     this.#logger = deps.logger?.(sink) ?? systemLogger({
       level: this.#env.FNLOOM_LOG_LEVEL,
       json: this.#env.FNLOOM_LOG_JSON,
       sink,
       console: options.mcp !== undefined && 'stdio' in options.mcp ? 'stderr' : 'stdout',
+      mark: this.#env.FNLOOM_LOG_MARK,
     });
     this.#log = new ScopedLog(this.#logger, { system: contract.name });
     this.#table = new SystemTable(contract, table);
@@ -487,6 +501,12 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     limits: () => this.#limits,
   };
 
+  /** Send a log line; one the connection dropped under is kept for the next. */
+  #sendLine(hub: HubLink, line: LogLine): void {
+    const at = line.at ?? (this.#deps.now ?? Date.now)();
+    hub.call('log', line).catch(() => { if (this.#now() === undefined) { this.#offline.keep({ ...line, at }); } });
+  }
+
   #now(): HubLink | undefined {
     return this.#welcomed.settled && this.#socket?.state === 'open' ? this.#hub : undefined;
   }
@@ -613,6 +633,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
       }
     }
     this.#welcomed.resolve(hub);
+    for (const line of this.#offline.take()) { this.#sendLine(hub, line); }
     if (welcome.sendManifest) {
       if (this.#bundle !== undefined) { await uploadClientBundle(this.#bundle, new HubContent(this.#access), this.#stop.signal); }
       const report = await hub.call('manifest', manifestForHub(await this.#manifestState().current(), welcome.features));

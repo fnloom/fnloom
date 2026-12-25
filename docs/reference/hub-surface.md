@@ -601,10 +601,7 @@ See, install, configure, switch and pair systems and their instances, move their
 | `hub/systems_list` | Every system: whether it is connected, its version, instances and what it offers. | anyone who sees it | no (`read`) | the model and people | `obj{ query? … }` |
 | `hub/system_get` | One system: its status, version, instances, config state and what it offers. | anyone who sees it | no (`read`) | the model and people | `obj{system: text}` |
 | `hub/system_fns` | A system's fns, with whether each can be used now and its running numbers. | anyone who sees it | no (`read`) | the model and people | `obj{system: text}` |
-| `hub/system_logs` | The end of a system's output, oldest first. | anyone who sees it | no (`read`) | the model and people | `obj{
-  system: text,
-  limit?: num{whole=true, min=1, max=2000}
-}` |
+| `hub/system_logs` | A system's saved output, oldest first: what it logged, what its process printed, and the hub's notes on when it connected, disconnected and exited. It is kept for days and across restarts. | anyone who sees it | no (`read`) | the model and people | `obj{ system, limit?, since?, until?, level?, instance?, run?, text? … }` |
 | `hub/update_status` | This fnloom's version, an update under way, the last update and how it ended; for admins also a newer version found and things left to do after an update. | anyone who sees it | no (`read`) | the model and people | `obj` |
 | `hub/update_notes` | Release notes (what is new, better, fixed and removed) for one version, or for every version after one. | anyone who sees it | no (`read`) | the model and people | `obj{version?: text, since?: text}` |
 | `hub/approve_pairing` | Approve or refuse a system that asked to pair with the hub, optionally naming its instance and setting its config. | admins | yes, unless a policy allows | the model and people | `obj{ pairing, approve, instance?, config?, autoPair?, store? … }` |
@@ -915,7 +912,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `systemFns` | POST | signed in, admin | `{ system: SystemName }` | `FnRecord[]` | `hub/system_fns` | A system's fns, with whether each can be used now and its running numbers. |
 | `systemParts` | POST | signed in, admin | `SystemPartsQuery` | `SystemParts` |  | What a system added beyond its fns, context and types (kinds, commands, providers, components, examples, …). |
-| `systemLogs` | POST | signed in, admin | `{ system: SystemName, limit?: number }` | `OutputLine[]` | `hub/system_logs` | The end of a system's output, oldest first; new lines arrive on `systemLog`. |
+| `systemLogs` | POST | signed in, admin | `SystemLogsQuery` | `OutputLine[]` | `hub/system_logs` | A system's saved output: its newest lines that fit the filters, oldest first; new lines arrive on `systemLog`. |
 | `models` | POST | signed in, admin | `{ provider?: ProviderId }` | `ModelInfo[]` |  | Every model the hub can use, or only those of one configured provider. |
 | `zdr` | POST | signed in, admin | `{}` | `ZdrView` |  | Whether zero data retention is required, and the models in use that can't keep it. |
 | `modelsSync` | POST | signed in, admin | `{}` | `ModelsSyncView` |  | The daily pull of the model list: when it last worked, whether fnloom.com could be reached, when it runs next. |

@@ -109,7 +109,7 @@ describe('hub reads', () => {
   });
 
   it('show a system’s output to admins only, and list systems by a query', async () => {
-    const { reads: ops } = await reads({ link: { output: { tail: (system, lines) => [{ at: 1, stream: 'stdout', text: `${system}: ${String(lines)} lines` }] } } });
+    const { reads: ops } = await reads({ link: { output: { read: (query, lines) => Promise.resolve([{ at: 1, stream: 'stdout', text: `${query.system}: ${String(lines)} lines` }]) } } });
     expect(() => ops.system_logs({ system: fs }, member)).toThrow('only an admin');
     expect(await ops.system_logs({ system: fs, limit: 5 }, admin)).toEqual([{ at: 1, stream: 'stdout', text: 'fs: 5 lines' }]);
     expect(await ops.systems_list({ query: {} }, admin)).toEqual([]);

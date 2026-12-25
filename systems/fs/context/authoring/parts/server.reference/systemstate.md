@@ -7,7 +7,7 @@ summary: "The server: serve and the implementation: reference: systemState, defa
 question: "What are the exact signatures and options of systemState, defaultStateFolder, SYSTEM_ENV, placeFolders, sdkEnv, SdkEnv and 16 more?"
 when: "When code uses systemState, defaultStateFolder, SYSTEM_ENV, placeFolders, sdkEnv, SdkEnv and 16 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-18"
+lastModified: "2026-12-24"
 parent: "fs/authoring.server.reference"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -62,6 +62,8 @@ const SYSTEM_ENV = {
   pairingToken: 'FNLOOM_PAIRING_TOKEN',
   supervised: 'FNLOOM_SUPERVISED',
   restartCode: 'FNLOOM_RESTART_CODE',
+  /** `true`: the hub reads what this process prints, so its logger marks the lines it prints (`LOG_MARK`). */
+  logMark: 'FNLOOM_LOG_MARK',
   /**
    * The hub's folder of store drivers: Postgres' and SQL Server's (`pg`, `tedious`, `tarn`), which it installs when
    * a store is placed in one, and SQLite's (`better-sqlite3`, `sqlite-vec`), the hub's own, linked in before it starts

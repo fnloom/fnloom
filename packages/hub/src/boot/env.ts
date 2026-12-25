@@ -135,8 +135,9 @@ export const modelEnv = env({
 export const logEnv = env({
   FNLOOM_LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info').describe('The lowest level that is logged.'),
   FNLOOM_LOG_JSON: z.boolean().default(false).describe('Log JSON lines instead of readable text.'),
-  FNLOOM_LOG_FILES: z.boolean().default(true).describe('Also write logs to daily files in the log folder.'),
-  FNLOOM_LOG_KEEP: z.number().int().min(1).default(7).describe('How many daily log files to keep.'),
+  FNLOOM_LOG_FILES: z.boolean().default(true).describe('Also write logs to daily files in the log folder, and each system\'s output to files in its systems folder. Off: a system\'s output is only in memory, and gone when the hub restarts.'),
+  FNLOOM_LOG_KEEP: z.number().int().min(1).default(7).describe('How many daily log files to keep, and how many days of each system\'s output.'),
+  FNLOOM_SYSTEM_LOG_MAX: z.number().int().min(4 * 1024 * 1024).default(100 * 1024 * 1024).describe('The most bytes of output kept for one system; its oldest go first.'),
 });
 
 /** Web push (VAPID). Keys are generated and stored when not given. */

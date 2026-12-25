@@ -12,9 +12,10 @@ import { action, attachment, context, hook, kind, mention, sectioner, sectionKey
 import { fn, handler, linear, steps } from '../fn.ts';
 import { g } from '../gin.ts';
 import { system } from '../system.ts';
-import { createLogger } from '@ayepi/log';
+import { createLogger, type Logger } from '@ayepi/log';
 import { MemoryKeyStore, serve, type RunningSystem } from './index.ts';
 import type { LinkTransport } from './link.ts';
+import { systemLogger } from './log.ts';
 import { FakeHub, TEST_USER } from './testing.ts';
 import { Deferred } from './wire.ts';
 
@@ -243,6 +244,26 @@ describe('connecting', () => {
     await vi.waitFor(() => { expect(system.status).toBe('connected'); });
     expect(hub.manifests).toHaveLength(1);
     expect(hub.hellos).toHaveLength(2);
+  });
+
+  it('sends what it logged while the hub was away once it is back, with when it was logged', async () => {
+    const hub = new FakeHub({ config: { folder: '/n' } });
+    let log: Logger | undefined;
+    let now = 1_000;
+    running = await serve(notes, impl(), { hub: 'ws://hub.test/link', state: 'unused', version: '1' }, hub.host({
+      now: () => now, logger: (sink) => { log = systemLogger({ level: 'debug', json: false, sink, console: 'none' }); return log; },
+    }));
+    log?.info('before.welcome');
+    await running.ready();
+    log?.info('while.up');
+    await vi.waitFor(() => { expect(hub.logs.map((line) => line.key)).toContain('while.up'); });
+    expect(hub.logs.find((line) => line.key === 'before.welcome')?.at).toBe(1_000);
+    expect(hub.logs.find((line) => line.key === 'while.up')).not.toHaveProperty('at');
+    now = 2_000;
+    hub.drop(30);
+    log?.info('while.down', { n: 1 });
+    now = 3_000;
+    await vi.waitFor(() => { expect(hub.logs.filter((line) => line.key === 'while.down')).toEqual([{ level: 'info', key: 'while.down', fields: { n: 1 }, at: 2_000 }]); });
   });
 
   it('says in its hello how many instances its system.json runs, and nothing without one', async () => {

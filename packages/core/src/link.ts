@@ -431,8 +431,21 @@ export type StateOwner = z.infer<typeof StateOwner>;
 export const Asker = z.object({ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo });
 export type Asker = z.infer<typeof Asker>;
 
+/**
+ * What an installed system's logger puts before each line it prints, when the hub asks it to (`FNLOOM_LOG_MARK`): this
+ * character, the line's number and this character again. The hub reads what the process prints, and so tells the lines
+ * it also gets over the link from the rest. The logger prints a mark with no number once, when it is made.
+ */
+export const LOG_MARK = '\u001e';
+
 /** A log line forwarded from a system. */
-export const LogLine = z.object({ level: z.enum(['debug', 'info', 'warn', 'error']), key: z.string(), fields: JsonObject });
+export const LogLine = z.object({
+  level: z.enum(['debug', 'info', 'warn', 'error']), key: z.string(), fields: JsonObject,
+  /** When it was logged, for one kept while the hub couldn't be reached. Absent: just now. */
+  at: Timestamp.optional(),
+  /** Its number among the lines the logger printed marked (`LOG_MARK`). */
+  seq: z.number().int().optional(),
+});
 export type LogLine = z.infer<typeof LogLine>;
 
 /** What can be done to a running run: stop it for good, or pause it to resume later. */

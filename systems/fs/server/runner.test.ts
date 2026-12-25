@@ -82,13 +82,13 @@ describe('the hosted runner', () => {
     await settle();
     const say = starter.started[0]?.command.onOutput;
     // a line split across pieces, other output, and "connecting" don't count
-    say?.('random.serving\n');
-    say?.(statusLine('connecting'));
+    say?.('random.serving\n', 'stdout');
+    say?.(statusLine('connecting'), 'stdout');
     const connected = statusLine('connected');
-    say?.(connected.slice(0, 20));
+    say?.(connected.slice(0, 20), 'stdout');
     await settle();
     expect(runner.status('random/main')?.state).toBe('starting');
-    say?.(connected.slice(20));
+    say?.(connected.slice(20), 'stdout');
     expect(await starting).toEqual({ state: 'connected' });
     const args = starter.started[0]?.command.args ?? [];
     expect(args[0]).toBe('--permission');
@@ -106,7 +106,7 @@ describe('the hosted runner', () => {
     const starting = runner.start('random/main', launch, 1_000);
     await settle();
     const started = starter.started[0]?.command;
-    started?.onOutput?.(statusLine('connected'));
+    started?.onOutput?.(statusLine('connected'), 'stdout');
     await starting;
     const args = started?.args ?? [];
     expect(args.some((arg) => arg.startsWith('--allow-fs-read=') && arg.includes('notes'))).toBe(true);
@@ -120,8 +120,8 @@ describe('the hosted runner', () => {
     expect(gates[0]?.allow).toEqual(['api.example.com', 'hub.local']);
 
     gates[0]?.refuse({ host: 'evil.example.net', port: 443 });
-    started?.onOutput?.('harness.network.refused 10.0.0.5:11434\n');
-    started?.onOutput?.("  code: 'ERR_ACCESS_DENIED',\n  permission: 'FileSystemRead',\n  resource: '/etc/passwd'\n}\n");
+    started?.onOutput?.('harness.network.refused 10.0.0.5:11434\n', 'stdout');
+    started?.onOutput?.("  code: 'ERR_ACCESS_DENIED',\n  permission: 'FileSystemRead',\n  resource: '/etc/passwd'\n}\n", 'stdout');
     expect(refusals).toEqual([
       { instance: launch.ref, rule: 'network', attempt: 'evil.example.net:443', detail: "random tried to reach evil.example.net, which its grants.network doesn't name" },
       { instance: launch.ref, rule: 'network', attempt: '10.0.0.5:11434', detail: "random tried to reach 10.0.0.5, which its grants.network doesn't name" },
@@ -145,16 +145,16 @@ describe('the hosted runner', () => {
     const { starter, runner } = setup();
     const starting = runner.start('random/main', launch, 1_000);
     await settle();
-    starter.started[0]?.command.onOutput?.(statusLine('connected'));
+    starter.started[0]?.command.onOutput?.(statusLine('connected'), 'stdout');
     await starting;
     starter.started[0]?.process.end({ code: 1, output: 'crash 1' });
     await settle();
     expect(starter.started).toHaveLength(2);
     // the old process's lines don't count for the new one
-    starter.started[0]?.command.onOutput?.(statusLine('connected'));
+    starter.started[0]?.command.onOutput?.(statusLine('connected'), 'stdout');
     await settle();
     expect(runner.status('random/main')?.state).toBe('starting');
-    starter.started[1]?.command.onOutput?.(statusLine('connected'));
+    starter.started[1]?.command.onOutput?.(statusLine('connected'), 'stdout');
     await settle();
     expect(runner.status('random/main')).toMatchObject({ state: 'connected', restartsLastHour: 1 });
     starter.started[1]?.process.end({ code: 1, output: 'crash 2' });

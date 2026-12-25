@@ -33,6 +33,7 @@ import RemoveDialog from '../components/RemoveDialog.vue';
 import InstanceList from '../components/InstanceList.vue';
 import type { PackageOptions } from '../state/packages.ts';
 import LoadState from '../components/LoadState.vue';
+import LogFilters from '../components/LogFilters.vue';
 import LogView from '../components/LogView.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ConnectSetup from '../components/ConnectSetup.vue';
@@ -350,9 +351,15 @@ async function act(action: SystemAction, version?: string, keepStore?: boolean):
           <UiEmpty v-if="reviews.refusals.items.value.length === 0" icon="shield" title="No refusals" body="The hub hasn't refused anything it tried." />
           <UiButton v-if="reviews.refusals.hasMore.value" class="more" variant="ghost" size="sm" :loading="reviews.refusals.loadingMore.value" @click="reviews.refusals.more()">Show more</UiButton>
         </LoadState>
-        <LoadState v-else :loading="store.logs.loading.value" :problem="store.logs.problem.value" :ready="store.logs.value.value !== undefined" :empty="false" @retry="store.followLogs()">
-          <LogView :lines="store.logs.value.value ?? []" />
-        </LoadState>
+        <div v-else class="output-tab">
+          <LogFilters :key="name ?? ''" :model-value="store.logFilter.value" :instances="single ? [] : (view?.instances ?? []).filter((i) => i.status !== 'removed').map((i) => i.instance)" @update:model-value="store.followLogs($event)" />
+          <LoadState :loading="store.logs.loading.value" :problem="store.logs.problem.value" :ready="store.logs.value.value !== undefined" :empty="false" @retry="store.followLogs()">
+            <LogView
+              :lines="store.logs.value.value ?? []" :before="store.logsBefore.value" :reading="store.readingLogs.busy.value" :problem="store.readingLogs.problem.value"
+              :filtered="Object.values(store.logFilter.value).some((value) => value !== undefined)" @older="store.olderLogs()"
+            />
+          </LoadState>
+        </div>
       </template>
     </LoadState>
     <InstallDialog
@@ -377,6 +384,7 @@ async function act(action: SystemAction, version?: string, keepStore?: boolean):
 .switch-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding-left: var(--space-4); }
 .more { justify-self: start; margin-top: var(--space-2); }
 .config-tab { display: grid; gap: var(--space-4); }
+.output-tab { display: grid; gap: var(--space-3); min-width: 0; }
 .storage-tab { display: grid; gap: var(--space-4); min-width: 0; }
 .storage-tab > :first-child:not(:only-child) { max-width: 320px; }
 .search-fns { display: inline-flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); font-size: var(--text-sm); }

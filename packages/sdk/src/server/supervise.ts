@@ -5,6 +5,7 @@
  */
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { backoff } from '@ayepi/core/retry';
 import type { RestartPolicy, SystemPackageManifest } from '@fnloom/core';
 import { z } from 'zod';
@@ -81,8 +82,8 @@ export interface ProcessCommand {
   readonly cwd?: string | undefined;
   /** Set on top of the scrubbed environment (the instance's identity, `SYSTEM_ENV`, goes here). */
   readonly env?: Readonly<Record<string, string>> | undefined;
-  /** Called with each piece of what it prints (stdout and stderr) as it comes; pieces may split lines. */
-  readonly onOutput?: ((text: string) => void) | undefined;
+  /** Called with each piece it prints; pieces may split lines. */
+  readonly onOutput?: ((text: string, stream: 'stdout' | 'stderr') => void) | undefined;
 }
 
 /** How a process ended. */
@@ -190,13 +191,17 @@ export class NodeStarter implements ProcessStarter {
       windowsHide: true,
     });
     let output = '';
-    const keep = (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      output = (output + text).slice(-outputTail);
-      command.onOutput?.(text);
+    const keep = (stream: 'stdout' | 'stderr') => {
+      // a character may be split between two pieces
+      const decoder = new StringDecoder('utf8');
+      return (chunk: Buffer) => {
+        const text = decoder.write(chunk);
+        output = (output + text).slice(-outputTail);
+        command.onOutput?.(text, stream);
+      };
     };
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
+    child.stdout.on('data', keep('stdout'));
+    child.stderr.on('data', keep('stderr'));
     const exited = new Promise<ProcessExit>((done) => {
       child.once('error', (error) => { done({ code: -1, output: `${output}\n${error.message}`.slice(-outputTail) }); });
       child.once('exit', (code, signal) => { done({ code: code ?? (signal === null ? 0 : 1), output }); });

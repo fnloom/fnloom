@@ -137,8 +137,9 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
       store: hub.store, bus: hub.bus, remoteBus: context.remoteBus, log: hub.log, clock: hub.clock, peers: context.peers, tokens: context.systemTokens,
       settings: {
         hub: hub.settings.hubEnv, link: hub.settings.linkEnv, packaging: hub.settings.packagingEnv, model: hub.settings.modelEnv, index: hub.settings.indexEnv,
-        search: hub.settings.storeEnv, review: hub.settings.reviewEnv,
+        search: hub.settings.storeEnv, review: hub.settings.reviewEnv, logs: hub.settings.logEnv,
       },
+      mask: context.vaultGuard === undefined ? undefined : (text) => context.vaultGuard?.maskText(text, 'system.output') ?? text,
       launcher: seams.launcher ?? new NodeStarter({ baseEnv: process.env, nodeArgs: process.execArgv, outputTail: hub.settings.linkEnv.FNLOOM_PROCESS_OUTPUT_TAIL }),
       ...(seams.installer === undefined ? {} : { installer: seams.installer }),
       content: () => hub.api.content,

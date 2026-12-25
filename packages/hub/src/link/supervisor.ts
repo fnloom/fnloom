@@ -42,6 +42,8 @@ import type { StoreConfigService } from './config.ts';
 import type { SystemGrantGuard } from './grants.ts';
 import type { InstallInput, LinkService, PairingService, Supervisor } from './index.ts';
 import { KEY_FILE, makeKeyPair, randomToken } from './keys.ts';
+import type { ProcessOutput, SystemOutput } from './output.ts';
+import { withoutMarks } from './printed.ts';
 import { packageHome, type Installer, type SystemPackage } from './process.ts';
 import type { InstanceKeeper } from './status.ts';
 import type { StoreDrivers } from '../stores/drivers.ts';
@@ -128,6 +130,8 @@ export interface SupervisorOptions {
    * lists are linked into the drivers folder when its own folder has none (a built system an extension carries).
    */
   readonly drivers?: Pick<StoreDrivers, 'ensureSqlite'>;
+  /** Where what a process prints is kept (`output.ts`). */
+  readonly output?: Pick<SystemOutput, 'process'> | undefined;
 }
 
 /** One running process. */
@@ -386,13 +390,14 @@ export class ProcessSupervisor implements Supervisor {
     const gate = this.#options.network.gate(await this.#allowed(ref), (refusal) => { this.#refusedHost(ref, refusal.host, `${refusal.host}:${String(refusal.port)}`); });
     const url = await gate.start();
     let process: SupervisedProcess;
+    const printed = this.#options.output?.process(ref);
     try {
-      process = this.#options.launcher.launch(this.#guarded(installed.command, url, ref));
+      process = this.#options.launcher.launch(this.#guarded(installed.command, url, ref, printed));
     } catch (error) {
       await gate.close();
       throw error;
     }
-    const handled = process.exited.then((exit) => this.#exited(ref, exit)).catch((error: unknown) => {
+    const handled = process.exited.then((exit) => { printed?.exited(exit.code); return this.#exited(ref, exit); }).catch((error: unknown) => {
       this.#options.log.error('supervisor.exit.failed', { system: ref.system, instance: ref.instance, error: messageOf(error) });
     });
     this.#running.set(key, { ref, process, gate, handled, stopping: false });
@@ -458,7 +463,7 @@ export class ProcessSupervisor implements Supervisor {
     await running?.gate.close();
     const installed = await this.#installed(ref);
     if (installed === undefined) { return; }
-    const lastExit = { code: exit.code, at: clock(), output: exit.output };
+    const lastExit = { code: exit.code, at: clock(), output: withoutMarks(exit.output) };
     const fields = { system: ref.system, instance: ref.instance, version: installed.version };
     const decision = this.#crashes.decide(key, installed.restart, exit, running?.stopping !== false);
     switch (decision.action) {
@@ -523,13 +528,14 @@ export class ProcessSupervisor implements Supervisor {
 
   /**
    * An installed command as it is launched: pointed at its proxy (the hub direct), with the socket guard preloaded when
-   * it runs on Node, and what it prints read for the guard's refusal lines.
+   * it runs on Node, and what it prints read for the guard's refusal lines and kept as its output.
    */
-  #guarded(command: InstalledSystem['command'], url: string, ref: InstanceRef): ProcessCommand {
-    let partial = '';
-    const onOutput = (text: string): void => {
-      const lines = (partial + text).split(/\r?\n/);
-      partial = lines.pop() ?? '';
+  #guarded(command: InstalledSystem['command'], url: string, ref: InstanceRef, printed: ProcessOutput | undefined): ProcessCommand {
+    const partial = { stdout: '', stderr: '' };
+    const onOutput = (text: string, stream: 'stdout' | 'stderr'): void => {
+      printed?.text(text, stream);
+      const lines = (partial[stream] + text).split(/\r?\n/);
+      partial[stream] = lines.pop() ?? '';
       for (const line of lines) {
         const target = refusedOfLine(line);
         if (target !== undefined) { this.#refusedHost(ref, target.replace(/:\d+$/, ''), target); }
@@ -537,7 +543,7 @@ export class ProcessSupervisor implements Supervisor {
     };
     const drivers = this.#options.settings.storeDrivers;
     // the drivers folder is told at each launch, so instances installed before it existed find it too
-    const env = { ...command.env, ...(drivers === undefined ? {} : { [SYSTEM_ENV.storeDrivers]: resolve(drivers) }), ...guardedEnv(url, [this.#hub]) };
+    const env = { ...command.env, ...(printed === undefined ? {} : { [SYSTEM_ENV.logMark]: 'true' }), ...(drivers === undefined ? {} : { [SYSTEM_ENV.storeDrivers]: resolve(drivers) }), ...guardedEnv(url, [this.#hub]) };
     return { ...command, env, onOutput };
   }
 

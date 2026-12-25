@@ -161,7 +161,7 @@ export function hubReads(hub: HubServices): HubReads {
     system_fns: (data) => catalog.fns({ system: data.system }),
     system_logs: (data, who) => {
       adminOnly(who, 'a system\'s output');
-      return Promise.resolve(hub.link.output.tail(data.system, data.limit ?? LOG_LINES));
+      return hub.link.output.read(data, data.limit ?? LOG_LINES);
     },
     model_roles: () => hub.models.roles.list(),
   };

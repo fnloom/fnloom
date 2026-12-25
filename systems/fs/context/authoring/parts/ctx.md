@@ -7,7 +7,7 @@ summary: "The run context: logging, models, files, resources, state and calls."
 question: "What can a fn do with its run context (ctx)?"
 when: "When a fn needs its run context: logging, models, files, resources, state, calls, or changing a finished run's result."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-24"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.calling"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -73,7 +73,9 @@ Every implementation gets a context (`ctx`) typed by what it implements.
 - `ctx.types.definitions(names)`: named types of any system, with what they reference.
 - `ctx.attach(attachmentRef, data, title)` and `ctx.link(link)`: add to the assistant message.
 - `ctx.setting(settingRef)`: the effective value of a setting for the run's person.
-- `ctx.log`: structured logs, `ctx.log.info('notes.added', { id })`.
+- `ctx.log`: structured logs, `ctx.log.info('notes.added', { id })`. The hub saves them with the run they came from, for
+  admins (the system's **Output** tab) and `hub/system_logs`; lines logged while the hub can't be reached are sent once it
+  can. What an installed system prints itself (`console.log`, a crash's stack) is saved too, but with no run or key.
 - `ctx.instance`, `ctx.dataDir`, `ctx.cacheDir`: which instance this is and its folders (**Config, events, lifecycle and
   data**).
 

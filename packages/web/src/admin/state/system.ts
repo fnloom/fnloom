@@ -9,14 +9,19 @@ import { ref, shallowRef } from 'vue';
 import type { UserEvents } from '../../api/notifications.ts';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi, SystemLogEvents } from '../api.ts';
-import type { OutputLine } from '@fnloom/core';
+import { outputFits, type OutputLine, type SystemLogsQuery } from '@fnloom/core';
 import type { SystemAction } from '../logic/systems.ts';
 
 type SystemApi = Pick<AdminApi,
   'system' | 'systemFns' | 'systemLogs' | 'configureSystem' | 'enableSystem' | 'switchItem' | 'startSystem' | 'stopSystem' | 'restartSystem' | 'upgradeSystem' | 'reimport' | 'removeSystem'>;
 
-/** The most output lines kept on the page. */
+/** How many output lines are read at a time, and kept on the page until older ones are asked for. */
 export const LOG_LINES = 1_000;
+/** The most output lines kept on the page once older ones are shown. */
+export const LOG_LINES_MOST = 10_000;
+
+/** What the output is narrowed to. */
+export type LogFilter = Pick<SystemLogsQuery, 'level' | 'text' | 'instance'>;
 
 /** Why a restart from the admin pages happened, as the hub (and a hosted system's host) records it. */
 export const RESTART_REASON = 'Restarted by an admin from its page';
@@ -39,6 +44,10 @@ export class SystemStore {
   readonly view = new Loaded<SystemView>();
   readonly fns = new Loaded<readonly FnRecord[]>();
   readonly logs = new Loaded<readonly OutputLine[]>();
+  readonly logFilter = shallowRef<LogFilter>({});
+  /** Whether lines from before the ones shown may be saved. */
+  readonly logsBefore = ref(false);
+  readonly readingLogs = new Task();
   readonly config = new Task();
   readonly enabling = new Task();
   /** Switching one fn. */
@@ -72,6 +81,8 @@ export class SystemStore {
     this.view.reset();
     this.fns.reset();
     this.logs.reset();
+    this.logFilter.value = {};
+    this.logsBefore.value = false;
   }
 
   async loadFns(): Promise<void> {
@@ -99,15 +110,32 @@ export class SystemStore {
     return true;
   }
 
-  /** Fetch the end of the output and add new lines as they come. */
-  async followLogs(): Promise<void> {
+  /** Fetch the end of the output, narrowed, and add new lines that fit as they come. */
+  async followLogs(filter: LogFilter = this.logFilter.value): Promise<void> {
     const name = this.name.value;
     if (name === undefined) { return; }
+    this.logFilter.value = filter;
     this.#stopLogs ??= this.#logEvents(name, (line) => {
+      if (!outputFits(line, this.logFilter.value)) { return; }
       const lines = this.logs.value.value ?? [];
-      this.logs.set([...lines, line].slice(-LOG_LINES));
+      this.logs.set([...lines, line].slice(lines.length > LOG_LINES ? -LOG_LINES_MOST : -LOG_LINES));
     });
-    await this.logs.load(() => this.#api.systemLogs.call({ system: name, limit: LOG_LINES }), "Couldn't load this system's output.");
+    await this.logs.load(() => this.#api.systemLogs.call({ system: name, limit: LOG_LINES, ...filter }), "Couldn't load this system's output.");
+    this.logsBefore.value = (this.logs.value.value?.length ?? 0) >= LOG_LINES;
+  }
+
+  /** Read the lines before the ones shown. */
+  async olderLogs(): Promise<void> {
+    const name = this.name.value;
+    const first = this.logs.value.value?.[0];
+    if (name === undefined || first === undefined) { return; }
+    const filter = this.logFilter.value;
+    const result = await this.readingLogs.run(() => this.#api.systemLogs.call({ system: name, limit: LOG_LINES, ...filter, until: first.at }), "Couldn't load older output.");
+    // another system or filter was picked meanwhile
+    if (!result.ok || this.name.value !== name || this.logFilter.value !== filter) { return; }
+    const all = [...result.value, ...(this.logs.value.value ?? [])];
+    this.logs.set(all);
+    this.logsBefore.value = result.value.length >= LOG_LINES && all.length < LOG_LINES_MOST;
   }
 
   unfollowLogs(): void {

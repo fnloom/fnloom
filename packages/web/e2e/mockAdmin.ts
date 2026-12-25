@@ -12,7 +12,7 @@ import {
   type Policy, type PriorityRule, ProviderSettings, type ProviderEdit, type ProviderView, type ResolvedLimits, type ResourceRead, type ResourceRecord, type ResourceUri, type Run, type SystemStatus, type SystemView,
   type UserEvent,
 } from '@fnloom/core';
-import type { BudgetView, OutputLine, ModelInfo, RuleRef } from '@fnloom/core';
+import { outputFits, type BudgetView, type OutputLine, type ModelInfo, type RuleRef, type SystemLogsQuery } from '@fnloom/core';
 import type { LlmFilter, ResourceFilter, RunFilter } from './mockQuery.ts';
 import {
   actor, budget, category, fnRecord, installed, logLine, model, pairing, policy, priorityRule, resourceRecord, settingValue, settingView, systemCounts, systemView,
@@ -254,8 +254,8 @@ export class MockAdmin {
     }));
   }
 
-  output(name: SystemName, limit: number | undefined): OutputLine[] {
-    return (this.logs.get(name) ?? []).slice(-(limit ?? 500));
+  output(query: SystemLogsQuery): OutputLine[] {
+    return (this.logs.get(query.system) ?? []).filter((line) => outputFits(line, query)).slice(-(query.limit ?? 500));
   }
 
   /** Add a provider or change the saved one: keys kept as their last four, a key left out keeps the saved one. */

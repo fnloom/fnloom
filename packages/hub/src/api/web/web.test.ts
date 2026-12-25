@@ -904,7 +904,7 @@ describe('admin reads', () => {
   it('shows a system\'s output and its fns', async () => {
     const lines = [{ at: 1, stream: 'stdout' as const, text: 'info fs.ready' }];
     const { web, as } = await signedIn({
-      link: { output: { tail: (_system, limit) => lines.slice(0, limit) } },
+      link: { output: { read: (_query, limit) => Promise.resolve(lines.slice(0, limit)) } },
       catalog: { fns: () => Promise.resolve([]) },
     });
     await expect(web.client.call('systemLogs', { system: SystemName.parse('fs') }, as)).resolves.toEqual(lines);
