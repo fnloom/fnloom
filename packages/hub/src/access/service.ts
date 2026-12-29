@@ -13,6 +13,7 @@ import {
 import type { EventBus } from '../bus.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { allRows, PAGE } from '../store/rows.ts';
+import { actingAsHub } from '../store/acting.ts';
 import { ACCESS_GENERATION } from '../store/context-tree.ts';
 import { accessRowsFor, letsInSharing, treeGroupsIn, type Viewer, type ViewerRules } from '../store/visibility.ts';
 import type { HubStore } from '../store/index.ts';
@@ -57,7 +58,16 @@ export class StoreAccessService implements AccessService {
     return { multiUser: (await this.#deps.store.table('actors').count({ kind: 'user', disabled: false })) > 1 };
   }
 
-  async scope(actor: ActorId): Promise<AccessScope> {
+  /**
+   * A person's scope, worked out as the hub (`actingAsHub`) even when a person's read asks for it (every list does): the
+   * rules, groups and tree it reads are the hub's own, and so is the bookkeeping it is kept by (the access generation in
+   * the store's `_hub` rows), which a database that keeps rows apart by person never lets a person's read see.
+   */
+  scope(actor: ActorId): Promise<AccessScope> {
+    return actingAsHub(() => this.#scope(actor));
+  }
+
+  async #scope(actor: ActorId): Promise<AccessScope> {
     const [person, groups] = await Promise.all([this.#deps.store.table('actors').get(actor), this.#groups(actor)]);
     const admin = person?.kind === 'user' && person.role === 'admin';
     const base: Viewer = { actor, groups: [...groups], admin };
