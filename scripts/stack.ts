@@ -28,6 +28,7 @@ import { signIn, waitFor, type Credentials, type SignedIn } from './hub-client.t
 import { clearHandovers, LauncherControl, readHandovers, type HubSlot } from './launcher/control.ts';
 import { FrontDoor, loadProxyKey } from './launcher/front-door.ts';
 import { LauncherHubs, resumeHandover } from './launcher/instances.ts';
+import { newerRuntime } from '../packages/hub/src/updates/installed-runtime.ts';
 import { isVerified, readCurrent, runtimeLaunch, type RuntimeLaunch } from '../packages/hub/src/updates/stage.ts';
 import { controlAddress } from '../packages/hub/src/updates/wire.ts';
 
@@ -670,11 +671,15 @@ async function updatableHub(options: {
   });
   const control = new LauncherControl({ data: options.data, slot: hubs, log: options.log, ownVersion: options.own.version });
   await control.start(address);
-  // the runtime an update installed, when it is there and verified; else this package's own hub
+  // the runtime an update installed, when it is there, verified and not older than this package; else this package's own hub
   const installed = readCurrent(options.data);
   let launch: RuntimeLaunch | undefined;
   if (installed !== undefined && installed.path !== '' && isVerified(installed.path, installed.manifestSha256)) {
-    try { launch = runtimeLaunch(installed.path); } catch (error) { options.log('launcher.runtime.unusable', { path: installed.path, error: String(error) }); }
+    if (!newerRuntime(installed.version, options.own.version, true)) {
+      options.log('launcher.runtime.older', { path: installed.path, version: installed.version, own: options.own.version });
+    } else {
+      try { launch = runtimeLaunch(installed.path); } catch (error) { options.log('launcher.runtime.unusable', { path: installed.path, error: String(error) }); }
+    }
   }
   // a handover the launcher before this one was in the middle of is finished or undone first (`handover.json`)
   let adopted = false;
