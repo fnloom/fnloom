@@ -4,7 +4,9 @@ import {
   ApprovalId, AuthSessionId, BudgetRule, DeliveryId, HandlerCallId, MessageId, TurnId, NotificationId, PairingId, QualifiedName, RunId, SessionId, SystemName, ActorId, type Approval, type SessionSummary,
 } from '@fnloom/core';
 import { MemoryEventBus } from '../bus/memory.ts';
-import { BusEventRelay, Listeners } from './events.ts';
+import { BusEventRelay, Listeners, relaySees } from './events.ts';
+import { StoreAccessService } from '../access/service.ts';
+import { FixtureCatalog } from '../chat/testing.ts';
 import { VaultGuard } from '../vault/guard.ts';
 import type { WebEmit } from './index.ts';
 import { settle, testStore } from '../testing.ts';
@@ -85,6 +87,48 @@ describe('BusEventRelay', () => {
     bus.publish('system.status', { system: SystemName.parse('fs'), status: 'connected' });
     await settle();
     expect(shapes(sent)).toEqual([['user', { user: ann }, 'system'], ['user', { user: ann }, 'capabilities']]);
+  });
+
+  it('tells a fn\'s numbers and a context item\'s change only to the people who may see them', async () => {
+    const bus = new MemoryEventBus(() => undefined);
+    const sent: unknown[][] = [];
+    const store = await testStore();
+    for (const [id, role] of [[admin, 'admin'], [ann, 'member'], [bo, 'member']] as const) {
+      await store.table('actors').insert({ id, kind: 'user', name: id, about: '', email: `${id}@example.com`, role, createdAt: 1, disabled: false });
+    }
+    const catalog = new FixtureCatalog();
+    const mine = catalog.addFn('code', { name: 'my_report' }).name;
+    const open = catalog.addFn('code', { name: 'weather' }).name;
+    const notes = catalog.addContext('memory', { name: 'ann_notes' }).name;
+    const access = new StoreAccessService({ store, bus, clock: () => 1, catalog, hubActor: ActorId.parse('act_hub'), gate: () => Promise.resolve({ fn: () => undefined }), systemOf: () => undefined });
+    await access.own({ kind: 'fn', fn: mine }, ann, { visibility: 'private', with: [] });
+    await access.own({ kind: 'context', context: notes }, ann, { visibility: 'private', with: [] });
+    const relay = new BusEventRelay({ bus, store, sees: () => relaySees({ access, catalog }) });
+    relay.start((name, ...args) => { sent.push([name, ...args]); }, { close: () => undefined });
+    for (const [user, id] of [[ann, '1'], [bo, '2'], [admin, '3']] as const) { relay.listen(socket().conn, { user, session: signIn(id) }); }
+    const stats = { outcomes: { done: 3, 'invalid-input': 0, failed: 0, cancelled: 0 }, averageCost: 0.25, averageTime: 40, tokens: 9 };
+    bus.publish('fn.stats', { fn: mine, system: SystemName.parse('code'), stats });
+    bus.publish('fn.stats', { fn: open, system: SystemName.parse('code'), stats });
+    bus.publish('context.changed', { name: notes });
+    // a context item that is gone is named to admins only
+    bus.publish('context.changed', { name: QualifiedName.parse('memory/removed') });
+    await settle();
+    const heard = (user: ActorId) => sent.filter(([, params]) => JSON.stringify(params) === JSON.stringify({ user })).map(([, , data]) => JSON.stringify(data));
+    expect(heard(bo)).toEqual([JSON.stringify({ type: 'fn', fn: open, system: 'code', stats })]);
+    expect(heard(ann)).toHaveLength(3);
+    expect(heard(ann).join()).not.toContain('removed');
+    expect(heard(admin)).toHaveLength(4);
+  });
+
+  it('tells no one a fn\'s numbers before the hub can say who may see it', async () => {
+    const bus = new MemoryEventBus(() => undefined);
+    const sent: unknown[][] = [];
+    const relay = new BusEventRelay({ bus, store: await testStore(), sees: () => undefined });
+    relay.start((name, ...args) => { sent.push([name, ...args]); }, { close: () => undefined });
+    relay.listen(socket().conn, { user: ann, session: signIn('1') });
+    bus.publish('context.changed', { name: QualifiedName.parse('memory/notes') });
+    await settle();
+    expect(sent).toEqual([]);
   });
 
   it('relays session events to the session', async () => {

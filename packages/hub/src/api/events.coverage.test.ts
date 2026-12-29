@@ -29,6 +29,7 @@ function recording(): { audience: WebAudience; heard: Array<[string, string]> } 
       session: (id, event) => { heard.push([`session:${id}`, typeOf(event)]); },
       people: (users, event) => { heard.push([`people:${users.join(',')}`, typeOf(event)]); },
       everyone: (event) => { heard.push(['everyone', typeOf(event)]); },
+      seeing: (_may, event) => { heard.push(['seeing', typeOf(event)]); return Promise.resolve(); },
       admins: (event) => { heard.push(['admins', typeOf(event)]); return Promise.resolve(); },
       leave: (user, id) => { heard.push([`leave:${user}`, id]); },
     },
@@ -105,7 +106,7 @@ describe('ROUTES', () => {
     route('context.source', { source: 'csr_1', group: 'g', change: {}, to: [ann, bo] }, audience);
     expect(heard).toEqual([
       ['people:act_ann', 'notification'], ['everyone', 'system'], ['everyone', 'capabilities'], ['admins', 'pairing'], ['everyone', 'identity'], ['everyone', 'capabilities'],
-      ['everyone', 'fn'], ['everyone', 'resource'], ['everyone', 'context'], ['people:act_bo', 'trace'], ['people:act_ann,act_bo', 'source'],
+      ['seeing', 'fn'], ['everyone', 'resource'], ['seeing', 'context'], ['people:act_bo', 'trace'], ['people:act_ann,act_bo', 'source'],
     ]);
   });
 
