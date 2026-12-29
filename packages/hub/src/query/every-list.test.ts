@@ -7,7 +7,7 @@
  */
 import { ApiError } from '@ayepi/core';
 import {
-  IDS, LIST_FIELDS, QualifiedName, ResourceUri, SessionId, SystemName, type ActorId, type ListName, type ModelCall, type Notification, type ResourceRecord, type Session,
+  IDS, LIST_FIELDS, LIST_NAMES, QualifiedName, ResourceUri, SessionId, SystemName, type ActorId, type ListName, type ModelCall, type Notification, type ResourceRecord, type Session,
 } from '@fnloom/core';
 import { context, fn, g, kind, system, type } from '@fnloom/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ import { bumpAccessGeneration } from '../store/context-tree.ts';
 import { RecordingBus } from '../testing.ts';
 import { queryEnv } from './env.ts';
 import { HubQuery } from './service.ts';
-import { listSources } from './sources.ts';
+import { listSources, type ListRows } from './sources.ts';
 
 const q = (name: string): QualifiedName => QualifiedName.parse(name);
 
@@ -64,36 +64,35 @@ const keptFile = (owner: ActorId): ResourceRecord => {
 };
 const systemFile = ResourceUri.parse('file:///notes/a.md');
 
-/** What a list shows each viewer: every row it has (`all`), or a member's own (the ids an item is read by), or refused to a member. */
-interface Case {
-  /** The ids of the items, to compare who sees what. */
-  readonly id: (item: never) => string;
+/** What a list shows each viewer: an admin's rows, and a member's own, every row, or a refusal. */
+interface Case<L extends ListName> {
+  /** An item's id, to compare who sees what. */
+  readonly id: (item: ListRows[L]) => string;
   /** A member: refused (an admin's list), or the rows they see. */
   readonly member: 'refused' | readonly string[] | ((all: readonly string[]) => readonly string[]);
   /** Rows an admin sees (of every list kept per person, their own). */
   readonly admin: readonly string[];
 }
 
-const by = <T>(read: (item: T) => string) => read as (item: never) => string;
 /** The rows of everyone's that a member sees too (none of them per person). */
 const everyone = (all: readonly string[]): readonly string[] => all;
 
-const CASES: { readonly [L in ListName]: Case } = {
-  resources: { id: by((r: ResourceRecord) => r.uri), admin: [systemFile, keptFile(bo).uri, keptFile(cy).uri], member: [systemFile, keptFile(bo).uri] },
-  fns: { id: by((f: { name: string }) => f.name), admin: ['notes/keep', 'notes/read'], member: 'refused' },
-  runs: { id: by((r: { id: string }) => r.id), admin: ['run_bo', 'run_cy'], member: ['run_bo'] },
-  modelCalls: { id: by((c: { id: string }) => c.id), admin: ['mdl_bo', 'mdl_cy'], member: ['mdl_bo'] },
-  llmCalls: { id: by((c: { id: string }) => c.id), admin: ['llm_1'], member: 'refused' },
+const CASES: { readonly [L in ListName]: Case<L> } = {
+  resources: { id: (r) => r.uri, admin: [systemFile, keptFile(bo).uri, keptFile(cy).uri], member: [systemFile, keptFile(bo).uri] },
+  fns: { id: (f) => f.name, admin: ['notes/keep', 'notes/read'], member: 'refused' },
+  runs: { id: (r) => r.id, admin: ['run_bo', 'run_cy'], member: ['run_bo'] },
+  modelCalls: { id: (c) => c.id, admin: ['mdl_bo', 'mdl_cy'], member: ['mdl_bo'] },
+  llmCalls: { id: (c) => c.id, admin: ['llm_1'], member: 'refused' },
   // everyone's chats list is their own and those shared with them, an admin's too
-  sessions: { id: by((s: { id: string }) => s.id), admin: [chatOf(ada)], member: [chatOf(bo)] },
-  contexts: { id: by((c: { name: string }) => c.name), admin: ['notes/guide'], member: everyone },
-  notifications: { id: by((n: { id: string }) => n.id), admin: ['ntf_ada'], member: ['ntf_bo'] },
-  systems: { id: by((s: { name: string }) => s.name), admin: ['notes'], member: 'refused' },
-  types: { id: by((t: { name: string }) => t.name), admin: ['notes/Note'], member: everyone },
-  graph: { id: by((n: { id: string }) => n.id), admin: ['fn:notes/read', 'fn:notes/keep', 'kind:notes/saved', 'type:notes/Note', 'context:notes/guide', 'system:notes'], member: everyone },
-  users: { id: by((a: { id: string }) => a.id), admin: [ada, bo, cy], member: 'refused' },
-  groups: { id: by((a: { id: string }) => a.id), admin: [team], member: 'refused' },
-  models: { id: by((m: { id: string }) => m.id), admin: [], member: 'refused' },
+  sessions: { id: (c) => c.id, admin: [chatOf(ada)], member: [chatOf(bo)] },
+  contexts: { id: (c) => c.name, admin: ['notes/guide'], member: everyone },
+  notifications: { id: (n) => n.id, admin: ['ntf_ada'], member: ['ntf_bo'] },
+  systems: { id: (v) => v.name, admin: ['notes'], member: 'refused' },
+  types: { id: (t) => t.name, admin: ['notes/Note'], member: everyone },
+  graph: { id: (n) => n.id, admin: ['fn:notes/read', 'fn:notes/keep', 'kind:notes/saved', 'type:notes/Note', 'context:notes/guide', 'system:notes'], member: everyone },
+  users: { id: (a) => a.id, admin: [ada, bo, cy], member: 'refused' },
+  groups: { id: (a) => a.id, admin: [team], member: 'refused' },
+  models: { id: (m) => `${m.provider} ${m.id}`, admin: [], member: 'refused' },
 };
 
 let rig: LinkRig;
@@ -137,12 +136,13 @@ beforeEach(async () => {
 afterEach(() => rig.stop());
 
 /** A list's whole page of ids for a viewer, every page read. */
-async function ids(list: ListName, viewer: typeof admin | typeof member): Promise<string[]> {
+async function ids<L extends ListName>(list: L, viewer: typeof admin | typeof member): Promise<string[]> {
   const out: string[] = [];
+  const id: Case<L>['id'] = CASES[list].id;
   let cursor: string | undefined;
   do {
     const page = await lists.page(list, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }, viewer);
-    out.push(...page.items.map((item) => CASES[list].id(item as never)));
+    out.push(...page.items.map(id));
     cursor = page.cursor;
   } while (cursor !== undefined);
   return out.sort();
@@ -157,10 +157,11 @@ const refused = (error: unknown): boolean => error instanceof ApiError && error.
 
 describe('every list, as a member and as an admin', () => {
   it('has a case for each list', () => {
-    expect(Object.keys(CASES).sort()).toEqual(Object.keys(LIST_FIELDS).sort());
+    expect(Object.keys(CASES).sort()).toEqual([...LIST_NAMES].sort());
+    expect([...LIST_NAMES].sort()).toEqual(Object.keys(LIST_FIELDS).sort());
   });
 
-  for (const list of Object.keys(LIST_FIELDS) as ListName[]) {
+  for (const list of LIST_NAMES) {
     it(`${list}: an admin reads every row, a member theirs or a refusal, and both its values`, async () => {
       const how = CASES[list];
       const all = await ids(list, admin);

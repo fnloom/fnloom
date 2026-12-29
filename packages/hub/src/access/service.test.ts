@@ -57,7 +57,6 @@ describe('visibility', () => {
   it('works a scope out as the hub, even inside a person\'s read: its bookkeeping is no person\'s to read', async () => {
     const { access, store } = await world();
     const meta = store.meta;
-    if (meta === undefined) throw new Error('the test store keeps bookkeeping rows');
     const readers: unknown[] = [];
     const get = meta.get.bind(meta);
     meta.get = (key) => { readers.push(acting()); return get(key); };
