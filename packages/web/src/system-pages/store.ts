@@ -7,6 +7,7 @@ import type { SystemName, SystemPageView, UserEvent } from '@fnloom/core';
 import type { HubClient } from '@fnloom/sdk';
 import { computed } from 'vue';
 import type { UserEvents } from '../api/notifications.ts';
+import { coalesced } from '../state/coalesce.ts';
 import { Loaded } from '../state/loaded.ts';
 import type { SystemPagesApi } from './api.ts';
 import { pageNav } from './logic.ts';
@@ -40,6 +41,8 @@ export class SystemPagesStore {
     await this.list.load(() => this.#deps.api.systemPages.call({}), 'Couldn’t load the systems’ pages.', quiet);
   }
 
+  readonly #refreshSoon = coalesced(() => { void this.refresh(); });
+
   /** Read them again quietly, past the caller's cache: after the hub says what's offered changed, or a reconnect. */
   async refresh(): Promise<void> {
     this.#deps.api.systemPages.invalidate();
@@ -55,6 +58,7 @@ export class SystemPagesStore {
   stop(): void {
     this.#stop?.();
     this.#stop = undefined;
+    this.#refreshSoon.cancel();
   }
 
   /** Forget them (signed out). */
@@ -70,6 +74,7 @@ export class SystemPagesStore {
 
   #onEvent(event: UserEvent): void {
     // a system coming, going or changing status, and anything that changes what is offered, says so this way
-    if (event.type === 'capabilities') { void this.refresh(); }
+    // a burst of them (a hub restart, a system reconnecting) is read once
+    if (event.type === 'capabilities') { this.#refreshSoon(); }
   }
 }

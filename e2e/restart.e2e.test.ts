@@ -3,9 +3,10 @@
  * real fs from its folder, so the supervisor runs it as a child process with the hub's Node flags (its `tsx` loader).
  * Then: the `restart` run settles, fs exits with the restart code, the supervisor starts it again at once without
  * counting a crash, and fs reconnects with its key, its contract and its renderers, and works. The run settles
- * exactly once.
+ * exactly once. Its contract is the same as before, so the hub takes it in without writing anything again
+ * (`catalog.unchanged` in its log).
  */
-import { appendFileSync, rmSync } from 'node:fs';
+import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { QualifiedName, SystemName, type SystemView } from '@fnloom/core';
 import { encodeValue } from '@fnloom/sdk';
@@ -24,8 +25,14 @@ const LIST = QualifiedName.parse('fs/list');
 const START = 120_000;
 
 let stack: Stack;
+let data: string;
 let watch: SessionWatch;
 let approver: Approver;
+
+/** How many times the hub has taken in fs's contract unchanged, from its log. */
+function unchangedImports(): number {
+  return readFileSync(join(data, 'stack.log'), 'utf8').split('\n').filter((line) => line.includes('catalog.unchanged') && line.includes('system=fs')).length;
+}
 
 /** fs as the hub sees it. */
 async function fsView(): Promise<SystemView | undefined> {
@@ -43,7 +50,7 @@ async function invoke(fn: QualifiedName, args: Record<string, string>) {
 }
 
 beforeAll(async () => {
-  const data = resolve(ROOT, `${settings.FNLOOM_E2E_DATA}-restart`);
+  data = resolve(ROOT, `${settings.FNLOOM_E2E_DATA}-restart`);
   rmSync(data, { recursive: true, force: true });
   stack = await startStack({
     port: settings.FNLOOM_E2E_RESTART_PORT, data, admin: { email: settings.FNLOOM_E2E_EMAIL, password: settings.FNLOOM_E2E_PASSWORD },
@@ -71,6 +78,7 @@ afterAll(async () => {
 describe('fs restarting itself under the supervisor', () => {
   it('settles its restart run once, exits with the restart code, and comes back at once', async () => {
     const before = await fsView();
+    const unchangedBefore = unchangedImports();
     const clientsBefore = (await stack.admin.hub.call('capabilities', {})).clients.filter((c) => c.system === FS);
     expect(clientsBefore).toHaveLength(1);
 
@@ -91,6 +99,10 @@ describe('fs restarting itself under the supervisor', () => {
     const settledEvents = watch.of('run').filter((e) => e.run === run.id && finished(e.update));
     expect(settledEvents).toHaveLength(1);
     expect((await stack.admin.hub.call('run', { run: run.id })).status).toBe('done');
+
+    // the same contract again: taken in without a write, so no browser is told the capabilities changed
+    // (its contract may come just after its status says connected)
+    await waitFor('fs\'s unchanged contract to be taken in', () => Promise.resolve(unchangedImports() > unchangedBefore ? true : undefined), { timeout: 30_000, every: 250 });
 
     // its contract and its rebuilt renderers are there after the restart
     const fns = await stack.admin.hub.call('systemFns', { system: FS });

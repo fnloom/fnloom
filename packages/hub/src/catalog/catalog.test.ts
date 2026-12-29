@@ -73,10 +73,33 @@ describe('importing a manifest', () => {
     expect((await store.table('contextLinks').find({ where: { from: q('shop/guide') }, limit: 10 })).items).toEqual([]);
   });
 
-  it('changes nothing when the same manifest comes again', async () => {
-    const { catalog } = await setup();
+  it('changes nothing when the same manifest comes again: no write, no read of its entries, no announcement', async () => {
+    const { catalog, store, bus } = await setup();
     await catalog.importManifest(shopManifest);
+    const announced = bus.of('catalog.changed').length;
+    // every table call the import makes, in a transaction or not, by table and method
+    const calls: string[] = [];
+    const counted = <T extends object>(target: T, name: string): T => new Proxy(target, {
+      get: (on, key, receiver) => {
+        const value: unknown = Reflect.get(on, key, receiver);
+        return typeof value === 'function' ? (...args: unknown[]) => { calls.push(`${name}.${String(key)}`); return (value as (...a: unknown[]) => unknown).apply(on, args); } : value;
+      },
+    });
+    const watchTables = (scope: typeof store): void => {
+      const table = scope.table.bind(scope);
+      vi.spyOn(scope, 'table').mockImplementation(((name: Parameters<typeof table>[0]) => counted(table(name), String(name))) as typeof store.table);
+    };
+    watchTables(store);
+    const realTx = store.tx.bind(store);
+    const tx = vi.spyOn(store, 'tx').mockImplementation(((work: Parameters<typeof realTx>[0]) => realTx((inner) => { watchTables(inner); return work(inner); })) as typeof store.tx);
     expect(await catalog.importManifest(shopManifest)).toEqual({ added: [], updated: [], removed: [], refused: [] });
+    expect(tx).not.toHaveBeenCalled();
+    expect(calls.filter((call) => /\.(put|remove|update|insert)/.test(call))).toEqual([]);
+    expect(calls.length).toBeLessThanOrEqual(2);
+    expect(bus.of('catalog.changed')).toHaveLength(announced);
+    // forced (an admin's Reimport), it is read and written again
+    await catalog.reimport(SHOP);
+    expect(tx).toHaveBeenCalled();
   });
 
   it('reports what was updated and removed', async () => {

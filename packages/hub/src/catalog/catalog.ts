@@ -691,6 +691,13 @@ export class StoreCatalog implements Catalog {
     };
     const body: Manifest = { ...next, ...accepted };
     const hashed: Manifest = { ...body, hash: await manifestHashOf(body) };
+    // the very same contract again (a system reconnecting, the hub starting): its rows, versions and API index are as
+    // this import would write them, so nothing is written and no one is told; an admin's Reimport (`force`) still
+    // writes everything again, as does an injected item the metadata job split before such items stayed whole
+    if (!force && previous?.hash === hashed.hash && !(await this.#splitInjected(system, accepted.context))) {
+      log.info('catalog.unchanged', { system, refused: report.refused.length });
+      return report;
+    }
     // the same content as before (a reconnect with an unchanged contract) keeps the manifest the hub has: its
     // declarations' canonical text is kept by identity (`canonical.ts`), and comparing it with itself is free
     const stored: Manifest = previous?.hash === hashed.hash ? previous : hashed;
@@ -805,6 +812,15 @@ export class StoreCatalog implements Catalog {
     for (const name of apiChanged) { this.options.bus.publish('context.changed', { name }); }
     log.info('catalog.imported', { system, added: report.added.length, updated: report.updated.length, removed: report.removed.length, refused: report.refused.length });
     return report;
+  }
+
+  /** Whether one of a system's injected context items was split by the metadata job (it is written again, whole). */
+  async #splitInjected(system: SystemName, context: readonly ContextDecl[]): Promise<boolean> {
+    for (const decl of context) {
+      if (decl.inject === undefined) { continue; }
+      if ((await this.options.store.table('context').get(qualify(system, decl.name)))?.split?.into !== undefined) { return true; }
+    }
+    return false;
   }
 
   /**

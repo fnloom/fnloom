@@ -2,6 +2,7 @@ import { ApiError } from '@ayepi/core/client';
 import { ActorId, BudgetRule, InstanceName, QualifiedName, DeliveryId, MessageId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ChatCapabilities, type Suggestion, type TreeNode } from '@fnloom/core';
 import { action, attachment, client, fn, g, kind, system, type AttachmentViewOf, type FnView, type FnViewOf, type UntypedFn } from '@fnloom/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { COALESCE_MS } from '../../state/coalesce.ts';
 import { h, nextTick } from 'vue';
 import { failingCaller, fakeCaller, memoryStore, supersedingAnswers } from '../../test/fakes.ts';
 import {
@@ -21,6 +22,10 @@ import { DraftSuggestions } from './suggest.ts';
 import { forgetSpentShown, stateKey, ThreadStore, undoSummary, type FrameScheduler } from './thread.ts';
 import { UploadQueue } from './uploads.ts';
 import { base64, dictationMode, Pieces, RecordedDictation, SpeechDictation, StreamedDictation, VoiceStore, type SpeechRecognizer } from './voice.ts';
+
+/** Past the wait a burst of `capabilities` events is read after (`coalesced`), and what that read set off. */
+const coalescedRead = async (): Promise<void> => { await new Promise((resolve) => { setTimeout(resolve, COALESCE_MS + 20); }); await flush(); };
+
 
 const S1 = SessionId.parse('ses_1');
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) { await Promise.resolve(); } };
@@ -183,10 +188,26 @@ describe('CapabilitiesStore', () => {
     expect(caps.online('fs')).toBe(false);
     api.capabilities = fakeCaller<'capabilities'>(() => Promise.resolve(capabilities({ mentions: [] })));
     channel.push({ type: 'capabilities' });
-    await flush();
+    await coalescedRead();
     expect(caps.can.value.mention).toBe(false);
     expect(caps.commandFor('fs/tree')?.name).toBe('tree');
     expect(caps.invocation('fs/edit')?.description).toBe('Edit a file');
+  });
+
+  it('reads once for a burst of changes (a hub restart says it several times), and not after it stops', async () => {
+    const api = fakeChatApi();
+    const channel = events();
+    const caps = new CapabilitiesStore(api, channel.subscribe);
+    caps.start();
+    await caps.load(S1);
+    const before = api.capabilities.calls.length;
+    for (let i = 0; i < 6; i++) { channel.push({ type: 'capabilities' }); }
+    await coalescedRead();
+    expect(api.capabilities.calls.length - before).toBe(1);
+    channel.push({ type: 'capabilities' });
+    caps.stop();
+    await coalescedRead();
+    expect(api.capabilities.calls.length - before).toBe(1);
   });
 });
 

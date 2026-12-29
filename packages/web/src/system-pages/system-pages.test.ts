@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { ActorId, SystemName, SystemPageView, type UserView } from '@fnloom/core';
 import { client, PAGE_HOST, system, type PageViewOf } from '@fnloom/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { COALESCE_MS } from '../state/coalesce.ts';
 import { createMemoryHistory } from 'vue-router';
 import { defineComponent, h, inject } from 'vue';
 import App from '../app/App.vue';
@@ -19,6 +20,10 @@ import { STORES } from '../state/stores.ts';
 import { fakePages, fakeStores } from '../test/fakes.ts';
 import { missingPage, pageAddress, pageHost, pageNav, queryValues, type PageHere } from './logic.ts';
 import { PAGE_FORMAT, SHARED_COMPONENTS } from './shared.ts';
+
+/** Past the wait a burst of `capabilities` events is read after (`coalesced`), and what that read set off. */
+const coalescedRead = async (): Promise<void> => { await new Promise((resolve) => { setTimeout(resolve, COALESCE_MS + 20); }); await flushPromises(); };
+
 
 const CREW = SystemName.parse('crew');
 
@@ -155,7 +160,7 @@ describe('system pages store and nav', () => {
     expect(pages.page(CREW, 'member')?.title).toBe('Crew member');
     answer.list = [];
     events.push({ type: 'capabilities' });
-    await flushPromises();
+    await coalescedRead();
     expect(systemPages.calls).toHaveLength(2);
     expect(pages.nav.value).toEqual([]);
     expect(pages.page(CREW, 'roster')).toBeUndefined();
@@ -215,7 +220,7 @@ describe('the system page host', () => {
     expect([...document.body.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/s/crew/roster')).toBe(false);
     pages.answer.list = [ROSTER];
     pages.events.push({ type: 'capabilities' });
-    await flushPromises();
+    await coalescedRead();
     expect(byTest('roster')).not.toBeNull();
     expect(byTest('q')?.textContent).toBe('ada');
     app.unmount();
@@ -226,7 +231,7 @@ describe('the system page host', () => {
     expect(byTest('roster')).not.toBeNull();
     pages.answer.list = [];
     pages.events.push({ type: 'capabilities' });
-    await flushPromises();
+    await coalescedRead();
     expect(byTest('roster')).toBeNull();
     expect(byTest('system-page-missing')).not.toBeNull();
     app.unmount();
