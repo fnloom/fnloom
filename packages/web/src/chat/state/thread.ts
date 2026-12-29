@@ -15,7 +15,7 @@ import {
   type ResolvedLimits, type RunId, type Session, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type StateFieldValue,
   type SystemName, type TurnId, type HoldAction, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost, type AnswerModel, type ChatModelView,
 } from '@fnloom/core';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, type ShallowRef } from 'vue';
 import { problemText } from '../../state/problems.ts';
 import type { BodyOf } from '../../api/client.ts';
 import type { ChatApi, SessionEvents } from '../api.ts';
@@ -77,6 +77,31 @@ export interface ThreadDeps {
   readonly looking?: PageLooking;
   /** How a catch-up after a reconnect is retried until it works (default `RETRY`). */
   readonly retry?: RetryPolicy;
+  /** When streamed words are drawn: once per frame (default `nextFrame`), so a fast stream redraws the thread once a frame, not once a token. */
+  readonly frame?: FrameScheduler;
+}
+
+/** Runs `draw` once, soon (before the next paint), and gives back a way to call it off. */
+export type FrameScheduler = (draw: () => void) => () => void;
+
+/**
+ * The next animation frame, or a short timer while the page is hidden (a hidden page draws no frames) or where there
+ * are no frames at all.
+ */
+export const nextFrame: FrameScheduler = (draw) => {
+  if (typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
+    const id = requestAnimationFrame(draw);
+    return () => { cancelAnimationFrame(id); };
+  }
+  const id = setTimeout(draw, 16);
+  return () => { clearTimeout(id); };
+};
+
+/** Words or reasoning streamed into an answer and not drawn yet, in the order they came. */
+interface Streamed {
+  readonly message: MessageId;
+  readonly kind: 'text' | 'reasoning';
+  text: string;
 }
 
 // presence follows whether the page is in view while the thread is open (the session is on screen), not the
@@ -181,6 +206,13 @@ export class ThreadStore {
   #cursor: string | undefined;
   readonly #fetching = new Set<RunId>();
   readonly #pendingTokens = new Map<MessageId, string>();
+  /** Words and reasoning streamed since the last frame (`#flushStream` draws them all at once). */
+  #streamed: Streamed[] = [];
+  #cancelFrame: (() => void) | undefined;
+  /** Each answer's live segments as a cell of its own, so a token redraws only the answer it streams into (`liveOf`). */
+  readonly #liveCells = new Map<MessageId, ShallowRef<readonly AnswerSegment[] | undefined>>();
+  /** `live` as a plain value, to read without following it. */
+  #liveNow: ReadonlyMap<MessageId, readonly AnswerSegment[]> = new Map();
   readonly #typingTimers = new Map<ActorId, ReturnType<typeof setTimeout>>();
   readonly #followers = new Map<DeliveryId, Follower[]>();
   readonly #loadingState = new Set<RunId>();
@@ -385,6 +417,8 @@ export class ThreadStore {
     this.session.value = session;
     this.chatSuggestions.value = session.chatSuggestions?.texts ?? [];
     this.#deps.changed(summaryOf(session));
+    // words that streamed while the page was read are held first, so the held copy is compared with all of them
+    this.#flushStream();
     const stored = new Map(page.items.map((m) => [m.id, m]));
     let merged = [...page.items].reverse();
     let live: Map<MessageId, readonly AnswerSegment[]> | undefined;
@@ -402,7 +436,7 @@ export class ThreadStore {
         live.delete(held.id);
       }
     }
-    if (live !== undefined) { this.live.value = live; }
+    if (live !== undefined) { this.#setLive(live); }
     this.messages.value = merged;
     // the turn sent from here was answered while events were missed
     const awaited = this.awaiting.value;
@@ -430,6 +464,7 @@ export class ThreadStore {
   close(): void {
     this.#stopEvents?.();
     this.#stopEvents = undefined;
+    this.#flushStream();
     for (const timer of this.#typingTimers.values()) { clearTimeout(timer); }
     this.#typingTimers.clear();
     this.#stopLooking?.();
@@ -518,6 +553,7 @@ export class ThreadStore {
     this.loadingOlder.value = true;
     try {
       const page = await this.#deps.api.messages.call({ session: this.id, limit: this.#settings.page, cursor });
+      this.#flushStream();
       this.messages.value = prependPage(this.messages.value, page.items);
       this.#cursor = page.cursor;
       this.#hasOlder.value = page.cursor !== undefined;
@@ -1052,7 +1088,24 @@ export class ThreadStore {
 
   /** An answer's segments in the order they streamed, when it was seen streaming here. */
   liveOf(message: Pick<ChatMessage, 'id'>): readonly AnswerSegment[] | undefined {
-    return this.live.value.get(message.id);
+    // read through the message's own cell: what draws one answer isn't redrawn by words streaming into another
+    let cell = this.#liveCells.get(message.id);
+    if (cell === undefined) {
+      // read untracked (`#liveNow`): the reader follows its own cell, never the whole map
+      cell = shallowRef(this.#liveNow.get(message.id));
+      this.#liveCells.set(message.id, cell);
+    }
+    return cell.value;
+  }
+
+  /** Replace the live segments, and update the cells of the answers whose segments changed. */
+  #setLive(next: ReadonlyMap<MessageId, readonly AnswerSegment[]>): void {
+    const before = this.#liveNow;
+    this.#liveNow = next;
+    this.live.value = next;
+    for (const [id, cell] of this.#liveCells) {
+      if (before.get(id) !== next.get(id)) { cell.value = next.get(id); }
+    }
   }
 
   /**
@@ -1082,6 +1135,7 @@ export class ThreadStore {
   async #reloadLatest(): Promise<void> {
     try {
       const page = await this.#deps.api.messages.call({ session: this.id, limit: this.#settings.page });
+      this.#flushStream();
       this.messages.value = [...page.items].reverse();
       this.#cursor = page.cursor;
       this.#hasOlder.value = page.cursor !== undefined;
@@ -1134,6 +1188,12 @@ export class ThreadStore {
   }
 
   #onEvent(event: SessionEvent): void {
+    if (event.type === 'token' || event.type === 'reasoning') {
+      this.#buffer(event.message, event.type === 'token' ? 'text' : 'reasoning', event.text);
+      return;
+    }
+    // anything else comes after the words streamed before it: they are drawn first, so the order holds
+    this.#flushStream();
     switch (event.type) {
       case 'message': {
         const buffered = this.#pendingTokens.get(event.message.id);
@@ -1151,21 +1211,6 @@ export class ThreadStore {
         void this.#fetchRuns(message.runs);
         return;
       }
-      case 'token': {
-        const index = this.messages.value.findIndex((m) => m.id === event.message);
-        const current = this.messages.value[index];
-        this.#stream(event.message, { kind: 'text', text: event.text });
-        if (current === undefined) {
-          this.#pendingTokens.set(event.message, (this.#pendingTokens.get(event.message) ?? '') + event.text);
-          return;
-        }
-        const next = [...this.messages.value];
-        next[index] = appendToken(current, event.text);
-        this.messages.value = next;
-        if (current.turn === this.awaiting.value) { this.awaiting.value = undefined; }
-        return;
-      }
-      case 'reasoning': this.#stream(event.message, { kind: 'reasoning', text: event.text }); return;
       case 'cite': {
         const cites = new Map(this.liveCites.value);
         cites.set(event.message, [...(cites.get(event.message) ?? []).filter((c) => c.index !== event.cite.index), event.cite]);
@@ -1276,7 +1321,53 @@ export class ThreadStore {
     const before = this.live.value.get(id) ?? (held === undefined ? [] : storedSegments(held));
     const live = new Map(this.live.value);
     live.set(id, addSegment(before, next));
-    this.live.value = live;
+    this.#setLive(live);
+  }
+
+  /** Hold streamed words or reasoning until the next frame; pieces in a row of one answer and kind join into one. */
+  #buffer(message: MessageId, kind: Streamed['kind'], text: string): void {
+    const last = this.#streamed.at(-1);
+    if (last?.message === message && last.kind === kind) { last.text += text; } else { this.#streamed.push({ message, kind, text }); }
+    if (this.#cancelFrame !== undefined) { return; }
+    let drawn = false;
+    const cancel = (this.#deps.frame ?? nextFrame)(() => { drawn = true; this.#flushStream(); });
+    // a scheduler that draws at once (tests) leaves nothing to call off
+    if (!drawn) { this.#cancelFrame = cancel; }
+  }
+
+  /**
+   * Draw what streamed since the last frame, in one go: one new list of messages and one new map of live segments for
+   * the whole batch, however many tokens it holds.
+   */
+  #flushStream(): void {
+    this.#cancelFrame?.();
+    this.#cancelFrame = undefined;
+    const batch = this.#streamed;
+    if (batch.length === 0) { return; }
+    this.#streamed = [];
+    const held = this.messages.value;
+    const index = new Map(held.map((m, i) => [m.id, i]));
+    let messages: ChatMessage[] | undefined;
+    const live = new Map(this.live.value);
+    let answered = false;
+    for (const piece of batch) {
+      const at = index.get(piece.message);
+      const current = at === undefined ? undefined : (messages ?? held)[at];
+      const before = live.get(piece.message) ?? (current === undefined ? [] : storedSegments(current));
+      live.set(piece.message, addSegment(before, { kind: piece.kind, text: piece.text }));
+      if (piece.kind === 'reasoning') { continue; }
+      if (current === undefined || at === undefined) {
+        // words for an answer not here yet: kept until its message comes
+        this.#pendingTokens.set(piece.message, (this.#pendingTokens.get(piece.message) ?? '') + piece.text);
+        continue;
+      }
+      messages ??= [...held];
+      messages[at] = appendToken(current, piece.text);
+      if (current.turn === this.awaiting.value) { answered = true; }
+    }
+    this.#setLive(live);
+    if (messages !== undefined) { this.messages.value = messages; }
+    if (answered) { this.awaiting.value = undefined; }
   }
 
   /**
@@ -1289,7 +1380,7 @@ export class ThreadStore {
     if (message.status !== 'streaming') {
       const live = new Map(this.live.value);
       live.set(message.id, settleSegments(known, message));
-      this.live.value = live;
+      this.#setLive(live);
       return;
     }
     const placed = new Set(known.flatMap((segment) => (segment.kind === 'runs' ? segment.runs : [])));

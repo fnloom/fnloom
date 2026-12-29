@@ -18,7 +18,7 @@ import { RendererHub } from './renderers.ts';
 import { sendDraft } from './send.ts';
 import { SessionListStore } from './sessions.ts';
 import { DraftSuggestions } from './suggest.ts';
-import { forgetSpentShown, stateKey, ThreadStore, undoSummary } from './thread.ts';
+import { forgetSpentShown, stateKey, ThreadStore, undoSummary, type FrameScheduler } from './thread.ts';
 import { UploadQueue } from './uploads.ts';
 import { base64, dictationMode, Pieces, RecordedDictation, SpeechDictation, StreamedDictation, VoiceStore, type SpeechRecognizer } from './voice.ts';
 
@@ -33,11 +33,14 @@ function events() {
   };
 }
 
+/** Streamed words drawn as they come (the stream's frames are `stream.test.ts`'s). */
+const drawNow: FrameScheduler = (draw) => { draw(); return () => undefined; };
+
 function thread(api = fakeChatApi()) {
   const channel = fakeSessionEvents();
   const changed = vi.fn();
   const store = new ThreadStore(S1, {
-    api, events: channel.subscribe, clock: () => T0, client: () => ({ timeZone: 'UTC', locale: 'en', now: T0 }), me: () => session().owner, changed,
+    api, events: channel.subscribe, clock: () => T0, client: () => ({ timeZone: 'UTC', locale: 'en', now: T0 }), me: () => session().owner, changed, frame: drawNow,
   }, { page: 2, runsOnOpen: 10, typingFor: 1_000, presenceEvery: 3_000 });
   return { store, api, channel, changed, push: (event: Parameters<typeof channel.push>[1]) => { channel.push(S1, event); } };
 }
