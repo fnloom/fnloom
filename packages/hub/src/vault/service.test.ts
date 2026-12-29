@@ -15,6 +15,7 @@ import { recordingPush, severalPeople, TEST_KEYS, testSettings, webRig, type Web
 import { openPersonTurn } from '../api/web/access.ts';
 import { memoryLog, ReadCountingStore } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL } from '../execution/testing.ts';
+import { HubRunService } from '../execution/runs.ts';
 import type { RunningHub } from '../boot/index.ts';
 import type { HubEvents } from '../bus.ts';
 import { hubModules } from '../boot/modules.ts';
@@ -76,6 +77,8 @@ const as = (actor: ActorId, options?: { actingAs?: boolean }): Promise<VaultAske
 const fnNeeding = (name: string, needs: NonNullable<FnRecord['decl']['needs']>): VaultFn => ({ name: QualifiedName.parse(name), decl: { needs } });
 /** The audit rows of an entry, oldest first. */
 const audit = async (entry: string) => (await allRows(running.services.store.table('vaultUses'), { where: { entry } })).sort((a, b) => a.at - b.at);
+/** A text in pieces of `size` characters, as a model streams it. */
+const chunks = (text: string, size: number): string[] => Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));
 
 describe('declaring', () => {
   it('makes a pending entry from a fn\'s need, owned by whoever saved it, and asks the admins for a shared secret', async () => {
@@ -240,6 +243,58 @@ describe('runs', () => {
     expect(row?.outcome).toMatchObject({ status: 'done', result: { echo: { headers: { 'X-Key': vaultPlaceholder('openrouter_key') } } } });
     expect(row?.vaultMasked).toEqual(['openrouter_key']);
     expect(vault().guard.leaks().get('openrouter_key')).toBeGreaterThan(0);
+  });
+
+  it('masks a secret split across a run\'s streamed text and reasoning, three characters at a time', async () => {
+    const turn = await openPersonTurn(running.services, view(ADA, 'Ada', 'admin'));
+    const started = await running.services.execution.runs.start({ fn: QualifiedName.parse('hub/vault_list'), args: {}, turn: turn.id, key: 'st', actor: ADA, caller: ADA, priority: turn.priority, background: false, handlers: [] });
+    const run = await running.services.execution.runs.get(started.run);
+    if (run === undefined) { throw new Error('no run'); }
+    const sent: Array<HubEvents['run.update']> = [];
+    const stop = running.services.bus.subscribe('run.update', (event) => { if (event.run === started.run) { sent.push(event); } });
+    const said = `The key is ${KEY}, keep it.`;
+    const runs = running.services.execution.runs;
+    if (!(runs instanceof HubRunService)) { throw new Error('not the hub\'s run service'); }
+    for (const piece of chunks(said, 3)) { runs.stream(run, { text: piece, reasoning: piece }); }
+    await running.services.execution.runs.settle(started.run, { status: 'done', result: [] });
+    await started.settled;
+    await turn.finish(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+    const streams = sent.flatMap((event) => event.update.type === 'stream' ? [event.update] : []);
+    expect(JSON.stringify(streams)).not.toContain(KEY.slice(0, 12));
+    const masked = `The key is ${vaultPlaceholder('openrouter_key')}, keep it.`;
+    expect(streams.map((s) => s.text ?? '').join('')).toBe(masked);
+    expect(streams.map((s) => s.reasoning ?? '').join('')).toBe(masked);
+  });
+
+  it('masks a secret split across a chat answer\'s streamed tokens and reasoning, mid-stream and once finished', async () => {
+    const session = await running.services.chat.sessions.create({ owner: ADA });
+    const sent = await running.services.chat.turns.send({ session: session.id, author: ADA, client: { timeZone: 'UTC', locale: 'en-US', now: 0 }, parts: [{ type: 'text', text: 'What is the key?' }] });
+    const answer = await running.services.chat.turns.begin({ turn: sent.turn, author: ADA });
+    const tokens: string[] = [];
+    const reasoning: string[] = [];
+    const stops = [
+      running.services.bus.subscribe('message.token', (event) => { if (event.message === answer.id) { tokens.push(event.text); } }),
+      running.services.bus.subscribe('message.reasoning', (event) => { if (event.message === answer.id) { reasoning.push(event.text); } }),
+    ];
+    const said = `The key is ${KEY}`;
+    for (const piece of chunks(said, 3)) { running.services.chat.turns.stream(answer.id, { reasoning: piece }); }
+    for (const piece of chunks(said, 3)) { running.services.chat.turns.stream(answer.id, { text: piece }); }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // a page read mid-stream shows only what went out
+    const page = await running.services.chat.sessions.messages(session.id, ADA, {});
+    expect(JSON.stringify(page.items.find((m) => m.id === answer.id))).not.toContain(KEY.slice(0, 12));
+    // a fn call finishes the text before it; the rest streams on and the end lets out what was held back
+    const finished = await running.services.chat.turns.finish(answer.id, [], 'done', { keep: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const stop of stops) { stop(); }
+    const masked = `The key is ${vaultPlaceholder('openrouter_key')}`;
+    expect(tokens.every((token) => !token.includes(KEY.slice(0, 8)))).toBe(true);
+    expect(tokens.join('')).toBe(masked);
+    expect(reasoning.join('')).toBe(masked);
+    expect(JSON.stringify(finished)).not.toContain(KEY.slice(0, 12));
+    expect(finished.parts).toEqual([{ type: 'reasoning', text: masked }, { type: 'text', text: masked }]);
   });
 
   it('asks the admins in the inbox for a new host a person\'s fn wants; the fn waits; allowing adds it, refusing leaves it off, both audited', async () => {

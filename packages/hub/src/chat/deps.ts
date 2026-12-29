@@ -16,6 +16,7 @@ import type { Decider, ModelRoles } from '../models/index.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ChatEnv } from './env.ts';
 import type { FileUses } from '../resources/uses.ts';
+import type { VaultGuard } from '../vault/guard.ts';
 
 /** The hub settings chat reads: its own slice, and the shared ones it follows. */
 export interface ChatSettings {
@@ -68,6 +69,12 @@ export interface ChatDeps {
   readonly files?: AttachedFiles;
   /** What the files of a chat's people are used in: collected when it is shared, gone with it. Absent (some tests): none are kept. */
   readonly uses?: () => Pick<FileUses, 'collect'>;
+  /**
+   * The vault's guard (read when a message starts streaming): each streaming answer masks its text and its reasoning
+   * through its own `StreamMask`, so a held value split across two deltas never reaches a browser. Absent (some tests):
+   * streams go out as they come.
+   */
+  readonly vault?: { readonly guard: Pick<VaultGuard, 'stream'> | undefined };
 }
 
 /** How a sent message's files become resources the model reads (`ChatDeps.files`). */

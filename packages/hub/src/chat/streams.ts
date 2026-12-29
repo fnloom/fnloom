@@ -4,6 +4,7 @@
  * citations on, the text also streams through a `CiteFilter`, so no one sees half a cite (`chat/cites.ts`).
  */
 import type { ChatMessage, MessageId, MessagePart, QualifiedName, RunId, SessionId } from '@fnloom/core';
+import type { StreamMask } from '../vault/guard.ts';
 import { CiteFilter, streamingParts } from './cites.ts';
 
 /** One piece of a streamed answer, in order: a run of reasoning, a run of text, or a fn call. */
@@ -16,6 +17,14 @@ export interface StreamedText {
   readonly parts: StreamedPart[];
   /** While citations are on: the filter the text streams through, how long a cite may run, and the chat's next cite number when it began. */
   readonly cites?: StreamCites;
+  /** While the vault holds values: the masks the text and the reasoning stream through, each holding back a tail that could start one. */
+  readonly masks?: StreamMasks;
+}
+
+/** One message's vault masks, one per kind of delta (`VaultGuard.stream`). */
+export interface StreamMasks {
+  readonly text: StreamMask;
+  readonly reasoning: StreamMask;
 }
 
 /** How a message streams its cites. */
@@ -29,18 +38,39 @@ export interface StreamCites {
 export class StreamBuffer {
   readonly #open = new Map<MessageId, StreamedText>();
 
-  /** Start a message's stream; `cites` when citations are on in its chat. */
-  open(message: MessageId, session: SessionId, cites?: { readonly hold: number; readonly first: number }): void {
-    this.#open.set(message, { session, parts: [], ...(cites === undefined ? {} : { cites: { ...cites, filter: new CiteFilter(cites.hold) } }) });
+  /** Start a message's stream; `cites` when citations are on in its chat, `masks` when the vault holds values. */
+  open(message: MessageId, session: SessionId, cites?: { readonly hold: number; readonly first: number }, masks?: StreamMasks): void {
+    this.#open.set(message, {
+      session, parts: [], ...(cites === undefined ? {} : { cites: { ...cites, filter: new CiteFilter(cites.hold) } }), ...(masks === undefined ? {} : { masks }),
+    });
   }
 
-  /** Add a delta (reasoning first when a delta carries both); undefined when the message isn't streaming. */
-  append(message: MessageId, delta: { text?: string; reasoning?: string }): StreamedText | undefined {
+  /**
+   * Add a delta (reasoning first when a delta carries both), masked by the message's vault masks: what may go out now,
+   * a value's possible start held back. Undefined when the message isn't streaming.
+   */
+  append(message: MessageId, delta: { text?: string; reasoning?: string }): { streamed: StreamedText; text: string; reasoning: string } | undefined {
     const streamed = this.#open.get(message);
     if (streamed === undefined) { return undefined; }
-    if (delta.reasoning !== undefined && delta.reasoning !== '') { add(streamed.parts, 'reasoning', delta.reasoning); }
-    if (delta.text !== undefined && delta.text !== '') { add(streamed.parts, 'text', delta.text); }
-    return streamed;
+    const reasoning = delta.reasoning === undefined || delta.reasoning === '' ? '' : streamed.masks?.reasoning.push(delta.reasoning) ?? delta.reasoning;
+    const text = delta.text === undefined || delta.text === '' ? '' : streamed.masks?.text.push(delta.text) ?? delta.text;
+    if (reasoning !== '') { add(streamed.parts, 'reasoning', reasoning); }
+    if (text !== '') { add(streamed.parts, 'text', text); }
+    return { streamed, text, reasoning };
+  }
+
+  /**
+   * What the masks still hold, masked and added to the parts: at a fn call (the text before it is finished) and when
+   * the message is finished. Empty strings when nothing was held or the message isn't streaming.
+   */
+  flush(message: MessageId): { streamed?: StreamedText; text: string; reasoning: string } {
+    const streamed = this.#open.get(message);
+    if (streamed?.masks === undefined) { return { text: '', reasoning: '' }; }
+    const reasoning = streamed.masks.reasoning.end();
+    const text = streamed.masks.text.end();
+    if (reasoning !== '') { add(streamed.parts, 'reasoning', reasoning); }
+    if (text !== '') { add(streamed.parts, 'text', text); }
+    return { streamed, text, reasoning };
   }
 
   /** Fn calls the model made, after what it streamed before them; how many were new (none when the message isn't streaming). */

@@ -1,6 +1,7 @@
 /** The order an answer streams in: reasoning, text and fn calls kept as they came, mid-stream and once finished. */
-import { ActorId, MessageId, QualifiedName, RunId, SessionId, TurnId, type ChatMessage } from '@fnloom/core';
+import { ActorId, MessageId, QualifiedName, RunId, SessionId, TurnId, vaultPlaceholder, type ChatMessage } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
+import { VaultGuard } from '../vault/guard.ts';
 import { finishedParts, StreamBuffer } from './streams.ts';
 
 const MESSAGE = MessageId.parse('msg_1');
@@ -31,5 +32,27 @@ describe('a streamed answer', () => {
       { type: 'reasoning', text: 'Both ran.' }, { type: 'text', text: 'Done: two files!' },
     ]);
     expect(buffer.call(MESSAGE, [bash(3)])).toBe(0);
+  });
+
+  it('masks a vault value split across deltas, and lets out a held tail before a fn call and at the end', () => {
+    const guard = new VaultGuard();
+    const key = 'sk-or-v1-0123456789abcdef0123456789abcdef';
+    guard.register('k@hub', 'openrouter_key', key);
+    const buffer = new StreamBuffer();
+    buffer.open(MESSAGE, SessionId.parse('ses_1'), undefined, { text: guard.stream(), reasoning: guard.stream() });
+    const out: string[] = [];
+    for (const piece of ['Key: sk-', 'or-v1-0123456789abc', 'def0123456789abcdef ok']) { out.push(buffer.append(MESSAGE, { text: piece })?.text ?? ''); }
+    // 'ok' could not start a value, but 's' could: held until the call
+    out.push(buffer.append(MESSAGE, { text: ' s' })?.text ?? '');
+    expect(out.join('')).toBe(`Key: ${vaultPlaceholder('openrouter_key')} ok `);
+    expect(buffer.flush(MESSAGE).text).toBe('s');
+    buffer.call(MESSAGE, [bash(1)]);
+    expect(buffer.append(MESSAGE, { reasoning: 'sk-or' })?.reasoning).toBe('');
+    expect(buffer.flush(MESSAGE).reasoning).toBe('sk-or');
+    expect(buffer.close(MESSAGE)?.parts).toEqual([
+      { type: 'text', text: `Key: ${vaultPlaceholder('openrouter_key')} ok s` }, { type: 'call', ...bash(1) }, { type: 'reasoning', text: 'sk-or' },
+    ]);
+    // not streaming: nothing to let out
+    expect(buffer.flush(MESSAGE)).toEqual({ text: '', reasoning: '' });
   });
 });
