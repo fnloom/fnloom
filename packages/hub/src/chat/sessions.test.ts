@@ -224,6 +224,13 @@ describe('session controls', () => {
       status: 'done', replyAll: false, answerers: [], createdAt: 1,
     });
     await w.chat.sessions.update(w.session.id, { priority: 'interactive' }, w.admin.id);
+    // a model call of the settled run and one of a run still running; a line of its spend
+    const call = (id: string, run: string) => ({
+      id: IDS.llmInteraction.parse(id), turn: IDS.turn.parse('trn_busy'), run: IDS.run.parse(run), session: w.session.id, iteration: 0, provider: 'p', model: 'm',
+      request: { messages: [{ role: 'user' as const, content: 'my secret plans' }] }, cost: 0.01, status: 'done' as const, priority: 'interactive' as const, queuedAt: 1,
+    });
+    await w.store.table('llmInteractions').putAll([call('llm_d', 'run_d'), call('llm_a', 'run_a')]);
+    await w.store.table('ledger').insert({ id: IDS.ledger.parse('led_1'), at: 1, cost: 0.01, tokens: 10, actor: w.admin.id, fn: 'fs/write', run: IDS.run.parse('run_d'), session: w.session.id });
     await expect(w.chat.sessions.delete(w.session.id, bo.id)).rejects.toMatchObject({ code: 'not-found' });
     expect(await w.chat.sessions.delete(w.session.id, w.admin.id)).toBe(true);
     expect(w.runs.controlled.map((c) => [c.action, c.run]).sort()).toEqual([['cancel', 'run_a'], ['cancel', 'run_c']]);
@@ -232,8 +239,14 @@ describe('session controls', () => {
     expect(await w.store.table('sessions').get(w.session.id)).toBeUndefined();
     expect(await w.store.table('messages').get('msg_1')).toBeUndefined();
     expect(await w.store.table('priorityRules').get(sessionPriorityRule(w.session.id))).toBeUndefined();
-    // the runs stay, for the admin's history
-    expect(await w.store.table('runs').get('run_d')).toBeDefined();
+    // a settled run goes with its model calls (their args, results and prompts are the chat's text); the ones still
+    // settling stay for the retention sweep, and the spend stays in the ledger
+    expect(await w.store.table('runs').get('run_d')).toBeUndefined();
+    expect(await w.store.table('llmInteractions').get(IDS.llmInteraction.parse('llm_d'))).toBeUndefined();
+    expect(await w.store.table('runs').get('run_a')).toBeDefined();
+    expect(await w.store.table('llmInteractions').get(IDS.llmInteraction.parse('llm_a'))).toBeDefined();
+    expect(await w.store.table('ledger').get(IDS.ledger.parse('led_1'))).toBeDefined();
+    expect(w.logs.find((l) => l.msg === 'chat.session.deleted')?.['removed']).toEqual({ llmInteractions: 1, runs: 1 });
     await settle();
     expect(w.bus.of('session.deleted')).toEqual([{ session: w.session.id, participants: [w.admin.id] }]);
     await expect(w.chat.sessions.delete(w.session.id, w.admin.id)).rejects.toMatchObject({ code: 'not-found' });

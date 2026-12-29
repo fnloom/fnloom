@@ -144,7 +144,7 @@ describe('extension points', () => {
   it('starts its exporter, adds its job and model-call hook, its marketplace source and its log transport', async () => {
     expect(record.stages).toContain('exporter.start');
     expect(record.telemetry).toBe(running().services.telemetry);
-    expect(running().extensions.jobs.names()).toEqual(['update.check', 'update.auto', 'update.later', 'content.uploads.sweep', 'auth.sessions.sweep', 'license.check', 'context.sources.sync', 'test.job']);
+    expect(running().extensions.jobs.names()).toEqual(['update.check', 'update.auto', 'update.later', 'content.uploads.sweep', 'auth.sessions.sweep', 'license.check', 'context.sources.sync', 'test.job', 'retention.sweep']);
     await running().extensions.jobs.runNow('test.job');
     expect(record.jobs).toHaveLength(1);
     expect(running().extensions.modelHooks.names()).toEqual(['vault.mask', 'test-policy', 'budget', 'records']);

@@ -49,6 +49,7 @@ import { runDataSteps, updateDataSteps } from '../store/data-steps.ts';
 import { QueueView } from '../execution/queue-view.ts';
 import { AGENT_KIND } from '../execution/index.ts';
 import { machineZone, setHubPlace } from '../execution/time.ts';
+import { retentionJob } from '../execution/retention.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { Marketplace, publicMarketplaceSource } from '../marketplace/index.ts';
 import { MarketplaceInstaller } from '../marketplace/install.ts';
@@ -533,6 +534,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     for (const job of added.jobs) jobs.add(job);
     // hub events: retention, once across the hubs on the data
     for (const job of hub.events.jobs()) jobs.add(job);
+    // model call bodies past their keep time, and what deleted chats left, once across the hubs on the data
+    jobs.add(retentionJob({ store, clock, log, keepDays: () => settings.executionEnv.FNLOOM_MODEL_CALLS_KEEP }));
 
     const { FNLOOM_ADMIN_EMAIL: email, FNLOOM_ADMIN_PASSWORD: password } = settings.authEnv;
     // the admin `fnloom start` makes is on this machine, so they get its time zone

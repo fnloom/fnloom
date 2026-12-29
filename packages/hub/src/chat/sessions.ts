@@ -21,6 +21,7 @@ import { allRows } from '../store/rows.ts';
 import { selectOf } from '../store/index.ts';
 import { AGENT_KIND } from '../execution/index.ts';
 import { continuable } from '../execution/agent.ts';
+import { forgetChat } from '../execution/retention.ts';
 
 /** The title of a session nobody has named yet. Its first message names it. */
 export const UNTITLED = 'New chat';
@@ -239,7 +240,7 @@ export class StoreSessionService implements SessionService {
     for (const run of await this.#active(id)) {
       if (run.allowed.cancel) { await runs.cancel(run.id, by); }
     }
-    const removed = await store.tx(async (tx) => {
+    const { removed, forks } = await store.tx(async (tx) => {
       let count = 0;
       // its A/B compares' forks go with it (`Session.forkOf`)
       const forks = (await allRows(tx.table('sessions'), { where: { forkOf: id } })).map((fork) => fork.id);
@@ -255,10 +256,20 @@ export class StoreSessionService implements SessionService {
       for (const person of audienceOf(session)) { await tx.table('sessionShares').remove({ session: id, user: person }); }
       await tx.table('fileUses').removeWhere({ kind: 'chat', holder: id });
       await tx.table('priorityRules').remove(sessionPriorityRule(id));
-      return count;
+      return { removed: count, forks };
     });
     bus.publish('session.deleted', { session: id, participants: audienceOf(session) });
-    log.info('chat.session.deleted', { session: id, by, messages: removed });
+    // what else holds its text (model calls, runs, turns, compactions, traces) goes too; what a run still settling needs
+    // stays, and the retention sweep finishes it (`execution/retention.ts`)
+    const left: Record<string, number> = {};
+    for (const gone of [id, ...forks]) {
+      try {
+        for (const [table, count] of Object.entries(await forgetChat(store, gone))) left[table] = (left[table] ?? 0) + count;
+      } catch (error) {
+        log.warn('chat.session.forget-failed', { session: gone, error: messageOf(error) });
+      }
+    }
+    log.info('chat.session.deleted', { session: id, by, messages: removed, removed: left });
     return true;
   }
 

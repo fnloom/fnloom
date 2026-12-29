@@ -119,7 +119,7 @@ export async function repriceToolCosts(store: HubStore, log: Pick<Logger, 'warn'
     const id = ModelCallId.safeParse(row.group);
     const call = id.success ? await store.table('modelCalls').get(id.data) : undefined;
     const interaction = call?.interaction === undefined ? undefined : await store.table('llmInteractions').get(call.interaction);
-    if (call === undefined || interaction === undefined || sum <= interaction.cost * (1 + 1e-9) + 1e-12) continue;
+    if (call === undefined || interaction === undefined || interaction.prunedAt !== undefined || sum <= interaction.cost * (1 + 1e-9) + 1e-12) continue;
     const turn = await store.table('turns').get(interaction.turn);
     const shares = sharesOf({
       modelCall: call.id, interaction: interaction.id, run: interaction.run, turn: interaction.turn, session: interaction.session, actor: turn?.actor, model: interaction.model,
@@ -156,7 +156,8 @@ export async function backfillToolCosts(store: HubStore, log: Pick<Logger, 'warn
   const touched = new Map<RunId, { readonly iteration: number; readonly calls: Set<string> }>();
   for await (const interaction of rows(store.table('llmInteractions'), { where: { modelCall: { exists: true } }, order: [['queuedAt', 'asc']] })) {
     const modelCall = interaction.modelCall;
-    if (modelCall === undefined || interaction.status === 'queued' || interaction.status === 'streaming') continue;
+    // a call whose request retention removed has nothing left to split
+    if (modelCall === undefined || interaction.status === 'queued' || interaction.status === 'streaming' || interaction.prunedAt !== undefined) continue;
     if (await store.table('toolCostShares').count({ modelCall }) > 0) continue;
     const call = await store.table('modelCalls').get(modelCall);
     const turn = await store.table('turns').get(interaction.turn);
