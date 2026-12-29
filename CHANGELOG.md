@@ -15,6 +15,17 @@ same version.
   This is for systems the hub starts, built with this version of the SDK or later.
 - **Secrets the Vault holds are masked in systems' output**, and so is what follows a name like `password=` in printed lines.
 
+### Security
+
+- **The database system checks a SQL Server's certificate.** A SQL Server connection was encrypted but took any
+  certificate, so anyone between the hub and the server could read it. Now the certificate is checked against the
+  machine's trusted authorities, unless the server is `localhost`, `127.0.0.1` or `::1`.
+- **If you connect to a SQL Server on another machine with a self-signed certificate** (or one your company's own
+  authority signed), that connection fails after this update until you change it: on the database system's page,
+  either give the authority's PEM file under **Certificate authority file** (`caFile`), or turn on **Trust the server's
+  certificate as it is** (`trustServerCertificate: true`), which is only safe on a network you trust. Postgres and
+  SQLite connections are unchanged.
+
 ## 0.15.0 (2026-12-24)
 
 - **A subagent starts with the fns it was named**: the fns in `hub/subagent`'s `fns` (names, not patterns; the first 12)
