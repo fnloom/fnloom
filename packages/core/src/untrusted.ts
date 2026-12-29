@@ -50,16 +50,46 @@ export function isFenced(text: string): boolean {
   return /^<<untrusted-([0-9a-f]+) [^\n]*>>\n[\s\S]*\n<<end-untrusted-\1>>$/.test(text);
 }
 
+/** How deep a list or object named whole is walked for its texts. */
+const LEAF_DEPTH = 8;
+
 /**
- * A record's value with its untrusted top-level fields fenced (each a text; any other value is left as it is, and a
- * text already fenced is not fenced again). `about` says what the record is, for the fence's opening line.
+ * A value with every text in it fenced (`fenceUntrusted`): a text itself, or each text inside a list or object (up to
+ * eight levels deep). Empty texts and texts already fenced stay as they are; numbers, flags and nulls too.
+ */
+export function fenceUntrustedValue(value: Json, source: FenceSource = {}, depth = 0): Json {
+  if (typeof value === 'string') return value === '' || isFenced(value) ? value : fenceUntrusted(value, source);
+  if (depth >= LEAF_DEPTH || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => fenceUntrustedValue(item, source, depth + 1));
+  const out: Record<string, Json> = {};
+  for (const [key, item] of Object.entries(value)) out[key] = fenceUntrustedValue(item, source, depth + 1);
+  return out;
+}
+
+/** `value` with what `path` leads to fenced: through objects by name, through lists item by item. */
+function fenceAt(value: Json, path: readonly string[], source: FenceSource): Json {
+  if (Array.isArray(value)) return value.map((item) => fenceAt(item, path, source));
+  const [head, ...rest] = path;
+  if (head === undefined) return fenceUntrustedValue(value, source);
+  if (value === null || typeof value !== 'object' || !Object.hasOwn(value, head)) return value;
+  const inner = value[head];
+  return inner === undefined ? value : { ...value, [head]: fenceAt(inner, rest, source) };
+}
+
+/**
+ * A record's value with its untrusted fields fenced. A field is a top-level name (`subject`) or a dotted path into
+ * objects and lists (`to.name`: the `name` of each item of `to`). What a field leads to is fenced when it is a text;
+ * a list or object has each text inside it fenced (an event's `attachments`: each name); anything else is left as it
+ * is, and a text already fenced is not fenced again. `about` says what the record is, for the fence's opening line.
  */
 export function fenceRecordValue(value: Json, fields: readonly string[], about: { readonly type: string; readonly id?: string | undefined }): Json {
   if (fields.length === 0 || typeof value !== 'object' || value === null || Array.isArray(value)) return value;
-  const out: Record<string, Json> = { ...value };
-  for (const field of fields) {
-    const text = out[field];
-    if (typeof text === 'string' && text !== '' && !isFenced(text)) out[field] = fenceUntrusted(text, { what: `${about.type} ${field}`, id: about.id });
-  }
+  let out: Json = value;
+  for (const field of fields) out = fenceAt(out, field.split('.'), { what: `${about.type} ${field}`, id: about.id });
   return out;
+}
+
+/** The top-level field an untrusted field names (`to` for `to.name`). */
+export function untrustedHead(field: string): string {
+  return field.split('.')[0] ?? field;
 }

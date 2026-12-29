@@ -209,7 +209,10 @@ export const EventDecl = z.object({
   audience: EventAudienceDecl,
   /** Absent: `normal`. */
   sensitivity: EventSensitivity.optional(),
-  /** Top-level text fields outsiders wrote (a mail subject, a file name): fenced whenever a model reads them. */
+  /**
+   * Top-level fields outsiders wrote (a mail subject, a file name): fenced whenever a model reads them; a list or object
+   * has each text in it fenced (a mail's `attachments`: their names).
+   */
   untrusted: z.array(FieldName).optional(),
   /** Absent: no text fields beyond the title, and no vectors. */
   search: EventSearch.optional(),

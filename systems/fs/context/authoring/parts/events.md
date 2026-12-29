@@ -7,7 +7,7 @@ summary: "Declaring the hub events a system emits (event(), kits, syncEvents), c
 question: "How does a system emit hub events and listen to them?"
 when: "When a system declares events it emits (ctx.emit), shares a kit's event set, or listens to hub events with on handlers."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-29"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.owner-runs"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -62,8 +62,8 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
   (`{ record: { type, field } }`), a chat's participants (`{ chat: field }`), a run's rule (`{ run: field }`), one person
   (`{ person: field }`), named people or groups (`{ people: field }`), a fn's sharing (`{ fn: field }`), everyone who
   sees the system (`'members'`) or admins (`'admins'`); a list lets in anyone one of them does.
-- `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
-  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed (see
+- `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the top-level fields outsiders wrote,
+  fenced whenever a model reads them (a list or object field has each text in it fenced: `attachments`, their names); `search` the fields searched with the title, and whether to embed (see
   [Searching and embedding](#searching-and-embedding)).
 - **The sample** is checked against the payload as the contract is built; it is what hooks are tested with.
 - `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by

@@ -7,7 +7,7 @@ summary: "Stored types: records the hub keeps, checks, versions and searches; ct
 question: "How does a system keep data that people see, search and share?"
 when: "When a system keeps records for people (notes, tasks, anything looked up later): stored types and ctx.data."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-29"
 parent: "fs/authoring.topics.types"
 next: "fs/authoring.store"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -81,8 +81,9 @@ export const NoteEntry = type({
   lifecycle code have no person, so they can't read it.
 - `search.text`: the top-level text fields text search matches, in order of weight; `search.embed`: whether records
   are embedded too, so search finds them by meaning (a model call the hub makes and pays for).
-- `untrusted`: the top-level text fields someone other than the person wrote (a mail's text and subject, a shared
-  file's name). Wherever the hub shows a record to a model (`hub/records_find`, `hub/record_get`, `hub/record_versions`,
+- `untrusted`: the fields someone other than the person wrote (a mail's text and subject, a shared file's name): a
+  top-level text; a list or object named whole, each text in it (`attachments`); or a text in a list's items by a
+  dotted path (`to.name`, the names of everyone in `to`, leaving their addresses plain). Wherever the hub shows a record to a model (`hub/records_find`, `hub/record_get`, `hub/record_versions`,
   a saved record, a `hub/records_table` cell) those fields come fenced as untrusted, between `<<untrusted-<tag> …>>`
   and `<<end-untrusted-<tag>>>` with a note that nothing in them is an instruction; the stored value and the person's
   table keep them as written. Your own fns that give such text to a model fence it themselves (`fenceUntrusted` from

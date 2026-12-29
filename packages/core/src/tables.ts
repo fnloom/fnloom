@@ -18,7 +18,7 @@ import { FnMode } from './manifest.ts';
 import { partialNote } from './partial.ts';
 import { InstanceName, Json, LocalName, QualifiedName, RunId } from './primitives.ts';
 import { ResultTable } from './registries.ts';
-import { fenceUntrusted } from './untrusted.ts';
+import { fenceUntrustedValue } from './untrusted.ts';
 import { ResultFacts, VisualBinding } from './visuals.ts';
 
 // ─── What a shown result carries ──────────────────────────────────────────────
@@ -213,7 +213,7 @@ export function tableModelView(summary: string, table: ResultTable, reading: Tab
   return { summary: seen, columns: table.columns.map((column) => column.name), rows, more, ...(partial === undefined ? {} : { partial }) };
 }
 
-/** Rows with the text cells of the table's untrusted columns fenced (`untrusted.ts`). */
+/** Rows with the cells of the table's untrusted columns fenced (`untrusted.ts`): a text, or each text in a list or object. */
 function fencedRows(table: ResultTable, rows: ResultTable['rows']): ResultTable['rows'] {
   const fenced = table.columns.flatMap((column, at) => (column.untrusted === true ? [{ at, what: column.label ?? column.name }] : []));
   if (fenced.length === 0) return rows;
@@ -221,7 +221,7 @@ function fencedRows(table: ResultTable, rows: ResultTable['rows']): ResultTable[
     const out = [...row];
     for (const { at, what } of fenced) {
       const cell = out[at];
-      if (typeof cell === 'string' && cell !== '') out[at] = fenceUntrusted(cell, { what });
+      if (cell !== undefined) out[at] = fenceUntrustedValue(cell, { what });
     }
     return out;
   });

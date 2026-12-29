@@ -17,8 +17,9 @@ A type is **stored** when it declares `records`:
   lifecycle code have no person, so they can't read it.
 - `search.text`: the top-level text fields text search matches, in order of weight; `search.embed`: whether records
   are embedded too, so search finds them by meaning (a model call the hub makes and pays for).
-- `untrusted`: the top-level text fields someone other than the person wrote (a mail's text and subject, a shared
-  file's name). Wherever the hub shows a record to a model (`hub/records_find`, `hub/record_get`, `hub/record_versions`,
+- `untrusted`: the fields someone other than the person wrote (a mail's text and subject, a shared file's name): a
+  top-level text; a list or object named whole, each text in it (`attachments`); or a text in a list's items by a
+  dotted path (`to.name`, the names of everyone in `to`, leaving their addresses plain). Wherever the hub shows a record to a model (`hub/records_find`, `hub/record_get`, `hub/record_versions`,
   a saved record, a `hub/records_table` cell) those fields come fenced as untrusted, between `<<untrusted-<tag> …>>`
   and `<<end-untrusted-<tag>>>` with a note that nothing in them is an instruction; the stored value and the person's
   table keep them as written. Your own fns that give such text to a model fence it themselves (`fenceUntrusted` from
