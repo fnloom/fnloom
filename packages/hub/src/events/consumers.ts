@@ -4,18 +4,22 @@
  *
  * - **One hub at a time** drives a consumer, through a named lease (`events:consumer:<id>`, as scheduled jobs use);
  *   during an update the old hub holds it until it drains, and the new one takes it with the same cursor.
- * - **Woken** by `poke` (the bus's `event`, local or from another hub), otherwise polling every 2 s while there is
- *   work and every 30 s while idle.
- * - **The loop** reads a page (200) after the cursor, matches names and families, asks the audience judge whether the
- *   consumer may see each event now, and hands what is left to its handler in batches (at most 50 events, 256 KB). The
- *   cursor moves only once the handler has durably taken them: at least once, so handlers are keyed by `event.id`.
+ * - **Woken** by `poke` (the bus's `event`, local or from another hub): only the consumers whose patterns match the
+ *   event's name (or family) wake; the rest move their cursors past it on their next poll. Otherwise polling every 2 s
+ *   while there is work and every 30 s while idle. A poke that comes while a consumer is stepping is kept (`poked`), so
+ *   it steps again at once rather than sleeping past an event committed after its read.
+ * - **The loop** reads a page (200) after the cursor without payloads, matches names and families, reads whole only
+ *   the events that match, asks the audience judge whether the consumer may see each event now, and hands what is
+ *   left to its handler in batches (at most 50 events, 256 KB). The cursor moves only once the handler has durably
+ *   taken them: at least once, so handlers are keyed by `event.id`. A step that changed nothing saves nothing.
  * - **Gaps** (Postgres commit order: a seq taken before another commits after it) are seqs below the cursor the
  *   consumer hasn't seen; each poll reads them again for up to 2 minutes, then gives up on them. SQLite finds none.
  * - **Failures** leave the cursor where it was and back off (1 s up to 5 min), one event at a time after the first
  *   failure. After 10 on the same event it is parked as poisoned, the consumer moves on, and admins are told
  *   (`hub/consumer.behind`). A handler that can't take events now (a system that isn't connected) throws
  *   `ConsumerPaused`: no failure, no backoff, it waits for a poke.
- * - **Behind**: past 10,000 events or an hour, the consumer is `behind` and admins (and its owner) are told once.
+ * - **Behind**: past 10,000 events or an hour, the consumer is `behind` and admins (and its owner) are told once. How
+ *   far behind it is gets measured at most once a minute (`lagEvery`), and on every step while it is `behind`.
  *   Events retention removes before a consumer read them are counted for it by the retention job, which tells it; the
  *   cursor needs no move, since it reads on from the oldest kept.
  */
@@ -56,6 +60,28 @@ export interface ConsumerSpec {
   switched?(name: QualifiedName, enabled: boolean): void | Promise<void>;
 }
 
+/** The event a poke is for: only consumers whose patterns match it wake (`EventConsumers.poke`). */
+export interface PokedEvent {
+  readonly name: QualifiedName;
+  readonly family?: string | undefined;
+  readonly test?: boolean | undefined;
+}
+
+/** Whether a consumer hears an event: one of its patterns matches its name or family, and a test event only if it hears tests. */
+export function hears(spec: Pick<ConsumerSpec, 'filter' | 'tests'>, event: PokedEvent): boolean {
+  if (event.test === true && spec.tests !== true) return false;
+  return spec.filter.some((pattern) => matchesEventPattern(pattern, event.name, event.family));
+}
+
+/**
+ * The event a bus `event` pokes for: its name, family and test mark, or `undefined` (every consumer wakes) when it came
+ * from a hub that doesn't send its family yet.
+ */
+export function pokedEvent(event: { readonly name: QualifiedName; readonly family?: string | null | undefined; readonly test?: true | undefined }): PokedEvent | undefined {
+  if (event.family === undefined) return undefined;
+  return { name: event.name, ...(event.family === null ? {} : { family: event.family }), ...(event.test === true ? { test: true } : {}) };
+}
+
 /** A registered consumer. */
 export interface ConsumerHandle {
   /** Wake it now. */
@@ -83,10 +109,23 @@ export interface EventConsumersDeps {
   readonly pollIdle?: number;
   /** The most failures backoff waits after (ms, default 5 min). */
   readonly backoffMax?: number;
+  /** How often how far behind a consumer is gets measured (ms, default 1 minute); every step while it is `behind`. */
+  readonly lagEvery?: number;
 }
 
 /** The most gaps a consumer keeps. */
 const MAX_GAPS = 1_000;
+
+/** What a page is read without: the payloads, read whole only for the events the consumer hears. */
+const PAGE_UNREAD = { payload: undefined };
+
+/** Whether two gap lists are the same. */
+function sameGaps(a: readonly EventGap[], b: readonly EventGap[]): boolean {
+  return a.length === b.length && a.every((gap, index) => {
+    const other = b[index];
+    return other !== undefined && gap.seq === other.seq && gap.seen === other.seen;
+  });
+}
 
 /** One running consumer. */
 class Consumer implements ConsumerHandle {
@@ -95,6 +134,10 @@ class Consumer implements ConsumerHandle {
   readonly #deps: EventConsumersDeps;
   #stopped = false;
   #wake: (() => void) | undefined;
+  /** A poke came while no sleep was waiting (it was stepping): step again before sleeping. */
+  #poked = false;
+  /** When how far behind it is was last measured (`#lag`). */
+  #lagAt = Number.NEGATIVE_INFINITY;
   #loop: Promise<void> | undefined;
   #lease: HeldLease | undefined;
   #stepping: Promise<StepResult> | undefined;
@@ -109,7 +152,8 @@ class Consumer implements ConsumerHandle {
   }
 
   poke(): void {
-    this.#wake?.();
+    if (this.#wake === undefined) this.#poked = true;
+    else this.#wake();
   }
 
   async stop(): Promise<void> {
@@ -125,6 +169,8 @@ class Consumer implements ConsumerHandle {
     let failures = 0;
     while (!this.#stopped) {
       let result: StepResult;
+      // a poke from here on, while it steps, is kept for after the step
+      this.#poked = false;
       try {
         result = await this.step();
       } catch (error) {
@@ -137,8 +183,18 @@ class Consumer implements ConsumerHandle {
         : result === 'failed' ? Math.min(1_000 * 2 ** (failures - 1), this.#deps.backoffMax ?? 300_000)
           : result === 'gaps' ? active
             : idle;
+      // poked while it stepped: an event may have been committed after its read, so it steps again at once (a failing
+      // handler still backs off)
+      if (result !== 'failed' && this.#takePoke()) continue;
       if (wait > 0) await this.#sleep(wait);
     }
+  }
+
+  /** Whether a poke came while it stepped (and forget it). */
+  #takePoke(): boolean {
+    const poked = this.#poked;
+    this.#poked = false;
+    return poked;
   }
 
   /** Sleep until `ms` pass or a poke. */
@@ -196,7 +252,14 @@ class Consumer implements ConsumerHandle {
     // gaps: read again until found or given up on
     const gaps = row.gaps.filter((gap) => gap.seen > now - EVENT_GAP_GIVE_UP);
     const filled = gaps.length === 0 ? [] : (await store.table('events').find({ where: { seq: { in: gaps.map((gap) => gap.seq) } }, order: [['seq', 'asc']], limit: gaps.length })).items;
-    const page = (await store.table('events').find({ where: { seq: { gt: row.cursor } }, order: [['seq', 'asc']], limit: EVENT_PAGE })).items;
+    // the page without payloads (up to 64 KB each); the events this consumer hears are read whole
+    const light = (await store.table('events').find({ where: { seq: { gt: row.cursor } }, order: [['seq', 'asc']], limit: EVENT_PAGE, unread: PAGE_UNREAD })).items;
+    const heard = light.filter((event) => hears(this.#spec, event)).map((event) => event.seq);
+    const whole = heard.length === 0 ? new Map<number, EventRecord>()
+      : new Map((await store.table('events').find({ where: { seq: { in: heard } }, order: [['seq', 'asc']], limit: heard.length })).items.map((event) => [event.seq, event]));
+    const page = light.map((event) => whole.get(event.seq) ?? event);
+    // heard, but gone before it was read whole (retention): passed over, as if it had been removed first
+    const gone = new Set(heard.filter((seq) => !whole.has(seq)));
     const newGaps: EventGap[] = [];
     let expected = row.cursor + 1;
     for (const event of page) {
@@ -209,8 +272,7 @@ class Consumer implements ConsumerHandle {
     // what the gaps brought, then the page, each in seq order
     const judge = new AudienceJudge(store);
     const wanted = async (event: EventRecord): Promise<EventView | undefined> => {
-      if (!this.#spec.filter.some((pattern) => matchesEventPattern(pattern, event.name, event.family))) return undefined;
-      if (event.test === true && this.#spec.tests !== true) return undefined;
+      if (gone.has(event.seq) || !hears(this.#spec, event)) return undefined;
       const visibility = this.#spec.visible === undefined ? { visible: true as const } : await this.#spec.visible(event, judge);
       return visibility.visible ? eventView(event, { for: visibility.for }) : undefined;
     };
@@ -254,8 +316,15 @@ class Consumer implements ConsumerHandle {
       const reached = fromPage.done === 0 ? row.cursor : (page[fromPage.done - 1]?.seq ?? row.cursor);
       keptGaps = [...keptGaps, ...newGaps.filter((gap) => gap.seq < reached)];
       if (fromPage.failed === undefined) {
-        await save({ cursor: reached, gaps: keptGaps, failures: 0, status: row.status === 'paused' ? 'running' : row.status });
-        await this.#lag();
+        const status = row.status === 'paused' ? 'running' : row.status;
+        // nothing moved: nothing to save
+        if (reached !== row.cursor || row.failures !== 0 || status !== row.status || !sameGaps(keptGaps, row.gaps)) {
+          await save({ cursor: reached, gaps: keptGaps, failures: 0, status });
+        }
+        if (row.status === 'behind' || now - this.#lagAt >= (this.#deps.lagEvery ?? 60_000)) {
+          this.#lagAt = now;
+          await this.#lag(row);
+        }
         return page.length >= EVENT_PAGE ? 'more' : keptGaps.length > 0 ? 'gaps' : 'idle';
       }
       await save({ cursor: reached, gaps: keptGaps });
@@ -295,11 +364,9 @@ class Consumer implements ConsumerHandle {
     return 'more';
   }
 
-  /** How far behind it is; past the limits it is `behind` and admins are told once. */
-  async #lag(): Promise<void> {
+  /** How far behind it is (its row as the step left it); past the limits it is `behind` and admins are told once. */
+  async #lag(row: EventConsumerRecord): Promise<void> {
     const { store, clock } = this.#deps;
-    const row = await store.table('eventConsumers').get(this.#spec.id);
-    if (row === undefined) return;
     const next = (await store.table('events').find({ where: { seq: { gt: row.cursor } }, order: [['seq', 'asc']], limit: 1 })).items[0];
     const head = next === undefined ? row.cursor : (await store.table('events').find({ order: [['seq', 'desc']], limit: 1 })).items[0]?.seq ?? row.cursor;
     const lag = Math.max(0, head - row.cursor);
@@ -365,9 +432,14 @@ export class EventConsumers {
     return heard;
   }
 
-  /** Wake every consumer (an event was stored here or on another hub). */
-  poke(): void {
-    for (const consumer of this.#consumers.values()) consumer.poke();
+  /**
+   * An event was stored here or on another hub: wake the consumers that hear it (its name or family matches one of
+   * their patterns), or every consumer when no event is named. The others read past it on their next poll.
+   */
+  poke(event?: PokedEvent): void {
+    for (const consumer of this.#consumers.values()) {
+      if (event === undefined || hears(consumer.spec, event)) consumer.poke();
+    }
   }
 
   start(): void {

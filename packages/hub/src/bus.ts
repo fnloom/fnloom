@@ -162,10 +162,11 @@ export interface HubEvents {
    */
   'system.contract': { system: SystemName; instance: InstanceName };
   /**
-   * An event was stored in the log (`events/service.ts`): its seq, id and name, never its payload. It nudges the
-   * durable consumers here and, crossing hubs, on every hub that shares the data.
+   * An event was stored in the log (`events/service.ts`): its seq, id, name and family, and whether it is a test event,
+   * never its payload. It nudges the durable consumers that hear it here and, crossing hubs, on every hub that shares
+   * the data. `family` is null for an event of no family; absent (a hub from before it was sent), every consumer wakes.
    */
-  'event': { seq: number; id: EventId; name: QualifiedName; system: SystemName };
+  'event': { seq: number; id: EventId; name: QualifiedName; system: SystemName; family?: string | null; test?: true };
   // ─── Facts the events module stores as hub events (`events/native.ts`) ───
   /**
    * A person's connection failed even after a refresh, so it needs connecting again (`connections/service.ts`: a

@@ -227,7 +227,10 @@ export class EventService {
     const publish = (): void => {
       // counted once it is in the log: a transaction that rolls back never calls this
       this.#tally(name, now, undefined);
-      this.#deps.bus.publish('event', { seq, id, name, system: source.system });
+      this.#deps.bus.publish('event', {
+        seq, id, name, system: source.system,
+        family: record.family ?? null, ...(record.test === true ? { test: true as const } : {}),
+      });
       if (type.decl.audit === true && actor !== undefined) this.#audit(record, actor);
       for (const listener of this.#stored) {
         try { listener(record); } catch (error) { this.#deps.log.warn('events.stored.listener-failed', { error: error instanceof Error ? error.message : String(error) }); }

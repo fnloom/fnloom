@@ -6,7 +6,7 @@
  */
 import { memoryPubSub } from '@ayepi/work';
 import {
-  ActorId, EVENT_POISON_AFTER, EventDecl, eventHour, harnessRegistry, IDS, QualifiedName, RunId, SessionId, SystemName, type EventRecord, type EventView, type JsonObject, type Manifest, type Session,
+  ActorId, EVENT_BEHIND_AGE, EVENT_PAGE, EVENT_POISON_AFTER, EventDecl, eventHour, harnessRegistry, IDS, QualifiedName, RunId, SessionId, SystemName, type EventRecord, type EventView, type JsonObject, type Manifest, type Session,
 } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openScope, type AccessScope } from '../access/index.ts';
@@ -18,7 +18,7 @@ import { memoryLog, RecordingBus, settle } from '../testing.ts';
 import { NamedLeases } from '../updates/ownership.ts';
 import { AudienceJudge } from './audience.ts';
 import { catalogStoredEvents, EventCatalog } from './catalog.ts';
-import { ConsumerPaused, EventConsumers } from './consumers.ts';
+import { ConsumerPaused, EventConsumers, hears, pokedEvent } from './consumers.ts';
 import { sweepEvents } from './retention.ts';
 import { EventService, raiseSeqFloor, SEQ_KEY, type EmitDone } from './service.ts';
 
@@ -339,6 +339,99 @@ describe('consumers', () => {
     await emit(a, note(1));
     for (let tries = 0; tries < 50 && heard.length === 0; tries += 1) await settle(10);
     expect(heard).toEqual([1]);
+  });
+
+  it('keep a poke that comes while stepping: an event stored during a step is delivered at once, not after the idle poll', async () => {
+    const w = await world();
+    const heard: EventView[] = [];
+    // polls far apart: only a poke can bring the second event in time
+    const all = new EventConsumers({ store: w.store, clock: () => w.now, log: memoryLog().log, pollActive: 60_000, pollIdle: 60_000, behind: () => Promise.resolve() });
+    worlds.push({ stop: () => all.stop() });
+    w.bus.subscribe('event', (event) => { all.poke(pokedEvent(event)); });
+    const handle = all.register({
+      id: 'test:poked', kind: 'hub', filter: ['notes/note.saved'],
+      // the first event's handler stores the next one: its poke comes while the consumer is stepping
+      handle: async (events) => { heard.push(...events); if (heard.length === 1) await emit(w, note(2)); },
+    });
+    await handle.step();
+    await emit(w, note(1));
+    all.start();
+    for (let tries = 0; tries < 100 && heard.length < 2; tries += 1) await settle(10);
+    expect(heard.map((event) => event.seq)).toEqual([1, 2]);
+    // read whole: the payload is there, though the page was read without payloads
+    expect(heard[1]?.payload).toEqual(note(2));
+  });
+
+  it('wake only the consumers that hear a poked event; a poke naming none (a hub that sends no family) wakes all', async () => {
+    const w = await world();
+    const heard: number[] = [];
+    const all = new EventConsumers({ store: w.store, clock: () => w.now, log: memoryLog().log, pollActive: 60_000, pollIdle: 60_000, behind: () => Promise.resolve() });
+    worlds.push({ stop: () => all.stop() });
+    const hearing = all.register({ id: 'test:hears', kind: 'hub', filter: ['notes/note.saved'], handle: (events) => { heard.push(...events.map((event) => event.seq)); return Promise.resolve(); } });
+    const deaf = all.register({ id: 'test:deaf', kind: 'hub', filter: ['notes/other.thing', '*/mail.received'], handle: () => Promise.resolve() });
+    await hearing.step();
+    await deaf.step();
+    all.start();
+    await settle(20);
+    const stored = await storedOf(w, await emit(w, note(1)));
+    const cursor = async (id: string) => (await w.store.table('eventConsumers').get(id))?.cursor;
+    all.poke(pokedEvent({ ...stored, family: null }));
+    for (let tries = 0; tries < 100 && heard.length === 0; tries += 1) await settle(10);
+    expect(heard).toEqual([1]);
+    await settle(30);
+    // the consumer that doesn't hear it never woke: its cursor waits for its next poll
+    expect(await cursor('test:deaf')).toBe(0);
+    expect(hears({ filter: ['*/mail.received'] }, { name: QualifiedName.parse('mail/message.got'), family: 'mail.received' })).toBe(true);
+    expect(hears({ filter: ['notes/*'] }, { name: QualifiedName.parse('notes/note.saved'), test: true })).toBe(false);
+    expect(pokedEvent({ name: stored.name })).toBeUndefined();
+    all.poke(pokedEvent({ name: stored.name }));
+    for (let tries = 0; tries < 100 && await cursor('test:deaf') === 0; tries += 1) await settle(10);
+    expect(await cursor('test:deaf')).toBe(1);
+  });
+
+  it('save nothing when a step changed nothing', async () => {
+    const w = await world();
+    const handle = consumers(w).register({ id: 'test:quiet', kind: 'hub', filter: ['notes/*'], handle: () => Promise.resolve() });
+    await handle.step();
+    await emit(w, note(1));
+    await handle.step();
+    const saved = await w.store.table('eventConsumers').get('test:quiet');
+    expect(saved?.cursor).toBe(1);
+    w.now += 1_000;
+    expect(await handle.step()).toBe('idle');
+    expect(await w.store.table('eventConsumers').get('test:quiet')).toEqual(saved);
+  });
+
+  it('turn behind past an hour of age, telling admins and the owner once, measure lag at most once a minute, and recover', async () => {
+    const w = await world();
+    const behind: Array<Record<string, unknown>> = [];
+    const handle = consumers(w, { behind }).register({ id: 'test:behind', kind: 'hub', filter: ['notes/*'], owner: ANN, handle: () => Promise.resolve() });
+    await handle.step();
+    for (let n = 1; n <= EVENT_PAGE * 2 + 2; n += 1) await emit(w, note(n));
+    const row = async () => w.store.table('eventConsumers').get('test:behind');
+    // an hour and a bit later it reads its first page: the next event waiting is older than an hour
+    w.now += EVENT_BEHIND_AGE + 1_000;
+    expect(await handle.step()).toBe('more');
+    expect(await row()).toMatchObject({ status: 'behind', cursor: EVENT_PAGE, lag: EVENT_PAGE + 2 });
+    expect(behind).toEqual([expect.objectContaining({ consumer: 'test:behind', kind: 'hub', owner: ANN, lag: EVENT_PAGE + 2 })]);
+    // still behind on the next page: measured again (it is behind), not told again
+    w.now += 1_000;
+    expect(await handle.step()).toBe('more');
+    expect(await row()).toMatchObject({ status: 'behind', lag: 2 });
+    expect(behind).toHaveLength(1);
+    // caught up: running again
+    w.now += 1_000;
+    expect(await handle.step()).toBe('idle');
+    expect(await row()).toMatchObject({ status: 'running', lag: 0, age: 0 });
+    // running, its lag waits for the minute: a step within it doesn't measure (the stored lag stays as it was)
+    for (let n = 1; n <= EVENT_PAGE * 2 + 5; n += 1) await emit(w, note(n));
+    w.now += 1_000;
+    expect(await handle.step()).toBe('more');
+    expect((await row())?.lag).toBe(0);
+    w.now += 60_000;
+    expect(await handle.step()).toBe('more');
+    expect(await row()).toMatchObject({ status: 'running', lag: 5 });
+    expect(behind).toHaveLength(1);
   });
 });
 
