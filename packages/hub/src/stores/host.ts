@@ -87,7 +87,7 @@ interface KeptRows {
 }
 
 /** How many statements' unread pages one store keeps at once; past it the oldest are let go. */
-const KEPT_PER_STORE = 16;
+const KEPT_PER_STORE = 4;
 
 /** How many prepared statements each connection keeps. */
 const STATEMENTS_KEPT = 200;

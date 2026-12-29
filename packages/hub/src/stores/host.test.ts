@@ -322,6 +322,11 @@ describe('reads in the stores the hub keeps', () => {
     expect(ids).toEqual(Array.from({ length: 3_000 }, (_, i) => i + 1));
     // read whole (an SDK from before pages): every row in one answer, while it fits in a frame
     expect((await host.run(NOTES, { sql: 'select id from notes', params: [] })).rows).toHaveLength(3_000);
+    // a store keeps the unread pages of its last four statements: a fifth lets the oldest go
+    const tokens: string[] = [];
+    for (let n = 0; n < 5; n += 1) tokens.push((await host.run(NOTES, { sql: 'select id, body from notes order by id', params: [], page: true })).more ?? '');
+    expect(await codeOf(host.more(NOTES, tokens[0] ?? ''))).toBe('ROWS_GONE');
+    expect((await host.more(NOTES, tokens[1] ?? '')).rows.length).toBeGreaterThan(0);
     // a store that closes lets its unread pages go
     const left = await host.run(NOTES, { sql: 'select id, body from notes order by id', params: [], page: true });
     await host.close(NOTES);
