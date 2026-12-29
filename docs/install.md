@@ -250,6 +250,7 @@ another worker. `fnloom worker` options: `--pool`, `--labels`, `--slots` (tasks 
 | `FNLOOM_SYSTEM_LOG_MAX` | 104857600 | the most bytes of output kept for one system; its oldest go first |
 | `FNLOOM_LOOP_PROFILE` | `off` | `on`: a sampling profiler runs in the hub, and each `hub.loop.held` is followed by `hub.loop.profile` naming the functions that held it; costs a few percent of the hub's CPU |
 | `FNLOOM_VECTOR_THREAD` | `true` | searches by meaning, on the hub's database and in the stores it keeps for systems, run on a thread of their own |
+| `FNLOOM_READ_THREAD` | `true` | data queries, and the reads of the stores the hub keeps for systems, run on a thread of their own, so a long one never holds the hub and is stopped at its time limit |
 
 **GPU models that start and stop as needed.** Under Admin › Workers › GPU models, list the models your GPU workers
 serve (`provider/model`). While none of them is running, a call to one waits and the chat says "Starting a GPU worker,
