@@ -51,7 +51,7 @@ function rig(overrides: Partial<LocalHubOptions> = {}, answers: (url: string) =>
   const killed: number[] = [];
   const kept: number[] = [];
   const hub = new LocalHub({
-    runtime: { node: '/app/runtime/node/node.exe', cli: '/app/runtime/fnloom/packages/cli/bin/harness.mjs', path: ['/app/runtime/node'] },
+    runtime: () => ({ node: '/app/runtime/node/node.exe', cli: '/app/runtime/fnloom/packages/cli/bin/harness.mjs', path: ['/app/runtime/node'] }),
     data: () => join(dir, 'data'),
     root: () => join(dir, 'files'),
     network: () => true,
@@ -105,6 +105,36 @@ describe('LocalHub', () => {
     expect(r.kept).toEqual([4420]);
     expect(r.states).toEqual(['starting', 'running']);
     expect(r.hub.recent).toContain(READY_LINE);
+  });
+
+  it('sees the ready line and keeps characters whole when the output comes in pieces', async () => {
+    const r = rig();
+    const started = r.hub.start();
+    const child = await spawnedChild(r);
+    const half = Math.floor(READY_LINE.length / 2);
+    child.stdout.write('hub listening on the café ');
+    // a two-byte character cut between chunks, then the ready line cut in two
+    const cafe = Buffer.from('é\n', 'utf8');
+    child.stdout.write(cafe.subarray(0, 1));
+    child.stdout.write(Buffer.concat([cafe.subarray(1), Buffer.from(READY_LINE.slice(0, half))]));
+    child.stdout.write(`${READY_LINE.slice(half)}\r\n`);
+    expect((await started).status).toBe('running');
+    expect(r.hub.recent).toEqual(['hub listening on the café é', READY_LINE]);
+  });
+
+  it('asks which runtime to use at each start (a hub update installs a newer one while the app runs)', async () => {
+    let node = '/app/runtime/node/node.exe';
+    const r = rig({ runtime: () => ({ node, cli: '/cli.mjs', path: [] }) });
+    const first = r.hub.start();
+    (await spawnedChild(r)).print(READY_LINE);
+    await first;
+    await r.hub.stop();
+    node = '/data/runtimes/2.0.0/node/node.exe';
+    const second = r.hub.start();
+    await vi.waitFor(() => { expect(r.spawned.length).toBe(2); });
+    r.spawned.at(1)?.child.print(READY_LINE);
+    await second;
+    expect(r.spawned.map((s) => s.command)).toEqual(['/app/runtime/node/node.exe', '/data/runtimes/2.0.0/node/node.exe']);
   });
 
   it('keeps the hub to this computer when the network is off', async () => {

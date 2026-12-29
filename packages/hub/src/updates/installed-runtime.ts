@@ -175,7 +175,7 @@ export function installedRuntime(data: string, options: InstalledRuntimeOptions 
 /** The version of the fnloom package a CLI script belongs to (`packages/cli/bin/harness.mjs` → the root `package.json`). */
 export function cliVersion(cli: string, read: (path: string) => string = readText): string | undefined {
   try {
-    const version = field(JSON.parse(read(resolve(dirname(cli), '..', '..', '..', 'package.json'))), 'version');
+    const version = field(JSON.parse(read(join(dirname(cli), '..', '..', '..', 'package.json'))), 'version');
     return typeof version === 'string' && version !== '' ? version : undefined;
   } catch {
     return undefined;

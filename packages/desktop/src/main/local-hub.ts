@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { hubArgs, hubEnv } from './hub-command.ts';
 import { pickPort } from './ports.ts';
+import { eachLine } from './proc.ts';
 
 /** The account `fnloom start` keeps in `<data>/admin.json`. */
 export const AdminFile = z.object({ url: z.string(), email: z.string(), password: z.string() });
@@ -46,7 +47,8 @@ export interface Runtime {
 }
 
 export interface LocalHubOptions {
-  readonly runtime: Runtime;
+  /** The runtime to start the hub with, asked at each start (a hub update installs a newer one while the app runs). */
+  readonly runtime: () => Runtime;
   /** The hub's data folder. */
   readonly data: () => string;
   /** The folder the fs system serves (made if missing). */
@@ -145,9 +147,10 @@ export class LocalHub {
     this.#set({ status: 'starting', port });
 
     const platform = this.#o.platform ?? process.platform;
-    const env = hubEnv(this.#o.env ?? process.env, this.#o.runtime.path, platform, this.#o.network());
+    const runtime = this.#o.runtime();
+    const env = hubEnv(this.#o.env ?? process.env, runtime.path, platform, this.#o.network());
 
-    const child = this.#o.spawn(this.#o.runtime.node, hubArgs({ cli: this.#o.runtime.cli, port, data, root }), {
+    const child = this.#o.spawn(runtime.node, hubArgs({ cli: runtime.cli, port, data, root }), {
       cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
       // its own process group on macOS and Linux, so ending it ends everything it started (`killTree`)
       detached: platform !== 'win32',
@@ -164,24 +167,20 @@ export class LocalHub {
         clearTimeout(timer);
         resolve(this.#set(state));
       };
-      const onLine = (stream: 'out' | 'err') => (chunk: Buffer | string) => {
-        for (const raw of chunk.toString().split(/\r?\n/)) {
-          // eslint-disable-next-line no-control-regex
-          const line = raw.replace(/\u001b\[[0-9;]*m/g, '');
-          if (line.trim() === '') { continue; }
-          this.#lines.push(line);
-          if (this.#lines.length > KEPT_LINES) { this.#lines.shift(); }
-          this.#o.log?.(line, stream);
-          if (!printedReady && line.includes(READY_LINE)) {
-            printedReady = true;
-            void this.#o.answers(url).then((ok) => {
-              settle(ok ? { status: 'running', url, port, external: false } : { status: 'failed', problem: `The hub said it started, but ${url} doesn't answer.` });
-            });
-          }
+      // whole lines (`proc.ts`): one split across chunks still says it is running
+      const onLine = (stream: 'out' | 'err') => (line: string): void => {
+        this.#lines.push(line);
+        if (this.#lines.length > KEPT_LINES) { this.#lines.shift(); }
+        this.#o.log?.(line, stream);
+        if (!printedReady && line.includes(READY_LINE)) {
+          printedReady = true;
+          void this.#o.answers(url).then((ok) => {
+            settle(ok ? { status: 'running', url, port, external: false } : { status: 'failed', problem: `The hub said it started, but ${url} doesn't answer.` });
+          });
         }
       };
-      child.stdout?.on('data', onLine('out'));
-      child.stderr?.on('data', onLine('err'));
+      eachLine(child.stdout, onLine('out'));
+      eachLine(child.stderr, onLine('err'));
       let done: () => void = () => undefined;
       this.#exited = new Promise<void>((resolveExit) => { done = resolveExit; });
       const gone = (): void => {
