@@ -374,6 +374,10 @@ export type StoreView = z.infer<typeof StoreView>;
 export const StoreLeaseId = z.string().regex(/^lease_[0-9a-z]{8,40}$/);
 export type StoreLeaseId = z.infer<typeof StoreLeaseId>;
 
+/** The rest of a statement's rows the hub keeps for a while (`StoreResult.more`), read a page at a time with `storeMore`. */
+export const StoreRowsToken = z.string().regex(/^rows_[0-9a-z]{8,40}$/);
+export type StoreRowsToken = z.infer<typeof StoreRowsToken>;
+
 /** Bytes in a cell, base64: JSON has no bytes of its own. */
 export const StoreBytes = z.object({ $bytes: z.string() });
 export type StoreBytes = z.infer<typeof StoreBytes>;
@@ -387,6 +391,11 @@ export const StoreStatement = z.object({
   sql: z.string().min(1).max(1_000_000),
   params: z.array(StoreCell).max(32_766),
   lease: StoreLeaseId.optional(),
+  /**
+   * The asker reads rows a page at a time: rows past `STORE_PAGE_BYTES` stay on the hub and the answer's `more` names
+   * them (`storeMore`). Without it the hub answers every row in one frame, or refuses a result too big for one.
+   */
+  page: z.boolean().optional(),
 });
 export type StoreStatement = z.infer<typeof StoreStatement>;
 
@@ -395,6 +404,8 @@ export const StoreResult = z.object({
   rows: z.array(z.record(z.string(), StoreCell)),
   changes: z.number().int().min(0).optional(),
   insertId: z.number().int().optional(),
+  /** More rows wait on the hub (a statement asked with `page`): read them with `storeMore`, before `STORE_ROWS_KEEP` passes. */
+  more: StoreRowsToken.optional(),
 });
 export type StoreResult = z.infer<typeof StoreResult>;
 
@@ -416,6 +427,21 @@ export const STORE_LEASE_MAX = 300_000;
 
 /** How long the hub holds a call to a system whose store isn't ready before refusing it. */
 export const STORE_HOLD = 120_000;
+
+/** The most rows one statement on a hub store may read; a statement that would read more is refused (`STORE_TOO_MANY_ROWS`). */
+export const STORE_READ_ROWS = 100_000;
+
+/** About the most bytes of cells one statement on a hub store may read, across its pages; more is refused too. */
+export const STORE_READ_BYTES = 64 * 1024 * 1024;
+
+/** About the most bytes of rows one answer of a hub store carries when the asker reads a page at a time. */
+export const STORE_PAGE_BYTES = 512 * 1024;
+
+/** How long the hub keeps a statement's unread pages after the last one was read. */
+export const STORE_ROWS_KEEP = 60_000;
+
+/** How long one read of a hub store may run before the hub stops it (`STATEMENT_TIMEOUT`). */
+export const STORE_READ_TIMEOUT = 60_000;
 
 /** How many snapshots of a SQLite store are kept (made before pending migrations run). */
 export const STORE_SNAPSHOTS = 3;

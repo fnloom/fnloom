@@ -137,6 +137,12 @@ waits for the transaction to end. On the hub, a transaction holds the store's fi
 seconds between statements); one that goes quiet longer is rolled back. Keep transactions short, and never wait on a
 person or a model inside one.
 
+On the hub, one statement reads at most 100,000 rows (and about 64 MB); a read past either is refused with
+`STORE_TOO_MANY_ROWS`, so read big tables in parts: a `where` on an indexed column, or `limit` and `offset`. Rows
+come a page at a time over the link, so a result bigger than one link frame is fine: `execute()` gathers the pages,
+and `stream()` hands rows on as each page comes. A read outside a transaction runs beside the hub's own work, and
+one that runs past a minute is refused with `STATEMENT_TIMEOUT`: give its `where` an index.
+
 ### How does a system keep vectors in its store and find the nearest ones?
 
 Declare the store with `vectors: true`, and make each set in a migration with `db.vectors.create(name, { dimensions })`

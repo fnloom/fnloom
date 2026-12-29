@@ -22,7 +22,7 @@ import { ValidateAnswer, ValidateRequest } from './validation.ts';
 import { ApprovedRun, ArgsCheckAnswer, ArgsCheckRequest, PairingGrant, PairingGrantRequest, PreviewRequest, ProposeRun, ProposedRun } from './approvals.ts';
 import { HubModelInfo } from './admin.ts';
 import { HostRefusal, PreviewAnswer } from './lifecycle.ts';
-import { StoreBackupId, StoreLease, StoreLeaseId, StoreMoveId, StoreMoveProgress, StoreOpen, StoreResult, StoreSnapshotName, StoreStatement, StoreStatusReport } from './stores.ts';
+import { StoreBackupId, StoreLease, StoreLeaseId, StoreMoveId, StoreMoveProgress, StoreOpen, StoreResult, StoreRowsToken, StoreSnapshotName, StoreStatement, StoreStatusReport } from './stores.ts';
 import { DecideAnswer, DecideRequest } from './decisions.ts';
 import { QueryRows, QueryRunRequest, QueryValidateAnswer, QueryValidateRequest } from './query-source.ts';
 import { DataRecord, RecordChange, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery } from './data.ts';
@@ -711,6 +711,11 @@ const linked = use(linkTel, linkSession).group({
    * transaction statements, and pragmas outside a small allowed list.
    */
   storeRun: { body: StoreStatement, response: StoreResult, ws: 'stq' },
+  /**
+   * The next page of a statement's rows (`StoreResult.more`, asked with `page`), with `more` again while rows are left.
+   * Refused (`ROWS_GONE`) once they were read, or left unread past `STORE_ROWS_KEEP`, or the store closed.
+   */
+  storeMore: { body: z.object({ token: StoreRowsToken }), response: StoreResult, ws: 'stqm' },
   /** Begin a transaction on the store; the hub rolls it back when its lease lapses with no statement. */
   storeBegin: { body: z.object({}), response: StoreLease, ws: 'stb' },
   /** Commit the transaction `lease` holds on the instance's store. */

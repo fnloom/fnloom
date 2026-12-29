@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/stores.ts."
 question: "Which core types does packages/core/src/stores.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/stores.ts."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-29"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.system-events-ts"
 suggest: "none"
@@ -138,7 +138,18 @@ type StoreResult = {
   } | null>[];
   changes?: number | undefined;
   insertId?: number | undefined;
+  more?: string | undefined;
 };
+```
+
+#### <a id="core-storerowstoken"></a>`StoreRowsToken`
+
+const, type · declared in `packages/core/src/stores.ts`
+
+The rest of a statement's rows the hub keeps for a while (`StoreResult.more`), read a page at a time with `storeMore`.
+
+```ts
+type StoreRowsToken = string;
 ```
 
 #### <a id="core-storesnapshotname"></a>`StoreSnapshotName`
@@ -164,6 +175,7 @@ type StoreStatement = {
     $bytes: string;
   } | null)[];
   lease?: string | undefined;
+  page?: boolean | undefined;
 };
 ```
 

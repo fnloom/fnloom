@@ -6,10 +6,10 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiError } from '@ayepi/core';
-import { InstanceName, SystemName, type InstanceRef } from '@fnloom/core';
+import { InstanceName, STORE_PAGE_BYTES, STORE_READ_ROWS, SystemName, type InstanceRef, type StoreResult } from '@fnloom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
-import { isVectorSearch, SystemStoreHost } from './host.ts';
+import { isVectorSearch, rowBytes, SystemStoreHost } from './host.ts';
 
 const NOTES: InstanceRef = { system: SystemName.parse('notes'), instance: InstanceName.parse('main') };
 const OTHER: InstanceRef = { system: SystemName.parse('notes'), instance: InstanceName.parse('laptop') };
@@ -228,7 +228,7 @@ describe('vector searches in the stores the hub keeps', () => {
 
   it('answer the same on their own thread as on the store\'s connection, reading what is committed', async () => {
     const threaded = host;
-    const plain = new SystemStoreHost({ dir, log: memoryLog().log, clock: Date.now, lease: 1_000, vectorThread: false });
+    const plain = new SystemStoreHost({ dir, log: memoryLog().log, clock: Date.now, lease: 1_000, vectorThread: false, readThread: false });
     await threaded.open(NOTES);
     await run(NOTES, 'create virtual table items using vec0(embedding float[3])');
     for (const vector of ['[1,0,0]', '[0,1,0]', '[0.9,0.1,0]']) await run(NOTES, 'insert into items(embedding) values (?)', [vector]);
@@ -240,5 +240,121 @@ describe('vector searches in the stores the hub keeps', () => {
     const onConnection = await plain.run(NOTES, { sql: search, params: ['[1,0,0]'] });
     expect(onConnection.rows).toEqual(onThread.rows);
     await plain.closeAll();
+  });
+});
+
+/** The code of a refusal (an `ApiError`), or what was thrown. */
+async function codeOf(work: Promise<unknown>): Promise<string> {
+  const error = await work.then(() => undefined, (thrown: unknown) => thrown);
+  return error instanceof ApiError ? error.code : String(error);
+}
+
+/** A count to `n` that SQLite works through before its one row (no row to stop between). */
+const counting = (n: number) => `with recursive c(x) as (select 1 union all select x + 1 from c where x < ${String(n)}) select count(*) as n from c`;
+
+describe('reads in the stores the hub keeps', () => {
+  it('run on the store\'s thread, leaving the hub\'s event loop free, and are refused at their time limit even before a row', async () => {
+    const quick = new SystemStoreHost({ dir, log: memoryLog().log, clock: Date.now, lease: 1_000, readTimeout: 300 });
+    await quick.open(NOTES);
+    // warm: the thread starts on the first read
+    expect((await quick.run(NOTES, { sql: 'select 1 as one', params: [] })).rows).toEqual([{ one: 1 }]);
+    let ticks = 0;
+    const ticker = setInterval(() => { ticks += 1; }, 5);
+    const started = performance.now();
+    // a count that takes SQLite about a third of a second, within the limit
+    const counted = await quick.run(NOTES, { sql: counting(1_500_000), params: [] }).catch((error: unknown) => error);
+    const took = performance.now() - started;
+    if (!(counted instanceof ApiError)) expect(counted).toEqual({ rows: [{ n: 1_500_000 }] });
+    // the timer kept firing while the thread counted: the loop was never held for the whole of it
+    expect(ticks).toBeGreaterThan(Math.min(10, took / 50));
+    // one statement that works long before its first row (about 2 s): refused at its limit, not when it answers
+    const timing = performance.now();
+    expect(await codeOf(quick.run(NOTES, { sql: counting(10_000_000), params: [] }))).toBe('STATEMENT_TIMEOUT');
+    expect(performance.now() - timing).toBeLessThan(1_500);
+    clearInterval(ticker);
+    // a new thread takes the next read
+    expect((await quick.run(NOTES, { sql: 'select 2 as two', params: [] })).rows).toEqual([{ two: 2 }]);
+    await quick.closeAll();
+  });
+
+  it('refuse a read of too many rows, rather than holding the hub for it', async () => {
+    await host.open(NOTES);
+    const over = `with recursive c(x) as (select 1 union all select x + 1 from c where x < ${String(STORE_READ_ROWS + 1)}) select x from c`;
+    expect(await codeOf(host.run(NOTES, { sql: over, params: [], page: true }))).toBe('STORE_TOO_MANY_ROWS');
+    expect(await codeOf(host.run(NOTES, { sql: over, params: [] }))).toBe('STORE_TOO_MANY_ROWS');
+    // on the store's connection too (inside a transaction)
+    const { lease } = await host.begin(NOTES);
+    expect(await codeOf(host.run(NOTES, { sql: over, params: [], lease, page: true }))).toBe('STORE_TOO_MANY_ROWS');
+    await host.rollback(NOTES, lease);
+    const at = `with recursive c(x) as (select 1 union all select x + 1 from c where x < ${String(STORE_READ_ROWS)}) select x from c`;
+    let rows = 0;
+    let answer = await host.run(NOTES, { sql: at, params: [], page: true });
+    for (;;) {
+      rows += answer.rows.length;
+      if (answer.more === undefined) break;
+      answer = await host.more(NOTES, answer.more);
+    }
+    expect(rows).toBe(STORE_READ_ROWS);
+  });
+
+  it('answer a page at a time when asked, the rest kept for more, in order and once', async () => {
+    await host.open(NOTES);
+    await run(NOTES, 'create table notes (id integer primary key, body text)');
+    const body = 'x'.repeat(1_000);
+    await run(NOTES, `insert into notes (id, body) select x, ? from (with recursive c(x) as (select 1 union all select x + 1 from c where x < 3000) select x from c)`, [body]);
+    const first = await host.run(NOTES, { sql: 'select id, body from notes order by id', params: [], page: true });
+    expect(first.more).toMatch(/^rows_/);
+    expect(first.rows.reduce((sum, row) => sum + rowBytes(row), 0)).toBeLessThanOrEqual(STORE_PAGE_BYTES + 2_000);
+    const ids: number[] = first.rows.map((row) => Number(row['id']));
+    let answer: StoreResult = first;
+    let pages = 1;
+    while (answer.more !== undefined) {
+      const token = answer.more;
+      // only the instance that ran it may read on
+      expect(await codeOf(host.more(OTHER, token))).toBe('ROWS_GONE');
+      answer = await host.more(NOTES, token);
+      ids.push(...answer.rows.map((row) => Number(row['id'])));
+      pages += 1;
+      // each page read once
+      expect(await codeOf(host.more(NOTES, token))).toBe('ROWS_GONE');
+    }
+    expect(pages).toBeGreaterThan(4);
+    expect(ids).toEqual(Array.from({ length: 3_000 }, (_, i) => i + 1));
+    // read whole (an SDK from before pages): every row in one answer, while it fits in a frame
+    expect((await host.run(NOTES, { sql: 'select id from notes', params: [] })).rows).toHaveLength(3_000);
+    // a store that closes lets its unread pages go
+    const left = await host.run(NOTES, { sql: 'select id, body from notes order by id', params: [], page: true });
+    await host.close(NOTES);
+    await host.open(NOTES);
+    expect(await codeOf(host.more(NOTES, left.more ?? 'rows_00000000'))).toBe('ROWS_GONE');
+  });
+
+  it('refuse rows too big for one frame to an asker reading whole, and page them for one that pages', async () => {
+    const small = new SystemStoreHost({ dir, log: memoryLog().log, clock: Date.now, lease: 1_000, maxFrame: 65_536 });
+    await small.open(NOTES);
+    await small.run(NOTES, { sql: 'create table notes (id integer primary key, body text)', params: [] });
+    await small.run(NOTES, { sql: `insert into notes (id, body) select x, ? from (with recursive c(x) as (select 1 union all select x + 1 from c where x < 100) select x from c)`, params: ['y'.repeat(1_000)] });
+    expect(await codeOf(small.run(NOTES, { sql: 'select * from notes', params: [] }))).toBe('STORE_RESULT_TOO_BIG');
+    const paged = await small.run(NOTES, { sql: 'select * from notes', params: [], page: true });
+    expect(paged.rows).toHaveLength(100);
+    // and in a transaction, on the store's connection
+    const { lease } = await small.begin(NOTES);
+    expect(await codeOf(small.run(NOTES, { sql: 'select * from notes', params: [], lease }))).toBe('STORE_RESULT_TOO_BIG');
+    await small.commit(NOTES, lease);
+    await small.closeAll();
+  });
+
+  it('read what a transaction wrote on the store\'s connection, and only what is committed on the thread after', async () => {
+    await host.open(NOTES);
+    await run(NOTES, 'create table notes (id text primary key)');
+    const { lease } = await host.begin(NOTES);
+    await run(NOTES, 'insert into notes values (?)', ['a'], lease);
+    expect((await run(NOTES, 'select id from notes', [], lease)).rows).toEqual([{ id: 'a' }]);
+    await host.commit(NOTES, lease);
+    expect((await run(NOTES, 'select id from notes')).rows).toEqual([{ id: 'a' }]);
+    // a write right after a read, and a read right after it: in order
+    const [, written, read] = await Promise.all([run(NOTES, 'select id from notes'), run(NOTES, 'insert into notes values (?)', ['b']), run(NOTES, 'select id from notes order by id')]);
+    expect(written.changes).toBe(1);
+    expect(read.rows).toEqual([{ id: 'a' }, { id: 'b' }]);
   });
 });

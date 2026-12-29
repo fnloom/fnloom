@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-75 endpoints a system calls on the hub, 55 the hub calls on a system.
+76 endpoints a system calls on the hub, 55 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -119,6 +119,7 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `vaultRead` (`vr`) | linked system; capability `vault` | `VaultReadRequest` | `VaultReadAnswer` | Capability `vault`: entries' values for a run's person (theirs, a group's, else the shared one), or outside a run the shared values of the entries `grants.vault` names. A name outside the grant (and the run's fn's needs), an entry the person may not use, or a secret for a `host` not on its hosts is refused before anything is read, and recorded. |
 | `storeOpen` (`sto`) | linked system | `{}` | `{ bytes: number }` | Open the instance's store on the hub (its file is made the first time); answers once it is open. |
 | `storeRun` (`stq`) | linked system | `StoreStatement` | `StoreResult` | Run one compiled statement on the instance's store: alone (waiting for an open transaction to end), or inside its transaction when `lease` is given (which renews the lease). Refused: ATTACH, DETACH, load_extension, VACUUM, transaction statements, and pragmas outside a small allowed list. |
+| `storeMore` (`stqm`) | linked system | `{ token: StoreRowsToken }` | `StoreResult` | The next page of a statement's rows (`StoreResult.more`, asked with `page`), with `more` again while rows are left. Refused (`ROWS_GONE`) once they were read, or left unread past `STORE_ROWS_KEEP`, or the store closed. |
 | `storeBegin` (`stb`) | linked system | `{}` | `StoreLease` | Begin a transaction on the store; the hub rolls it back when its lease lapses with no statement. |
 | `storeCommit` (`stc`) | linked system | `{ lease: StoreLeaseId }` |  | Commit the transaction `lease` holds on the instance's store. |
 | `storeRollback` (`str`) | linked system | `{ lease: StoreLeaseId }` |  | Roll back the transaction `lease` holds on the instance's store. |

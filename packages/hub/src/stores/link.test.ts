@@ -29,6 +29,7 @@ const notes = system('notes', { description: 'Notes kept in a store.' }).with({
     add: fn({ description: 'Add a note.', args: g.obj({ id: g.text(), title: g.text(), vector: g.list(g.num()) }), returns: g.obj({ id: g.text() }) }),
     near: fn({ description: 'The nearest notes.', args: g.obj({ vector: g.list(g.num()) }), returns: g.list(g.obj({ id: g.text(), title: g.text() })) }),
     fail: fn({ description: 'Adds a note in a transaction that fails.', args: g.obj({ id: g.text() }), returns: g.bool() }),
+    bulk: fn({ description: 'Adds many long notes, then reads them all back, whole and as a stream.', args: g.obj({ count: g.num(), size: g.num() }), returns: g.obj({ read: g.num(), streamed: g.num(), bytes: g.num() }) }),
   },
 });
 
@@ -63,12 +64,16 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** How many pages the system asked for past the first (`storeMore`). */
+let morePages = 0;
+
 /** The fake hub with its store endpoints answered by the hub's store host, for `notes@main`. */
 function hubWithStore(): FakeHub {
   const hub = new FakeHub({ config: {}, store: { placement: 'hub' } });
   hub.stores = {
     open: () => storeHost.open(REF),
     run: (statement) => storeHost.run(REF, statement),
+    more: (token) => { morePages += 1; return storeHost.more(REF, token); },
     begin: () => storeHost.begin(REF),
     commit: (lease) => storeHost.commit(REF, lease),
     rollback: (lease) => storeHost.rollback(REF, lease),
@@ -108,6 +113,20 @@ const impl = notes.implement<NotesDb>({
         return ctx.done(kept !== undefined);
       },
     },
+    bulk: {
+      async run({ count, size }, ctx) {
+        const title = 'n'.repeat(size);
+        await ctx.store.transaction().execute(async (tx) => {
+          for (let from = 0; from < count; from += 100) {
+            await tx.insertInto('notes').values(Array.from({ length: Math.min(100, count - from) }, (_, i) => ({ id: `bulk-${String(from + i).padStart(5, '0')}`, title, at: new Date() }))).execute();
+          }
+        });
+        const rows = await ctx.store.selectFrom('notes').select(['id', 'title']).orderBy('id').execute();
+        let streamed = 0;
+        for await (const row of ctx.store.selectFrom('notes').select('id').where('id', 'like', 'bulk-%').stream()) { if (row.id.startsWith('bulk-')) streamed += 1; }
+        return ctx.done({ read: rows.length, streamed, bytes: rows.reduce((sum, row) => sum + row.title.length, 0) });
+      },
+    },
   },
   lifecycle: {
     started: async (ctx) => {
@@ -136,6 +155,17 @@ describe('a store on the hub, over the link', () => {
     // the migration record is in the store too, with its checksum
     const record = await storeHost.run(REF, { sql: 'select name, checksum from _store_migrations', params: [] });
     expect(record.rows).toEqual([{ name: '001-notes', checksum: migrations[0]?.checksum ?? '' }]);
+  });
+
+  it('reads rows too many for one link frame a page at a time, whole and as a stream', async () => {
+    const hub = hubWithStore();
+    running = await serve(notes, impl, { hub: 'ws://hub/link', state: dir, store: { migrations } }, hub.host());
+    await running.ready();
+    morePages = 0;
+    // 6 MB of titles: past the 4 MB a frame carries, so it can only come in pages
+    const read = await hub.run('notes/bulk', { count: 1_500, size: 4_000 });
+    expect(read).toMatchObject({ status: 'done', result: { read: 1_500, streamed: 1_500, bytes: 6_000_000 } });
+    expect(morePages).toBeGreaterThan(8);
   });
 
   it('counts the rows of each of its tables on the hub, leaving out the migrations\' record and the vector shadow tables', async () => {

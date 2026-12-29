@@ -10,6 +10,15 @@
  * left quiet for its length (`FNLOOM_STORE_LEASE`, 30 s), or held longer than `STORE_LEASE_MAX` (5 minutes) in all,
  * is rolled back and its next statement refused. A connection replaced mid-transaction has its lease ended at once.
  *
+ * Reads (a statement SQLite marks read-only, outside a transaction) run on a read-only connection in a thread of the
+ * store's own (`store/read-thread.ts`, `FNLOOM_READ_THREAD`), still in their turn, so a big scan never holds the hub's
+ * event loop, and one past `STORE_READ_TIMEOUT` is refused then (`STATEMENT_TIMEOUT`). Every read is capped: at most
+ * `STORE_READ_ROWS` rows and about `STORE_READ_BYTES` (`STORE_TOO_MANY_ROWS`). A statement asked with `page` gets its
+ * rows a page at a time (`STORE_PAGE_BYTES`): the rest wait here under `more` for `storeMore`, for `STORE_ROWS_KEEP`
+ * after each page. One asked without it (an SDK from before pages) gets every row in one answer, or `STORE_RESULT_TOO_BIG`
+ * when they wouldn't fit in one link frame, rather than a frame that drops the link. Prepared statements are kept
+ * (the last 200 per file), so a statement a system repeats isn't parsed each time.
+ *
  * Snapshots (`VACUUM INTO`) go in `<stores>/<system>/snapshots/<instance>/`, the newest few kept; restoring one
  * closes the file, puts the copy in its place and opens it again.
  */
@@ -19,14 +28,15 @@ import { join } from 'node:path';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  STORE_LEASE_MAX, STORE_SNAPSHOTS, STORE_TABLES_SHOWN, StoreBackupId, StoreLeaseId, StoreSnapshotName, cellValue, instanceLabel, storeCell, userTables,
+  STORE_LEASE_MAX, STORE_PAGE_BYTES, STORE_READ_BYTES, STORE_READ_ROWS, STORE_READ_TIMEOUT, STORE_ROWS_KEEP, STORE_SNAPSHOTS, STORE_TABLES_SHOWN, StoreBackupId, StoreLeaseId,
+  StoreRowsToken, StoreSnapshotName, cellValue, instanceLabel, storeCell, userTables,
   type InstanceRef, type StoreLease, type StoreResult, type StoreStatement, type StoreTableCount,
 } from '@fnloom/core';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { z } from 'zod';
 import { during } from '../metrics/loop.ts';
-import { VectorReader } from '../store/vector-thread.ts';
+import { ReadThread, ReadThreadError, cellBytes } from '../store/read-thread.ts';
 import { statementProblem } from './guard.ts';
 
 /** A read that searches vectors: a `vec0` KNN (`match` on an embedding) or a distance function, and nothing that writes. */
@@ -57,6 +67,42 @@ export interface StoreHostOptions {
    * (`FNLOOM_VECTOR_THREAD`), so a big search never holds the hub. Default on.
    */
   readonly vectorThread?: boolean;
+  /**
+   * Run every plain read of a store (outside a transaction) on that thread too (`FNLOOM_READ_THREAD`), so a big scan
+   * never holds the hub and its time limit can stop it. Default on.
+   */
+  readonly readThread?: boolean;
+  /** How long one read on the thread may run (default `STORE_READ_TIMEOUT`). */
+  readonly readTimeout?: number;
+  /** The largest frame the system link carries (`FNLOOM_MAX_FRAME`): an answer read whole must fit in one (default 4 MiB). */
+  readonly maxFrame?: number;
+}
+
+/** The rows of a statement a link answer can't carry yet: the rest of its pages, for `storeMore`. */
+interface KeptRows {
+  /** The store they came from (`instanceLabel`). */
+  readonly store: string;
+  rows: StoreResult['rows'];
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** How many statements' unread pages one store keeps at once; past it the oldest are let go. */
+const KEPT_PER_STORE = 16;
+
+/** How many prepared statements each connection keeps. */
+const STATEMENTS_KEPT = 200;
+
+/** About how many bytes a row takes in a link frame (JSON): its column names, quotes and cells. */
+export function rowBytes(row: StoreResult['rows'][number]): number {
+  let bytes = 2;
+  for (const [column, cell] of Object.entries(row)) {
+    bytes += column.length + 4;
+    if (typeof cell === 'string') bytes += cell.length + 2;
+    else if (typeof cell === 'number') bytes += 24;
+    else if (cell === null) bytes += 4;
+    else bytes += cell.$bytes.length + 14;
+  }
+  return bytes;
 }
 
 /** A store's file and its snapshots, for the Storage panel. */
@@ -82,8 +128,8 @@ interface OpenStore {
   /** The statement or lease that has the file now, which the next one waits for. */
   turn: Promise<void>;
   lease: Lease | undefined;
-  /** Its vector searches' thread, once one ran. */
-  reader: VectorReader | undefined;
+  /** Its reads' thread, once one ran. */
+  reader: ReadThread | undefined;
   /**
    * A connection opened read-only, for a worker replica's statements, once one came: SQLite itself refuses any write
    * on it (an `INSERT ... RETURNING` or a `PRAGMA user_version = 1` reads like a query, but can't change the file here).
@@ -99,6 +145,10 @@ function snapshotName(now: number): string {
 /** Refusals, each with a code the SDK can tell apart. */
 const refused = {
   readOnly: () => reject(403, 'STORE_READ_ONLY', 'A worker replica only reads its instance\'s store: this statement would change it.'),
+  tooMany: () => reject(413, 'STORE_TOO_MANY_ROWS', `The statement would read more than ${String(STORE_READ_ROWS)} rows (or about ${String(STORE_READ_BYTES / 1024 / 1024)} MB): read fewer at once, with a where or a limit and offset.`),
+  tooBig: () => reject(413, 'STORE_RESULT_TOO_BIG', 'The statement\'s rows are too big for one answer on the link: read fewer at once (a where, or a limit), or update the SDK so it reads them a page at a time.'),
+  timeout: (ms: number) => reject(408, 'STATEMENT_TIMEOUT', `The statement ran past ${String(Math.round(ms / 1000))} s and was stopped: read less at once, or add an index for its where.`),
+  rowsGone: () => reject(410, 'ROWS_GONE', 'Those rows are no longer kept: they were all read, left unread too long, or the store closed. Run the statement again.'),
   notOpen: (ref: InstanceRef) => reject(409, 'STORE_NOT_OPEN', `${instanceLabel(ref)}'s store isn't open on the hub: ask storeOpen first`),
   statement: (problem: string) => reject(422, 'STATEMENT_REFUSED', `The store refused the statement: ${problem}.`),
   lease: (lease: string) => reject(409, 'LEASE_LAPSED', `Transaction ${lease} is no longer open: it was rolled back after going quiet, or it ended.`),
@@ -108,6 +158,10 @@ const refused = {
 export class SystemStoreHost {
   readonly #options: StoreHostOptions;
   readonly #open = new Map<string, OpenStore>();
+  /** Statements' unread pages, by token. */
+  readonly #kept = new Map<StoreRowsToken, KeptRows>();
+  /** Each connection's prepared statements, the most recently used last. */
+  readonly #statements = new WeakMap<Database.Database, Map<string, Database.Statement>>();
 
   constructor(options: StoreHostOptions) {
     this.#options = options;
@@ -146,6 +200,7 @@ export class SystemStoreHost {
     const store = this.#open.get(key);
     if (store === undefined) { return; }
     this.#open.delete(key);
+    this.#forget(key);
     if (store.lease !== undefined) { this.#lapse(store, store.lease, 'closed'); }
     await store.turn.catch(() => undefined);
     await store.reader?.close();
@@ -259,10 +314,10 @@ export class SystemStoreHost {
     // a worker replica's statement: reads only, outside any transaction, on the read-only connection
     if (options.readOnly === true) {
       if (statement.lease !== undefined) throw refused.readOnly();
-      return this.#exclusive(store, () => {
+      return this.#exclusive(store, async () => {
         const replica = this.#replicaOf(store);
-        if (!this.#reads(replica, statement.sql)) return Promise.reject(refused.readOnly());
-        return this.#execute(replica, statement, true);
+        if (!this.#reads(replica, statement.sql)) throw refused.readOnly();
+        return this.#answer(store, await this.#execute(store, replica, statement, true), statement);
       });
     }
     if (statement.lease !== undefined) {
@@ -273,23 +328,18 @@ export class SystemStoreHost {
         throw refused.lease(statement.lease);
       }
       this.#renew(store, lease);
-      return this.#execute(store.database, statement);
+      return this.#answer(store, await this.#execute(store, store.database, statement), statement);
     }
-    // a vector search outside a transaction reads what is committed, on its own thread, beside the file's writer
-    if (this.#options.vectorThread !== false && isVectorSearch(statement.sql) && store.lease === undefined) {
-      const reader = store.reader ?? new VectorReader({ file: this.fileOf(ref), log: this.#options.log });
-      store.reader = reader;
-      if (reader.working()) {
-        try {
-          const rows = await during('store vector search', () => reader.all({ sql: statement.sql, parameters: statement.params.map(cellValue) }));
-          return { rows: rows.map(encodeRow) };
-        } catch (error) {
-          if (!reader.working()) this.#options.log.warn('stores.vectors.thread.off', { system: ref.system, instance: ref.instance });
-          else throw reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error));
-        }
-      }
-    }
-    return this.#exclusive(store, () => this.#execute(store.database, statement));
+    return this.#exclusive(store, async () => this.#answer(store, await this.#execute(store, store.database, statement), statement));
+  }
+
+  /** The next page of a statement's rows (`more` from `run`), with `more` again while rows are left. */
+  more(ref: InstanceRef, token: StoreRowsToken): Promise<StoreResult> {
+    const kept = this.#kept.get(token);
+    if (kept?.store !== instanceLabel(ref)) return Promise.reject(refused.rowsGone());
+    this.#kept.delete(token);
+    clearTimeout(kept.timer);
+    return Promise.resolve(this.#page(kept.store, kept.rows));
   }
 
   /** Begin a transaction: waits for the file, then holds it under a new lease. */
@@ -433,7 +483,7 @@ export class SystemStoreHost {
    */
   #reads(database: Database.Database, sql: string): boolean {
     try {
-      return database.prepare(sql).readonly;
+      return this.#prepared(database, sql).readonly;
     } catch {
       return false;
     }
@@ -464,20 +514,130 @@ export class SystemStoreHost {
     }
   }
 
-  /** Run a statement on the file, its parameters decoded and its cells encoded for the link. */
-  #execute(database: Database.Database, statement: StoreStatement, replica = false): Promise<StoreResult> {
+  /** A statement prepared on a connection: kept (the last `STATEMENTS_KEPT`), so one a system repeats is parsed once. */
+  #prepared(database: Database.Database, sql: string): Database.Statement {
+    let kept = this.#statements.get(database);
+    if (kept === undefined) {
+      kept = new Map();
+      this.#statements.set(database, kept);
+    }
+    let statement = kept.get(sql);
+    if (statement === undefined) {
+      statement = database.prepare(sql);
+      if (kept.size >= STATEMENTS_KEPT) kept.delete(kept.keys().next().value as string); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a full map has a first key
+    } else {
+      kept.delete(sql);
+    }
+    kept.set(sql, statement);
+    return statement;
+  }
+
+  /** The most bytes of rows one answer read whole may carry: well inside one link frame. */
+  #wholeBytes(): number {
+    return Math.floor((this.#options.maxFrame ?? 4_194_304) / 2);
+  }
+
+  /**
+   * Run a statement on the file, its parameters decoded and its cells encoded for the link. A read outside a
+   * transaction runs on the store's read thread (when on); any read is capped (`STORE_READ_ROWS`, `STORE_READ_BYTES`).
+   */
+  async #execute(store: OpenStore, database: Database.Database, statement: StoreStatement, replica = false): Promise<StoreResult> {
+    const params = statement.params.map(cellValue);
+    const maxBytes = statement.page === true ? STORE_READ_BYTES : this.#wholeBytes();
+    let prepared: Database.Statement;
     try {
-      const prepared = database.prepare(statement.sql);
-      const params = statement.params.map(cellValue);
-      if (prepared.reader) {
-        const rows: unknown[] = prepared.all(...params);
-        return Promise.resolve({ rows: rows.map(encodeRow) });
-      }
-      const info = prepared.run(...params);
-      return Promise.resolve({ rows: [], changes: info.changes, insertId: Number(info.lastInsertRowid) });
+      prepared = this.#prepared(database, statement.sql);
     } catch (error) {
-      if (replica && error instanceof Database.SqliteError && error.code.startsWith('SQLITE_READONLY')) return Promise.reject(refused.readOnly());
-      return Promise.reject(reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error)));
+      throw reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error));
+    }
+    if (prepared.reader && prepared.readonly && statement.lease === undefined && store.lease === undefined && this.#threaded(statement.sql)) {
+      const threaded = await this.#onThread(store, statement, params, maxBytes);
+      if (threaded !== undefined) return threaded;
+    }
+    let result: StoreResult | 'rows' | 'bytes';
+    try {
+      if (prepared.reader) {
+        const rows = during('store read', () => readCapped(prepared, params, maxBytes));
+        result = typeof rows === 'string' ? rows : { rows: rows.map(encodeRow) };
+      } else {
+        const info = prepared.run(...params);
+        result = { rows: [], changes: info.changes, insertId: Number(info.lastInsertRowid) };
+      }
+    } catch (error) {
+      if (replica && error instanceof Database.SqliteError && error.code.startsWith('SQLITE_READONLY')) throw refused.readOnly();
+      throw reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error));
+    }
+    if (typeof result === 'string') throw this.#overCap(statement, result === 'rows');
+    return result;
+  }
+
+  /** The refusal of a read past a cap: too many rows (or bytes, paged), or too big for one answer (read whole). */
+  #overCap(statement: StoreStatement, rows: boolean): Error {
+    return rows || statement.page === true ? refused.tooMany() : refused.tooBig();
+  }
+
+  /** Whether a read goes to the store's thread: every plain read (`readThread`), else vector searches (`vectorThread`). */
+  #threaded(sql: string): boolean {
+    if (this.#options.readThread !== false) return true;
+    return this.#options.vectorThread !== false && isVectorSearch(sql);
+  }
+
+  /** A read on the store's thread; `undefined` when the thread is off (the caller reads on the file's connection). */
+  async #onThread(store: OpenStore, statement: StoreStatement, params: unknown[], maxBytes: number): Promise<StoreResult | undefined> {
+    const reader = store.reader ?? new ReadThread({ file: this.fileOf(store.ref), log: this.#options.log, name: 'stores.reads.thread' });
+    store.reader = reader;
+    if (!reader.working()) return undefined;
+    const timeout = this.#options.readTimeout ?? STORE_READ_TIMEOUT;
+    try {
+      const read = await reader.read({ sql: statement.sql, parameters: params, maxRows: STORE_READ_ROWS, maxBytes, timeout });
+      if (read.more) throw this.#overCap(statement, read.rows.length >= STORE_READ_ROWS);
+      return { rows: read.rows.map(encodeRow) };
+    } catch (error) {
+      if (!(error instanceof ReadThreadError)) throw error;
+      if (error.code === 'off') {
+        this.#options.log.warn('stores.reads.thread.off', { system: store.ref.system, instance: store.ref.instance });
+        return undefined;
+      }
+      if (error.code === 'timeout') throw refused.timeout(timeout);
+      throw reject(400, 'STATEMENT_FAILED', error.message);
+    }
+  }
+
+  /** A statement's answer: whole, or (asked with `page`) its first page, the rest kept for `more`. */
+  #answer(store: OpenStore, result: StoreResult, statement: StoreStatement): StoreResult {
+    if (statement.page !== true || result.rows.length === 0) {
+      if (statement.page !== true && result.rows.reduce((sum, row) => sum + rowBytes(row), 0) > this.#wholeBytes()) throw refused.tooBig();
+      return result;
+    }
+    return { ...result, ...this.#page(instanceLabel(store.ref), result.rows) };
+  }
+
+  /** The first page of `rows` (at least one row, about `STORE_PAGE_BYTES`), and the rest kept under `more`. */
+  #page(key: string, rows: StoreResult['rows']): StoreResult {
+    let bytes = 0;
+    let end = 0;
+    while (end < rows.length) {
+      bytes += rowBytes(rows[end] as StoreResult['rows'][number]); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- within the rows
+      if (end > 0 && bytes > STORE_PAGE_BYTES) break;
+      end += 1;
+    }
+    if (end >= rows.length) return { rows };
+    const token = StoreRowsToken.parse(`rows_${randomBytes(12).toString('hex')}`);
+    const timer = setTimeout(() => { this.#kept.delete(token); }, STORE_ROWS_KEEP);
+    timer.unref();
+    this.#kept.set(token, { store: key, rows: rows.slice(end), timer });
+    // a store keeps only so many statements' pages: the oldest go
+    const own = [...this.#kept].filter(([, kept]) => kept.store === key);
+    for (const [old, kept] of own.slice(0, Math.max(0, own.length - KEPT_PER_STORE))) { clearTimeout(kept.timer); this.#kept.delete(old); }
+    return { rows: rows.slice(0, end), more: token };
+  }
+
+  /** Let go of every page a store's statements left unread (it closed). */
+  #forget(key: string): void {
+    for (const [token, kept] of this.#kept) {
+      if (kept.store !== key) continue;
+      clearTimeout(kept.timer);
+      this.#kept.delete(token);
     }
   }
 
@@ -525,6 +685,22 @@ export class SystemStoreHost {
       lease.release();
     }
   }
+}
+
+/**
+ * A read's rows on a connection, one at a time: which cap it passed instead, once more than `STORE_READ_ROWS` rows
+ * (`rows`) or about `maxBytes` of cells (`bytes`) would be read.
+ */
+function readCapped(prepared: Database.Statement, params: readonly unknown[], maxBytes: number): unknown[] | 'rows' | 'bytes' {
+  const rows: unknown[] = [];
+  let bytes = 0;
+  for (const row of prepared.iterate(...params)) {
+    if (rows.length >= STORE_READ_ROWS) return 'rows';
+    if (bytes >= maxBytes) return 'bytes';
+    rows.push(row);
+    if (typeof row === 'object' && row !== null) for (const cell of Object.values(row)) bytes += cellBytes(cell);
+  }
+  return rows;
 }
 
 /** A row's cells for the link. */

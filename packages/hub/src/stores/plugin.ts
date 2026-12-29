@@ -16,7 +16,7 @@ const endpoints = hubLinkSpec.endpoints;
 /** The slice of `hubLinkSpec` the stores answer. */
 export const STORES_LINK_SPEC = spec({
   endpoints: {
-    storeOpen: endpoints.storeOpen, storeRun: endpoints.storeRun, storeBegin: endpoints.storeBegin, storeCommit: endpoints.storeCommit,
+    storeOpen: endpoints.storeOpen, storeRun: endpoints.storeRun, storeMore: endpoints.storeMore, storeBegin: endpoints.storeBegin, storeCommit: endpoints.storeCommit,
     storeRollback: endpoints.storeRollback, storeSnapshot: endpoints.storeSnapshot, storeRestore: endpoints.storeRestore, storeStatus: endpoints.storeStatus,
     storeExport: endpoints.storeExport, storeDownload: endpoints.storeDownload, storeUpload: endpoints.storeUpload, storeUploadDone: endpoints.storeUploadDone,
     storeMoveProgress: endpoints.storeMoveProgress,
@@ -41,6 +41,8 @@ export function storesLinkPlugin(stores: () => SystemStores, moves: () => StoreM
       await s.host.open(ref);
       return s.host.run(ref, data, { readOnly: true });
     },
+    // the next page of a statement's rows, for whoever ran it (a worker replica too: pages only read)
+    storeMore: ({ data, link }) => { const s = stores(); return s.host.more(s.onHub(link), data.token); },
     storeBegin: ({ link }) => { const s = stores(); return s.host.begin(writer(s, link)); },
     storeCommit: ({ data, link }) => { const s = stores(); return s.host.commit(writer(s, link), data.lease); },
     storeRollback: ({ data, link }) => { const s = stores(); return s.host.rollback(writer(s, link), data.lease); },

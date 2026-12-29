@@ -70,7 +70,7 @@ export interface SystemsSettings {
   readonly packaging: PackagingEnv;
   readonly model: Pick<HubSettings['modelEnv'], 'FNLOOM_EMBEDDER_DOCUMENT' | 'FNLOOM_EMBEDDER_QUERY' | 'FNLOOM_EMBED_BATCH'>;
   readonly index: IndexTuning;
-  readonly search: Pick<StoreTuning, 'FNLOOM_SEARCH_RRF_K' | 'FNLOOM_SEARCH_DEPTH'> & Partial<Pick<StoreTuning, 'FNLOOM_VECTOR_THREAD'>>;
+  readonly search: Pick<StoreTuning, 'FNLOOM_SEARCH_RRF_K' | 'FNLOOM_SEARCH_DEPTH'> & Partial<Pick<StoreTuning, 'FNLOOM_VECTOR_THREAD' | 'FNLOOM_READ_THREAD'>>;
   readonly review: ReviewEnv;
   /** Whether systems' output is saved, for how many days and how much of it. */
   readonly logs: Pick<HubSettings['logEnv'], 'FNLOOM_LOG_FILES' | 'FNLOOM_LOG_KEEP' | 'FNLOOM_SYSTEM_LOG_MAX'>;
@@ -173,8 +173,11 @@ export function buildSystems(options: SystemsOptions) {
   // the Postgres and SQL Server drivers, installed when a store is placed in one (the base package leaves them out)
   const drivers = new StoreDrivers({ dir: settings.hub.FNLOOM_STORE_DRIVERS_DIR, installer: options.driverInstaller ?? npmInstaller, log });
   // system stores: the files the hub keeps for stores placed on it, each instance's store state, and holding calls
-  // vector searches in the stores the hub keeps run on a read-only connection in a thread of their own, as the hub's do
-  const storeHost = new SystemStoreHost({ dir: settings.hub.FNLOOM_STORES_DIR, log, clock, lease: settings.packaging.FNLOOM_STORE_LEASE, vectorThread: settings.search.FNLOOM_VECTOR_THREAD ?? true });
+  // reads (vector searches too) in the stores the hub keeps run on a read-only connection in a thread of their own,
+  // as the hub's do, capped and paged to fit the link
+  const storeHost = new SystemStoreHost({ dir: settings.hub.FNLOOM_STORES_DIR, log, clock, lease: settings.packaging.FNLOOM_STORE_LEASE, vectorThread: settings.search.FNLOOM_VECTOR_THREAD ?? true,
+    readThread: settings.search.FNLOOM_READ_THREAD ?? true, maxFrame: settings.link.FNLOOM_MAX_FRAME,
+  });
   const stores = new SystemStores({
     host: storeHost, catalog, instances, links: connections, vault: options.secrets, log, clock, hold: settings.packaging.FNLOOM_STORE_HOLD, drivers,
   });
