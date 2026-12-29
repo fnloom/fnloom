@@ -186,6 +186,9 @@ const MAX_VIA_DEPTH = 32;
 /** How soon before a run settles a wait of its may have ended and still be what stopped it. */
 const RECENT_WAIT = 5_000;
 
+/** Most ancestors one cost increment names (a deep tree goes in several, inside the same transaction). */
+const CHARGE_CHUNK = 200;
+
 /**
  * A system's preview of a run that asks, as the hub keeps it: the card (with a choice it offers, and a standing rule of
  * the person's that covers the call), or how the run settles instead.
@@ -1307,25 +1310,24 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     if (outcome.status === 'failed' && outcome.error.class === 'retry') {
       const fn = await catalog.fn(run.fn);
       if (run.attempt <= (fn?.decl.limits.retries ?? 0)) {
-        const retried = await this.#moveTo(run, { status: 'queued', attempt: run.attempt + 1, errors, cost: run.cost + cost, totalCost: run.totalCost + cost, ...warned }, fn);
-        if (cost > 0) await this.#addToAncestors(run, cost);
+        // charged first, in the database: the status change then reads the cost a child added meanwhile too
+        await this.#charge(run, cost);
+        const retried = await this.#moveTo(run, { status: 'queued', attempt: run.attempt + 1, errors, ...warned }, fn);
         this.#enqueue(retried, this.#deps.settings.execution.FNLOOM_RUN_RETRY_BASE * 2 ** (run.attempt - 1));
         log.info('run.retry', { run: id, fn: run.fn, attempt: retried.attempt });
         return;
       }
     }
     const paused = outcome.status === 'paused';
+    await this.#charge(run, cost);
     const updated = await this.#moveTo(run, {
       status: outcome.status,
       outcome,
       errors,
-      cost: run.cost + cost,
-      totalCost: run.totalCost + cost,
       ...(paused ? { resume: outcome.resume } : { endedAt: now }),
       ...('undo' in outcome && outcome.undo !== undefined ? { undo: outcome.undo } : {}),
       ...warned,
     });
-    if (cost > 0) await this.#addToAncestors(run, cost);
     log.info('run.settled', { run: id, fn: run.fn, status: updated.status, cost: updated.totalCost });
     if (paused) return;
     // settled while it waited for approval (cancelled, or its chat shared no longer): nobody is left asked about it
@@ -1685,15 +1687,14 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   async addCost(id: RunId, cost: Usd): Promise<void> {
     const run = await this.get(id);
     if (run === undefined || cost === 0) return;
-    const updated = await this.#deps.store.table('runs').update(id, { cost: run.cost + cost, totalCost: run.totalCost + cost });
-    this.#publish(updated, { type: 'cost', cost: updated.cost, total: updated.totalCost });
-    await this.#addToAncestors(run, cost);
+    await this.#charge(run, cost);
   }
 
   async addTokens(id: RunId, tokens: number): Promise<void> {
     const run = await this.get(id);
     if (run === undefined || tokens <= 0) return;
-    await this.#deps.store.table('runs').update(id, { tokens: (run.tokens ?? 0) + tokens });
+    // in the database: two calls of one run reporting at once both count
+    await this.#deps.store.table('runs').incrementWhere({ id }, { tokens });
   }
 
   /**
@@ -2121,15 +2122,34 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     await this.settle(id, { status: 'cancelled', error: fnError('caller', message, DECLINED_CODE) });
   }
 
-  async #addToAncestors(run: Run, cost: Usd): Promise<void> {
-    let parentId = run.parent;
-    while (parentId !== undefined) {
-      const parent = await this.get(parentId);
-      if (parent === undefined) return;
-      const updated = await this.#deps.store.table('runs').update(parent.id, { totalCost: parent.totalCost + cost });
-      this.#publish(updated, { type: 'cost', cost: updated.cost, total: updated.totalCost });
-      parentId = parent.parent;
-    }
+  /**
+   * Charge a run: its own cost and total, and every ancestor's total, go up by `cost` in one transaction, each as an
+   * increment in the database (`totalCost = totalCost + cost`), never a read and a write of the sum. Sibling runs (a
+   * model's parallel tool calls, subagents) charging the same parent at once all count: the parent's `totalCost` feeds
+   * the subagent wrap-up, an llm fn's `maxSpend` and the cost a chat shows. Each changed run's cost goes out after.
+   */
+  async #charge(run: Run, cost: Usd): Promise<void> {
+    if (cost === 0) return;
+    const charged = await this.#deps.store.tx(async (tx) => {
+      const runs = tx.table('runs');
+      // the chain up (a run's parent never changes, so walking it is safe), each run once
+      const chain: RunId[] = [];
+      for (let parent = run.parent; parent !== undefined && !chain.includes(parent);) {
+        const above = await runs.get(parent);
+        if (above === undefined) break;
+        chain.push(above.id);
+        parent = above.parent;
+      }
+      await runs.incrementWhere({ id: run.id }, { cost, totalCost: cost });
+      for (let at = 0; at < chain.length; at += CHARGE_CHUNK) await runs.incrementWhere({ id: { in: chain.slice(at, at + CHARGE_CHUNK) } }, { totalCost: cost });
+      const after: Run[] = [];
+      for (const id of [run.id, ...chain]) {
+        const row = await runs.get(id);
+        if (row !== undefined) after.push(row);
+      }
+      return after;
+    });
+    for (const updated of charged) this.#publish(updated, { type: 'cost', cost: updated.cost, total: updated.totalCost });
   }
 
   /** A turn's root agent run settled: the turn has ended (chat settles the turns of fns people run themselves). */

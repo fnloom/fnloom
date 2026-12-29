@@ -8,7 +8,7 @@ import { createLogger, type Logger, type LogRecord } from '@ayepi/log';
 import type { LinkSession, Page, TableName } from '@fnloom/core';
 import type { HubEventName, HubEvents } from './bus.ts';
 import { MemoryEventBus } from './bus/memory.ts';
-import type { AyepiPorts, ExtensionTable, HubStore, ListQueries, RecordQueries, HubTable, ScalarPatch, StoreOptions, Table, TableQuery, TextIndex, Totals, TotalsQuery, VectorIndex, Where } from './store/index.ts';
+import type { AyepiPorts, ExtensionTable, HubStore, ListQueries, RecordQueries, HubTable, NumberPatch, ScalarPatch, StoreOptions, Table, TableQuery, TextIndex, Totals, TotalsQuery, VectorIndex, Where } from './store/index.ts';
 import { SqliteStore } from './store/sqlite.ts';
 import { DriverStore } from './store/driver-store.ts';
 import { testDriver, testDriverBusy } from './store/fixtures.ts';
@@ -73,6 +73,7 @@ class FaultyTable<Row, Key> implements Table<Row, Key> {
   remove(key: Key): Promise<boolean> { return this.#table.remove(key); }
   removeWhere(where: Where<Row>, options?: { readonly limit?: number }): Promise<number> { return this.#table.removeWhere(where, options); }
   updateWhere(where: Where<Row>, set: ScalarPatch<Row>): Promise<number> { return this.#table.updateWhere(where, set); }
+  incrementWhere(where: Where<Row>, by: NumberPatch<Row>): Promise<number> { return this.#table.incrementWhere(where, by); }
 
   update(key: Key, patch: Partial<Row>): Promise<Row> {
     return this.#fail() ? Promise.reject(new Error('The update failed (on purpose).')) : this.#table.update(key, patch);
@@ -151,6 +152,7 @@ class CountingTable<Row, Key> implements Table<Row, Key> {
   remove(key: Key): Promise<boolean> { return this.#table.remove(key); }
   removeWhere(where: Where<Row>, options?: { readonly limit?: number }): Promise<number> { return this.#table.removeWhere(where, options); }
   updateWhere(where: Where<Row>, set: ScalarPatch<Row>): Promise<number> { return this.#table.updateWhere(where, set); }
+  incrementWhere(where: Where<Row>, by: NumberPatch<Row>): Promise<number> { return this.#table.incrementWhere(where, by); }
 }
 
 /** One table `find` a `ReadCountingStore` saw: its table, its limit, and the fields it left unread. */

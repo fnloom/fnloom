@@ -14,7 +14,7 @@ import type { DataQueryPort, StoreConnection, StoreDriver, StoreSql } from './dr
 import { type StoreTuning, storeEnv } from './env.ts';
 import { StoreError } from './errors.ts';
 import { HybridSearch } from './hybrid.ts';
-import type { AyepiPorts, HubStore, StoreFactory, StoreOptions, HubTable, ScalarPatch, Table, TableQuery, TextIndex, Totals, TotalsQuery, VectorIndex, Where } from './index.ts';
+import type { AyepiPorts, HubStore, StoreFactory, StoreOptions, HubTable, NumberPatch, ScalarPatch, Table, TableQuery, TextIndex, Totals, TotalsQuery, VectorIndex, Where } from './index.ts';
 import { EXTENSION_TABLE_PREFIX, type ExtensionTable, type ExtensionTableInfo } from './extension-tables.ts';
 import { type TableChange, ensureMeta, isChange, migrateTable } from './migrate.ts';
 import { syncRecordIndexes, type RecordIndex, type RecordIndexChange } from './record-indexes.ts';
@@ -155,6 +155,7 @@ class HookedTable<Row, Key> implements Table<Row, Key> {
   remove(key: Key): Promise<boolean> { return this.#write([this.#codec.storedKey(key)], (t) => t.remove(key)); }
   removeWhere(where: Where<Row>, options?: { readonly limit?: number }): Promise<number> { return this.#write('all', (t) => t.removeWhere(where, options)); }
   updateWhere(where: Where<Row>, set: ScalarPatch<Row>): Promise<number> { return this.#write('all', (t) => t.updateWhere(where, set)); }
+  incrementWhere(where: Where<Row>, by: NumberPatch<Row>): Promise<number> { return this.#write('all', (t) => t.incrementWhere(where, by)); }
 }
 
 /** The hub's store on a driver's connection, in a scope: the whole store, or one transaction (see `tx`). */

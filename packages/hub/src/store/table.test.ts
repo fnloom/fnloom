@@ -430,6 +430,25 @@ describe('bulk update', () => {
     expect(await lines.count({ purpose: { exists: false } })).toBe(6);
     expect((await refusal(store.table('runs').updateWhere({}, { args: {} } as never))).code).toBe('bad-query'); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a JSON column, on purpose
   });
+
+  it('adds to number columns in the database, so writers adding at once all count, and refuses what is not a number column', async () => {
+    const lines = store.table('ledger');
+    await lines.putAll([ledger(1, { cost: 0.5, tokens: 10 }), ledger(2, { cost: 0.5, tokens: 10 }), ledger(3, { cost: 0.5, tokens: 10 })]);
+    // fifty increments in flight at once, each a statement of its own: none overwrites another
+    await Promise.all(Array.from({ length: 50 }, () => lines.incrementWhere({ id: { in: [ledger(1).id, ledger(2).id] } }, { cost: 0.25, tokens: 2 })));
+    expect(await lines.get(ledger(1).id)).toMatchObject({ cost: 13, tokens: 110 });
+    expect(await lines.get(ledger(2).id)).toMatchObject({ cost: 13, tokens: 110 });
+    expect(await lines.get(ledger(3).id)).toMatchObject({ cost: 0.5, tokens: 10 });
+    // an absent value counts as 0
+    expect(await lines.incrementWhere({ id: ledger(3).id }, { computeMs: 40 })).toBe(1);
+    expect(await lines.incrementWhere({ id: ledger(3).id }, { computeMs: 2 })).toBe(1);
+    expect(await lines.get(ledger(3).id)).toMatchObject({ computeMs: 42 });
+    expect(await lines.incrementWhere({ id: ledger(9).id }, { cost: 1 })).toBe(0);
+    expect(await lines.incrementWhere({ id: ledger(3).id }, {})).toBe(0);
+    expect((await refusal(lines.incrementWhere({}, { fn: 1 } as never))).code).toBe('bad-query'); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a text column, on purpose
+    expect((await refusal(lines.incrementWhere({}, { tokens: 0.5 }))).code).toBe('bad-query');
+    expect((await refusal(lines.incrementWhere({}, { cost: Number.NaN }))).code).toBe('bad-query');
+  });
 });
 
 describe('ranges', () => {

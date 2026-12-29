@@ -21,6 +21,7 @@ const copy = fn({ description: 'Copy.', args: g.obj({ from: g.text() }), returns
 const flaky = fn({ description: 'Flaky.', args: g.obj({}), returns: g.text(), tags: ['read'], limits: { retries: 1 } });
 const shaky = system('fs', { description: 'Files.' }).with({ fns: { flaky } });
 const retrying = fn({ description: 'Calls flaky.', args: g.obj({}), returns: g.text(), tags: ['read'], deps: { flaky: shaky.fns.flaky } });
+const caller = fn({ description: 'Calls retrying.', args: g.obj({}), returns: g.text(), tags: ['read'], deps: { retrying: system('fs', { description: 'Files.' }).with({ fns: { retrying } }).fns.retrying } });
 const worded = fn({
   description: 'Reads, worded.', args: g.obj({ path: g.text() }), returns: g.obj({ lines: g.num() }), tags: ['read'], limits: { retries: 1 },
   status: {
@@ -381,6 +382,31 @@ describe('runs on a system', () => {
     await child.settled;
     expect(await r.module.runs.get(child.run)).toMatchObject({ cost: 0.75, totalCost: 0.75 });
     expect(await r.module.runs.get(parent.run)).toMatchObject({ cost: 0, totalCost: 0.75 });
+  });
+
+  it('keeps every charge when sibling runs charge the same parents at once', async () => {
+    const r = await started();
+    r.catalog.add('fs', 'flaky', flaky);
+    r.catalog.add('fs', 'retrying', retrying);
+    r.catalog.add('fs', 'caller', caller);
+    const fs = r.connect('fs');
+    fs.behaviour.run = () => new Promise(() => undefined);
+    const turn = await r.turn();
+    const root = await r.module.runs.start(input(turn, 'fs/caller', {}));
+    const parent = await r.module.runs.start({ ...input(turn, 'fs/retrying', {}), parent: root.run, key: 'p' });
+    const children = [];
+    for (let at = 0; at < 8; at += 1) children.push(await r.module.runs.start({ ...input(turn, 'fs/flaky', {}), parent: parent.run, key: `c${String(at)}` }));
+    // every child's model calls and its settling charge the same parent and root at the same moment
+    await Promise.all(children.flatMap((child) => [r.module.runs.addCost(child.run, 0.25), r.module.runs.addCost(child.run, 0.25), r.module.runs.addTokens(child.run, 10), r.module.runs.addTokens(child.run, 10)]));
+    await Promise.all(children.map((child) => r.module.runs.settle(child.run, { status: 'done', result: 'ok', cost: 0.5 })));
+    for (const child of children) expect(await r.module.runs.get(child.run)).toMatchObject({ status: 'done', cost: 1, totalCost: 1, tokens: 20 });
+    expect(await r.module.runs.get(parent.run)).toMatchObject({ cost: 0, totalCost: 8 });
+    expect(await r.module.runs.get(root.run)).toMatchObject({ cost: 0, totalCost: 8 });
+    // the parent settling with its own cost while a child is still charged keeps both
+    const late = await r.module.runs.start({ ...input(turn, 'fs/flaky', {}), parent: parent.run, key: 'late' });
+    await Promise.all([r.module.runs.addCost(late.run, 0.5), r.module.runs.settle(parent.run, { status: 'done', result: 'ok', cost: 1 })]);
+    expect(await r.module.runs.get(parent.run)).toMatchObject({ status: 'done', cost: 1, totalCost: 9.5 });
+    expect(await r.module.runs.get(root.run)).toMatchObject({ totalCost: 9.5 });
   });
 
   it('will not pause a run that waits for approval, since resuming it would skip the approval', async () => {
