@@ -181,7 +181,8 @@ describe('the vault pages', () => {
 
   it('drops a slow answer for the entry it left, showing the one it moved to', async () => {
     mounted = await visit('/vault/home_region');
-    const real = mounted.vault.vaultGet.call;
+    const original = mounted.vault.vaultGet.call.bind(mounted.vault.vaultGet);
+    const real: typeof original = (input) => original(input);
     let answer: () => void = () => undefined;
     mounted.vault.vaultGet.call = (input) => (input.name === 'openrouter_key' ? new Promise((resolve) => { answer = () => { resolve(real(input)); }; }) : real(input));
     await mounted.router.push('/vault/openrouter_key');

@@ -456,7 +456,7 @@ describe('one change at a time', () => {
     expect((await audit('race_key')).map((use) => use.action)).toEqual(['declare', 'set', 'rotate']);
     // the value that stands is masked
     const standing = await vault().reveal('race_key', 'shared', await as(ADA));
-    expect(vault().guard.maskText(String(standing))).toBe(vaultPlaceholder('race_key'));
+    expect(vault().guard.maskText(JSON.stringify(standing))).toBe(JSON.stringify(vaultPlaceholder('race_key')));
   });
 
   it('keeps nothing of a set that fails part way: no row, no sealed value, no audit, the old value still masked', async () => {

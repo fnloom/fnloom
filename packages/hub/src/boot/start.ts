@@ -229,9 +229,9 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
 
     const base: BaseServices = { settings, log, clock, bus, store, capabilities, telemetry };
     // a fn's numbers and a context item's change reach only those who may see it (`api/events.ts`), once the hub is built
-    let assembled: HubServices | undefined;
+    const assembled: { hub?: HubServices } = {};
     const api = apiServices(base, {
-      keys, files, guard: vaultGuard, sees: () => (assembled === undefined ? undefined : relaySees(assembled)), eventsBus: relay.merged, presign: mounted.presign, pushSender: options.pushSender ?? webPushSender({ ...keys.vapid, subject: settings.pushEnv.FNLOOM_VAPID_SUBJECT }),
+      keys, files, guard: vaultGuard, sees: () => (assembled.hub === undefined ? undefined : relaySees(assembled.hub)), eventsBus: relay.merged, presign: mounted.presign, pushSender: options.pushSender ?? webPushSender({ ...keys.vapid, subject: settings.pushEnv.FNLOOM_VAPID_SUBJECT }),
       identityProviders: extensions.loaded.flatMap((one) => (one.extension.identityProviders ?? []).map((make) => ({ make, settings: one.settings }))),
     });
     // the hub fns extensions add (`HubExtension.hubFns`), checked again against the hub's own names; a fn whose
@@ -245,7 +245,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       modelHooks, modelDefaults, ...(jobQueue.ports === store.ports ? {} : { jobQueue: jobQueue.ports }), extensionFns,
       ...(options.preHost === true ? {} : { hubHost }), ...(relay.on ? { remoteBus: relay.remote } : {}),
     });
-    assembled = hub;
+    assembled.hub = hub;
     // what each extension adds once the hub's services exist (their factories read services lazily)
     const added = extensionParts(extensions.loaded, hub);
     for (const hook of added.modelCallHooks) modelHooks.add(hook);

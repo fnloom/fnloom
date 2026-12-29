@@ -306,7 +306,8 @@ function cteNames(node: unknown, found = new Set<string>()): Set<string> {
     for (const item of node) { cteNames(item, found); }
   } else if (typeof node === 'object' && node !== null) {
     if ('kind' in node && node.kind === 'cte' && 'ctes' in node && Array.isArray(node.ctes)) {
-      for (const entry of node.ctes) { if (typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string') { found.add(entry.name); } }
+      const entries: unknown[] = node.ctes;
+      for (const entry of entries) { if (typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string') { found.add(entry.name); } }
     }
     for (const value of Object.values(node)) { cteNames(value, found); }
   }

@@ -47,8 +47,10 @@ export default feature({
     await ctx.shot('revealed');
     // another entry in the same page (as back and forward move): the revealed value goes with the entry it belongs to
     await page.evaluate(() => {
-      history.pushState({ ...history.state, current: '/vault/ui_region', back: location.pathname }, '', '/vault/ui_region');
-      dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+      const was: unknown = history.state;
+      const state = { ...(typeof was === 'object' && was !== null ? was : {}), current: '/vault/ui_region', back: location.pathname };
+      history.pushState(state, '', '/vault/ui_region');
+      dispatchEvent(new PopStateEvent('popstate', { state }));
     });
     await find(page, 'vault-shared-state');
     await settle(page, 600);

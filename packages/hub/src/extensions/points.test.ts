@@ -236,7 +236,8 @@ describe('a key whose account can\'t use the hub now', () => {
     await expect(api().call('hubCapabilities', key('tst_good'))).resolves.toMatchObject({ seats: 10 });
     await actors.update(admin.id, { disabled: true });
     try {
-      await expect(api().call('hubCapabilities', key('tst_good'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED', message: expect.stringContaining('account can') });
+      await expect(api().call('hubCapabilities', key('tst_good'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED' });
+      await expect(api().call('hubCapabilities', key('tst_good'))).rejects.toThrow(/account can/);
     } finally {
       await actors.update(admin.id, { disabled: false });
     }
@@ -247,7 +248,8 @@ describe('a key whose account can\'t use the hub now', () => {
     const actors = actorsTable();
     await actors.insert({ id: ActorId.parse('act_kept_service'), kind: 'user', name: 'Kept service', about: '', email: 'service@example.com', role: 'member', createdAt: 2, disabled: false });
     try {
-      await expect(api().call('hubCapabilities', key('tst_member'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED', message: expect.stringContaining('account can') });
+      await expect(api().call('hubCapabilities', key('tst_member'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED' });
+      await expect(api().call('hubCapabilities', key('tst_member'))).rejects.toThrow(/account can/);
     } finally {
       await actors.remove(ActorId.parse('act_kept_service'));
     }

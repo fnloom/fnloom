@@ -138,7 +138,7 @@ async function decideHost(host: string, allow: boolean): Promise<void> {
   const done = await vault.decideHost(entry.value.name, host, allow);
   deciding.value = '';
   if (!done.ok) { toasts.push({ tone: 'danger', title: done.problem }); return; }
-  if (done.value.name === entry.value?.name) { vault.entry.set(done.value); }
+  if (done.value.name === name.value) { vault.entry.set(done.value); }
   toasts.push({ tone: allow ? 'ok' : 'neutral', title: allow ? `${host} allowed for ${done.value.name}` : `${host} refused for ${done.value.name}` });
   void load();
 }
