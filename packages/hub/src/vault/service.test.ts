@@ -13,7 +13,7 @@ import { ActorId, mintId, personalCapabilities, VaultName, QualifiedName, System
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, severalPeople, TEST_KEYS, testSettings, webRig, type WebRig } from '../api/testing/rig.ts';
 import { openPersonTurn } from '../api/web/access.ts';
-import { memoryLog, ReadCountingStore } from '../testing.ts';
+import { FaultyStore, memoryLog, ReadCountingStore } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL } from '../execution/testing.ts';
 import { HubRunService } from '../execution/runs.ts';
 import type { RunningHub } from '../boot/index.ts';
@@ -435,6 +435,70 @@ describe('rotation, restart and removal', () => {
     expect(store.read('vaultUses')).toBe(0);
     await expect(base.table('vaultUses').count({ at: { lt: 100 } })).resolves.toBe(0);
     await expect(base.table('vaultUses').count({ at: recent })).resolves.toBe(1);
+  });
+});
+
+describe('one change at a time', () => {
+  const sealedOf = async (name: string) => (await allRows(running.services.store.table('secrets'), {})).filter((row) => row.name.startsWith(`vault:${name}@`));
+
+  it('gives two sets at once their own versions, and leaves one sealed value for the one that stands', async () => {
+    await vault().declare({ name: 'race_key', hosts: ['api.race.example'] }, await as(ADA));
+    const first = 'race-value-aaaaaaaaaaaa1111';
+    const second = 'race-value-bbbbbbbbbbbb2222';
+    await Promise.all([
+      vault().set({ name: 'race_key', target: 'shared', value: first }, await as(ADA)),
+      vault().set({ name: 'race_key', target: 'shared', value: second }, await as(ADA)),
+    ]);
+    const row = await running.services.store.table('vaultValues').get({ entry: 'race_key', scope: 'hub' });
+    expect(row?.version).toBe(2);
+    const sealed = await sealedOf('race_key');
+    expect(sealed.map((one) => one.id)).toEqual([row?.sealed]);
+    expect((await audit('race_key')).map((use) => use.action)).toEqual(['declare', 'set', 'rotate']);
+    // the value that stands is masked
+    const standing = await vault().reveal('race_key', 'shared', await as(ADA));
+    expect(vault().guard.maskText(String(standing))).toBe(vaultPlaceholder('race_key'));
+  });
+
+  it('keeps nothing of a set that fails part way: no row, no sealed value, no audit, the old value still masked', async () => {
+    const { VaultGuard } = await import('./guard.ts');
+    await vault().declare({ name: 'torn_key', hosts: ['api.torn.example'] }, await as(ADA));
+    const old = 'torn-value-0000000000old';
+    await vault().set({ name: 'torn_key', target: 'shared', value: old }, await as(ADA));
+    const store = new FaultyStore(running.services.store);
+    const guard = new VaultGuard();
+    const torn = new StoreVaultService({
+      store, secrets: () => running.services.api.secrets, guard, clock: Date.now, log: memoryLog().log, bus: running.services.bus,
+      settings: running.services.settings.vaultEnv, hubActor: ADA, check: () => Promise.resolve([]), notify: () => Promise.resolve(),
+    });
+    guard.register('torn_key@hub', 'torn_key', old);
+    const before = await running.services.store.table('vaultValues').get({ entry: 'torn_key', scope: 'hub' });
+    // the last write of the set (the entry's time) fails
+    store.failNextUpdate('vaultEntries');
+    const next = 'torn-value-1111111111new';
+    await expect(torn.set({ name: 'torn_key', target: 'shared', value: next }, await torn.asker(ADA))).rejects.toThrow();
+    expect(await running.services.store.table('vaultValues').get({ entry: 'torn_key', scope: 'hub' })).toEqual(before);
+    expect((await sealedOf('torn_key')).map((one) => one.id)).toEqual([before?.sealed]);
+    expect((await audit('torn_key')).map((use) => use.action)).toEqual(['declare', 'set']);
+    expect(guard.maskText(old)).toBe(vaultPlaceholder('torn_key'));
+    expect(guard.maskText(next)).toBe(next);
+  });
+
+  it('clears and removes in one go, letting the values go from the guard only after', async () => {
+    await vault().declare({ name: 'gone_key', per: 'either', hosts: ['api.gone.example'] }, await as(ADA));
+    const shared = 'gone-value-shared-000000';
+    const own = 'gone-value-mine-11111111';
+    await vault().set({ name: 'gone_key', target: 'shared', value: shared }, await as(ADA));
+    await vault().set({ name: 'gone_key', target: 'mine', value: own }, await as(ADA));
+    expect(await sealedOf('gone_key')).toHaveLength(2);
+    await vault().clear({ name: 'gone_key', target: 'mine' }, await as(ADA));
+    expect(await sealedOf('gone_key')).toHaveLength(1);
+    expect(vault().guard.maskText(own)).toBe(own);
+    expect(vault().guard.maskText(shared)).toBe(vaultPlaceholder('gone_key'));
+    expect(await vault().remove(VaultName.parse('gone_key'), true, await as(ADA))).toBe(true);
+    expect(await sealedOf('gone_key')).toEqual([]);
+    expect(await running.services.store.table('vaultValues').count({ entry: 'gone_key' })).toBe(0);
+    expect(vault().guard.maskText(shared)).toBe(shared);
+    expect((await audit('gone_key')).map((use) => use.action)).toEqual(['declare', 'set', 'set', 'clear', 'remove']);
   });
 });
 

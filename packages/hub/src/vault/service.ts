@@ -17,7 +17,7 @@ import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
   hostAllowed, mintId, placeholdersIn, vaultLast4, vaultPlaceholder, vaultScopeKey, vaultScopeOf, VaultEntry as VaultEntrySchema, Json,
-  type ActorId, type GinTypeDef, type IdRandom, type NotificationLink, type QualifiedName, type Run, type ShareRule, type VaultClear,
+  type ActorId, type GinTypeDef, type SecretId, type IdRandom, type NotificationLink, type QualifiedName, type Run, type ShareRule, type VaultClear,
   type VaultDeclare, type VaultEntry, type VaultEntryView, type VaultHostDecide, type VaultHostRequest, type VaultList, type VaultListQuery, type VaultName, type VaultNeed, type VaultNeedState, type VaultReadAnswer,
   type VaultScope, type VaultSet, type VaultShare, type VaultTarget, type VaultUse, type VaultUseAction, type VaultUsesPage, type VaultUsesQuery, type VaultValue, type VaultValueState,
 } from '@fnloom/core';
@@ -25,7 +25,7 @@ import type { SecretVault } from '../api/index.ts';
 import type { Resealed } from '../api/secrets.ts';
 import { letsIn } from '../access/scope.ts';
 import type { NotificationInput } from '../chat/index.ts';
-import type { EventBus } from '../bus.ts';
+import type { EventBus, HubEvents } from '../bus.ts';
 import type { HubStore } from '../store/index.ts';
 import type { PeopleRules } from '../access/people.ts';
 import { activeAdmins } from '../api/events.ts';
@@ -101,6 +101,14 @@ function typeWords(type: GinTypeDef): string {
 function claimOf(entry: string, scope: string): string {
   return `${entry}@${scope}`;
 }
+
+/** The guard's claim on a value being set, until its transaction commits and it takes the claim's place. */
+function nextClaim(claim: string): string {
+  return `${claim}#next`;
+}
+
+/** What the auditable event `vault.used` carries: an audit row without a value's last four. */
+type VaultUseTold = HubEvents['vault.used']['use'];
 
 /** Whether a rule widens another (lets more people in). */
 function widens(next: ShareRule, before: ShareRule): boolean {
@@ -492,23 +500,42 @@ export class StoreVaultService implements VaultService {
     if (problems.length > 0) throw reject(400, 'VAULT_INVALID', `That value doesn't fit ${entry.name} (${typeWords(entry.type)}): ${problems.join('; ')}`);
     const value = Json.parse(input.value);
     const key = vaultScopeKey(scope);
-    const before = await store.table('vaultValues').get({ entry: entry.name, scope: key });
+    const claim = claimOf(entry.name, key);
     const last4 = entry.secret ? vaultLast4(value) : undefined;
-    let sealed: VaultValue['sealed'];
+    // held before it is stored, and the old value kept until the new one has committed: never a moment either isn't
+    // masked (the new one under a claim of its own until then)
     if (entry.secret) {
-      // held before it is stored, and before the old value is let go: never a moment it isn't masked
-      const weak = this.#hold(entry.name, key, value);
+      const weak = this.guard.register(nextClaim(claim), entry.name, value).length;
       if (weak > 0) log.warn('vault.value.weak', { entry: entry.name, scope: key, leaves: weak });
-      sealed = await this.#deps.secrets().store({ name: `vault:${entry.name}@${key}`, owner: asker.actor, value: JSON.stringify(value) });
     }
-    const row: VaultValue = {
-      entry: entry.name, scope: key, setBy: asker.actor, setAt: clock(), version: (before?.version ?? 0) + 1,
-      ...(sealed === undefined ? { value } : { sealed }), ...(last4 === undefined ? {} : { last4 }),
-    };
-    await store.table('vaultValues').put(row);
-    if (before?.sealed !== undefined) await this.#deps.secrets().remove(before.sealed);
-    await this.#audit({ entry: entry.name, action: before === undefined ? 'set' : 'rotate', scope: key, actor: asker.actor, ...(last4 === undefined ? {} : { last4 }) });
-    await store.table('vaultEntries').update(entry.name, { updatedAt: clock() });
+    // one transaction: the sealed value, its row, the old value's sealed row gone, the audit and the entry's time, so two
+    // sets at once each take their own version and neither leaves a sealed value nothing points at
+    let done: { row: VaultValue; before: VaultValue | undefined; told: VaultUseTold; stale: SecretId | undefined };
+    try {
+      done = await store.tx(async (tx) => {
+        const secrets = this.#deps.secrets().within?.(tx);
+        const before = await tx.table('vaultValues').get({ entry: entry.name, scope: key });
+        const sealed = entry.secret ? await (secrets ?? this.#deps.secrets()).store({ name: `vault:${entry.name}@${key}`, owner: asker.actor, value: JSON.stringify(value) }) : undefined;
+        const row: VaultValue = {
+          entry: entry.name, scope: key, setBy: asker.actor, setAt: clock(), version: (before?.version ?? 0) + 1,
+          ...(sealed === undefined ? { value } : { sealed }), ...(last4 === undefined ? {} : { last4 }),
+        };
+        await tx.table('vaultValues').put(row);
+        let stale: SecretId | undefined;
+        if (before?.sealed !== undefined) { if (secrets === undefined) { stale = before.sealed; } else { await secrets.remove(before.sealed); } }
+        const told = await this.#auditIn(tx, { entry: entry.name, action: before === undefined ? 'set' : 'rotate', scope: key, actor: asker.actor, ...(last4 === undefined ? {} : { last4 }) });
+        await tx.table('vaultEntries').update(entry.name, { updatedAt: clock() });
+        return { row, before, told, stale };
+      });
+    } catch (error) {
+      this.guard.release(nextClaim(claim));
+      throw error;
+    }
+    if (entry.secret) { this.#hold(entry.name, key, value); this.guard.release(nextClaim(claim)); }
+    // secrets kept outside the store go once their row no longer points at them
+    if (done.stale !== undefined) await this.#deps.secrets().remove(done.stale);
+    this.#announce(done.told);
+    const { row } = done;
     log.info('vault.set', { entry: entry.name, scope: key, version: row.version, by: asker.actor });
     if (scope.kind === 'hub') await this.#resolveAsks(entry.name, `vault:${entry.name}`);
     if (scope.kind === 'person') await this.#resolveAsks(entry.name, `vault:${entry.name}:${asker.actor}`);
@@ -522,12 +549,20 @@ export class StoreVaultService implements VaultService {
     if (typeof input.target === 'object') await this.#deps.people?.onlyOwn([input.target.group]);
     const scope = this.#scopeFor(entry, input.target, asker, 'clear');
     const key = vaultScopeKey(scope);
-    const before = await store.table('vaultValues').get({ entry: entry.name, scope: key });
-    if (before !== undefined) {
-      await store.table('vaultValues').remove({ entry: entry.name, scope: key });
-      if (before.sealed !== undefined) await this.#deps.secrets().remove(before.sealed);
+    // one transaction: the row, its sealed value and the audit; the value is let go of in the guard only once that commits
+    const cleared = await store.tx(async (tx) => {
+      const before = await tx.table('vaultValues').get({ entry: entry.name, scope: key });
+      if (before === undefined) return undefined;
+      const secrets = this.#deps.secrets().within?.(tx);
+      await tx.table('vaultValues').remove({ entry: entry.name, scope: key });
+      if (before.sealed !== undefined && secrets !== undefined) await secrets.remove(before.sealed);
+      const told = await this.#auditIn(tx, { entry: entry.name, action: 'clear', scope: key, actor: asker.actor });
+      return { told, stale: secrets === undefined ? before.sealed : undefined };
+    });
+    if (cleared !== undefined) {
+      if (cleared.stale !== undefined) await this.#deps.secrets().remove(cleared.stale);
       this.guard.release(claimOf(entry.name, key));
-      await this.#audit({ entry: entry.name, action: 'clear', scope: key, actor: asker.actor });
+      this.#announce(cleared.told);
       log.info('vault.cleared', { entry: entry.name, scope: key, by: asker.actor });
     }
     return this.#view(entry, asker);
@@ -572,13 +607,23 @@ export class StoreVaultService implements VaultService {
     if (!this.#mayManage(entry, asker)) throw reject(403, 'VAULT_NOT_ALLOWED', `Only ${name}'s owner or an admin removes it.`);
     const needed = [...entry.origin.fns, ...entry.origin.systems];
     if (needed.length > 0 && !force) throw reject(409, 'VAULT_NEEDED', `${name} is needed by ${needed.join(', ')}; remove it anyway with force, and they become unavailable.`);
-    for (const value of await this.#values(name)) {
-      if (value.sealed !== undefined) await this.#deps.secrets().remove(value.sealed);
-      await store.table('vaultValues').remove({ entry: name, scope: value.scope });
-      this.guard.release(claimOf(name, value.scope));
-    }
-    await store.table('vaultEntries').remove(name);
-    await this.#audit({ entry: name, action: 'remove', actor: asker.actor });
+    // one transaction: every value and its sealed row, the entry and the audit; the values are let go of in the guard
+    // only once that commits
+    const removed = await store.tx(async (tx) => {
+      const secrets = this.#deps.secrets().within?.(tx);
+      const values = await allRows(tx.table('vaultValues'), { where: { entry: name } });
+      const stale: SecretId[] = [];
+      for (const value of values) {
+        if (value.sealed !== undefined) { if (secrets === undefined) { stale.push(value.sealed); } else { await secrets.remove(value.sealed); } }
+        await tx.table('vaultValues').remove({ entry: name, scope: value.scope });
+      }
+      await tx.table('vaultEntries').remove(name);
+      const told = await this.#auditIn(tx, { entry: name, action: 'remove', actor: asker.actor });
+      return { scopes: values.map((value) => value.scope), stale, told };
+    });
+    for (const id of removed.stale) await this.#deps.secrets().remove(id);
+    for (const scope of removed.scopes) this.guard.release(claimOf(name, scope));
+    this.#announce(removed.told);
     log.info('vault.removed', { entry: name, by: asker.actor, force });
     return true;
   }
@@ -788,8 +833,18 @@ export class StoreVaultService implements VaultService {
   }
 
   async #audit(row: Omit<VaultUse, 'id' | 'at'> & { action: VaultUseAction }): Promise<void> {
-    const use = await this.#deps.store.table('vaultUses').insert({ id: mintId('vaultUse', this.#deps.random), at: this.#deps.clock(), ...row });
+    this.#announce(await this.#auditIn(this.#deps.store, row));
+  }
+
+  /** Write an audit row through `store` (a transaction's); what `vault.used` tells, sent once it has committed (`#announce`). */
+  async #auditIn(store: HubStore, row: Omit<VaultUse, 'id' | 'at'> & { action: VaultUseAction }): Promise<VaultUseTold> {
+    const use = await store.table('vaultUses').insert({ id: mintId('vaultUse', this.#deps.random), at: this.#deps.clock(), ...row });
     const { last4: _last4, ...told } = use;
+    return told;
+  }
+
+  /** The auditable event `vault.used`: an audit row, never with a value's characters. */
+  #announce(told: VaultUseTold): void {
     this.#deps.bus.publish('vault.used', { use: told });
   }
 }

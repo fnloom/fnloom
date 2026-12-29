@@ -126,6 +126,10 @@ export class AesSecretVault implements SecretVault {
     return this.#store.table('secrets').remove(id);
   }
 
+  within(store: HubStore): AesSecretVault {
+    return new AesSecretVault({ store, box: this.#box, clock: this.#clock, ...(this.#random === undefined ? {} : { random: this.#random }) });
+  }
+
   /**
    * Re-seal every stored secret not sealed with the current key (after `FNLOOM_SECRET_KEY` changed, with the old key in
    * `FNLOOM_SECRET_KEY_PREVIOUS`): config secrets, connections, provider keys and vault values alike, since they share

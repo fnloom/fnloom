@@ -140,4 +140,9 @@ export interface SecretVault {
   /** Decrypt a stored value; undefined when there is no such secret. */
   reveal(id: SecretId): Promise<string | undefined>;
   remove(id: SecretId): Promise<boolean>;
+  /**
+   * The same secrets through another store: a transaction's (`HubStore.tx`), so a sealed value's row commits or rolls
+   * back with the rows that point at it. Absent: the secrets live elsewhere and are written outside the transaction.
+   */
+  within?(store: HubStore): SecretVault;
 }
