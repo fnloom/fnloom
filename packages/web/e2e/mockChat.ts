@@ -13,7 +13,7 @@ import { PROPOSED_CHANGE, RESCAN_PREVIEW } from './mockDatabase.ts';
 import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
-  splitName, patchInstances, describeChanges, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
+  splitName, patchInstances, describeChanges, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
   QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type RunControlAnswer, type RunControls, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
@@ -66,6 +66,11 @@ function simpleCommands(command: string): string[] {
 
 /** The chats whose runs are still going, for their own Stop and Pause: one per viewport a run stops them at. */
 export const CONTROLS_CHATS = ['Payment flow', 'Payment flow on the phone'] as const;
+
+/** A chat another person shared with the signed-in account to read only (`#seedShared`): no reply, edit or turn verb. */
+export const SHARED_VIEW_CHAT = 'Quarterly numbers, shared to read';
+/** The person who shared it. */
+export const SHARED_BY = { actor: ActorId.parse('act_mock_nora'), name: 'Nora' } as const;
 
 /**
  * What an fs/bash command does in the mock, as a stand-in shell: `sleep N` takes N seconds, `echo` and `ls` print
@@ -1113,6 +1118,24 @@ export class MockChat {
   }
 
   /**
+   * A chat Nora owns and shared with the account to read only: her question and the agent's answer, the latest turn,
+   * which the hub would let its owner undo, retry or continue, but never a viewer.
+   */
+  #seedShared(now: number): void {
+    const made = this.create(SHARED_VIEW_CHAT);
+    this.sessions.set(made.id, {
+      ...made, owner: SHARED_BY.actor, updatedAt: now - 2 * DAY,
+      participants: [
+        { actor: SHARED_BY.actor, role: 'owner', notify: 'all', joinedAt: now - 3 * DAY }, { actor: this.#owner(), role: 'viewer', notify: 'all', joinedAt: now - 2 * DAY },
+        { actor: AGENT, role: 'agent', notify: 'none', joinedAt: now - 3 * DAY },
+      ],
+    });
+    const turn = mintId('turn');
+    this.#add(made.id, { turn, author: SHARED_BY.actor, role: 'user', status: 'done', createdAt: now - 2 * DAY - 60_000, parts: [{ type: 'text', text: 'What were the third quarter numbers against plan?' }] });
+    this.#add(made.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 2 * DAY - 40_000, parts: [{ type: 'text', text: 'Revenue came in **4% over plan** at $1.24M; costs were 2% under, mostly from the delayed hiring.' }] });
+  }
+
+  /**
    * Action messages: a chat whose MCP action runs (Linear's tools) show the words a model wrote for them, a template's
    * for the search and live words for the issue it filed, with one call still running on its live running words.
    */
@@ -1462,6 +1485,7 @@ export class MockChat {
     for (const title of CONTROLS_CHATS) { this.#seedControls(now, title); }
     this.#seedDetail(now);
     this.#seedRead(now);
+    this.#seedShared(now);
     const turn = mintId('turn');
     const refused = this.#refused(router.id, turn, 'fs/read_file', RunId.parse('run_agent'));
     this.runs.set(refused.id, { ...refused, startedAt: now - DAY - 62_000, endedAt: now - DAY - 62_000 });

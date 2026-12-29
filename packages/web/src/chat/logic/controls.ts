@@ -4,6 +4,7 @@
  * to everything running, including runs started after the panel opened) or a set of the session's controllable runs.
  */
 import type { ControllableRun, RunId, SessionControlAction, SessionControls } from '@fnloom/core';
+import type { MessageAction } from '../components/types.ts';
 
 /** What a person can do to running work. */
 export type ControlVerb = SessionControlAction;
@@ -59,6 +60,8 @@ export interface TurnStanding {
   readonly continuable: boolean;
   /** It began with a person's message, which Retry sends again. */
   readonly asked: boolean;
+  /** The person may send in this chat: a viewer of a shared chat only reads it (`ThreadState.maySend`). */
+  readonly maySend: boolean;
 }
 
 /**
@@ -67,10 +70,21 @@ export interface TurnStanding {
  * latest turn's run on, are offered there alone; Retry also needs the question it sends again.
  */
 export function turnVerbs(turn: TurnStanding): TurnVerb[] {
-  if (!turn.last) return [];
+  // a viewer changes nothing: the hub refuses their Continue, Retry and Undo
+  if (!turn.last || !turn.maySend) return [];
   return [
     ...(turn.continuable ? ['continue' as const] : []),
     ...(turn.undoable && turn.asked ? ['retry' as const] : []),
     ...(turn.undoable ? ['undo' as const] : []),
   ];
+}
+
+/**
+ * The actions on a message, in the order its menu shows them. A person's message: copy, reply, edit (their own), link.
+ * An answer: copy, reply, its turn's verbs (`turnVerbs`), details, tree, crawl, the votes and link. A viewer of a
+ * shared chat, who only reads it, is offered no reply, edit or turn verb: nothing they could send.
+ */
+export function messageActions(message: { readonly kind: 'user'; readonly mine: boolean } | { readonly kind: 'answer'; readonly verbs: readonly TurnVerb[] }, maySend: boolean): MessageAction[] {
+  if (message.kind === 'user') { return ['copy', ...(maySend ? ['reply' as const] : []), ...(maySend && message.mine ? ['edit' as const] : []), 'link']; }
+  return ['copy', ...(maySend ? ['reply' as const, ...message.verbs] : []), 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link'];
 }

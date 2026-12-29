@@ -38,7 +38,7 @@ import { EMPTY_ZIP, MOCK_EXPORTS, MockBuild2 } from './mockBuild2.ts';
 import { MockBuild3 } from './mockBuild3.ts';
 import { MockBuild4, readAccess, readActors } from './mockBuild4.ts';
 import { fakeChatApi, selectionReport } from '../src/chat/test/fakes.ts';
-import { MockChat, type MockStory } from './mockChat.ts';
+import { SHARED_BY, MockChat, type MockStory } from './mockChat.ts';
 import { MockNotices } from './mockNotices.ts';
 import { MockFns } from './mockBuild5.ts';
 import { MockReviews } from './mockBuild7.ts';
@@ -636,7 +636,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       // who is in a chat, by name: the one account owns it, and the chat agent answers
       sessionPeople: ({ data }) => chat.session(data.session).participants.map((p) => (p.actor === owner()
         ? { actor: p.actor, name: state.account?.user.name ?? MOCK_ADMIN.name, email: state.account?.user.email ?? MOCK_ADMIN.email, role: p.role }
-        : { actor: p.actor, name: 'Agent', role: p.role })),
+        : p.actor === SHARED_BY.actor ? { actor: p.actor, name: SHARED_BY.name, email: 'nora@example.com', role: p.role } : { actor: p.actor, name: 'Agent', role: p.role })),
       background: ({ data }) => chat.background(data.run),
       undoTurn: ({ data }) => chat.undo(data.turn),
       tree: ({ data }) => chat.tree(data.turn),
