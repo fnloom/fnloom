@@ -21,7 +21,9 @@ same version.
   removes them and keeps the call's tokens, cost and timing. A 200-step chat's calls went from 33 MB to 2.6 MB. `0` keeps
   them for good.
 - **A run's cost is never lost when several of its children are charged at once** (parallel tool calls, subagents): the
-  run and every run above it add up in the database, in one go.
+  run and every run above it add up in the database, in one go. A run settling is charged and gets its new status in
+  the same step, so a settle that fails part way is never charged twice, and resuming or continuing a run keeps a charge
+  that lands meanwhile.
 
 ## 0.15.0 (2026-12-24)
 
