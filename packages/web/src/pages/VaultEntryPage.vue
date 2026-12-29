@@ -9,7 +9,7 @@
  * (added to its hosts) or refuses it; the fn stays unavailable until then.
  */
 import type { Json, ShareRule, VaultEntryView, VaultPer, VaultUseView } from '@fnloom/core';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { z } from 'zod';
 import AppPage from '../app/AppPage.vue';
@@ -32,37 +32,31 @@ const name = computed(() => String(route.params['name'] ?? ''));
 const SetTarget = z.enum(['none', 'shared', 'mine']);
 const setting = useRouteQuery(ROUTES.vaultEntry).choice('set', SetTarget, 'none');
 
-const entry = shallowRef<VaultEntryView | undefined>(undefined);
-const loading = ref(false);
-const problem = ref('');
-const uses = shallowRef<readonly VaultUseView[]>([]);
-async function load(): Promise<void> {
-  loading.value = true;
-  problem.value = '';
-  const got = await vault.get(name.value);
-  loading.value = false;
-  if (!got.ok) { problem.value = got.problem; entry.value = undefined; return; }
-  entry.value = got.value;
-  if (got.value.mayManage) {
-    const audit = await vault.uses(name.value);
-    uses.value = audit.ok ? audit.value.items : [];
-  }
+// the entry and its audit are the store's `Loaded`: a newer load wins, so a slow answer for one entry never shows on another
+const entry = vault.entry.value;
+const loading = vault.entry.loading;
+const problem = vault.entry.problem;
+const uses = computed<readonly VaultUseView[]>(() => vault.uses.value.value ?? []);
+/** Load the entry again in place (after a change), or (`fresh`) another entry from nothing. */
+async function load(fresh = false): Promise<void> {
+  await vault.open(name.value, !fresh);
 }
-watch(name, () => { void load(); }, { immediate: true });
 
 const targets = computed(() => (entry.value === undefined ? [] : settable(entry.value)));
 const openSet = (target: 'shared' | 'mine'): void => { setting.value = target; };
 function saved(next: VaultEntryView): void {
-  entry.value = next;
+  vault.entry.set(next);
   setting.value = 'none';
   toasts.push({ tone: 'ok', title: next.secret ? `Sealed ${next.name}` : `Set ${next.name}` });
   void load();
 }
 
 async function clear(target: 'shared' | 'mine'): Promise<void> {
-  const done = await vault.clear(name.value, target);
+  const at = name.value;
+  const done = await vault.clear(at, target);
   if (!done.ok) { toasts.push({ tone: 'danger', title: done.problem }); return; }
-  entry.value = done.value;
+  if (at !== name.value) { return; }
+  vault.entry.set(done.value);
   void load();
 }
 
@@ -79,14 +73,29 @@ const revealOpen = computed({ get: () => revealing.value !== undefined, set: (op
 async function reveal(): Promise<void> {
   const target = revealing.value;
   if (target === undefined) return;
+  const at = name.value;
   revealBusy.value = true;
-  const done = await vault.reveal(name.value, target);
+  const done = await vault.reveal(at, target);
+  // moved to another entry meanwhile: this entry's value is never shown under that one's name
+  if (at !== name.value) return;
   revealBusy.value = false;
   revealing.value = undefined;
   if (!done.ok) { toasts.push({ tone: 'danger', title: done.problem }); return; }
   revealed.value = { target, value: done.value };
   void load();
 }
+
+watch(name, () => {
+  // another entry: nothing revealed or being revealed stays from the last one
+  revealing.value = undefined;
+  revealed.value = undefined;
+  revealBusy.value = false;
+  void load(true);
+}, { immediate: true });
+onUnmounted(() => {
+  revealed.value = undefined;
+  vault.close();
+});
 
 // rules: the owner or an admin
 const people = usePickerSources().people();
@@ -129,7 +138,7 @@ async function decideHost(host: string, allow: boolean): Promise<void> {
   const done = await vault.decideHost(entry.value.name, host, allow);
   deciding.value = '';
   if (!done.ok) { toasts.push({ tone: 'danger', title: done.problem }); return; }
-  entry.value = done.value;
+  if (done.value.name === entry.value?.name) { vault.entry.set(done.value); }
   toasts.push({ tone: allow ? 'ok' : 'neutral', title: allow ? `${host} allowed for ${done.value.name}` : `${host} refused for ${done.value.name}` });
   void load();
 }
@@ -140,7 +149,7 @@ async function decideHost(host: string, allow: boolean): Promise<void> {
     <template #crumb>
       <RouterLink :to="admin ? links.adminVault() : links.vault()">Vault</RouterLink>
     </template>
-    <LoadState :loading="loading && entry === undefined" :problem="problem" :ready="entry !== undefined" :empty="false" :lines="6" @retry="load">
+    <LoadState :loading="loading && entry === undefined" :problem="problem" :ready="entry !== undefined" :empty="false" :lines="6" @retry="load(true)">
       <div v-if="entry" class="vault-entry" data-testid="vault-entry">
         <section class="facts">
           <div class="placeholder">

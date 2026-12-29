@@ -147,6 +147,55 @@ describe('the vault pages', () => {
     expect(document.body.innerHTML).not.toContain(KEY);
   });
 
+  it('hides a revealed value on moving to another entry, and never shows one revealed after leaving', async () => {
+    mounted = await visit('/vault/openrouter_key?set=shared');
+    await typeInto(find('[data-testid="vault-set-value"] input'), KEY);
+    find('[data-testid="vault-set-save"]').click();
+    await flushPromises();
+    find('[data-testid="vault-reveal-shared"]').click();
+    await flushPromises();
+    find('[data-testid="confirm"]').click();
+    await flushPromises();
+    expect(find('[data-testid="vault-revealed"]').textContent).toContain(KEY);
+    // the same page, another entry (back and forward reuse it too)
+    await mounted.router.push('/vault/home_region');
+    await flushPromises();
+    expect(document.querySelector('[data-testid="vault-revealed"]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain(KEY);
+    // a reveal still on its way when the person moves on is dropped
+    await mounted.router.push('/vault/openrouter_key');
+    await flushPromises();
+    let answer: (value: { value: string }) => void = () => undefined;
+    mounted.vault.vaultReveal.call = () => new Promise((resolve) => { answer = resolve; });
+    find('[data-testid="vault-reveal-shared"]').click();
+    await flushPromises();
+    find('[data-testid="confirm"]').click();
+    await flushPromises();
+    await mounted.router.push('/vault/home_region');
+    await flushPromises();
+    answer({ value: KEY });
+    await flushPromises();
+    expect(document.querySelector('[data-testid="vault-revealed"]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain(KEY);
+  });
+
+  it('drops a slow answer for the entry it left, showing the one it moved to', async () => {
+    mounted = await visit('/vault/home_region');
+    const real = mounted.vault.vaultGet.call;
+    let answer: () => void = () => undefined;
+    mounted.vault.vaultGet.call = (input) => (input.name === 'openrouter_key' ? new Promise((resolve) => { answer = () => { resolve(real(input)); }; }) : real(input));
+    await mounted.router.push('/vault/openrouter_key');
+    await flushPromises();
+    await mounted.router.push('/vault/github_token');
+    await flushPromises();
+    expect(find('[data-testid="vault-hosts"]').textContent).toContain('api.github.com');
+    // openrouter_key's answer comes last, and is dropped
+    answer();
+    await flushPromises();
+    expect(find('[data-testid="vault-hosts"]').textContent).toContain('api.github.com');
+    expect(document.querySelector('[data-testid="vault-audit"]')).toBeNull();
+  });
+
   it('gives a person their own value on an entry each person sets, and clears it', async () => {
     mounted = await visit('/vault/github_token');
     expect(document.querySelector('[data-testid="vault-shared"]')).toBeNull();

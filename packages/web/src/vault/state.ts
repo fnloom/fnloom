@@ -2,9 +2,11 @@
  * The Vault as the web works with it: the entries the person may see (`list`), one entry (`get`), the set form
  * (`set`: the value goes to the hub once and is never kept here or sent back), clearing, rules and hosts (`share`),
  * removing, the audit (`uses`) and the audited reveal (`reveal`), and how a fn's needs stand (`fnNeeds`). Each answers
- * its value or why not, in plain words.
+ * its value or why not, in plain words. The entry a page shows and its audit are `Loaded` (`open`): a newer open wins over
+ * an older one, so a slow answer for one entry never lands on another's page.
  */
-import type { Json, QualifiedName, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultNeedState, VaultShare, VaultTarget, VaultUsesPage } from '@fnloom/core';
+import type { Json, QualifiedName, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultNeedState, VaultShare, VaultTarget, VaultUsesPage, VaultUseView } from '@fnloom/core';
+import { Loaded } from '../state/loaded.ts';
 import { problemText } from '../state/problems.ts';
 import type { VaultApi } from './api.ts';
 
@@ -14,6 +16,11 @@ export type VaultOutcome<T> = { readonly ok: true; readonly value: T } | { reado
 /** The Vault's store. */
 export class VaultStore {
   readonly #api: VaultApi;
+  /** The entry the entry page shows (`open`). */
+  readonly entry = new Loaded<VaultEntryView>();
+  /** Its audit, when the person may manage it; empty otherwise. */
+  readonly uses = new Loaded<readonly VaultUseView[]>();
+  #opened = 0;
 
   constructor(api: VaultApi) {
     this.#api = api;
@@ -29,6 +36,31 @@ export class VaultStore {
 
   list(query: VaultListQuery = {}): Promise<VaultOutcome<VaultList>> {
     return this.#ask(() => this.#api.vaultList.call(query), 'Couldn\'t load the vault.');
+  }
+
+  /**
+   * Show an entry: it, then its audit when the person may manage it. Another entry than the one shown starts from
+   * nothing (none of the last one's values or audit stay while it loads); `quiet` reloads the same entry in place.
+   * A newer open wins: an older one's answers are dropped.
+   */
+  async open(name: string, quiet = false): Promise<void> {
+    const opened = ++this.#opened;
+    if (!quiet || this.entry.value.value?.name !== name) {
+      this.entry.reset();
+      this.uses.reset();
+    }
+    await this.entry.load(() => this.#api.vaultGet.call({ name }), `Couldn't open ${name}.`, quiet);
+    if (opened !== this.#opened) { return; }
+    const shown = this.entry.value.value;
+    if (shown === undefined || !shown.mayManage) { this.uses.reset(); return; }
+    await this.uses.load(async () => (await this.#api.vaultUses.call({ name, limit: 50 })).items, `Couldn't load ${name}'s audit.`, true);
+  }
+
+  /** The entry page is gone: nothing of the entry stays in memory, and answers still on their way are dropped. */
+  close(): void {
+    this.#opened++;
+    this.entry.reset();
+    this.uses.reset();
   }
 
   get(name: string): Promise<VaultOutcome<VaultEntryView>> {
