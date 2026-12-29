@@ -19,7 +19,7 @@ export class VaultStore {
   /** The entry the entry page shows (`open`). */
   readonly entry = new Loaded<VaultEntryView>();
   /** Its audit, when the person may manage it; empty otherwise. */
-  readonly uses = new Loaded<readonly VaultUseView[]>();
+  readonly audit = new Loaded<readonly VaultUseView[]>();
   #opened = 0;
 
   constructor(api: VaultApi) {
@@ -47,20 +47,20 @@ export class VaultStore {
     const opened = ++this.#opened;
     if (!quiet || this.entry.value.value?.name !== name) {
       this.entry.reset();
-      this.uses.reset();
+      this.audit.reset();
     }
     await this.entry.load(() => this.#api.vaultGet.call({ name }), `Couldn't open ${name}.`, quiet);
     if (opened !== this.#opened) { return; }
     const shown = this.entry.value.value;
-    if (shown === undefined || !shown.mayManage) { this.uses.reset(); return; }
-    await this.uses.load(async () => (await this.#api.vaultUses.call({ name, limit: 50 })).items, `Couldn't load ${name}'s audit.`, true);
+    if (shown === undefined || !shown.mayManage) { this.audit.reset(); return; }
+    await this.audit.load(async () => (await this.#api.vaultUses.call({ name, limit: 50 })).items, `Couldn't load ${name}'s audit.`, true);
   }
 
   /** The entry page is gone: nothing of the entry stays in memory, and answers still on their way are dropped. */
   close(): void {
     this.#opened++;
     this.entry.reset();
-    this.uses.reset();
+    this.audit.reset();
   }
 
   get(name: string): Promise<VaultOutcome<VaultEntryView>> {

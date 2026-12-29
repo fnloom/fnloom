@@ -36,7 +36,7 @@ const setting = useRouteQuery(ROUTES.vaultEntry).choice('set', SetTarget, 'none'
 const entry = vault.entry.value;
 const loading = vault.entry.loading;
 const problem = vault.entry.problem;
-const uses = computed<readonly VaultUseView[]>(() => vault.uses.value.value ?? []);
+const uses = computed<readonly VaultUseView[]>(() => vault.audit.value.value ?? []);
 /** Load the entry again in place (after a change), or (`fresh`) another entry from nothing. */
 async function load(fresh = false): Promise<void> {
   await vault.open(name.value, !fresh);
