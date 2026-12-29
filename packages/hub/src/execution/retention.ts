@@ -16,10 +16,9 @@
  *   in the ledger and `modelCalls`, which hold no text of it.
  */
 import type { Logger } from '@ayepi/log';
-import { SETTLED_RUN_STATUSES, type LlmRequest, type SessionId } from '@fnloom/core';
+import { SETTLED_RUN_STATUSES, type LlmRequest, type RowOf, type SessionId, type TableName } from '@fnloom/core';
 import type { ScheduledJob } from '../jobs/index.ts';
 import { selectOf, type HubStore, type HubTable, type Where } from '../store/index.ts';
-import type { RowOf, TableName } from '@fnloom/core';
 
 const DAY = 86_400_000;
 /** How often the sweep runs. */

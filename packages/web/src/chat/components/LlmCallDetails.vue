@@ -93,7 +93,7 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
             <p class="tool-head" data-testid="llm-tool"><template v-if="fnOfToolName(tool.name) === undefined"><strong>{{ tool.name }}</strong></template><template v-else><FnPill :name="fnOfToolName(tool.name) ?? ''" /><code class="tool-name">{{ tool.name }}</code></template></p>
             <p v-if="tool.description" class="dim">{{ tool.description }}</p>
           </li>
-          <li v-if="(call.request.tools ?? []).length === 0" class="dim">No tools were offered.</li>
+          <li v-if="(call.request.tools ?? []).length === 0" class="dim">{{ call.prunedAt === undefined ? 'No tools were offered.' : 'Removed, past the time this hub keeps it.' }}</li>
         </ul>
         <div v-else-if="value === 'answer'" class="answer">
           <template v-if="call.response">

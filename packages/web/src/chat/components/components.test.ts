@@ -914,8 +914,11 @@ describe('inspectors', () => {
     expect(call.get('[data-testid=llm-call-pruned]').text()).toContain('past the time this hub keeps them');
     expect(call.get('[data-testid=llm-cost]').text()).toBe('$0.002');
     expect(call.text()).toContain('Removed, past the time this hub keeps it.');
-    await call.findAll('[role=tab]').find((tab) => tab.text().startsWith('Answer'))?.trigger('click');
+    const tabNamed = (name: string) => { const found = call.findAll('[role=tab]').find((tab) => tab.text().startsWith(name)); expect(found).toBeDefined(); return found; };
+    await tabNamed('Answer')?.trigger('click');
     expect(call.text()).not.toContain('No answer yet.');
+    await tabNamed('Tools')?.trigger('click');
+    expect(call.text()).not.toContain('No tools were offered.');
   });
 
   it('lists how the request was made, step by step, the slowest marked, when the hub kept it', () => {
