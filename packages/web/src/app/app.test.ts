@@ -17,7 +17,7 @@ import { createAppRouter } from './router.ts';
 import { links, noticeTarget, notificationTarget, ROUTES, safeNext } from './routes.ts';
 import { useChatUrl } from '../chat/url.ts';
 import { useParamChoice, useRouteQuery } from './url.ts';
-import { resyncOnReconnect } from './wire.ts';
+import { loadHubRenderers, resyncOnReconnect } from './wire.ts';
 import { DesignSection } from './routes.ts';
 
 /** Size the window as a phone or a desktop through happy-dom's own viewport; media queries follow it. */
@@ -112,6 +112,18 @@ describe('routes', () => {
     expect(links.inbox()).toEqual({ name: ROUTES.inbox });
     expect(links.inbox('unread')).toEqual({ name: ROUTES.inbox, query: { filter: 'unread' } });
     expect(links.signIn()).toEqual({ name: ROUTES.signIn });
+  });
+});
+
+describe('the hub\'s own renderers', () => {
+  it('register just after the first page, and lookups made before run again', async () => {
+    const { stores } = fakeStores({ signedIn: true });
+    const renderers = stores.chat.renderers;
+    const before = renderers.version.value;
+    expect(renderers.runtime.systems()).not.toContain('hub');
+    await loadHubRenderers(renderers);
+    expect(renderers.runtime.systems()).toContain('hub');
+    expect(renderers.version.value).toBe(before + 1);
   });
 });
 

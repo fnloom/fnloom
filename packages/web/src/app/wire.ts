@@ -51,9 +51,20 @@ import { DataStore } from '../data/state/data.ts';
 import { VaultStore } from '../vault/state.ts';
 import { SystemPagesStore } from '../system-pages/store.ts';
 import type { Stores } from '../state/stores.ts';
+import type { RendererHub } from '../chat/state/renderers.ts';
 
 /** The stores that fetch again after a reconnect. */
 export type ResyncStores = Pick<Stores, 'session' | 'connection' | 'inbox' | 'chat' | 'admin' | 'pages'>;
+
+/**
+ * Register the hub's own result renderers (a plan's card) with the chat's renderers. They carry the hub's contract
+ * (every hub fn's prompts and types), so they load just after the first page; lookups made before run again.
+ */
+export async function loadHubRenderers(renderers: Pick<RendererHub, 'runtime' | 'version'>): Promise<void> {
+  const { HUB_CLIENT } = await import('../chat/state/hub-client.ts');
+  renderers.runtime.register(HUB_CLIENT);
+  renderers.version.value++;
+}
 
 /**
  * Fetch again whatever may have changed while the hub was unreachable (events sent meanwhile are lost): the inbox,
@@ -110,9 +121,8 @@ export function createStores(win: Window): Stores {
     probe: new HttpMcpProbe((url, init) => win.fetch(url, init)),
   });
   const runtime = chat.renderers.runtime;
-  // the hub's own result renderers: a plan's card (`hub/plan`, and the card of planning deeper). They carry the hub's
-  // contract (every hub fn's prompts and types), so they load just after the first page, and lookups made before run again
-  void import('../chat/state/hub-client.ts').then(({ HUB_CLIENT }) => { runtime.register(HUB_CLIENT); chat.renderers.version.value++; });
+  // the hub's own result renderers: a plan's card (`hub/plan`, and the card of planning deeper)
+  void loadHubRenderers(chat.renderers);
   const resources = new ResourcesStore({
     api: api.resources, events: api.resourceEvents, sender: new XhrFileSender(), fetch: (url, init) => win.fetch(url, init),
     systems: { viewers: (format) => runtime.resourceViewers(format), client: (system) => runtime.systemClient(system), version: chat.renderers.version },
