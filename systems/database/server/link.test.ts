@@ -285,6 +285,19 @@ describe('the database system over the link', () => {
     expect(hub.attachments.at(-1)?.item).toMatchObject({ attachment: 'database/result', data: { write: { affected: 4 } } });
   });
 
+  it('treats a CTE whose final statement deletes as a delete: its effects, its claims, its approval', async () => {
+    dir = shopFile().dir;
+    await start();
+    const open = { kind: 'select', fields: [{ expr: ref('orders', 'id'), as: 'id' }], from: { kind: 'type', type: 'orders' }, where: byStatus({ kind: 'literal', value: 'open' }) };
+    const purge = { name: 'purge_open', title: 'Purge open orders', description: 'Deletes every open order.', query: { kind: 'cte', ctes: [{ name: 'gone', query: open }], final: { kind: 'delete', from: 'orders', where: byStatus({ kind: 'literal', value: 'open' }) } } };
+    expect((await keep(purge)).fn).toMatchObject({ name: 'database/main.purge_open' });
+    const payload = hub.fns.kept.get('database/main.purge_open')?.saved.payload ?? null;
+    const checked = await hub.peer().call('check', { kind: 'query', payload });
+    expect(checked).toMatchObject({ problems: [], description: { approval: { preview: true, remember: false }, effects: { mode: 'delete', writes: ['database/main.orders'] }, parallelClaims: ['table:orders'] } });
+    // it runs only once approved, like any write
+    expect(await hub.run('database/main.purge_open', {}, { kind: 'database/query', payload })).toMatchObject({ status: 'failed', error: { message: 'This write needs the person to approve it first.' } });
+  });
+
   it('never saves a write on a read-only database, and refuses schema changes without schema allowed', async () => {
     dir = shopFile().dir;
     await start(shopConfig({ data: 'read-only', schema: 'none' }));
