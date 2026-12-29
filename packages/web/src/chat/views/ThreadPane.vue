@@ -17,7 +17,7 @@ import { useStores } from '../../state/stores.ts';
 import { links } from '../../app/routes.ts';
 import { copyText, UiButton, UiEmpty, UiIcon, UiPopover, UiSkeleton, useMediaQuery } from '../../ui/index.ts';
 import { COMPACT_QUERY } from '../../state/layout.ts';
-import { useTicker } from '../clock.ts';
+import { TICK, useTicker } from '../clock.ts';
 import { isRememberable } from '../../components/approvals/rules.ts';
 import { RESULTS_HOST } from '../../components/results/builtin.ts';
 import { TABLE_HOST } from '../../components/tables/tables.ts';
@@ -51,7 +51,7 @@ import PendingMessage from '../components/PendingMessage.vue';
 import Starters from '../components/Starters.vue';
 import TurnNotice from '../components/TurnNotice.vue';
 import CompareDialog from '../components/CompareDialog.vue';
-import { detailShape, RECEIVED_CARD_KIND, type CompareVariantInput } from '@fnloom/core';
+import { detailShape, isSettled, RECEIVED_CARD_KIND, type CompareVariantInput } from '@fnloom/core';
 import type { ApprovalView, ComposerHandle, HeaderAction, MessageAction, RenderView, ScrollerHandle, Starter } from '../components/types.ts';
 import UserMessage from '../components/UserMessage.vue';
 import ConfirmDialog from '../../admin/components/ConfirmDialog.vue';
@@ -62,7 +62,7 @@ import { ACCESS_INFO, INPUT_ANSWERS, SHARE_EDITOR, threadInputAnswers, VALUE_EDI
 import ShareEditor from '../../components/access/ShareEditor.vue';
 import { mentionToken, methodArgs, methodsOf, placeholderFor, STOPPED_SUBAGENT_PLACEHOLDER, type DraftMention, type MethodOffer } from '../logic/composer.ts';
 import { clamp } from '../logic/format.ts';
-import { heldBanners } from '../logic/held.ts';
+import { heldBanners, type HeldSystem } from '../logic/held.ts';
 import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
 import SubagentBar from '../components/limits/SubagentBar.vue';
 import TurnLimitsChip from '../components/limits/TurnLimitsChip.vue';
@@ -72,7 +72,8 @@ import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelLabel, whoAnswers, type SuggestionItem } from '../logic/session.ts';
 import { answerModelWords, chatModelWords } from '../logic/model-names.ts';
 import { chosenModel, deprecatedText } from '../logic/models.ts';
-import { failureReason, messageText, threadItems, type MentionPart } from '../logic/thread.ts';
+import { dayStart, failureReason, messageText, threadItems, type MentionPart, type ThreadItem } from '../logic/thread.ts';
+import { Kept, keepItems } from '../logic/stable.ts';
 import { sendDraft } from '../state/send.ts';
 import { keptCount, type BudgetAsk } from '../state/thread.ts';
 import { CARD_FOLDS, isDiff } from '../state/card-folds.ts';
@@ -143,7 +144,33 @@ const owned = computed(() => record.value === undefined || record.value.owner ==
 const agent = computed(() => (record.value === undefined ? 'Agent' : agentName(record.value.agent)));
 /** How answers draw at the person's Detail level: grouped, with reasoning, dense. */
 const shape = computed(() => detailShape(chat.viewPrefs.detail));
-const items = computed(() => threadItems(thread.messages.value, me.value, now.value, { debug: props.debug, compactions: thread.compactions.value }));
+/**
+ * The calendar day now: day separators ("Today", "Yesterday") change only when it does, so the clock's ticks don't
+ * make the thread's rows again.
+ */
+const today = computed(() => dayStart(now.value));
+/**
+ * The clock for what is settled (a question's or a finished answer's "5m"): moves on every half minute, as the idle
+ * clock does, so a running turn's 1-second tick redraws only what counts up.
+ */
+const settledNow = shallowRef(now.value);
+watch(now, (time) => { if (time < settledNow.value || time - settledNow.value >= TICK.slow) { settledNow.value = time; } });
+/** The rows, each kept as the same object while it shows the same messages (so a row that didn't change isn't redrawn). */
+let keptItems: ThreadItem[] = [];
+const items = computed(() => {
+  keptItems = keepItems(keptItems, threadItems(thread.messages.value, me.value, today.value, { debug: props.debug, compactions: thread.compactions.value }));
+  return keptItems;
+});
+/** The thread's messages by id, and each turn's question, for lookups while drawing. */
+const messageIndex = computed(() => {
+  const byId = new Map<MessageId, ChatMessage>();
+  const asked = new Map<TurnId, ChatMessage>();
+  for (const m of thread.messages.value) {
+    byId.set(m.id, m);
+    if (m.role === 'user' && !asked.has(m.turn)) { asked.set(m.turn, m); }
+  }
+  return { byId, asked };
+});
 
 // ── compaction ────────────────────────────────────────────────────────────────
 
@@ -170,9 +197,9 @@ async function compactNow(): Promise<void> {
  * (`ChatMessage.covers`), each with who wrote it, so the chat shows the answer is for them too.
  */
 function coveredBy(turn: TurnId): Array<{ readonly id: string; readonly who: string; readonly excerpt: string }> {
-  const asked = thread.messages.value.find((m) => m.turn === turn && m.role === 'user');
-  return (asked?.covers ?? []).flatMap((id) => {
-    const earlier = thread.messages.value.find((m) => m.id === id);
+  const { byId, asked } = messageIndex.value;
+  return (asked.get(turn)?.covers ?? []).flatMap((id) => {
+    const earlier = byId.get(id);
     return earlier === undefined ? [] : [{ id, who: nameOf(earlier.author), excerpt: clamp(messageText(earlier.parts), 60) }];
   });
 }
@@ -187,9 +214,25 @@ function nameOf(actor: string): string {
 
 // ── runs and renderers ────────────────────────────────────────────────────────
 
-function runsOfTurn(turn: TurnId): RunView[] {
-  const listed = new Set(thread.messages.value.filter((m) => m.turn === turn).flatMap((m) => m.runs));
-  return [...thread.runs.value.values()].filter((run) => run.turn === turn || listed.has(run.id)).map((run) => thread.shown(run));
+/** Each turn's runs as they show: those of the turn, and those its messages list (made once per change, not per turn). */
+const runsByTurn = computed(() => {
+  const listed = new Map<RunId, Set<TurnId>>();
+  for (const m of thread.messages.value) {
+    for (const id of m.runs) { (listed.get(id) ?? listed.set(id, new Set()).get(id))?.add(m.turn); }
+  }
+  const byTurn = new Map<TurnId, RunView[]>();
+  for (const run of thread.runs.value.values()) {
+    const turns = new Set(listed.get(run.id));
+    if (run.turn !== undefined) { turns.add(run.turn); }
+    if (turns.size === 0) { continue; }
+    const shown = thread.shown(run);
+    for (const turn of turns) { (byTurn.get(turn) ?? byTurn.set(turn, []).get(turn))?.push(shown); }
+  }
+  return byTurn;
+});
+const NO_RUNS: readonly RunView[] = [];
+function runsOfTurn(turn: TurnId): readonly RunView[] {
+  return runsByTurn.value.get(turn) ?? NO_RUNS;
 }
 
 /**
@@ -893,6 +936,67 @@ onBeforeUnmount(() => {
   clearTimeout(citeTimer);
 });
 
+// ── rows ──────────────────────────────────────────────────────────────────────
+// Every row's props are made here, in one computed, and each row's are kept as the same object while they hold the
+// same (`Kept`). The thread draws a row with `v-memo` on that object, so a token or a clock tick redraws only the rows
+// whose props changed (the streaming answer, what counts up), never the settled ones above them. The functions rows
+// call are made once, never inline in the template, so they stay the same too.
+
+const runsOfMessage = (m: ChatMessage): readonly RunView[] => thread.runsOf(m);
+const liveOfMessage = (m: ChatMessage): ReturnType<typeof thread.liveOf> => thread.liveOf(m);
+const citesOfMessage = (m: ChatMessage): ReturnType<typeof thread.citesOf> => thread.citesOf(m);
+const runOfId = (id: RunId): RunView | undefined => thread.runs.value.get(id);
+const collapsedRun = (run: RunView): boolean => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn));
+const groupStarts = (fallback: boolean): boolean => chat.collapse.groupStarts(fallback);
+const USER_ACTIONS: readonly MessageAction[] = userActions(false);
+const MY_ACTIONS: readonly MessageAction[] = userActions(true);
+const NO_HELD: readonly HeldSystem[] = [];
+
+/** Whether one of these runs is still going (its card counts up each second). */
+function going(runs: readonly RunId[]): boolean {
+  return runs.some((id) => { const run = thread.runs.value.get(id); return run !== undefined && !isSettled(run.status); });
+}
+
+const keptRows = new Kept<object>();
+/** Each answer's and question's props by row key (the other rows are drawn as before). */
+const rowProps = computed(() => {
+  const rows = new Map<string, object>();
+  for (const item of items.value) {
+    if (item.kind === 'answer') {
+      // the answer of the turn going now counts up (its status line), as does one with a run still going
+      const fast = item.streaming || item.turn === thread.liveTurn.value || going(item.messages.flatMap((m) => m.runs));
+      rows.set(item.key, keptRows.keep(item.key, {
+        covers: coveredBy(item.turn),
+        answer: {
+          messages: item.messages, authorName: nameOf(item.author), now: fast ? now.value : settledNow.value, streaming: item.streaming, failed: item.failed,
+          runsOf: runsOfMessage, liveOf: liveOfMessage, collapsed: collapsedRun, viewOf, displayOf, ungroupedOf, attachmentView,
+          actions: answerActions(item.turn), flash: item.messages.some((m) => m.id === props.flash),
+          statusLine: item.turn === liveTurn.value ? liveLine.value : undefined, navigate, grouped: shape.value.grouped,
+          citesOf: citesOfMessage, runOf: runOfId, reveal: revealing.value, canReview: isAdmin.value, held: held.value.get(item.turn) ?? NO_HELD,
+          groupStarts, hideReasoning: !shape.value.reasoning, dense: shape.value.dense, denseSheet: phone.value,
+          denseOpen: chat.viewPrefs.denseOpen(item.key), modelTag: answerTag(item.messages),
+        },
+      }));
+    } else if (item.kind === 'user') {
+      const fast = going(item.message.runs);
+      rows.set(item.key, keptRows.keep(item.key, {
+        message: item.message, mine: item.mine, authorName: nameOf(item.message.author), now: fast ? now.value : settledNow.value, commandName,
+        suggestions: messageSuggestions(item.message, record.value), actions: item.mine ? MY_ACTIONS : USER_ACTIONS, quote: quoteOf(item.message),
+        flash: props.flash === item.message.id, runs: thread.runsOf(item.message), viewOf, collapsed: collapsedRun, carried: item.carried,
+        attachmentView, hidden: item.hidden,
+      }));
+    }
+  }
+  keptRows.retain(new Set(rows.keys()));
+  return rows;
+});
+/** What a row is drawn from, for `v-memo`: its kept props (a fresh object for rows drawn every time). */
+const rowMemo = (item: ThreadItem): unknown => rowProps.value.get(item.key) ?? {};
+type AnswerRow = { readonly covers: ReturnType<typeof coveredBy>; readonly answer: InstanceType<typeof AssistantAnswer>['$props'] };
+type UserRow = InstanceType<typeof UserMessage>['$props'];
+const answerRow = (item: ThreadItem): AnswerRow => rowProps.value.get(item.key) as AnswerRow;
+const userRow = (item: ThreadItem): UserRow => rowProps.value.get(item.key) as UserRow;
+
 defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 </script>
 
@@ -911,7 +1015,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
       <template #actions><UiButton variant="primary" icon="refresh" @click="thread.open()">Try again</UiButton></template>
     </UiEmpty>
     <ChatScroller
-      v-else ref="scroller" class="thread" :items="items" :has-older="thread.hasOlder.value" :loading-older="thread.loadingOlder.value" :beginning="thread.beginning.value && items[0]?.kind !== 'day'"
+      v-else ref="scroller" class="thread" :items="items" :memo="rowMemo" :has-older="thread.hasOlder.value" :loading-older="thread.loadingOlder.value" :beginning="thread.beginning.value && items[0]?.kind !== 'day'"
       @older="thread.loadOlder()"
     >
       <template #empty>
@@ -919,14 +1023,11 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
       </template>
       <template #item="{ item }">
         <div v-if="item.kind === 'day'" class="day" role="separator" data-testid="day-separator"><span>{{ item.label }}</span></div>
-        <CacheMissRule v-else-if="item.kind === 'cache-miss'" :at="item.at" :now="now" />
+        <CacheMissRule v-else-if="item.kind === 'cache-miss'" :at="item.at" :now="settledNow" />
         <CompactionRule v-else-if="item.kind === 'compaction'" :compaction="item.compaction" @open="openedCompaction = $event.id" />
         <template v-else-if="item.kind === 'user'">
           <UserMessage
-            :message="item.message" :mine="item.mine" :author-name="nameOf(item.message.author)" :now="now" :command-name="commandName"
-            :suggestions="messageSuggestions(item.message, record)" :actions="userActions(item.mine)" :quote="quoteOf(item.message)" :flash="flash === item.message.id"
-            :runs="thread.runsOf(item.message)" :view-of="viewOf" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn))" :carried="item.carried" :attachment-view="attachmentView"
-            :hidden="item.hidden"
+            v-bind="userRow(item)"
             @action="act($event, [item.message])" @quote="quote(item.message)" @mention-hover="showCard" @mention-leave="hideCard" @mention-open="showCard"
             @suggestion="useSuggestion" @run="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)" @background="thread.toBackground($event)" @link="openLink"
           />
@@ -938,17 +1039,11 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           </button>
         </template>
         <template v-else-if="item.kind === 'answer'">
-          <p v-if="coveredBy(item.turn).length > 0" class="covers" data-testid="answer-covers">
-            Also answers {{ coveredBy(item.turn).map((one) => `${one.who}: “${one.excerpt}”`).join('; ') }}
+          <p v-if="answerRow(item).covers.length > 0" class="covers" data-testid="answer-covers">
+            Also answers {{ answerRow(item).covers.map((one) => `${one.who}: “${one.excerpt}”`).join('; ') }}
           </p>
           <AssistantAnswer
-            :messages="item.messages" :author-name="nameOf(item.author)" :now="now" :streaming="item.streaming" :failed="item.failed"
-            :runs-of="(m: ChatMessage) => thread.runsOf(m)" :live-of="(m: ChatMessage) => thread.liveOf(m)" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn))"
-            :view-of="viewOf" :display-of="displayOf" :ungrouped-of="ungroupedOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
-            :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="shape.grouped"
-            :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="!shape.reasoning" :dense="shape.dense" :dense-sheet="phone"
-            :dense-open="chat.viewPrefs.denseOpen(item.key)" :model-tag="answerTag(item.messages)" @action="act($event, item.messages)"
+            v-bind="answerRow(item).answer" @action="act($event, item.messages)"
             @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
             @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"
             @link="openLink" @show-run="showRun"
@@ -958,7 +1053,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           />
         </template>
         <ReceivedRow
-          v-else-if="item.kind === 'received'" :message="item.message" :now="now" :flash="flash === item.message.id"
+          v-else-if="item.kind === 'received'" :message="item.message" :now="settledNow" :flash="flash === item.message.id"
           :collapsed="chat.collapse.isFolded(item.key, RECEIVED_CARD_KIND, true)" @toggle="(collapsed) => chat.collapse.set(item.key, collapsed, RECEIVED_CARD_KIND)"
         />
         <SettingsChangeRow

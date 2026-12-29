@@ -151,7 +151,9 @@ export function invocationCarriers(messages: readonly ChatMessage[]): ReadonlyMa
 /**
  * Group messages (oldest first) into the thread's rows. The question and answer of an undone turn leave the thread;
  * its note keeps them, so a retry or an edit reads as the question asked once. What a `!` run attached rides with the
- * message that ran it (`carried`), so each run shows once, under the person who ran it.
+ * message that ran it (`carried`), so each run shows once, under the person who ran it. Only `now`'s calendar day
+ * matters (the day separators' "Today" and "Yesterday"): pass the start of the day (`dayStart`), so a ticking clock
+ * doesn't make the rows again.
  */
 export function threadItems(messages: readonly ChatMessage[], me: ActorId | undefined, now: number, options: ThreadOptions = {}): ThreadItem[] {
   const { debug = false, locale, compactions = [] } = options;
