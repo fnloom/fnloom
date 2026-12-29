@@ -85,6 +85,25 @@ describe('a read thread', () => {
     expect(ticks).toBeGreaterThan(10);
     expect((await thread.read({ sql: 'select 2 as two', parameters: [], maxRows: 1 })).rows).toEqual([{ two: 2 }]);
   });
+
+  it('runs reads in turn, a long one\'s timeout never failing the quick reads waiting behind it', async () => {
+    const { file } = await fileStore();
+    const thread = threadOn(file, 5_000);
+    await thread.read({ sql: 'select 1', parameters: [], maxRows: 1 });
+    // each waiting read's own clock (300 ms) is shorter than the long read ahead of it runs (stopped at 400 ms)
+    const long = refusal(thread.read({ sql: counting(5_000_000), parameters: [], maxRows: 1, timeout: 400 }));
+    const quick = [1, 2, 3].map((n) => thread.read({ sql: 'select ? as n', parameters: [n], maxRows: 1, timeout: 300 }));
+    expect(codeOf(await long)).toBe('timeout');
+    expect((await Promise.all(quick)).map((read) => read.rows)).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]]);
+    // a read whose asker's time ran out while it waited is refused without running, and the thread goes on
+    const slow = refusal(thread.read({ sql: counting(5_000_000), parameters: [], maxRows: 1, timeout: 300 }));
+    const until = Date.now() + 100;
+    const late = refusal(thread.read({ sql: 'select 1', parameters: [], maxRows: 1, timeout: () => until - Date.now() }));
+    const after = thread.read({ sql: 'select 4 as n', parameters: [], maxRows: 1, timeout: 1_000 });
+    expect(codeOf(await slow)).toBe('timeout');
+    expect(codeOf(await late)).toBe('timeout');
+    expect((await after).rows).toEqual([{ n: 4 }]);
+  });
 });
 
 describe('the hub data query on a read thread', () => {
@@ -111,5 +130,14 @@ describe('the hub data query on a read thread', () => {
     expect(ticks).toBeGreaterThan(10);
     const write = await refusal(Promise.resolve(store.dataQuery?.read({ sql: 'delete from actors', params: [] }, { deadline: Date.now() + 5_000, now: Date.now, maxRows: 10 })));
     expect(codeOf(write)).toBe('not-a-read');
+  });
+
+  it('answers a quick query asked beside a long one within its own deadline, the long one alone refused', async () => {
+    const { store } = await fileStore(true);
+    await store.dataQuery?.read({ sql: 'select 1', params: [] }, { deadline: Date.now() + 5_000, now: Date.now, maxRows: 1 });
+    const long = refusal(Promise.resolve(store.dataQuery?.read({ sql: counting(5_000_000), params: [] }, { deadline: Date.now() + 300, now: Date.now, maxRows: 1 })));
+    const quick = store.dataQuery?.read({ sql: 'select 7 as n', params: [] }, { deadline: Date.now() + 5_000, now: Date.now, maxRows: 1 });
+    expect(codeOf(await long)).toBe('timeout');
+    expect(await quick).toEqual({ columns: ['n'], rows: [[7]] });
   });
 });

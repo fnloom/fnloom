@@ -151,14 +151,15 @@ export function readDataQuery(database: Database.Database, statement: DataQueryS
 
 /**
  * One hub data query statement on a read thread: refused unless SQLite says it only reads, at most `maxRows` rows, and
- * refused once the deadline passes (`timeout`), the thread ended (`ReadThread`). `undefined` when the thread
+ * refused once the deadline passes (`timeout`), the thread ended (`ReadThread`). Queries take turns on the thread, and
+ * the deadline counts from when the query was asked, so one waiting its turn has only what is left. `undefined` when the thread
  * turned out to be off: the caller reads on the hub's connection instead.
  */
 export async function readDataQueryOn(thread: ReadThread, statement: DataQueryStatement, limits: DataQueryLimits): Promise<{ columns: string[]; rows: Json[][] } | undefined> {
   const left = limits.deadline - limits.now();
   if (left < 0) throw new StoreError('timeout', 'the query ran past its time limit');
   try {
-    const read = await thread.read<unknown[]>({ sql: statement.sql, parameters: statement.params, maxRows: limits.maxRows, raw: true, timeout: left });
+    const read = await thread.read<unknown[]>({ sql: statement.sql, parameters: statement.params, maxRows: limits.maxRows, raw: true, timeout: () => limits.deadline - limits.now() });
     return { columns: read.columns, rows: read.rows.map((row) => row.map(cellJson)) };
   } catch (error) {
     if (!(error instanceof ReadThreadError)) throw error;

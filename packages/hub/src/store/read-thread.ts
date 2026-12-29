@@ -11,8 +11,10 @@
  *   statement SQLite doesn't mark read-only (`not-a-read`), and can answer each row as an array of cells (`raw`).
  * - The thread keeps its last 200 prepared statements, so a read repeated by a system isn't parsed each time.
  *
- * A read that runs past its timeout is refused at once (`timeout`), so its asker and the hub's loop never wait past it,
- * and its thread is ended (a new one takes the next read). better-sqlite3 has no `sqlite3_interrupt`, so a thread in the
+ * Reads run one at a time, in the order asked, and a read's clock starts when it starts on the thread: a quick read
+ * waiting behind a long one is never charged for the wait. A read that runs past its timeout is refused at once
+ * (`timeout`), so its asker and the hub's loop never wait past it, and its thread is ended; the reads waiting behind it
+ * run on a new thread, untouched. better-sqlite3 has no `sqlite3_interrupt`, so a thread in the
  * middle of one step (a sort or a count before its first row) only ends once that step returns: between rows it ends
  * at once. Closing waits a few seconds for such a thread to let its file go. A thread that can't start
  * (no file, a native module that won't load in a thread) turns itself off (`working()` is false), and reads run on the
@@ -35,8 +37,12 @@ export interface BoundedRead extends CompiledRead {
   readonly maxBytes?: number;
   /** Each row as an array of cells in column order, rather than an object by column name. */
   readonly raw?: boolean;
-  /** How long this read may run before the thread is ended (ms); default the thread's `timeout`. */
-  readonly timeout?: number;
+  /**
+   * How long this read may run before the thread is ended (ms); default the thread's `timeout`. A function is asked
+   * when the read starts on the thread (an asker's deadline, less what it waited): at 0 or below the read is refused
+   * (`timeout`) without running and without ending the thread.
+   */
+  readonly timeout?: number | (() => number);
 }
 
 /** What a bounded read found. */
@@ -147,15 +153,36 @@ interface ThreadMessage {
   readonly ready?: boolean;
 }
 
+/** A read waiting its turn. */
+interface Queued {
+  readonly body: Record<string, unknown>;
+  readonly timeout: number | (() => number);
+  readonly resolve: (message: ThreadMessage) => void;
+  readonly reject: (error: Error) => void;
+}
+
+/** The read on the thread now. */
+interface Running {
+  readonly id: number;
+  readonly resolve: (message: ThreadMessage) => void;
+  readonly reject: (error: Error) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
 /** Runs reads on a thread of their own. */
 export class ReadThread {
   readonly #o: ReadThreadOptions;
   #thread: Worker | undefined;
   #broken = false;
+  /** Whether the current thread has started (its first message): a read's clock never runs through a thread's start. */
+  #ready = false;
   #next = 0;
   /** Threads being ended (a read ran too long): closing waits for them, so their files are let go. */
   readonly #ending = new Set<Promise<number>>();
-  readonly #pending = new Map<number, { readonly resolve: (message: ThreadMessage) => void; readonly reject: (error: Error) => void; readonly timer: ReturnType<typeof setTimeout> }>();
+  /** Reads waiting their turn, in the order asked. */
+  readonly #queue: Queued[] = [];
+  /** The read on the thread now (one at a time). */
+  #running: Running | undefined;
 
   constructor(options: ReadThreadOptions) {
     this.#o = options;
@@ -182,7 +209,9 @@ export class ReadThread {
   }
 
   async close(): Promise<void> {
-    await this.#end(new ReadThreadError('off', 'the store closed'));
+    const off = new ReadThreadError('off', 'the store closed');
+    this.#refuseAll(off);
+    await this.#end();
     // a thread ended mid-step lets its file go once the step returns: wait a little for it, never forever
     if (this.#ending.size === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -191,22 +220,54 @@ export class ReadThread {
     if (!waited) this.#o.log.warn(`${this.#o.name ?? 'store.reads.thread'}.still-ending`, { ms: CLOSE_WAIT });
   }
 
-  #send(body: Record<string, unknown>, timeout: number): Promise<ThreadMessage> {
+  #send(body: Record<string, unknown>, timeout: number | (() => number)): Promise<ThreadMessage> {
     if (this.#broken) return Promise.reject(new ReadThreadError('off', 'the read thread is off'));
-    const thread = this.#started();
-    const id = this.#next++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        this.#o.log.warn(`${this.#o.name ?? 'store.reads.thread'}.timeout`, { ms: timeout });
-        // the thread is stuck in the read: end it; the next read starts another
-        const error = new ReadThreadError('timeout', `the read ran past ${String(timeout)} ms and was stopped`);
-        void this.#end(error);
-        reject(error);
-      }, Math.max(0, timeout));
-      this.#pending.set(id, { resolve, reject, timer });
-      thread.postMessage({ id, ...body });
+      this.#queue.push({ body, timeout, resolve, reject });
+      this.#pump();
     });
+  }
+
+  /** Start the next waiting read once the thread is free and started. */
+  #pump(): void {
+    while (this.#running === undefined && this.#queue.length > 0) {
+      if (this.#broken) {
+        this.#refuseAll(new ReadThreadError('off', 'the read thread is off'));
+        return;
+      }
+      const thread = this.#started();
+      if (!this.#ready) return; // its first message pumps again
+      const next = this.#queue.shift() as Queued; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the queue isn't empty
+      const timeout = typeof next.timeout === 'function' ? next.timeout() : next.timeout;
+      if (timeout <= 0 && typeof next.timeout === 'function') {
+        // its asker's deadline passed while it waited: refused, the thread (and the reads behind it) untouched
+        next.reject(new ReadThreadError('timeout', 'the read\'s time ran out before its turn'));
+        continue;
+      }
+      const id = this.#next++;
+      const timer = setTimeout(() => {
+        if (this.#running?.id !== id) return;
+        this.#running = undefined;
+        this.#o.log.warn(`${this.#o.name ?? 'store.reads.thread'}.timeout`, { ms: timeout });
+        next.reject(new ReadThreadError('timeout', `the read ran past ${String(timeout)} ms and was stopped`));
+        // the thread is stuck in the read: end it; the reads waiting behind it go to a new one
+        void this.#end();
+        this.#pump();
+      }, Math.max(0, timeout));
+      this.#running = { id, resolve: next.resolve, reject: next.reject, timer };
+      thread.postMessage({ id, ...next.body });
+    }
+  }
+
+  /** Refuse the read on the thread and every read waiting. */
+  #refuseAll(error: Error): void {
+    const running = this.#running;
+    this.#running = undefined;
+    if (running !== undefined) {
+      clearTimeout(running.timer);
+      running.reject(error);
+    }
+    for (const waiting of this.#queue.splice(0)) waiting.reject(error);
   }
 
   #started(): Worker {
@@ -216,32 +277,50 @@ export class ReadThread {
       workerData: { file: this.#o.file, sqlite: resolve('better-sqlite3'), vec: resolve('sqlite-vec'), busy: this.#o.busy ?? 5_000 },
     });
     thread.unref();
+    this.#ready = false;
     thread.on('message', (message: ThreadMessage) => {
-      if (message.id === undefined) return;
-      const pending = this.#pending.get(message.id);
-      if (pending === undefined) return;
-      this.#pending.delete(message.id);
-      clearTimeout(pending.timer);
-      if (message.error !== undefined) pending.reject(new ReadThreadError(message.code ?? 'failed', message.error));
-      else pending.resolve(message);
+      if (this.#thread !== thread) return; // an ended thread's last word
+      if (message.ready === true) {
+        this.#ready = true;
+        this.#pump();
+        return;
+      }
+      const running = this.#running;
+      if (running === undefined || message.id !== running.id) return;
+      this.#running = undefined;
+      clearTimeout(running.timer);
+      if (message.error !== undefined) running.reject(new ReadThreadError(message.code ?? 'failed', message.error));
+      else running.resolve(message);
+      this.#pump();
     });
     thread.on('error', (error) => {
+      if (this.#thread !== thread) return;
       this.#o.log.warn(`${this.#o.name ?? 'store.reads.thread'}.failed`, { error: error.message });
       this.#broken = true;
-      void this.#end(new ReadThreadError('off', error.message));
+      this.#refuseAll(new ReadThreadError('off', error.message));
+      void this.#end();
+    });
+    thread.on('exit', () => {
+      if (this.#thread !== thread) return;
+      // it stopped on its own (not ended here): the read on it failed, the next ones get a new thread
+      this.#thread = undefined;
+      const running = this.#running;
+      this.#running = undefined;
+      if (running !== undefined) {
+        clearTimeout(running.timer);
+        running.reject(new ReadThreadError('failed', 'the read thread stopped'));
+      }
+      this.#pump();
     });
     this.#thread = thread;
     return thread;
   }
 
-  async #end(error: Error): Promise<void> {
+  /** End the current thread (its reads are settled by the caller); the next read starts another. */
+  async #end(): Promise<void> {
     const thread = this.#thread;
     this.#thread = undefined;
-    for (const [id, pending] of this.#pending) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-      this.#pending.delete(id);
-    }
+    this.#ready = false;
     if (thread === undefined) return;
     const ending = thread.terminate();
     this.#ending.add(ending);
