@@ -21,7 +21,7 @@
  * the answer stays as its line and words. The line is
  * there from the answer's first draw while it arrives and stays once drawn, so nothing moves when it starts or ends.
  */
-import type { ChatMessage, Display, Link, MessagePart, RunId } from '@fnloom/core';
+import type { ChatMessage, Display, Link, MessageId, MessagePart, RunId } from '@fnloom/core';
 import { computed, h, ref, watch, type VNode } from 'vue';
 import { UiAvatar, UiIcon, UiMarkdown, UiSheet, fullTime, relativeTime } from '../../ui/index.ts';
 import { groupPieces, mergeReasoning, needsPerson, splitAlone, type GroupedPiece } from '../logic/groups.ts';
@@ -292,14 +292,20 @@ const drawnOf = (message: ChatMessage): GroupedPiece[] => (denseClosed.value ? c
 const cites = computed(() => new Map(props.messages.map((m) => [m.id, citesByIndex(props.citesOf(m))])));
 /** The answer cited nothing although citations were on: said at its foot. */
 const uncited = computed(() => !props.streaming && citesNothing(props.messages));
+/** Each message's cite drawer, made once: the same function each draw, so the markdown's settled blocks aren't redrawn. */
+const citeDrawers = new Map<MessageId, (index: number) => VNode | undefined>();
 /** How a message's words draw a cite marker: its chip, or nothing for a marker with no cite yet. */
 function citeOf(message: ChatMessage): (index: number) => VNode | undefined {
-  return (index) => {
+  const known = citeDrawers.get(message.id);
+  if (known !== undefined) { return known; }
+  const drawer = (index: number): VNode | undefined => {
     const cite = cites.value.get(message.id)?.get(index);
     if (cite === undefined) { return undefined; }
     const run = 'run' in cite && cite.run !== undefined ? cite.run : undefined;
     return h(CiteChip, { cite, run: run === undefined ? undefined : runsById.value.get(run) ?? props.runOf(run), onShow: (id: RunId) => { emit('showRun', id); } });
   };
+  citeDrawers.set(message.id, drawer);
+  return drawer;
 }
 
 // a cite's "Show in result" for a run folded into a group here: the group opens, so its card can come into view

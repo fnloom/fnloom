@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MdBlock } from './ast.ts';
 import { safeHref } from '@fnloom/sdk';
 import { parseInline, safeImage } from './inline.ts';
-import { parseMarkdown } from './parse.ts';
+import { MarkdownParser, parseMarkdown } from './parse.ts';
 
 const text = (t: string) => ({ type: 'text', text: t }) as const;
 
@@ -130,5 +130,55 @@ describe('parseMarkdown', () => {
   it('normalises line endings and tabs', () => {
     expect(parseMarkdown('a\r\nb')).toEqual([{ type: 'paragraph', children: [text('a\nb')] }]);
     expect(parseMarkdown('')).toEqual([]);
+  });
+});
+
+describe('MarkdownParser (text streaming in)', () => {
+  /** Documents whose blocks end in every way the parser knows, including the ways a later line changes a block. */
+  const documents = [
+    '# Title\nSome *words* here\nand more.\n\n- one\n- two\n\n  still two\n- three\n\nAfter the list.\n',
+    'Intro:\n```ts\nconst a = 1;\n\nconst b = 2;\n```\nThen text.\n\n~~~\nraw\n~~~\n',
+    '> quoted\nlazy line\n\n> again\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n\nname | value\n--- | ---\nx | y\n',
+    '1. first\n2. second\n\n10) other\n\n- [x] done\n- [ ] not yet\n\n---\n$$\nx^2\n$$\nText $y$ and\n$$ z $$\n',
+    'Paragraph\n# Heading right after\n\n- a\n  - nested\n    deeper\n\nend\r\nwith\r\nCRLF\tand a tab\n```\nopen fence to the end',
+  ];
+
+  it('gives what parsing the whole text gives, at every length as it streams', () => {
+    for (const doc of documents) {
+      const parser = new MarkdownParser();
+      for (let end = 0; end <= doc.length; end++) {
+        expect(parser.parse(doc.slice(0, end)), `${JSON.stringify(doc.slice(0, end))}`).toEqual(parseMarkdown(doc.slice(0, end)));
+      }
+    }
+  });
+
+  it('gives what parsing the whole text gives in pieces of any size, and after an edit', () => {
+    for (const doc of documents) {
+      const parser = new MarkdownParser();
+      let end = 0;
+      let step = 1;
+      while (end < doc.length) {
+        end = Math.min(doc.length, end + step);
+        step = (step * 7) % 13 + 1;
+        expect(parser.parse(doc.slice(0, end))).toEqual(parseMarkdown(doc.slice(0, end)));
+      }
+      // the text changed before its end (another message in the same place): parsed from the start
+      const edited = `Changed.\n\n${doc}`;
+      expect(parser.parse(edited)).toEqual(parseMarkdown(edited));
+    }
+  });
+
+  it('keeps the blocks that are settled as the same objects, so the renderer can skip them', () => {
+    const parser = new MarkdownParser();
+    const start = '# Title\n\nOne paragraph.\n\n- a list\n\n';
+    const first = parser.parse(`${start}Second`);
+    const second = parser.parse(`${start}Second paragraph growing`);
+    // settled: the blocks before the last one whose first line and the line after it are whole
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).toBe(first[1]);
+    expect(second[2]).not.toBe(first[2]);
+    expect(second[3]).not.toBe(first[3]);
+    // the very same text gives the very same blocks
+    expect(parser.parse(`${start}Second paragraph growing`)).toBe(second);
   });
 });
