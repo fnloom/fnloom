@@ -7,8 +7,8 @@
  * that turn, from these runs alone. Pure, so it is tested alone.
  */
 import { FnRefusal, NameRefusal, type FnBlock, type Json, type SystemName, type TurnId } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
 import { z } from 'zod';
+import { HUB_FNS } from './hub-fns.ts';
 import type { RunView } from './runs.ts';
 
 /** What blocks one name the model asked for: the hub's block, with the name. */
@@ -30,8 +30,8 @@ function reader<T>(schema: z.ZodType<T>, blocks: (result: T) => readonly Blocked
 
 /** The hub fns that load fns the agent asked for, and where in each result the refused ones are. */
 const BLOCKS_BY_FN: ReadonlyMap<string, (result: Json) => readonly Blocked[]> = new Map([
-  [hub.fns.fns_load.name, reader(z.object({ refused: z.array(FnRefusal) }), (r) => r.refused.map(({ fn, ...block }) => ({ ...block, name: fn })))],
-  [hub.fns.load.name, reader(z.object({ refused: z.array(NameRefusal) }), (r) => r.refused)],
+  [HUB_FNS.fns_load, reader(z.object({ refused: z.array(FnRefusal) }), (r) => r.refused.map(({ fn, ...block }) => ({ ...block, name: fn })))],
+  [HUB_FNS.load, reader(z.object({ refused: z.array(NameRefusal) }), (r) => r.refused)],
 ]);
 
 /**

@@ -10,7 +10,7 @@ import type { PushPayload } from './push-payload.ts';
 /** What a push carries; a chat notice (`hub/notify_me`) also its buttons, reply, answer token and device options (`notice`). */
 export const PushPayloadSchema = Notification.pick({ id: true, title: true, body: true, link: true, reason: true, also: true, key: true, tone: true }).extend({ notice: NoticePush.optional() });
 
-// the hand-written type and the schema's are the same shape
+// the hand-written type and the schema's are the same shape: this fails to compile when they drift apart
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-const same: Same<z.infer<typeof PushPayloadSchema>, PushPayload> = true;
-void same;
+type Holds<T extends true> = T;
+export type PushPayloadSchemaMatches = Holds<Same<z.infer<typeof PushPayloadSchema>, PushPayload>>;

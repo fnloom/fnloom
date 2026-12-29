@@ -4,6 +4,10 @@
   "version": "0.0.0",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "*.vue",
+    "*.css"
+  ],
   "description": "The system author SDK: contracts (system, fn, type, ...), the serve runtime and client renderers.",
   "exports": {
     ".": "./src/index.ts",

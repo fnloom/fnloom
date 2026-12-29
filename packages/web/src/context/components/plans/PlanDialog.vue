@@ -23,7 +23,7 @@
  * can't be answered, planned deeper, researched or exported until it is done, and then it turns into the plan itself.
  */
 import { Json, PlanKnobResult, type PlanAnswer, type PlanKnobArgs, type PlanReason, type PlanResearchArgs, type QualifiedName, type RunId } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
+import { HUB_FNS } from '../../../chat/logic/hub-fns.ts';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import LoadState from '../../../admin/components/LoadState.vue';
 import { useStores } from '../../../state/stores.ts';
@@ -94,7 +94,7 @@ async function runKnob(args: PlanKnobArgs): Promise<void> {
   if (plans.knobbing.value !== undefined) return;
   plans.knobbing.value = { question: args.question, knob: args.knob };
   try {
-    const outcome = await runs.run(hub.fns.plan_knob.name, Json.parse(args));
+    const outcome = await runs.run(HUB_FNS.plan_knob, Json.parse(args));
     if (!outcome.ok) { toasts.error(args.knob === 'undo' ? "Couldn't undo that" : "Couldn't change the question", outcome.problem); return; }
     const result = PlanKnobResult.safeParse(outcome.output);
     if (!result.success) { toasts.error("Couldn't read what the knob did"); return; }

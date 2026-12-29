@@ -7,7 +7,6 @@
  * markup component, the chat picker).
  */
 import { APP_COMPONENTS, RESOURCE_VIEWER, RESULT_VIEW } from '@fnloom/sdk';
-import TableResult from '../components/tables/TableResult.vue';
 import { RESULTS_HOST } from '../components/results/builtin.ts';
 import { SHARED_COMPONENTS } from '../system-pages/shared.ts';
 import { provide } from 'vue';
@@ -15,16 +14,14 @@ import { useRouter } from 'vue-router';
 import { GIN_INPUTS } from '../gin/registry.ts';
 import { GIN_TYPES } from '../gin/types.ts';
 import { ITEM_VERSIONS } from '../components/versions/versions.ts';
-import FnModal from '../fns/components/FnModal.vue';
 import { provideFnModal } from '../fns/state/fn-modal.ts';
-import ResourceViewer from '../resources/ResourceViewer.vue';
 import { useStores } from '../state/stores.ts';
 import AppShell from './AppShell.vue';
 import { OUTSIDE_IMAGES } from '../ui/markdown/images.ts';
 import { useLeaveWhenSignedOut } from './signOut.ts';
 import { IMAGE_ACTIONS, IMAGE_RESOLVER } from '../ui/image/actions.ts';
 import { createImageActions, IMAGE_CONTROLLER } from '../images/app.ts';
-import ImageDialogs from '../images/ImageDialogs.vue';
+import { FnModal, ImageDialogs, ResourceViewer, TableResult } from './app-parts.ts';
 
 const stores = useStores();
 const { chat, itemVersions, session, outsideImages } = stores;

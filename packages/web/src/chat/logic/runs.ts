@@ -4,10 +4,9 @@
  * words. Pure, so it is tested alone.
  */
 import {
-  argSummary, CHAT_SEND_FN, ChatSendResult, countedText, isSettled, problemLine, type Display, phaseOf as runPhase, resolveStatus, RUN_PHASES, RUN_STATUS_WORDS, type FnError, type InputProblemSource, type InvalidInput, type Json, type PhasedRunStatus, type QualifiedName, type Run, type RunId,
+  argSummary, CHAT_SEND_FN, LLM_FN_KIND, ChatSendResult, countedText, isSettled, problemLine, type Display, phaseOf as runPhase, resolveStatus, RUN_PHASES, RUN_STATUS_WORDS, type FnError, type InputProblemSource, type InvalidInput, type Json, type PhasedRunStatus, type QualifiedName, type Run, type RunId,
   type RunPhase, type RunStatus, type RunText, type RunUpdate,
 } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
 import type { RunOutcome } from '../../components/tables/tables.ts';
 import type { IconName, Tone } from '../../ui/index.ts';
 import { clamp } from './format.ts';
@@ -431,7 +430,7 @@ export const THINKING_HARDER_LEAD = `${THINKING_HARDER}…`;
  * kind once its record arrives, and before that by being the session's agent fn with no parent.
  */
 function isTurnAgent(run: Pick<RunView, 'parent' | 'kind' | 'fn'>, agent: QualifiedName | undefined): boolean {
-  return run.parent === undefined && (run.kind === hub.kinds.llm.name || (run.kind === undefined && run.fn === agent));
+  return run.parent === undefined && (run.kind === LLM_FN_KIND || (run.kind === undefined && run.fn === agent));
 }
 
 /** Whether a status line says more than that the agent is thinking: worth showing beside (or instead of) typing dots. */

@@ -5,7 +5,6 @@
 import { HttpMcpProbe } from '../admin/probe.ts';
 import { AdminStore } from '../admin/state/admin.ts';
 import { createApi } from '../api/index.ts';
-import { HUB_CLIENT } from '../chat/state/hub-client.ts';
 import { XhrFileSender } from '../chat/api.ts';
 import { watch } from 'vue';
 import { setPersonFormats } from '../ui/place.ts';
@@ -111,8 +110,9 @@ export function createStores(win: Window): Stores {
     probe: new HttpMcpProbe((url, init) => win.fetch(url, init)),
   });
   const runtime = chat.renderers.runtime;
-  // the hub's own result renderers: a plan's card (`hub/plan`, and the card of planning deeper)
-  runtime.register(HUB_CLIENT);
+  // the hub's own result renderers: a plan's card (`hub/plan`, and the card of planning deeper). They carry the hub's
+  // contract (every hub fn's prompts and types), so they load just after the first page, and lookups made before run again
+  void import('../chat/state/hub-client.ts').then(({ HUB_CLIENT }) => { runtime.register(HUB_CLIENT); chat.renderers.version.value++; });
   const resources = new ResourcesStore({
     api: api.resources, events: api.resourceEvents, sender: new XhrFileSender(), fetch: (url, init) => win.fetch(url, init),
     systems: { viewers: (format) => runtime.resourceViewers(format), client: (system) => runtime.systemClient(system), version: chat.renderers.version },

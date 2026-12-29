@@ -5,7 +5,7 @@
  * writes its questions is the Plan role's unless the person picks another (`PlanModelField`).
  */
 import { ContextPlanArgs } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
+import { HUB_FNS } from '../../../chat/logic/hub-fns.ts';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { openChat } from '../../../chat/state/open-chat.ts';
@@ -27,7 +27,7 @@ async function start(): Promise<void> {
   busy.value = true;
   try {
     const words = description.value.trim();
-    await openChat({ chat, push: (to) => router.push(to) }, { title: `Plan: ${words.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: hub.fns.plan.name, args: { description: words, ...(model.value === '' ? {} : { model: model.value }) } } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: `Plan: ${words.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: HUB_FNS.plan, args: { description: words, ...(model.value === '' ? {} : { model: model.value }) } } });
     open.value = false;
     description.value = '';
     model.value = '';

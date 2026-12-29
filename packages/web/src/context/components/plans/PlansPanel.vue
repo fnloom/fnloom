@@ -5,7 +5,7 @@
  * runs, so its progress shows on a card.
  */
 import type { QualifiedName, RunId } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
+import { HUB_FNS } from '../../../chat/logic/hub-fns.ts';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import LoadState from '../../../admin/components/LoadState.vue';
@@ -30,7 +30,7 @@ async function deeper(under: QualifiedName | undefined, model?: string): Promise
   if (run === undefined) return;
   opened.value = undefined;
   try {
-    await openChat({ chat, push: (to) => router.push(to) }, { title: 'Plan deeper', run: { fn: hub.fns.plan_expand.name, args: { run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) } } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: 'Plan deeper', run: { fn: HUB_FNS.plan_expand, args: { run, ...(under === undefined ? {} : { under }), ...(model === undefined ? {} : { model }) } } });
   } catch (error) {
     toasts.error("Couldn't plan deeper", error instanceof Error ? error.message : undefined);
   }

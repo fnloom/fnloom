@@ -387,7 +387,12 @@ describe('the shell', () => {
     // a run card on a system page (its conversation) draws a saved widget through the widgets system's renderer too
     const { app } = await start('/settings/appearance');
     // what App provides reaches every page under it (the shell, a chat, a system page)
-    expect(provided(app, RESULT_VIEW)).toBe(TableResult);
+    // the result view is an async component (it loads when a result is first drawn): it loads the table result
+    const view = provided(app, RESULT_VIEW);
+    const load: unknown = typeof view === 'object' && view !== null ? Reflect.get(view, '__asyncLoader') : undefined;
+    expect(typeof load).toBe('function');
+    const loaded: unknown = typeof load === 'function' ? await Reflect.apply(load, undefined, []) : undefined;
+    expect(loaded).toBe(TableResult);
     expect(provided(app, APP_COMPONENTS)).toBe(SHARED_COMPONENTS);
     app.unmount();
   });

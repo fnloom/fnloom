@@ -6,34 +6,40 @@
  * segmented control, a switch, a chip input, an icon button, a card, the fn list, facts and the confirm dialog), for a
  * system's admin page; the picture (with its image actions) and the markup component; the event log and the sharing card. A system draws with these,
  * so its page looks and behaves like the app's own.
+ *
+ * The app's parts beyond the kit's controls are async components, loaded when a page first draws one, so the app's
+ * first page (which provides these to every system page) doesn't carry the conversation, the composer, forms and the rest.
  */
 import type { AppPartComponents, PageFormat, SharedComponents } from '@fnloom/sdk';
-import { markRaw } from 'vue';
-import ConfirmDialog from '../admin/components/ConfirmDialog.vue';
-import FactList from '../admin/components/FactList.vue';
-import LoadState from '../admin/components/LoadState.vue';
-import SignInAppPart from '../admin/components/SignInAppPart.vue';
-import AppPage from '../app/AppPage.vue';
-import ReasoningBlock from '../chat/components/ReasoningBlock.vue';
+import { defineAsyncComponent, markRaw } from 'vue';
 import { formatBytes, formatCost } from '../chat/logic/format.ts';
+import AppPage from '../app/AppPage.vue';
 import TypingDots from '../chat/components/TypingDots.vue';
-import FnPill from '../fns/components/FnPill.vue';
-import GinForm from '../gin/GinForm.vue';
-import GinValueView from '../gin/GinValueView.vue';
-import ResourceViewer from '../resources/ResourceViewer.vue';
+import LoadState from '../admin/components/LoadState.vue';
+import PageIconButton from './PageIconButton.vue';
 import {
   fullTime, relativeTime, UiBadge, UiBanner, UiButton, UiCard, UiChipInput, UiDialog, UiEmpty, UiIcon, UiImage, UiImageMarkup, UiInput, UiMarkdown, UiPopover, UiSegmented, UiSelect, UiSkeleton, UiSwitch, UiTabs, UiTextarea,
 } from '../ui/index.ts';
-import PageApproval from './PageApproval.vue';
-import PageDataView from './PageDataView.vue';
-import PageComposer from './PageComposer.vue';
-import PageConversation from './PageConversation.vue';
-import PageFnList from './PageFnList.vue';
-import PageIconButton from './PageIconButton.vue';
-import PagePeoplePicker from './PagePeoplePicker.vue';
-import PageEvents from './PageEvents.vue';
-import PageSharing from './PageSharing.vue';
-import PageRecordPicker from './PageRecordPicker.vue';
+
+// the app's larger parts load when a page first draws one, so the app's first page carries none of them (the kit's
+// controls, the frame and the small parts above are on it already)
+const ConfirmDialog = defineAsyncComponent(() => import('../admin/components/ConfirmDialog.vue'));
+const FactList = defineAsyncComponent(() => import('../admin/components/FactList.vue'));
+const SignInAppPart = defineAsyncComponent(() => import('../admin/components/SignInAppPart.vue'));
+const ReasoningBlock = defineAsyncComponent(() => import('../chat/components/ReasoningBlock.vue'));
+const FnPill = defineAsyncComponent(() => import('../fns/components/FnPill.vue'));
+const GinForm = defineAsyncComponent(() => import('../gin/GinForm.vue'));
+const GinValueView = defineAsyncComponent(() => import('../gin/GinValueView.vue'));
+const ResourceViewer = defineAsyncComponent(() => import('../resources/ResourceViewer.vue'));
+const PageApproval = defineAsyncComponent(() => import('./PageApproval.vue'));
+const PageDataView = defineAsyncComponent(() => import('./PageDataView.vue'));
+const PageComposer = defineAsyncComponent(() => import('./PageComposer.vue'));
+const PageConversation = defineAsyncComponent(() => import('./PageConversation.vue'));
+const PageFnList = defineAsyncComponent(() => import('./PageFnList.vue'));
+const PagePeoplePicker = defineAsyncComponent(() => import('./PagePeoplePicker.vue'));
+const PageEvents = defineAsyncComponent(() => import('./PageEvents.vue'));
+const PageSharing = defineAsyncComponent(() => import('./PageSharing.vue'));
+const PageRecordPicker = defineAsyncComponent(() => import('./PageRecordPicker.vue'));
 
 /** Each shared component under its SDK name, never wrapped in a reactive proxy. Its props are checked against the SDK's. */
 export const SHARED_COMPONENTS: SharedComponents = Object.freeze({
