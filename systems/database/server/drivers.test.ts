@@ -7,12 +7,31 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { READ_ONLY } from './drivers/database.ts';
 import { SqliteDatabase } from './drivers/sqlite.ts';
-import { rowsOf } from './drivers/sqlserver.ts';
+import { rowsOf, sqlServerTls } from './drivers/sqlserver.ts';
 import { resetSqlServerDatabase, shopFile } from './fixture.ts';
 
 describe('SQL Server results', () => {
   it('reads a statement without a record set (an UPDATE, DDL) as no rows', () => {
     expect(rowsOf({})).toEqual({ columns: [], rows: [] });
+  });
+});
+
+describe('SQL Server\'s TLS', () => {
+  const remote = { kind: 'sqlserver', host: 'sql.example.com', database: 'shop', user: 'u', password: 'p' } as const;
+  const read = (path: string): string => `PEM of ${path}`;
+
+  it('checks the certificate of a server on another machine, and takes one on this machine as it is', () => {
+    expect(sqlServerTls(remote, read)).toEqual({ encrypt: true, trustServerCertificate: false });
+    for (const host of ['localhost', '127.0.0.1', '::1', ' LocalHost ']) { expect(sqlServerTls({ ...remote, host }, read).trustServerCertificate).toBe(true); }
+  });
+
+  it('follows the choice when one is made, and checks against the authority file given', () => {
+    expect(sqlServerTls({ ...remote, trustServerCertificate: true }, read)).toEqual({ encrypt: true, trustServerCertificate: true });
+    expect(sqlServerTls({ ...remote, host: 'localhost', trustServerCertificate: false }, read)).toEqual({ encrypt: true, trustServerCertificate: false });
+    expect(sqlServerTls({ ...remote, caFile: '/etc/ssl/company-ca.pem' }, read)).toEqual({ encrypt: true, trustServerCertificate: false, cryptoCredentialsDetails: { ca: 'PEM of /etc/ssl/company-ca.pem' } });
+    // an authority file means nothing when nothing is checked, or nothing is encrypted
+    expect(sqlServerTls({ ...remote, caFile: '/ca.pem', trustServerCertificate: true }, read)).not.toHaveProperty('cryptoCredentialsDetails');
+    expect(sqlServerTls({ ...remote, caFile: '/ca.pem', encrypt: false }, read)).toEqual({ encrypt: false, trustServerCertificate: false });
   });
 });
 

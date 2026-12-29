@@ -182,7 +182,7 @@ const DATABASE: readonly ConfigShot[] = [
   { state: 'filled', config: DB_FILLED, actions: DB_ACTIONS },
   {
     state: 'filled-sqlserver',
-    config: { ...DB_FILLED, label: 'Warehouse', connection: { kind: 'sqlserver', host: 'sql.example.com', database: 'warehouse', user: 'fnloom', password: '•••• kept' }, data: 'read-only', enrich: { on: false }, audience: { visibility: 'public', with: [] } },
+    config: { ...DB_FILLED, label: 'Warehouse', connection: { kind: 'sqlserver', host: 'sql.example.com', database: 'warehouse', user: 'fnloom', password: '•••• kept', caFile: '/etc/ssl/certs/company-ca.pem' }, data: 'read-only', enrich: { on: false }, audience: { visibility: 'public', with: [] } },
     actions: DB_ACTIONS,
   },
   {

@@ -5,6 +5,7 @@
  * SQL Server has no read-only transaction, so every read runs in a transaction that is always rolled back: whatever a
  * read did to data is undone. A read-only database also refuses writes outright.
  */
+import { readFileSync } from 'node:fs';
 import mssql from 'mssql';
 import { z } from 'zod';
 import type { Connection } from '../../shared/shapes.ts';
@@ -45,6 +46,23 @@ JOIN sys.tables t ON t.object_id = cc.parent_object_id LEFT JOIN sys.columns c O
 const COUNTS_SQL = `SELECT t.name AS table_name, CAST(SUM(p.rows) AS int) AS rows FROM sys.tables t JOIN sys.partitions p ON p.object_id = t.object_id
 WHERE p.index_id IN (0, 1) GROUP BY t.name`;
 
+/** The host names of this machine: a server here is reached without the network, so its certificate is taken as it is. */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * How a connection's TLS is set up: encrypted unless turned off; the server's certificate checked against the machine's
+ * authorities (and `caFile`'s) unless `trustServerCertificate` says to take it as it is, which is the default only
+ * for a server on this machine. `read` reads the CA file (tests pass their own).
+ */
+export function sqlServerTls(connection: Extract<Connection, { kind: 'sqlserver' }>, read: (path: string) => string = (path) => readFileSync(path, 'utf8')): {
+  readonly encrypt: boolean; readonly trustServerCertificate: boolean; readonly cryptoCredentialsDetails?: { readonly ca: string };
+} {
+  const encrypt = connection.encrypt ?? true;
+  const trustServerCertificate = connection.trustServerCertificate ?? LOCAL_HOSTS.has(connection.host.trim().toLowerCase());
+  if (!encrypt || trustServerCertificate || connection.caFile === undefined) { return { encrypt, trustServerCertificate }; }
+  return { encrypt, trustServerCertificate, cryptoCredentialsDetails: { ca: read(connection.caFile) } };
+}
+
 /** A SQL Server database. */
 export class SqlServerDatabase implements Database {
   readonly dialect = 'sqlserver' as const;
@@ -56,7 +74,7 @@ export class SqlServerDatabase implements Database {
     this.#readonly = options.readonly;
     this.#pool = new mssql.ConnectionPool({
       server: connection.host, port: connection.port ?? 1433, database: connection.database, user: connection.user, password: connection.password,
-      options: { encrypt: connection.encrypt ?? true, trustServerCertificate: true },
+      options: { ...sqlServerTls(connection) },
       pool: { max: 4 },
     });
   }

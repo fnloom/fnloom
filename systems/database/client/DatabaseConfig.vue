@@ -14,7 +14,7 @@ import { problemAt, problemsByPath, type CheckOutcome, type ConfigProblems } fro
 import { computed, ref, watch } from 'vue';
 import type { database } from '../shared/index.ts';
 import {
-  AUDIENCE_OPTIONS, connectionOutcome, DATA_OPTIONS, databaseProblems, EMPTY_CONFIG, kindOf, KIND_OPTIONS, newConnection, SCHEMA_OPTIONS, untestable,
+  AUDIENCE_OPTIONS, connectionOutcome, DATA_OPTIONS, databaseProblems, EMPTY_CONFIG, kindOf, KIND_OPTIONS, newConnection, SCHEMA_OPTIONS, trustsCertificate, untestable, withCaFile,
   type ConnectionKind, type ConnectionValue, type DatabaseConfigValue,
 } from './config.ts';
 
@@ -49,6 +49,12 @@ function patch(fields: Record<string, unknown>): void {
 const postgres = computed(() => (connection.value.kind === 'postgres' ? connection.value : undefined));
 const sqlServer = computed(() => (connection.value.kind === 'sqlserver' ? connection.value : undefined));
 const encrypt = computed({ get: () => sqlServer.value?.encrypt ?? true, set: (on: boolean) => { patch({ encrypt: on }); } });
+// a server on this machine is taken as it is unless said otherwise; any other has its certificate checked
+const trust = computed({ get: () => (sqlServer.value === undefined ? false : trustsCertificate(sqlServer.value)), set: (on: boolean) => { patch({ trustServerCertificate: on }); } });
+const caFile = computed({
+  get: () => sqlServer.value?.caFile ?? '',
+  set: (text: string) => { if (sqlServer.value !== undefined) { set({ connection: withCaFile(sqlServer.value, text) }); } },
+});
 
 async function test(): Promise<CheckOutcome> {
   return connectionOutcome(await props.system.send.test_connection({ connection: connection.value }).result);
@@ -111,6 +117,16 @@ const advancedOpen = ref(config.value.enrich.on);
         <ConfigText :model-value="sqlServer.user" label="User" help="The SQL Server sign-in it uses." mono required :problem="at('connection.user')" testid="database-user" @update:model-value="patch({ user: $event })" />
         <ConfigSecret :model-value="sqlServer.password" label="Password" required :problem="at('connection.password')" testid="database-password" @update:model-value="patch({ password: $event ?? '' })" />
         <ConfigToggle v-model="encrypt" label="Encrypt the connection" help="Leave on unless the server can’t take it." testid="database-encrypt" />
+        <template v-if="encrypt">
+          <ConfigToggle
+            v-model="trust" label="Trust the server’s certificate as it is" testid="database-trust"
+            help="Only for a server you reach on a network you trust: its certificate isn’t checked, so someone between could pose as it. On by itself for a server on this machine."
+          />
+          <ConfigText
+            v-if="!trust" v-model="caFile" label="Certificate authority file" help="When the server’s certificate is signed by your own authority: its PEM file on the machine this instance runs on. Leave empty when the machine already trusts it."
+            placeholder="/etc/ssl/certs/company-ca.pem" mono :problem="at('connection.caFile')" testid="database-ca-file"
+          />
+        </template>
       </template>
       <ConfigCheck :run="test" :disabled="waitFor !== ''" :wait-for="waitFor" about="Opens it read-only and counts its tables; reads no rows." testid="database-test" />
     </ConfigSection>

@@ -31,6 +31,23 @@ export function newConnection(kind: ConnectionKind): ConnectionValue {
   }
 }
 
+/** A SQL Server connection. */
+type SqlServerValue = Extract<ConnectionValue, { kind: 'sqlserver' }>;
+
+/** The host names of this machine (the driver's `LOCAL_HOSTS`). */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/** Whether a SQL Server's certificate is taken as it is: as chosen, else only for a server on this machine (as the driver does). */
+export function trustsCertificate(connection: SqlServerValue): boolean {
+  return connection.trustServerCertificate ?? LOCAL_HOSTS.has(connection.host.trim().toLowerCase());
+}
+
+/** A SQL Server connection with its certificate authority file, or none when the text is empty. */
+export function withCaFile(connection: SqlServerValue, text: string): SqlServerValue {
+  const { caFile: _old, ...rest } = connection;
+  return text.trim() === '' ? rest : { ...rest, caFile: text.trim() };
+}
+
 /** The connection kind a choice's value names, or undefined. */
 export function kindOf(value: string): ConnectionKind | undefined {
   const kinds: readonly ConnectionKind[] = ['sqlite-new', 'sqlite-file', 'postgres', 'sqlserver'];
@@ -112,6 +129,7 @@ export function databaseProblems(config: DatabaseConfigValue): ConfigProblems {
       if (connection.user.trim() === '') { add('connection.user', 'Type the user name it signs in as.'); }
       if (connection.password === '') { add('connection.password', 'Type the password.'); }
       if (connection.port !== undefined && (connection.port < 1 || connection.port > 65_535)) { add('connection.port', 'A port is between 1 and 65535.'); }
+      if (connection.caFile !== undefined && !isAbsolutePath(connection.caFile)) { add('connection.caFile', `“${connection.caFile.trim()}” isn’t a full path: start with / (or a drive letter such as C:\\ on Windows).`); }
       break;
   }
   if (config.audience.visibility === 'shared' && config.audience.with.length === 0) { add('audience.with', 'Name at least one person or group, or choose another option.'); }

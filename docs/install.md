@@ -406,7 +406,10 @@ The config each one takes:
 
   `fnloom system install database --config database.json`. `data: "read-only"` and `schema: "none"` keep it from
   changing anything; `connection` can also be an existing SQLite file, Postgres or SQL Server (the system's page in
-  the app has a form for every field).
+  the app has a form for every field). A SQL Server connection is encrypted, and the server's certificate is checked
+  against the machine's trusted authorities unless the server is on the same machine (`localhost`). For a server whose
+  certificate your own authority signed, give that authority's PEM file as `"caFile": "/etc/ssl/company-ca.pem"`;
+  `"trustServerCertificate": true` takes any certificate as it is, which is only safe on a network you trust.
 - **api**: nothing (it starts with `fnloom start`). Services are added in the app (**Admin › Systems › API services**, the api system's own page) or by
   asking the agent.
 - **web**: a Tavily key for search, `fnloom system install web --config web.json` with `{ "tavilyKey": "tvly-…" }`
