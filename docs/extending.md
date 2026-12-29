@@ -275,7 +275,7 @@ driver reads `acting()` when it hands out a connection; transactions and writes 
 work inside a person's read (working out their access scope, a model call's bookkeeping) leaves it with `actingAsHub`.
 A driver that keeps rows apart by person writes its policies from fnloom's own access rules, exported as SQL that
 reads the viewer from the connection instead of bound values (`ViewerClaims`): `contextVisible`, `contextGroupVisible`,
-`resourceVisible`, `fileUseVisible`, `vaultEntryVisible`, `sessionVisible` and `ownSessionsOnly`.
+`resourceVisible`, `fileUseVisible`, `typeVisible`, `vaultEntryVisible`, `sessionVisible` and `ownSessionsOnly`.
 
 **Several hubs on one database.** An update can start the new version beside the old one, and a cluster runs
 replicas, so a driver's ports must work across processes: `setIfNotExists` atomic (scheduled job firings, run
