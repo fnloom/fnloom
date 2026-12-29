@@ -140,7 +140,7 @@ export function testExtension(publicKey: string, record: Recorded, options: { re
       verify: async (key, request) => {
         record.keys.push({ endpoint: request.endpoint, from: request.from });
         if (key === 'tst_member') {
-          const member = (await hub.store.table('actors').find({ where: { kind: 'user', role: 'member' }, limit: 1 })).items[0];
+          const member = (await hub.store.table('actors').find({ where: { kind: 'user' }, limit: 50 })).items.find((one) => one.kind === 'user' && one.role === 'member');
           return member?.kind === 'user' ? { user: { id: member.id, kind: 'user', name: member.name, email: member.email, role: 'member' }, scopes: ['hubCapabilities'], key: 'key2' } : undefined;
         }
         if (key !== 'tst_good') return undefined;

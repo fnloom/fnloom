@@ -224,10 +224,14 @@ describe('extension points', () => {
 
 describe('a key whose account can\'t use the hub now', () => {
   const key = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
+  const actorsTable = () => {
+    if (hub === undefined) { throw new Error('the hub did not start'); }
+    return hub.services.store.table('actors');
+  };
 
   it('is refused while its account is turned off, and taken again once it is back: the account is read on every call', async () => {
-    const actors = hub.services.store.table('actors');
-    const admin = (await actors.find({ where: { kind: 'user', role: 'admin' }, limit: 1 })).items[0];
+    const actors = actorsTable();
+    const admin = (await actors.find({ where: { kind: 'user' }, limit: 50 })).items.find((one) => one.kind === 'user' && one.role === 'admin');
     if (admin === undefined) { throw new Error('no admin'); }
     await expect(api().call('hubCapabilities', key('tst_good'))).resolves.toMatchObject({ seats: 10 });
     await actors.update(admin.id, { disabled: true });
@@ -240,7 +244,7 @@ describe('a key whose account can\'t use the hub now', () => {
   });
 
   it('is refused for someone other than the owner while the hub is for one person (a service account kept after its license lapsed)', async () => {
-    const actors = hub.services.store.table('actors');
+    const actors = actorsTable();
     await actors.insert({ id: ActorId.parse('act_kept_service'), kind: 'user', name: 'Kept service', about: '', email: 'service@example.com', role: 'member', createdAt: 2, disabled: false });
     try {
       await expect(api().call('hubCapabilities', key('tst_member'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED', message: expect.stringContaining('account can') });
