@@ -6,8 +6,7 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
-import { NodeInstaller, type SystemPackage } from '@fnloom/hub/installer';
-import { sha256 } from '@fnloom/hub/package';
+import type { SystemPackage } from '@fnloom/hub/installer';
 
 /** The signals that stop the running system: Ctrl+C, a stop asked for, and the terminal (or console window) going away. */
 export type StopSignal = 'SIGINT' | 'SIGTERM' | 'SIGHUP';
@@ -64,13 +63,16 @@ export function stopSignalFor(signal: StopSignal, platform: NodeJS.Platform = pr
 /** This machine. `environment` gives `FNLOOM_NPM`, the npm that installs a zip's externals (as on the hub). */
 export function nodeMachine(environment: Readonly<Record<string, string | undefined>>): MachineIo {
   const npm = environment['FNLOOM_NPM'] ?? (process.platform === 'win32' ? 'npm.cmd' : 'npm');
-  const describer = new NodeInstaller({ npm, maxBytes: PACKAGE_MAX });
+  // the hub's installer is loaded only by `system run`, not by every command that makes this io
   return {
-    describe: (dir) => describer.describe(dir),
-    unpack: (zip, dir) => {
-      const hash = sha256(zip);
+    describe: async (dir) => {
+      const { NodeInstaller } = await import('@fnloom/hub/installer');
+      return new NodeInstaller({ npm, maxBytes: PACKAGE_MAX }).describe(dir);
+    },
+    unpack: async (zip, dir) => {
+      const [{ NodeInstaller }, { sha256 }] = await Promise.all([import('@fnloom/hub/installer'), import('@fnloom/hub/package')]);
       const installer = new NodeInstaller({ npm, maxBytes: PACKAGE_MAX, zips: { bytes: () => Promise.resolve(zip) } });
-      return installer.fetch({ zip: hash, file: 'system.zip' }, dir);
+      return installer.fetch({ zip: sha256(zip), file: 'system.zip' }, dir);
     },
     makeFolders: async (paths) => {
       for (const path of paths) { await mkdir(path, { recursive: true }); }
