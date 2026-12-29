@@ -14,6 +14,7 @@
  *   seen; an item made from a resource only while the resource's root is.
  * - **Resources** (`resourceVisible`): a system's by its roots (`uriVisible`); a file the hub keeps by its own record
  *   (`fileVisible`): its owner, whoever it is shared with, and whoever sees something its owner used it in.
+ * - **Uses of kept files** (`fileUseVisible`): whoever sees the chat, record or context item that uses the file.
  * - **Types** (`typeVisible`), **chats** (`sessionVisible`), **model calls** (`ownSessionsOnly`).
  *
  * These are also what database row-level security would call: a policy is the same condition with the viewer read
@@ -75,6 +76,12 @@ export interface ViewerClaims {
   chatJsonIn(value: RawBuilder<unknown>): Condition;
   /** A session id, as text, is a chat the person reads. */
   chatIn(value: RawBuilder<unknown>): Condition;
+  /**
+   * A kept file (its URI, as text) has a use the person reads: a policy reads `fileUses` under that table's own policy
+   * (`fileUseVisible`'s rule), once per file, instead of writing the rule over every use into the file's rule again.
+   * Without it, `fileVisible` writes the uses' rule itself.
+   */
+  fileUsed?(uri: RawBuilder<unknown>): Condition;
 }
 
 /** Who is looking. */
@@ -370,23 +377,46 @@ function fileVisible(dialect: StoreSql, viewer: Viewer, table: string, grants: F
   const shared = sql<SqlBool>`(${share} is not null and ${sharingLetsIn(dialect, viewer, share)} and (${owner} is not null or ${throughRoots}))`;
   const unwritten = sql<SqlBool>`(${share} is null and (((${from('web')} or ${from('source')}) and ${throughRoots})
     or (${from('upload')} and coalesce(${dialect.jsonValue(source, '$.by')} = ${actorJson(dialect, viewer)}, 1 = 0))))`;
-  return sql<SqlBool>`(${mine} or ${shared} or ${unwritten} or (${owner} is not null and ${usedVisible(dialect, viewer, uri, grants)}))`;
+  const used = viewer.claims?.fileUsed?.(uri) ?? usedVisible(dialect, viewer, uri, grants);
+  return sql<SqlBool>`(${mine} or ${shared} or ${unwritten} or (${owner} is not null and ${used}))`;
 }
 
 const USES = sql.table('fileUses');
 
-/** Whether something the viewer sees now uses a file (`FileUse`): a chat of theirs or shared with them, a stored record everyone who sees its type sees, a context item they see. */
-function usedVisible(dialect: StoreSql, viewer: Viewer, uri: RawBuilder<unknown>, grants: FileGrants): Condition {
-  const holder = sql.ref('fu.holder');
+/**
+ * A use of a kept file (`FileUse`, a row of `fileUses` the outer query reads as `table`) the viewer sees, one condition
+ * per kind of holder: a chat of theirs or shared with them, a stored record everyone who sees its type sees, a context
+ * item they see.
+ */
+function useParts(dialect: StoreSql, viewer: Viewer, table: string): { readonly chat: Condition; readonly record: Condition; readonly context: Condition } {
+  const holder = col(table, 'holder');
   const me = actorOf(viewer);
-  const ofKind = (kind: FileUseKind): Condition => sql<SqlBool>`${sql.ref('fu.kind')} = ${kind}`;
+  const ofKind = (kind: FileUseKind): Condition => sql<SqlBool>`${col(table, 'kind')} = ${kind}`;
   const chat = sql<SqlBool>`(${ofKind('chat')} and ${holder} in (select ush.${sql.ref('session')} from ${sql.table('sessionShares')} as ush where ush.${sql.ref('user')} = ${me}
     union all select uos.${sql.ref('id')} from ${sql.table('sessions')} as uos where uos.${sql.ref('owner')} = ${me}))`;
   // a record of a type each person has their own of is never shared, whoever wrote its use
   const record = sql<SqlBool>`(${ofKind('record')} and exists (select 1 from ${sql.table('records')} as ur where ur.${sql.ref('_key')} = ${holder} and ur.${sql.ref('owner')} is null
     and exists (select 1 from ${sql.table('types')} as ut where ut.${sql.ref('_key')} = ur.${sql.ref('type')} and ${typeVisible(dialect, viewer, 'ut')})))`;
   const context = sql<SqlBool>`(${ofKind('context')} and exists (select 1 from ${sql.table('context')} as uc where uc.${sql.ref('_key')} = ${holder} and ${contextVisible(dialect, viewer, 'uc')}))`;
-  if (grants === 'rows') return sql<SqlBool>`exists (select 1 from ${USES} as fu where ${sql.ref('fu.uri')} = ${uri} and (${chat} or ${record} or ${context}))`;
+  return { chat, record, context };
+}
+
+/**
+ * Whether the viewer sees a use of a kept file (`fileUses`, `FileUse`): it is in something they see now (`useParts`).
+ * Who sees a file through what uses it (`fileVisible`) is this rule over the file's uses; a row-level security policy on
+ * `fileUses` is this rule or a superset of it, so a person reads only the uses they could see a file by.
+ */
+export function fileUseVisible(dialect: StoreSql, viewer: Viewer, table = 'fileUses'): Condition {
+  if (viewer.admin) return TRUE;
+  const { chat, record, context } = useParts(dialect, viewer, table);
+  return sql<SqlBool>`(${chat} or ${record} or ${context})`;
+}
+
+/** Whether something the viewer sees now uses a file (`fileUseVisible` over the file's uses). */
+function usedVisible(dialect: StoreSql, viewer: Viewer, uri: RawBuilder<unknown>, grants: FileGrants): Condition {
+  if (grants === 'rows') return sql<SqlBool>`exists (select 1 from ${USES} as fu where ${sql.ref('fu.uri')} = ${uri} and ${fileUseVisible(dialect, viewer, 'fu')})`;
+  // a list: each kind of use on its own, so the database works each set out once and hashes it
+  const { chat, record, context } = useParts(dialect, viewer, 'fu');
   const some = (condition: Condition): RawBuilder<unknown> => sql`select ${sql.ref('fu.uri')} from ${USES} as fu where ${condition}`;
   return sql<SqlBool>`${uri} in (${some(chat)} union all ${some(record)} union all ${some(context)})`;
 }
