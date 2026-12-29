@@ -6,7 +6,8 @@
  * waits for (each run can be stopped), things to do after an update, history, and the settings.
  */
 import { RunId, type AutoInstallWhen, type Json } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { useLive } from '../app/live.ts';
 import ApprovalAsk from '../components/approvals/ApprovalAsk.vue';
 import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, relativeTime } from '../ui/index.ts';
@@ -73,13 +74,11 @@ async function putBack(): Promise<void> {
 }
 
 // while an update runs the hub stops and starts again: ask again every few seconds
-let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void updates.load();
   void identity.loadZone();
-  timer = setInterval(() => { if (current.value !== undefined) void updates.load(); }, 3_000);
 });
-onBeforeUnmount(() => { clearInterval(timer); });
+useLive(() => { void updates.load(); }, 3_000, () => current.value !== undefined);
 
 async function install(): Promise<void> {
   const version = available.value?.version;

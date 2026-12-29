@@ -12,7 +12,8 @@
  * instance with its calls and whether it is left out after a failure (read again every few seconds while open).
  */
 import { isLiveModel, ModelRole, SearchItemKind, type AutoClassifier, type SearchDecision, type EmbedderChoice, type ImageEmbedding, type ModelCategory, type SessionId, type SuggestDecision, type ModelLimits, type ProviderEdit, type RoleChoice } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { useLive } from '../../app/live.ts';
 import AppPage from '../../app/AppPage.vue';
 import { useParamChoice, useRouteQuery } from '../../app/url.ts';
 import { ROUTES } from '../../app/routes.ts';
@@ -169,24 +170,20 @@ const providerName = (model: ModelInfo): string => modelProviderName(model.provi
 const chooser = computed(() => suggestions.decision.value.value?.value.by ?? 'none');
 
 /** While the pools tab is open they are read again every few seconds; `now` dates each instance's wait. */
-let poolsTimer: ReturnType<typeof setInterval> | undefined;
 const now = ref(Date.now());
+const readPools = (quiet: boolean): void => { now.value = Date.now(); void models.loadPools(quiet); };
+useLive(() => { readPools(true); }, 3_000, () => tab.value === 'pools');
 
 onMounted(() => { void models.load(ready.value); void zdr.load(zdr.setting.value.value !== undefined); });
 watch(tab, (current) => {
   if (current === 'roles') { void models.load(true); void roles.loadRoles(roles.roles.value.value !== undefined); void suggestions.load(suggestions.decision.value.value !== undefined); void suggestions.loadSearch(suggestions.search.value.value !== undefined); void classifier.load(classifier.setting.value.value !== undefined); void images.load(images.setting.value.value !== undefined); void embedder.load(embedder.setting.value.value !== undefined); }
   if (current === 'models') { now.value = Date.now(); void roles.loadRoles(roles.roles.value.value !== undefined); void modelsSync.load(modelsSync.view.value.value !== undefined); }
   if (current === 'limits') { void roles.loadLimits(roles.limits.value.value !== undefined); }
-  clearInterval(poolsTimer);
-  poolsTimer = undefined;
   if (current === 'pools') {
     void roles.loadRoles(roles.roles.value.value !== undefined);
-    const read = (quiet: boolean): void => { now.value = Date.now(); void models.loadPools(quiet); };
-    read(models.pools.value.value !== undefined);
-    poolsTimer = setInterval(() => { read(true); }, 3_000);
+    readPools(models.pools.value.value !== undefined);
   }
 }, { immediate: true });
-onBeforeUnmount(() => { clearInterval(poolsTimer); });
 
 async function saveRole(choice: RoleChoice): Promise<void> {
   const result = await roles.setRole(choice);
@@ -233,17 +230,13 @@ async function saveClassifier(value: AutoClassifier): Promise<void> {
 }
 
 // opened from a link on another tab, the setting is loaded too; while open (a rebuild runs, pools work) it is read again
-let embedderTimer: ReturnType<typeof setInterval> | undefined;
 watch(embedderOpen, (isOpen) => {
-  clearInterval(embedderTimer);
-  embedderTimer = undefined;
   if (isOpen) {
     void embedder.load(embedder.setting.value.value !== undefined);
     void localSearch.load(localSearch.state.value.value !== undefined);
-    embedderTimer = setInterval(() => { void embedder.load(true); void localSearch.load(true); }, 3_000);
   }
 }, { immediate: true });
-onBeforeUnmount(() => { clearInterval(embedderTimer); });
+useLive(() => { void embedder.load(true); void localSearch.load(true); }, 3_000, () => embedderOpen.value);
 
 /** Add the Ollama system once the admin confirmed; it then starts and waits for their approval. */
 async function addOllama(): Promise<void> {

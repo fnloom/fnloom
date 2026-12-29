@@ -31,6 +31,8 @@ const { admin, toasts } = useStores();
 const systems = admin.systems;
 const router = useRouter();
 const now = useNow(1_000);
+/** The half-minute clock for the system cards ("Seen 5m ago"): only the pairing codes count down each second. */
+const later = useNow();
 const query = useRouteQuery(ROUTES.systems);
 const highlight = query.text('pairing');
 const pending = computed(() => pendingPairings(systems.pairings.value.value ?? [], now.value));
@@ -124,7 +126,7 @@ async function install(source: InstallSource, autoStart: boolean, store: StorePl
       </template>
       <ul class="systems" data-testid="systems">
         <li v-for="system in systems.sorted.value" :key="system.name">
-          <SystemCard :system="system" :now="now" :to="links.system(system.name)" :review="links.review(system.name)" />
+          <SystemCard :system="system" :now="later" :to="links.system(system.name)" :review="links.review(system.name)" />
         </li>
       </ul>
     </LoadState>

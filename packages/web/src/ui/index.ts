@@ -33,6 +33,7 @@ export { default as UiSheet } from './UiSheet.vue';
 export { sheetAfterDrag, type SheetSize } from './sheet.ts';
 export { default as UiSkeleton } from './UiSkeleton.vue';
 export { default as UiSpinner } from './UiSpinner.vue';
+export { default as UiNow } from './UiNow.vue';
 export { default as UiSplitter } from './UiSplitter.vue';
 export { clampWidth, dragWidth, type SplitSide } from './split.ts';
 export { default as UiSwitch } from './UiSwitch.vue';

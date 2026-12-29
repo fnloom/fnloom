@@ -8,7 +8,8 @@
  * with what it waits for and a link to it.
  */
 import { firstPartyListing, type GuideSystem, type MarketplaceListingView, type MarketplaceReview } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import { useLive } from '../../app/live.ts';
 import { links } from '../../app/routes.ts';
 import MarketplaceReviewDialog from '../../admin/components/MarketplaceReviewDialog.vue';
 import { lockedText } from '../../admin/state/marketplace.ts';
@@ -97,21 +98,22 @@ function holdLeft(): void {
   }
 }
 
-let follow: ReturnType<typeof setInterval> | undefined;
+/** Following the hub, until this time (ms). */
+const following = ref(false);
+let until = 0;
 /**
  * Follow the hub until every system installed here is live or waits for the admin (about three minutes at most),
  * putting fnloom's own live as each connects.
  */
 function followHub(): void {
-  clearInterval(follow);
-  const until = Date.now() + 180_000;
-  follow = setInterval(() => {
-    void guide.load(true).then(goLiveReady).then(() => {
-      if (!moving()) { clearInterval(follow); } else if (Date.now() > until) { clearInterval(follow); holdLeft(); }
-    });
-  }, 3_000);
+  until = Date.now() + 180_000;
+  following.value = true;
 }
-onBeforeUnmount(() => { clearInterval(follow); });
+useLive(() => {
+  void guide.load(true).then(goLiveReady).then(() => {
+    if (!moving()) { following.value = false; } else if (Date.now() > until) { following.value = false; holdLeft(); }
+  });
+}, 3_000, () => following.value);
 
 /** Install one checked listing as it was checked. */
 async function installOne(listing: MarketplaceListingView, review: MarketplaceReview | undefined): Promise<void> {

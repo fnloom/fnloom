@@ -30,7 +30,7 @@ describe('how long a call waited for approval', () => {
   });
 
   it('shows a live wait on the card, names who it holds up, and says their time is paused', () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(NOW);
     const card = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: { command: 'npm test' }, raisedAt: RAISED, asker: 'Research the parser' } });
     const wait = card.get('[data-testid=approval-wait]');

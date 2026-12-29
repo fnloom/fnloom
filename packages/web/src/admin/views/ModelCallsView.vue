@@ -16,7 +16,7 @@ import { LlmCallTab, TAB_KEYS } from '../../chat/logic/inspect.ts';
 import { useStores } from '../../state/stores.ts';
 import ListSearch from '../../components/query/ListSearch.vue';
 import { hubListQuery, useListQuery } from '../../state/query.ts';
-import { UiButton, UiIcon, UiSkeleton } from '../../ui/index.ts';
+import { UiButton, UiIcon, UiNow, UiSkeleton } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import BrowserFrame from '../components/BrowserFrame.vue';
 import BrowserRow from '../components/BrowserRow.vue';
@@ -29,7 +29,8 @@ import { callPurpose, callTook, MODALITY_WORDS, MODEL_CALL_STATUS_LOOK, unitsTex
 const { admin } = useStores();
 const calls = admin.modelCalls;
 const router = useRouter();
-const now = useNow(1_000);
+/** The half-minute clock, for the list: a running row's elapsed time ticks inside its own `UiNow`. */
+const now = useNow();
 const query = useRouteQuery(ROUTES.modelCalls);
 const search = useListQuery('modelCalls');
 const run = query.text('run');
@@ -78,7 +79,9 @@ useLive(() => { void calls.list.refresh(); }, BROWSER_REFRESH);
         <template #figures>
           <span v-if="item.status === 'done'">{{ unitsText(item.units) }}</span>
           <span>{{ formatCost(item.cost) }}</span>
-          <span v-if="callTook(item, now) !== undefined">{{ formatDuration(callTook(item, now) ?? 0) }}</span>
+          <UiNow v-slot="{ now: time }" :every="item.status === 'running' ? 1_000 : 30_000">
+            <span v-if="callTook(item, time) !== undefined">{{ formatDuration(callTook(item, time) ?? 0) }}</span>
+          </UiNow>
         </template>
       </BrowserRow>
       <template #panel>

@@ -76,14 +76,15 @@ describe('redrawing a long chat', () => {
       await flushPromises();
     }
     expect(app.text()).toContain('word9');
-    // one answer streams: it redraws once per frame, and none of the settled answers or questions redraw
-    expect(count('AssistantAnswer')).toBeLessThanOrEqual(10);
+    // one answer streams: it redraws once per frame (and on a tick or two of its 1-second clock), and none of the
+    // settled answers or questions redraw (the 20 of each redrew on every frame before)
+    expect(count('AssistantAnswer')).toBeLessThanOrEqual(13);
     expect(count('UserMessage')).toBe(0);
     expect(count('UiCodeBlock')).toBe(0);
   });
 
   it("doesn't redraw settled answers on the running turn's 1-second tick", async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 + TURNS * 10_000 + 5_000 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: T0 + TURNS * 10_000 + 5_000 });
     const { app } = await start();
     expect(app.findAll('[data-testid=user-message]')).toHaveLength(TURNS + 1);
     await flushPromises();
@@ -92,7 +93,8 @@ describe('redrawing a long chat', () => {
       vi.advanceTimersByTime(1_000);
       await flushPromises();
     }
-    // the live answer may count up; settled answers and every question stay as they are
+    // the live answer counts up; settled answers and every question stay as they are
+    expect(count('AssistantAnswer')).toBeGreaterThan(0);
     expect(count('AssistantAnswer')).toBeLessThanOrEqual(5);
     expect(count('UserMessage')).toBe(0);
     expect(count('UiCodeBlock')).toBe(0);

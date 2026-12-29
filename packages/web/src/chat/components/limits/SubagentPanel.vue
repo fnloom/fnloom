@@ -7,7 +7,8 @@
  * chat that started it.
  */
 import { durationWords, effectiveLimits, isSettled, LIMITS_DEFAULT, limitValueText, type LimitKind, type SubagentView } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import { computed, onMounted, shallowRef, watch } from 'vue';
+import { useLive } from '../../../app/live.ts';
 import { RouterLink } from 'vue-router';
 import { links } from '../../../app/routes.ts';
 import { useStoresIfAny } from '../../../state/stores.ts';
@@ -24,18 +25,14 @@ const admin = computed(() => stores?.session.user.value?.role === 'admin');
 
 /** How often a working subagent's card reads it again (its progress events read it at once too). */
 const POLL = 5_000;
-let timer: ReturnType<typeof setInterval> | undefined;
 
 async function load(): Promise<void> {
   if (stores === undefined) { return; }
   view.value = await stores.limits.subagent({ run: props.run.id });
 }
 
-onMounted(() => {
-  void load();
-  timer = setInterval(() => { if (view.value === undefined || view.value.working || !isSettled(props.run.status)) { void load(); } }, POLL);
-});
-onBeforeUnmount(() => { if (timer !== undefined) { clearInterval(timer); } });
+onMounted(() => { void load(); });
+useLive(() => { void load(); }, POLL, () => view.value === undefined || view.value.working || !isSettled(props.run.status));
 // its progress and status move: read it again
 watch(() => [props.run.status, props.run.progress], () => { void load(); });
 

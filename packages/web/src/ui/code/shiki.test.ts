@@ -72,7 +72,7 @@ describe('the Shiki highlighter', () => {
         return {
           loadLanguage: (...langs) => real.loadLanguage(...langs),
           codeToTokensBase: (code, options) => { tokenized += code.length; return real.codeToTokensBase(code, options); },
-          getLastGrammarState: real.getLastGrammarState,
+          ...(real.getLastGrammarState === undefined ? {} : { getLastGrammarState: real.getLastGrammarState }),
         };
       },
       languages: () => BUNDLED_SHIKI.languages(),
