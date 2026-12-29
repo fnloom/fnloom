@@ -41,6 +41,8 @@ export type ColumnFilter<V> =
   | { lte: V }
   | { exists: boolean }
   | { inSelect: SubSelect }
+  /** The anti-join: a value that none of the sub-select's rows has (an absent value never matches): rows whose chat is gone. */
+  | { notInSelect: SubSelect }
   /** Both ends of a range at once (`{ gte: 'ab', lt: 'ac' }`: a prefix's rows on an index). */
   | { readonly gt?: V; readonly gte?: V; readonly lt?: V; readonly lte?: V };
 

@@ -103,6 +103,19 @@ describe('filters in the database', () => {
     // columns stored differently can't be compared
     expect((await refusal(store.table('ledger').count({ actor: { inSelect: { from: 'memberships', select: 'addedAt' } } }))).code).toBe('bad-query');
   });
+
+  it('keeps to rows whose value none of another table\'s rows has (an anti-join), never an absent value', async () => {
+    const group = actorId('g');
+    await store.table('memberships').putAll([{ group, user: actorId(1), addedAt: 1, addedBy: actorId(0) }, { group: actorId('h'), user: actorId(2), addedAt: 1, addedBy: actorId(0) }]);
+    await store.table('ledger').putAll([...[1, 2, 3].map((n) => ledger(n, { actor: actorId(n), session: SessionId.parse(`ses_${String(n)}`) })), ledger(4, { actor: actorId(4) })]);
+    const outside: Where<LedgerEntry> = { actor: { notInSelect: selectOf('memberships', 'user', { group }).inSelect } };
+    expect((await store.table('ledger').find({ where: outside, limit: 10 })).items.map((l) => l.actor)).toEqual([actorId(2), actorId(3), actorId(4)]);
+    // a line with no session is never one whose session is gone
+    expect(await store.table('ledger').count({ session: { notInSelect: selectOf('sessions', 'id').inSelect } })).toBe(3);
+    expect(await store.table('ledger').removeWhere({ actor: { notInSelect: selectOf('memberships', 'user').inSelect } }, { limit: 1 })).toBe(1);
+    expect(await store.table('ledger').count()).toBe(3);
+    expect((await refusal(store.table('ledger').count({ actor: { notInSelect: { from: 'memberships', select: 'addedAt' } } }))).code).toBe('bad-query');
+  });
 });
 
 describe('bulk removal', () => {
