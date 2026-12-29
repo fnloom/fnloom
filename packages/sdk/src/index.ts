@@ -21,6 +21,7 @@ export {
 } from './remote-auth.ts';
 /** What an authoring fn answers, for a contract that declares one (the agent itself is `@fnloom/sdk/server`'s). */
 export { authoredFn, type AuthoredFn } from './authored.ts';
+export { isRecordMoved, RECORD_MOVED_ON } from './record-moved.ts';
 export {
   fn, handler, linear, steps, noProgress, progressDecl, kindFn, validationOf,
   type FnValidators,

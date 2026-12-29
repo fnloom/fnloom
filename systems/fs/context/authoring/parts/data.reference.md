@@ -7,7 +7,7 @@ summary: "Signatures and options for stored types and the data system."
 question: "What are the exact signatures and options in the API of stored types and the data system?"
 when: "When writing code for stored types and the data system and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-29"
 parent: "fs/authoring.data"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -138,3 +138,24 @@ interface RecordFind {
 ```
 
 Refers to: [`ListQuery`](context:fs/authoring.core-types.query-ts#core-listquery).
+
+#### `isRecordMoved`
+
+function · `import { isRecordMoved } from '@fnloom/sdk'`
+
+Whether `error` is a save refused because the record moved on: redo the change on a fresh read.
+
+```ts
+function isRecordMoved(error: unknown): boolean;
+```
+
+#### `RECORD_MOVED_ON`
+
+const · `import { RECORD_MOVED_ON } from '@fnloom/sdk'`
+
+The code of a save refused because the record moved on past the version it `expect`ed (409): the hub's and the SDK's
+test hub's alike, so a system's conflict branch runs the same under test (`isRecordMoved` in the SDK reads it).
+
+```ts
+const RECORD_MOVED_ON: "RECORD_MOVED_ON";
+```

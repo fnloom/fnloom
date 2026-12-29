@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   Markup, RecordId, RecordVersionsPage, ResourceRecord, ResourceUri, hasPaint, markupNotes, jsonOf, type ContentRef, type ImageEstimate, type Json, type RunInfo, type UndoOutcome,
 } from '@fnloom/core';
-import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, hub, isRecordMoved, parseValue, RECORD_MOVED_ON, type Data, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
 import {
   ASPECT_SIZES, DEFAULT_ASK_OVER, draftMessage, draftName, draftPath, images, type BeforeValue, type FileValue, type HowValue, type ImageOrigin, type ImageValue, type ImageViewValue, type ImagesContract,
@@ -95,14 +95,6 @@ function valueOf(value: Json): ImageValue | undefined {
   }
 }
 
-/** An error's code, when it has one (the hub's refusals carry it). */
-const Coded = z.object({ code: z.string() });
-
-/** Whether a save failed because the record moved on past the version given. */
-function movedOn(error: unknown): boolean {
-  const code = Coded.safeParse(error).data?.code ?? (error instanceof CallFailed && error.error.class !== 'cancelled' ? error.error.code : undefined);
-  return code === 'RECORD_MOVED_ON' || (error instanceof Error && error.message.includes('RECORD_MOVED_ON'));
-}
 
 /** A title from a prompt: its first words, up to about 60 characters. */
 export function titleOf(prompt: string): string {
@@ -154,7 +146,7 @@ async function restore(data: Data, before: BeforeValue): Promise<UndoOutcome> {
     if (id === undefined) { continue; }
     const now = await data.get(Image, id);
     if (now !== undefined && now.version !== item.after) {
-      return { status: 'failed', error: { class: 'caller', code: 'RECORD_MOVED_ON', message: `"${now.value.title}" changed since (it is at version ${String(now.version)}): bring an earlier version back with images/revert instead.` } };
+      return { status: 'failed', error: { class: 'caller', code: RECORD_MOVED_ON, message: `"${now.value.title}" changed since (it is at version ${String(now.version)}): bring an earlier version back with images/revert instead.` } };
     }
     if (item.value === null) {
       if (now !== undefined) { await data.remove(Image, id); done.push(`removed "${now.value.title}"`); }
@@ -163,7 +155,7 @@ async function restore(data: Data, before: BeforeValue): Promise<UndoOutcome> {
     try {
       await data.save(Image, item.value, now === undefined ? {} : { id, expect: item.after });
     } catch (error) {
-      if (movedOn(error)) { return { status: 'failed', error: { class: 'caller', code: 'RECORD_MOVED_ON', message: `"${item.value.title}" changed since: bring an earlier version back with images/revert instead.` } }; }
+      if (isRecordMoved(error)) { return { status: 'failed', error: { class: 'caller', code: RECORD_MOVED_ON, message: `"${item.value.title}" changed since: bring an earlier version back with images/revert instead.` } }; }
       throw error;
     }
     done.push(`put "${item.value.title}" back as it was`);
@@ -184,6 +176,9 @@ async function restoreShared(data: Data, before: { id: string; value: SharedValu
 
 /** What a model call answered: its pictures, that it waits for the person to agree to its cost, or that no model can make it. */
 type Called = { readonly made: ModelOutput<'image'>; readonly estimate?: ImageEstimate } | { readonly waiting: WaitingValue } | { readonly problem: string };
+
+/** An error's code, when it has one (the hub's refusals carry it). */
+const Coded = z.object({ code: z.string() });
 
 /** The words to give when the hub refused a call for want of an image model (its `NoModel`), else undefined. */
 export function noModel(error: unknown): string | undefined {
@@ -323,7 +318,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
     try {
       saved = await ctx.data.save(Image, value, { id: record.id, expect: record.version });
     } catch (error) {
-      if (movedOn(error)) { return `"${record.value.title}" changed since version ${String(record.version)} (someone edited it meanwhile): read it again and redo your change.`; }
+      if (isRecordMoved(error)) { return `"${record.value.title}" changed since version ${String(record.version)} (someone edited it meanwhile): read it again and redo your change.`; }
       throw error;
     }
     const by = ctx.run.user.id;

@@ -2306,7 +2306,9 @@ find: {
 - `ctx.data.find(Type, { search?, query? })`: one page, best match first when searching; `cursor` when there are more.
 - `ctx.data.get(Type, id)`: one record, `undefined` when it is gone or not the asker's.
 - `ctx.data.save(Type, value, { id?, expect? })`: add (no `id`) or replace. With `expect` (the version read), the save
-  fails when someone changed the record meanwhile, instead of losing their change.
+  fails when someone changed the record meanwhile, instead of losing their change: a 409 with the code
+  `RECORD_MOVED_ON`, which `isRecordMoved(error)` (from `@fnloom/sdk`) tells apart, also from a called fn that failed
+  with it. Read the record again and redo the change. `testHub` refuses with the same code, so the branch runs in tests.
 - `ctx.data.remove(Type, id)`: remove it; its versions stay.
 - `ctx.data.table(Type, { search?, query?, offset?, limit? })`: the same records as a `ResultTable` (a column per field,
   then `id` referring to the type), which widgets draw.
@@ -2491,6 +2493,27 @@ interface RecordFind {
 ```
 
 Refers to: [`ListQuery`](#core-listquery).
+
+#### `isRecordMoved`
+
+function · `import { isRecordMoved } from '@fnloom/sdk'`
+
+Whether `error` is a save refused because the record moved on: redo the change on a fresh read.
+
+```ts
+function isRecordMoved(error: unknown): boolean;
+```
+
+#### `RECORD_MOVED_ON`
+
+const · `import { RECORD_MOVED_ON } from '@fnloom/sdk'`
+
+The code of a save refused because the record moved on past the version it `expect`ed (409): the hub's and the SDK's
+test hub's alike, so a system's conflict branch runs the same under test (`isRecordMoved` in the SDK reads it).
+
+```ts
+const RECORD_MOVED_ON: "RECORD_MOVED_ON";
+```
 
 ## 7. A store of the system’s own
 
@@ -25447,7 +25470,7 @@ type RecordRemove = {
 const, type · declared in `packages/core/src/data.ts`
 
 Add a record (no `id`) or replace one; for a `value` type there is one record and `id` is left out. `expect` makes the
-save fail when the record moved on past that version (two people editing at once).
+save fail when the record moved on past that version (two people editing at once): `RECORD_MOVED_ON`.
 
 ```ts
 type RecordSave = {

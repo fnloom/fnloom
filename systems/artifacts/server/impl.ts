@@ -13,7 +13,7 @@ import type { widgets } from '@fnloom/system-widgets';
 import type { web } from '@fnloom/system-web';
 import { IMAGE_LINK, type images } from '@fnloom/system-images';
 import { z } from 'zod';
-import { CallFailed, hub, parseValue, type Data, type FnCtx, type FnTypes, type Infer, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, hub, isRecordMoved, parseValue, type Data, type FnCtx, type FnTypes, type Infer, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { readWidgetFence, type WidgetEmbed } from '../shared/embeds.ts';
 import {
   artifacts, CellInput, colNumber, type Area, formatsOf, isOfficeTemplate, readWorkbook, writeWorkbook, type ArtifactKind, type ArtifactValue, type ArtifactViewValue, type ArtifactsContract, type BeforeValue,
@@ -164,14 +164,6 @@ function valueOf(value: Json): ArtifactValue | undefined {
   }
 }
 
-/** An error's code, when it has one (the hub's refusals carry it). */
-const Coded = z.object({ code: z.string() });
-
-/** Whether a save failed because the record moved on past the version given. */
-function movedOn(error: unknown): boolean {
-  const code = Coded.safeParse(error).data?.code ?? (error instanceof CallFailed && error.error.class !== 'cancelled' ? error.error.code : undefined);
-  return code === 'RECORD_MOVED_ON' || (error instanceof Error && error.message.includes('RECORD_MOVED_ON'));
-}
 
 /** The best matching section of a document for some words, and a snippet of it. */
 export function bestSection(source: string, query: string): { section?: string; snippet: string } {
@@ -488,7 +480,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
       if (at.quiet !== true) { await told(ctx, saved, at.before, at.how, checked); }
       return { written: { artifact: viewOf(saved), check: checked }, undo: { id: saved.id, value: at.before } };
     } catch (error) {
-      if (movedOn(error)) { return `The artifact changed since version ${String(at.expect ?? 0)} (someone edited it meanwhile): read it again and redo your change.`; }
+      if (isRecordMoved(error)) { return `The artifact changed since version ${String(at.expect ?? 0)} (someone edited it meanwhile): read it again and redo your change.`; }
       throw error;
     }
   }

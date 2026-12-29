@@ -8,7 +8,7 @@
  */
 import { reject } from '@ayepi/core';
 import {
-  isRecordTarget, mintId, recordVersionId, refsTo,
+  isRecordTarget, mintId, RECORD_MOVED_ON, recordVersionId, refsTo,
   type ActorId, type ColumnKind, type DataRecord, type Filter, type GinTypeDef, type Json, type ListQuery, type QualifiedName, type RecordGet, type RecordPage,
   type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordVersion, type ResultColumn, type ResultTable, type RunId, type TypeDecl,
 } from '@fnloom/core';
@@ -87,7 +87,7 @@ export class FakeRecords {
       throw reject(404, 'NOT_FOUND', `No ${body.type} record ${body.id}.`);
     }
     if (body.expect !== undefined && existing !== undefined && existing.version !== body.expect) {
-      throw reject(409, 'RECORD_MOVED', `The record is at version ${String(existing.version)}, not ${String(body.expect)}.`);
+      throw reject(409, RECORD_MOVED_ON, `The record is at version ${String(existing.version)}, not ${String(body.expect)}.`);
     }
     // as the hub: only the type's own system, outside a run, names a new person-owned record's owner
     if (body.owner !== undefined && (decl.records.owner !== 'person' || body.run !== undefined)) {

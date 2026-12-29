@@ -253,8 +253,14 @@ export const RecordGet = z.object({ type: QualifiedName, id: RecordId, run: RunI
 export type RecordGet = z.infer<typeof RecordGet>;
 
 /**
+ * The code of a save refused because the record moved on past the version it `expect`ed (409): the hub's and the SDK's
+ * test hub's alike, so a system's conflict branch runs the same under test (`isRecordMoved` in the SDK reads it).
+ */
+export const RECORD_MOVED_ON = 'RECORD_MOVED_ON';
+
+/**
  * Add a record (no `id`) or replace one; for a `value` type there is one record and `id` is left out. `expect` makes the
- * save fail when the record moved on past that version (two people editing at once).
+ * save fail when the record moved on past that version (two people editing at once): `RECORD_MOVED_ON`.
  */
 export const RecordSave = z.object({
   type: QualifiedName,

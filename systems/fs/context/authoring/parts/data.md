@@ -7,7 +7,7 @@ summary: "Stored types: records the hub keeps, checks, versions and searches; ct
 question: "How does a system keep data that people see, search and share?"
 when: "When a system keeps records for people (notes, tasks, anything looked up later): stored types and ctx.data."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-29"
 parent: "fs/authoring.topics.types"
 next: "fs/authoring.store"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -170,7 +170,9 @@ find: {
 - `ctx.data.find(Type, { search?, query? })`: one page, best match first when searching; `cursor` when there are more.
 - `ctx.data.get(Type, id)`: one record, `undefined` when it is gone or not the asker's.
 - `ctx.data.save(Type, value, { id?, expect? })`: add (no `id`) or replace. With `expect` (the version read), the save
-  fails when someone changed the record meanwhile, instead of losing their change.
+  fails when someone changed the record meanwhile, instead of losing their change: a 409 with the code
+  `RECORD_MOVED_ON`, which `isRecordMoved(error)` (from `@fnloom/sdk`) tells apart, also from a called fn that failed
+  with it. Read the record again and redo the change. `testHub` refuses with the same code, so the branch runs in tests.
 - `ctx.data.remove(Type, id)`: remove it; its versions stay.
 - `ctx.data.table(Type, { search?, query?, offset?, limit? })`: the same records as a `ResultTable` (a column per field,
   then `id` referring to the type), which widgets draw.

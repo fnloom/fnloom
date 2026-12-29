@@ -32,6 +32,7 @@ import type { AnyKindRef, AnyPageRef } from '../../refs.ts';
 import type { SystemStore } from '../../store.ts';
 import { eventRef, type EventPayloadOf } from '../../event.ts';
 import { syncEvents } from '../../sync/events.ts';
+import { isRecordMoved } from '../../record-moved.ts';
 import { SYNC_DEFAULT_EVERY, SYNC_MIN_EVERY, type SyncScopeStatusValue, type SyncStatusValue, type SyncWords } from '../../sync/shapes.ts';
 import { keyOf, SyncRows, type ItemRow, type ScopeRow, type SyncDb, type SyncSettings } from './store.ts';
 
@@ -873,11 +874,9 @@ function extOf(value: unknown): Json | undefined {
   return ext === undefined || ext === null ? undefined : ext;
 }
 
-/** Whether a save failed because the record moved on since it was read (409). */
+/** Whether a save failed because the record moved on since it was read (`RECORD_MOVED_ON`, or any 409 from the hub). */
 function movedOn(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) { return false; }
-  const text = `${'code' in error ? String(error.code) : ''} ${'status' in error ? String(error.status) : ''} ${error instanceof Error ? error.message : ''}`;
-  return /RECORD_MOVED|409|moved on|version/i.test(text);
+  return isRecordMoved(error) || (typeof error === 'object' && error !== null && 'status' in error && error.status === 409);
 }
 
 /** Whether a failure is the service being busy (rate limits, 429, a 5xx): it waits longer each time. */

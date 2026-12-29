@@ -11,7 +11,7 @@
  */
 import { ApiError, reject } from '@ayepi/core';
 import {
-  ActorId, DataRecord, isRecordTarget, mintId, QualifiedName, RecordId, recordVersionId, refsTo,
+  ActorId, DataRecord, isRecordTarget, mintId, QualifiedName, RECORD_MOVED_ON, RecordId, recordVersionId, refsTo,
   type DataSetPage, type Json, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type RecordGet, type RecordPage,
   type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordUpdate, type RecordVersion, type RecordVersionsPage, type ResultColumn,
   type RecordVersionsQuery, type ResultTable, type Sort, type TypeRecord,
@@ -323,7 +323,7 @@ export class StoreDataService implements DataService {
         : stored.type.records.shape === 'value' ? (await tx.recordQueries.find({ type: stored.type.name, owner, filters: [], sort: [], offset: 0, limit: 1 })).items[0] : undefined;
       if (input.id !== undefined && (existing === undefined || !this.#sees(existing, stored, asker))) { throw reject(404, 'RECORD_NOT_FOUND', `no record ${input.id} of ${stored.type.name}`); }
       if (input.expect !== undefined && existing !== undefined && existing.version !== input.expect) {
-        throw reject(409, 'RECORD_MOVED_ON', `${existing.id} is at version ${String(existing.version)}, not ${String(input.expect)}: read it again and redo the change`);
+        throw reject(409, RECORD_MOVED_ON, `${existing.id} is at version ${String(existing.version)}, not ${String(input.expect)}: read it again and redo the change`);
       }
       // each declared ref names something there now, read in this transaction so a removal can't slip between
       const missing = await refProblems(tx, stored.type.records, input.value, known, this.#mayName(asker, existing));
