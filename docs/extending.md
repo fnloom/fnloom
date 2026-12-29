@@ -270,6 +270,13 @@ outside a run reads as the hub. SQLite: a statement it marks read-only, read row
 Postgres (Enterprise): a `READ ONLY` transaction with `statement_timeout`, as the person's reader role under
 row-level security.
 
+**Who reads.** The hub makes the reads it does for a person (every list, their own records) inside `actingAs`, and a
+driver reads `acting()` when it hands out a connection; transactions and writes are always the hub's, and the hub's own
+work inside a person's read (working out their access scope, a model call's bookkeeping) leaves it with `actingAsHub`.
+A driver that keeps rows apart by person writes its policies from fnloom's own access rules, exported as SQL that
+reads the viewer from the connection instead of bound values (`ViewerClaims`): `contextVisible`, `contextGroupVisible`,
+`resourceVisible`, `fileUseVisible`, `vaultEntryVisible`, `sessionVisible` and `ownSessionsOnly`.
+
 **Several hubs on one database.** An update can start the new version beside the old one, and a cluster runs
 replicas, so a driver's ports must work across processes: `setIfNotExists` atomic (scheduled job firings, run
 hand-overs and named leases are claims on it), the queue leased, and `ports(scope).bus` a pub/sub every process sharing
