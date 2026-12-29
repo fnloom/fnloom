@@ -10,7 +10,7 @@ import UiMarkdown from './UiMarkdown.vue';
 const updates = new Map<string, number>();
 const counted = {
   updated(this: ComponentPublicInstance) {
-    const name = this.$options.name ?? (this.$options as { __name?: string }).__name ?? 'anonymous';
+    const name = this.$options.name ?? this.$options.__name ?? 'anonymous';
     updates.set(name, (updates.get(name) ?? 0) + 1);
   },
 };

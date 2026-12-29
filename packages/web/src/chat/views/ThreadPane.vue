@@ -957,45 +957,57 @@ function going(runs: readonly RunId[]): boolean {
   return runs.some((id) => { const run = thread.runs.value.get(id); return run !== undefined && !isSettled(run.status); });
 }
 
-const keptRows = new Kept<object>();
-/** Each answer's and question's props by row key (the other rows are drawn as before). */
-const rowProps = computed(() => {
-  const rows = new Map<string, object>();
-  for (const item of items.value) {
-    if (item.kind === 'answer') {
-      // the answer of the turn going now counts up (its status line), as does one with a run still going
-      const fast = item.streaming || item.turn === thread.liveTurn.value || going(item.messages.flatMap((m) => m.runs));
-      rows.set(item.key, keptRows.keep(item.key, {
-        covers: coveredBy(item.turn),
-        answer: {
-          messages: item.messages, authorName: nameOf(item.author), now: fast ? now.value : settledNow.value, streaming: item.streaming, failed: item.failed,
-          runsOf: runsOfMessage, liveOf: liveOfMessage, collapsed: collapsedRun, viewOf, displayOf, ungroupedOf, attachmentView,
-          actions: answerActions(item.turn), flash: item.messages.some((m) => m.id === props.flash),
-          statusLine: item.turn === liveTurn.value ? liveLine.value : undefined, navigate, grouped: shape.value.grouped,
-          citesOf: citesOfMessage, runOf: runOfId, reveal: revealing.value, canReview: isAdmin.value, held: held.value.get(item.turn) ?? NO_HELD,
-          groupStarts, hideReasoning: !shape.value.reasoning, dense: shape.value.dense, denseSheet: phone.value,
-          denseOpen: chat.viewPrefs.denseOpen(item.key), modelTag: answerTag(item.messages),
-        },
-      }));
-    } else if (item.kind === 'user') {
-      const fast = going(item.message.runs);
-      rows.set(item.key, keptRows.keep(item.key, {
-        message: item.message, mine: item.mine, authorName: nameOf(item.message.author), now: fast ? now.value : settledNow.value, commandName,
-        suggestions: messageSuggestions(item.message, record.value), actions: item.mine ? MY_ACTIONS : USER_ACTIONS, quote: quoteOf(item.message),
-        flash: props.flash === item.message.id, runs: thread.runsOf(item.message), viewOf, collapsed: collapsedRun, carried: item.carried,
-        attachmentView, hidden: item.hidden,
-      }));
-    }
-  }
-  keptRows.retain(new Set(rows.keys()));
-  return rows;
-});
-/** What a row is drawn from, for `v-memo`: its kept props (a fresh object for rows drawn every time). */
-const rowMemo = (item: ThreadItem): unknown => rowProps.value.get(item.key) ?? {};
+type AnswerItem = Extract<ThreadItem, { kind: 'answer' }>;
+type UserItem = Extract<ThreadItem, { kind: 'user' }>;
 type AnswerRow = { readonly covers: ReturnType<typeof coveredBy>; readonly answer: InstanceType<typeof AssistantAnswer>['$props'] };
 type UserRow = InstanceType<typeof UserMessage>['$props'];
-const answerRow = (item: ThreadItem): AnswerRow => rowProps.value.get(item.key) as AnswerRow;
-const userRow = (item: ThreadItem): UserRow => rowProps.value.get(item.key) as UserRow;
+
+/** An answer row's props: the words it covers, and the answer's. */
+function makeAnswerRow(item: AnswerItem): AnswerRow {
+  // the answer of the turn going now counts up (its status line), as does one with a run still going
+  const fast = item.streaming || item.turn === thread.liveTurn.value || going(item.messages.flatMap((m) => m.runs));
+  return {
+    covers: coveredBy(item.turn),
+    answer: {
+      messages: item.messages, authorName: nameOf(item.author), now: fast ? now.value : settledNow.value, streaming: item.streaming, failed: item.failed,
+      runsOf: runsOfMessage, liveOf: liveOfMessage, collapsed: collapsedRun, viewOf, displayOf, ungroupedOf, attachmentView,
+      actions: answerActions(item.turn), flash: item.messages.some((m) => m.id === props.flash),
+      statusLine: item.turn === liveTurn.value ? liveLine.value : undefined, navigate, grouped: shape.value.grouped,
+      citesOf: citesOfMessage, runOf: runOfId, reveal: revealing.value, canReview: isAdmin.value, held: held.value.get(item.turn) ?? NO_HELD,
+      groupStarts, hideReasoning: !shape.value.reasoning, dense: shape.value.dense, denseSheet: phone.value,
+      denseOpen: chat.viewPrefs.denseOpen(item.key), modelTag: answerTag(item.messages),
+    },
+  };
+}
+
+/** A question row's props. */
+function makeUserRow(item: UserItem): UserRow {
+  return {
+    message: item.message, mine: item.mine, authorName: nameOf(item.message.author), now: going(item.message.runs) ? now.value : settledNow.value, commandName,
+    suggestions: messageSuggestions(item.message, record.value), actions: item.mine ? MY_ACTIONS : USER_ACTIONS, quote: quoteOf(item.message),
+    flash: props.flash === item.message.id, runs: thread.runsOf(item.message), viewOf, collapsed: collapsedRun, carried: item.carried,
+    attachmentView, hidden: item.hidden,
+  };
+}
+
+const keptAnswers = new Kept<AnswerRow>();
+const keptQuestions = new Kept<UserRow>();
+/** Each answer's and question's props by row key, kept while the same (the other rows are drawn every time). */
+const rowProps = computed(() => {
+  const answers = new Map<string, AnswerRow>();
+  const questions = new Map<string, UserRow>();
+  for (const item of items.value) {
+    if (item.kind === 'answer') { answers.set(item.key, keptAnswers.keep(item.key, makeAnswerRow(item))); }
+    if (item.kind === 'user') { questions.set(item.key, keptQuestions.keep(item.key, makeUserRow(item))); }
+  }
+  keptAnswers.retain(new Set(answers.keys()));
+  keptQuestions.retain(new Set(questions.keys()));
+  return { answers, questions };
+});
+/** What a row is drawn from, for `v-memo`: its kept props (a fresh object for rows drawn every time). */
+const rowMemo = (item: ThreadItem): unknown => rowProps.value.answers.get(item.key) ?? rowProps.value.questions.get(item.key) ?? {};
+const answerRow = (item: AnswerItem): AnswerRow => rowProps.value.answers.get(item.key) ?? makeAnswerRow(item);
+const userRow = (item: UserItem): UserRow => rowProps.value.questions.get(item.key) ?? makeUserRow(item);
 
 defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 </script>
