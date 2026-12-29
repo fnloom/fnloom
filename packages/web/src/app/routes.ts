@@ -18,7 +18,7 @@ import { ContextBrowseQuery, ContextItemQuery } from '../context/logic/context.t
 import { GraphUrl } from '../graph/url.ts';
 import { DataSetsUrl, RecordsUrl, typeParts } from '../data/logic/data.ts';
 import { InboxFilter } from '../state/inbox.ts';
-import { NoticeVia, OPEN_KEY, VIA_KEY } from '../state/push-payload.ts';
+import { NOTICE_VIAS, OPEN_KEY, VIA_KEY, type NoticeVia } from '../state/push-payload.ts';
 import { REPLY_KEY, REPLY_PATH } from '../state/notice-push.ts';
 import { NEEDS_APPROVAL, queryParam } from '../state/query.ts';
 import { alsoParam } from '../runs/logic.ts';
@@ -159,6 +159,9 @@ const CHAT_QUERY = z.object({
   level: z.string(),
 }).partial();
 
+/** Which of a notification's links the inbox opens it by (`?via=`). */
+export const NoticeViaSchema = z.enum(NOTICE_VIAS);
+
 /** Each page's query keys and the values they take; a page without an entry takes no query. */
 export const QUERIES = {
   /** Where to go after, and why a provider sign-in failed (the hub's redirect back says). */
@@ -167,7 +170,7 @@ export const QUERIES = {
   [ROUTES.session]: CHAT_QUERY,
   [ROUTES.turnTree]: CHAT_QUERY,
   /** The search and filter, and a notification to open (a push's click), by its main link or its second (`via=also`, a push's action). */
-  [ROUTES.inbox]: z.object({ q: z.string(), filter: InboxFilter, [OPEN_KEY]: NotificationId, [VIA_KEY]: NoticeVia }).partial(),
+  [ROUTES.inbox]: z.object({ q: z.string(), filter: InboxFilter, [OPEN_KEY]: NotificationId, [VIA_KEY]: NoticeViaSchema }).partial(),
   /** The notice to answer (a push's Reply, or a tap on an answerable notice). */
   [ROUTES.reply]: z.object({ [REPLY_KEY]: NotificationId }).partial(),
   [ROUTES.systems]: z.object({ pairing: PairingId, q: z.string() }).partial(),

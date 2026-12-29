@@ -10,8 +10,11 @@
  * mark at install (`OFFLINE_CACHE`), instead of the browser's error; it says "fnloom is updating" instead when a page
  * load shortly before was answered by the launcher's "updating" page (an update's short stop). Everything else (the API, sockets, files,
  * scripts) passes straight through.
+ *
+ * Its build is a few kilobytes and imports no shared chunk: what it imports (`push-payload.ts`, `notice-push.ts`,
+ * `offline.ts`) imports nothing at run time but `@fnloom/core/push`. `npm run web:budget` checks it.
  */
-import { ALSO_ACTION, clickedPath, pushTag, pushTargets, PushPayload } from '../src/state/push-payload.ts';
+import { ALSO_ACTION, clickedPath, pushTag, pushTargets, readPushPayload } from '../src/state/push-payload.ts';
 import { APP_ICON, handleNoticeClick, noticeClick, noticeShown } from '../src/state/notice-push.ts';
 import { OFFLINE_CACHE, OFFLINE_FILES, OFFLINE_PAGE, offlineFallback, type UpdatingSeen } from '../src/state/offline.ts';
 
@@ -42,9 +45,9 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  const parsed = PushPayload.safeParse(event.data?.json());
-  if (!parsed.success) { return; }
-  const payload = parsed.data;
+  // a push that isn't JSON, or isn't one the hub sent, is dropped
+  const payload = readPushPayload(() => event.data?.json());
+  if (payload === undefined) { return; }
   // a chat notice: its buttons, Reply, pictures and options
   const notice = noticeShown(payload);
   if (notice !== undefined) { event.waitUntil(self.registration.showNotification(notice.title, notice.options)); return; }

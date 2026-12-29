@@ -2,14 +2,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotificationId, SessionId } from '@fnloom/core';
 import { chatLinkPath, handleNoticeClick, noticeClick, noticeShown, replyPath, RESPOND_PATH } from './notice-push.ts';
-import { PushPayload } from './push-payload.ts';
+import type { PushPayload } from './push-payload.ts';
+import { PushPayloadSchema } from './push-schema.ts';
 
 const ID = NotificationId.parse('ntf_1');
 const SESSION = SessionId.parse('ses_1');
 
 /** A notice's push payload as the hub sends it. */
 function payload(notice: Record<string, unknown>, extra: Record<string, unknown> = {}): PushPayload {
-  return PushPayload.parse({ id: ID, title: 'Hub: Deploy waiting', body: 'Deploy 2.4?', reason: 'chat-notice', link: { session: SESSION }, notice: { inbox: true, actions: [], reply: false, ...notice }, ...extra });
+  return PushPayloadSchema.parse({ id: ID, title: 'Hub: Deploy waiting', body: 'Deploy 2.4?', reason: 'chat-notice', link: { session: SESSION }, notice: { inbox: true, actions: [], reply: false, ...notice }, ...extra });
 }
 
 describe('showing a chat notice', () => {
@@ -34,7 +35,7 @@ describe('showing a chat notice', () => {
     const deviceOnly = noticeShown(payload({ inbox: false }, { link: { session: SESSION, open: { run: 'run_9' } } }));
     expect(deviceOnly?.options.data).toMatchObject({ link: '/chat/ses_1?run=run_9' });
     // a plain push is no notice
-    expect(noticeShown(PushPayload.parse({ id: ID, title: 't', body: 'b', reason: 'message', link: { session: SESSION } }))).toBeUndefined();
+    expect(noticeShown(PushPayloadSchema.parse({ id: ID, title: 't', body: 'b', reason: 'message', link: { session: SESSION } }))).toBeUndefined();
   });
 
   it('opens a run or resource over the chat', () => {

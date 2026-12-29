@@ -18,6 +18,10 @@ import { z } from 'zod';
 import { ActorId, MessageId, NotificationId, QualifiedName, RunId, SessionId, Timestamp } from './primitives.ts';
 import { ResourceUri } from './resources.ts';
 import { TimeOfDay } from './update-control.ts';
+import { NOTIFY_REPLY_ACTION } from './push.ts';
+
+// the Reply button's id is in the worker-safe leaf (`@fnloom/core/push`); the barrel still exports it from here
+export { NOTIFY_REPLY_ACTION };
 
 /** The fn. */
 export const NOTIFY_ME_FN = QualifiedName.parse('hub/notify_me');
@@ -40,8 +44,6 @@ export const NOTIFY_ME_ACTION_TITLE_MAX = 24;
 export const NOTIFY_ME_REPLY_MAX = 2_000;
 /** The longest tag. */
 export const NOTIFY_ME_TAG_MAX = 64;
-/** The action id a notice's Reply button has (an agent's buttons may not use it). */
-export const NOTIFY_REPLY_ACTION = 'reply';
 /** The element the model reads a message sent from a notice in. */
 export const NOTIFIED_MESSAGE_TAG = 'via_notification';
 

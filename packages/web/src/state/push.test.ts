@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { faviconHref, faviconSvg, showFavicon } from '../app/favicon.ts';
 import { failingCaller, fakeApi, fakePush } from '../test/fakes.ts';
-import { OPEN_KEY, PushPayload, pushOpenPath } from './push-payload.ts';
+import { OPEN_KEY, pushOpenPath } from './push-payload.ts';
+import { PushPayloadSchema as PushPayload } from './push-schema.ts';
 import { PushStore } from './push.ts';
 
 describe('PushStore', () => {
