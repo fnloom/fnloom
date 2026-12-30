@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Building systems: typecheck, a self-contained server bundle, client renderers, the context folder check and the bundle scan. Shared by the CLI and fs.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./files": "./src/files.ts"
   },
   "dependencies": {
     "@aeye/gin": "^0.18.3",

@@ -25,7 +25,7 @@
  * this computer only), `FNLOOM_DESKTOP_UPDATES=off`.
  */
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -43,7 +43,8 @@ import { HIDDEN_ARG, setLinuxAutostart } from './login-item.ts';
 import { rememberRoot, shouldAskRoot } from './first-run.ts';
 import { pickPort, portMovedNotice } from './ports.ts';
 import type { ServiceConfig } from './service-config.ts';
-import { chooseDataFolder, dataFolder, dataFolderNote, resolveRuntime, rootFolder } from './runtime.ts';
+import { appendLog as writeLog, killTree } from './proc.ts';
+import { appRuntime, chooseDataFolder, dataFolder, dataFolderNote, resolveRuntime, rootFolder } from './runtime.ts';
 import { SettingsStore, type StartWith } from './settings.ts';
 import { localSignIn } from './sign-in.ts';
 import { BuildInfo, UpdateChecker, updatePolicy, type UpdatePolicy } from './updates.ts';
@@ -73,8 +74,12 @@ function run(): void {
   // an earlier ~/.harness beside ~/.fnloom: said once, at start
   const dataNote = dataFolderNote(chooseDataFolder(settings.value.local.data, env));
   if (dataNote !== undefined) { writeLog(logFile, `${new Date().toISOString()} app ${dataNote}`); }
-  const runtime = resolveRuntime({ packaged: app.isPackaged, resources: process.resourcesPath, repository: REPOSITORY, platform: process.platform, env, data: dataFolder(settings.value.local.data, env) });
+  const runtimeContext = { packaged: app.isPackaged, resources: process.resourcesPath, repository: REPOSITORY, platform: process.platform, env };
+  /** The Node.js and CLI the app carries: the background service's program runs on it, and finds a newer runtime itself. */
+  const ownRuntime = appRuntime(runtimeContext);
   const hubData = (): string => dataFolder(settings.value.local.data, env);
+  /** What the hub runs with: a newer runtime a hub update installed in the data folder, else the app's; asked at each start. */
+  const runtime = (): Runtime => resolveRuntime({ ...runtimeContext, data: hubData() });
   const hubRoot = (): string => rootFolder(settings.value.local.root, env, app.getPath('documents'));
   const hubNetwork = (): boolean => (env['FNLOOM_DESKTOP_NETWORK'] ?? '').toLowerCase() !== 'off' && settings.value.local.network;
   // FNLOOM_DESKTOP_PORT: the port tried first while none is kept (the smoke test's own, away from a real app's)
@@ -91,7 +96,7 @@ function run(): void {
     try { settings.update((s) => ({ ...s, local: { ...s.local, port } })); } catch (error) { writeLog(logFile, `could not save the port: ${String(error)}`); }
   };
 
-  const background = makeBackground(runtime);
+  const background = makeBackground(ownRuntime);
 
   // ---- Windows Firewall: whether phones on this network can reach the hub (`firewall.ts`) ----
   const runCommand: RunCommand = (command, args) => new Promise((done) => {
@@ -106,7 +111,7 @@ function run(): void {
     if (process.platform !== 'win32' || !hubNetwork()) { firewall = undefined; pushState(); return; }
     // for the port the hub is on (or will take); a rule for a port it left doesn't let phones in
     const port = 'port' in local.state ? local.state.port : settings.value.local.port;
-    void firewallState(runtime.node, process.platform, runCommand, port).then((state) => { firewall = state; pushState(); });
+    void firewallState(runtime().node, process.platform, runCommand, port).then((state) => { firewall = state; pushState(); });
   }
   /** Keeping the rule (`keepFirewallRule`); one at a time. */
   let firewallKeeping = false;
@@ -120,7 +125,7 @@ function run(): void {
     if (firewallKeeping) { return true; }
     if (process.platform !== 'win32' || !hubNetwork() || (choice.wanted !== true && (choice.port === undefined || choice.port === port))) { return false; }
     firewallKeeping = true;
-    void keepFirewallRule(choice, { program: runtime.node, port, platform: process.platform, network: hubNetwork(), run: runCommand })
+    void keepFirewallRule(choice, { program: runtime().node, port, platform: process.platform, network: hubNetwork(), run: runCommand })
       .then((kept) => {
         try { settings.update((s) => ({ ...s, local: { ...s.local, firewall: kept.choice } })); } catch (error) { writeLog(logFile, `could not save the firewall choice: ${String(error)}`); }
         if (kept.state !== undefined) {
@@ -204,7 +209,7 @@ function run(): void {
   function serviceConfig(service: BackgroundService, port: number): ServiceConfig {
     return {
       version: app.getVersion(),
-      runtime: app.isPackaged && process.platform === 'linux' && (env['APPIMAGE'] ?? '') !== '' ? 'beside-executable' : { ...runtime, node: service.layout.program[0] ?? runtime.node },
+      runtime: app.isPackaged && process.platform === 'linux' && (env['APPIMAGE'] ?? '') !== '' ? 'beside-executable' : { ...ownRuntime, node: service.layout.program[0] ?? ownRuntime.node },
       port,
       data: hubData(),
       root: hubRoot(),
@@ -625,7 +630,7 @@ function run(): void {
         // the hub's port (the front door's: http and https both); the one it will take when it isn't running yet
         const port = 'port' in local.state ? local.state.port : settings.value.local.port;
         if (port === undefined) { return { problem: 'Start the hub first, so its port is known.' }; }
-        firewall = await allowFirewall(runtime.node, port, runCommand);
+        firewall = await allowFirewall(runtime().node, port, runCommand);
         // the app's rule: moved with the hub when its port moves
         if (firewall === 'open') { settings.update((s) => ({ ...s, local: { ...s.local, firewall: { port } } })); }
         if (firewall !== 'open') { pushState(); return { problem: 'Windows didn’t add the rule. Allow it when Windows asks for permission, or add it in Windows Defender Firewall › Allow an app.' }; }
@@ -960,16 +965,6 @@ function fileUrl(path: string): string {
   return pathToFileURL(path).href;
 }
 
-/** End a process and everything it started. */
-function killTree(pid: number): void {
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-  } else {
-    // the hub leads its own process group (spawned detached), so this ends the systems it started too
-    try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
-  }
-}
-
 /** A log file's last lines (none when it doesn't read). */
 function logTail(file: string, lines: number): string[] {
   try {
@@ -980,11 +975,3 @@ function logTail(file: string, lines: number): string[] {
   }
 }
 
-/** Append a line to a log file, starting a new one past 5 MB. */
-function writeLog(file: string, line: string): void {
-  try {
-    mkdirSync(join(file, '..'), { recursive: true });
-    if (existsSync(file) && statSync(file).size > 5 * 1024 * 1024) { renameSync(file, `${file}.1`); }
-    appendFileSync(file, `${line}\n`);
-  } catch { /* logging never stops the app */ }
-}

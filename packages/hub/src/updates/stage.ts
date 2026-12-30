@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { artifactFileName, CurrentRuntime, RuntimeDescriptor, type ReleaseArtifact } from '@fnloom/core';
 import { z } from 'zod';
 import type { Fetcher } from './feed.ts';
+import { runtimeParts } from './installed-runtime.ts';
 import { unpackTarGzFile } from './tar.ts';
 
 /** The runtimes folder. */
@@ -305,16 +306,13 @@ export interface RuntimeLaunch {
   readonly web?: string;
 }
 
-/** Resolve a runtime's launch from its descriptor (the desktop layout when it names nothing). */
+/** Resolve a runtime's launch from its descriptor (the desktop layout when it names nothing; `installed-runtime.ts` reads it). */
 export function runtimeLaunch(path: string, fallbackNode: string = process.execPath, platform: NodeJS.Platform = process.platform): RuntimeLaunch {
   const d = readDescriptor(path);
-  const at = (p: string): string => resolve(path, p.replace(/\{root\}/g, path));
-  const bundled = platform === 'win32' ? join(path, 'node', 'node.exe') : join(path, 'node', 'bin', 'node');
-  const node = d.node !== undefined ? at(d.node) : existsSync(bundled) ? bundled : fallbackNode;
-  const pkg = join(path, 'fnloom');
-  const args = d.hub !== undefined ? d.hub.map((arg) => arg.replace(/\{root\}/g, path)) : [join(pkg, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(pkg, 'packages', 'hub', 'src', 'main.ts')];
-  const web = d.web !== undefined ? at(d.web) : existsSync(join(pkg, 'packages', 'web', 'dist')) ? join(pkg, 'packages', 'web', 'dist') : undefined;
-  return { version: d.version, node, args, env: d.env, ...(web === undefined ? {} : { web }) };
+  const parts = runtimeParts(path, d, { platform, fallbackNode });
+  // a fallback Node.js is given, so there always is one
+  if (parts === undefined) throw new Error('the runtime has no Node.js');
+  return { version: d.version, node: parts.node, args: parts.hub, env: d.env, ...(parts.web === undefined ? {} : { web: parts.web }) };
 }
 
 /** `runtimes/current.json`, if there is one. */

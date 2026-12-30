@@ -150,15 +150,32 @@ describe('signing in to the local hub', () => {
 describe('a runtime an update installed', () => {
   const files = (map: Record<string, string>) => ({ read: (path: string) => { const found = map[path]; if (found === undefined) throw new Error('missing'); return found; }, exists: (path: string) => path in map || path.endsWith('node.exe') || path.endsWith('harness.mjs') });
   const at = join('/d', 'runtimes', '1.1.0');
-  const current = JSON.stringify({ version: '1.1.0', path: at, manifestSha256: 'm', since: 1 });
-  it('is preferred when it is checked', () => {
-    const { read, exists } = files({ [join('/d', 'runtimes', 'current.json')]: current, [join(at, '.verified')]: JSON.stringify({ manifestSha256: 'm' }) });
-    expect(stagedRuntime('/d', 'win32', read, exists)).toEqual({ node: join(at, 'node', 'node.exe'), cli: join(at, 'fnloom', 'packages', 'cli', 'bin', 'harness.mjs'), path: [join(at, 'node')] });
+  const app = { node: join('/app', 'runtime', 'node', 'node.exe'), cli: join('/app', 'runtime', 'fnloom', 'packages', 'cli', 'bin', 'harness.mjs'), path: [join('/app', 'runtime', 'node')] };
+  /** A data folder whose checked runtime is 1.1.0, and the app's own package at `appVersion`. */
+  const installed = (appVersion: string, verified = 'm') => files({
+    [join('/d', 'runtimes', 'current.json')]: JSON.stringify({ version: '1.1.0', path: at, manifestSha256: 'm', since: 1 }),
+    [join(at, '.verified')]: JSON.stringify({ manifestSha256: verified }),
+    [join(at, 'runtime.json')]: JSON.stringify({ format: 1, version: '1.1.0' }),
+    [join('/app', 'runtime', 'fnloom', 'package.json')]: JSON.stringify({ version: appVersion }),
+  });
+  it('is preferred when it is checked and newer than the app', () => {
+    expect(stagedRuntime('/d', app, 'win32', installed('1.0.0'))).toEqual({ node: join(at, 'node', 'node.exe'), cli: join(at, 'fnloom', 'packages', 'cli', 'bin', 'harness.mjs'), path: [join(at, 'node')] });
+  });
+  it('is left alone once the app is as new or newer (an app update after a hub update)', () => {
+    expect(stagedRuntime('/d', app, 'win32', installed('1.1.0'))).toBeUndefined();
+    expect(stagedRuntime('/d', app, 'win32', installed('1.2.0'))).toBeUndefined();
+  });
+  it('is left alone when the version of the app itself cannot be read', () => {
+    const unreadable = installed('1.0.0');
+    const read = (path: string) => { if (path === join('/app', 'runtime', 'fnloom', 'package.json')) throw new Error('missing'); return unreadable.read(path); };
+    expect(stagedRuntime('/d', app, 'win32', { ...unreadable, read })).toBeUndefined();
+    expect(stagedRuntime('/d', app, 'win32', { ...unreadable, read: (path) => path.endsWith('package.json') ? '{}' : unreadable.read(path) })).toBeUndefined();
   });
   it('is left alone when it is not checked, missing, or the installed package itself', () => {
-    expect(stagedRuntime('/d', 'win32', files({ [join('/d', 'runtimes', 'current.json')]: current, [join(at, '.verified')]: JSON.stringify({ manifestSha256: 'other' }) }).read)).toBeUndefined();
-    expect(stagedRuntime('/d', 'linux', files({}).read)).toBeUndefined();
-    expect(stagedRuntime('/d', 'linux', files({ [join('/d', 'runtimes', 'current.json')]: JSON.stringify({ path: '' }) }).read)).toBeUndefined();
+    expect(stagedRuntime('/d', app, 'win32', installed('1.0.0', 'other'))).toBeUndefined();
+    expect(stagedRuntime('/d', app, 'linux', files({}))).toBeUndefined();
+    expect(stagedRuntime('/d', app, 'linux', files({ [join('/d', 'runtimes', 'current.json')]: JSON.stringify({ path: '' }) }))).toBeUndefined();
     expect(resolveRuntime({ packaged: false, resources: '', repository: '/src/fnloom', platform: 'linux', env: {}, data: '/nowhere' }).node).toBe('node');
   });
 });
+

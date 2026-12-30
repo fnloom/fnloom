@@ -6,11 +6,17 @@
  *
  * In development (`npm run desktop:dev`) the hub runs from this repository (`packages/cli/bin/harness.mjs`) on the
  * Node.js on PATH (`FNLOOM_DESKTOP_NODE` names another, `FNLOOM_DESKTOP_CLI` another CLI).
+ *
+ * A newer runtime a hub update installed in the data folder runs instead (`resolveRuntime`, through the one resolver in
+ * `@fnloom/hub/runtime`), and the data folder is chosen as the `fnloom` command chooses it.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { cliVersion, defaultDataFolder, installedRuntime, type DataFolderChoice } from '@fnloom/hub/runtime';
 import type { Runtime } from './local-hub.ts';
+
+export type { DataFolderChoice };
 
 export interface RuntimeContext {
   readonly packaged: boolean;
@@ -24,37 +30,27 @@ export interface RuntimeContext {
   readonly data?: string;
 }
 
-/** A field of a parsed JSON object, or undefined. */
-function field(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null && key in value ? Reflect.get(value, key) : undefined;
+/** How the resolver reads files (tests give their own). */
+export interface RuntimeFiles {
+  readonly read?: (path: string) => string;
+  readonly exists?: (path: string) => boolean;
 }
 
 /**
- * The runtime an update installed in the data folder (`runtimes/current.json`), when it is there and checked (its
- * `.verified` note names the same manifest): its own Node.js and CLI. Hub updates need no app update, signed or not.
+ * The runtime an update installed in the data folder (`runtimes/current.json`), when it is checked (its `.verified`
+ * note names the same manifest), carries its Node.js, and is newer than `own` (the app's runtime, whose version is its
+ * package's): its own Node.js and CLI. Hub updates need no app update, signed or not; an app update to a newer version
+ * runs that version (`@fnloom/hub/runtime` decides, as the CLI and `fnloom start` do).
  */
-export function stagedRuntime(data: string, platform: NodeJS.Platform, read: (path: string) => string = (path) => readFileSync(path, 'utf8'), exists: (path: string) => boolean = existsSync): Runtime | undefined {
-  try {
-    const current: unknown = JSON.parse(read(join(data, 'runtimes', 'current.json')));
-    const path = field(current, 'path');
-    if (typeof path !== 'string' || path === '') return undefined;
-    const verified: unknown = JSON.parse(read(join(path, '.verified')));
-    if (field(verified, 'manifestSha256') !== field(current, 'manifestSha256')) return undefined;
-    const nodeHome = join(path, 'node');
-    const windows = platform === 'win32';
-    const node = windows ? join(nodeHome, 'node.exe') : join(nodeHome, 'bin', 'node');
-    const cli = join(path, 'fnloom', 'packages', 'cli', 'bin', 'harness.mjs');
-    if (!exists(node) || !exists(cli)) return undefined;
-    return { node, cli, path: [windows ? nodeHome : join(nodeHome, 'bin')] };
-  } catch {
-    return undefined;
-  }
+export function stagedRuntime(data: string, own: Runtime, platform: NodeJS.Platform, files: RuntimeFiles = {}): Runtime | undefined {
+  const found = installedRuntime(data, { own: cliVersion(own.cli, files.read), platform, ...files });
+  if (found === undefined) return undefined;
+  // npm and npx sit beside its node
+  return { node: found.node, cli: found.cli, path: found.ownNode ? [dirname(found.node)] : [] };
 }
 
-/** The Node.js and CLI the local hub runs with. */
-export function resolveRuntime(context: RuntimeContext): Runtime {
-  const staged = context.data === undefined ? undefined : stagedRuntime(context.data, context.platform);
-  if (staged !== undefined) return staged;
+/** The Node.js and CLI the app itself carries (in development, the repository's), whatever an update installed. */
+export function appRuntime(context: RuntimeContext): Runtime {
   if (!context.packaged) {
     return {
       node: context.env['FNLOOM_DESKTOP_NODE'] ?? 'node',
@@ -73,11 +69,13 @@ export function resolveRuntime(context: RuntimeContext): Runtime {
   };
 }
 
-/** The hub's data folder, and a note when an earlier `~/.harness` is there but not used. */
-export interface DataFolderChoice {
-  readonly path: string;
-  /** Set when both `~/.fnloom` and `~/.harness` exist: the earlier folder, which stays where it is, unused. */
-  readonly unusedEarlier?: string;
+/**
+ * The Node.js and CLI the local hub runs with: a newer runtime an update installed in the data folder, else the app's
+ * own. Resolved again at each start, so a hub update made while the app runs is run by the next start.
+ */
+export function resolveRuntime(context: RuntimeContext): Runtime {
+  const own = appRuntime(context);
+  return (context.data === undefined ? undefined : stagedRuntime(context.data, own, context.platform)) ?? own;
 }
 
 /**
@@ -87,11 +85,7 @@ export interface DataFolderChoice {
 export function chooseDataFolder(chosen: string | undefined, env: Readonly<Record<string, string | undefined>>, home: string = homedir(), exists: (path: string) => boolean = existsSync): DataFolderChoice {
   const given = chosen ?? env['FNLOOM_DATA'];
   if (given !== undefined && given !== '') return { path: resolve(given) };
-  const now = join(home, '.fnloom');
-  const before = join(home, '.harness');
-  if (!exists(before)) return { path: now };
-  if (!exists(now)) return { path: before };
-  return { path: now, unusedEarlier: before };
+  return defaultDataFolder(home, exists);
 }
 
 /** The hub's data folder (`chooseDataFolder`'s path). */

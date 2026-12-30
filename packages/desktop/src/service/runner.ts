@@ -4,7 +4,8 @@
  * registers it), and it keeps this computer's hub running until it is asked to stop:
  *
  * - **Runs** `fnloom start` with the port, data folder, fs folder and network choice in the config file (read again
- *   at each start), the same command the app runs (`hub-command.ts`), and writes the hub's output to the app's hub
+ *   at each start), the same command the app runs (`hub-command.ts`), on a newer runtime a hub update installed in the
+ *   data folder when there is one (looked for at each start), and writes the hub's output to the app's hub
  *   log, where the app's "Show the hub's log" finds it.
  * - **Restarts** a hub that stopped on its own, waiting longer each time (5 s, doubling to a minute; back to 5 s once
  *   it has run for 2 minutes).
@@ -15,11 +16,12 @@
  *
  * The hub runs with an IPC channel, so if this program dies the hub stops too: none is left behind.
  */
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { hubArgs, hubEnv } from '../main/hub-command.ts';
-import { resolveRuntime } from '../main/runtime.ts';
+import { appendLog, eachLine, killTree as endTree } from '../main/proc.ts';
+import { resolveRuntime, stagedRuntime } from '../main/runtime.ts';
 import { PID_FRESH, parseServiceConfig, type ServiceConfig } from '../main/service-config.ts';
 
 const STOP_GRACE = 20_000;
@@ -72,14 +74,16 @@ function startHub(): void {
   restartTimer = undefined;
   if (stopping) { return; }
   try { config = readConfig(configFile ?? ''); } catch (error) { log('service', `the config file doesn't read, using the last one: ${String(error)}`); }
-  const runtime = config.runtime === 'beside-executable'
+  const app = config.runtime === 'beside-executable'
     ? resolveRuntime({ packaged: true, resources: join(dirname(process.execPath), 'resources'), repository: '', platform: process.platform, env: process.env })
     : config.runtime;
   // the app was removed (or moved) without turning this off: stop, without asking to be restarted
-  if (!existsSync(runtime.node) || !existsSync(runtime.cli)) {
-    log('service', `fnloom isn't at ${runtime.cli} any more; the background service stops. Open the fnloom app to set it up again, or turn it off there.`);
+  if (!existsSync(app.node) || !existsSync(app.cli)) {
+    log('service', `fnloom isn't at ${app.cli} any more; the background service stops. Open the fnloom app to set it up again, or turn it off there.`);
     process.exit(0);
   }
+  // a newer runtime a hub update installed in the data folder, looked for at each start
+  const runtime = stagedRuntime(config.data, app, process.platform) ?? app;
   mkdirSync(config.data, { recursive: true });
   mkdirSync(config.root, { recursive: true });
   const env = hubEnv(process.env, runtime.path, process.platform, config.network);
@@ -91,15 +95,8 @@ function startHub(): void {
     detached: process.platform !== 'win32',
   });
   child = hub;
-  const onLine = (stream: 'out' | 'err') => (chunk: Buffer | string) => {
-    for (const raw of chunk.toString().split(/\r?\n/)) {
-      // eslint-disable-next-line no-control-regex
-      const line = raw.replace(/\u001b\[[0-9;]*m/g, '');
-      if (line.trim() !== '') { log(stream, line); }
-    }
-  };
-  hub.stdout?.on('data', onLine('out'));
-  hub.stderr?.on('data', onLine('err'));
+  eachLine(hub.stdout, (line) => { log('out', line); });
+  eachLine(hub.stderr, (line) => { log('err', line); });
   let ended = false;
   const again = (why: string): void => {
     if (ended) { return; }
@@ -135,13 +132,7 @@ async function stop(why: string): Promise<void> {
 }
 
 function killTree(hub: ChildProcess): void {
-  const pid = hub.pid;
-  if (pid === undefined) { return; }
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-  } else {
-    try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
-  }
+  if (hub.pid !== undefined) { endTree(hub.pid); }
 }
 
 function readConfig(file: string): ServiceConfig {
@@ -163,10 +154,5 @@ function anotherRunner(pidFile: string): boolean {
 
 /** A line in the hub's log (the app's format), starting a new file past 5 MB. */
 function log(stream: string, line: string): void {
-  const file = config.log;
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    if (existsSync(file) && statSync(file).size > 5 * 1024 * 1024) { renameSync(file, `${file}.1`); }
-    appendFileSync(file, `${new Date().toISOString()} background ${stream} ${line}\n`);
-  } catch { /* logging never stops the hub */ }
+  appendLog(config.log, `${new Date().toISOString()} background ${stream} ${line}`);
 }

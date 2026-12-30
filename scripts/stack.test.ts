@@ -4,12 +4,12 @@
  * And the fs root `fnloom start` sets up is named after the folder it serves.
  */
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, parse, resolve, sep } from 'node:path';
 import { InstanceName, SystemName } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { bareEnv, fsConfig, instanceIn, keepWorker, rootNameOf, shared, stripsTypes, WORKER_PARKED_EXIT, workerSandbox, type Child, type SystemSeen } from './stack.ts';
+import { bareEnv, fsConfig, installedLaunch, instanceIn, keepWorker, rootNameOf, shared, stripsTypes, WORKER_PARKED_EXIT, workerSandbox, type Child, type SystemSeen } from './stack.ts';
 
 /** A pretend worker process: `exit(code)` ends it. */
 function fakeWorker(): Child & { exit(code: number): void } {
@@ -139,5 +139,30 @@ describe('the fs root fnloom start sets up', () => {
     expect(fsConfig(join(sep, 'w'), 'w', 'none').roots.map((r) => r.index)).toEqual(['none']);
     expect(fsConfig(join(sep, 'w'), 'w', 'on-read').roots.map((r) => r.index)).toEqual(['on-read']);
     expect(fsConfig(join(sep, 'w')).roots.map((r) => r.index)).toEqual(['all']);
+  });
+});
+
+describe('installedLaunch', () => {
+  /** A data folder whose current runtime is `version`, checked. */
+  const dataWith = (version: string): { data: string; path: string } => {
+    const data = mkdtempSync(join(tmpdir(), 'fnloom-stack-runtime-'));
+    const path = join(data, 'runtimes', version);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'runtime.json'), JSON.stringify({ format: 1, version, node: process.execPath, hub: ['{root}/hub.mjs'] }));
+    writeFileSync(join(path, '.verified'), JSON.stringify({ manifestSha256: 'm-1' }));
+    writeFileSync(join(data, 'runtimes', 'current.json'), JSON.stringify({ version, path, manifestSha256: 'm-1', since: 1 }));
+    return { data, path };
+  };
+
+  it('starts the hub from an installed runtime as new as this package or newer, never an older one', () => {
+    const logged: string[] = [];
+    const log = (event: string): void => { logged.push(event); };
+    const newer = dataWith('2.0.0');
+    expect(installedLaunch(newer.data, '1.0.0', log)).toMatchObject({ version: '2.0.0', node: process.execPath, args: [`${newer.path}/hub.mjs`] });
+    expect(installedLaunch(newer.data, '2.0.0', log)?.version).toBe('2.0.0');
+    // updated by hand past it (npm install -g): this package's own hub runs, and the log says why
+    expect(installedLaunch(newer.data, '2.1.0', log)).toBeUndefined();
+    expect(logged).toEqual(['launcher.runtime.older']);
+    expect(installedLaunch(mkdtempSync(join(tmpdir(), 'fnloom-stack-runtime-')), '1.0.0', log)).toBeUndefined();
   });
 });

@@ -24,6 +24,16 @@ same version.
   run and every run above it add up in the database, in one go. A run settling is charged and gets its new status in
   the same step, so a settle that fails part way is never charged twice, and resuming or continuing a run keeps a charge
   that lands meanwhile.
+- **The newer fnloom always runs.** After an update from **Settings › Updates**, installing a newer fnloom yourself
+  (`npm install -g`, or an update of the desktop app) runs that newer version; before, the version the hub had updated
+  itself to kept running. The desktop app and its background service look for an update at each start of the hub.
+- **Stopping the hub from the desktop app or its background service is quick after a hub update**: the stop reaches
+  the hub at once instead of waiting 20 seconds and ending it, and a hub is no longer left running if the app closes
+  unexpectedly.
+- **The desktop app no longer misses that the hub has started** when its output arrives in pieces, which made it wait
+  for its 6-minute timeout.
+- **`fnloom --help` and `fnloom mcp` start faster** (about 0.4 s and 1 s, from about 2.5 s): each command loads only
+  what it uses.
 
 ### Security
 

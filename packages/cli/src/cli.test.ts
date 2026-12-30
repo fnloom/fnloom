@@ -3,7 +3,8 @@ import { ActorId, InstanceName, LINK_PROTOCOL, MAIN_INSTANCE, PACKAGE_FORMAT, Sy
 import { readPackage, sealExport, unzip, zip } from '@fnloom/hub/package';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { COMMANDS, findCommand, helpText, runCli, usageOf } from './cli.ts';
+import { COMMAND_LIST, findCommand, helpText, runCli, usageOf } from './cli.ts';
+import { COMMANDS } from './commands.ts';
 import { command, optionsOf, parseCommand, UsageError, type HubOptions } from './command.ts';
 import { builtManifest, isExternal, isStale, readSystemJson } from '@fnloom/build';
 import { npmSpec, storePlacement, STORE_URL_HISTORY, storeIgnored } from './commands/install.ts';
@@ -49,6 +50,16 @@ describe('arguments', () => {
     expect(findCommand(['system', 'fly'])).toBeUndefined();
     expect(usageOf({ path: ['system', 'list'], usage: '' })).toBe('harness system list');
     for (const c of COMMANDS) { expect(helpText()).toContain(c.summary); }
+  });
+
+  it('lists each command as its own module says, in the same order, and loads only the one that runs', async () => {
+    // the list help and findCommand read is written out apart from the modules (so they load lazily): it must match them
+    expect(COMMAND_LIST.map((c) => c.path.join(' '))).toEqual(COMMANDS.map((c) => c.path.join(' ')));
+    for (const [i, entry] of COMMAND_LIST.entries()) {
+      const loaded = await entry.load();
+      expect(loaded).toBe(COMMANDS[i]);
+      expect({ path: entry.path, usage: entry.usage, summary: entry.summary }).toEqual({ path: loaded.path, usage: loaded.usage, summary: loaded.summary });
+    }
   });
 
   it('prints help, refuses unknown commands and bad usage, and reports failures', async () => {

@@ -4,10 +4,11 @@
  * without being told how), the premade systems this copy of the harness carries (`systems/` beside the CLI, in the
  * repository and in the published package alike), and the script that starts the stack (`scripts/start.ts`).
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { defaultDataFolder as chooseDefaultDataFolder } from '@fnloom/hub/runtime';
 import { z } from 'zod';
 
 /** The repository (or the installed package): this file is at `packages/cli/src/local.ts` in both. */
@@ -60,18 +61,15 @@ export function dataFolder(cwd: string, option: string | undefined, environment:
   return given === undefined || given === '' ? defaultDataFolder(home) : resolve(cwd, given);
 }
 
-/** `~/.fnloom`, or the `~/.harness` an earlier version made when only that one exists. */
+/** `~/.fnloom`, or the `~/.harness` an earlier version made when only that one exists (the choice the bin and the desktop app make too). */
 export function defaultDataFolder(home: string = homedir()): string {
-  const now = join(home, '.fnloom');
-  const before = join(home, '.harness');
-  return !existsSync(now) && existsSync(before) ? before : now;
+  return chooseDefaultDataFolder(home).path;
 }
 
 /** When both `~/.fnloom` and an earlier version's `~/.harness` exist: a line saying which one is used (`~/.fnloom`). */
 export function dataFolderNote(home: string = homedir()): string | undefined {
-  const now = join(home, '.fnloom');
-  const before = join(home, '.harness');
-  return existsSync(now) && existsSync(before) ? `Using ${now}; ${before} from an earlier version is there too, and is not used (move what you need, or start with --data ${before}).` : undefined;
+  const { path, unusedEarlier } = chooseDefaultDataFolder(home);
+  return unusedEarlier === undefined ? undefined : `Using ${path}; ${unusedEarlier} from an earlier version is there too, and is not used (move what you need, or start with --data ${unusedEarlier}).`;
 }
 
 /** The admin account saved in a data folder, if there is one and it reads. */

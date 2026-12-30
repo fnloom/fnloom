@@ -79,8 +79,9 @@ What it is on each computer, all for you only:
 | macOS | A LaunchAgent, `~/Library/LaunchAgents/com.fnloom.hub.plist`, kept running unless it was asked to stop. |
 | Linux | A systemd user service, `~/.config/systemd/user/fnloom-hub.service`, restarted if it fails. To have it run before you sign in (after a restart, say), run `loginctl enable-linger` once. Without systemd, an autostart entry (`~/.config/autostart/fnloom-hub.desktop`) starts it when you sign in. |
 
-The service runs the Node.js and fnloom inside the installed app, so it keeps working through updates: an update
-stops it while the files are replaced and starts it again after, and the app registers it again if the app moved.
+The service runs the Node.js and fnloom inside the installed app (or a newer version an update from **Settings ›
+Updates** put in your data folder), so it keeps working through updates: an update stops it while the files are
+replaced and starts it again after, and the app registers it again if the app moved.
 On a Mac or Linux, turn it off in the app before you delete the app.
 
 **Notifications** that need you (an approval, a question, a finished run) show as your computer's notifications while
@@ -645,10 +646,13 @@ nothing about your hub or its license, and offline everything keeps working with
   [--platforms linux-x64,win32-x64] [--since <version>]` fills such a folder, checking every file first. Installing
   from the app needs the hub to run under `fnloom start` or the desktop app; `fnloom update
   [status|check|install|rollback|restore]` does the same from a terminal.
-  The new version is kept in `runtimes` in your data folder, and `fnloom start` runs it from then on.
+  The new version is kept in `runtimes` in your data folder, and `fnloom start`, the `fnloom` command and the desktop
+  app run it from then on, until you install a newer fnloom yourself (`npm install -g`, or an update of the app): the
+  newer of the two always runs.
 - Check a system you made against a release before it comes out: `fnloom system check --against <version> [folder]`
   (`--json` for CI; exit code 1 when it wouldn't work, 2 for warnings with `--strict`).
 - Update by hand: stop it (Ctrl+C), `npm install -g fnloom@latest`, start it again. Your data folder stays as it is.
+  A version updated from the app stays in use only while it is newer than the one you installed.
 - Backups: the first time a new version starts, fnloom copies its database into `backups` in your data folder
   (`hub-<old version>-to-<new version>-<time>.sqlite`) before it changes anything. It keeps the newest 3 copies, and any
   from the last 14 days (`FNLOOM_BACKUP_KEEP`, `FNLOOM_BACKUP_DAYS`; `FNLOOM_BACKUPS=false` turns it off). To go back,
