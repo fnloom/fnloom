@@ -14,6 +14,7 @@ import type { FileSender, SessionEvents } from '../api.ts';
 import { ChatStore, type ChatDeps } from '../state/chat.ts';
 import type { Previews } from '../state/uploads.ts';
 import type { Recorder } from '../state/voice.ts';
+import type { Downloads } from '../state/transfer.ts';
 import { T0 } from '../../test/clock.ts';
 
 /** The clock every fixture is stamped from (7 Nov 2026, noon UTC). */
@@ -264,6 +265,11 @@ export function fakeChatApi() {
     setMyCompaction: fakeCaller<'setMyCompaction'>(({ value }) => Promise.resolve({ value, resolved: { ...compactionsView().settings, ...(value.threshold === undefined ? {} : { threshold: value.threshold }) } })),
     hubCompaction: fakeCaller<'hubCompaction'>(() => Promise.resolve({ value: {}, defaults: compactionsView().settings })),
     setHubCompaction: fakeCaller<'setHubCompaction'>(({ value }) => Promise.resolve({ value, defaults: compactionsView().settings })),
+    chatExport: fakeCaller<'chatExport'>(({ format }) => Promise.resolve(format === 'json'
+      ? { name: 'Plans.json', mime: 'application/json', text: '{"kind":"fnloom-chat"}\n', messages: 2 }
+      : { name: 'Plans.md', mime: 'text/markdown', text: '# Plans\n', messages: 2 })),
+    chatsExport: fakeCaller<'chatsExport'>((args) => Promise.resolve({ hash: 'e'.repeat(64), size: 2_048, mime: 'application/zip', url: '/_files/chats.zip', name: args?.sessions?.length === 1 ? 'Plans.zip' : 'fnloom chats 2026-11-07.zip', chats: args?.sessions?.length ?? 3, missingFiles: 0 })),
+    chatImport: fakeCaller<'chatImport'>(({ folder, archive }) => Promise.resolve({ source: 'chatgpt' as const, found: 3, imported: 2, skipped: 1, empty: 0, problems: [], folder: folder ?? 'From ChatGPT', archived: archive ?? true, newest: 'ses_imported' })),
     ...fakePickerApi(),
     ...fakeConnectionsApi(),
   };
@@ -317,6 +323,13 @@ export function fakeRecorder(allow = true): Recorder & { readonly started: numbe
   };
 }
 
+/** Where exports go in tests: what was saved from bytes and what was downloaded from a link, by name. */
+export function fakeDownloads(): Downloads & { readonly saved: Array<{ name: string; blob: Blob }>; readonly opened: Array<{ name: string; url: string }> } {
+  const saved: Array<{ name: string; blob: Blob }> = [];
+  const opened: Array<{ name: string; url: string }> = [];
+  return { saved, opened, save: (blob, name) => { saved.push({ name, blob }); }, open: (url, name) => { opened.push({ name, url }); } };
+}
+
 /** The chat store on fakes. */
 export function fakeChat(options: { api?: FakeChatApi; recorder?: Recorder | undefined } = {}) {
   const api = options.api ?? fakeChatApi();
@@ -324,8 +337,9 @@ export function fakeChat(options: { api?: FakeChatApi; recorder?: Recorder | und
   const userListeners = new Set<Parameters<ChatDeps['userEvents']>[0]>();
   const store = memoryStore();
   const sender = fakeSender();
+  const downloads = fakeDownloads();
   const deps: ChatDeps = {
-    api, sessionEvents: sessionEvents.subscribe, store, sender,
+    api, sessionEvents: sessionEvents.subscribe, store, sender, downloads,
     userEvents: (listener) => { userListeners.add(listener); return () => { userListeners.delete(listener); }; },
     clock: () => T0, client: () => ({ timeZone: 'UTC', locale: 'en', now: T0 }), me: (): ActorId | undefined => ActorId.parse(ME),
     recorder: () => options.recorder, previews: fakePreviews,
@@ -335,7 +349,7 @@ export function fakeChat(options: { api?: FakeChatApi; recorder?: Recorder | und
   };
   const chat = new ChatStore(deps);
   return {
-    chat, api, sessionEvents, store, sender,
+    chat, api, sessionEvents, store, sender, downloads,
     pushUser: (event: Parameters<Parameters<ChatDeps['userEvents']>[0]>[0]) => { for (const listener of userListeners) { listener(event); } },
   };
 }

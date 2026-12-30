@@ -116,6 +116,10 @@ export function chatApi(hub: Hub) {
     /** The chat settings policy as admins set it (Admin › Chat settings), and setting it. */
     chatSettingsPolicy: hub.caller('chatSettingsPolicy'),
     setChatSettingsPolicy: hub.caller('setChatSettingsPolicy'),
+    /** Chats in and out: one chat as Markdown or JSON, chats as a zip, and importing another app's export (`core/chat-transfer.ts`). */
+    chatExport: hub.caller('chatExport'),
+    chatsExport: hub.caller('chatsExport'),
+    chatImport: hub.caller('chatImport', { invalidates: [SESSIONS_TAG] }),
     hubCompaction: hub.caller('hubCompaction', { dedupe: true }),
     setHubCompaction: hub.caller('setHubCompaction'),
     ...pickerApi(hub),

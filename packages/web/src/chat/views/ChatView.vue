@@ -26,6 +26,7 @@ import RunDetails from '../components/RunDetails.vue';
 import SessionList from '../components/SessionList.vue';
 import SessionSettings from '../components/SessionSettings.vue';
 import ShortcutsDialog from '../components/ShortcutsDialog.vue';
+import ExportChatDialog from '../components/ExportChatDialog.vue';
 import TurnDetails from '../components/TurnDetails.vue';
 import TurnTree from '../components/TurnTree.vue';
 import type { SessionListHandle } from '../components/types.ts';
@@ -43,7 +44,7 @@ import ModelPicker from '../components/ModelPicker.vue';
 import SessionPeople from '../components/SessionPeople.vue';
 import { modelChoiceOf, modelLabel, modelPick, type ModelPick } from '../logic/session.ts';
 import { switchText } from '../logic/compaction.ts';
-import type { ActorId, ChatAccess, CompactionCheck, CompactionSettings, ModelChoice } from '@fnloom/core';
+import type { ActorId, ChatAccess, ChatExportFormat, CompactionCheck, CompactionSettings, ModelChoice } from '@fnloom/core';
 import CompareResults from '../components/CompareResults.vue';
 import type { CompareStore } from '../state/compare.ts';
 import { variantLetter, type VariantParam } from '../logic/compare.ts';
@@ -147,6 +148,19 @@ async function remove(): Promise<void> {
   if (!done) { toasts.error("Couldn't delete that chat", sessions.problem.value); return; }
   toasts.ok('Chat deleted');
   if (url.session.value === id) { url.go(undefined); }
+}
+
+/** Export chat: the dialog's open state, and exporting the chat open now as it says. */
+const exportOpen = ref(false);
+const exportTitle = computed(() => (url.session.value === undefined ? '' : (sessions.find(url.session.value)?.title ?? thread.value?.session.value?.title ?? 'this chat')));
+
+async function exportChat(format: ChatExportFormat, files: boolean): Promise<void> {
+  const id = url.session.value;
+  if (id === undefined) { return; }
+  const done = await chat.transfer.exportChat(id, format, files);
+  if (!done.ok) { return; }
+  exportOpen.value = false;
+  toasts.ok('Chat exported', done.value);
 }
 
 /** The list's state and moves, the same wherever it is drawn (its column, the drawer, the page on a phone). */
@@ -412,6 +426,7 @@ onBeforeUnmount(() => {
         @run="url.open('run', $event)" @llm="url.open('llm', $event)" @details="url.open('details', $event)" @tree="url.openTree($event)"
         @resource="url.open('resource', $event)" @panel="url.open('panel', $event)" @sessions="showSessions" @nav="layout.drawerOpen.value = true" @new-chat="create"
         @message="showMessage" @shortcuts="shortcutsOpen = true" @remove="url.session.value && askRemove(url.session.value)" @compare="url.openCompare($event)"
+        @export="exportOpen = true"
       />
       <SessionList v-else-if="phone" ref="list" class="home-list" v-bind="listBind" v-on="listOn" />
       <div v-else class="start" :class="{ split: compact }">
@@ -485,6 +500,7 @@ onBeforeUnmount(() => {
     </UiModal>
 
     <ShortcutsDialog v-model:open="shortcutsOpen" />
+    <ExportChatDialog v-model:open="exportOpen" :title="exportTitle" :busy="chat.transfer.exporting.busy.value" :problem="chat.transfer.exporting.problem.value" @export="exportChat" />
     <ConfirmDialog
       v-model:open="switchOpen" title="Compact before switching?" confirm="Compact and switch" :danger="false" :busy="thread?.compacting.value ?? false" data-testid="confirm-switch"
       :body="switching?.text ?? ''" @confirm="compactAndSwitch"

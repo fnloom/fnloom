@@ -99,6 +99,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   run: [id: RunId]; llm: [id: LlmInteractionId]; details: [turn: TurnId]; tree: [turn: TurnId]; resource: [uri: ResourceUri];
   panel: [panel: ChatPanel]; sessions: []; nav: []; newChat: []; message: [id: MessageId]; shortcuts: []; remove: []; debug: [on: boolean];
+  /** Export the chat (the menu's Export chat…). */
+  export: [];
   /** Open an A/B compare (a compared turn) over the chat. */
   compare: [turn: TurnId];
 }>();
@@ -738,6 +740,7 @@ function header(action: HeaderAction): void {
     case 'shortcuts': emit('shortcuts'); return;
     case 'archive': void archive(); return;
     case 'delete': emit('remove'); return;
+    case 'export': emit('export'); return;
     case 'debug': emit('debug', !props.debug); return;
     case 'compact': void compactNow(); return;
     case 'rename': return;

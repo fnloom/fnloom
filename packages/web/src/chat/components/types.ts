@@ -21,7 +21,7 @@ export interface RenderView<K extends RenderKind = RenderKind> {
 export type MessageAction = 'copy' | 'reply' | 'edit' | 'continue' | 'retry' | 'undo' | 'details' | 'tree' | 'link' | 'crawl' | 'helpful' | 'unhelpful';
 
 /** What the chat header's tools and overflow menu offer. */
-export type HeaderAction = 'rename' | 'tree' | 'undo' | 'settings' | 'people' | 'archive' | 'delete' | 'shortcuts' | 'debug' | 'compact';
+export type HeaderAction = 'rename' | 'tree' | 'undo' | 'settings' | 'people' | 'archive' | 'delete' | 'shortcuts' | 'debug' | 'compact' | 'export';
 
 /** One approval as the tray shows it. */
 export interface ApprovalView {

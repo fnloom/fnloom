@@ -2,7 +2,7 @@
 /**
  * The bar over the thread: the chats button (phones), the editable title, what the chat is doing, the people and
  * agents in it, whether it is still catching up after a reconnect, and its tools: the last turn's run tree, Undo, settings and an overflow menu (rename, archive,
- * shortcuts). On a phone it stays one row: the less-used tools move into the overflow menu instead of shrinking.
+ * export, shortcuts). On a phone it stays one row: the less-used tools move into the overflow menu instead of shrinking.
  * Someone a chat is shared with (`owner` false) gets no rename, settings, compact, archive or delete: those are its owner's.
  */
 import type { SessionStatus } from '@fnloom/core';
@@ -45,6 +45,7 @@ const overflow = computed<MenuItem<HeaderAction>[]>(() => (props.owner ? [
     { value: 'settings' as const, label: 'Chat settings', icon: 'settings' as const },
   ] : []),
   { value: 'compact', label: 'Compact now', icon: 'layers', disabled: !props.canCompact },
+  { value: 'export', label: 'Export chat…', icon: 'download' },
   { kind: 'separator' },
   { value: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?' },
   { value: 'debug', label: props.debug ? 'Leave debug mode' : 'Debug: show hidden messages', icon: 'code' },
@@ -56,6 +57,8 @@ const overflow = computed<MenuItem<HeaderAction>[]>(() => (props.owner ? [
     { value: 'undo' as const, label: 'Undo last turn', icon: 'undo' as const, disabled: !props.canUndo },
     { value: 'people' as const, label: 'People', icon: 'users' as const },
   ] : []),
+  { value: 'export', label: 'Export chat…', icon: 'download' },
+  { kind: 'separator' },
   { value: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?' },
   { value: 'debug', label: props.debug ? 'Leave debug mode' : 'Debug: show hidden messages', icon: 'code' },
 ]));

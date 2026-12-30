@@ -28,6 +28,7 @@ import ChatSuggestionsCard from '../admin/components/ChatSuggestionsCard.vue';
 import ModelWaitCard from '../admin/components/ModelWaitCard.vue';
 import NotifyMeSettingsCard from '../admin/components/NotifyMeSettingsCard.vue';
 import ChatNoticesCard from '../components/ChatNoticesCard.vue';
+import ChatTransferCard from '../components/ChatTransferCard.vue';
 import ThemePicker from '../components/ThemePicker.vue';
 import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
@@ -305,6 +306,7 @@ async function rename(name: string | null): Promise<void> {
             />
           </UiCard>
           <MySpendingCard />
+          <ChatTransferCard />
           <ExtensionSlot name="settings.account" />
         </div>
       </template>

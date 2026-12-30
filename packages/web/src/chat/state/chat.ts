@@ -34,6 +34,8 @@ import { sendFile, UploadQueue, type MarkedCopier, type Previews } from './uploa
 import { VisualHost } from './visuals.ts';
 import { RecordedDictation, SpeechDictation, StreamedDictation, VoiceStore, type DictationEngines, type PcmSource, type Recorder, type SpeechRecognizerFactory } from './voice.ts';
 import { CompactionSettingsStore } from './compaction-settings.ts';
+import { ChatTransferStore, type Downloads } from './transfer.ts';
+import { saveBlob, saveUrl } from '../../components/visuals/export.ts';
 
 /** What the chat is built from. */
 export interface ChatDeps {
@@ -60,6 +62,8 @@ export interface ChatDeps {
   readonly retry?: RetryPolicy;
   /** Whether the person can see the page (default the browser's page visibility): a thread catches up when it is back. */
   readonly looking?: PageLooking;
+  /** Where exported chats go (default: the browser saves them as files). */
+  readonly downloads?: Downloads;
 }
 
 /** How many sessions keep their thread in memory. */
@@ -131,6 +135,8 @@ export class ChatStore {
   readonly runs: Pick<ChatApi, 'startRun' | 'run' | 'undoTurn'>;
   /** Your own compaction settings and the admin's defaults (Settings). */
   readonly compactionSettings: CompactionSettingsStore;
+  /** Exporting chats and importing other apps' (Export chat, Settings › Account). */
+  readonly transfer: ChatTransferStore;
   /** Chat titles read for ids the list doesn't hold (a search pill's session), by id. */
   readonly #titles = shallowRef<ReadonlyMap<string, string>>(new Map());
   /** The ids already asked for (not reactive: asking happens while a view reads a title). */
@@ -158,6 +164,10 @@ export class ChatStore {
     this.capabilities = new CapabilitiesStore(deps.api, deps.userEvents);
     this.inspector = new Inspector(deps.api);
     this.compactionSettings = new CompactionSettingsStore(deps.api);
+    this.transfer = new ChatTransferStore({
+      api: deps.api, sender: deps.sender, downloads: deps.downloads ?? { save: saveBlob, open: saveUrl },
+      imported: () => { void this.sessions.load(); },
+    });
     this.types = new TypeLibrary((names) => deps.api.types.call({ names: [...names] }));
     this.viewPrefs = new ViewPrefsStore(deps.api, deps.store);
     this.chatPolicy = new ChatPolicyAdminStore(deps.api);
