@@ -16,7 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
-import { CHAT_EXPORT_KIND, CITE_MARKER, citeMarkersAsText, type ChatImportSource } from '@fnloom/core';
+import { CHAT_EXPORT_KIND, CHAT_EXPORT_VERSION, CITE_MARKER, ChatExport, citeMarkersAsText, type ChatExportHistory, type ChatImportSource } from '@fnloom/core';
 
 /** The largest export text read (a JSON string can't be much longer). */
 export const IMPORT_TEXT_MAX = 256 * 1024 * 1024;
@@ -45,7 +45,12 @@ export interface ImportedChat {
   readonly createdAt?: number;
   readonly updatedAt?: number;
   readonly messages: readonly ImportedMessage[];
+  /** A fnloom chat exported with its history (version 2): imported as the same chat (`restore.ts`), not only its words. */
+  readonly exported?: ChatExport & { readonly history: ChatExportHistory };
 }
+
+/** A file in an export zip by its path there, or undefined when the zip has none there (or the export isn't a zip). */
+export type ExportFile = (path: string) => Promise<Uint8Array | undefined>;
 
 /** What an export held. */
 export interface ParsedExport {
@@ -55,6 +60,8 @@ export interface ParsedExport {
   readonly chats: readonly ImportedChat[];
   /** Why the conversations that couldn't be read couldn't be. */
   readonly problems: readonly string[];
+  /** The files beside the conversations in an export zip (a fnloom zip's `files/`). */
+  readonly file: ExportFile;
 }
 
 /** An export that can't be imported at all, with why in words the person reads. */
@@ -285,11 +292,34 @@ export function claudeChat(value: unknown): ImportedChat {
 
 // ── fnloom ───────────────────────────────────────────────────────────────────
 
-/** One fnloom chat export: its people's and agent's messages, with their text (cites as `[n]`), reasoning and files. */
+/** What a fnloom export newer than this hub reads is told. */
+export function newerExport(version: number): string {
+  return `This chat was exported by a newer fnloom (export format ${String(version)}); this hub reads up to format ${String(CHAT_EXPORT_VERSION)}. Update the hub, then import it again.`;
+}
+
+/** A fnloom chat export with its history, read whole (every row checked against this hub's shapes), or why not. */
+function fullExport(value: unknown): ChatExport & { readonly history: ChatExportHistory } {
+  const parsed = ChatExport.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new Error(`its history can't be read (${issue === undefined ? 'not a chat export' : `${issue.path.join('.')}: ${issue.message}`})`);
+  }
+  const { history } = parsed.data;
+  if (history === undefined) throw new Error('it has no history');
+  return { ...parsed.data, history };
+}
+
+/**
+ * One fnloom chat export: its people's and agent's messages, with their text (cites as `[n]`), reasoning and files, and
+ * with its history (version 2) the whole export to restore. An export newer than this hub reads is refused.
+ */
 export function fnloomChat(value: unknown): ImportedChat {
   const exported = obj(value);
   const chat = obj(exported?.['chat']);
   if (exported === undefined || chat === undefined || !Array.isArray(exported['messages'])) throw new Error('it isn\'t a fnloom chat export');
+  const version = num(exported['version']) ?? 1;
+  if (version > CHAT_EXPORT_VERSION) throw new ImportRefused(newerExport(version));
+  const full = version >= 2 && exported['history'] !== undefined ? fullExport(value) : undefined;
   const messages: ImportedMessage[] = [];
   for (const raw of arr(exported['messages'])) {
     const message = obj(raw);
@@ -313,7 +343,10 @@ export function fnloomChat(value: unknown): ImportedChat {
   const joined = joinRuns(messages);
   const createdAt = num(chat['createdAt']);
   const updatedAt = num(chat['updatedAt']);
-  return { id: str(chat['id']) ?? contentId(chat['title'], joined.slice(0, 2)), title: titleOf(str(chat['title']), joined), ...(createdAt === undefined ? {} : { createdAt }), ...(updatedAt === undefined ? {} : { updatedAt }), messages: joined };
+  return {
+    id: str(chat['id']) ?? contentId(chat['title'], joined.slice(0, 2)), title: full?.chat.title ?? titleOf(str(chat['title']), joined),
+    ...(createdAt === undefined ? {} : { createdAt }), ...(updatedAt === undefined ? {} : { updatedAt }), messages: joined, ...(full === undefined ? {} : { exported: full }),
+  };
 }
 
 // ── reading the file ─────────────────────────────────────────────────────────
@@ -354,12 +387,21 @@ function isZip(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 }
 
-/**
- * An uploaded export's conversations: from a zip, every `conversations.json` (or `conversations-NNN.json`) in it, else
- * its one JSON file; from JSON, the conversations in it.
- */
+/** No files: an export that isn't a zip. */
+const NO_FILES: ExportFile = () => Promise.resolve(undefined);
+
+/** An uploaded export's conversations. */
 export async function readConversations(bytes: Uint8Array): Promise<unknown[]> {
-  if (!isZip(bytes)) return conversationsOf(parseJson(new TextDecoder('utf-8').decode(bytes), 'The file'));
+  return (await readExport(bytes)).conversations;
+}
+
+/**
+ * An uploaded export's conversations and the files beside them: from a zip, every `conversations.json` (or
+ * `conversations-NNN.json`) in it, else its one JSON file, or its JSON files when each is a fnloom chat (a zip of
+ * several chats); from JSON, the conversations in it.
+ */
+export async function readExport(bytes: Uint8Array): Promise<{ conversations: unknown[]; file: ExportFile }> {
+  if (!isZip(bytes)) return { conversations: conversationsOf(parseJson(new TextDecoder('utf-8').decode(bytes), 'The file')), file: NO_FILES };
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
@@ -367,19 +409,26 @@ export async function readConversations(bytes: Uint8Array): Promise<unknown[]> {
     throw new ImportRefused(`The zip can't be opened. ${NOT_AN_EXPORT}`);
   }
   const files = Object.values(zip.files).filter((f) => !f.dir);
-  let wanted = files.filter((f) => /(^|\/)conversations(-\d+)?\.json$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
-  if (wanted.length === 0) {
-    const json = files.filter((f) => f.name.toLowerCase().endsWith('.json'));
-    if (json.length !== 1) throw new ImportRefused(`There is no conversations.json in this zip. ${NOT_AN_EXPORT}`);
-    wanted = json;
-  }
+  const file: ExportFile = async (path) => {
+    const found = zip.file(path);
+    return found === null ? undefined : found.async('uint8array');
+  };
+  const wanted = files.filter((f) => /(^|\/)conversations(-\d+)?\.json$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
   const out: unknown[] = [];
-  for (const file of wanted) out.push(...conversationsOf(parseJson(await file.async('string'), file.name)));
-  return out;
+  if (wanted.length > 0) {
+    for (const one of wanted) out.push(...conversationsOf(parseJson(await one.async('string'), one.name)));
+    return { conversations: out, file };
+  }
+  const json = files.filter((f) => f.name.toLowerCase().endsWith('.json') && !f.name.startsWith('files/')).sort((a, b) => a.name.localeCompare(b.name));
+  if (json.length === 0) throw new ImportRefused(`There is no conversations.json in this zip. ${NOT_AN_EXPORT}`);
+  for (const one of json) out.push(...conversationsOf(parseJson(await one.async('string'), one.name)));
+  // several JSON files: only a zip of fnloom chats (each chat its own file)
+  if (json.length > 1 && (out.length === 0 || !out.every((c) => obj(c)?.['kind'] === CHAT_EXPORT_KIND))) throw new ImportRefused(`There is no conversations.json in this zip. ${NOT_AN_EXPORT}`);
+  return { conversations: out, file };
 }
 
 /** An export's conversations read into chats, each on its own. */
-export function parseConversations(conversations: readonly unknown[]): ParsedExport {
+export function parseConversations(conversations: readonly unknown[], file: ExportFile = NO_FILES): ParsedExport {
   const source = sourceOf(conversations);
   if (source === undefined) throw new ImportRefused(conversations.length === 0 ? 'This export holds no conversations.' : NOT_AN_EXPORT);
   const read = source === 'chatgpt' ? chatgptChat : source === 'claude' ? claudeChat : fnloomChat;
@@ -389,14 +438,17 @@ export function parseConversations(conversations: readonly unknown[]): ParsedExp
     try {
       chats.push(read(conversation));
     } catch (error) {
+      // a newer export than this hub reads is refused whole
+      if (error instanceof ImportRefused) throw error;
       const title = str(obj(conversation)?.['title']) ?? str(obj(conversation)?.['name']) ?? `Conversation ${String(index + 1)}`;
       problems.push(`“${title}” couldn't be read: ${error instanceof Error ? error.message : String(error)}.`);
     }
   });
-  return { source, found: conversations.length, chats, problems };
+  return { source, found: conversations.length, chats, problems, file };
 }
 
 /** An uploaded export's bytes read into chats. */
 export async function parseExport(bytes: Uint8Array): Promise<ParsedExport> {
-  return parseConversations(await readConversations(bytes));
+  const { conversations, file } = await readExport(bytes);
+  return parseConversations(conversations, file);
 }

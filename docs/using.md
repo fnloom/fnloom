@@ -283,10 +283,11 @@ To keep or share a chat, open its **⋯** menu and choose **Export chat…**:
 
 - **Markdown** is the conversation to read: each message under who wrote it and when (in UTC), with the files it held,
   the fns it used and its cites listed under it. What the chat hides (what the hub told the model, reasoning) stays out.
-- **JSON** is the whole chat: every message with all its parts, the people in it and a summary of each run its messages
-  name (the fn, its args, how it ended, what it cost). Import it into another hub to carry the chat over.
+- **JSON** is the whole chat, everything it shows: every message with all its parts, every fn card with its args,
+  result, status, cost and timing, approvals as they ended, the model calls behind each answer (the run tree and Details
+  views), subagents' chats, the people in it and what it cost. Import it, on this hub or another, and it is the same chat.
 - **Include attached files** downloads a zip instead: the chat as Markdown and JSON, with its files beside them, which
-  the Markdown links to.
+  the Markdown links to. Use the zip to move a chat to another hub with its pictures and files.
 
 Anyone a chat is shared with can export it too. An agent can do the same with `hub/chat_export` (for example, "export
 this chat as Markdown and save it to my notes folder").
@@ -306,6 +307,22 @@ controls › Export data; Claude: Settings › Privacy › Export data), then ch
 - ready to carry on: choose **Restore** in an archived one's **⋯** menu (an archived chat takes no messages), then send
   a message; the agent reads the conversation so far (compacting a long one first), and `hub/chat_search` finds its
   earlier messages by words and meaning.
+
+A fnloom chat's JSON (or its zip, or the zip of every chat) imports as the same chat, on this hub or another:
+
+- it looks the same: the same messages, times, reasoning, fn cards (status, args, results, costs, timing), approvals as
+  they ended, subagents' chats, run tree, Details and Detail levels, tables and widgets;
+- it is history only: nothing runs again and nothing is charged. Its cost shows as it was (the chat's cost line and each
+  card), but it isn't this hub's spend, so budgets and Admin › Spending leave it out. A call still running or an
+  approval still waiting when it was exported shows as cancelled or expired, and no fn of it can be undone;
+- your messages are yours; everyone else's show under their name, and the chat isn't shared with anyone. A fn, system
+  or agent this hub doesn't have still shows its cards as they were (a widget a missing system draws shows its plain
+  result instead); the chat goes on with its own agent if this hub has it, else the chat agent;
+- its files come from the zip; a JSON file alone brings only the files this hub already has (a file it can't get shows
+  by its name and size).
+
+An export from a newer fnloom is refused, saying so: update the hub, then import it again. An older JSON export
+(format 1, before chats exported their history) imports as its conversation only.
 
 Files the conversations held aren't in those exports, so they're named in the message instead (`[Attached: report.pdf]`);
 the text of a file attached in Claude is kept in its message, up to 20,000 characters. Importing the same export again,

@@ -393,6 +393,13 @@ export class HubCompactor {
     const active = session.compacted === undefined ? undefined : await this.#deps.store.table('compactions').get(session.compacted.compaction);
     const lastCallAt = warm?.startedAt;
     if (active?.tokensAfter !== undefined && (last === undefined || last.startedAt < active.createdAt)) return { tokens: active.tokensAfter, ...(lastCallAt === undefined ? {} : { lastCallAt }), ...typical };
+    if (last === undefined) {
+      // an imported chat (`chat-transfer.ts`) has no model calls of this hub's: its agent's newest recorded call says how big its prompt was
+      const [recorded] = (await this.#deps.store.table('llmInteractions').find({
+        where: { session: session.id, system: { exists: false }, status: 'done' }, order: [['queuedAt', 'desc']], limit: 1, unread: { request: { messages: [] }, response: undefined },
+      })).items;
+      if (recorded?.usage !== undefined) return { tokens: promptTokenCount(recorded.usage), ...typical };
+    }
     const tokens = last?.units.modality === 'chat' ? promptTokenCount(last.units) : 0;
     const output = last?.units.modality === 'chat' ? last.units.output : 0;
     // the chat's agent's last call, whose prompt (the same prefix a compaction's own request starts with) its provider may still have cached

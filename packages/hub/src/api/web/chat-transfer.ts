@@ -9,10 +9,11 @@ import { reject } from '@ayepi/core';
 import { chatTransferSlice, type Session } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { allRows } from '../../store/rows.ts';
-import { ChatExporter, safeFileName } from '../../chat/transfer/export.ts';
+import { ChatExporter, exportCosts, safeFileName } from '../../chat/transfer/export.ts';
 import { ChatImporter } from '../../chat/transfer/import.ts';
 import { ImportRefused } from '../../chat/transfer/sources.ts';
 import { mayGiveContent } from '../../resources/ownership.ts';
+import { resourceFiles } from '../../chat/files.ts';
 import type { HubReads } from '../reads.ts';
 import { visibleSession, type FullHandlers, type Viewer } from './access.ts';
 import type { authPlugin } from './auth.ts';
@@ -31,6 +32,12 @@ export function chatTransferPlugin(hub: HubServices, auth: ReturnType<typeof aut
   const importer = new ChatImporter({
     store: hub.store, bus: hub.bus, log: hub.log, clock: hub.clock, catalog: hub.catalog,
     read: (ref) => hub.api.content.read(ref, 0, ref.size),
+    // a restored chat's files: kept as the importer's, from the zip or what the importer may hand over of this hub's
+    files: {
+      content: hub.api.content,
+      keep: resourceFiles(() => hub.resources, () => hub.api.content),
+      mayGive: async (hash, actor) => mayGiveContent({ store: hub.store, content: hub.api.content, sees: async (uris) => (await hub.access.scope(actor)).seesUris(uris) }, hash, actor),
+    },
   });
   return plugin({ name: 'web.chatTransfer', spec: chatTransferSlice, requires: [auth] })
     .handlers((): FullHandlers<typeof chatTransferSlice> => ({
@@ -39,7 +46,7 @@ export function chatTransferPlugin(hub: HubServices, auth: ReturnType<typeof aut
         const sessions = data.sessions === undefined ? await ownChats(hub, user) : await Promise.all(data.sessions.map((id) => visibleSession(hub, id, user)));
         if (sessions.length === 0) throw reject(404, 'NO_CHATS', 'You have no chats to export yet.');
         const { content } = hub.api;
-        const { bytes, missingFiles } = await exporter.zip(sessions, { files: data.files === true, content });
+        const { bytes, missingFiles } = await exporter.zip(sessions, { files: data.files === true, content, ...await exportCosts(hub.store, user) });
         const ref = await content.put(bytes, 'application/zip');
         const one = sessions.length === 1 ? sessions[0] : undefined;
         const name = one === undefined ? `fnloom chats ${new Date(hub.clock()).toISOString().slice(0, 10)}.zip` : `${safeFileName(one.title)}.zip`;

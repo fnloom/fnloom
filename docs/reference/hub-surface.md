@@ -285,7 +285,7 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
   limit?: num{whole=true, min=1, max=200},
   /* session id */ session: text
 }` |
-| `hub/chat_export` | One of the person's chats exported as Markdown (the conversation to read: each message under who wrote it and when, with the files and fns it used named) or JSON (lossless: every message with all its parts, the people and a summary of each run): the file's name, type and text. | anyone who sees it | no (`read`) | the model and people | `obj{ session, format? … }` |
+| `hub/chat_export` | One of the person's chats exported as Markdown (the conversation to read: each message under who wrote it and when, with the files and fns it used named) or JSON (lossless: every message with all its parts, the people, a summary of each run, and the chat's whole history: its runs, approvals, model calls, subagents' chats and cost, which imports as the same chat): the file's name, type and text. | anyone who sees it | no (`read`) | the model and people | `obj{ session, format? … }` |
 | `hub/session_create` | Start a chat session for the person, with an agent and the systems it may use. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{
   agent?: text,
   systems?: or<list<text>, literal<text>{value="all"}>,

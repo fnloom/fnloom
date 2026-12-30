@@ -14,6 +14,7 @@
  * Run: npm run mock-hub -w @fnloom/web   (then `npm run dev -w @fnloom/web` with FNLOOM_PORT set to its port)
  */
 import { fixture } from './fixture.ts';
+import { mockChatExport, mockChatImport } from './mockTransfer.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -685,7 +686,9 @@ export function mockHub(options: MockHubOptions): MockHub {
       control: ({ data }) => chat.control(data.session, data.action, data.runs),
       controls: ({ data }) => chat.controls(data.session),
       // who is in a chat, by name: the one account owns it, and the chat agent answers
-      sessionPeople: ({ data }) => chat.session(data.session).participants.map((p) => (p.actor === owner()
+      sessionPeople: ({ data }) => chat.session(data.session).participants.map((p) => (chat.session(data.session).importedView?.people.some((one) => one.actor === p.actor) === true
+        ? { actor: p.actor, name: chat.session(data.session).importedView?.people.find((one) => one.actor === p.actor)?.name ?? 'Someone', role: p.role }
+        : p.actor === owner()
         ? { actor: p.actor, name: state.account?.user.name ?? MOCK_ADMIN.name, email: state.account?.user.email ?? MOCK_ADMIN.email, role: p.role }
         : p.actor === SHARED_BY.actor ? { actor: p.actor, name: SHARED_BY.name, email: 'nora@example.com', role: p.role } : { actor: p.actor, name: 'Agent', role: p.role })),
       background: ({ data }) => chat.background(data.run),
@@ -1047,9 +1050,16 @@ export function mockHub(options: MockHubOptions): MockHub {
       hubCompaction: ({ data }) => compaction.hubCompaction.call(data),
       setHubCompaction: ({ data }) => compaction.setHubCompaction.call(data),
       // chats in and out: the chat's test double (a Markdown or JSON file, a zip's link, an import of three conversations)
-      chatExport: ({ data }) => compaction.chatExport.call(data),
+      // a chat the mock holds exports as the hub exports it (JSON with its history), and such an export imports as the same chat
+      chatExport: ({ data }) => (data.format === 'json' && chat.sessions.has(data.session)
+        ? mockChatExport(chat, data.session, { id: owner(), name: state.account?.user.name ?? MOCK_ADMIN.name, email: state.account?.user.email ?? MOCK_ADMIN.email }, Date.now())
+        : compaction.chatExport.call(data)),
       chatsExport: ({ data }) => compaction.chatsExport.call(data),
-      chatImport: ({ data }) => compaction.chatImport.call(data),
+      chatImport: ({ data }) => {
+        const bytes = library.bytesOf(data.file.hash);
+        const restored = bytes === undefined ? undefined : mockChatImport(chat, bytes, { owner: owner(), folder: data.folder, archive: data.archive, now: Date.now() });
+        return restored ?? compaction.chatImport.call(data);
+      },
       searchDecisions: ({ data }) => searching.searchDecisions.call(data),
       setSearchDecision: ({ data }) => searching.setSearchDecision.call(data),
       imageEmbedding: ({ data }) => searching.imageEmbedding.call(data),

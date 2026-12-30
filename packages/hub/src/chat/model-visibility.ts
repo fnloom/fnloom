@@ -167,6 +167,9 @@ export async function chatModel(deps: ChatModelDeps, session: Session, names: Mo
     where: { session: session.id, purpose: { exists: false }, system: { exists: false }, status: 'done', interaction: { exists: true } }, order: [['startedAt', 'desc']], limit: 1,
   })).items;
   const interaction = newest?.interaction === undefined ? undefined : await store.table('llmInteractions').get(newest.interaction);
+  const last = newest === undefined
+    ? session.importedView?.lastCall ?? await recordedLast(store, session.id)
+    : { model: newest.model, provider: newest.provider, at: newest.startedAt, ...(interaction?.routedTo === undefined ? {} : { routedTo: interaction.routedTo }) };
   const next = explained === undefined ? undefined : {
     source: explained.source,
     ...(explained.model === undefined ? {} : { model: explained.model }),
@@ -177,8 +180,18 @@ export async function chatModel(deps: ChatModelDeps, session: Session, names: Mo
   return {
     shown: true,
     ...(next === undefined ? {} : { next }),
-    ...(newest === undefined ? {} : {
-      last: { model: newest.model, provider: newest.provider, at: newest.startedAt, ...(interaction?.routedTo === undefined ? {} : { routedTo: interaction.routedTo }) },
-    }),
+    ...(last === undefined ? {} : { last }),
   };
+}
+
+/**
+ * What an imported chat's agent last called (`chat-transfer.ts`): such a chat has no model calls of this hub's, so its
+ * newest recorded call of its agent says (a call of the agent's own, never a summary's or a system's).
+ */
+async function recordedLast(store: HubStore, session: SessionId): Promise<NonNullable<ChatModelView['last']> | undefined> {
+  const [call] = (await store.table('llmInteractions').find({
+    where: { session, system: { exists: false }, status: 'done' }, order: [['queuedAt', 'desc']], limit: 1, unread: { request: { messages: [] }, response: undefined },
+  })).items;
+  if (call === undefined) return undefined;
+  return { model: call.model, provider: call.provider, at: call.startedAt ?? call.queuedAt, ...(call.routedTo === undefined ? {} : { routedTo: call.routedTo }) };
 }

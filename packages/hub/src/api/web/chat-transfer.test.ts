@@ -156,24 +156,32 @@ describe('exporting chats', () => {
     expect(file.text).not.toContain('hidden from the chat');
   });
 
-  it('exports a chat as lossless JSON with its people and runs, which imports into a chat again', async () => {
+  it('exports a chat as lossless JSON with its people, runs and history, which imports as the same chat again', async () => {
     const { r, web, as, me } = await signedIn();
     const { session, run } = await ownChat(r, me);
     const file = await web.client.call('chatExport', { session: session.id, format: 'json' }, as);
     expect(file).toMatchObject({ name: 'Trip plan.json', mime: 'application/json' });
     const exported = ChatExport.parse(JSON.parse(file.text));
-    expect(exported).toMatchObject({ kind: CHAT_EXPORT_KIND, version: 1, chat: { id: session.id, title: 'Trip plan', owner: me, archived: false } });
+    expect(exported).toMatchObject({ kind: CHAT_EXPORT_KIND, version: 2, chat: { id: session.id, title: 'Trip plan', owner: me, archived: false } });
     expect(exported.people.map((p) => [p.name, p.role])).toEqual([['Admin', 'owner'], ['Chat', 'agent']]);
     expect(exported.messages).toHaveLength(3);
     expect(exported.messages[1]?.parts.map((p) => p.type)).toEqual(['reasoning', 'call', 'text', 'told']);
     expect(exported.runs).toEqual([{ id: run.id, fn: 'fs/read', status: 'done', args: { path: 'notes.md' }, outcome: { status: 'done', result: { text: 'Lisbon' } }, cost: 0.001, totalCost: 0.001, createdAt: 2_100, endedAt: 2_200 }]);
-    // and back in: a chat of its own, with the cite as a number
+    expect(exported.exportedBy).toBe(me);
+    expect(exported.history?.runs.map((r) => r.id)).toEqual([run.id]);
+    expect(exported.history?.files.map((f) => f.name)).toEqual(['notes.md']);
+    // and back in: the same chat, under fresh ids, its run a card of its own
     const back = await upload(r, web, as, 'Trip plan.json', 'application/json', new TextEncoder().encode(file.text));
     const result = await web.client.call('chatImport', { file: back }, as);
     expect(result).toMatchObject({ source: 'fnloom', imported: 1, folder: 'Imported' });
     const copy = await r.store.table('sessions').get(result.newest ?? session.id);
-    expect(copy).toMatchObject({ title: 'Trip plan', imported: `fnloom:${session.id}` });
-    expect(copy?.transcript).toEqual([{ role: 'user', content: 'Plan my trip, see\n\n[Attached: notes.md]' }, { role: 'assistant', content: 'Day one is Lisbon[1].' }]);
+    expect(copy).toMatchObject({ title: 'Trip plan', imported: `fnloom:${session.id}`, owner: me, archived: true, folder: 'Imported' });
+    const copied = (await r.store.table('messages').find({ where: { session: copy?.id ?? session.id }, order: [['createdAt', 'asc']], limit: 10 })).items;
+    expect(copied.map((m) => m.parts.map((p) => p.type))).toEqual([['text', 'file'], ['reasoning', 'call', 'text', 'told'], ['text']]);
+    const call = copied[1]?.parts[1];
+    expect(call?.type === 'call' && call.run !== run.id).toBe(true);
+    const copiedRun = call?.type === 'call' ? await r.store.table('runs').get(call.run) : undefined;
+    expect(copiedRun).toMatchObject({ fn: 'fs/read', status: 'done', session: copy?.id, cost: 0.001, outcome: { status: 'done', result: { text: 'Lisbon' } } });
   });
 
   it('zips chats with their files, the Markdown linking to them', async () => {

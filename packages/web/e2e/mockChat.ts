@@ -1211,6 +1211,25 @@ export class MockChat {
    * result and cost, or waiting for approval with a preview), the model calls behind it, and the answer, set `ago`
    * before now. Its runs and calls answer the run page, the tree and the inspectors as the mock's own do.
    */
+  /** Whether a turn is a story's (its tree shows its calls as told). */
+  isStoryTurn(turn: TurnId): boolean {
+    return this.#storyTurns.has(turn);
+  }
+
+  /**
+   * Take in a chat restored from an export (`mockTransfer.ts`): its chats, messages, runs, model calls, approvals and
+   * questions, settled as history; `stories` are the turns whose trees show their calls as told.
+   */
+  adopt(rows: { sessions: readonly Session[]; messages: readonly ChatMessage[]; runs: readonly Run[]; calls: readonly LlmInteraction[]; approvals: readonly Approval[]; handlers: readonly HandlerCall[] }, stories: readonly TurnId[]): void {
+    for (const session of rows.sessions) { this.sessions.set(session.id, session); this.messages.set(session.id, []); }
+    for (const message of [...rows.messages].sort((a, b) => a.createdAt - b.createdAt)) { this.messages.set(message.session, [...(this.messages.get(message.session) ?? []), message]); }
+    for (const run of rows.runs) { this.runs.set(run.id, run); }
+    for (const call of rows.calls) { this.calls.set(call.id, call); }
+    for (const approval of rows.approvals) { this.approvals.set(approval.id, { approval, resume: () => undefined }); }
+    for (const call of rows.handlers) { this.handlers.set(call.id, { call, answer: () => undefined }); }
+    for (const turn of stories) { this.#storyTurns.add(turn); }
+  }
+
   seedStory(story: MockStory): { session: SessionId; runs: RunId[]; turns: TurnId[] } {
     const now = this.#now();
     const chat = this.create(story.title);
