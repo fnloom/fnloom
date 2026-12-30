@@ -671,16 +671,7 @@ async function updatableHub(options: {
   });
   const control = new LauncherControl({ data: options.data, slot: hubs, log: options.log, ownVersion: options.own.version });
   await control.start(address);
-  // the runtime an update installed, when it is there, verified and not older than this package; else this package's own hub
-  const installed = readCurrent(options.data);
-  let launch: RuntimeLaunch | undefined;
-  if (installed !== undefined && installed.path !== '' && isVerified(installed.path, installed.manifestSha256)) {
-    if (!newerRuntime(installed.version, options.own.version, true)) {
-      options.log('launcher.runtime.older', { path: installed.path, version: installed.version, own: options.own.version });
-    } else {
-      try { launch = runtimeLaunch(installed.path); } catch (error) { options.log('launcher.runtime.unusable', { path: installed.path, error: String(error) }); }
-    }
-  }
+  const launch = installedLaunch(options.data, options.own.version, options.log);
   // a handover the launcher before this one was in the middle of is finished or undone first (`handover.json`)
   let adopted = false;
   for (const saved of left) {
@@ -693,6 +684,21 @@ async function updatableHub(options: {
   clearHandovers(options.data);
   if (!adopted) await hubs.start(launch, launch?.version ?? options.own.version);
   return { control, slot: hubs, door };
+}
+
+/**
+ * The runtime an update installed (`runtimes/current.json`), when it is there, verified and not older than this package
+ * (the same version too: it carries its own environment and web app); undefined runs this package's own hub. An older
+ * one stays unused after this package was updated by hand (`npm install -g`) past it.
+ */
+export function installedLaunch(data: string, own: string, log: (event: string, fields?: Record<string, unknown>) => void): RuntimeLaunch | undefined {
+  const installed = readCurrent(data);
+  if (installed === undefined || installed.path === '' || !isVerified(installed.path, installed.manifestSha256)) return undefined;
+  if (!newerRuntime(installed.version, own, true)) {
+    log('launcher.runtime.older', { path: installed.path, version: installed.version, own });
+    return undefined;
+  }
+  try { return runtimeLaunch(installed.path); } catch (error) { log('launcher.runtime.unusable', { path: installed.path, error: String(error) }); return undefined; }
 }
 
 /** Whether a process runs. */
