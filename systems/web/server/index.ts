@@ -1,10 +1,9 @@
 /**
  * The web system's server. Its parts sit behind these interfaces so tests run the implementation with fakes (a fake
  * `fetch`, DNS, browser and search): `SearchProvider` (Tavily), `PageSource` (fetching a URL, with rendering) and
- * `ContentUploads` (handing fetched bytes to the hub). `createWebImpl` wires them to the contract.
+ * `Renderers` (the headless browser). Fetched bytes go to the hub through each run's `ctx.files.upload`. `createWebImpl` wires them to the contract.
  */
 import type { ResolveOptions, ResourceRegistry } from '@aeye/resources';
-import type { ContentRef } from '@fnloom/core';
 import type { ConfigOf, TypesOf } from '@fnloom/sdk';
 import type { RenderModeValue, SearchFoundValue, WebContract } from '../shared/index.ts';
 import type { ShotRequest, ShotTab } from './renderer.ts';
@@ -66,12 +65,6 @@ export interface PageSource {
    * (private addresses refused unless the settings allow them). Throws `WebProblem` as `fetch` does.
    */
   screenshot(url: string, settings: FetchSettings, shot: Omit<ShotRequest, 'url'>, signal?: AbortSignal): Promise<ShotTab>;
-}
-
-/** Hands fetched bytes to the hub for the run that fetched them. */
-export interface ContentUploads {
-  /** Upload bytes for the run whose signal this is; returns their ref. */
-  upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef>;
 }
 
 export { web } from '../shared/index.ts';

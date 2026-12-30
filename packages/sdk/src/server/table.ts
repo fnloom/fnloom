@@ -258,6 +258,7 @@ export class SystemTable {
   readonly runtimeProvider: string | undefined;
   /** The models the running system set for its runtime provider (`RunningSystem.models`). */
   #runtimeModels: readonly ProviderModelDecl[] = [];
+  #version = 0;
 
   constructor(contract: AnyContract, impl: ImplTable) {
     refuseOldEmbedders(`system ${contract.name}'s implementation`, impl);
@@ -293,7 +294,13 @@ export class SystemTable {
     return () => { this.#listeners.delete(listener); };
   }
 
+  /** Goes up on every runtime change (fns, types, patches, runtime models), so what is derived from the table can be kept until it moves. */
+  get version(): number {
+    return this.#version;
+  }
+
   #changed(): void {
+    this.#version += 1;
     for (const listener of [...this.#listeners]) { listener(); }
   }
 
@@ -304,6 +311,7 @@ export class SystemTable {
       if (decl.name in this.contract.defs.types) { throw new Error(`type ${decl.name} is part of ${this.contract.name}'s contract`); }
       this.#types.set(decl.name, decl);
     }
+    this.#version += 1;
   }
 
   /**

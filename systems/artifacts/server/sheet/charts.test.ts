@@ -14,7 +14,6 @@ import { artifacts } from '../../shared/index.ts';
 import { chartVisual, emptyWorkbook, readWorkbook, SHEET_CHARTS, SheetChart, sheetChartOptions, sheetChartProblem, sheetChartSpec, type Workbook } from '../../shared/sheet.ts';
 import { artifactsEnv } from '../env.ts';
 import { createArtifactsImpl } from '../impl.ts';
-import { RunUploads } from '../outputs.ts';
 import { setChart } from './ops.ts';
 
 /** A matcher for text holding a part, typed as what it stands in for. */
@@ -93,9 +92,8 @@ const DrawArgs = z.object({ spec: z.object({ visuals: z.array(z.object({ visual:
 
 describe('artifacts/sheet_chart', () => {
   it('takes the types and look, keeps them, and draws the sheet\'s picture with them', async () => {
-    const uploads = new RunUploads('.harness-test/artifacts-charts');
     const mermaid = { check: () => Promise.resolve({ ok: true as const, type: 'flowchart-v2' }) };
-    kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads }), { serve: { files: uploads.factory } });
+    kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid }));
     const running = kit;
     const drawn: unknown[] = [];
     running.hub.onCall = async (call) => {

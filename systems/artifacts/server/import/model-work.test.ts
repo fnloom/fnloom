@@ -12,7 +12,6 @@ import { z } from 'zod';
 import { artifacts, type ArtifactsConfigValue } from '../../shared/index.ts';
 import { artifactsEnv } from '../env.ts';
 import { createArtifactsImpl } from '../impl.ts';
-import { RunUploads } from '../outputs.ts';
 import { compileTypst } from '../render/offload.ts';
 import { runFileJob } from './jobs.ts';
 import { useFileJobs } from './offload.ts';
@@ -36,9 +35,8 @@ type Script = (forward: LlmForward) => string;
 
 /** Serve the system with one file to import and these models. */
 async function start(file: Uint8Array, script: Script, options: { models?: readonly HubModelInfo[]; config?: ArtifactsConfigValue; cost?: number } = {}): Promise<Kit> {
-  const uploads = new RunUploads('.harness-test/artifacts-pdf');
   const mermaid = { check: () => Promise.resolve({ ok: true as const, type: 'flowchart-v2' }) };
-  const running = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads }), { serve: { files: uploads.factory }, ...(options.config === undefined ? {} : { config: options.config }) });
+  const running = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid }), { ...(options.config === undefined ? {} : { config: options.config }) });
   kit = running;
   const kept = new Map<string, ContentRef>([['hub://resources/uploads/a.pdf', running.hub.put(file, 'application/pdf')]]);
   running.hub.onResource = (read) => {

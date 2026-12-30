@@ -13,7 +13,6 @@ import { detectSlots } from '../shared/slot-detect.ts';
 import { slotRows, slotTypes } from '../shared/slots.ts';
 import { artifactsEnv } from './env.ts';
 import { createArtifactsImpl } from './impl.ts';
-import { RunUploads } from './outputs.ts';
 import { checkValues } from './templates.ts';
 
 type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
@@ -25,9 +24,8 @@ const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
 
 /** The system, its Mermaid check answering that a diagram with a slot left in it doesn't parse. */
 async function start(): Promise<Kit> {
-  const uploads = new RunUploads('.harness-test/artifacts');
   const mermaid = { check: (source: string) => Promise.resolve(source.includes('{{') ? { ok: false as const, message: 'Parse error on line 2', line: 2 } : { ok: true as const, type: 'flowchart-v2' }) };
-  kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads }), { serve: { files: uploads.factory } });
+  kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid }));
   const running = kit;
   running.hub.onCall = async (call) => {
     await Promise.resolve();

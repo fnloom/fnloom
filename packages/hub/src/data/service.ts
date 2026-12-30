@@ -12,7 +12,7 @@
 import { ApiError, reject } from '@ayepi/core';
 import {
   ActorId, DataRecord, isRecordTarget, mintId, QualifiedName, RECORD_MOVED_ON, RecordId, recordVersionId, refsTo, untrustedHead,
-  type DataSetPage, type Json, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type RecordGet, type RecordPage,
+  type DataSetPage, type Json, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type RecordGet, type RecordPage, type RecordsGet,
   type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordUpdate, type RecordVersion, type RecordVersionsPage, type ResultColumn,
   type RecordVersionsQuery, type ResultTable, type Sort, type TypeRecord,
 } from '@fnloom/core';
@@ -219,6 +219,15 @@ export class StoreDataService implements DataService {
     const stored = await this.#stored(query.type, asker);
     const record = await this.#asAsker(this.#ownOnly(stored.type, asker), asker, () => this.#deps.store.table('records').get(query.id));
     return record === undefined || !this.#sees(record, stored, asker) ? undefined : record;
+  }
+
+  /** Several records of one type by id, in one read (`recordsGet`): the ones the asker sees, in the order asked. */
+  async getMany(query: RecordsGet, asker: DataAsker): Promise<DataRecord[]> {
+    const stored = await this.#stored(query.type, asker);
+    const ids = [...new Set(query.ids)];
+    const found = await this.#asAsker(this.#ownOnly(stored.type, asker), asker, () => this.#deps.store.table('records').find({ where: { id: { in: ids } }, limit: ids.length }));
+    const byId = new Map(found.items.filter((record) => this.#sees(record, stored, asker)).map((record) => [record.id, record]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
   async table(query: RecordTableQuery, asker: DataAsker): Promise<ResultTable> {

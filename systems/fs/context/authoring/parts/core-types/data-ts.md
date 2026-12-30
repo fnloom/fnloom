@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/data.ts."
 question: "Which core types does packages/core/src/data.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/data.ts."
 askedBy: "system"
-lastModified: "2026-12-29"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.decisions-ts"
 suggest: "none"
@@ -184,6 +184,85 @@ type RecordSave = {
   expect?: number | undefined;
   run?: string | undefined;
   owner?: string | undefined;
+};
+```
+
+#### <a id="core-recordsget"></a>`RecordsGet`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Several records of one type by id, in one call; the ones gone or not the asker's to see are left out of the answer.
+
+```ts
+type RecordsGet = {
+  type: `${string}/${string}`;
+  ids: string[];
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordsremove"></a>`RecordsRemove`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Remove several records of one type, in one call; the answer names the ones that were there.
+
+```ts
+type RecordsRemove = {
+  type: `${string}/${string}`;
+  ids: string[];
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordssave"></a>`RecordsSave`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Several saves of records of one type, in one call. Each is its own save: one refused leaves the others done.
+
+```ts
+type RecordsSave = {
+  type: `${string}/${string}`;
+  items: {
+    value: z.core.util.JSONType;
+    id?: string | undefined;
+    owner?: string | undefined;
+    expect?: number | undefined;
+  }[];
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordssaved"></a>`RecordsSaved`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Each save's outcome, in the order of the items: the saved record, or why it was refused.
+
+```ts
+type RecordsSaved = {
+  results: ({
+    record: {
+      id: string;
+      type: `${string}/${string}`;
+      value: z.core.util.JSONType;
+      title: string;
+      version: number;
+      createdAt: number;
+      updatedAt: number;
+      owner?: string | undefined;
+      updatedBy?: string | undefined;
+      updatedBySystem?: SystemName | undefined;
+      run?: string | undefined;
+    };
+  } | {
+    refused: {
+      code: string;
+      message: string;
+      status?: number | undefined;
+    };
+  })[];
 };
 ```
 

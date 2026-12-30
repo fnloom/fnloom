@@ -78,6 +78,13 @@ export interface Files {
   remove(path: string): Promise<void>;
   /** Upload to the hub so it can be attached or passed by ref. */
   share(path: string): Promise<ContentRef>;
+  /**
+   * Upload bytes the run has in memory (a fetched page, a rendered picture) to the hub, with their MIME type, for a
+   * ref to attach or pass on: `share` without a file on disk. In chunks the hub allows; stops with the run.
+   */
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef>;
+  /** The bytes of content the hub holds, by its ref, with their hash checked. Stops with the run. */
+  download(ref: ContentRef): Promise<Uint8Array>;
 }
 
 /** Reading resources. The hub routes each URI to the system that serves it. */
@@ -135,7 +142,33 @@ export interface Data {
   save<T>(type: StoredType<T>, value: T, options?: { readonly id?: RecordId; readonly expect?: number; readonly owner?: ActorId }): Promise<StoredRecord<T>>;
   /** Remove a record (its versions stay); false when there was none. */
   remove(type: StoredType<unknown>, id: RecordId): Promise<boolean>;
+  /**
+   * Several records of one type by id, in one call: a map from id to record, without the ones that are gone or not
+   * the asker's to see. Reading a page of ids this way is one hub call instead of one per id.
+   */
+  getMany<T>(type: StoredType<T>, ids: readonly RecordId[]): Promise<ReadonlyMap<RecordId, StoredRecord<T>>>;
+  /**
+   * Several saves of one type, in one call, each as `save` takes it. Each save is its own: one refused (its `expect`
+   * moved on, a value the type refuses) gives `{ ok: false, refused }` with the code and words `save` would have thrown
+   * with, and the others are still done. The outcomes come in the order of `items`.
+   */
+  saveMany<T>(type: StoredType<T>, items: readonly RecordSaveItem<T>[]): Promise<RecordSaveOutcome<T>[]>;
+  /** Remove several records of one type, in one call; gives the ids that were there. */
+  removeMany(type: StoredType<unknown>, ids: readonly RecordId[]): Promise<RecordId[]>;
 }
+
+/** One save of `ctx.data.saveMany`: the value, and the options `save` takes. */
+export interface RecordSaveItem<T> {
+  readonly value: T;
+  readonly id?: RecordId;
+  readonly expect?: number;
+  readonly owner?: ActorId;
+}
+
+/** How one save of `ctx.data.saveMany` went: the saved record, or why the hub refused it (`code` as `save` throws it, e.g. `RECORD_MOVED_ON`). */
+export type RecordSaveOutcome<T> =
+  | { readonly ok: true; readonly record: StoredRecord<T> }
+  | { readonly ok: false; readonly refused: { readonly code: string; readonly message: string; readonly status?: number | undefined } };
 
 /** Named types any system declared, from the hub. */
 export interface Types {

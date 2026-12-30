@@ -85,8 +85,6 @@ export interface ArtifactsDeps {
   readonly settings: ArtifactsSettings;
   /** Mermaid's parser. */
   readonly mermaid: { check(source: string): Promise<MermaidCheck> };
-  /** Uploads a run's bytes to the hub. */
-  readonly uploads: { upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef> };
   /** The runs people were asked about for their cost (only in memory when left out). */
   readonly spend?: SpendApprovals;
   /** Whether Chinese, Japanese and Korean can be drawn here (not looked at when left out). */
@@ -221,7 +219,7 @@ type WriteCtx = { readonly data: Data } & Pick<FnCtx<FnTypes>, 'emit' | 'run'>;
 
 /** What a write is, beyond a plain change: a new artifact imported or copied, or a revert to an older version. */
 /** What keeping files as resources needs of a run. */
-type KeepCtx = Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } };
+type KeepCtx = Pick<FnCtx<FnTypes>, 'signal' | 'log' | 'files'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } };
 
 /** Where each picture's copy is, by the picture's own uri, for those that were kept (`kept`: by the copy's name). */
 function copied(pictures: ReadonlyMap<string, Picture>, kept: ReadonlyMap<string, string>): Map<string, string> {
@@ -489,7 +487,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   function keptUnder(ctx: KeepCtx, id: string, pictures: readonly Picture[]): Promise<ReadonlyMap<string, string>> {
     return keepPictures(pictures, async (picture) => {
       try {
-        const content = await deps.uploads.upload(ctx.signal, picture.bytes, picture.mime);
+        const content = await ctx.files.upload(picture.bytes, picture.mime);
         return ResourceRecord.parse(await ctx.fns.importResource({ content, name: picture.id, path: outputPath(id) })).uri;
       } catch (error) {
         ctx.signal.throwIfAborted();
@@ -626,9 +624,9 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   /** Keep a long result as a resource under its artifact; undefined when it couldn't be kept. */
-  async function keepText(ctx: Pick<FnCtx<FnTypes>, 'signal' | 'log'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, id: string, text: string): Promise<string | undefined> {
+  async function keepText(ctx: Pick<FnCtx<FnTypes>, 'signal' | 'log' | 'files'> & { readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, id: string, text: string): Promise<string | undefined> {
     try {
-      const content = await deps.uploads.upload(ctx.signal, new TextEncoder().encode(text), 'application/json');
+      const content = await ctx.files.upload(new TextEncoder().encode(text), 'application/json');
       return ResourceRecord.parse(await ctx.fns.importResource({ content, name: `eval-${content.hash.slice(0, 12)}.json`, path: outputPath(id) })).uri;
     } catch (error) {
       ctx.signal.throwIfAborted();
@@ -713,7 +711,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   /** Ask about every page, section or slide of an artifact. */
   async function evalPages<O>(
     args: EvalArgsValue & { id: string },
-    ctx: EvalCtx & PipelineCtx & FnsCtx & { readonly data: Data; readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } } & Ending<PagesEval, O>,
+    ctx: EvalCtx & PipelineCtx & FnsCtx & Pick<FnCtx<FnTypes>, 'files'> & { readonly data: Data; readonly fns: { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } } & Ending<PagesEval, O>,
     work: { fn: 'doc_eval' | 'deck_eval'; kind: ArtifactKind; one: 'page' | 'section' | 'slide'; what: string; pictures: boolean; items: (source: string, outside: Outside) => Promise<PageItems | InputProblem> },
   ): Promise<O> {
     const { one } = work;
@@ -780,7 +778,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   const previews = new Recent<ReturnType<typeof toLiveHtml>>(30_000_000, ({ html }) => html.length);
 
   /** Make a file of an artifact, or find it kept already; keep it as a hub resource. A picture says how many pages its document has. */
-  async function keep(ctx: PipelineCtx & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made; drawn?: DrawnFacts } | { problem: string }> {
+  async function keep(ctx: PipelineCtx & Pick<FnCtx<FnTypes>, 'files'> & { data?: Data } & { fns: PipelineCtx['fns'] & { importResource(args: { content: ContentRef; name: string; path?: string }): PromiseLike<unknown> } }, record: AnyRecord, format: ExportFormat, options: { page?: number | undefined; width?: number | undefined; range?: string | undefined; sheet?: string | undefined; charts?: 'native' | 'picture' | undefined; markdown?: 'plain' | 'source' | undefined }): Promise<{ uri: string; name: string; mime: string; size: number; made?: Made; drawn?: DrawnFacts } | { problem: string }> {
     const value = record.value;
     const type = MIMES[format];
     // a document or deck with a widget, or a sheet picture with charts, is made again every time: its data is read now
@@ -811,7 +809,7 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
     const made = await make();
     if ('problem' in made) { return made; }
     if (!live && format === 'png') { void pictures.get(uri, () => Promise.resolve(factsOf(made))); }
-    const content = await deps.uploads.upload(ctx.signal, made.bytes, made.mime);
+    const content = await ctx.files.upload(made.bytes, made.mime);
     const imported = ResourceRecord.parse(await ctx.fns.importResource({ content, name, path: outputPath(record.id) }));
     return { uri: imported.uri, name, mime: made.mime, size: made.bytes.byteLength, made, drawn: factsOf(made) };
   }

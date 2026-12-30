@@ -20,7 +20,7 @@ import {
   type LlmForwardChunk, type LogLine, type Manifest, type ManifestPatch, type OutcomeWire, type PairingId, type QualifiedName,
   type StoreLease, type StoreLeaseId, type StoreMoveId, type StoreOpen, type StoreResult, type StoreRowsToken, type StoreSnapshotName, type StoreStatement, type StoreStatusReport,
   type PairingGrant, type PairingGrantRequest, type KindFnWire, type StartedRun, RunId, TurnId, type ResourceRead, type ResourceHit, type MentionResourceSearch, type FlagsAnswer, type ClaimsAnswer, type ArgsCheckAnswer, type MentionOption as WireMentionOption, type RunControl, type Section, type RunInfo, type RunRequest, type RunSettled, type StateOwner, type SystemLinkSpec, type TypeDefinitions, type UserInfo, ActorId, SystemName, type VaultReadRequest,
-  checkGinValue, EVENTS_FEATURE, REFS_FEATURE, EventView, type EmitEvent, type EmitResult, type EventId,
+  checkGinValue, DATA_BATCH_FEATURE, EVENTS_FEATURE, REFS_FEATURE, EventView, type EmitEvent, type EmitResult, type EventId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { g, parseValue } from '../gin.ts';
@@ -245,6 +245,11 @@ export interface FakeHubOptions {
    * contract that has them.
    */
   refs?: boolean;
+  /**
+   * Whether it answers the data batch endpoints (default true): its welcome names the `dataBatch` feature. False is a
+   * hub from before them: `ctx.data.getMany`, `saveMany` and `removeMany` go one record at a time.
+   */
+  dataBatch?: boolean;
 }
 
 /** An event the system emitted, as the fake hub stored it (or dropped it: `stored: false` and why). */
@@ -301,6 +306,8 @@ export class FakeHub {
   readonly typeRequests: Array<HubBody<'types'>['names']> = [];
   readonly controls: RunControl[] = [];
   readonly progress: Array<HubBody<'progress'>> = [];
+  /** The data calls it answered, by endpoint (`record`, `recordsSave`, …): how many hub calls a system made for its records. */
+  readonly dataCalls = new Map<string, number>();
   readonly allowed: Array<HubBody<'allow'>> = [];
   readonly undos: Array<HubBody<'undoWith'>> = [];
   /** The finished runs' results the system replaced (`ctx.updateResult`). */
@@ -503,9 +510,18 @@ export class FakeHub {
     this.systems.onClose((peer) => { if (this.#connected?.peer === peer) { this.#connected = undefined; } });
   }
 
-  /** The features its welcome names: `events` and `refs` unless turned off (an older hub). */
+  /** The features its welcome names: `events`, `refs` and `dataBatch` unless turned off (an older hub). */
   #features(): string[] {
-    return [...(this.#options.events === false ? [] : [EVENTS_FEATURE]), ...(this.#options.refs === false ? [] : [REFS_FEATURE])];
+    return [
+      ...(this.#options.events === false ? [] : [EVENTS_FEATURE]), ...(this.#options.refs === false ? [] : [REFS_FEATURE]),
+      ...(this.#options.dataBatch === false ? [] : [DATA_BATCH_FEATURE]),
+    ];
+  }
+
+  /** Count a data call by endpoint (`dataCalls`), then answer it. */
+  #counted<T>(endpoint: string, answer: () => T): T {
+    this.dataCalls.set(endpoint, (this.dataCalls.get(endpoint) ?? 0) + 1);
+    return answer();
   }
 
   /** The transport a system under test connects with. */
@@ -1144,11 +1160,14 @@ export class FakeHub {
           this.mentionSearches.push(data);
           return { hits: await this.onMentionResources(data) };
         },
-        records: ({ data }) => this.data.find(data),
-        record: ({ data }) => this.data.get(data),
-        recordTable: ({ data }) => this.data.table(data),
-        saveRecord: ({ data }) => this.data.save(data),
-        removeRecord: ({ data }) => this.data.remove(data),
+        records: ({ data }) => this.#counted('records', () => this.data.find(data)),
+        record: ({ data }) => this.#counted('record', () => this.data.get(data)),
+        recordTable: ({ data }) => this.#counted('recordTable', () => this.data.table(data)),
+        saveRecord: ({ data }) => this.#counted('saveRecord', () => this.data.save(data)),
+        removeRecord: ({ data }) => this.#counted('removeRecord', () => this.data.remove(data)),
+        recordsGet: ({ data }) => this.#counted('recordsGet', () => this.data.getMany(data)),
+        recordsSave: ({ data }) => this.#counted('recordsSave', () => this.data.saveMany(data)),
+        recordsRemove: ({ data }) => this.#counted('recordsRemove', () => this.data.removeMany(data)),
         vaultRead: ({ data }) => {
           this.vaultReads.push(data);
           const values = Object.fromEntries(data.names.flatMap((name) => { const value = this.vault.get(name); return value === undefined ? [] : [[name, value]]; }));

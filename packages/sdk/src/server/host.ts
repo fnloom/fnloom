@@ -499,6 +499,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     ready: (signal) => this.#hubWhenWelcomed(signal),
     now: () => this.#now(),
     limits: () => this.#limits,
+    features: () => this.#hubFeatures,
   };
 
   /** Send a log line; one the connection dropped under is kept for the next. */

@@ -22,7 +22,7 @@ import { QualifiedName, SystemName, Usd } from './primitives.ts';
  * - `connections`: `connectionUpdate`
  * - `settings`: `setting`
  * - `state`: `stateGet`, `stateSet`
- * - `data` (build 8): `records`, `record`, `recordTable`, `saveRecord`, `removeRecord`
+ * - `data` (build 8): `records`, `record`, `recordTable`, `saveRecord`, `removeRecord`, and their batches `recordsGet`, `recordsSave`, `recordsRemove`
  * - `runs`: `kindFns`, `startRun`, `notifyOwner` (outside any run: list the fns of its own kinds, start one as its
  *   owner, and tell that owner how it went). The review flags it: "Starts runs on its own, as the owners of its fns,
  *   and notifies them".

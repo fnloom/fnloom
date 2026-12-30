@@ -47,7 +47,7 @@ export const CAPABILITY_ENDPOINTS = {
   settings: ['setting'],
   state: ['stateGet', 'stateSet'],
   // build 8: served by the hub lane (the data system)
-  data: ['records', 'record', 'recordTable', 'saveRecord', 'removeRecord'],
+  data: ['records', 'record', 'recordTable', 'saveRecord', 'removeRecord', 'recordsGet', 'recordsSave', 'recordsRemove'],
   // starting its own kinds' fns as their owners, and telling those owners how they went (`ctx.runs`)
   runs: ['kindFns', 'startRun', 'notifyOwner'],
   // the vault's values, checked by the vault module itself (grants.vault, the run's person, hosts)
@@ -177,9 +177,10 @@ export class SystemGrantGuard {
         return own ?? await this.#model(link, grants, endpoint, parsed);
       }
       case 'types': return this.#types(link, body);
-      case 'records': case 'record': case 'recordTable': return this.#capability(grants, endpoint) ?? await this.#data(link, body, 'read');
-      case 'saveRecord': return this.#capability(grants, endpoint) ?? await this.#data(link, body, 'write');
-      case 'removeRecord': return this.#capability(grants, endpoint) ?? await this.#data(link, body, 'delete');
+      // a batch names one type and one run, so it is checked as one call of its kind
+      case 'records': case 'record': case 'recordTable': case 'recordsGet': return this.#capability(grants, endpoint) ?? await this.#data(link, body, 'read');
+      case 'saveRecord': case 'recordsSave': return this.#capability(grants, endpoint) ?? await this.#data(link, body, 'write');
+      case 'removeRecord': case 'recordsRemove': return this.#capability(grants, endpoint) ?? await this.#data(link, body, 'delete');
       default: return this.#capability(grants, endpoint);
     }
   }

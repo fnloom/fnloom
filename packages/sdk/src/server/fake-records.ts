@@ -6,11 +6,11 @@
  * ref says). The real hub keeps them in its database and searches them there, and checks refs to people, groups and
  * resources too; nothing here is a pattern for a system's own code.
  */
-import { reject } from '@ayepi/core';
+import { ApiError, reject } from '@ayepi/core';
 import {
   isRecordTarget, mintId, RECORD_MOVED_ON, recordVersionId, refsTo,
   type ActorId, type ColumnKind, type DataRecord, type Filter, type GinTypeDef, type Json, type ListQuery, type QualifiedName, type RecordGet, type RecordPage,
-  type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordVersion, type ResultColumn, type ResultTable, type RunId, type TypeDecl,
+  type RecordId, type RecordQuery, type RecordRemove, type RecordSave, type RecordsGet, type RecordsRemove, type RecordsSave, type RecordsSaved, type RecordStorage, type RecordTableQuery, type RecordVersion, type ResultColumn, type ResultTable, type RunId, type TypeDecl,
 } from '@fnloom/core';
 
 /** A stored type as the fake knows it: its declaration (with `records`). */
@@ -114,6 +114,30 @@ export class FakeRecords {
     this.records.set(record.id, record);
     this.#version(record, existing === undefined ? 'created' : 'updated', time);
     return record;
+  }
+
+  /** The batch read (`recordsGet`): the records found, in the order asked. */
+  getMany(body: RecordsGet): { records: DataRecord[] } {
+    return { records: [...new Set(body.ids)].flatMap((id) => this.get({ type: body.type, id, ...(body.run === undefined ? {} : { run: body.run }) }).record ?? []) };
+  }
+
+  /** The batch save (`recordsSave`): each save on its own, a refused one told with its code, as the hub does. */
+  saveMany(body: RecordsSave, time = Date.now()): RecordsSaved {
+    return {
+      results: body.items.map((item) => {
+        try {
+          return { record: this.save({ ...item, type: body.type, ...(body.run === undefined ? {} : { run: body.run }) }, time) };
+        } catch (error) {
+          if (!(error instanceof ApiError)) { throw error; }
+          return { refused: { code: error.code, message: error.message, status: error.status } };
+        }
+      }),
+    };
+  }
+
+  /** The batch removal (`recordsRemove`): the ids that were there. */
+  removeMany(body: RecordsRemove, time = Date.now()): { removed: RecordId[] } {
+    return { removed: [...new Set(body.ids)].filter((id) => this.remove({ type: body.type, id, ...(body.run === undefined ? {} : { run: body.run }) }, time).removed) };
   }
 
   remove(body: RecordRemove, time = Date.now()): { removed: boolean } {

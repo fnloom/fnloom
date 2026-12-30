@@ -121,6 +121,18 @@ describe('calls and modes', () => {
     expect(await refused(rig.grants.check(LINK, 'record', { type: 'database/owners', id: 'rec_1', run: peek.id }))).toBe('notes/peek declares the types it reads and writes, and database/owners is not among them');
   });
 
+  it('checks a record batch as one call of its kind: its type, its run\'s mode, the data capability', async () => {
+    await withGrants({ hub: ['data'] });
+    const reader = await runOf('read');
+    expect(await refused(rig.grants.check(LINK, 'recordsSave', { type: 'notes/note', items: [{ value: {} }], run: reader.id }))).toBe('notes/read is declared read and tried to save a notes/note record');
+    await rig.grants.check(LINK, 'recordsGet', { type: 'notes/note', ids: ['rec_1'], run: reader.id });
+    expect(await refused(rig.grants.check(LINK, 'recordsRemove', { type: 'notes/note', ids: ['rec_1'], run: (await runOf('write')).id }))).toContain('declared write and tried to remove');
+    const peek = await runOf('peek');
+    expect(await refused(rig.grants.check(LINK, 'recordsGet', { type: 'database/owners', ids: ['rec_1'], run: peek.id }))).toBe('notes/peek declares the types it reads and writes, and database/owners is not among them');
+    await withGrants({ hub: [] });
+    expect(await refused(rig.grants.check(LINK, 'recordsGet', { type: 'notes/note', ids: ['rec_1'] }))).toBe('it didn\'t declare the data capability, which recordsGet needs');
+  });
+
   it('lets a run ask for the types its fn declares and its own system’s, and no others', async () => {
     await withGrants({ hub: [] });
     const peek = await runOf('peek');

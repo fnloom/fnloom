@@ -347,7 +347,7 @@ describe('records changed elsewhere', () => {
     cleanup.push(() => opened.close());
     const index = new TaskStore(store);
     const value = { name: 'Edited on the Data page', state: 'open', board: 'rec_board', categories: ['ops'], priority: 'high', createdBy: { actor: 'act_tester', by: 'person' }, source: { how: 'made' }, due: '2026-12-20T00:00:00.000Z' };
-    const data = { get: () => Promise.resolve(undefined), find: () => Promise.resolve({ items: [] }), table: () => Promise.reject(new Error('unused')), save: () => Promise.reject(new Error('unused')), remove: () => Promise.resolve(false) };
+    const data = { get: () => Promise.resolve(undefined), find: () => Promise.resolve({ items: [] }), table: () => Promise.reject(new Error('unused')), save: () => Promise.reject(new Error('unused')), remove: () => Promise.resolve(false), getMany: () => Promise.resolve(new Map()), saveMany: () => Promise.reject(new Error('unused')), removeMany: () => Promise.resolve([]) };
     await onRecordChanged({ type: 'tasks/Task', id: 'rec_t1', change: 'saved', version: 3, value }, { store: index, data, now: () => NOW });
     expect(await index.row('rec_t1')).toMatchObject({ name: 'Edited on the Data page', priority: 'high', version: 3, due: Date.UTC(2026, 11, 20) });
     expect((await index.categoriesOf(['rec_t1'])).get('rec_t1')).toEqual(['ops']);

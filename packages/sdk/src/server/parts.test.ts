@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger, type LogRecord } from '@ayepi/log';
-import { InstanceName, LinkLimits, mintId, ResourceUri, type OutcomeWire } from '@fnloom/core';
+import { InstanceName, LinkLimits, mintId, ResourceUri, type ContentRef, type OutcomeWire } from '@fnloom/core';
 import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { fn } from '../fn.ts';
 import { g } from '../gin.ts';
 import { system } from '../system.ts';
@@ -68,6 +69,7 @@ describe('keys', () => {
 });
 
 describe('journal', () => {
+  const Line = z.object({ run: z.string() });
   const done: OutcomeWire = { status: 'done', result: 1 };
 
   it('remembers outcomes, keeping only the newest', async () => {
@@ -88,11 +90,43 @@ describe('journal', () => {
     expect(await new FileJournal(state, 10).get(run)).toEqual(done);
   });
 
-  it('rewrites the file to the newest entries when it grows past its size', async () => {
+  it('appends up to twice its size, then compacts to the newest entries by renaming a whole new file in', async () => {
     const state = await folder();
     const journal = new FileJournal(state, 2);
-    for (let i = 0; i < 5; i += 1) { await journal.put(mintId('run'), { status: 'done', result: i }); }
-    expect((await readFile(join(state, 'journal.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(2);
+    const [first, second, third, fourth, fifth] = [mintId('run'), mintId('run'), mintId('run'), mintId('run'), mintId('run')];
+    const lines = async (): Promise<string[]> => (await readFile(join(state, 'journal.jsonl'), 'utf8')).trim().split('\n');
+    for (const [i, run] of [first, second, third, fourth].entries()) { await journal.put(run, { status: 'done', result: i }); }
+    // no rewrite on every settled run once full: the file grows to twice the size first
+    expect(await lines()).toHaveLength(4);
+    await journal.put(fifth, { status: 'done', result: 4 });
+    expect((await lines()).map((l) => Line.parse(JSON.parse(l)).run)).toEqual([fourth, fifth]);
+    // the temporary file was renamed over the journal, not left behind
+    expect((await readdir(state)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    const reopened = new FileJournal(state, 2);
+    expect(await reopened.get(third)).toBeUndefined();
+    expect(await reopened.get(fifth)).toEqual({ status: 'done', result: 4 });
+  });
+
+  it('starts the next append on a fresh line after a torn one, so the new entry survives a restart', async () => {
+    const state = await folder();
+    const [first, second] = [mintId('run'), mintId('run')];
+    await new FileJournal(state, 10).put(first, done);
+    await writeFile(join(state, 'journal.jsonl'), `${await readFile(join(state, 'journal.jsonl'), 'utf8')}{"run":`, 'utf8');
+    await new FileJournal(state, 10).put(second, { status: 'done', result: 2 });
+    const reopened = new FileJournal(state, 10);
+    expect(await reopened.get(first)).toEqual(done);
+    expect(await reopened.get(second)).toEqual({ status: 'done', result: 2 });
+  });
+
+  it('counts lines already in the file toward compaction after a restart', async () => {
+    const state = await folder();
+    const before = new FileJournal(state, 2);
+    for (let i = 0; i < 4; i += 1) { await before.put(mintId('run'), { status: 'done', result: i }); }
+    const last = mintId('run');
+    await new FileJournal(state, 2).put(last, done);
+    const text = (await readFile(join(state, 'journal.jsonl'), 'utf8')).trim().split('\n');
+    expect(text).toHaveLength(2);
+    expect(text[1]).toContain(last);
   });
 });
 
@@ -255,6 +289,26 @@ describe('files', () => {
     expect(fileUri(join(base, 'x')).startsWith('file:///')).toBe(true);
   });
 
+  it('uploads bytes in memory and downloads by ref over the run\'s own transfer, with the run\'s signal', async () => {
+    const held = new LocalContent(1e6);
+    const signals: Array<AbortSignal | undefined> = [];
+    const content = {
+      upload: (bytes: Uint8Array, mime: string, signal?: AbortSignal) => { signals.push(signal); return Promise.resolve(held.put(bytes, mime)); },
+      download: (ref: ContentRef, signal?: AbortSignal) => {
+        signals.push(signal);
+        const chunk = held.chunk(ref, 0, ref.size);
+        return chunk === undefined ? Promise.reject(new Error('gone')) : Promise.resolve(new Uint8Array(Buffer.from(chunk, 'base64')));
+      },
+    };
+    const run = new AbortController();
+    const files = NodeFiles.at(await folder())({ content, signal: run.signal });
+    const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const ref = await files.upload(bytes, 'image/png');
+    expect(ref).toMatchObject({ mime: 'image/png', size: 7 });
+    expect(await files.download(ref)).toEqual(bytes);
+    expect(signals).toEqual([run.signal, run.signal]);
+  });
+
   it('names a fleet instance as the host of a file URI, and reads it back', () => {
     const laptop = InstanceName.parse('laptop');
     const uri = fileUri('/docs/a b.md', laptop);
@@ -308,5 +362,37 @@ describe('the manifest as it is now', () => {
     expect((await state.remove('extra')).remove).toEqual({ fns: ['extra'] });
     expect(() => { table.add('a', fn({ description: 'dup', args: g.obj({}), returns: g.text() }), undefined); }).toThrow();
     expect(splitMethod('Entry.reveal')).toEqual({ type: 'Entry', method: 'reveal' });
+  });
+
+  it('keeps the built manifest until the table, the instance or the client assets change', async () => {
+    const table = new SystemTable(tools, implTable<typeof tools.defs>({ fns: { a: { async run(_x, ctx) { return ctx.done('a'); } } } }));
+    let instance = InstanceName.parse('tools-1');
+    const state = new ManifestState(table, { version: '1' }, () => instance);
+    const first = await state.current();
+    // patches and hello read the manifest again and again: the same one comes back while nothing moved
+    expect(await state.current()).toBe(first);
+    expect((await state.remove('a')).hash).toBe(first.hash);
+    const version = table.version;
+    table.add('extra', fn({ description: 'Extra.', args: g.obj({}), returns: g.text() }), undefined);
+    expect(table.version).toBeGreaterThan(version);
+    const added = await state.current();
+    expect(added).not.toBe(first);
+    expect(added.fns.map((f) => f.name)).toEqual(['a', 'extra']);
+    table.setTypes([{ name: 'Row', description: 'A row.', def: { name: 'obj', props: {} }, display: { label: 'Row' }, methods: [] }], []);
+    const typed = await state.current();
+    expect(typed.types.map((t) => t.name)).toContain('Row');
+    expect(typed.hash).not.toBe(added.hash);
+    table.patch({ remove: { fns: ['extra'] } });
+    expect((await state.current()).fns.map((f) => f.name)).toEqual(['a']);
+    const patched = await state.current();
+    instance = InstanceName.parse('tools-2');
+    expect(await state.current()).not.toBe(patched);
+    const renamed = await state.current();
+    state.setClient({ entry: 'index.js', hash: 'a'.repeat(64), files: [] });
+    const withClient = await state.current();
+    expect(withClient).not.toBe(renamed);
+    expect(withClient.client?.hash).toBe('a'.repeat(64));
+    // the kept manifest is the one a fresh build would give
+    expect(withClient).toEqual(await new ManifestState(table, { version: '1', client: { entry: 'index.js', hash: 'a'.repeat(64), files: [] } }, () => instance).current());
   });
 });

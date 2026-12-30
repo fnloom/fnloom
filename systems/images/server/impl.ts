@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   Markup, RecordId, RecordVersionsPage, ResourceRecord, ResourceUri, hasPaint, markupNotes, jsonOf, type ContentRef, type ImageEstimate, type Json, type RunInfo, type UndoOutcome,
 } from '@fnloom/core';
-import { CallFailed, hub, isRecordMoved, parseValue, RECORD_MOVED_ON, type Data, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, hub, isRecordMoved, parseValue, RECORD_MOVED_ON, type Data, type Files, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
 import {
   ASPECT_SIZES, DEFAULT_ASK_OVER, draftMessage, draftName, draftPath, images, type BeforeValue, type FileValue, type HowValue, type ImageOrigin, type ImageValue, type ImageViewValue, type ImagesContract,
@@ -20,7 +20,6 @@ import {
 import type { ImagesSettings } from './env.ts';
 import { EXTENSIONS, drawsMarks, flattened, forModel, markedCopy, maskPng, maskPngWhite, moveMarkup, probe, transformed, type Picture, type TransformOp } from './pictures.ts';
 import { dollars, spendPreview, type SpendApprovals } from './spend.ts';
-import type { Transfers } from './uploads.ts';
 
 const { Image, SharedImage } = images.types;
 
@@ -36,8 +35,6 @@ export interface ImageModels {
 /** Everything the implementation is built from. */
 export interface ImagesDeps {
   readonly settings: ImagesSettings;
-  /** Moves a run's bytes to and from the hub. */
-  readonly transfers: Transfers;
   /** The runs proposed for their cost. */
   readonly spend: SpendApprovals;
   /** A run's image models; the hub's (`ctx.llm`) when absent. */
@@ -53,6 +50,8 @@ interface RunCtx extends Pick<FnCtx<FnTypes>, 'emit'> {
   readonly signal: AbortSignal;
   readonly run: RunInfo;
   readonly log: Log;
+  /** Moves the run's pictures to and from the hub's content store (`upload`, `download`). */
+  readonly files: Pick<Files, 'upload' | 'download'>;
 }
 
 /** A run's ctx that keeps pictures. */
@@ -270,7 +269,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
 
   /** Keep a picture as a version's hub resource (bytes already in the store pass `content`). */
   async function keepFile(ctx: KeepCtx, folder: string, version: number, picture: Picture, content?: ContentRef): Promise<FileValue> {
-    const ref = content ?? await deps.transfers.upload(ctx.signal, picture.bytes, picture.mime);
+    const ref = content ?? await ctx.files.upload(picture.bytes, picture.mime);
     const hash = createHash('sha256').update(picture.bytes).digest('hex').slice(0, 12);
     const name = `${String(version)}-${hash}.${EXTENSIONS[picture.mime] ?? 'png'}`;
     const kept = ResourceRecord.parse(await ctx.fns.importResource({ content: ref, name, path: `images/${folder}` }));
@@ -279,7 +278,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
 
   /** A picture a model made: its bytes read back from the store, and what it is. */
   async function madePicture(ctx: RunCtx, ref: ContentRef): Promise<Picture> {
-    const bytes = await deps.transfers.download(ctx.signal, ref);
+    const bytes = await ctx.files.download(ref);
     const probed = await probe(bytes);
     if ('problem' in probed) { throw new Error(`The model gave something that is not a picture (${probed.problem}).`); }
     return { bytes, mime: probed.mime === 'application/octet-stream' ? ref.mime : probed.mime, width: probed.width, height: probed.height };
@@ -288,7 +287,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
   /** A picture as an image model gets it: upright, no metadata, under the size limit, in the content store. */
   async function sent(ctx: RunCtx, picture: Picture): Promise<{ ref: ContentRef; picture: Picture }> {
     const ready = await forModel(picture, s.IMAGES_MAX_INPUT);
-    return { ref: await deps.transfers.upload(ctx.signal, ready.bytes, ready.mime), picture: ready };
+    return { ref: await ctx.files.upload(ready.bytes, ready.mime), picture: ready };
   }
 
   /** The common fields of a new image made in this run. */
@@ -507,7 +506,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
       }
     }
     const maskBytes = marks === undefined ? undefined : white ? await maskPngWhite(marks, main.picture.width, main.picture.height) : await maskPng(marks, main.picture.width, main.picture.height);
-    const mask = maskBytes === undefined ? undefined : await deps.transfers.upload(ctx.signal, maskBytes, 'image/png');
+    const mask = maskBytes === undefined ? undefined : await ctx.files.upload(maskBytes, 'image/png');
     const marked = marks !== undefined && (drawsMarks(marks) || hasPaint(marks)) ? (await sent(ctx, { ...source.picture, bytes: await markedCopy(source.picture, marks), mime: 'image/png' })).ref : undefined;
     const prompt = [
       request.prompt.trim(),
@@ -835,7 +834,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
       models: {
         async run(args, ctx) {
           // an edit is priced with a picture and a mask as an edit sends them (a tiny stand-in: estimates read sizes, not pixels)
-          const stand = args.edit === true ? await deps.transfers.upload(ctx.signal, await maskPng({ shapes: [{ id: 'p', kind: 'area', points: [[0.5, 0.5]] }] }, 8, 8) ?? new Uint8Array(), 'image/png') : undefined;
+          const stand = args.edit === true ? await ctx.files.upload(await maskPng({ shapes: [{ id: 'p', kind: 'area', points: [[0.5, 0.5]] }] }, 8, 8) ?? new Uint8Array(), 'image/png') : undefined;
           return ctx.done(await priceModels(ctx, args, stand));
         },
       },

@@ -35,8 +35,14 @@ export const EVENTS_FEATURE = 'events';
  * a hub that names it (the SDK's `manifestForHub`, `previewForHub`).
  */
 export const REFS_FEATURE = 'refs';
+/**
+ * The feature a hub names in its welcome when its link answers the data system's batch endpoints (`recordsGet`,
+ * `recordsSave`, `recordsRemove`). The SDK's `ctx.data.getMany`, `saveMany` and `removeMany` use them on such a hub,
+ * and one call per record on any other.
+ */
+export const DATA_BATCH_FEATURE = 'dataBatch';
 /** The features this code's hub has. */
-export const HUB_FEATURES = [EVENTS_FEATURE, REFS_FEATURE] as const;
+export const HUB_FEATURES = [EVENTS_FEATURE, REFS_FEATURE, DATA_BATCH_FEATURE] as const;
 
 /** The largest payload, encoded as JSON (bytes). Carry ids and short summaries, never bodies or secrets. */
 export const EVENT_PAYLOAD_MAX = 65_536;

@@ -7,7 +7,7 @@ summary: "Testing: reference: FakeHub."
 question: "What are the exact signatures and options of FakeHub?"
 when: "When code uses FakeHub and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.testing.reference"
 next: "fs/authoring.testing.reference.fakehuboptions"
 suggest: "none"
@@ -38,6 +38,8 @@ class FakeHub {
   readonly typeRequests: Array<HubBody<'types'>['names']>;
   readonly controls: RunControl[];
   readonly progress: Array<HubBody<'progress'>>;
+  /** The data calls it answered, by endpoint (`record`, `recordsSave`, …): how many hub calls a system made for its records. */
+  readonly dataCalls: Map<string, number>;
   readonly allowed: Array<HubBody<'allow'>>;
   readonly undos: Array<HubBody<'undoWith'>>;
   /** The finished runs' results the system replaced (`ctx.updateResult`). */

@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { artifacts, type ArtifactsConfigValue } from '../../shared/index.ts';
 import { artifactsEnv } from '../env.ts';
 import { createArtifactsImpl } from '../impl.ts';
-import { RunUploads } from '../outputs.ts';
 
 export type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
 
@@ -48,10 +47,9 @@ export interface EvalKitOptions { readonly models?: readonly HubModelInfo[]; rea
 
 /** Serve the system with models that answer by `rule`. */
 export async function evalKit(rule: Rule, options: EvalKitOptions = {}): Promise<EvalKit> {
-  const uploads = new RunUploads('.harness-test/artifacts-eval');
   const mermaid = { check: () => Promise.resolve({ ok: true as const, type: 'flowchart-v2' }) };
-  const impl = createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads, ...(options.cache === undefined ? {} : { cache: options.cache }) });
-  const kit = await testHub(artifacts, impl, { serve: { files: uploads.factory }, ...(options.config === undefined ? {} : { config: options.config }) });
+  const impl = createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, ...(options.cache === undefined ? {} : { cache: options.cache }) });
+  const kit = await testHub(artifacts, impl, { ...(options.config === undefined ? {} : { config: options.config }) });
   const calls: EvalCall[] = [];
   const handed: Handed[] = [];
   const made: EvalKit = { kit, calls, handed, rule };

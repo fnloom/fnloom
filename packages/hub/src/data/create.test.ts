@@ -90,6 +90,44 @@ describe('the data module on the system link', () => {
     await expect(built.services.find({ type: NOTE }, { actor: ADA, access: await r.hub.access.scope(ADA) })).resolves.toEqual({ items: [] });
   });
 
+  it('reads, saves and removes many records of a type in one call each, a refused save leaving the others done', async () => {
+    const { handlers } = await world();
+    const saved = shaped<{ results: Array<{ record?: { id: string; title: string; version: number }; refused?: { code: string; status?: number } }> }>(await handlers['recordsSave']?.(call({
+      type: NOTE, items: [{ value: { title: 'Tea' } }, { value: { title: 7 } }, { value: { title: 'Cake' } }],
+    })));
+    expect(saved.results.map((result) => result.record?.title ?? result.refused?.code)).toEqual(['Tea', expect.any(String), 'Cake']);
+    expect(saved.results[1]?.refused?.status).toBe(400);
+    const [tea, , cake] = saved.results.map((result) => result.record);
+    if (tea === undefined || cake === undefined) { throw new Error('not saved'); }
+    // in the order asked, a gone id left out, an id asked twice once
+    const read = shaped<{ records: Array<{ id: string }> }>(await handlers['recordsGet']?.(call({ type: NOTE, ids: [cake.id, 'rec_gone', tea.id, cake.id] })));
+    expect(read.records.map((record) => record.id)).toEqual([cake.id, tea.id]);
+    // a save over a record that moved on is refused with the single save's code
+    const again = shaped<{ results: Array<{ record?: { version: number }; refused?: { code: string; status?: number } }> }>(await handlers['recordsSave']?.(call({
+      type: NOTE, items: [{ id: tea.id, value: { title: 'Green tea' }, expect: 1 }, { id: cake.id, value: { title: 'Cheesecake' }, expect: 5 }],
+    })));
+    expect(again.results.map((result) => result.record?.version ?? result.refused?.code)).toEqual([2, 'RECORD_MOVED_ON']);
+    expect(again.results[1]?.refused?.status).toBe(409);
+    await expect(handlers['recordsRemove']?.(call({ type: NOTE, ids: [tea.id, 'rec_gone', tea.id] }))).resolves.toEqual({ removed: [tea.id] });
+    await expect(handlers['recordsGet']?.(call({ type: NOTE, ids: [tea.id, cake.id] }))).resolves.toEqual({ records: [expect.objectContaining({ id: cake.id })] });
+  });
+
+  it('reads a person-owned type in a batch as the single read does for the run\'s person, and refuses another system\'s run', async () => {
+    const { r, handlers, built } = await world();
+    const member = async (actor: ActorId) => ({ actor, access: { ...(await r.hub.access.scope(actor)), admin: false } });
+    const ada = await built.services.save({ type: DIARY, value: { title: 'Ada\'s' } }, await member(ADA));
+    const run = RunId.parse('run_ben');
+    await r.store.table('actors').insert({ id: BEN, kind: 'user', name: 'Ben', about: '', email: 'ben@example.com', role: 'member', createdAt: 1, disabled: false });
+    await r.store.table('runs').insert(makeRun({ id: run, fn: QualifiedName.parse('shop/add'), turn: 'trn_2', actor: BEN, status: 'running' }));
+    const ben = shaped<{ results: Array<{ record: { id: string } }> }>(await handlers['recordsSave']?.(call({ type: DIARY, items: [{ value: { title: 'Ben\'s' } }], run })));
+    const benId = ben.results[0]?.record.id ?? '';
+    const read = shaped<{ records: Array<{ id: string }> }>(await handlers['recordsGet']?.(call({ type: DIARY, ids: [ada.id, benId], run })));
+    const single = await Promise.all([ada.id, benId].map(async (id) => shaped<{ record?: { id: string } }>(await handlers['record']?.(call({ type: DIARY, id, run }))).record?.id));
+    expect(read.records.map((record) => record.id)).toEqual(single.filter((id) => id !== undefined));
+    expect(read.records.map((record) => record.id)).toContain(benId);
+    await expect(handlers['recordsGet']?.(call({ type: DIARY, ids: [benId], run }, OTHER_LINK))).rejects.toMatchObject({ status: 403 });
+  });
+
   it('acts as the person of the system\'s own run (its actor, with no turn kept), and refuses another system\'s run', async () => {
     const { r, handlers } = await world();
     const run = RunId.parse('run_ada');

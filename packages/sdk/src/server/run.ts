@@ -31,6 +31,7 @@ import type { AnyOutcome, OutcomeHelpers, RunTarget, RuntimeFnCtx, RuntimeKindCt
 import { adminNotices, decisions, fleets, fnSearch, proposals, resultUpdates } from './asks.ts';
 import { hubReach, runNotices } from './owner-runs.ts';
 import { NO_EVENTS, type SystemEvents } from './events.ts';
+import { CoalescedProgress } from './progress.ts';
 import { decodeArgs, decodeOrThrow, encode, encodeOrThrow, fnError, invalidInput, InvalidValue, messageOf, settledOf, thrownError } from './wire.ts';
 
 /** What every run gets from the runtime. */
@@ -223,6 +224,7 @@ export class ActiveRun {
   readonly #abort = new AbortController();
   readonly #calls: CallSet;
   readonly #pending = new Set<Promise<void>>();
+  readonly #reports = new CoalescedProgress((progress) => { this.#track((hub) => hub.call('progress', { run: this.id, progress })); }, () => this.#env.now());
   readonly #forms: unknown[] = [];
   readonly #formWaiters: Array<(value: unknown) => void> = [];
   readonly #started: number;
@@ -322,6 +324,7 @@ export class ActiveRun {
       this.#onDeadline = undefined;
     }
     if (this.#pausedWith !== undefined) { outcome = { status: 'paused', resume: this.#pausedWith.state }; }
+    this.#reports.flush();
     await Promise.allSettled([...this.#pending]);
     const wire = this.#wire(outcome);
     this.#log.info('run.settled', { status: wire.status, ms: this.#env.now() - this.#started });
@@ -499,15 +502,13 @@ export class ActiveRun {
     };
   }
 
+  /** The run's progress: fractions coalesced to a few a second, steps at once; what waits is sent before the outcome. */
   #progress(): RuntimeProgress {
+    const reports = this.#reports;
     return {
       type: this.#shape.progress.type,
-      set: (fraction, message) => {
-        this.#track((hub) => hub.call('progress', { run: this.id, progress: { fraction: Math.min(1, Math.max(0, fraction)), ...(message === undefined ? {} : { message }) } }));
-      },
-      step: (step: string, status: StepStatus, detail?: string) => {
-        this.#track((hub) => hub.call('progress', { run: this.id, progress: { step, status, ...(detail === undefined ? {} : { detail }) } }));
-      },
+      set: (fraction, message) => { reports.set(fraction, message); },
+      step: (step: string, status: StepStatus, detail?: string) => { reports.step(step, status, detail); },
     };
   }
 

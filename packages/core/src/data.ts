@@ -295,6 +295,35 @@ export type RecordUpdate = z.infer<typeof RecordUpdate>;
 export const RecordRemove = z.object({ type: QualifiedName, id: RecordId, run: RunId.optional() });
 export type RecordRemove = z.infer<typeof RecordRemove>;
 
+/** The most records one batch read, save or removal takes (`recordsGet`, `recordsSave`, `recordsRemove`). */
+export const RECORD_BATCH_MAX = 500;
+
+/** Several records of one type by id, in one call; the ones gone or not the asker's to see are left out of the answer. */
+export const RecordsGet = z.object({ type: QualifiedName, ids: z.array(RecordId).min(1).max(RECORD_BATCH_MAX), run: RunId.optional() });
+export type RecordsGet = z.infer<typeof RecordsGet>;
+
+/** One save of a batch: as `RecordSave`, without the type and run the batch names once. */
+export const RecordsSaveItem = RecordSave.omit({ type: true, run: true });
+export type RecordsSaveItem = z.infer<typeof RecordsSaveItem>;
+
+/** Several saves of records of one type, in one call. Each is its own save: one refused leaves the others done. */
+export const RecordsSave = z.object({ type: QualifiedName, items: z.array(RecordsSaveItem).min(1).max(RECORD_BATCH_MAX), run: RunId.optional() });
+export type RecordsSave = z.infer<typeof RecordsSave>;
+
+/** Why one save of a batch was refused: the code and words a single save would have thrown with, and its HTTP status. */
+export const RecordSaveRefusal = z.object({ code: z.string(), message: z.string(), status: z.number().int().optional() });
+export type RecordSaveRefusal = z.infer<typeof RecordSaveRefusal>;
+
+/** Each save's outcome, in the order of the items: the saved record, or why it was refused. */
+export const RecordsSaved = z.object({
+  results: z.array(z.union([z.object({ record: DataRecord }), z.object({ refused: RecordSaveRefusal })])),
+});
+export type RecordsSaved = z.infer<typeof RecordsSaved>;
+
+/** Remove several records of one type, in one call; the answer names the ones that were there. */
+export const RecordsRemove = z.object({ type: QualifiedName, ids: z.array(RecordId).min(1).max(RECORD_BATCH_MAX), run: RunId.optional() });
+export type RecordsRemove = z.infer<typeof RecordsRemove>;
+
 /** A record's history, newest first. */
 export const RecordVersionsQuery = PageRequest.extend({ type: QualifiedName, id: RecordId });
 export type RecordVersionsQuery = z.infer<typeof RecordVersionsQuery>;

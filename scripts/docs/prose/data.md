@@ -92,6 +92,19 @@ top-level fields (`ListQuery`: `filters`, `sort`, `limit`, `cursor`) and `search
 - `ctx.data.table(Type, { search?, query?, offset?, limit? })`: the same records as a `ResultTable` (a column per field,
   then `id` referring to the type), which widgets draw.
 
+**Many records at once.** Code that handles a page of records (an import, a sync, a bulk fix) reads, saves and removes
+them in batches, one hub call each instead of one per record (up to 500 a call; more are sent in parts):
+
+- `ctx.data.getMany(Type, ids)`: a map from id to record, without the ones gone or not the asker's.
+- `ctx.data.saveMany(Type, [{ value, id?, expect?, owner? }, …])`: each item is its own save, as `save` takes it, and
+  the outcomes come back in order: `{ ok: true, record }`, or `{ ok: false, refused: { code, message, status? } }`
+  with the code `save` would have thrown (`RECORD_MOVED_ON` when `expect` is behind). One refused leaves the others
+  done, so look at every outcome. Every value is checked against the type before anything is sent.
+- `ctx.data.removeMany(Type, ids)`: the ids that were there.
+
+On a hub too old for batches (its welcome lacks the `dataBatch` feature) the same calls go one record at a time, to
+the same result.
+
 Work over many records a page at a time, following `cursor` with a stable sort, as `tidy` does:
 
 <!-- include: scripts/docs/example/server/impl.ts#impl-tidy -->

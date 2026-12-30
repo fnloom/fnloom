@@ -13,7 +13,6 @@ import { artifacts } from '../shared/index.ts';
 import { checkSource } from './check.ts';
 import { artifactsEnv } from './env.ts';
 import { createArtifactsImpl } from './impl.ts';
-import { RunUploads } from './outputs.ts';
 
 type Kit = TestSystem<'artifacts', (typeof artifacts)['defs']>;
 let kit: Kit | undefined;
@@ -27,9 +26,8 @@ const DOC = '# Kitchen\n\nThe new look:\n\n![The wall](images:rec_01JIMG00000000
 
 /** The artifacts system with a hub whose images system answers `images/read` with the image's current picture (or isn't there). */
 async function start(images: 'there' | 'absent'): Promise<{ kit: Kit; reads: string[]; current: { uri: string } }> {
-  const uploads = new RunUploads('.harness-test/artifacts-images');
   const mermaid = { check: () => Promise.resolve({ ok: true as const, type: 'flowchart-v2' }) };
-  const running = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads }), { serve: { files: uploads.factory } });
+  const running = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid }));
   kit = running;
   const reads: string[] = [];
   const current = { uri: 'hub://resources/images/img_a/1-aaa.png' };

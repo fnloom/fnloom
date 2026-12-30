@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import { createDocumentRegistry } from '@fnloom/sdk/server/documents';
 import { FileProcess } from '@fnloom/sdk/server/file-process';
-import { loggedHost, rendererFolder, serve, systemLookup } from '@fnloom/sdk/server';
+import { loggedHost, NodeFiles, rendererFolder, serve, systemLookup } from '@fnloom/sdk/server';
 import { web } from '../shared/index.ts';
 import { launchChrome } from './chrome.ts';
 import { webEnv } from './env.ts';
@@ -14,7 +14,6 @@ import { createWebImpl } from './impl.ts';
 import { PageLoader } from './loader.ts';
 import { PageTabs } from './renderer.ts';
 import { TavilySearch } from './tavily.ts';
-import { RunUploads } from './uploads.ts';
 
 const settings = webEnv.parse();
 const { host, log } = loggedHost(web.name);
@@ -31,7 +30,6 @@ const renderers = new PageTabs({
   idle: settings.WEB_RENDER_IDLE,
   userAgent: settings.WEB_USER_AGENT,
 });
-const uploads = new RunUploads(settings.FNLOOM_SYSTEM_STATE);
 
 const server = createWebImpl({
   settings,
@@ -50,7 +48,6 @@ const server = createWebImpl({
     redirects: settings.WEB_REDIRECTS,
     userAgent: settings.WEB_USER_AGENT,
   }),
-  uploads,
   renderers,
   now: () => Date.now(),
 });
@@ -64,7 +61,7 @@ const running = await serve(web, server.impl, {
   hub: settings.FNLOOM_HUB,
   state: settings.FNLOOM_SYSTEM_STATE,
   client: clientFolder,
-  files: uploads.factory,
+  files: NodeFiles.at(settings.FNLOOM_SYSTEM_STATE),
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 running.onStatus((status) => { log.info('web.status', { status }); });

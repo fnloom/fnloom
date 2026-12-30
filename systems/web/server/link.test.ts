@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDefaultResourceRegistry } from '@aeye/resources/default';
 import { Json, ResourceReadResult, ResourceRecord, mintId, type OutcomeWire, type RunSettled } from '@fnloom/core';
-import { serve, type RunningSystem } from '@fnloom/sdk/server';
+import { NodeFiles, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -21,7 +21,6 @@ import { PageLoader } from './loader.ts';
 import { WebProblem } from './problem.ts';
 import { PageTabs } from './renderer.ts';
 import { FakeSearch, PUBLIC_DNS, fakeLauncher, html, redirect, scriptedFetch, tableLookup } from './testing.ts';
-import { RunUploads } from './uploads.ts';
 
 const settings = { ...webEnv.parse(), TAVILY_API_KEY: 'tvly-env', WEB_TAVILY_CREDIT: 0.01 };
 
@@ -65,18 +64,16 @@ describe('web over the link', () => {
     });
     launch = fakeLauncher((request) => Promise.resolve({ html: '<html><head><title>The app</title></head><body><h1>Rendered</h1></body></html>', url: request.url }));
     const renderers = new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
-    const uploads = new RunUploads(state);
     let clock = 1_000;
     server = createWebImpl({
       settings,
       search,
       pages: new PageLoader({ registry: createDefaultResourceRegistry(), fetch: fetchFn, lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' }),
-      uploads,
       renderers,
       now: () => { clock += 10; return clock; },
     });
     hub = new FakeHub({ config: {} });
-    running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: uploads.factory }, hub.host());
+    running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: NodeFiles.at(state) }, hub.host());
     await running.ready();
   });
   afterEach(async () => {

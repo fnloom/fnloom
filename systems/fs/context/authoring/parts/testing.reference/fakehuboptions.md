@@ -7,7 +7,7 @@ summary: "Testing: reference: FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE
 question: "What are the exact signatures and options of FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody and 24 more?"
 when: "When code uses FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody and 24 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.testing.reference"
 next: "fs/authoring.testing.reference.testsystem"
 suggest: "none"
@@ -56,6 +56,11 @@ interface FakeHubOptions {
    * contract that has them.
    */
   refs?: boolean;
+  /**
+   * Whether it answers the data batch endpoints (default true): its welcome names the `dataBatch` feature. False is a
+   * hub from before them: `ctx.data.getMany`, `saveMany` and `removeMany` go one record at a time.
+   */
+  dataBatch?: boolean;
 }
 ```
 
