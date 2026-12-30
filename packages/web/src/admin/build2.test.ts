@@ -14,7 +14,7 @@ import {
 import { dayBars, failureRate, figures, fixedByModel, niceMax, percentile } from './logic/metrics.ts';
 import { callPurpose, callTook, sizeText, unitsText } from './logic/model-calls.ts';
 import { hasLanguage, limitsDraft, limitsOf, modelsFor, resolvedText, roleChoiceOf, roleDraft, roleLanguage, roleWorks, streamingText } from './logic/roles.ts';
-import { answerJson, HttpMcpProbe } from './probe.ts';
+import { HttpMcpProbe } from './probe.ts';
 import { fnDays, fnMetrics } from './test/build2.ts';
 import { PairingPageStore } from './state/pairing.ts';
 import { isPackageFile } from './state/packages.ts';
@@ -244,29 +244,37 @@ describe('hub MCP rules', () => {
 });
 
 describe('the MCP probe', () => {
-  it('reads an answer that came as JSON or as server-sent events', () => {
-    expect(answerJson('application/json', '{"a":1}')).toEqual({ a: 1 });
-    expect(answerJson('text/event-stream', 'event: message\ndata: {"partial"\ndata: {"b":2}\n\n')).toEqual({ b: 2 });
-    expect(() => answerJson('text/event-stream', ': ping\n')).toThrow('no answer');
-  });
-
-  it('initializes with the secret, keeps the session, and lists the tools', async () => {
-    const sent: { headers: Headers; body: unknown }[] = [];
+  it('opens a session with the secret, keeps the session, lists the tools and closes it', async () => {
+    const sent: { method: string; headers: Headers; body: unknown }[] = [];
     const probe = new HttpMcpProbe((_url, init) => {
       const headers = new Headers(init.headers);
       const body: unknown = JSON.parse(typeof init.body === 'string' ? init.body : '{}');
-      sent.push({ headers, body });
+      sent.push({ method: init.method ?? 'GET', headers, body });
       const method: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'method') : undefined;
       const id: unknown = Reflect.get(Object(body), 'id');
+      if (init.method === 'DELETE') { return Promise.resolve(new Response(null, { status: 204 })); }
       if (method === 'notifications/initialized') { return Promise.resolve(new Response(null, { status: 202 })); }
-      const result = method === 'initialize' ? { serverInfo: { name: 'harness', version: '1' }, instructions: 'Hi' } : { tools: [{ name: 'fs_read' }] };
+      const result = method === 'initialize'
+        ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'harness', version: '1' }, instructions: 'Hi' }
+        : { tools: [{ name: 'fs_read', inputSchema: { type: 'object' } }] };
       return Promise.resolve(new Response(`data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`, { headers: { 'content-type': 'text/event-stream', 'mcp-session-id': 's1' } }));
     });
     expect(await probe.tools('http://hub/mcp/x', 'hmcp_k')).toEqual({ server: { name: 'harness', version: '1' }, instructions: 'Hi', tools: [{ name: 'fs_read' }] });
     expect(sent[0]?.headers.get('authorization')).toBe('Bearer hmcp_k');
     expect(sent[2]?.headers.get('mcp-session-id')).toBe('s1');
+    expect(sent.map((s) => s.method)).toEqual(['POST', 'POST', 'POST', 'DELETE']);
+  });
+
+  it('says when the MCP refuses the secret, answers an error status, or refuses the call', async () => {
     const refused = new HttpMcpProbe(() => Promise.resolve(new Response('no', { status: 401 })));
-    await expect(refused.tools('http://hub/mcp/x', 'bad')).rejects.toThrow('refused that secret');
+    await expect(refused.tools('http://hub/mcp/x', 'bad')).rejects.toThrow('The MCP refused that secret.');
+    const failing = new HttpMcpProbe(() => Promise.resolve(new Response('{}', { status: 500 })));
+    await expect(failing.tools('http://hub/mcp/x', 'k')).rejects.toThrow('The MCP answered 500.');
+    const erring = new HttpMcpProbe((_url, init) => {
+      const id: unknown = Reflect.get(Object(JSON.parse(typeof init.body === 'string' ? init.body : '{}')), 'id');
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32600, message: 'Not for you.' } }), { headers: { 'content-type': 'application/json' } }));
+    });
+    await expect(erring.tools('http://hub/mcp/x', 'k')).rejects.toThrow('Not for you.');
   });
 });
 

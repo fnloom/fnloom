@@ -7,7 +7,7 @@
  * between the two halves of the flow; a restart in between means signing in again.
  */
 import {
-  OAuthError, authorizationUrl, discoverAuthorizationServer, discoverProtectedResource, exchangeCode, makePkce, parseBearerChallenge, refreshTokens, registerClient,
+  McpClient, McpHttpClientTransport, McpHttpError, OAuthError, authorizationUrl, discoverAuthorizationServer, discoverProtectedResource, exchangeCode, makePkce, parseBearerChallenge, refreshTokens, registerClient,
   resourceOf, tokensExpireAt, type AuthorizationServerMetadata, type BearerChallenge, type OAuthClient, type OAuthTokens,
 } from '@ayepi/mcp';
 import { messageOf, type ConnectFinish, type ConnectStart } from '@fnloom/core';
@@ -36,7 +36,7 @@ interface Discovered {
   readonly scope: string | undefined;
 }
 
-/** The protocol version the probe for a challenge says it speaks. */
+/** The protocol version the client asking for a challenge speaks. */
 const PROBE_VERSION: McpProtocolVersion = '2025-06-18';
 
 /** OAuth sign-in to one MCP server. */
@@ -150,15 +150,28 @@ export class OAuthSignIn {
     return { metadata, scope };
   }
 
-  /** What the server says when asked without credentials (its `WWW-Authenticate` challenge); `{}` when it says nothing. */
+  /**
+   * What the server says when an MCP client connects without credentials: its `WWW-Authenticate` challenge on a `401`;
+   * `{}` when it says nothing, refuses with another status, answers what isn't MCP, or lets the client in. A server that
+   * can't be reached at all throws.
+   */
   async #challenge(): Promise<BearerChallenge> {
-    const response = await this.#fetch(this.#server, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: PROBE_VERSION, capabilities: {}, clientInfo: { name: 'harness', version: '0' } } }),
-    });
-    await response.body?.cancel();
-    const header = response.status === 401 ? response.headers.get('www-authenticate') : null;
-    return (header === null ? undefined : parseBearerChallenge(header)) ?? {};
+    const seen = { answered: false };
+    const heard: typeof fetch = async (input, init) => {
+      const response = await this.#fetch(input, init);
+      seen.answered = true;
+      return response;
+    };
+    const transport = new McpHttpClientTransport(this.#server, { fetch: heard, events: false });
+    try {
+      const client = await McpClient.connect(transport, { clientInfo: { name: 'harness', version: '0' }, protocolVersion: PROBE_VERSION });
+      await client.close();
+      return {};
+    } catch (refused) {
+      await transport.close();
+      if (!seen.answered) { throw refused; }
+      if (!(refused instanceof McpHttpError)) { return {}; }
+      return (refused.status === 401 && refused.wwwAuthenticate !== undefined ? parseBearerChallenge(refused.wwwAuthenticate) : undefined) ?? {};
+    }
   }
 }

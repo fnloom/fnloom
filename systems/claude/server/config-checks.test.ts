@@ -1,11 +1,12 @@
 /**
  * The claude config page's checks: folders listed (the top, a folder's subfolders, a relative path refused), a path
- * checked, Claude Code's account in words (signed in, not, not installed), and a hub MCP tested with its secret (the
- * saved one when the page sends it as kept).
+ * checked, Claude Code's account in words (signed in, not, not installed), and a hub MCP tested with the token the hub
+ * mints, against a real `@ayepi/mcp` endpoint.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BearerAuth, McpToolSet, mcpHttp, mcpToolServer } from '@ayepi/mcp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { accountOf } from './agent-sdk.ts';
 import { checkClaude, checkFolder, checkHubMcp, listFolders, type FetchLike } from './config-checks.ts';
@@ -58,20 +59,42 @@ describe('the Claude Code check', () => {
 
 describe('the hub MCP check', () => {
   const minted = { connectHubMcp: () => Promise.resolve({ ok: true as const, url: 'https://hub.test/mcp/a', token: 'tok', expiresAt: 60_000 }) };
+  /** A hub MCP endpoint that lets in the token `tok`; every request's URL, method and authorization are kept. */
+  const endpoint = () => {
+    const http = mcpHttp(mcpToolServer(new McpToolSet()), { authorize: new BearerAuth([{ secret: 'tok', subject: 'claude' }]) });
+    const seen: Array<{ url: string; method: string; auth: string | null }> = [];
+    const send = vi.fn<FetchLike>((input, init) => {
+      const request = new Request(input, init);
+      seen.push({ url: request.url, method: request.method, auth: request.headers.get('authorization') });
+      return http.fetch(request);
+    });
+    return { send, seen };
+  };
 
-  it('asks the hub for a token, connects with it at the address the hub gave, and says what came back', async () => {
-    const send = vi.fn<FetchLike>(() => Promise.resolve({ status: 200 }));
+  it('asks the hub for a token, opens a session with it at the address the hub gave, and says what came back', async () => {
+    const { send, seen } = endpoint();
     expect(await checkHubMcp('mcp_a', minted, send)).toEqual({ minted: true, reached: true, accepted: true, status: 200 });
-    expect(send.mock.calls[0]?.[0]).toBe('https://hub.test/mcp/a');
-    expect(send.mock.calls[0]?.[1].headers['authorization']).toBe('Bearer tok');
-    expect(await checkHubMcp('mcp_a', minted, () => Promise.resolve({ status: 401 }))).toMatchObject({ minted: true, reached: true, accepted: false, problem: 'The hub MCP refused the token the hub gave.' });
+    expect(seen.map((s) => s.method)).toEqual(['POST', 'POST', 'DELETE']);
+    expect(seen[0]).toMatchObject({ url: 'https://hub.test/mcp/a', auth: 'Bearer tok' });
+    const wrong = { connectHubMcp: () => Promise.resolve({ ok: true as const, url: 'https://hub.test/mcp/a', token: 'old', expiresAt: 60_000 }) };
+    expect(await checkHubMcp('mcp_a', wrong, send)).toMatchObject({ minted: true, reached: true, accepted: false, status: 401, problem: 'The hub MCP refused the token the hub gave.' });
     const unreached = await checkHubMcp('mcp_a', minted, () => Promise.reject(new Error('ECONNREFUSED')));
     expect(unreached).toMatchObject({ minted: true, reached: false });
     expect(unreached.problem).toContain('couldn’t reach the hub MCP at https://hub.test/mcp/a');
   });
 
+  it('says what an answer that isn’t an MCP’s came to, and when none came in time', async () => {
+    expect(await checkHubMcp('mcp_a', minted, () => Promise.resolve(Response.json({ error: 'gone' }, { status: 404 }))))
+      .toEqual({ minted: true, reached: true, accepted: false, status: 404, problem: 'The hub MCP answered 404.' });
+    const page = await checkHubMcp('mcp_a', minted, () => Promise.resolve(new Response('<html>', { status: 200 })));
+    expect(page).toMatchObject({ minted: true, reached: true, accepted: false, status: 200 });
+    expect(page.problem).toContain('didn’t answer as an MCP');
+    const late = new DOMException('timed out', 'TimeoutError');
+    expect(await checkHubMcp('mcp_a', minted, () => Promise.reject(late))).toEqual({ minted: true, reached: false, accepted: false, problem: 'No answer within 10 s.' });
+  });
+
   it('says why the hub gave no token, and asks for a pick first', async () => {
-    const send = vi.fn<FetchLike>(() => Promise.resolve({ status: 200 }));
+    const { send } = endpoint();
     const refused = { connectHubMcp: () => Promise.resolve({ ok: false as const, reason: 'not-granted' as const, problem: 'That hub MCP doesn’t let this system give its sessions its tools.' }) };
     expect(await checkHubMcp('mcp_a', refused, send)).toEqual({ minted: false, reached: false, accepted: false, problem: 'That hub MCP doesn’t let this system give its sessions its tools.' });
     expect(await checkHubMcp('', minted, send)).toMatchObject({ minted: false, problem: 'Pick a hub MCP first.' });
