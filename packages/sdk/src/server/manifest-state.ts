@@ -2,7 +2,7 @@
  * The manifest as it is now: the contract's, plus fns and types added at runtime and every runtime patch (`SystemTable.patch`). Its hash goes in `hello`, so the hub only asks
  * for the manifest when its copy is stale; runtime changes go as patches carrying the new hash.
  */
-import { Json, Manifest, ManifestPatch, SystemName, splitName, type ClientAssets, type FnDecl, type InstanceName, type QualifiedName, type TypeDecl } from '@fnloom/core';
+import { Json, Manifest, ManifestPatch, SystemName, splitName, type ClientAssets, type FnDecl, type InstanceName, type ProviderModelDecl, type QualifiedName, type TypeDecl } from '@fnloom/core';
 import type { AnyFnDef } from '../fn.ts';
 import { canonicalJson, fnDecl, manifestBody, sha256, type ManifestOptions } from '../manifest.ts';
 import type { SystemPatch, SystemTable } from './table.ts';
@@ -18,13 +18,32 @@ function runtimeOf(entries: NonNullable<Manifest['runtime']>): Pick<Manifest, 'r
   return Object.keys(entries).length === 0 ? {} : { runtime: entries };
 }
 
-/** Builds the current manifest and the patches that keep the hub's copy current. */
+interface ManifestKey { readonly version: number; readonly instance: InstanceName | undefined; readonly client: ClientAssets | undefined }
+interface BodyKey { readonly instance: InstanceName | undefined; readonly client: ClientAssets | undefined; readonly runtimeModels: readonly ProviderModelDecl[] }
+
+/** Whether the manifest kept under `a` is still current for `b` (objects by identity: the table and `setClient` replace them whole). */
+function sameManifestKey(a: ManifestKey, b: ManifestKey): boolean {
+  return a.version === b.version && a.instance === b.instance && a.client === b.client;
+}
+
+function sameBodyKey(a: BodyKey, b: BodyKey): boolean {
+  return a.instance === b.instance && a.client === b.client && a.runtimeModels === b.runtimeModels;
+}
+
+/**
+ * Builds the current manifest and the patches that keep the hub's copy current. The manifest is kept until something it
+ * is built from moves (the table's version, the instance name, the client assets), so a run of patches doesn't rebuild,
+ * parse and hash the whole manifest for each one; the body derived from the contract is kept apart, since only the
+ * instance, the client assets and the runtime provider's models change it.
+ */
 export class ManifestState {
   readonly #table: SystemTable;
   readonly #options: ManifestOptions;
   #client: ClientAssets | undefined;
   /** The instance this process is now (the hub's welcome may name it), for the runtime provider's name. */
   readonly #instance: (() => InstanceName) | undefined;
+  #body: { readonly key: BodyKey; readonly body: Omit<Manifest, 'hash'> } | undefined;
+  #manifest: { readonly key: ManifestKey; readonly manifest: Promise<Manifest> } | undefined;
 
   constructor(table: SystemTable, options: ManifestOptions, instance?: () => InstanceName) {
     this.#table = table;
@@ -38,10 +57,30 @@ export class ManifestState {
     this.#client = client;
   }
 
-  /** The manifest as it is now, hashed and checked. */
-  async current(): Promise<Manifest> {
+  /** The manifest as it is now, hashed and checked; the same one until the table, instance or client assets change. */
+  current(): Promise<Manifest> {
+    const key: ManifestKey = { version: this.#table.version, instance: this.#instance?.(), client: this.#client };
+    const kept = this.#manifest;
+    if (kept !== undefined && sameManifestKey(kept.key, key)) { return kept.manifest; }
+    const manifest = this.#build(key.instance);
+    this.#manifest = { key, manifest };
+    // a failed build is not kept: the next call tries again
+    manifest.catch(() => { if (this.#manifest?.manifest === manifest) { this.#manifest = undefined; } });
+    return manifest;
+  }
+
+  /** The body derived from the contract, kept while its inputs are the same. */
+  #contractBody(instance: InstanceName | undefined): Omit<Manifest, 'hash'> {
+    const key: BodyKey = { instance, client: this.#client, runtimeModels: this.#table.runtimeModels() };
+    if (this.#body !== undefined && sameBodyKey(this.#body.key, key)) { return this.#body.body; }
+    const body = manifestBody(this.#table.contract, { ...this.#options, ...(instance === undefined ? {} : { instance }), runtimeModels: key.runtimeModels, ...(this.#client === undefined ? {} : { client: this.#client }) });
+    this.#body = { key, body };
+    return body;
+  }
+
+  async #build(instance: InstanceName | undefined): Promise<Manifest> {
     const contract = this.#table.contract;
-    const body = manifestBody(contract, { ...this.#options, ...(this.#instance === undefined ? {} : { instance: this.#instance() }), runtimeModels: this.#table.runtimeModels(), ...(this.#client === undefined ? {} : { client: this.#client }) });
+    const body = this.#contractBody(instance);
     const added = [...this.#table.added()];
     const requires = new Set<string>(body.requires);
     for (const [, { def }] of added) {
