@@ -4,7 +4,7 @@
  * On a hub with the `dataBatch` feature each is one hub call; on one without it, one call per record, to the same end.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { RecordId } from '@fnloom/core';
+import { RECORD_MOVED_ON, RecordId } from '@fnloom/core';
 import { type } from '../declare.ts';
 import { fn } from '../fn.ts';
 import { g, json } from '../gin.ts';
@@ -63,7 +63,7 @@ describe('ctx.data in batches', () => {
     const outcome = await system.hub.run(notes.fns.batch.name, { titles: ['Tea', 'Cake'] });
     expect(outcome).toEqual({
       status: 'done',
-      result: { saved: ['Tea', 'Cake'], moved: [2, 'RECORD_MOVED'], found: ['Again', 'Cake'], removed: 1, after: 1 },
+      result: { saved: ['Tea', 'Cake'], moved: [2, RECORD_MOVED_ON], found: ['Again', 'Cake'], removed: 1, after: 1 },
     });
     expect(Object.fromEntries(system.hub.dataCalls)).toEqual(calls);
   });

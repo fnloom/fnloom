@@ -18,7 +18,7 @@ function adminOnlyEndpoints(): string[] {
 /** The admin-only endpoints that only read. A new one that reads joins this list; one that changes starts with a verb. */
 const READS = [
   'actionMessages', 'actionTemplates', 'actorSettings', 'actors', 'autoClassifier', 'autoPairs', 'budgets', 'chatSettingsPolicy', 'checkCompatibility', 'checkSignInApp', 'embedder', 'eventCatalog', 'eventConsumers', 'eventCounts', 'eventsSettings', 'exportSystemData', 'fnMetrics', 'fnMetricsDays', 'fns',
-  'hubLicense', 'hubLicenseReleases', 'hubTimeZone', 'hubWork', 'imageEmbedding', 'indexStatus', 'injections', 'instances', 'llmCalls', 'marketplaceDetails', 'marketplaceReview', 'marketplaceSearch', 'mcp', 'mcpSecrets', 'mcpSessions', 'mcps', 'modelCall', 'modelCalls', 'modelCategories', 'modelList', 'modelPools',
+  'hubBackups', 'hubLicense', 'hubLicenseReleases', 'hubTimeZone', 'hubWork', 'imageEmbedding', 'indexStatus', 'injections', 'instances', 'llmCalls', 'marketplaceDetails', 'marketplaceReview', 'marketplaceSearch', 'mcp', 'mcpSecrets', 'mcpSessions', 'mcps', 'modelCall', 'modelCalls', 'modelCategories', 'modelList', 'modelPools',
   'modelRoles', 'models', 'modelsSync', 'newContextStatus', 'notifyMeSettings', 'pairing', 'pairings', 'planAgent', 'policies', 'previewMcp', 'previewPrompt', 'previewSuggestions', 'priorityRules',
   'providers', 'recordsQuerySettings', 'refusals', 'resolveLimits', 'resources', 'runs', 'searchDecisions', 'signInApps', 'signInLimits', 'spending', 'suggestDecision', 'system', 'systemFns',
   'systemLogs', 'systemParts', 'systemReview', 'systemStore', 'systemStoreBackups', 'systemStoreMoveState', 'systems', 'toolUsage', 'updates', 'workers', 'zdr',
@@ -30,6 +30,7 @@ describe('admin actions', () => {
     expect(endpoints.length).toBeGreaterThan(100);
     expect(endpoints.filter(adminRead)).toEqual(READS);
     expect(adminRead('setZdr')).toBe(false);
+    expect(adminRead('makeHubBackup')).toBe(false);
     expect(adminRead('systemStoreMove')).toBe(false);
     // an admin's edit of an action's messages, its reset and having them written again are changes
     for (const change of ['editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates']) expect(adminRead(change)).toBe(false);
