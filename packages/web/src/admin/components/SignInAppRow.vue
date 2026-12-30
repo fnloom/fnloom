@@ -37,7 +37,9 @@ const current = computed((): Way => (props.app.use === 'own' ? 'own' : 'fnloom')
 const way = computed((): Way => chosen.value ?? (props.app.use === 'none' && !props.app.fnloom.available ? 'own' : current.value));
 const fields = computed(() => form.value ?? { clientId: props.app.own?.clientId ?? '', clientSecret: '', baseUrl: props.app.own?.baseUrl ?? '', tenant: props.app.own?.tenant ?? 'common' });
 /** A self-hosted server can stand in for the provider's own (GitHub Enterprise Server, GitLab self-managed). */
-const selfHosted = computed(() => props.app.provider === 'github' || props.app.provider === 'gitlab');
+const selfHosted = computed(() => props.app.provider === 'github' || props.app.provider === 'gitlab' || addressed.value);
+/** A provider whose every account is its own address (Zendesk): the address is required. */
+const addressed = computed(() => props.app.provider === 'zendesk');
 /** Switching the way asks the people signed in the other way to sign in again. */
 const switching = computed(() => way.value !== current.value);
 
@@ -84,6 +86,7 @@ async function save(): Promise<void> {
   const baseUrl = typed.baseUrl.trim();
   if (typed.clientId.trim() === '' || typed.clientSecret.trim() === '') { problem.value = 'Enter the app’s client id and secret.'; return; }
   if (baseUrl !== '' && !/^https?:\/\/[^\s/]+/i.test(baseUrl)) { problem.value = 'The server address starts with https://.'; return; }
+  if (baseUrl === '' && addressed.value) { problem.value = `Enter your ${app.label} address (https://yourcompany.zendesk.com).`; return; }
   const tenant = app.provider === 'microsoft' ? typed.tenant.trim() : '';
   if (tenant !== '' && !/^[\w.-]+$/.test(tenant)) { problem.value = 'The directory is common, organizations, consumers, a tenant id or a domain.'; return; }
   const done = await store.useOwn({
@@ -120,7 +123,7 @@ async function check(): Promise<void> {
 }
 
 /** An example server address for a self-hosted provider. */
-const placeholder = computed(() => `https://${props.app.provider}.example.com`);
+const placeholder = computed(() => (addressed.value ? 'https://yourcompany.zendesk.com' : `https://${props.app.provider}.example.com`));
 
 const people = (count: number): string => `${String(count)} ${count === 1 ? 'person' : 'people'}`;
 </script>
@@ -175,7 +178,7 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
           </template>
         </div>
         <UiInput
-          v-if="selfHosted" :model-value="fields.baseUrl" type="url" label="Server address (self-hosted only)" :placeholder="placeholder"
+          v-if="selfHosted" :model-value="fields.baseUrl" type="url" :label="addressed ? `Your ${app.label} address` : 'Server address (self-hosted only)'" :placeholder="placeholder"
           data-testid="sign-in-app-server" @update:model-value="setField('baseUrl', $event)"
         />
         <UiInput

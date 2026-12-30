@@ -23,6 +23,9 @@ export const connectionsEnv = env({
   FNLOOM_OAUTH_GITLAB_CLIENT_ID: z.string().optional().describe('The hub\'s own GitLab application id (redirect URI <FNLOOM_URL>/connect/callback). With its secret set, people sign in to GitLab through it instead of fnloom Connect.'),
   FNLOOM_OAUTH_GITLAB_CLIENT_SECRET: z.string().optional().describe('The hub\'s own GitLab application secret.'),
   FNLOOM_OAUTH_GITLAB_URL: z.url().optional().describe('A self-managed GitLab\'s address for the hub\'s own GitLab client (https://gitlab.example.com); absent: gitlab.com.'),
+  FNLOOM_OAUTH_ZENDESK_CLIENT_ID: z.string().optional().describe('The hub\'s own Zendesk OAuth client\'s unique identifier (Admin Center › Apps and integrations › APIs › OAuth clients; redirect URL <FNLOOM_URL>/connect/callback). Used with its secret and FNLOOM_OAUTH_ZENDESK_URL; fnloom Connect never signs in to Zendesk.'),
+  FNLOOM_OAUTH_ZENDESK_CLIENT_SECRET: z.string().optional().describe('The hub\'s own Zendesk OAuth client\'s secret.'),
+  FNLOOM_OAUTH_ZENDESK_URL: z.url().optional().describe('The company\'s Zendesk address for the hub\'s own Zendesk client (https://example.zendesk.com); required with it.'),
 });
 
 /** The parsed connection tunables. */

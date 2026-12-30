@@ -198,6 +198,13 @@ const SCOPE_WORDS: Readonly<Record<ConnectProvider, Readonly<Record<string, stri
     'read_repository': 'See the repositories you can open',
     'read_user': 'See your profile',
   },
+  zendesk: {
+    'read': 'See everything you can see in Zendesk (tickets, help center articles, people), without changing it',
+    'write': 'Change what you can change in Zendesk',
+    'tickets:read': 'See the tickets you can see',
+    'hc:read': 'See the help center articles you can see',
+    'users:read': 'See people in Zendesk',
+  },
 };
 
 /** What a scope lets a system do, in words: the known ones from the table, else the scope's last part. */

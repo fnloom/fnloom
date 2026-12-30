@@ -89,6 +89,7 @@ const LATER: Readonly<Partial<Record<SourceKind, { readonly label: string; reado
   github: { label: 'GitHub', about: 'A repository\'s files at a branch, updated on every push.', why: 'Coming in a later build, for Enterprise.' },
   gitlab: { label: 'GitLab', about: 'A repository\'s files at a branch, updated on every push.', why: 'Coming in a later build, for Enterprise.' },
   dropbox: { label: 'Dropbox', about: 'A Dropbox folder, kept in step through its change feed.', why: 'Coming in a later build, for Pro and Enterprise.' },
+  zendesk: { label: 'Zendesk', about: 'Help center articles and tickets, kept in step through Zendesk\'s incremental exports.', why: 'Add the Zendesk system (fnloom Enterprise) to keep Zendesk as context.' },
   fs: { label: 'Folders on a machine', about: 'Folders an fs instance serves, kept in step as their files change.', why: 'Connect the fs system to sync folders from a machine.' },
 };
 

@@ -1,6 +1,7 @@
 /**
  * Well-known sign-in providers the hub signs people in to itself (rather than a system's own connect flow): Google,
- * Microsoft, Dropbox, GitHub and GitLab. The hub keeps the tokens (a secret owned by the person) and refreshes them, and
+ * Microsoft, Dropbox, GitHub, GitLab and Zendesk (whose sign-in is always the company's own Zendesk app, at its
+ * Zendesk address, or a pasted token). The hub keeps the tokens (a secret owned by the person) and refreshes them, and
  * hands a system only a fresh access token (`ProviderToken`), never the refresh token.
  *
  * A sign-in goes through one of:
@@ -16,7 +17,7 @@ import { SecretId, Timestamp } from './primitives.ts';
 import { SecureBaseUrl } from './urls.ts';
 
 /** The providers the hub signs people in to. */
-export const CONNECT_PROVIDERS = ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const;
+export const CONNECT_PROVIDERS = ['google', 'microsoft', 'dropbox', 'github', 'gitlab', 'zendesk'] as const;
 export const ConnectProvider = z.enum(CONNECT_PROVIDERS);
 export type ConnectProvider = z.infer<typeof ConnectProvider>;
 
@@ -42,8 +43,27 @@ export function signInVia(via: ConnectVia): SignInVia {
 
 /** A provider's words, for buttons and pages. */
 export const PROVIDER_LABELS: Readonly<Record<ConnectProvider, string>> = {
-  google: 'Google', microsoft: 'Microsoft', dropbox: 'Dropbox', github: 'GitHub', gitlab: 'GitLab',
+  google: 'Google', microsoft: 'Microsoft', dropbox: 'Dropbox', github: 'GitHub', gitlab: 'GitLab', zendesk: 'Zendesk',
 };
+
+/**
+ * Providers whose sign-in is always at the company's own address (each Zendesk account is its own
+ * `https://<company>.zendesk.com`): an own app needs it (`SignInApp.baseUrl`), and so does a pasted token.
+ */
+export const ADDRESSED_PROVIDERS: readonly ConnectProvider[] = ['zendesk'];
+
+/**
+ * A Zendesk API token as a person pastes it, `<email>/token:<api token>`: sent as HTTP Basic, where every other token
+ * (an OAuth access token) is sent as a bearer.
+ */
+export function isZendeskApiToken(token: string): boolean {
+  return /^[^\s/:]+@[^\s/:]+\/token:\S+$/.test(token);
+}
+
+/** The `Authorization` header for a provider's token: HTTP Basic for a pasted Zendesk API token, else a bearer. */
+export function providerAuthorization(provider: ConnectProvider, token: string): string {
+  return provider === 'zendesk' && isZendeskApiToken(token) ? `Basic ${btoa(token)}` : `Bearer ${token}`;
+}
 
 /** An OAuth scope as a provider names it (`https://www.googleapis.com/auth/drive.readonly`, `Files.Read.All`, `repo`). */
 export const ProviderScope = z.string().min(1).max(300).regex(/^[\w.:/\-+]+$/, 'a scope is letters, digits and . : / - + _');
@@ -148,7 +168,7 @@ export const ProviderCredentials = z.object({
   expiresAt: Timestamp.optional(),
   /** The scopes granted (as the provider said, else as asked). */
   scopes: z.array(z.string()).default([]),
-  /** A self-hosted GitHub or GitLab's address (`https://git.example.com`); absent: the provider's own. */
+  /** A self-hosted GitHub or GitLab's address (`https://git.example.com`), or a Zendesk account's; absent: the provider's own. */
   baseUrl: z.url().optional(),
 });
 export type ProviderCredentials = z.infer<typeof ProviderCredentials>;

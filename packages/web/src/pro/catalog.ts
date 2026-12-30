@@ -137,14 +137,14 @@ export const FEATURES: readonly ProFeature[] = [
     real: { adminPage: 'usage', capabilities: ['usage.metering'] },
   },
   {
-    id: 'mcp-sign-in', name: 'Per-person sign-in for MCP', icon: 'key', edition: 'pro', status: 'coming',
+    id: 'mcp-sign-in', name: 'Per-person sign-in for MCP', icon: 'key', edition: 'pro', status: 'available',
     does: 'Outside AI apps connect to your MCP endpoints as the person using them, with that person’s rules, instead of one shared secret.',
     place: { kind: 'note', page: 'mcps' },
     real: { capabilities: ['mcp.oauth'] },
   },
   {
     // the Context page's Sources tab (zip, files, a folder on this computer) is built in; Google Drive and Dropbox come
-    // with Pro, GitHub, GitLab and SharePoint with Enterprise (`git-sources`)
+    // with Pro, GitHub, GitLab, SharePoint and Zendesk with Enterprise (`git-sources`)
     id: 'context-sources', name: 'Google Drive and Dropbox sources', icon: 'folder', edition: 'pro', status: 'available',
     does: 'Keep files from Google Drive and Dropbox as context, kept up to date for you as they change.',
     place: { kind: 'source-kinds', kinds: ['google-drive', 'dropbox'] },
@@ -176,9 +176,9 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['mail.connect'] },
   },
   {
-    id: 'git-sources', name: 'GitHub, GitLab and SharePoint sources', icon: 'folder', edition: 'enterprise', status: 'available',
-    does: 'Keep files from GitHub and GitLab repositories and SharePoint sites as context, kept up to date for you as they change.',
-    place: { kind: 'source-kinds', kinds: ['github', 'gitlab', 'sharepoint'] },
+    id: 'git-sources', name: 'GitHub, GitLab, SharePoint and Zendesk sources', icon: 'folder', edition: 'enterprise', status: 'available',
+    does: 'Keep files from GitHub and GitLab repositories and SharePoint sites, and Zendesk help center articles and tickets, as context, kept up to date for you as they change.',
+    place: { kind: 'source-kinds', kinds: ['github', 'gitlab', 'sharepoint', 'zendesk'] },
     real: { capabilities: ['context.sources-company'] },
   },
   {
