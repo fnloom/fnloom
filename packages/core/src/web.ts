@@ -36,7 +36,7 @@ import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
 import { Actor, ActorSetting, Approval, PlaceChange, Remember, UserView, type AccessClaims } from './records/actors.ts';
-import { ChatAccess, ChatCapabilities, ChatMessage, HoldAction, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
+import { BranchStart, ChatAccess, ChatCapabilities, ChatMessage, HoldAction, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
 import { ChatPolicyView, ChatSettingsPolicy, ChatSettingsPolicyView } from './chat-policy.ts';
@@ -435,6 +435,12 @@ export const chatSlice = spec({
     session: { body: z.object({ session: SessionId }), response: Session, ws: 'session' },
     createSession: { body: Session.pick({ agent: true, systems: true, title: true }).partial(), response: Session, ws: 'createSession' },
     updateSession: { body: SessionPatch.extend({ session: SessionId }), response: Session, ws: 'updateSession' },
+    /**
+     * "Branch from here": a new chat of the person's own with the chat's history up to a message (`BranchStart`): its
+     * messages, the conversation the agent reads, what it had loaded, its compaction and its settings. The chat it came
+     * from is left as it is. Its owner and the people it is shared with to send may; a viewer may not (403).
+     */
+    branchSession: { body: BranchStart, response: Session, ws: 'branchSession' },
     /** Delete a session for good, with its messages and state; its owner only. Work still running in it is cancelled. */
     deleteSession: { body: z.object({ session: SessionId }), response: z.object({ deleted: z.boolean() }), ws: 'deleteSession' },
     /**

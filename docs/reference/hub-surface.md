@@ -751,7 +751,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-441 endpoints and 4 event channels; 185 endpoints are for admins only, and 134 are also hub fns.
+442 endpoints and 4 event channels; 185 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -789,6 +789,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `session` | POST | signed in | `{ session: SessionId }` | `Session` |  | One session the person is in (404 for anyone else). |
 | `createSession` | POST | signed in | `{ agent?: QualifiedName, systems?: SystemName[] \| 'all', title?: string }` | `Session` | `hub/session_create` | Start a chat session for the person, with an agent and the systems it may use. |
 | `updateSession` | POST | signed in | `{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session }` | `Session` | `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). |
+| `branchSession` | POST | signed in | `BranchStart` | `Session` |  | "Branch from here": a new chat of the person's own with the chat's history up to a message (`BranchStart`): its messages, the conversation the agent reads, what it had loaded, its compaction and its settings. The chat it came from is left as it is. Its owner and the people it is shared with to send may; a viewer may not (403). |
 | `deleteSession` | POST | signed in | `{ session: SessionId }` | `{ deleted: boolean }` | `hub/session_delete` | Delete a session for good, with its messages and state; its owner only. Work still running in it is cancelled. |
 | `shareSession` | POST | signed in | `{ session: SessionId, user: ActorId, access: ChatAccess \| 'none' }` | `Session` |  | Share a chat with another person, its owner only, while the hub shares with named people (`sharing.people`): to read it (`view`), or to read it and send in it (`send`); `none` stops sharing it with them. They see it in their list and live from then on; stopped, it leaves their list and their open window. |
 | `sessionPeople` | POST | signed in | `{ session: SessionId }` | `SessionPerson[]` |  | Who is in a chat the person is in, by name: its owner, the people it is shared with and its agents. |

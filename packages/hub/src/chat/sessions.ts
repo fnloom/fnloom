@@ -5,7 +5,7 @@
  * (`share`, while the hub shares with named people): a `member` sends in it too, a `viewer` only reads it.
  */
 import {
-  type ChatAccess, type Participant, type SessionShare,
+  type BranchKeep, type ChatAccess, type MessageId, type Participant, type SessionShare,
   ACTIVE_RUN_STATUSES, IDS, describeChanges, SessionSummary, isUnsettled, mintId, patchInstances, type InstanceName, type ActorId, type ChatMessage, type Page, type Presence, type Priority, type PriorityRule, type QualifiedName,
   type Run, type RunId, type Session, type Turn, type SessionControls, type SessionId, type SessionPatch, type SystemName, type Compact, type SessionListQuery, type MessageListQuery, type SessionControlAction, type Detail,
 } from '@fnloom/core';
@@ -17,6 +17,7 @@ import type { People } from './people.ts';
 import type { StreamBuffer } from './streams.ts';
 import { agentActorId, participantOf, peopleOf, refuseViewer } from './support.ts';
 import { dropChatSuggestions } from './chat-suggestions.ts';
+import { branchSession, seenThroughBranches } from './branch.ts';
 import { allRows } from '../store/rows.ts';
 import { selectOf } from '../store/index.ts';
 import { AGENT_KIND } from '../execution/index.ts';
@@ -97,6 +98,19 @@ export class StoreSessionService implements SessionService {
   async get(session: SessionId, viewer: ActorId): Promise<Session | undefined> {
     const row = await this.#deps.store.table('sessions').get(session);
     return row !== undefined && participantOf(row, viewer) !== undefined ? row : undefined;
+  }
+
+  async branch(input: { session: SessionId; message: MessageId; keep?: BranchKeep | undefined; by: ActorId }): Promise<Session> {
+    const chat = await this.require(input.session, input.by);
+    const branch = await branchSession(this.#deps, { session: chat, message: input.message, keep: input.keep ?? 'through', by: input.by });
+    // the files its messages show are seen with it, as in the chat it came from
+    await this.#deps.uses?.().collect(branch.id);
+    this.changed(branch);
+    return branch;
+  }
+
+  throughBranches(session: SessionId, viewer: ActorId, at: number): Promise<boolean> {
+    return seenThroughBranches(this.#deps.store, session, viewer, at);
   }
 
   async list(viewer: ActorId, query: Compact<SessionListQuery>): Promise<Page<SessionSummary>> {

@@ -114,8 +114,10 @@ export function hubReads(hub: HubServices): HubReads {
     run_get: (data, who) => visibleRun(hub, data.run, who),
     run_tree: async (data, who) => {
       const turn = await visibleTurn(hub, data.turn, who);
-      const { runs, calls } = await treeRuns(store, turn.id);
-      const tree = buildTree(turn, runs, calls);
+      // a branch's copy of a turn shows the original's tree (`Turn.copyOf`)
+      const original = turn.copyOf === undefined ? turn : (await store.table('turns').get(turn.copyOf)) ?? turn;
+      const { runs, calls } = await treeRuns(store, original.id);
+      const tree = buildTree(original, runs, calls);
       if (tree === undefined) { throw reject(404, 'TURN_HAS_NO_RUNS', 'nothing has run in this turn yet'); }
       return (await ModelNames.for(store, who)).tree(tree);
     },

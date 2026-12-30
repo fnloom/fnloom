@@ -73,7 +73,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   access: [['scoped']],
   // the background job's and Review's selections (`store/derived.ts`)
   context: [['system'], ['updatedAt'], ['wantsMetadata', 'updatedAt'], ['wantsCheck', 'updatedAt'], ['inReview'], ['group'], ['owner']],
-  sessions: [['owner', 'updatedAt'], ['updatedAt'], ['forkOf']],
+  // and the chats branched from one (`Session.branchOf`), which read its runs (`throughBranches`)
+  sessions: [['owner', 'updatedAt'], ['updatedAt'], ['forkOf'], ['branchOf', 'createdAt']],
   sessionShares: [['user']],
   messages: [['session', 'createdAt'], ['turn']],
   // and a turn's subagents' turns (`Turn.parentTurn`: the ledger counts their calls and tokens against the calling turn)

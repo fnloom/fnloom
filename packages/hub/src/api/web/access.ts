@@ -90,10 +90,17 @@ export async function visibleSession(hub: Pick<HubServices, 'chat'>, session: Se
   return found;
 }
 
-/** Whether the person may see what happened in a session (or, outside a session, what they started). */
-export async function mayView(hub: Pick<HubServices, 'chat'>, user: Viewer, where: { session?: SessionId | undefined; actor: string }): Promise<boolean> {
+/**
+ * Whether the person may see what happened in a session (or, outside a session, what they started). Something made at
+ * `createdAt` in a chat they don't see is still theirs to see through a branch of that chat they are in, made after it
+ * (a branch's copied cards).
+ */
+export async function mayView(hub: Pick<HubServices, 'chat'>, user: Viewer, where: { session?: SessionId | undefined; actor: string; createdAt?: number | undefined }): Promise<boolean> {
   if (user.role === 'admin') { return true; }
-  if (where.session !== undefined) { return (await hub.chat.sessions.get(where.session, user.id)) !== undefined; }
+  if (where.session !== undefined) {
+    if ((await hub.chat.sessions.get(where.session, user.id)) !== undefined) { return true; }
+    return where.createdAt !== undefined && hub.chat.sessions.throughBranches(where.session, user.id, where.createdAt);
+  }
   return where.actor === user.id;
 }
 

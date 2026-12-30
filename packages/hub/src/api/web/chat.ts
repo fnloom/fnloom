@@ -173,6 +173,10 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       createSession: ({ data, user }) => person.session_create(data, user),
       // the person's own change in the chat settings: a change to what the model gets leaves its line in the chat
       updateSession: ({ data: { session, ...patch }, user }) => updateSessionAs(hub, session, compact(patch), user, true),
+      branchSession: async ({ data, user }) => {
+        await visibleSession(hub, data.session, user);
+        return chat.sessions.branch({ ...data, by: user.id });
+      },
       deleteSession: ({ data, user }) => person.session_delete(data, user),
       shareSession: async ({ data, user }) => {
         await visibleSession(hub, data.session, user);
