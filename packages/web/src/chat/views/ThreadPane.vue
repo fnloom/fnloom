@@ -1013,8 +1013,6 @@ const citesOfMessage = (m: ChatMessage): ReturnType<typeof thread.citesOf> => th
 const runOfId = (id: RunId): RunView | undefined => thread.runs.value.get(id);
 const collapsedRun = (run: RunView): boolean => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn));
 const groupStarts = (fallback: boolean): boolean => chat.collapse.groupStarts(fallback);
-const USER_ACTIONS: readonly MessageAction[] = userActions(false);
-const MY_ACTIONS: readonly MessageAction[] = userActions(true);
 const NO_HELD: readonly HeldSystem[] = [];
 
 /** Whether one of these runs is still going (its card counts up each second). */
@@ -1049,7 +1047,7 @@ function makeAnswerRow(item: AnswerItem): AnswerRow {
 function makeUserRow(item: UserItem): UserRow {
   return {
     message: item.message, mine: item.mine, authorName: nameOf(item.message.author), now: going(item.message.runs) ? now.value : settledNow.value, commandName,
-    suggestions: messageSuggestions(item.message, record.value), actions: item.mine ? MY_ACTIONS : USER_ACTIONS, quote: quoteOf(item.message),
+    suggestions: messageSuggestions(item.message, record.value), actions: userActions(item.mine), quote: quoteOf(item.message),
     flash: props.flash === item.message.id, runs: thread.runsOf(item.message), viewOf, collapsed: collapsedRun, carried: item.carried,
     attachmentView, hidden: item.hidden,
   };
