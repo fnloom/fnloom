@@ -164,7 +164,8 @@
     "typescript-eslint": "^8.72.1",
     "vitest": "^5.1.0",
     "vue-eslint-parser": "^10.4.2",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.3.14",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
     "@ayepi/env": "^0.11.0",

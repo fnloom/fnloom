@@ -51,7 +51,10 @@ const needs = (job: Job | undefined): string[] => job?.needs === undefined ? [] 
 /** Every shell line a job runs. */
 const commands = (job: Job | undefined): string => (job?.steps ?? []).map((step) => step.run ?? '').join('\n');
 
-/** Jobs approved to run on a GitHub-hosted runner: `workflow/job`. */
+/**
+ * Jobs approved to run on a GitHub-hosted runner: `workflow/job`. npm's trusted publishing accepts only cloud-hosted
+ * runners, and there is no self-hosted Mac, so the macOS builds run on GitHub's. Add a job here only once it is approved.
+ */
 const HOSTED = new Set(['release.yml/publish', 'release.yml/desktop-macos', 'desktop-check.yml/mac']);
 
 describe('every workflow', () => {
