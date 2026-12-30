@@ -15,6 +15,7 @@ import {
 } from '@fnloom/core';
 import type { ContentStore } from '../../api/index.ts';
 import type { HubStore } from '../../store/index.ts';
+import { actingAsHub } from '../../store/acting.ts';
 import { allRows } from '../../store/rows.ts';
 import { readSpendingVisibility, sessionCost } from '../../metrics/spending.ts';
 import { chatHistory, runsNamedBy } from './history.ts';
@@ -45,10 +46,16 @@ export async function chatMessages(store: HubStore, session: Session['id']): Pro
   return allRows(store.table('messages'), { where: { session }, order: [['createdAt', 'asc'], ['id', 'asc']] });
 }
 
-/** An export's costs for this person: each chat's, unless the hub doesn't show them spending. */
+/**
+ * An export's costs for this person: each chat's, unless the hub doesn't show them spending. Worked out as the hub
+ * (`actingAsHub`), as the chat's status bar works them out (`sessionCost` in `api/web/spending.ts`) once the person is
+ * known to see the chat: an export made inside a person's read (`chat_export`) would otherwise read the hub's options and
+ * every model call of a chat shared with them as that person, which a database keeping rows apart by person (Postgres
+ * row-level security) answers with only their own chats' calls, or refuses.
+ */
 export async function exportCosts(store: HubStore, who: { readonly id: ActorId; readonly role: string }): Promise<ChatExportOptions> {
-  const shows = who.role === 'admin' || (await readSpendingVisibility(store)).value !== 'off';
-  return shows ? { by: who.id, costOf: (session) => sessionCost(store, session) } : { by: who.id };
+  const shows = who.role === 'admin' || (await actingAsHub(() => readSpendingVisibility(store))).value !== 'off';
+  return shows ? { by: who.id, costOf: (session) => actingAsHub(() => sessionCost(store, session)) } : { by: who.id };
 }
 
 /** The runs a message names: its own and those its parts call, show or link to. */

@@ -1,20 +1,22 @@
 /**
  * Chats in and out through the web API, on a real store and content store: importing an uploaded ChatGPT or Claude
  * export as archived chats in a folder (once: importing it again skips them), what an imported chat holds, exporting a
- * chat as Markdown and JSON (with its runs and files), several as a zip with their files, and the refusals: a chat the
- * person can't see, an upload that isn't theirs, a file that isn't an export.
+ * chat as Markdown and JSON (with its runs and files), several as a zip with their files, a chat shared with a member
+ * with its cost as its status bar gives it, and the refusals: a chat the person can't see, an upload that isn't theirs, a
+ * file that isn't an export.
  */
 import JSZip from 'jszip';
 import {
   CHAT_EXPORT_KIND, ChatExport, mintId, QualifiedName, SystemName,
-  type ActorId, type ChatMessage, type FnRecord, type Run, type Session, type SessionId,
+  type ActorId, type ChatMessage, type FnRecord, type Run, type Session, type SessionId, type Tokens,
 } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { AGENT_KIND } from '../../execution/index.ts';
 import { participantOf } from '../../chat/support.ts';
 import type { HubStore } from '../../store/index.ts';
 import { chatgptExport, claudeExport } from '../../chat/transfer/testing.ts';
-import { rig, webRig, type Rig, type WebRig } from '../testing/rig.ts';
+import { ScryptHasher } from '../hash.ts';
+import { rig, severalPeople, testSettings, webRig, type Rig, type WebRig } from '../testing/rig.ts';
 
 const AGENT_FN = QualifiedName.parse('hub/chat');
 
@@ -24,8 +26,8 @@ function partial<T>(fields: Partial<T>): T {
   return fields as T;
 }
 
-/** A hub whose chat sessions are read from its real store (as the chat module does), with the admin signed in. */
-async function signedIn() {
+/** A hub whose chat sessions are read from its real store (as the chat module does), with the admin signed in; `people`: members may sign in too. */
+async function signedIn(people = false) {
   const box: { store?: HubStore } = {};
   const r = await rig({
     catalog: { fn: (name) => Promise.resolve(name === AGENT_FN ? partial<FnRecord>({ name, decl: partial<FnRecord['decl']>({ kind: AGENT_KIND, description: 'The chat agent.' }) }) : undefined) },
@@ -37,7 +39,7 @@ async function signedIn() {
         },
       },
     },
-  });
+  }, testSettings(), people ? { capabilities: severalPeople() } : {});
   box.store = r.store;
   const web = await webRig(r);
   const tokens = await web.admin();
@@ -206,6 +208,35 @@ describe('exporting chats', () => {
     expect(one).toMatchObject({ chats: 1, name: 'Trip plan.zip' });
     const single = await JSZip.loadAsync(await r.api.content.read(one, 0, one.size));
     expect(Object.keys(single.files).sort()).toEqual(['1970-01-01 Trip plan.json', '1970-01-01 Trip plan.md']);
+  });
+
+  it('exports a chat shared with a member with its cost as its status bar gives it, worked out as the hub', async () => {
+    const { r, web, me } = await signedIn(true);
+    const { session, run } = await ownChat(r, me);
+    // a member the admin shares the chat with
+    const member = mintId('actor');
+    await r.store.table('actors').insert({ id: member, kind: 'user', name: 'Mem', about: '', email: 'mem@example.com', role: 'member', createdAt: 1, disabled: false });
+    await r.store.table('credentials').insert({ user: member, kind: 'password', secretHash: await new ScryptHasher(10).hash('member password'), createdAt: 1 });
+    await r.store.table('sessions').update(session.id, { participants: [...session.participants, { actor: member, role: 'viewer', notify: 'all', joinedAt: 1_500 }] });
+    await r.store.table('sessionShares').put({ session: session.id, user: member, access: 'view', by: me, at: 1_500 });
+    // the chat's one model call, its cost split by part: the admin's, never the member's
+    const call = mintId('modelCall');
+    await r.store.table('modelCalls').insert({
+      id: call, provider: 'openrouter', model: 'test-model', session: session.id, run: run.id, cost: 0.004, status: 'done',
+      sent: 0, received: 0, queued: 0, startedAt: 2_300, modality: 'chat', units: { modality: 'chat', input: 100, output: 20 },
+    });
+    await r.store.table('toolCostShares').put({
+      id: `${call}:0`, modelCall: call, run: run.id, session: session.id, actor: me, model: 'test-model', iteration: 0, part: 'system',
+      inputTokens: 100, cachedTokens: 0, outputTokens: 0, cost: 0.001, estimate: 100, scale: 1, method: 'scaled', at: 2_300,
+    });
+    const tokens: Tokens = await web.client.call('signIn', { email: 'mem@example.com', password: 'member password' });
+    const as = web.as(tokens);
+    const shown = await web.client.call('sessionCost', { session: session.id }, as);
+    expect(shown.total).toBeCloseTo(0.004, 12);
+    const file = await web.client.call('chatExport', { session: session.id, format: 'json' }, as);
+    const exported = ChatExport.parse(JSON.parse(file.text));
+    expect(exported.exportedBy).toBe(member);
+    expect(exported.history?.costs[session.id]).toEqual(shown);
   });
 
   it('refuses a chat the person can\'t see, and says when there is nothing to export', async () => {
