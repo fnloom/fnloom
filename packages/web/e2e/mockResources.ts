@@ -239,6 +239,11 @@ export class MockResources {
     return { hash, size: known.bytes.length, mime: known.mime };
   }
 
+  /** An upload's bytes, by its content hash. */
+  bytesOf(hash: string): Uint8Array | undefined {
+    return this.#content.get(hash)?.bytes;
+  }
+
   /** The file name an upload came as, by its content hash. */
   nameOf(hash: string): string | undefined {
     return this.#content.get(hash)?.name;
