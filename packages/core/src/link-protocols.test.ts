@@ -1,8 +1,8 @@
 /** What the hub may send a system on each link protocol. */
-import { endpoint, spec, type AnySpec } from '@ayepi/core';
+import { ApiError, ValidationError, type AnySpec } from '@ayepi/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { dropUnknownKeys, fitLinkBody, hubLinkSpec, LINK_PROTOCOL_MIN, LINK_PROTOCOLS, LINK_TOLERANT_PROTOCOL, LINK_V1_BODY_KEYS, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, systemLinkSpec } from './link.ts';
+import { fitLinkBody, hubLinkSpec, LINK_PROTOCOL_MIN, LINK_PROTOCOLS, LINK_TOLERANT_PROTOCOL, LINK_V1_BODY_KEYS, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, systemLinkSpec } from './link.ts';
 
 describe('link protocols', () => {
   it('still speaks protocol 1, which every system published up to 0.11 speaks', () => {
@@ -37,23 +37,18 @@ describe('link protocols', () => {
     expect(fitLinkBody(1, 'emitEvents', { events: [] }, LINK_V1_HUB_BODY_KEYS)).toBeUndefined();
     const fitted = fitLinkBody(1, 'manifest', { name: 'x', events: [], emits: [{ name: 'a.b' }], listens: ['hub/run.settled'] }, LINK_V1_HUB_BODY_KEYS);
     expect(fitted).toEqual({ data: { name: 'x', events: [] } });
-    // protocol 2 sends them whole: a hub that doesn't know them drops them (`dropUnknownKeys`)
-    const drop = dropUnknownKeys(spec({ endpoints: { manifest: endpoint({ body: z.object({ name: z.string() }), ws: 'mf' }) } }));
-    expect(JSON.parse(drop(JSON.stringify({ type: 'mf', id: '1', data: { name: 'x', emits: [], listens: [] } })))).toEqual({ type: 'mf', id: '1', data: { name: 'x' } });
   });
 
   it('sends a protocol-1 hub only the keys it knows', () => {
     expect(fitLinkBody(1, 'startRun', { fn: 'a/b', args: {}, key: 'k', timeZone: 'Europe/Paris' }, LINK_V1_HUB_BODY_KEYS)).toEqual({ data: { fn: 'a/b', args: {}, key: 'k' } });
     expect(fitLinkBody(1, 'hubMcps', {}, LINK_V1_HUB_BODY_KEYS)).toBeUndefined();
-    expect(refusedUnknownKey(Object.assign(new Error('key "machine" does not belong to this endpoint'), { code: 'VALIDATION' }))).toBe(true);
     expect(refusedUnknownKey(new Error('no'))).toBe(false);
   });
 
-  it('drops the top-level keys an endpoint does not take from a call frame, and leaves every other frame alone', () => {
-    const fit = dropUnknownKeys(hubLinkSpec);
-    expect(JSON.parse(fit(JSON.stringify({ id: '1', type: 'sru', data: { fn: 'a/b', args: {}, key: 'k', later: 1 } })))).toEqual({ id: '1', type: 'sru', data: { fn: 'a/b', args: {}, key: 'k' } });
-    const whole = JSON.stringify({ id: '2', type: 'sru', data: { fn: 'a/b', args: {}, key: 'k' } });
-    expect(fit(whole)).toBe(whole);
-    for (const other of [JSON.stringify({ id: '3', $status: 200, data: { x: 1 } }), JSON.stringify({ id: '4', type: 'elsewhere', data: { x: 1 } }), 'not json']) expect(fit(other)).toBe(other);
+  it('tells a refusal for an unknown top-level key by its issue, or by its message from a peer on ayepi 0.11', () => {
+    expect(refusedUnknownKey(new ValidationError([{ code: 'unrecognized_keys', path: [], message: 'm', keys: ['machine'] }]))).toBe(true);
+    expect(refusedUnknownKey(new ValidationError([{ code: 'invalid_type', path: ['name'], message: 'm' }], 'key "x" does not belong to this endpoint'))).toBe(false);
+    expect(refusedUnknownKey(new ApiError(400, 'VALIDATION', 'key "machine" does not belong to this endpoint'))).toBe(true);
+    expect(refusedUnknownKey(new ApiError(400, 'BAD_REQUEST', 'key "machine" does not belong to this endpoint'))).toBe(false);
   });
 });

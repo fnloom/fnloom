@@ -3,9 +3,9 @@
  * through a typed ayepi client and serves `systemLinkSpec` back over the same socket (ayepi peers). The socket is a
  * `LinkSocket` from a `LinkTransport`, so tests run the whole link in memory.
  */
-import { ApiError, client, wsTransport, type AnySpec, type ApiClient, type ClientWs, type Serves, type WsState } from '@ayepi/core';
+import { ApiError, client, wsTransport, type ApiClient, type ClientWs, type Serves, type WsState } from '@ayepi/core';
 import WebSocket from 'ws';
-import { dropUnknownKeys, fitLinkBody, hubLinkSpec, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, systemLinkSpec, type HubLinkSpec, type LinkLimits } from '@fnloom/core';
+import { fitLinkBody, hubLinkSpec, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, type HubLinkSpec, type LinkLimits } from '@fnloom/core';
 
 /** The typed hub, as a system calls it. */
 export type HubLink = ApiClient<HubLinkSpec>;
@@ -91,21 +91,11 @@ export function httpBase(url: string): string {
 
 /**
  * The typed hub client over a socket, serving `serve` (the system's `systemLinkSpec` server) back on it. What it
- * serves takes calls with top-level keys it doesn't know (`tolerantServes`), and what it sends fits the hub's link
- * protocol (`protocolHub`): link protocol 2.
+ * serves takes calls with top-level keys it doesn't know (the runtime's server runs with ayepi's
+ * `unknownKeys: 'strip'`), and what it sends fits the hub's link protocol (`protocolHub`): link protocol 2.
  */
 export function hubClient(url: string, socket: LinkSocket, serve: Serves): HubLink {
-  return protocolHub(client<HubLinkSpec>({ baseUrl: httpBase(url), manifest: hubLinkSpec, ws: socket, serve: tolerantServes(serve), prefer: 'ws', validate: hubLinkSpec }));
-}
-
-/**
- * `serve` taking a call from the hub whose body has top-level keys it doesn't know: they are dropped before the call
- * is checked, as its schemas drop unknown keys deeper in (`dropUnknownKeys`). Without this a hub sending a field added
- * after this SDK was built would break every call to it. The hub sends protocol-1 systems only the keys they know.
- */
-export function tolerantServes(serve: Serves, served: AnySpec = systemLinkSpec): Serves {
-  const fit = dropUnknownKeys(served);
-  return { ws: { open: (send, req) => serve.ws.open(send, req), message: (conn, raw) => serve.ws.message(conn, fit(raw)), close: (conn) => { serve.ws.close(conn); } } };
+  return protocolHub(client<HubLinkSpec>({ baseUrl: httpBase(url), manifest: hubLinkSpec, ws: socket, serve, prefer: 'ws', validate: hubLinkSpec }));
 }
 
 /**

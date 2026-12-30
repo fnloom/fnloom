@@ -75,7 +75,6 @@ import { webPlugins } from '../api/web/index.ts';
 import { MemoryEventBus } from '../bus/memory.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import { JwtSystemTokens } from '../link/tokens.ts';
-import { tolerantLinkServer } from '../link/connections.ts';
 import type { HubStore } from '../store/index.ts';
 import { parseHubSettings, type HubSettings } from './env.ts';
 import { HUB_INFO, HUB_PACKAGE_DIR } from './info.ts';
@@ -202,7 +201,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       response: () => Response.json({ error: { code: 'OVERLOADED', message: 'the hub is busy; try again shortly' } }, { status: 503, headers: { 'retry-after': '1' } }),
     } });
     const systems = peers(systemLinkSpec);
-    const link = emptyServer({ peers: systems });
+    // a newer SDK's call with a top-level key this hub doesn't know loses the key instead of being refused (link protocol 2)
+    const link = emptyServer({ peers: systems, unknownKeys: 'strip' });
     // raw content and forms: files by default, the hub's database with FNLOOM_CONTENT_AT=database
     // or a files store an extension adds (`HubExtension.filesStores`)
     const contentFiles = openContentFiles({
@@ -590,8 +590,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // https on the port follows the admin's switch, read before the first connection
     await api.https.load();
     const front = new HttpFront({
-      // a newer SDK's call with a key this hub doesn't know loses the key instead of being refused
-      web, link: tolerantLinkServer(link), mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
+      web, link, mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
       health: {
         live: () => lc.isLive(), ready: () => lc.isReady(),
         // what an update checks before it sends people to this hub (`/readyz?handover=1`)

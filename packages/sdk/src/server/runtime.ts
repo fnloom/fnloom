@@ -215,6 +215,8 @@ export class SystemRuntime<C extends ContractShape> {
     // a provider's model calls never waited for the store, so they wait only for the start
     const providing = async (signal?: AbortSignal): Promise<void> => { await gate?.wait(true, signal); };
     const providers = this.#providers;
+    // a call from a newer hub with a top-level key this SDK doesn't know loses the key instead of being refused (link
+    // protocol 2, `unknownKeys: 'strip'`); its schemas strip unknown keys deeper in
     return server(systemLinkSpec, [implement(systemLinkSpec).handlers({
       paired: () => { host.paired(); },
       run: async ({ data }) => { await held(); return runs.run(data); },
@@ -332,7 +334,7 @@ export class SystemRuntime<C extends ContractShape> {
       storeMove: ({ data }) => this.#mover().copy(data.move, data.from, data.to),
       storeMoveEnd: async ({ data }) => ({ backups: await this.#mover().end(data.move, data.outcome, data.from, data.to) }),
       storeDiscard: ({ data }) => this.#mover().discard(data),
-    })]);
+    })], { unknownKeys: 'strip' });
   }
 
   /** The store's mover, or the refusal a system without a store gives. */
