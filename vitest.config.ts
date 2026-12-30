@@ -18,11 +18,6 @@ const e2e = 'e2e/**/*.e2e.test.ts';
 /** Load tests: in `unit` small, in `load` full size. */
 const load = ['packages/*/src/**/*.load.test.ts', 'systems/*/{shared,server}/**/*.load.test.ts'];
 /**
- * aeye's published dist imports its own files without extensions, which Node's loader refuses (the hub and systems run
- * under tsx, which allows it), so Vite transforms it instead of handing it to Node, as it did when it was linked.
- */
-const server = { deps: { inline: [/[\\/]@aeye[\\/]/] } };
-/**
  * A CI shard (`.github/workflows/test.yml`) runs a slice of the tests with coverage and writes a blob report; its
  * coverage is partial, so it checks no floors. The job that merges every shard's blob (`vitest --merge-reports
  * --coverage`, without this) checks them on the whole.
@@ -36,7 +31,6 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
-          server,
           include: ['packages/{core,sdk,hub,cli,build,updater}/src/**/*.test.ts', 'packages/web/build/**/*.test.ts', 'systems/*/{shared,server}/**/*.test.ts', 'scripts/**/*.test.ts'],
           // the SDK's page parts draw with Vue, so their tests are the web project's
           exclude: [live, '**/node_modules/**', 'packages/sdk/src/client-ui/**'],
@@ -48,7 +42,6 @@ export default defineConfig({
         test: {
           name: 'load',
           environment: 'node',
-          server,
           include: load,
           exclude: [live, '**/node_modules/**'],
           env: { FNLOOM_LOAD_TESTS: '1' },
@@ -61,7 +54,6 @@ export default defineConfig({
         test: {
           name: 'web',
           environment: 'happy-dom',
-          server,
           include: ['packages/web/src/**/*.test.ts', 'systems/*/client/**/*.test.ts', 'packages/sdk/src/client-ui/**/*.test.ts'],
           exclude: [live, '**/node_modules/**'],
           // the first test in a file that mounts App.vue pays for vite's transform of a lazy route's whole tree (and
@@ -73,7 +65,6 @@ export default defineConfig({
         test: {
           name: 'live',
           environment: 'node',
-          server,
           include: [live],
           // `.harness-test` and `.claude/worktrees` hold copies of the repo; their tests are not this checkout's (and the
           // live ones would share this checkout's test databases)
@@ -85,7 +76,6 @@ export default defineConfig({
         test: {
           name: 'browser',
           environment: 'node',
-          server,
           include: ['e2e/**/*.browser.test.ts'],
           // one throwaway hub and one Chrome per file, its tests in order
           fileParallelism: false,
@@ -99,7 +89,6 @@ export default defineConfig({
           // two real hubs side by side on one data folder (`e2e/updates/`): no model, no shared stack
           name: 'updates',
           environment: 'node',
-          server,
           include: ['e2e/updates/**/*.test.ts'],
           fileParallelism: false,
           sequence: { concurrent: false },
@@ -111,7 +100,6 @@ export default defineConfig({
         test: {
           name: 'e2e',
           environment: 'node',
-          server,
           include: [e2e],
           globalSetup: ['e2e/global-setup.ts'],
           // one shared stack and session: files and tests run in order

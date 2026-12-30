@@ -18,7 +18,7 @@ import { ollamaEvents } from './events.ts';
 
 export * from './schemas.ts';
 // aeye's catalog of models to pull (sizes, memory, abilities), for the pages' Get a model
-export * from './catalog.gen.ts';
+export * from '@aeye/ollama/catalog';
 
 /** The system's name. */
 export const OLLAMA_SYSTEM = 'ollama';

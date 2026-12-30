@@ -111,7 +111,6 @@ jobs:
           npx tsx scripts/docs/hub-surface.ts --check
           npx tsx scripts/artifacts-fonts.ts --check
           npx tsx scripts/artifacts-pdf.ts --check
-          npx tsx scripts/ollama-catalog.ts --check
       - name: Typecheck
         run: npm run typecheck
 
