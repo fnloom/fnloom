@@ -4,11 +4,8 @@
  * viewer handles them. Images are the app's picture (`UiImage`: opened large with its actions, a corner menu); one
  * `held` (from outside the hub) is a placeholder until clicked. Code blocks are `UiCodeBlock`s; tables scroll inside
  * their own box.
- *
- * `MarkdownBlock` draws one top-level block as a component of its own, so a document drawn block by block redraws only
- * the blocks that changed (with `MarkdownParser`, the last ones of an answer still streaming in).
  */
-import { defineComponent, h, type PropType, type VNode, type VNodeArrayChildren } from 'vue';
+import { h, type VNode, type VNodeArrayChildren } from 'vue';
 import UiImage from '../image/UiImage.vue';
 import UiCodeBlock from '../UiCodeBlock.vue';
 import UiDiagram from '../UiDiagram.vue';
@@ -124,24 +121,4 @@ function block(node: MdBlock, hooks: RenderHooks): VNode {
 /** Draw a markdown tree. */
 export function renderBlocks(nodes: readonly MdBlock[], hooks: RenderHooks): VNode[] {
   return nodes.map((node) => block(node, hooks));
-}
-
-/**
- * One block as a component: drawn again only when its block or its hooks are other objects, or something it read
- * while drawing changes (a held image let through, a cite that arrived).
- */
-export const MarkdownBlock = defineComponent({
-  name: 'MarkdownBlock',
-  props: {
-    node: { type: Object as PropType<MdBlock>, required: true },
-    hooks: { type: Object as PropType<RenderHooks>, required: true },
-  },
-  setup(props) {
-    return (): VNode => block(props.node, props.hooks);
-  },
-});
-
-/** Draw a markdown tree block by block (`MarkdownBlock`), each keyed by its place. */
-export function renderBlockViews(nodes: readonly MdBlock[], hooks: RenderHooks): VNode[] {
-  return nodes.map((node, index) => h(MarkdownBlock, { key: index, node, hooks }));
 }

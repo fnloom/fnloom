@@ -147,7 +147,7 @@ describe('MarkdownParser (text streaming in)', () => {
     for (const doc of documents) {
       const parser = new MarkdownParser();
       for (let end = 0; end <= doc.length; end++) {
-        expect(parser.parse(doc.slice(0, end)), `${JSON.stringify(doc.slice(0, end))}`).toEqual(parseMarkdown(doc.slice(0, end)));
+        expect(parser.parse(doc.slice(0, end)), JSON.stringify(doc.slice(0, end))).toEqual(parseMarkdown(doc.slice(0, end)));
       }
     }
   });

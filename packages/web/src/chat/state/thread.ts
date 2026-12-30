@@ -1329,10 +1329,9 @@ export class ThreadStore {
     const last = this.#streamed.at(-1);
     if (last?.message === message && last.kind === kind) { last.text += text; } else { this.#streamed.push({ message, kind, text }); }
     if (this.#cancelFrame !== undefined) { return; }
-    let drawn = false;
-    const cancel = (this.#deps.frame ?? nextFrame)(() => { drawn = true; this.#flushStream(); });
-    // a scheduler that draws at once (tests) leaves nothing to call off
-    if (!drawn) { this.#cancelFrame = cancel; }
+    const cancel = (this.#deps.frame ?? nextFrame)(() => { this.#flushStream(); });
+    // a scheduler that drew at once (tests) left nothing held, and nothing to call off
+    if (this.#streamed.length > 0) { this.#cancelFrame = cancel; }
   }
 
   /**

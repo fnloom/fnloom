@@ -44,11 +44,11 @@ describe('streamed words', () => {
     // nothing drawn until the frame, and only one frame asked for
     expect(t.store.messages.value).toBe(before);
     expect(t.frame.pending()).toBe(1);
-    let writes = 0;
-    const watcher = effect(() => { void t.store.messages.value; writes++; });
-    writes = 0;
+    const seen: unknown[] = [];
+    const watcher = effect(() => { seen.push(t.store.messages.value); });
+    seen.length = 0;
     t.frame.draw();
-    expect(writes).toBe(1);
+    expect(seen).toHaveLength(1);
     expect(t.store.messages.value.at(-1)?.parts).toEqual([{ type: 'text', text: 'One two three four.' }]);
     expect(t.store.liveOf({ id })).toEqual([{ kind: 'text', text: 'One two three four.' }]);
     stop(watcher);
