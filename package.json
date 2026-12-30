@@ -84,6 +84,7 @@
     "lint": "tsx scripts/lint.ts --cache",
     "lint:full": "tsx scripts/lint.ts",
     "web:manifest": "tsx scripts/web-manifest.ts",
+    "web:budget": "tsx packages/web/build/check.ts",
     "env:example": "tsx scripts/env-example.ts",
     "docs:authoring": "tsx scripts/docs/authoring.ts",
     "docs:hub-surface": "tsx scripts/docs/hub-surface.ts",
