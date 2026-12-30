@@ -1,6 +1,6 @@
 import { ActorId, RunId, SessionId, TurnId, type RunSettled } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import type { HostLookup } from '@fnloom/sdk/server';
+import type { HostLookup, PinnedConnect } from '@fnloom/sdk/server';
 import { FETCH_RAW, guardedFetch, LibraryFetcher, WebSystemFetcher, type FetchRuns } from './fetch.ts';
 import { RegistryConverters } from './converters.ts';
 import { ALICE, bytes, HUB_ACTOR, MapFetcher, memoryContent } from './testing.ts';
@@ -13,27 +13,31 @@ const converters = new RegistryConverters({ maxRows: 10 });
 const hosts: Record<string, string[]> = { 'site.dev': ['93.184.216.34'], 'inside.lan': ['192.168.1.5'], 'six.dev': ['2606:2800:220:1::1'] };
 const lookup: HostLookup = (host) => { const found = hosts[host]; return found === undefined ? Promise.reject(new Error(`ENOTFOUND ${host}`)) : Promise.resolve(found); };
 
-/** A fetch answering from a table of URL → response maker, recording what was asked. */
-function fakeFetch(answers: Record<string, () => Response>) {
+/** A connection answering from a table of URL → response maker, recording what was asked and the address it went to. */
+function fakeConnect(answers: Record<string, () => Response>) {
   const asked: string[] = [];
-  const fetch = (input: string): Promise<Response> => {
-    asked.push(input);
-    const answer = answers[input];
-    return answer === undefined ? Promise.resolve(new Response('nope', { status: 404 })) : Promise.resolve(answer());
+  const addresses: Array<string | undefined> = [];
+  const connect: PinnedConnect = (url, address) => {
+    asked.push(url.href);
+    addresses.push(address);
+    const answer = answers[url.href];
+    const response = answer === undefined ? new Response('nope', { status: 404 }) : answer();
+    Object.defineProperty(response, 'url', { value: url.href });
+    return Promise.resolve(response);
   };
-  return { fetch, asked };
+  return { connect, asked, addresses };
 }
 
 describe('the hub\'s guarded fetch', () => {
   const rules = { lookup, allowPrivate: false };
 
   it('refuses private hosts, local names, multicast and redirects that lead to one, and other schemes', async () => {
-    const { fetch, asked } = fakeFetch({
+    const { connect, asked } = fakeConnect({
       'https://site.dev/a': () => new Response(null, { status: 302, headers: { location: 'http://inside.lan/secret' } }),
       'https://site.dev/b': () => new Response(null, { status: 301, headers: { location: '/c' } }),
       'https://site.dev/c': () => new Response('ok'),
     });
-    const guarded = guardedFetch(fetch, rules, 8);
+    const guarded = guardedFetch({ ...rules, connect }, 8);
     for (const url of ['http://127.0.0.1:4300/api', 'http://inside.lan/', 'https://site.dev/a', 'http://localhost:4300/', 'http://224.0.0.1/', 'http://[::ffff:7f00:1]/']) {
       await expect(guarded(url, {}), url).rejects.toMatchObject({ status: 403 });
     }
@@ -43,21 +47,33 @@ describe('the hub\'s guarded fetch', () => {
     expect(await (await guarded('https://site.dev/b', {})).text()).toBe('ok');
   });
 
+  it('connects to the address it checked, so a host that turns private a moment later is never reached', async () => {
+    let lookups = 0;
+    const rebinding: HostLookup = (host) => Promise.resolve(host === 'rebind.dev' && ++lookups > 1 ? ['127.0.0.1'] : ['93.184.216.34']);
+    const { connect, asked, addresses } = fakeConnect({
+      'https://rebind.dev/a': () => new Response(null, { status: 302, headers: { location: '/admin' } }),
+      'https://rebind.dev/admin': () => new Response('the hub\'s own data'),
+    });
+    await expect(guardedFetch({ lookup: rebinding, allowPrivate: false, connect }, 8)('https://rebind.dev/a', {})).rejects.toMatchObject({ status: 403, code: 'PRIVATE_ADDRESS' });
+    expect(asked).toEqual(['https://rebind.dev/a']);
+    expect(addresses).toEqual(['93.184.216.34']);
+  });
+
   it('stops after the redirect limit', async () => {
-    const { fetch } = fakeFetch({ 'https://site.dev/loop': () => new Response(null, { status: 302, headers: { location: '/loop' } }) });
-    await expect(guardedFetch(fetch, rules, 2)('https://site.dev/loop', {})).rejects.toMatchObject({ status: 508 });
+    const { connect } = fakeConnect({ 'https://site.dev/loop': () => new Response(null, { status: 302, headers: { location: '/loop' } }) });
+    await expect(guardedFetch({ ...rules, connect }, 2)('https://site.dev/loop', {})).rejects.toMatchObject({ status: 508 });
   });
 
   it('refuses a redirect with no location to go to', async () => {
-    const { fetch } = fakeFetch({ 'https://site.dev/nowhere': () => new Response(null, { status: 302 }) });
-    await expect(guardedFetch(fetch, rules, 8)('https://site.dev/nowhere', {})).rejects.toMatchObject({ status: 502, code: 'BAD_REDIRECT', message: 'site.dev redirected without a usable location' });
+    const { connect } = fakeConnect({ 'https://site.dev/nowhere': () => new Response(null, { status: 302 }) });
+    await expect(guardedFetch({ ...rules, connect }, 8)('https://site.dev/nowhere', {})).rejects.toMatchObject({ status: 502, code: 'BAD_REDIRECT', message: 'site.dev redirected without a usable location' });
   });
 });
 
 describe('the hub fetching URLs itself', () => {
   it('fetches a page with its type, through the guard', async () => {
-    const { fetch, asked } = fakeFetch({ 'https://site.dev/docs': () => new Response('<html><body><h1>Docs</h1></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) });
-    const fetcher = new LibraryFetcher({ converters, settings, fetch, lookup });
+    const { connect, asked } = fakeConnect({ 'https://site.dev/docs': () => new Response('<html><body><h1>Docs</h1></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) });
+    const fetcher = new LibraryFetcher({ converters, settings, connect, lookup });
     const page = await fetcher.fetch('https://site.dev/docs', 'auto', who);
     expect(page).toMatchObject({ mime: 'text/html', finalUrl: 'https://site.dev/docs', rendered: false });
     expect(new TextDecoder().decode(page.bytes)).toContain('<h1>Docs</h1>');
@@ -66,8 +82,8 @@ describe('the hub fetching URLs itself', () => {
   });
 
   it('reaches private addresses only when an admin allows them', async () => {
-    const { fetch } = fakeFetch({ 'http://inside.lan/': () => new Response('inside', { headers: { 'content-type': 'text/plain' } }) });
-    const fetcher = new LibraryFetcher({ converters, settings: { ...settings, FNLOOM_FETCH_PRIVATE: true }, fetch, lookup });
+    const { connect } = fakeConnect({ 'http://inside.lan/': () => new Response('inside', { headers: { 'content-type': 'text/plain' } }) });
+    const fetcher = new LibraryFetcher({ converters, settings: { ...settings, FNLOOM_FETCH_PRIVATE: true }, connect, lookup });
     expect(new TextDecoder().decode((await fetcher.fetch('http://inside.lan/', 'auto', who)).bytes)).toBe('inside');
   });
 });

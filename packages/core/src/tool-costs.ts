@@ -15,14 +15,15 @@
  * A call with no reported usage falls back to the plain estimate at the model's prices, marked `estimated`; each share
  * keeps its raw estimate and the scale it was given, so a scale far from 1 shows the estimate was poor.
  */
+import { DEFAULT_CHARS_PER_TOKEN, estimateTokens } from '@aeye/ai/tokens';
 import { z } from 'zod';
 import { fnOfStoredToolName } from './model-names.ts';
 import { promptTokenCount, type LlmMessage, type LlmRequest, type LlmUsage } from './llm.ts';
 import type { LlmResponse } from './records/runs.ts';
 import { ActorId, LlmInteractionId, ModelCallId, RunId, SessionId, Timestamp, TurnId, Usd } from './primitives.ts';
 
-/** Characters a token is estimated at when no tokenizer is at hand. */
-export const CHARS_PER_TOKEN = 4;
+/** Characters a token is estimated at when no tokenizer is at hand (aeye's `DEFAULT_CHARS_PER_TOKEN`). */
+export const CHARS_PER_TOKEN = DEFAULT_CHARS_PER_TOKEN;
 
 /** Characters a picture or file in a message is counted as (about 400 tokens). */
 const PICTURE_CHARS = 1_600;
@@ -122,10 +123,8 @@ export interface CallSplit {
   readonly method: ToolCostMethod;
 }
 
-/** Tokens a text is estimated at. */
-export function estimateTokens(text: string): number {
-  return text === '' ? 0 : Math.ceil(text.length / CHARS_PER_TOKEN);
-}
+/** Tokens a text is estimated at, with no tokenizer at hand (aeye's `estimateTokens`, at the default characters per token). */
+export { estimateTokens };
 
 /** A message's text, as far as tokens go (pictures and files count as a small fixed size each). */
 function messageText(message: LlmMessage): string {

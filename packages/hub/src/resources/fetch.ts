@@ -4,15 +4,15 @@
  * its headless browser) as a child run, so its cost and time show under the run that asked. Otherwise the hub
  * fetches it itself with `@aeye/resources`' `fetchResource` (no rendering).
  *
- * The hub's own fetch checks addresses with the SDK's rules (`addressVerdict`, the same the web system uses): it never
+ * The hub's own fetch is `@aeye/resources`' guarded fetch (the address rules the SDK and the web system use): it never
  * reaches private, loopback, link-local or reserved addresses or local names unless `FNLOOM_FETCH_PRIVATE` says so,
- * redirects included (each hop's host is resolved and checked), so asking the LLM to fetch
- * `http://127.0.0.1:4300/…` can't reach the hub's own data.
+ * redirects included, so asking the LLM to fetch `http://127.0.0.1:4300/…` can't reach the hub's own data. Each hop's
+ * host is resolved once and the connection goes to the address that was checked, so a name whose DNS answer changes
+ * after the check (DNS rebinding) can't either.
  */
 import { reject } from '@ayepi/core';
-import { fetchResource, type FetchFn } from '@aeye/resources';
+import { AddressRefusedError, fetchResource, guardedFetch as aeyeGuardedFetch, RedirectError, type AddressPolicy, type FetchFn, type HostLookup, type PinnedConnect } from '@aeye/resources';
 import { qualify, RawPage, SystemName, type ActorId, type RenderMode, type Run, type RunId, type RunSettled } from '@fnloom/core';
-import { addressVerdict, followRedirects, systemLookup, type AddressRules, type HostLookup } from '@fnloom/sdk/server';
 import type { ContentStore } from '../api/index.ts';
 import type { RunService } from '../execution/index.ts';
 import type { ResourcesEnv } from './env.ts';
@@ -32,36 +32,45 @@ export interface UrlFetcher {
   fetch(url: string, render: RenderMode, who: Asking, signal?: AbortSignal): Promise<FetchedUrl>;
 }
 
-/** Refuse a URL that isn't http(s), or whose host is (or resolves to) a private address, under the SDK's address rules. */
-async function checkPublic(url: URL, rules: AddressRules, signal?: AbortSignal): Promise<void> {
-  const verdict = await addressVerdict(url, rules, signal);
-  if (verdict.ok) { return; }
-  switch (verdict.refusal) {
-    case 'not-http': throw reject(422, 'NOT_HTTP', `only http and https URLs can be imported, not ${url.protocol}`);
-    case 'private': throw reject(403, 'PRIVATE_ADDRESS', `${url.host} is a private or local address; the hub only imports public URLs (an admin can allow private ones)`);
-    case 'unresolved': throw reject(502, 'UNRESOLVED_HOST', `could not look up ${url.hostname}`);
+/** The hub's error for what the guarded fetch refused: a URL that isn't http(s) or isn't public, or a bad redirect chain. */
+function refusalOf(error: unknown): unknown {
+  if (error instanceof AddressRefusedError) {
+    const url = new URL(error.url);
+    switch (error.refusal) {
+      case 'not-http': return reject(422, 'NOT_HTTP', `only http and https URLs can be imported, not ${url.protocol}`);
+      case 'private': return reject(403, 'PRIVATE_ADDRESS', `${url.host} is a private or local address; the hub only imports public URLs (an admin can allow private ones)`);
+      case 'unresolved': return reject(502, 'UNRESOLVED_HOST', `could not look up ${url.hostname}`);
+    }
   }
+  if (error instanceof RedirectError) {
+    return error.reason === 'no-location'
+      ? reject(502, 'BAD_REDIRECT', `${new URL(error.url).host} redirected without a usable location`)
+      : reject(508, 'TOO_MANY_REDIRECTS', `more than ${error.limit ?? 0} redirects`);
+  }
+  return error;
 }
 
-/** A `fetch` that follows at most `redirects` redirects itself, checking every hop's host first. */
-export function guardedFetch(inner: FetchFn, rules: AddressRules, redirects: number): FetchFn {
-  return async (input, init) => (await followRedirects(input, init, {
-    fetch: inner,
-    check: (url, signal) => checkPublic(url, rules, signal),
-    redirects,
-    problems: {
-      noLocation: (at) => reject(502, 'BAD_REDIRECT', `${at.host} redirected without a usable location`),
-      tooMany: (_start, limit) => reject(508, 'TOO_MANY_REDIRECTS', `more than ${limit} redirects`),
-    },
-  })).response;
+/**
+ * aeye's guarded fetch (every hop checked, resolved once and connected to at the checked address), following at most
+ * `redirects` redirects, its refusals as the hub's errors.
+ */
+export function guardedFetch(rules: Pick<AddressPolicy, 'lookup' | 'allowPrivate' | 'connect'>, redirects: number): FetchFn {
+  const inner = aeyeGuardedFetch({ ...rules, maxRedirects: redirects });
+  return async (input, init) => {
+    try {
+      return await inner(input, init);
+    } catch (error) {
+      throw refusalOf(error);
+    }
+  };
 }
 
 /** What the hub's own fetcher needs. */
 export interface LibraryFetcherOptions {
   readonly converters: Pick<Converters, 'typeOf'>;
   readonly settings: Pick<ResourcesEnv, 'FNLOOM_FETCH_TIMEOUT' | 'FNLOOM_FETCH_PRIVATE' | 'FNLOOM_FETCH_REDIRECTS' | 'FNLOOM_IMPORT_MAX'>;
-  /** The network fetch (default the global one). */
-  readonly fetch?: FetchFn;
+  /** How a checked request is sent (default node's http and https, to the checked address): a seam for tests. */
+  readonly connect?: PinnedConnect;
   /** The resolver hosts are checked with (default the machine's). */
   readonly lookup?: HostLookup;
 }
@@ -73,8 +82,10 @@ export class LibraryFetcher implements UrlFetcher {
 
   constructor(options: LibraryFetcherOptions) {
     this.#o = options;
-    const rules: AddressRules = { lookup: options.lookup ?? systemLookup, allowPrivate: options.settings.FNLOOM_FETCH_PRIVATE };
-    this.#fetch = guardedFetch(options.fetch ?? fetch, rules, options.settings.FNLOOM_FETCH_REDIRECTS);
+    this.#fetch = guardedFetch({
+      allowPrivate: options.settings.FNLOOM_FETCH_PRIVATE,
+      ...(options.lookup === undefined ? {} : { lookup: options.lookup }), ...(options.connect === undefined ? {} : { connect: options.connect }),
+    }, options.settings.FNLOOM_FETCH_REDIRECTS);
   }
 
   async fetch(url: string, _render: RenderMode, _who: Asking, signal?: AbortSignal): Promise<FetchedUrl> {

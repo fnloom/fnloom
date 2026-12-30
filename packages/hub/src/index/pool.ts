@@ -32,6 +32,7 @@
  * The instances' states, backoff and measured speed are `PoolMembers` (`models/pool-members.ts`), shared with the
  * model pools for chat, decisions and describing pictures (`models/pools.ts`).
  */
+import { estimateTokens } from '@aeye/ai';
 import type { Logger } from '@ayepi/log';
 import { isEmbedImage, type AttributionShare, type EmbedInput, type EmbedTask, type PoolMemberStatus, type PoolStatus, type QualifiedName } from '@fnloom/core';
 import { messageOf } from '../catalog/scope.ts';
@@ -99,10 +100,10 @@ export interface EmbedBackground {
   readonly inFlight: number;
 }
 
-/** Estimated tokens of an input: four characters a token, an image a flat amount. */
+/** Estimated tokens of an input: aeye's model-free estimate for text, an image a flat amount. */
 const IMAGE_TOKENS = 256;
 function tokensOf(input: EmbedInput): number {
-  return isEmbedImage(input) ? IMAGE_TOKENS : Math.ceil(input.length / 4);
+  return isEmbedImage(input) ? IMAGE_TOKENS : estimateTokens(input);
 }
 
 /** A caller's request, waiting for its vectors. */

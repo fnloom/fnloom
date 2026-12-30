@@ -235,8 +235,8 @@ export {
   packedPackageManifest, packageFileProblems, packageManifestText, type BuiltEntries,
 } from './package.ts';
 export {
-  addressVerdict, followRedirects, isLocalName, isPrivateAddress, systemLookup, REDIRECT_STATUSES, type AddressRefusal, type AddressRules, type AddressVerdict,
-  type FollowedResponse, type HostLookup, type RedirectOptions, type RedirectProblems,
+  addressVerdict, followRedirects, isLocalName, isPrivateAddress, pinnedConnect, systemLookup, REDIRECT_STATUSES, type AddressRefusal, type AddressRules, type AddressVerdict,
+  type FollowedResponse, type HostLookup, type PinnedConnect, type RedirectOptions, type RedirectProblems,
 } from './address.ts';
 export { rendererFolder, type RendererPlace } from './renderers.ts';
 export {

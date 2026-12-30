@@ -8,6 +8,7 @@
  * When the suggestions chooser's action is `load`, what it picked is loaded for the turn instead (`#load`): the fns
  * join the tools, the context's text is brought into the message, and `<loaded_for_you>` tells the model so.
  */
+import { estimateTokens } from '@aeye/ai';
 import { notifiedMessageXml, receivedMessageXml,
   compact, contextOff, DEFAULT_CHAT_MODE, type AnnouncedSystems, fnLabel, INPUT_ANSWER_TAG, splitName, type ActorId, type ChatMessage, type ChatModeType, type ContextRecord, type HookBlock, type HookInput,
   type Link, type LoadedForYouPart, type LoadOutcome, type MessagePart, QualifiedName, type Session, type SuggestedFnCard, type Suggestion, type SuggestionOutcome, type SuggestionRecord, type TurnId,
@@ -15,7 +16,6 @@ import { notifiedMessageXml, receivedMessageXml,
 } from '@fnloom/core';
 import type { ShownExample } from '../contextor/examples.ts';
 import { withImports } from '../contextor/brought.ts';
-import { DEFAULT_CHARS_PER_TOKEN } from '../contextor/tokens.ts';
 import { announce, systemsChanged, systemsNow } from './announce.ts';
 import type { ChatDeps } from './deps.ts';
 import { messageOf } from './errors.ts';
@@ -168,11 +168,6 @@ export function loadedForYou(part: LoadedForYouPart): string {
   const line = part.by === 'recall' ? RECALLED_LINE : LOADED_FOR_YOU_LINES[part.toolset ?? UNSTATED_TOOLSET](LOADED_BY[part.by]);
   const fns = part.fns.map((item) => element('fn', { name: item.fn, label: item.label, brought_by: item.broughtBy }, [item.why ?? '']).toString());
   return [`<${LOADED_FOR_YOU_TAG}>`, line, ...fns, ...part.context.map(loadedContextBlock), `</${LOADED_FOR_YOU_TAG}>`].join('\n');
-}
-
-/** A context item's estimated tokens in a message, as `<loaded_for_you>` shows it (the planner measures it exactly). */
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / DEFAULT_CHARS_PER_TOKEN);
 }
 
 /** A `why` field when there is one. */

@@ -3,18 +3,17 @@
  * resource can have, how text is sized for budgets, how raw bytes are read as text, and how hub resources are named.
  * Every rule is one function here, so the browser badges, the reader, sectioning and the LLM agree.
  */
+import { DEFAULT_CHARS_PER_TOKEN, estimateTokens } from '@aeye/ai';
 import {
   familyOf, FormKind, HUB_RESOURCE_ROOT, isConvertedKind, linkTargetKey, ResourceUri, type FormatFamily, type MadeFormKind, type ResourceRecord, type ResourceStat,
 } from '@fnloom/core';
 import { defaultPlace, knownZone, localTime } from '../execution/time.ts';
 
 /** Characters per token for sizing forms before any model is chosen (a model-free estimate; models refine it). */
-export const CHARS_PER_TOKEN = 4;
+export const CHARS_PER_TOKEN = DEFAULT_CHARS_PER_TOKEN;
 
-/** The estimated tokens of a text, for choosing what fits a small budget without reading it. */
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / CHARS_PER_TOKEN);
-}
+/** The estimated tokens of a text, for choosing what fits a small budget without reading it (aeye's model-free estimate). */
+export { estimateTokens };
 
 /** The key a link to a whole resource is stored under (`resource:<uri>`), for counting what refers to it. */
 export function resourceLinkKey(uri: ResourceUri): string {

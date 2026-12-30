@@ -763,6 +763,13 @@ Still open:
 - **@ayepi/log:** a browser transport (batched lines sent to an endpoint, with the same levels and fields as the
   server's). The web app has its own log client (`packages/web/src/state/client-logs.ts`) until the owner decides.
 
+Done in the next `@aeye/*` release (after 0.18.4): `@aeye/resources` pins the checked address in its url loader
+(`guardedFetch`, `ResolveOptions.addresses`; the hub's imports use it and the SDK's `followRedirects` takes its
+`pinnedConnect`); `@aeye/models` says how each image model takes an edit's mask (`ModelInfo.imageMask`; the hub's
+`models/image-masks.ts` keeps no table) and fills more embedding sizes and tokenizers; `@aeye/ai` has the
+characters-per-token ratios by tokenizer and `estimateTokens` (`@aeye/ai/tokens` for core), which replace the hub's
+and core's copies.
+
 Done in `@ayepi/*` 0.11.1 and `@aeye/*` 0.18.4: `@ayepi/node` `perMessageDeflate` (the hub compresses browser
 sockets with it, and the systems' link for a system on another computer: `api/http.ts` `isRemoteLink`) and
 `heartbeat(ws, options)` (the `/workers` server uses it); `@ayepi/otel` reading a W3C `traceparent`; `@aeye/ai`
