@@ -87,6 +87,9 @@ export const COMMAND_LIST: readonly CommandEntry[] = [
   { path: ['updates', 'mirror'], usage: '--to <folder> [--channel stable|beta] [--platforms linux-x64,win32-x64] [--since <version>] [--from <url>]',
     summary: 'Copy fnloom’s update files (checked against the release keys) into a folder hubs can update from.',
     load: async () => (await import('./commands/updates-mirror.ts')).updatesMirrorCommand },
+  { path: ['reset-password'], usage: '[--email <email>] [--data <dir>] [--password -]',
+    summary: 'Set a new password for the hub’s owner (or --email someone) when it is lost, from its data folder; their devices are signed out.',
+    load: async () => (await import('./commands/reset-password.ts')).resetPasswordCommand },
 ];
 
 /** A command's call as people type it: `harness system build [dir] [--skip-typecheck]`. */

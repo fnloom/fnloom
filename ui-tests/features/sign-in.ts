@@ -13,6 +13,8 @@ export default feature({
     await page.type('input[type="password"]', 'not-the-password');
     await page.click('button[type="submit"]');
     await find(page, 'sign-in-problem');
+    // a refused password says how to get a new one
+    check((await find(page, 'sign-in-forgot').then((el) => el.evaluate((node) => node.textContent))).includes('reset-password'), 'a refused sign-in says how to set a new password');
     await ctx.shot('refused');
     await page.$eval('input[type="password"]', (el) => { if (el instanceof HTMLInputElement) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } });
     await page.type('input[type="password"]', settings.FNLOOM_UI_PASSWORD);

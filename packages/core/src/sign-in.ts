@@ -9,7 +9,7 @@
  * in with, and the first-sign-in policy (`SignInPolicy`) an extension's admin page sets.
  */
 import { z } from 'zod';
-import { ActorId, Timestamp } from './primitives.ts';
+import { ActorId, AuthSessionId, Timestamp } from './primitives.ts';
 import { UserView } from './records/actors.ts';
 
 /** An identity provider's id: the word in its URLs (lower case letters, digits and dashes). */
@@ -137,3 +137,38 @@ export const PersonView = UserView.extend({
   groups: z.array(z.object({ id: ActorId, name: z.string(), synced: z.boolean() })),
 });
 export type PersonView = z.infer<typeof PersonView>;
+
+/** The shortest password the hub takes (the setup page's rule too). */
+export const PASSWORD_MIN = 8;
+
+/** The longest: hashing a password costs the same whatever it is, but a body this size is plenty. */
+export const PASSWORD_MAX = 1_000;
+
+/** A new password, as the hub takes one. */
+export const NewPassword = z.string().min(PASSWORD_MIN, `at least ${String(PASSWORD_MIN)} characters`).max(PASSWORD_MAX);
+
+/** Change your own password: the one you sign in with now, and the new one. */
+export const PasswordChange = z.object({ current: z.string().min(1).max(PASSWORD_MAX), password: NewPassword });
+export type PasswordChange = z.infer<typeof PasswordChange>;
+
+/** What changing your password did: how many of your other devices it signed out. */
+export const PasswordChanged = z.object({ signedOut: z.number().int().min(0) });
+export type PasswordChanged = z.infer<typeof PasswordChanged>;
+
+/**
+ * One device signed in to your account (a browser, the phone you signed in with a link, the command line): what it
+ * said it was (its user agent, as it signed in), when it signed in and when it was last seen (its last token refresh,
+ * every quarter hour or so while it is open), and whether it is the device asking.
+ */
+export const SignedInDevice = z.object({
+  id: AuthSessionId,
+  device: z.string(),
+  signedInAt: Timestamp,
+  lastSeenAt: Timestamp,
+  current: z.boolean(),
+});
+export type SignedInDevice = z.infer<typeof SignedInDevice>;
+
+/** What signing devices out did: how many it signed out. */
+export const DevicesSignedOut = z.object({ signedOut: z.number().int().min(0) });
+export type DevicesSignedOut = z.infer<typeof DevicesSignedOut>;

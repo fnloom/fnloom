@@ -45,8 +45,20 @@ export interface CliIo {
   start(options: StartOptions): Promise<number>;
   /** Run a worker here until Ctrl+C (`harness worker`); resolves with the exit code. */
   worker(options: WorkerOptions): Promise<number>;
+  /**
+   * Set a lost password in the hub's data folder (`harness reset-password`, with the hub's `@fnloom/hub/reset-password`):
+   * the exit code and the hub's one-line answer.
+   */
+  resetPassword(options: ResetPasswordOptions): Promise<{ readonly exit: number; readonly result: Readonly<Record<string, unknown>> }>;
   /** How outside services (the marketplace) are asked; the global fetch when absent. */
   readonly fetch?: typeof fetch;
+}
+
+/** What `harness reset-password` asks: the data folder, whose password (the owner's when absent) and the new one. */
+export interface ResetPasswordOptions {
+  readonly data: string;
+  readonly email?: string;
+  readonly password: string;
 }
 
 /** The options every command that talks to a hub takes. */

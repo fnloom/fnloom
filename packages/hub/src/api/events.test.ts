@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WsConn } from '@ayepi/core';
 import {
   ApprovalId, AuthSessionId, BudgetRule, DeliveryId, HandlerCallId, MessageId, TurnId, NotificationId, PairingId, QualifiedName, RunId, SessionId, SystemName, ActorId, type Approval, type SessionSummary,
@@ -35,7 +35,7 @@ async function make() {
   await store.table('actors').insert({ id: admin, kind: 'user', name: 'Admin', about: '', email: 'admin@example.com', role: 'admin', createdAt: 1, disabled: false });
   const relay = new BusEventRelay({ bus, store });
   const stop = relay.start(emit, { close: (conn) => { closed.push(conn); } });
-  return { bus, sent, stop, relay, closed };
+  return { bus, sent, stop, relay, closed, store };
 }
 
 /** Each sent event as `[channel, params, type]`. */
@@ -174,6 +174,44 @@ describe('BusEventRelay', () => {
     bus.publish('access.ended', { user: ann });
     await settle();
     expect(closed).toEqual([one, one, two, two]);
+  });
+
+  it('closes the sockets of a sign-in another process removed, at the next sweep', async () => {
+    const { relay, closed, store } = await make();
+    const sessions = store.table('authSessions');
+    const row = (id: string) => ({ id: signIn(id), user: ann, version: 1, refreshHash: 'h', device: id, createdAt: 1, lastSeenAt: 1 });
+    await sessions.insert(row('1'));
+    await sessions.insert(row('2'));
+    const [one, oneAgain, two] = [socket().conn, socket().conn, socket().conn];
+    relay.listen(one, { user: ann, session: signIn('1') });
+    relay.listen(oneAgain, { user: ann, session: signIn('1') });
+    relay.listen(two, { user: ann, session: signIn('2') });
+    expect(await relay.sweep()).toBe(0);
+    // `fnloom reset-password` removes the row from its own process: nothing is published on this hub's bus
+    await sessions.remove(signIn('1'));
+    expect(await relay.sweep()).toBe(1);
+    await settle();
+    expect(closed).toEqual([one, oneAgain, one, oneAgain]);
+    // they are forgotten: the next sweep ends nothing more
+    expect(await relay.sweep()).toBe(0);
+  });
+
+  it('sweeps on its timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const bus = new MemoryEventBus(() => undefined);
+      const store = await testStore();
+      const closed: WsConn[] = [];
+      const relay = new BusEventRelay({ bus, store, sweepEvery: 1_000 });
+      const stop = relay.start(() => undefined, { close: (conn) => { closed.push(conn); } });
+      const conn = socket().conn;
+      relay.listen(conn, { user: ann, session: signIn('9') });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(closed[0]).toBe(conn);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops relaying when stopped', async () => {

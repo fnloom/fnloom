@@ -155,6 +155,13 @@ export class Listeners {
     return [...new Set([...this.#by.values()].map((who) => who.user))];
   }
 
+  /** The sign-ins listening now, each once, with whose they are. */
+  signIns(): Array<{ readonly user: ActorId; readonly session: AuthSessionId }> {
+    const by = new Map<AuthSessionId, ActorId>();
+    for (const who of this.#by.values()) { by.set(who.session, who.user); }
+    return [...by].map(([session, user]) => ({ user, session }));
+  }
+
   /** Forget and return the sockets of one sign-in (`session`) or, without one, all of a person's. */
   take(ended: { readonly user: ActorId; readonly session?: AuthSessionId | undefined }): WsConn[] {
     const gone = [...this.#by].filter(([, who]) => who.user === ended.user && (ended.session === undefined || who.session === ended.session)).map(([conn]) => conn);
@@ -219,7 +226,7 @@ export function relaySees(hub: { readonly access: Pick<AccessService, 'scope'>; 
 /** What the relay reads. */
 export interface RelayDeps {
   readonly bus: EventBus;
-  readonly store: Pick<HubStore, 'lists'>;
+  readonly store: Pick<HubStore, 'lists' | 'table'>;
   /** Masks every secret value the vault holds in each event before it leaves for a browser. */
   readonly guard?: Pick<VaultGuard, 'maskValue'>;
   /**
@@ -228,7 +235,23 @@ export interface RelayDeps {
    * before the hub is built).
    */
   readonly sees?: () => RelaySees | undefined;
+  /**
+   * How often (ms) the relay checks that each listening socket's sign-in still exists (`sweep`); 0: never. Default
+   * `SWEEP_EVERY`.
+   */
+  readonly sweepEvery?: number;
 }
+
+/**
+ * How often the relay checks that the sign-ins its sockets listen as still exist. A sign-in ended in this hub (or on
+ * another hub on the same data) publishes `access.ended` and its sockets close at once; one removed by another process
+ * that is no hub (`fnloom reset-password` while the hub runs) publishes nothing the hub hears, so its sockets close at
+ * the next check instead.
+ */
+export const SWEEP_EVERY = 15_000;
+
+/** How many sign-ins one sweep read asks for. */
+const SWEEP_PAGE = 100;
 
 /** Relays the bus to browsers through the web API's events, each to the people it is for. */
 export class BusEventRelay implements EventRelay {
@@ -252,15 +275,54 @@ export class BusEventRelay implements EventRelay {
     this.#sockets = sockets;
     const audience = this.#audience(emit);
     const stops = routedEvents().map((event) => this.#relay(event, audience));
-    stops.push(this.#deps.bus.subscribe('access.ended', (ended) => {
-      for (const conn of this.#listeners.take(ended)) {
-        sockets.close(conn);
-        // again once the current work settles: a guard that let the socket in just now adds its subscription after
-        // returning (the server does that a few microtasks later), and that late subscription must end too
-        setImmediate(() => { sockets.close(conn); });
-      }
-    }));
+    stops.push(this.#deps.bus.subscribe('access.ended', (ended) => { this.#end(ended); }));
+    const every = this.#deps.sweepEvery ?? SWEEP_EVERY;
+    if (every > 0) {
+      let sweeping = false;
+      const timer = setInterval(() => {
+        if (sweeping) return;
+        sweeping = true;
+        void this.sweep().catch(() => 0).finally(() => { sweeping = false; });
+      }, every);
+      timer.unref();
+      stops.push(() => { clearInterval(timer); });
+    }
     return () => { for (const stop of stops) { stop(); } };
+  }
+
+  /**
+   * End the sockets whose sign-in no longer exists: removed by a process that is no hub, so no `access.ended` reached
+   * this one (`fnloom reset-password` while the hub runs). Their sockets close as a sign-out's do; nothing is
+   * published, so no hub records the end twice. Answers how many sign-ins it found gone.
+   */
+  async sweep(): Promise<number> {
+    const listening = this.#listeners.signIns();
+    if (listening.length === 0 || this.#sockets === undefined) return 0;
+    const sessions = this.#deps.store.table('authSessions');
+    let gone = 0;
+    for (let at = 0; at < listening.length; at += SWEEP_PAGE) {
+      const page = listening.slice(at, at + SWEEP_PAGE);
+      const { items } = await sessions.find({ where: { id: { in: page.map((who) => who.session) } }, limit: page.length });
+      const found = new Set<string>(items.map((row) => row.id));
+      for (const who of page) {
+        if (found.has(who.session)) continue;
+        gone += 1;
+        this.#end(who);
+      }
+    }
+    return gone;
+  }
+
+  /** Close the sockets of one sign-in, or all of a person's. */
+  #end(ended: { readonly user: ActorId; readonly session?: AuthSessionId | undefined }): void {
+    const sockets = this.#sockets;
+    if (sockets === undefined) return;
+    for (const conn of this.#listeners.take(ended)) {
+      sockets.close(conn);
+      // again once the current work settles: a guard that let the socket in just now adds its subscription after
+      // returning (the server does that a few microtasks later), and that late subscription must end too
+      setImmediate(() => { sockets.close(conn); });
+    }
   }
 
   #audience(emit: WebEmit): WebAudience {

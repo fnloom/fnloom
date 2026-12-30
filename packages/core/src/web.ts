@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { BudgetView, HubWorkSpend, IndexStatus, LlmSummary, ModelInfo, OutputLine, RuleRef, SettingView, SystemLogsQuery } from './admin.ts';
 import { MentionHover, MentionOption, ImportReport, SuggestionScore } from './manifest.ts';
 import {
-  ActorId, ActorKind, ApprovalId, AutoPairId, ConnectionId, DeliveryId, Duration, HubMcpId, McpSecretId, ProviderId, HandlerCallId, InstanceName, InstanceRef, Json, LlmInteractionId, MessageId,
+  ActorId, ActorKind, ApprovalId, AuthSessionId, AutoPairId, ConnectionId, DeliveryId, Duration, HubMcpId, McpSecretId, ProviderId, HandlerCallId, InstanceName, InstanceRef, Json, LlmInteractionId, MessageId,
   ModelCallId, PageRequest, PairingId, Priority, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, page,
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
@@ -110,7 +110,7 @@ import { SystemStage } from './grants.ts';
 import { GraphPage, GraphQuery } from './graph.ts';
 import { HubIdentity, HubTimeZoneView, SetHubName, SetHubTimeZone } from './identity.ts';
 import { VaultClear, VaultDeclare, VaultEntryView, VaultHostDecide, VaultList, VaultListQuery, VaultName, VaultNeedState, VaultSet, VaultShare, VaultTarget, VaultUsesPage, VaultUsesQuery } from './vault.ts';
-import { PersonView, ProxyTrust, SIGN_IN_HANDOFF_COOKIE, SignInLimits, SignInOption } from './sign-in.ts';
+import { DevicesSignedOut, PasswordChange, PasswordChanged, PersonView, ProxyTrust, SIGN_IN_HANDOFF_COOKIE, SignedInDevice, SignInLimits, SignInOption } from './sign-in.ts';
 import { ItemVersionsPage, ItemVersionsQuery } from './versions.ts';
 import { DataRecord, DataSetPage, DataSetQuery, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery, RecordUpdate, RecordVersionsPage, RecordVersionsQuery } from './data.ts';
 import { ExportQuery, ReadFnArgs, RowActionsQuery, RowActionOption } from './tables.ts';
@@ -371,6 +371,18 @@ export const authSlice = mergeSpecs(
       hubClock: { body: z.object({}), response: z.object({ now: Timestamp }), ws: 'hubClock' },
       /** Your own account as the People list shows it: how you sign in and the groups you are in. */
       account: { method: 'GET', response: PersonView, ws: 'account' },
+      /**
+       * Change your own password: the current one, checked first (tries are limited as sign-ins are: a wrong one answers
+       * 403, too many 429), then the new one. Your other devices are signed out; this one stays signed in. Refused (409)
+       * for an account with no password sign-in, and while an admin is acting as you.
+       */
+      changePassword: { body: PasswordChange, response: PasswordChanged, ws: 'changePassword' },
+      /** The devices signed in to your account, the one asking marked `current`, the last seen first. */
+      signedInDevices: { body: z.object({}), response: z.array(SignedInDevice), ws: 'signedInDevices' },
+      /** Sign one of your devices out (this one too: that is signing out); its tokens stop at once and its live events end. 404 for one that isn't yours. */
+      signOutDevice: { body: z.object({ device: AuthSessionId }), response: DevicesSignedOut, ws: 'signOutDevice' },
+      /** Sign out every device but this one. */
+      signOutOtherDevices: { body: z.object({}), response: DevicesSignedOut, ws: 'signOutOtherDevices' },
     }),
   }),
 );

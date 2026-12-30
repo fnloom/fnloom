@@ -175,7 +175,12 @@ in `.env.example` in the repository.
 
 `admin.json` in the data folder is readable only by you; it is how `fnloom system install` and the other hub
 commands sign in to the hub `fnloom start` runs, without being told how. Keep it private, as you would the data
-folder itself.
+folder itself. Changing the password in **Settings › Account** updates it too.
+
+**Lost the password?** `fnloom reset-password` makes a new one for the hub's owner and prints it (`--email <email>` for
+someone else, `--password -` to give your own on stdin, `--data <dir>` for another data folder). It signs out every
+device that account was signed in on and updates `admin.json`; the hub can keep running. See
+[Your password and signed-in devices](using.md#your-password-and-signed-in-devices).
 
 ### Workers
 

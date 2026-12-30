@@ -1,12 +1,14 @@
 /**
  * The signed-in person's own account, for Settings › Account: their role, how they sign in (the providers they used,
- * a password) and the groups they are in, as the hub's People list shows them (`account`); and their time zone and
- * date formats (`setPlace`): this browser reports its own as the app starts, unless they set theirs by hand.
+ * a password) and the groups they are in, as the hub's People list shows them (`account`); their time zone and date
+ * formats (`setPlace`): this browser reports its own as the app starts, unless they set theirs by hand; changing their
+ * password (`changePassword`, which signs their other devices out); and the devices signed in to their account, each
+ * of which they can sign out (`signedInDevices`, `signOutDevice`, `signOutOtherDevices`).
  */
-import type { DevicePlace, PersonView, PlaceChange, UserView } from '@fnloom/core';
+import type { DevicePlace, PasswordChanged, PersonView, PlaceChange, SignedInDevice, UserView } from '@fnloom/core';
 import { ref } from 'vue';
 import type { AuthApi } from '../api/auth.ts';
-import { Loaded } from './loaded.ts';
+import { Loaded, Task, type Outcome } from './loaded.ts';
 import { problemText } from './problems.ts';
 
 /** Where the person's new view goes (the signed-in session). */
@@ -46,15 +48,24 @@ export async function warnClock(account: Pick<AccountStore, 'clockSkew'>, toasts
   });
 }
 
+/** The account calls the store makes. */
+export type AccountApi = Pick<AuthApi, 'account' | 'changePassword' | 'signedInDevices' | 'signOutDevice' | 'signOutOtherDevices'> & Partial<Pick<AuthApi, 'setPlace' | 'hubClock'>>;
+
 /** Your own account. */
 export class AccountStore {
-  readonly #api: Pick<AuthApi, 'account'> & Partial<Pick<AuthApi, 'setPlace' | 'hubClock'>>;
+  readonly #api: AccountApi;
   readonly #session: UserKeeper | undefined;
   readonly view = new Loaded<PersonView>();
   /** Why the last change of your time zone failed, if it did. */
   readonly placeError = ref<string | undefined>(undefined);
+  /** The devices signed in to your account, the last seen first, this one marked `current`. */
+  readonly devices = new Loaded<readonly SignedInDevice[]>();
+  /** Changing your password. */
+  readonly passwordChange = new Task();
+  /** Signing devices out. */
+  readonly signingOut = new Task();
 
-  constructor(api: Pick<AuthApi, 'account'> & Partial<Pick<AuthApi, 'setPlace' | 'hubClock'>>, session?: UserKeeper) {
+  constructor(api: AccountApi, session?: UserKeeper) {
     this.#api = api;
     this.#session = session;
   }
@@ -62,6 +73,39 @@ export class AccountStore {
   /** Fetch it (quietly when it is shown already). */
   load(): Promise<void> {
     return this.view.load(() => this.#api.account.call(), 'Couldn’t load your account.', this.view.value.value !== undefined);
+  }
+
+  /** Fetch the devices signed in to your account (quietly when they are shown already). */
+  loadDevices(): Promise<void> {
+    return this.devices.load(() => this.#api.signedInDevices.call({}), 'Couldn’t load your signed-in devices.', this.devices.value.value !== undefined);
+  }
+
+  /** Change your password; your other devices are signed out, so the list shows this one alone after. */
+  async changePassword(current: string, password: string): Promise<Outcome<PasswordChanged>> {
+    const outcome = await this.passwordChange.run(() => this.#api.changePassword.call({ current, password }), 'Couldn’t change your password.');
+    if (outcome.ok) this.#keepOnly((device) => device.current);
+    return outcome;
+  }
+
+  /** Sign one of your other devices out. */
+  async signOutDevice(device: SignedInDevice): Promise<boolean> {
+    const outcome = await this.signingOut.run(() => this.#api.signOutDevice.call({ device: device.id }), 'Couldn’t sign that device out.');
+    if (outcome.ok) this.#keepOnly((one) => one.id !== device.id);
+    return outcome.ok;
+  }
+
+  /** Sign out every device but this one; how many went, or undefined when it failed. */
+  async signOutOthers(): Promise<number | undefined> {
+    const outcome = await this.signingOut.run(() => this.#api.signOutOtherDevices.call({}), 'Couldn’t sign your other devices out.');
+    if (!outcome.ok) return undefined;
+    this.#keepOnly((device) => device.current);
+    return outcome.value.signedOut;
+  }
+
+  /** Keep the listed devices that pass (once the hub has ended the others). */
+  #keepOnly(keep: (device: SignedInDevice) => boolean): void {
+    const listed = this.devices.value.value;
+    if (listed !== undefined) this.devices.set(listed.filter(keep));
   }
 
   /** Tell the hub this browser's zone and formats (kept unless the person set theirs by hand). A failure is quiet. */

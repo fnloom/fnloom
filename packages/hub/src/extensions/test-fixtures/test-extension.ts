@@ -157,6 +157,7 @@ export function testExtension(publicKey: string, record: Recorded, options: { re
     events: () => ({
       'auth.signed-in': (data) => { record.audit.push({ event: 'auth.signed-in', data }); },
       'auth.sign-in-refused': (data) => { record.audit.push({ event: 'auth.sign-in-refused', data }); },
+      'auth.password-changed': (data) => { record.audit.push({ event: 'auth.password-changed', data }); },
       'admin.action': (data) => { record.audit.push({ event: 'admin.action', data }); },
       'permission.changed': (data) => { record.audit.push({ event: 'permission.changed', data }); },
       'vault.used': (data) => { record.audit.push({ event: 'vault.used', data }); },

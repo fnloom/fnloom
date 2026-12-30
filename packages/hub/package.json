@@ -14,7 +14,8 @@
     "./extend": "./src/extend.ts",
     "./extend/testing": "./src/extend-testing.ts",
     "./updates": "./src/updates/index.ts",
-    "./runtime": "./src/updates/installed-runtime.ts"
+    "./runtime": "./src/updates/installed-runtime.ts",
+    "./reset-password": "./src/boot/reset-password.ts"
   },
   "bin": {
     "harness-hub": "./src/main.ts"

@@ -49,8 +49,8 @@ export interface Outcome {
   readonly result: Readonly<Record<string, unknown>>;
 }
 
-/** Open the store the hub would, with the extensions' drivers. */
-async function openStore(settings: HubSettings, modules: HubModules, extensions: HubExtensions, log: Logger) {
+/** Open the store the hub would, with the extensions' drivers (no migration: the caller decides). */
+export async function openStore(settings: HubSettings, modules: HubModules, extensions: HubExtensions, log: Logger) {
   const capabilities = readOnlyCapabilities(extensions.capabilities);
   const has = (name: CapabilityName): boolean => capabilities.has(name);
   const loaded = replacedModules(modules, extensions.loaded, log);

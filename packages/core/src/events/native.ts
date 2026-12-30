@@ -287,6 +287,8 @@ const PEOPLE = declare('people', {
     fields: { method: text(), reason: text(), from: opt(text()) } },
   'access.ended': { description: 'One sign-in of a person ended, or all of them.', title: 'Access ended: {{why}}', subject: personSubject, audience: P(),
     fields: { person: text(), session: opt(text()), why: text() } },
+  'person.password_changed': { description: 'A person changed their own password; their other devices were signed out.', title: 'Password changed', subject: personSubject, audience: [A, P()],
+    fields: { person: text(), signedOut: whole(), from: opt(text()) } },
   'person.added': { description: 'A person was invited or added (also a first SSO sign-in, SCIM).', title: '{{email}} added as {{role}}', subject: personSubject, audience: A,
     fields: { person: text(), email: text(), role: text(), by: text(), via: oneOf('invite', 'sso', 'scim', 'admin') } },
   'person.changed': { description: 'A person\'s role, enabled state or name changed.', title: 'Person changed', subject: personSubject, audience: [A, P()],

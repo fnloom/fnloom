@@ -27,6 +27,14 @@ export function authApi(hub: Hub, tokenless: Hub = hub) {
     /** Your time zone and date formats: this browser's report, set by hand, or back to following the browser. */
     setPlace: hub.caller('setPlace'),
     hubClock: hub.caller('hubClock'),
+    /** Change your own password (your other devices are signed out). */
+    changePassword: hub.caller('changePassword'),
+    /** The devices signed in to your account. */
+    signedInDevices: hub.caller('signedInDevices'),
+    /** Sign one of your devices out. */
+    signOutDevice: hub.caller('signOutDevice'),
+    /** Sign out every device but this one. */
+    signOutOtherDevices: hub.caller('signOutOtherDevices'),
   };
 }
 

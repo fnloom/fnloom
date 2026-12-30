@@ -17,6 +17,8 @@ import { authSlice, AccessClaims, AuthSessionId, hubAuth, SIGN_IN_HANDOFF_COOKIE
 import { PeopleRules } from '../../access/people.ts';
 import type { HubServices } from '../../boot/index.ts';
 import { ACCESS_TOKEN } from '../auth.ts';
+import type { PasswordChangeOutcome } from '../index.ts';
+import { followSavedAdmin } from '../saved-admin.ts';
 import { namedCalls } from '../../metrics/loop.ts';
 import { clientAddress, limitKey } from '../client-address.ts';
 import { normalEmail, signInLimits } from '../identities.ts';
@@ -34,6 +36,14 @@ export interface AuthPluginOptions {
 
 /** What a phone is told when its sign-in link can't be used. */
 const PHONE_LINK_GONE = 'This sign-in link has expired or was used already. Make a new one on the computer: Settings › App › Use it on your phone.';
+
+/** What a refused password change (or device sign-out) answers, by why. Never 401: the browser would take that as signed out. */
+const PASSWORD_REFUSED: Record<Exclude<PasswordChangeOutcome, { signedOut: number }>['refused'], () => Error> = {
+  'wrong': () => reject(403, 'WRONG_PASSWORD', 'That isn’t your current password.'),
+  'no-password': () => reject(409, 'NO_PASSWORD', 'Your account doesn’t sign in with a password here, so it has none to change.'),
+  'acting': () => reject(409, 'ACTING_AS', 'You are acting as this person: only they can change their password or sign their devices out.'),
+  'signed-out': () => reject(409, 'SIGNED_OUT', 'This sign-in has ended. Sign in again.'),
+};
 
 /** The sign-in slice's endpoints: none of them takes a key. */
 const AUTH_ENDPOINTS: ReadonlySet<string> = new Set(Object.keys(authSlice.endpoints));
@@ -192,6 +202,42 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
         const [view] = actor === undefined ? [] : await personViews(hub, [actor]);
         if (view === undefined) throw reject(404, 'NOT_FOUND', 'no such person');
         return view;
+      },
+      changePassword: async ({ data, req, jwt, user }) => {
+        const [limits, from] = await Promise.all([signInLimits(hub.store), clientAddress(req, hub.store)]);
+        // the current password is guessed at no faster than a sign-in's: one account's tries, counted before the check
+        const account = tries('change-password:account', limits.account);
+        const checked = await account.check(user.id, { now: hub.clock() });
+        if (!checked.allowed) {
+          hub.log.warn('auth.password.limited', { user: user.id, from });
+          throw reject(429, 'TOO_MANY_TRIES', `Too many tries. Try again in ${Math.ceil(checked.retryAfter / 1000)} s.`);
+        }
+        const outcome = await hub.api.auth.changePassword(jwt, { current: data.current, password: data.password, from });
+        if ('refused' in outcome) {
+          hub.log.warn('auth.password.refused', { user: user.id, from, reason: outcome.refused });
+          throw PASSWORD_REFUSED[outcome.refused]();
+        }
+        await account.reset(user.id);
+        // the account `fnloom start` keeps for the command line follows, so its commands keep signing in
+        await followSavedAdmin(hub.settings.hubEnv.FNLOOM_DATA, user.email, data.password).catch((error: unknown) => {
+          hub.log.warn('auth.password.admin-file', { error: error instanceof Error ? error.message : String(error) });
+        });
+        hub.log.info('auth.password.changed', { user: user.id, signedOut: outcome.signedOut });
+        return outcome;
+      },
+      signedInDevices: ({ jwt }) => hub.api.auth.signedInDevices(jwt),
+      signOutDevice: async ({ data, jwt, user }) => {
+        const ended = await hub.api.auth.signOutDevice(jwt, data.device);
+        if (ended === undefined) throw reject(404, 'NOT_FOUND', 'That device isn’t signed in to your account.');
+        if (typeof ended !== 'number') throw PASSWORD_REFUSED.acting();
+        hub.log.info('auth.device.signed-out', { user: user.id, device: data.device });
+        return { signedOut: ended };
+      },
+      signOutOtherDevices: async ({ jwt, user }) => {
+        const ended = await hub.api.auth.signOutOtherDevices(jwt);
+        if (typeof ended !== 'number') throw PASSWORD_REFUSED.acting();
+        hub.log.info('auth.devices.signed-out', { user: user.id, signedOut: ended });
+        return { signedOut: ended };
       },
     }));
 }

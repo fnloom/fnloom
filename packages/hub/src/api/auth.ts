@@ -16,14 +16,15 @@ import { dirname } from 'node:path';
 import type { Logger } from '@ayepi/log';
 import { signJwt } from '@ayepi/auth/server';
 import {
-  AccessClaims, mintId, ROTATED_KEPT, UserView, type ActorId, type AuthSession, type AuthSessionId, type IdRandom, type SetupState, type SignInOption, type Tokens, type UserActor,
+  AccessClaims, mintId, ROTATED_KEPT, UserView, type ActorId, type AuthSession, type AuthSessionId, type IdRandom, type SetupState, type SignedInDevice, type SignInOption, type Tokens, type UserActor,
 } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
-import type { Authenticator, ExternalLink, ExternalSignIn, PasswordHasher, PasswordSignIn } from './index.ts';
+import type { Authenticator, ExternalLink, ExternalSignIn, PasswordChangeOutcome, PasswordHasher, PasswordSignIn } from './index.ts';
 import { sha256Hex } from '../link/keys.ts';
 import { knownZone } from '../execution/time.ts';
 import type { HubIdentityService } from '../boot/identity.ts';
-import type { EventBus } from '../bus.ts';
+import type { AccessEndedWhy, EventBus } from '../bus.ts';
+import { allRows } from '../store/rows.ts';
 import { findUserByEmail, normalEmail } from './identities.ts';
 import { keepOwner, ONE_PERSON_SIGN_IN, PeopleRules } from '../access/people.ts';
 
@@ -104,8 +105,12 @@ export class HubAuthenticator implements Authenticator {
     return tokens;
   }
 
-  /** Make the admin account unless someone is there already. */
-  async #makeAdmin(input: { email: string; name: string; password: string; device: string; timeZone?: string | undefined }): Promise<Tokens | undefined> {
+  /**
+   * Make the admin account unless someone is there already, signed in on `device` (none: made from the environment,
+   * with nobody to hand tokens to, so no sign-in that would only sit in their list of devices).
+   */
+  async #makeAdmin<D extends string | undefined>(input: { email: string; name: string; password: string; device: D; timeZone?: string | undefined }): Promise<(D extends string ? Tokens : UserActor) | undefined>;
+  async #makeAdmin(input: { email: string; name: string; password: string; device: string | undefined; timeZone?: string | undefined }): Promise<Tokens | UserActor | undefined> {
     const secretHash = await this.#o.hasher.hash(input.password);
     return this.#o.store.tx(async (store) => {
       if (await this.#hasUsers(store)) { return undefined; }
@@ -118,7 +123,7 @@ export class HubAuthenticator implements Authenticator {
       await store.table('credentials').insert({ user: user.id, kind: 'password', secretHash, createdAt: now });
       // the first account is the hub's owner for good: the one person a hub without people.manage lets in
       await keepOwner(store, user.id, now);
-      return this.#openSession(store, user, input.device);
+      return input.device === undefined ? user : this.#openSession(store, user, input.device);
     });
   }
 
@@ -128,7 +133,7 @@ export class HubAuthenticator implements Authenticator {
    */
   async bootstrap(input: { email: string; password: string; timeZone?: string | undefined }): Promise<boolean> {
     const name = input.email.split('@')[0] ?? input.email;
-    return (await this.#makeAdmin({ ...input, name, device: 'bootstrap' })) !== undefined;
+    return (await this.#makeAdmin({ ...input, name, device: undefined })) !== undefined;
   }
 
   async signIn(input: { email: string; password: string; device: string; from?: string | undefined }): Promise<PasswordSignIn> {
@@ -290,9 +295,75 @@ export class HubAuthenticator implements Authenticator {
     }
   }
 
+  /**
+   * Change a person's own password from a sign-in of theirs: the current password is checked first, then the new one
+   * replaces it and every other sign-in of theirs ends (their other devices are signed out; this one stays). Refused
+   * while an admin acts as them, and for someone with no password sign-in (none set, or a provider takes over sign-in
+   * and they aren't the owner).
+   */
+  async changePassword(claims: AccessClaims, input: { current: string; password: string; from?: string | undefined }): Promise<PasswordChangeOutcome> {
+    const session = await this.#o.store.table('authSessions').get(claims.session);
+    if (session?.user !== claims.actor) return { refused: 'signed-out' };
+    if (session.actingAs !== undefined) return { refused: 'acting' };
+    const user = await this.#activeUser(claims.actor);
+    const credential = user === undefined ? undefined : await this.#o.store.table('credentials').get({ user: user.id, kind: 'password' });
+    if (user === undefined || credential === undefined || !(await this.passwordAllowed(user))) return { refused: 'no-password' };
+    if (!(await this.#o.hasher.verify(input.current, credential.secretHash))) return { refused: 'wrong' };
+    const secretHash = await this.#o.hasher.hash(input.password);
+    const ended = await this.#o.store.tx(async (store) => {
+      await store.table('credentials').update({ user: user.id, kind: 'password' }, { secretHash });
+      return this.#removeSessions(store, user.id, claims.session);
+    });
+    for (const one of ended) { this.#ended(one.user, one.id, 'password changed'); }
+    this.#o.bus?.publish('auth.password-changed', { user: user.id, signedOut: ended.length, ...(input.from === undefined ? {} : { from: input.from }) });
+    return { signedOut: ended.length };
+  }
+
+  /** The devices signed in to this person's account (their sign-ins that haven't expired), the last seen first. */
+  async signedInDevices(claims: AccessClaims): Promise<SignedInDevice[]> {
+    const now = this.#o.clock();
+    const sessions = await allRows(this.#o.store.table('authSessions'), { where: { user: claims.actor } });
+    return sessions
+      .filter((session) => now - session.lastSeenAt <= this.#o.refreshTtl)
+      .sort((a, b) => b.lastSeenAt - a.lastSeenAt || b.createdAt - a.createdAt)
+      .map((session) => ({ id: session.id, device: session.device, signedInAt: session.createdAt, lastSeenAt: session.lastSeenAt, current: session.id === claims.session }));
+  }
+
+  /**
+   * Sign one of this person's devices out (their own sign-in; this one too, which is signing out): its tokens stop and
+   * its live events end. `undefined` for a sign-in that isn't theirs (or is gone); refused while an admin acts as them.
+   */
+  async signOutDevice(claims: AccessClaims, device: AuthSessionId): Promise<number | undefined | { refused: 'acting' }> {
+    const sessions = this.#o.store.table('authSessions');
+    if ((await sessions.get(claims.session))?.actingAs !== undefined) return { refused: 'acting' };
+    const session = await sessions.get(device);
+    if (session?.user !== claims.actor) return undefined;
+    if (!(await sessions.remove(session.id))) return undefined;
+    this.#ended(session.user, session.id, session.id === claims.session ? undefined : 'signed out from another device');
+    return 1;
+  }
+
+  /** Sign out every device of this person's but the one asking; how many went. Refused while an admin acts as them. */
+  async signOutOtherDevices(claims: AccessClaims): Promise<number | { refused: 'acting' }> {
+    const current = await this.#o.store.table('authSessions').get(claims.session);
+    if (current?.user !== claims.actor) return 0;
+    if (current.actingAs !== undefined) return { refused: 'acting' };
+    const ended = await this.#o.store.tx((store) => this.#removeSessions(store, claims.actor, claims.session));
+    for (const one of ended) { this.#ended(one.user, one.id, 'signed out from another device'); }
+    return ended.length;
+  }
+
+  /** Remove every sign-in of `user` but `keep` (in the caller's transaction); the ones removed, to be told once it commits. */
+  async #removeSessions(store: HubStore, user: ActorId, keep: AuthSessionId | undefined): Promise<AuthSession[]> {
+    const sessions = store.table('authSessions');
+    const others = (await allRows(sessions, { where: { user } })).filter((session) => session.id !== keep);
+    for (const session of others) { await sessions.remove(session.id); }
+    return others;
+  }
+
   /** Tell the hub a sign-in ended (after the change is stored, so a check that reads it next sees it gone). */
-  #ended(user: AuthSession['user'], session: AuthSessionId): void {
-    this.#o.bus?.publish('access.ended', { user, session });
+  #ended(user: AuthSession['user'], session: AuthSessionId, why?: AccessEndedWhy): void {
+    this.#o.bus?.publish('access.ended', { user, session, ...(why === undefined ? {} : { why }) });
   }
 
   async #openSession(store: HubStore, user: UserActor, device: string): Promise<Tokens> {
