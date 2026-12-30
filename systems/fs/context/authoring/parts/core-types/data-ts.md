@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/data.ts."
 question: "Which core types does packages/core/src/data.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/data.ts."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-29"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.decisions-ts"
 suggest: "none"
@@ -174,7 +174,7 @@ type RecordRemove = {
 const, type · declared in `packages/core/src/data.ts`
 
 Add a record (no `id`) or replace one; for a `value` type there is one record and `id` is left out. `expect` makes the
-save fail when the record moved on past that version (two people editing at once).
+save fail when the record moved on past that version (two people editing at once): `RECORD_MOVED_ON`.
 
 ```ts
 type RecordSave = {

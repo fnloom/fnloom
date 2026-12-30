@@ -13,7 +13,7 @@ import { IdentityProviders, passwordProvider, type IdentityProviderFactory } fro
 import { PeopleRules } from '../access/people.ts';
 import { personalCapabilities, type Capabilities } from '@fnloom/core';
 import { createTelemetry, type Telemetry } from '../telemetry/index.ts';
-import { BusEventRelay } from '../api/events.ts';
+import { BusEventRelay, type RelaySees } from '../api/events.ts';
 import { FileContentStore } from '../api/files.ts';
 import { ScryptHasher } from '../api/hash.ts';
 import { WebPushService, type PushSender } from '../api/push.ts';
@@ -54,6 +54,8 @@ export interface ApiParts {
   readonly pushSender: PushSender;
   /** The vault's guard: the event relay masks every event with it. */
   readonly guard?: VaultGuard;
+  /** Who may see a fn or a context item an event names (`RelaySees`), once the hub's services are built. */
+  readonly sees?: () => RelaySees | undefined;
   /** Where the hub keeps its own certificate authority (tests give a folder of their own); `<FNLOOM_DATA>/tls` when not given. */
   readonly tls?: TlsFolder;
   /** Identity providers extensions add, after the public `password`, each with its extension's settings. */
@@ -103,7 +105,7 @@ export function apiServices(base: BaseServices, parts: ApiParts): ApiServices {
       store, sender: parts.pushSender, publicKey: parts.keys.vapid.publicKey, identity,
       onError: (error, subscription) => { log.warn('push.failed', { push: subscription.id, user: subscription.user }, error); },
     }),
-    relay: new BusEventRelay({ bus: parts.eventsBus ?? bus, store, ...(parts.guard === undefined ? {} : { guard: parts.guard }) }),
+    relay: new BusEventRelay({ bus: parts.eventsBus ?? bus, store, ...(parts.guard === undefined ? {} : { guard: parts.guard }), ...(parts.sees === undefined ? {} : { sees: parts.sees }) }),
     secrets: new AesSecretVault({ store, box: new SecretBox(parts.keys.secretKey, previousKeys(settings.authEnv.FNLOOM_SECRET_KEY_PREVIOUS)), clock }),
     https: new HubHttps({
       store, clock, folder: parts.tls ?? new TlsFolder(join(settings.hubEnv.FNLOOM_DATA, 'tls')), on: settings.httpEnv.FNLOOM_HTTPS, hubUrl: settings.hubEnv.FNLOOM_URL,

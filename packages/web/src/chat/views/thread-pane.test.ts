@@ -4,7 +4,7 @@
  * dropped on the thread and type methods on a mention's card.
  */
 import { ApiError } from '@ayepi/core/client';
-import { RunId, SessionId, type Approval, type ChatMessage, type Run } from '@fnloom/core';
+import { ActorId, RunId, SessionId, type Approval, type ChatMessage, type Run } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
@@ -12,7 +12,7 @@ import App from '../../app/App.vue';
 import { createAppRouter } from '../../app/router.ts';
 import { STORES } from '../../state/stores.ts';
 import { failingCaller, fakeCaller, fakeStores } from '../../test/fakes.ts';
-import { AGENT, approval, message, run, session, T0 } from '../test/fakes.ts';
+import { AGENT, approval, ME, message, run, session, T0 } from '../test/fakes.ts';
 
 const mounted: { unmount: () => void }[] = [];
 
@@ -138,6 +138,23 @@ describe('message actions', () => {
     await notice.get('[data-testid=continue]').trigger('click');
     await flushPromises();
     expect(api.continueTurn.calls.at(-1)?.[0]).toEqual({ turn: 'trn_1' });
+  });
+
+  it('offers a viewer of a shared chat only what reads: no reply, edit, Retry, Undo, Continue or approval', async () => {
+    const owner = ActorId.parse('act_owner');
+    const { app } = await start((a) => {
+      a.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({
+        id, owner, participants: [{ actor: owner, role: 'owner', notify: 'all', joinedAt: T0 }, { actor: ME, role: 'viewer', notify: 'all', joinedAt: T0 }, { actor: AGENT, role: 'agent', notify: 'none', joinedAt: T0 }],
+      })));
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() }));
+      a.controls = fakeCaller<'controls'>(() => Promise.resolve({ pause: false, cancel: false, uncancellable: [], undoLastTurn: true, continueLastTurn: true }));
+      a.waiting = fakeCaller<'waiting'>(() => Promise.resolve({ approvals: [approval({ id: 'apr_1', run: 'run_1' })], handlers: [] }));
+    });
+    expect(app.find('[data-testid=read-only]').exists()).toBe(true);
+    const offered = app.findAll('[data-action]').map((button) => button.attributes('data-action'));
+    expect(offered).toContain('copy');
+    for (const action of ['reply', 'edit', 'retry', 'undo', 'continue']) { expect(offered).not.toContain(action); }
+    expect(app.find('[data-testid=approve]').exists()).toBe(false);
   });
 
   it('says when undo is refused', async () => {

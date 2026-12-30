@@ -9,7 +9,7 @@ import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { database, type ConnectionCheckValue } from '../shared/index.ts';
-import { connectionOutcome, databaseProblems, EMPTY_CONFIG, untestable, type DatabaseConfigValue } from './config.ts';
+import { trustsCertificate, withCaFile, connectionOutcome, databaseProblems, EMPTY_CONFIG, untestable, type DatabaseConfigValue } from './config.ts';
 import DatabaseConfigPage from './DatabaseConfig.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -25,6 +25,17 @@ describe('the database config’s problems', () => {
     expect(databaseProblems({ ...SHOP, connection: { kind: 'postgres', url: SECRET_KEPT } })).toEqual({});
     const server = databaseProblems({ ...SHOP, connection: { kind: 'sqlserver', host: '', database: '', user: '', password: '', port: 70_000 } });
     expect(Object.keys(server).sort()).toEqual(['connection.database', 'connection.host', 'connection.password', 'connection.port', 'connection.user']);
+  });
+
+  it('takes a SQL Server\'s certificate as it is only on this machine unless told, and wants a full path to an authority file', () => {
+    const remote = { kind: 'sqlserver', host: 'sql.example.com', database: 'shop', user: 'u', password: 'p' } as const;
+    expect(trustsCertificate(remote)).toBe(false);
+    expect(trustsCertificate({ ...remote, host: 'localhost' })).toBe(true);
+    expect(trustsCertificate({ ...remote, trustServerCertificate: true })).toBe(true);
+    expect(withCaFile(remote, ' /etc/ssl/ca.pem ')).toEqual({ ...remote, caFile: '/etc/ssl/ca.pem' });
+    expect(withCaFile({ ...remote, caFile: '/etc/ssl/ca.pem' }, '  ')).toEqual(remote);
+    expect(databaseProblems({ ...SHOP, connection: { ...remote, caFile: 'ca.pem' } })['connection.caFile']?.[0]).toContain('isn’t a full path');
+    expect(databaseProblems({ ...SHOP, connection: { ...remote, caFile: '/etc/ssl/ca.pem' } })).toEqual({});
   });
 
   it('asks chosen people for at least one', () => {

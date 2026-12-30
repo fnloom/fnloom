@@ -37,6 +37,14 @@ export interface CompiledQuery {
   readonly params: readonly ParamInfo[];
   /** The tables it reads or writes (engine type names). */
   readonly tables: readonly string[];
+  /**
+   * The tables it inserts into, updates or deletes from (engine type names): an INSERT's, UPDATE's or DELETE's target,
+   * and every one a CTE's statements change (its entries and its final statement), with what the engine counts as
+   * affected. Empty for a read.
+   */
+  readonly affected: readonly string[];
+  /** How it changes data: `delete` when any of its statements deletes, `write` when one inserts or updates, else `read`. */
+  readonly mode: 'read' | 'write' | 'delete';
   /** Its output columns. */
   readonly columns: readonly ResultColumn[];
   /** What runs but is worth knowing: a join on a field with no declared relation (no index helps it). */
@@ -94,13 +102,18 @@ export function compileQuery(engine: QueryEngine, json: unknown, options: Compil
   }
   const query = parsed.query;
   const def = query.toJSON();
-  const affected = engine.affected(query).types.map((entry) => entry.type);
+  // the engine's estimate leaves out a type it expects no rows of, so the statements themselves are read too (a CTE's
+  // entries and final statement can each insert, update or delete)
+  const changes = dataChanges(def);
+  const affected = [...new Set([...changes.writes, ...engine.affected(query).types.map((entry) => entry.type)])];
   // references also name subquery aliases (`from (…) as t`): only the engine's types are tables
   const tables = [...new Set([...engine.references(query).types, ...affected])].filter((table) => engine.type(table) !== undefined);
   // the parser leaves a source it can't resolve alone when nothing reads its fields (`count(*) from products`)
-  const unknown = [...namedTypes(def)].filter((table) => engine.type(table) === undefined);
+  // (a CTE's own entries are read by name like a table: those are no unknown tables)
+  const ctes = cteNames(def);
+  const unknown = [...namedTypes(def)].filter((table) => engine.type(table) === undefined && !ctes.has(table));
   if (unknown.length > 0) { return { problems: unknown.map((table) => `There is no ${options.what ?? 'table'} ${table} ${options.where ?? 'in this database'}.`), report: parsed.report }; }
-  const writes = def.kind === 'insert' || def.kind === 'update' || def.kind === 'delete' || affected.length > 0;
+  const writes = changes.mode !== 'read' || affected.length > 0;
   if (writes && options.readOnly === true) { return { problems: ['Only reads here: a query that inserts, updates or deletes is refused.'], report: parsed.report }; }
   const joinProblems = joinLimitProblems(def, options);
   if (joinProblems.length > 0) { return { problems: joinProblems, report: parsed.report }; }
@@ -118,9 +131,33 @@ export function compileQuery(engine: QueryEngine, json: unknown, options: Compil
     list: !writes && canAutoPaginate(def) && !hasOwnLimit(def),
     params: engine.parameters(query),
     tables,
+    affected,
+    mode: changes.mode === 'read' && writes ? 'write' : changes.mode,
     columns,
     notes: unindexedJoins(def),
   };
+}
+
+/** The tables a query's statements change and how: a CTE's entries and final statement each count (`effectsOf`). */
+function dataChanges(def: QueryDef): { mode: 'read' | 'write' | 'delete'; writes: string[] } {
+  const writes: string[] = [];
+  let mode: 'read' | 'write' | 'delete' = 'read';
+  const visit = (node: QueryDef): void => {
+    switch (node.kind) {
+      case 'insert': writes.push(node.into); if (mode === 'read') { mode = 'write'; } return;
+      case 'update': writes.push(node.type); if (mode === 'read') { mode = 'write'; } return;
+      case 'delete': writes.push(node.from); mode = 'delete'; return;
+      case 'cte':
+        for (const entry of node.ctes) {
+          if ('query' in entry) { visit(entry.query); } else { visit(entry.base); visit(entry.recursive); }
+        }
+        visit(node.final);
+        return;
+      case 'select': case 'union': case 'intersect': case 'except': case 'expr': return;
+    }
+  };
+  visit(def);
+  return { mode, writes: [...new Set(writes)] };
 }
 
 /** Every select in a query, at any depth (subqueries, set operations, CTEs). */
@@ -259,6 +296,20 @@ function namedTypes(node: unknown, found = new Set<string>()): Set<string> {
   } else if (typeof node === 'object' && node !== null) {
     if ('kind' in node && node.kind === 'type' && 'type' in node && typeof node.type === 'string') { found.add(node.type); }
     for (const value of Object.values(node)) { namedTypes(value, found); }
+  }
+  return found;
+}
+
+/** The names a query's CTEs give their entries, at any depth. */
+function cteNames(node: unknown, found = new Set<string>()): Set<string> {
+  if (Array.isArray(node)) {
+    for (const item of node) { cteNames(item, found); }
+  } else if (typeof node === 'object' && node !== null) {
+    if ('kind' in node && node.kind === 'cte' && 'ctes' in node && Array.isArray(node.ctes)) {
+      const entries: unknown[] = node.ctes;
+      for (const entry of entries) { if (typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string') { found.add(entry.name); } }
+    }
+    for (const value of Object.values(node)) { cteNames(value, found); }
   }
   return found;
 }
@@ -448,10 +499,7 @@ export function planQuery(compiled: CompiledQuery, args: Readonly<Record<string,
 /** What a query does to data, for its fn's facts: the mode (`delete` for a DELETE), and the tables it reads and writes. */
 export function effectsOf(compiled: CompiledQuery): { mode: 'read' | 'write' | 'delete'; reads: readonly string[]; writes: readonly string[] } {
   const { def } = compiled;
-  switch (def.kind) {
-    case 'insert': return { mode: 'write', reads: compiled.tables.filter((table) => table !== def.into), writes: [def.into] };
-    case 'update': return { mode: 'write', reads: compiled.tables, writes: [def.type] };
-    case 'delete': return { mode: 'delete', reads: compiled.tables, writes: [def.from] };
-    case 'select': case 'union': case 'intersect': case 'except': case 'cte': case 'expr': return { mode: 'read', reads: compiled.tables, writes: [] };
-  }
+  // an INSERT reads only the tables its select reads; every other statement may read what it changes (a WHERE, a CTE's RETURNING)
+  if (def.kind === 'insert') { return { mode: 'write', reads: compiled.tables.filter((table) => table !== def.into), writes: [def.into] }; }
+  return { mode: compiled.mode, reads: compiled.tables, writes: compiled.affected };
 }

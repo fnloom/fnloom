@@ -78,7 +78,7 @@ import { keptCount, type BudgetAsk } from '../state/thread.ts';
 import { CARD_FOLDS, isDiff } from '../state/card-folds.ts';
 import { fnKind } from '../state/collapse.ts';
 import { DIFF_KIND, GROUP_KIND } from '../state/view-prefs.ts';
-import { turnVerbs, type ControlVerb, type TurnVerb } from '../logic/controls.ts';
+import { messageActions, turnVerbs, type ControlVerb, type TurnVerb } from '../logic/controls.ts';
 import type { ChatPanel } from '../url.ts';
 import { downloadPicture, IMAGE_CHAT, type ImageChat } from '../../ui/image/actions.ts';
 import { IMAGE_CONTROLLER } from '../../images/app.ts';
@@ -387,18 +387,21 @@ async function raiseBudget(ask: BudgetAsk, by: number): Promise<void> {
 const commandName = (context: QualifiedName): string => caps.commandFor(context)?.name ?? localName(context);
 
 function userActions(mine: boolean): MessageAction[] {
-  return ['copy', 'reply', ...(mine ? ['edit' as const] : []), 'link'];
+  return messageActions({ kind: 'user', mine }, thread.maySend.value);
 }
 
 /** The turn controls that can work on a turn: only the latest standing turn can be continued, retried or undone. */
 function verbsOf(turn: TurnId | undefined): TurnVerb[] {
   if (turn === undefined) { return []; }
   // the hub's controls can lag a run that just started: nothing is undone while the thread runs
-  return turnVerbs({ last: turn === thread.lastTurn.value, undoable: thread.canUndo.value && !thread.running.value, continuable: thread.canContinue.value, asked: thread.turnMessage(turn) !== undefined });
+  return turnVerbs({
+    last: turn === thread.lastTurn.value, undoable: thread.canUndo.value && !thread.running.value, continuable: thread.canContinue.value, asked: thread.turnMessage(turn) !== undefined,
+    maySend: thread.maySend.value,
+  });
 }
 
 function answerActions(turn: TurnId): MessageAction[] {
-  return ['copy', 'reply', ...verbsOf(turn), 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link'];
+  return messageActions({ kind: 'answer', verbs: verbsOf(turn) }, thread.maySend.value);
 }
 
 function quoteOf(message: ChatMessage): { author: string; excerpt: string } | undefined {
@@ -988,7 +991,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           :runs="thread.background.value" :now="now" :compact="compact || narrow" :wait="thread.maySend.value ? thread.waitForBackground.value : undefined"
           @open="showRun" @update:wait="thread.waitForBackground.value = $event"
         />
-        <ApprovalTray :items="approvals" @decide="decide" @decide-all="(ids, approve, remember) => thread.approveAll(ids, approve, remember)" />
+        <ApprovalTray v-if="thread.maySend.value" :items="approvals" @decide="decide" @decide-all="(ids, approve, remember) => thread.approveAll(ids, approve, remember)" />
         <BudgetCard
           v-for="ask in thread.budgets.value" :key="ask.budget.id" :ask="ask" :fn="thread.runs.value.get(ask.run)?.fn ?? 'hub/run'"
           :can-raise="auth.user.value?.role === 'admin'" :busy="raisingBudget" @raise="raiseBudget(ask, $event)" @leave="thread.leaveBudget(ask)"

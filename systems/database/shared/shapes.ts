@@ -44,6 +44,8 @@ export const Connection = z.discriminatedUnion('kind', [
     user: z.string().min(1).describe('The user name.'),
     password: z.string().min(1).describe('The password. Kept as a secret.'),
     encrypt: z.boolean().optional().describe('Encrypt the connection (on when empty).'),
+    trustServerCertificate: z.boolean().optional().describe("Take the server's certificate without checking who signed it (when empty: on for a server on this machine, off for any other)."),
+    caFile: z.string().min(1).optional().describe("A PEM file on this instance's machine with the authority that signed the server's certificate, when the machine doesn't already trust it."),
   }),
 ]);
 export type Connection = z.infer<typeof Connection>;

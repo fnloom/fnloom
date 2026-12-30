@@ -3,7 +3,9 @@
  * only in a run (as its person), and one person's records are hidden from another.
  */
 import { describe, expect, it } from 'vitest';
-import { ActorId, QualifiedName, RunId, TypeDecl, type ListQuery } from '@fnloom/core';
+import { ActorId, QualifiedName, RECORD_MOVED_ON, RunId, TypeDecl, type ListQuery } from '@fnloom/core';
+import { CallFailed } from '../ctx.ts';
+import { isRecordMoved } from '../record-moved.ts';
 import { FakeRecords, type StoredTypeDecl } from './fake-records.ts';
 
 const NOTE = QualifiedName.parse('notes/Note');
@@ -77,5 +79,27 @@ describe('declared refs on the fake hub', () => {
     expect(() => fake.remove({ type: BOARD, id: board.id })).toThrow('which refuse its removal');
     expect(fake.remove({ type: TAG, id: tag.id })).toEqual({ removed: true });
     expect(fake.records.get(task.id)).toMatchObject({ value: { name: 'Ship', board: board.id, tags: [] }, version: 2 });
+  });
+});
+
+describe('a save that lost a race', () => {
+  it('is refused with the hub\'s own code, so a system\'s conflict branch runs the same under test', () => {
+    const { records } = fake();
+    const note = records.save({ type: NOTE, value: { title: 'First' }, run: RUN });
+    records.save({ type: NOTE, id: note.id, value: { title: 'Second' }, run: RUN, expect: 1 });
+    let refused: unknown;
+    try { records.save({ type: NOTE, id: note.id, value: { title: 'Late' }, run: RUN, expect: 1 }); } catch (error) { refused = error; }
+    expect(refused).toMatchObject({ status: 409, code: RECORD_MOVED_ON });
+    expect(isRecordMoved(refused)).toBe(true);
+  });
+
+  it('is told apart from other failures, also when a called fn failed with it', () => {
+    expect(isRecordMoved(new CallFailed(undefined, { class: 'caller', code: RECORD_MOVED_ON, message: 'moved on' }))).toBe(true);
+    expect(isRecordMoved(new CallFailed(undefined, { class: 'cancelled' }))).toBe(false);
+    expect(isRecordMoved(new CallFailed(undefined, { class: 'caller', code: 'NOT_FOUND', message: 'gone' }))).toBe(false);
+    expect(isRecordMoved(new Error(`409 ${RECORD_MOVED_ON}: read it again`))).toBe(true);
+    expect(isRecordMoved(new Error('The version is wrong'))).toBe(false);
+    expect(isRecordMoved({ code: RECORD_MOVED_ON })).toBe(true);
+    expect(isRecordMoved(undefined)).toBe(false);
   });
 });

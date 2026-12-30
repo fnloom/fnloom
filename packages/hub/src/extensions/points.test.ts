@@ -222,6 +222,40 @@ describe('extension points', () => {
   });
 });
 
+describe('a key whose account can\'t use the hub now', () => {
+  const key = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
+  const actorsTable = () => {
+    if (hub === undefined) { throw new Error('the hub did not start'); }
+    return hub.services.store.table('actors');
+  };
+
+  it('is refused while its account is turned off, and taken again once it is back: the account is read on every call', async () => {
+    const actors = actorsTable();
+    const admin = (await actors.find({ where: { kind: 'user' }, limit: 50 })).items.find((one) => one.kind === 'user' && one.role === 'admin');
+    if (admin === undefined) { throw new Error('no admin'); }
+    await expect(api().call('hubCapabilities', key('tst_good'))).resolves.toMatchObject({ seats: 10 });
+    await actors.update(admin.id, { disabled: true });
+    try {
+      await expect(api().call('hubCapabilities', key('tst_good'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED' });
+      await expect(api().call('hubCapabilities', key('tst_good'))).rejects.toThrow(/account can/);
+    } finally {
+      await actors.update(admin.id, { disabled: false });
+    }
+    await expect(api().call('hubCapabilities', key('tst_good'))).resolves.toMatchObject({ seats: 10 });
+  });
+
+  it('is refused for someone other than the owner while the hub is for one person (a service account kept after its license lapsed)', async () => {
+    const actors = actorsTable();
+    await actors.insert({ id: ActorId.parse('act_kept_service'), kind: 'user', name: 'Kept service', about: '', email: 'service@example.com', role: 'member', createdAt: 2, disabled: false });
+    try {
+      await expect(api().call('hubCapabilities', key('tst_member'))).rejects.toMatchObject({ status: 401, code: 'KEY_REFUSED' });
+      await expect(api().call('hubCapabilities', key('tst_member'))).rejects.toThrow(/account can/);
+    } finally {
+      await actors.remove(ActorId.parse('act_kept_service'));
+    }
+  });
+});
+
 describe('log transports', () => {
   it('join the logger the hub makes, so every record reaches them', async () => {
     const records: LogRecord[] = [];

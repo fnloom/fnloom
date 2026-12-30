@@ -263,7 +263,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   readonly #admitting = new Map<RunId, { readonly fn: QualifiedName; readonly look: () => void; readonly stop: () => void }>();
   readonly #listeners = new Set<(run: Run, settled: RunSettled) => void>();
   /** Each streaming run's mask, so a secret value split across deltas is masked whole (`stream`). */
-  readonly #streams = new Map<RunId, StreamMask>();
+  readonly #streams = new Map<RunId, { readonly text: StreamMask; readonly reasoning: StreamMask }>();
   readonly #wording: RunWording;
   /** A timer per started run, at its deadline (`deadlines.ts`). */
   readonly #deadlines: DeadlineTimers;
@@ -1293,9 +1293,11 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const outcome = masked?.value ?? given;
     const leaked = masked?.hits ?? [];
     if (leaked.length > 0) log.warn('vault.leak', { run: id, fn: run.fn, entries: leaked });
-    const rest = this.#streams.get(id)?.end();
+    const masks = this.#streams.get(id);
     this.#streams.delete(id);
-    if (rest !== undefined && rest !== '') this.#publish(run, { type: 'stream', text: rest });
+    const rest = masks?.text.end() ?? '';
+    const restReasoning = masks?.reasoning.end() ?? '';
+    if (rest !== '' || restReasoning !== '') this.#publish(run, { type: 'stream', ...(rest === '' ? {} : { text: rest }), ...(restReasoning === '' ? {} : { reasoning: restReasoning }) });
     const warned = leaked.length === 0 ? {} : { vaultMasked: [...new Set([...(run.vaultMasked ?? []), ...leaked])] };
     // settled, paused or queued to retry: either way this attempt's deadline no longer applies
     this.#deadlines.disarm(id);
@@ -1572,15 +1574,17 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   /** What an agent run outside a session is writing now (`RunUpdate` `stream`): published, never stored. */
   stream(run: Run, given: { readonly text?: string; readonly reasoning?: string }): void {
     // a value split across two deltas is still masked: each run's stream holds back a tail that could start one
+    // (reasoning through a mask of its own, as it is a stream of its own)
     const guard = this.#deps.vault?.guard;
     let delta = given;
-    if (guard !== undefined && given.text !== undefined) {
-      let mask = this.#streams.get(run.id);
-      if (mask === undefined) { mask = guard.stream('run-stream'); this.#streams.set(run.id, mask); }
-      delta = { ...given, text: mask.push(given.text) };
+    if (guard !== undefined && (given.text !== undefined || given.reasoning !== undefined)) {
+      let masks = this.#streams.get(run.id);
+      if (masks === undefined) { masks = { text: guard.stream('run-stream'), reasoning: guard.stream('run-stream') }; this.#streams.set(run.id, masks); }
+      const text = given.text === undefined ? undefined : masks.text.push(given.text);
+      const reasoning = given.reasoning === undefined ? undefined : masks.reasoning.push(given.reasoning);
+      delta = { ...(text === undefined || text === '' ? {} : { text }), ...(reasoning === undefined || reasoning === '' ? {} : { reasoning }) };
     }
-    if (guard !== undefined && delta.reasoning !== undefined) delta = { ...delta, reasoning: guard.maskText(delta.reasoning, 'run-stream') };
-    if (delta.text === '' && delta.reasoning === undefined) return;
+    if ((delta.text ?? '') === '' && (delta.reasoning ?? '') === '') return;
     this.#publish(run, { type: 'stream', ...(delta.text === undefined ? {} : { text: delta.text }), ...(delta.reasoning === undefined ? {} : { reasoning: delta.reasoning }) });
   }
 

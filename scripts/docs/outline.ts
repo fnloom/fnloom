@@ -29,7 +29,7 @@ export const OUTLINE: readonly Topic[] = [
     title: 'Named types and methods',
     exports: ['type', 'TypeDef', 'AnyTypeDef', 'ValueOf', 'NamingKeys', 'TypeRef', 'AnyTypeRef', 'Methods', 'MethodName', 'MethodArgs', 'MethodRefs', 'MethodImpl'],
   },
-  { id: 'data', title: 'Stored types and the data system', exports: ['TextKeys', 'UntrustedKeys', 'RecordsInput', 'Data', 'StoredRecord', 'StoredType', 'RecordFind'] },
+  { id: 'data', title: 'Stored types and the data system', exports: ['TextKeys', 'UntrustedKeys', 'RecordsInput', 'Data', 'StoredRecord', 'StoredType', 'RecordFind', 'isRecordMoved', 'RECORD_MOVED_ON'] },
   {
     id: 'store',
     title: 'A store of the system’s own',

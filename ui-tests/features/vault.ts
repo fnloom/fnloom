@@ -1,9 +1,10 @@
 /**
  * The Vault: the admin list (waiting entries first), the person's page, an entry
- * with its masked set form, a secret set (only its last four shown after), the reveal confirm, and the New entry
+ * with its masked set form, a secret set (only its last four shown after), the reveal confirm and the revealed value
+ * (gone on moving to another entry), and the New entry
  * dialog. Entries it needs are declared through the API first; the value typed is a throwaway, never a real key.
  */
-import { check, feature, find, open, settle, tid } from '../kit.ts';
+import { check, feature, find, open, settle, tid, visible } from '../kit.ts';
 
 const SAMPLE = 'sk-sample-0000-1111-2222-ui';
 
@@ -40,7 +41,21 @@ export default feature({
     await find(page, 'confirm');
     await settle(page);
     await ctx.shot('reveal-confirm');
-    await page.keyboard.press('Escape');
+    await page.click(tid('confirm'));
+    await find(page, 'vault-revealed');
+    await settle(page);
+    await ctx.shot('revealed');
+    // another entry in the same page (as back and forward move): the revealed value goes with the entry it belongs to
+    await page.evaluate(() => {
+      const was: unknown = history.state;
+      const state = { ...(typeof was === 'object' && was !== null ? was : {}), current: '/vault/ui_region', back: location.pathname };
+      history.pushState(state, '', '/vault/ui_region');
+      dispatchEvent(new PopStateEvent('popstate', { state }));
+    });
+    await find(page, 'vault-shared-state');
+    await settle(page, 600);
+    check(!(await page.content()).includes(SAMPLE) && !(await visible(page, 'vault-revealed')), 'a revealed value stays on screen after moving to another entry');
+    await ctx.shot('moved-on');
     await open(ctx, '/vault', 'main');
     await page.click(tid('vault-new'));
     await find(page, 'vault-declare');

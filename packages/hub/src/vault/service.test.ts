@@ -13,8 +13,9 @@ import { ActorId, mintId, personalCapabilities, VaultName, QualifiedName, System
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, severalPeople, TEST_KEYS, testSettings, webRig, type WebRig } from '../api/testing/rig.ts';
 import { openPersonTurn } from '../api/web/access.ts';
-import { memoryLog, ReadCountingStore } from '../testing.ts';
+import { FaultyStore, memoryLog, ReadCountingStore } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL } from '../execution/testing.ts';
+import { HubRunService } from '../execution/runs.ts';
 import type { RunningHub } from '../boot/index.ts';
 import type { HubEvents } from '../bus.ts';
 import { hubModules } from '../boot/modules.ts';
@@ -76,6 +77,8 @@ const as = (actor: ActorId, options?: { actingAs?: boolean }): Promise<VaultAske
 const fnNeeding = (name: string, needs: NonNullable<FnRecord['decl']['needs']>): VaultFn => ({ name: QualifiedName.parse(name), decl: { needs } });
 /** The audit rows of an entry, oldest first. */
 const audit = async (entry: string) => (await allRows(running.services.store.table('vaultUses'), { where: { entry } })).sort((a, b) => a.at - b.at);
+/** A text in pieces of `size` characters, as a model streams it. */
+const chunks = (text: string, size: number): string[] => Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));
 
 describe('declaring', () => {
   it('makes a pending entry from a fn\'s need, owned by whoever saved it, and asks the admins for a shared secret', async () => {
@@ -242,6 +245,58 @@ describe('runs', () => {
     expect(vault().guard.leaks().get('openrouter_key')).toBeGreaterThan(0);
   });
 
+  it('masks a secret split across a run\'s streamed text and reasoning, three characters at a time', async () => {
+    const turn = await openPersonTurn(running.services, view(ADA, 'Ada', 'admin'));
+    const started = await running.services.execution.runs.start({ fn: QualifiedName.parse('hub/vault_list'), args: {}, turn: turn.id, key: 'st', actor: ADA, caller: ADA, priority: turn.priority, background: false, handlers: [] });
+    const run = await running.services.execution.runs.get(started.run);
+    if (run === undefined) { throw new Error('no run'); }
+    const sent: Array<HubEvents['run.update']> = [];
+    const stop = running.services.bus.subscribe('run.update', (event) => { if (event.run === started.run) { sent.push(event); } });
+    const said = `The key is ${KEY}, keep it.`;
+    const runs = running.services.execution.runs;
+    if (!(runs instanceof HubRunService)) { throw new Error('not the hub\'s run service'); }
+    for (const piece of chunks(said, 3)) { runs.stream(run, { text: piece, reasoning: piece }); }
+    await running.services.execution.runs.settle(started.run, { status: 'done', result: [] });
+    await started.settled;
+    await turn.finish(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+    const streams = sent.flatMap((event) => event.update.type === 'stream' ? [event.update] : []);
+    expect(JSON.stringify(streams)).not.toContain(KEY.slice(0, 12));
+    const masked = `The key is ${vaultPlaceholder('openrouter_key')}, keep it.`;
+    expect(streams.map((s) => s.text ?? '').join('')).toBe(masked);
+    expect(streams.map((s) => s.reasoning ?? '').join('')).toBe(masked);
+  });
+
+  it('masks a secret split across a chat answer\'s streamed tokens and reasoning, mid-stream and once finished', async () => {
+    const session = await running.services.chat.sessions.create({ owner: ADA });
+    const sent = await running.services.chat.turns.send({ session: session.id, author: ADA, client: { timeZone: 'UTC', locale: 'en-US', now: 0 }, parts: [{ type: 'text', text: 'What is the key?' }] });
+    const answer = await running.services.chat.turns.begin({ turn: sent.turn, author: ADA });
+    const tokens: string[] = [];
+    const reasoning: string[] = [];
+    const stops = [
+      running.services.bus.subscribe('message.token', (event) => { if (event.message === answer.id) { tokens.push(event.text); } }),
+      running.services.bus.subscribe('message.reasoning', (event) => { if (event.message === answer.id) { reasoning.push(event.text); } }),
+    ];
+    const said = `The key is ${KEY}`;
+    for (const piece of chunks(said, 3)) { running.services.chat.turns.stream(answer.id, { reasoning: piece }); }
+    for (const piece of chunks(said, 3)) { running.services.chat.turns.stream(answer.id, { text: piece }); }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // a page read mid-stream shows only what went out
+    const page = await running.services.chat.sessions.messages(session.id, ADA, {});
+    expect(JSON.stringify(page.items.find((m) => m.id === answer.id))).not.toContain(KEY.slice(0, 12));
+    // a fn call finishes the text before it; the rest streams on and the end lets out what was held back
+    const finished = await running.services.chat.turns.finish(answer.id, [], 'done', { keep: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const stop of stops) { stop(); }
+    const masked = `The key is ${vaultPlaceholder('openrouter_key')}`;
+    expect(tokens.every((token) => !token.includes(KEY.slice(0, 8)))).toBe(true);
+    expect(tokens.join('')).toBe(masked);
+    expect(reasoning.join('')).toBe(masked);
+    expect(JSON.stringify(finished)).not.toContain(KEY.slice(0, 12));
+    expect(finished.parts).toEqual([{ type: 'reasoning', text: masked }, { type: 'text', text: masked }]);
+  });
+
   it('asks the admins in the inbox for a new host a person\'s fn wants; the fn waits; allowing adds it, refusing leaves it off, both audited', async () => {
     await vault().ensureNeeds([{ name: 'weather_key', hosts: ['api.weather.example'] }], { fn: QualifiedName.parse('code/admin_weather'), owner: ADA });
     const forecast = fnNeeding('code/forecast', [{ name: 'weather_key', hosts: ['api.weather.example', 'tiles.weather.example'] }]);
@@ -380,6 +435,70 @@ describe('rotation, restart and removal', () => {
     expect(store.read('vaultUses')).toBe(0);
     await expect(base.table('vaultUses').count({ at: { lt: 100 } })).resolves.toBe(0);
     await expect(base.table('vaultUses').count({ at: recent })).resolves.toBe(1);
+  });
+});
+
+describe('one change at a time', () => {
+  const sealedOf = async (name: string) => (await allRows(running.services.store.table('secrets'), {})).filter((row) => row.name.startsWith(`vault:${name}@`));
+
+  it('gives two sets at once their own versions, and leaves one sealed value for the one that stands', async () => {
+    await vault().declare({ name: 'race_key', hosts: ['api.race.example'] }, await as(ADA));
+    const first = 'race-value-aaaaaaaaaaaa1111';
+    const second = 'race-value-bbbbbbbbbbbb2222';
+    await Promise.all([
+      vault().set({ name: 'race_key', target: 'shared', value: first }, await as(ADA)),
+      vault().set({ name: 'race_key', target: 'shared', value: second }, await as(ADA)),
+    ]);
+    const row = await running.services.store.table('vaultValues').get({ entry: 'race_key', scope: 'hub' });
+    expect(row?.version).toBe(2);
+    const sealed = await sealedOf('race_key');
+    expect(sealed.map((one) => one.id)).toEqual([row?.sealed]);
+    expect((await audit('race_key')).map((use) => use.action)).toEqual(['declare', 'set', 'rotate']);
+    // the value that stands is masked
+    const standing = await vault().reveal('race_key', 'shared', await as(ADA));
+    expect(vault().guard.maskText(JSON.stringify(standing))).toBe(JSON.stringify(vaultPlaceholder('race_key')));
+  });
+
+  it('keeps nothing of a set that fails part way: no row, no sealed value, no audit, the old value still masked', async () => {
+    const { VaultGuard } = await import('./guard.ts');
+    await vault().declare({ name: 'torn_key', hosts: ['api.torn.example'] }, await as(ADA));
+    const old = 'torn-value-0000000000old';
+    await vault().set({ name: 'torn_key', target: 'shared', value: old }, await as(ADA));
+    const store = new FaultyStore(running.services.store);
+    const guard = new VaultGuard();
+    const torn = new StoreVaultService({
+      store, secrets: () => running.services.api.secrets, guard, clock: Date.now, log: memoryLog().log, bus: running.services.bus,
+      settings: running.services.settings.vaultEnv, hubActor: ADA, check: () => Promise.resolve([]), notify: () => Promise.resolve(),
+    });
+    guard.register('torn_key@hub', 'torn_key', old);
+    const before = await running.services.store.table('vaultValues').get({ entry: 'torn_key', scope: 'hub' });
+    // the last write of the set (the entry's time) fails
+    store.failNextUpdate('vaultEntries');
+    const next = 'torn-value-1111111111new';
+    await expect(torn.set({ name: 'torn_key', target: 'shared', value: next }, await torn.asker(ADA))).rejects.toThrow();
+    expect(await running.services.store.table('vaultValues').get({ entry: 'torn_key', scope: 'hub' })).toEqual(before);
+    expect((await sealedOf('torn_key')).map((one) => one.id)).toEqual([before?.sealed]);
+    expect((await audit('torn_key')).map((use) => use.action)).toEqual(['declare', 'set']);
+    expect(guard.maskText(old)).toBe(vaultPlaceholder('torn_key'));
+    expect(guard.maskText(next)).toBe(next);
+  });
+
+  it('clears and removes in one go, letting the values go from the guard only after', async () => {
+    await vault().declare({ name: 'gone_key', per: 'either', hosts: ['api.gone.example'] }, await as(ADA));
+    const shared = 'gone-value-shared-000000';
+    const own = 'gone-value-mine-11111111';
+    await vault().set({ name: 'gone_key', target: 'shared', value: shared }, await as(ADA));
+    await vault().set({ name: 'gone_key', target: 'mine', value: own }, await as(ADA));
+    expect(await sealedOf('gone_key')).toHaveLength(2);
+    await vault().clear({ name: 'gone_key', target: 'mine' }, await as(ADA));
+    expect(await sealedOf('gone_key')).toHaveLength(1);
+    expect(vault().guard.maskText(own)).toBe(own);
+    expect(vault().guard.maskText(shared)).toBe(vaultPlaceholder('gone_key'));
+    expect(await vault().remove(VaultName.parse('gone_key'), true, await as(ADA))).toBe(true);
+    expect(await sealedOf('gone_key')).toEqual([]);
+    expect(await running.services.store.table('vaultValues').count({ entry: 'gone_key' })).toBe(0);
+    expect(vault().guard.maskText(shared)).toBe(shared);
+    expect((await audit('gone_key')).map((use) => use.action)).toEqual(['declare', 'set', 'set', 'clear', 'remove']);
   });
 });
 

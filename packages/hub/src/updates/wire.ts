@@ -91,29 +91,52 @@ export class ControlError extends Error {
   }
 }
 
-/** Send one request and wait for its answer. */
-export function callControl(address: string, request: ControlRequestInput, timeout = 60_000): Promise<Json> {
+/** The longest answer line a client reads before it gives up on the endpoint (as the servers bound a request). */
+const MAX_ANSWER = 4_000_000;
+
+/**
+ * Send one request on a socket once it is `ready` (`connect`, or `secureConnect` over TLS) and read the one answer
+ * line, for both clients. Every way it can go settles the call once, never throws out of a socket listener: an answer
+ * that is not JSON or not a control response is `BAD_ANSWER`, an endpoint that goes away first `UNREACHABLE`, and
+ * no answer in time `TIMEOUT`.
+ */
+function askOver(socket: Socket, ready: 'connect' | 'secureConnect', request: ControlRequestInput, timeout: number): Promise<Json> {
   return new Promise((resolve, reject) => {
-    const socket = createConnection(address);
     let buffer = '';
-    const timer = setTimeout(() => { socket.destroy(); reject(new ControlError('TIMEOUT', `no answer to ${request.command}`)); }, timeout);
+    let settled = false;
     const done = (error: Error | undefined, value?: Json): void => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       socket.end();
       if (error === undefined) resolve(value ?? null); else reject(error);
     };
-    socket.on('connect', () => { socket.write(`${JSON.stringify(request)}\n`); });
-    socket.on('error', (error) => { done(new ControlError('UNREACHABLE', error.message)); });
-    socket.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString('utf8');
+    const timer = setTimeout(() => { done(new ControlError('TIMEOUT', `no answer to ${request.command}`)); socket.destroy(); }, timeout);
+    // read as text by the socket's decoder, so a character split across two chunks stays whole
+    socket.setEncoding('utf8');
+    socket.on(ready, () => { socket.write(`${JSON.stringify(request)}\n`); });
+    socket.on('error', (error: Error) => { done(new ControlError('UNREACHABLE', error.message)); });
+    socket.on('close', () => { done(new ControlError('UNREACHABLE', `the endpoint closed the connection without answering ${request.command}`)); });
+    socket.on('data', (chunk: string) => {
+      buffer += chunk;
       const at = buffer.indexOf('\n');
-      if (at < 0) return;
-      const parsed = ControlResponse.safeParse(JSON.parse(buffer.slice(0, at)));
+      if (at < 0) {
+        if (buffer.length > MAX_ANSWER) { done(new ControlError('BAD_ANSWER', 'the endpoint\'s answer is too long')); socket.destroy(); }
+        return;
+      }
+      let raw: unknown;
+      try { raw = JSON.parse(buffer.slice(0, at)); } catch { done(new ControlError('BAD_ANSWER', 'the endpoint answered something that is not JSON')); return; }
+      const parsed = ControlResponse.safeParse(raw);
       if (!parsed.success) { done(new ControlError('BAD_ANSWER', 'the endpoint answered something else')); return; }
       if (parsed.data.ok) done(undefined, parsed.data.result);
       else done(new ControlError(parsed.data.error.code, parsed.data.error.message));
     });
   });
+}
+
+/** Send one request and wait for its answer. */
+export function callControl(address: string, request: ControlRequestInput, timeout = 60_000): Promise<Json> {
+  return askOver(createConnection(address), 'connect', request, timeout);
 }
 
 /** The certificates of the control port in a cluster: this side's certificate and key, and the authority both trust. */
@@ -176,25 +199,5 @@ export async function callControlTls(address: string, tls: ControlTls, request: 
   const at = address.lastIndexOf(':');
   const host = address.slice(0, at);
   const port = Number(address.slice(at + 1));
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host, port, cert: tls.cert, key: tls.key, ca: tls.ca, servername: host, minVersion: 'TLSv1.3' });
-    let buffer = '';
-    const timer = setTimeout(() => { socket.destroy(); reject(new ControlError('TIMEOUT', `no answer to ${request.command}`)); }, timeout);
-    const done = (error: Error | undefined, value?: Json): void => {
-      clearTimeout(timer);
-      socket.end();
-      if (error === undefined) resolve(value ?? null); else reject(error);
-    };
-    socket.on('secureConnect', () => { socket.write(`${JSON.stringify(request)}\n`); });
-    socket.on('error', (error: Error) => { done(new ControlError('UNREACHABLE', error.message)); });
-    socket.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString('utf8');
-      const end = buffer.indexOf('\n');
-      if (end < 0) return;
-      const parsed = ControlResponse.safeParse(JSON.parse(buffer.slice(0, end)));
-      if (!parsed.success) { done(new ControlError('BAD_ANSWER', 'the endpoint answered something else')); return; }
-      if (parsed.data.ok) done(undefined, parsed.data.result);
-      else done(new ControlError(parsed.data.error.code, parsed.data.error.message));
-    });
-  });
+  return askOver(connect({ host, port, cert: tls.cert, key: tls.key, ca: tls.ca, servername: host, minVersion: 'TLSv1.3' }), 'secureConnect', request, timeout);
 }

@@ -277,6 +277,8 @@ const chatModule: ModuleFactory<'chat'> = ({ hub, hubActor }) => {
     files: resourceFiles(() => hub.resources, () => hub.api.content),
     // sharing a chat shares the files it uses (`resources/uses.ts`)
     uses: () => hub.resources.uses,
+    // each streaming answer masks vault values through its own stream mask (the vault module is read when a message begins)
+    vault: { get guard() { return hub.vault.guard; } },
     // the contextor's flexible budget for the message, so context a chooser loads into it is sized to the room left
     promptRoom: async ({ session, text, actor }) => {
       const { budget } = await hub.contextor.planner.preview(session, text, actor);

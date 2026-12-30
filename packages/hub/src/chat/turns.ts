@@ -102,12 +102,12 @@ const PREP_KEPT = 5 * 60_000;
 
 /** Turns on the store. */
 export class StoreTurnService implements TurnService {
-  readonly #deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'log' | 'settings' | 'runs' | 'agents' | 'limits' | 'catalog' | 'access' | 'files'>;
+  readonly #deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'log' | 'settings' | 'runs' | 'agents' | 'limits' | 'catalog' | 'access' | 'files' | 'vault'>;
   readonly #parts: TurnParts;
   /** Each send's timeline until its agent's first step takes it (`prep`), with when it was kept. */
   readonly #prep = new Map<TurnId, { readonly timeline: Timeline; readonly at: number }>();
 
-  constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'log' | 'settings' | 'runs' | 'agents' | 'limits' | 'catalog' | 'access' | 'files'>, parts: TurnParts) {
+  constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'log' | 'settings' | 'runs' | 'agents' | 'limits' | 'catalog' | 'access' | 'files' | 'vault'>, parts: TurnParts) {
     this.#deps = deps;
     this.#parts = parts;
   }
@@ -402,19 +402,33 @@ export class StoreTurnService implements TurnService {
     const session = await this.#deps.store.table('sessions').get(turn.session);
     // with citations on, cites stream whole, numbered on from the chat's last one
     const cites = session?.citations === true ? { hold: this.#deps.settings.chat.FNLOOM_CITE_HOLD_CHARS, first: await nextCiteNumber(this.#deps.store, session, message.id) } : undefined;
-    this.#parts.streams.open(message.id, turn.session, cites);
+    // a held value split across two deltas is still masked: the answer's text and reasoning each stream through their own mask
+    const guard = this.#deps.vault?.guard;
+    const masks = guard === undefined ? undefined : { text: guard.stream('chat-stream'), reasoning: guard.stream('chat-stream') };
+    this.#parts.streams.open(message.id, turn.session, cites, masks);
     this.#deps.bus.publish('message', { message });
     return message;
   }
 
   stream(message: MessageId, delta: { text?: string; reasoning?: string }): void {
-    const streamed = this.#parts.streams.append(message, delta);
-    if (streamed === undefined) {
+    const appended = this.#parts.streams.append(message, delta);
+    if (appended === undefined) {
       this.#deps.log.debug('chat.stream.closed', { message });
       return;
     }
-    if (delta.text !== undefined && delta.text !== '') { this.#publishText(streamed, message, delta.text); }
-    if (delta.reasoning !== undefined && delta.reasoning !== '') { this.#deps.bus.publish('message.reasoning', { session: streamed.session, message, text: delta.reasoning }); }
+    this.#publishDelta(appended.streamed, message, appended);
+  }
+
+  /** What a message's vault masks still hold, sent out: before a fn call takes its place, and when the message is finished. */
+  #flushStream(message: MessageId): void {
+    const flushed = this.#parts.streams.flush(message);
+    if (flushed.streamed !== undefined) { this.#publishDelta(flushed.streamed, message, flushed); }
+  }
+
+  /** A masked delta out to the browser: its reasoning, then its text. */
+  #publishDelta(streamed: StreamedText, message: MessageId, delta: { readonly text: string; readonly reasoning: string }): void {
+    if (delta.reasoning !== '') { this.#deps.bus.publish('message.reasoning', { session: streamed.session, message, text: delta.reasoning }); }
+    if (delta.text !== '') { this.#publishText(streamed, message, delta.text); }
   }
 
   /** Streamed text out to the browser: as it is, or with citations on, held back from a `<cite` until it closes and the whole cite sent first. */
@@ -454,7 +468,9 @@ export class StoreTurnService implements TurnService {
     if (calls.length === 0) { return; }
     const row = await this.#deps.store.table('messages').get(message);
     if (row === undefined) { throw new ChatError('not-found', `No message ${message}.`); }
-    // each call takes its place after what streamed before it, so the message keeps the model's order
+    // each call takes its place after what streamed before it, so the message keeps the model's order (a tail held back
+    // in case it began a vault value is finished text by now)
+    this.#flushStream(message);
     const placed = this.#parts.streams.call(message, calls);
     const added = calls.map((call) => call.run).filter((run) => !row.runs.includes(run));
     if (added.length === 0 && placed === 0) { return; }
@@ -513,6 +529,7 @@ export class StoreTurnService implements TurnService {
     const row = await this.#deps.store.table('messages').get(message);
     if (row === undefined) { throw new ChatError('not-found', `No message ${message}.`); }
     if (row.role !== 'assistant') { throw new ChatError('conflict', 'Only an assistant message is finished.'); }
+    this.#flushStream(message);
     const streamed = this.#parts.streams.close(message);
     // a taken-over answer keeps everything it streamed, its text too (no final answer replaces it)
     const kept = how?.takenOver === true || how?.keep === true ? [...(streamed?.parts ?? []), ...parts] : streamed === undefined ? parts : finishedParts(streamed.parts, parts);

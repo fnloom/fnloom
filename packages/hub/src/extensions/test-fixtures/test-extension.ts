@@ -133,11 +133,16 @@ export function testExtension(publicKey: string, record: Recorded, options: { re
     })],
     // a default model for one person
     modelDefaults: [() => ({ name: 'test-default', choose: ({ actor }) => (actor === 'act_defaulted' ? { model: 'defaulted-model' } : undefined) })],
-    // a key sign-in: tst_good signs in as the first admin, scoped to two endpoints; anything else is refused
+    // a key sign-in: tst_good signs in as the first admin, scoped to two endpoints, tst_member as the first member (a
+    // service account kept after a license lapsed); anything else is refused
     keySignIns: [({ hub }) => ({
       name: 'test-keys', prefix: 'tst_', capability: 'audit.export',
       verify: async (key, request) => {
         record.keys.push({ endpoint: request.endpoint, from: request.from });
+        if (key === 'tst_member') {
+          const member = (await hub.store.table('actors').find({ where: { kind: 'user' }, limit: 50 })).items.find((one) => one.kind === 'user' && one.role === 'member');
+          return member?.kind === 'user' ? { user: { id: member.id, kind: 'user', name: member.name, email: member.email, role: 'member' }, scopes: ['hubCapabilities'], key: 'key2' } : undefined;
+        }
         if (key !== 'tst_good') return undefined;
         const admin = (await hub.store.table('actors').find({ where: { kind: 'user' }, limit: 1 })).items[0];
         // the role it claims is the hub's to check: it reads the account again

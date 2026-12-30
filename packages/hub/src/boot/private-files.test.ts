@@ -6,8 +6,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ApiError, client } from '@ayepi/core';
-import { type ActorId, hubWebSpec, mintId, type HubWebSpec, ResourceUri, type ResourceRecord, type ShareRule } from '@fnloom/core';
+import { ApiError, client, wsTransport } from '@ayepi/core';
+import { type ActorId, hubWebSpec, mintId, type HubWebSpec, QualifiedName, ResourceUri, type ResourceRecord, type ShareRule, SystemName, type UserEvent } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ScryptHasher } from '../api/hash.ts';
 import { recordingPush, severalPeople, testSettings } from '../api/testing/rig.ts';
@@ -25,7 +25,7 @@ let running: RunningHub;
 const api = () => client<HubWebSpec>({ baseUrl: `${running.url}/api`, manifest: hubWebSpec, validate: hubWebSpec });
 
 /** A signed-in person: their id and the options their calls carry. */
-interface Person { readonly id: ActorId; readonly as: { headers: { authorization: string } } }
+interface Person { readonly id: ActorId; readonly access: string; readonly as: { headers: { authorization: string } } }
 let admin: Person;
 let ada: Person;
 let bo: Person;
@@ -37,7 +37,7 @@ async function person(name: string, role: 'admin' | 'member'): Promise<Person> {
   await store.table('actors').insert({ id, kind: 'user', name, about: '', email, role, createdAt: 1, disabled: false });
   await store.table('credentials').insert({ user: id, kind: 'password', secretHash: await new ScryptHasher(10).hash(PASSWORD), createdAt: 1 });
   const tokens = await api().call('signIn', { email, password: PASSWORD });
-  return { id, as: { headers: { authorization: `Bearer ${tokens.access}` } } };
+  return { id, access: tokens.access, as: { headers: { authorization: `Bearer ${tokens.access}` } } };
 }
 
 /** Upload a text file the way a browser does: ask for a place, put the bytes there, say it is done, import it. */
@@ -176,5 +176,35 @@ describe('a file nobody can be named for', () => {
     await store.table('resources').put({ ...record, uri, stat: { ...record.stat, uri } });
     for (const member of [ada, bo]) { expect(await waysIn(member, uri)).toEqual(CLOSED); }
     expect(await waysIn(admin, uri)).toMatchObject({ browsed: true, read: 200 });
+  });
+});
+
+describe('live events', () => {
+  it('name a private fn\'s numbers only to its owner and the admins', async () => {
+    const mine = QualifiedName.parse('hub/vault_list');
+    const open = QualifiedName.parse('hub/vault_get');
+    await running.services.access.own({ kind: 'fn', fn: mine }, ada.id, { visibility: 'private', with: [] });
+    const heard = new Map<ActorId, UserEvent[]>();
+    const sockets = [admin, ada, bo].map((who) => {
+      const ws = wsTransport(`${running.url.replace('http', 'ws')}/ws?access_token=${encodeURIComponent(who.access)}`, { heartbeat: false });
+      const sdk = client<HubWebSpec>({ baseUrl: `${running.url}/api`, manifest: hubWebSpec, ws, prefer: 'ws' });
+      heard.set(who.id, []);
+      sdk.on('user', { user: who.id }, (event) => { heard.get(who.id)?.push(event); });
+      return ws;
+    });
+    try {
+      // the subscriptions travel once the sockets are open
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const stats = { outcomes: { done: 1, 'invalid-input': 0, failed: 0, cancelled: 0 }, averageCost: 0.5, averageTime: 10, tokens: 3 };
+      running.services.bus.publish('fn.stats', { fn: mine, system: SystemName.parse('hub'), stats });
+      running.services.bus.publish('fn.stats', { fn: open, system: SystemName.parse('hub'), stats });
+      const fnsOf = (who: Person) => (heard.get(who.id) ?? []).flatMap((event) => (event.type === 'fn' ? [event.fn] : []));
+      for (let wait = 0; wait < 50 && [admin, ada, bo].some((who) => !fnsOf(who).includes(open)); wait++) { await new Promise((resolve) => setTimeout(resolve, 50)); }
+      expect(fnsOf(bo)).toEqual([open]);
+      expect(fnsOf(ada)).toEqual([mine, open]);
+      expect(fnsOf(admin)).toEqual([mine, open]);
+    } finally {
+      for (const ws of sockets) { ws.close(); }
+    }
   });
 });

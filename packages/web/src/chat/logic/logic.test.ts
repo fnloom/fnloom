@@ -16,7 +16,7 @@ import {
 import { abilities, contextText, deprecatedCount, findModels, isFree, priceText, type ModelQuery } from './models.ts';
 import { runCostFacts, runCostLine } from './costs.ts';
 import { agentOptions, budgetMeter, costBreakdown, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
-import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
+import { choosableRuns, controlPlan, messageActions, toggleRun, turnVerbs } from './controls.ts';
 import {
   addSegment, answerPieces, appendToken, dayLabel, failureReason, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, systemsChangedLines, threadItems, undoneTurns, upsertMessage,
 } from './thread.ts';
@@ -732,7 +732,7 @@ describe('invocation carriers', () => {
 });
 
 describe('turn controls', () => {
-  const latest = { last: true, undoable: true, continuable: false, asked: true };
+  const latest = { last: true, undoable: true, continuable: false, asked: true, maySend: true };
 
   it('offers nothing on an older turn, which the hub would refuse to undo while a later turn stands (regression)', () => {
     expect(turnVerbs({ ...latest, last: false })).toEqual([]);
@@ -747,6 +747,15 @@ describe('turn controls', () => {
 
   it('offers Continue first when the latest turn\'s run can carry on', () => {
     expect(turnVerbs({ ...latest, continuable: true })).toEqual(['continue', 'retry', 'undo']);
+  });
+
+  it('offers a viewer of a shared chat no turn verb, reply or edit: only what reads', () => {
+    expect(turnVerbs({ ...latest, continuable: true, maySend: false })).toEqual([]);
+    expect(messageActions({ kind: 'user', mine: true }, false)).toEqual(['copy', 'link']);
+    expect(messageActions({ kind: 'user', mine: true }, true)).toEqual(['copy', 'reply', 'edit', 'link']);
+    expect(messageActions({ kind: 'user', mine: false }, true)).toEqual(['copy', 'reply', 'link']);
+    expect(messageActions({ kind: 'answer', verbs: ['retry', 'undo'] }, false)).toEqual(['copy', 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link']);
+    expect(messageActions({ kind: 'answer', verbs: ['retry', 'undo'] }, true)).toEqual(['copy', 'reply', 'retry', 'undo', 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link']);
   });
 });
 

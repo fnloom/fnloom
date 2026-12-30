@@ -9,7 +9,9 @@
  * - an approval: the people who answer it (the hub's approvers) and the person whose turn asked;
  * - a session summary or deletion: the session's people, the same rule `visibleSession` applies (a participant);
  * - a pairing: the admins;
- * - system status, capabilities, fn numbers, resource forms, context changes and the hub's name: everyone signed in;
+ * - system status, capabilities, resource forms and the hub's name: everyone signed in;
+ * - a fn's numbers and a context item's change: the people listening who may see that fn or item (a private saved fn's
+ *   name, run counts and costs, or a private file's context, reach no one else);
  * - a context trace's steps: the person running it.
  * - a context source's change: the people who may see its group (the source module works them out).
  *
@@ -17,12 +19,14 @@
  * means everyone listening, and a sign-out or a turned-off person (`access.ended`) ends their sockets' subscriptions.
  */
 import type { AnySpec, Server, WsConn } from '@ayepi/core';
-import type { ActorId, AuthSessionId, SessionEvent, SessionId, UserEvent } from '@fnloom/core';
+import type { ActorId, AuthSessionId, QualifiedName, SessionEvent, SessionId, SystemName, UserEvent } from '@fnloom/core';
 import type { EventBus, HubEventName, HubEvents } from '../bus.ts';
 import type { HubStore } from '../store/index.ts';
 import { USER_COLUMNS } from '../query/columns.ts';
 import type { EventRelay, WebEmit } from './index.ts';
 import type { VaultGuard } from '../vault/guard.ts';
+import type { AccessService } from '../access/index.ts';
+import type { Catalog } from '../catalog/index.ts';
 import { SYSTEM_BUS_EVENTS } from '../link/events.ts';
 
 /** Where relayed events go, by who hears them. */
@@ -33,6 +37,8 @@ export interface WebAudience {
   people(users: readonly ActorId[], event: UserEvent): void;
   /** Everyone signed in and listening. */
   everyone(event: UserEvent): void;
+  /** The people listening who may see what the event names (`RelaySees`), each asked when the event happens. */
+  seeing(may: (sees: RelaySees, user: ActorId) => Promise<boolean>, event: UserEvent): Promise<void>;
   /** The hub's admins (read from the database when the event happens). */
   admins(event: UserEvent): Promise<void>;
   /** End a person's live events of one session (it is no longer shared with them): their sockets watching it close. */
@@ -89,13 +95,13 @@ export const ROUTES: { readonly [E in HubEventName]?: Route<E> } = {
   'pairing': ({ pairing }, to) => to.admins({ type: 'pairing', pairing }),
   'identity': ({ identity }, to) => { to.everyone({ type: 'identity', identity }); },
   'catalog.changed': (_data, to) => { to.everyone({ type: 'capabilities' }); },
-  'fn.stats': ({ fn, system, stats }, to) => { to.everyone({ type: 'fn', fn, system, stats }); },
+  'fn.stats': ({ fn, system, stats }, to) => to.seeing((sees, user) => sees.fn(user, fn, system), { type: 'fn', fn, system, stats }),
   'capabilities.changed': (_data, to) => { to.everyone({ type: 'capabilities' }); },
   // a person's file is named only to them and those it is shared with
   'resource.forms': ({ uri, forms, people }, to) => {
     if (people === undefined) { to.everyone({ type: 'resource', uri, forms }); } else { to.people(people, { type: 'resource', uri, forms }); }
   },
-  'context.changed': ({ name }, to) => { to.everyone({ type: 'context', name }); },
+  'context.changed': ({ name }, to) => to.seeing((sees, user) => sees.context(user, name), { type: 'context', name }),
   'ctx.trace.step': ({ trace, by, step }, to) => { to.people([by], { type: 'trace', trace, step }); },
   'context.source': ({ source, group, change, to: people }, to) => { to.people(people, { type: 'source', source, group, change }); },
 };
@@ -183,12 +189,45 @@ export async function activeAdmins(store: Pick<HubStore, 'lists'>): Promise<Acto
   }
 }
 
+/**
+ * Whether a person may see what a relayed event names: a fn (its numbers) or a context item (its change), as their
+ * access scope says. The hub's services answer it once they are built.
+ */
+export interface RelaySees {
+  fn(user: ActorId, fn: QualifiedName, system: SystemName): Promise<boolean>;
+  context(user: ActorId, name: QualifiedName): Promise<boolean>;
+}
+
+/**
+ * `RelaySees` from the person's access scope and the catalog's record: an admin sees all; a fn by `seesFn` (its
+ * record's tags and connection too, when the catalog still has it); a context item by `seesContext` on its record. An
+ * item the catalog no longer has (removed) is named to admins only.
+ */
+export function relaySees(hub: { readonly access: Pick<AccessService, 'scope'>; readonly catalog: Pick<Catalog, 'fn' | 'context'> }): RelaySees {
+  return {
+    fn: async (user, fn, system) => {
+      const [scope, record] = await Promise.all([hub.access.scope(user), hub.catalog.fn(fn)]);
+      return scope.admin || scope.seesFn(record ?? { name: fn, system });
+    },
+    context: async (user, name) => {
+      const [scope, record] = await Promise.all([hub.access.scope(user), hub.catalog.context(name)]);
+      return scope.admin || (record !== undefined && scope.seesContext(record));
+    },
+  };
+}
+
 /** What the relay reads. */
 export interface RelayDeps {
   readonly bus: EventBus;
   readonly store: Pick<HubStore, 'lists'>;
   /** Masks every secret value the vault holds in each event before it leaves for a browser. */
   readonly guard?: Pick<VaultGuard, 'maskValue'>;
+  /**
+   * Who may see what an event names (read when one is relayed: the access module is built after the relay). Absent:
+   * such events reach everyone listening (a hub of one person, tests); undefined from it: no one yet (nothing listens
+   * before the hub is built).
+   */
+  readonly sees?: () => RelaySees | undefined;
 }
 
 /** Relays the bus to browsers through the web API's events, each to the people it is for. */
@@ -236,6 +275,15 @@ export class BusEventRelay implements EventRelay {
       session: (session, event) => { emit('session', { session }, masked(event)); },
       people,
       everyone: (event) => { people(this.#listeners.people(), event); },
+      seeing: async (may, event) => {
+        const listening = this.#listeners.people();
+        if (this.#deps.sees === undefined) { people(listening, event); return; }
+        const sees = this.#deps.sees();
+        if (sees === undefined || listening.length === 0) { return; }
+        // a person whose check fails hears nothing: never more than they may see
+        const allowed = await Promise.all(listening.map((user) => may(sees, user).catch(() => false)));
+        people(listening.filter((_user, index) => allowed[index] === true), event);
+      },
       admins: async (event) => { people(await activeAdmins(this.#deps.store), event); },
       leave: (user, session) => {
         const watching = this.#listeners.watchers(user, session);

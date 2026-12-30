@@ -12,7 +12,9 @@ import { signatureProblem, signedByAny, trustedKeys, type TrustedKey } from './k
 import { damage, isVerified, readCurrent, runtimeLaunch, stageRuntime, writeCurrent } from './stage.ts';
 import { packTarGz, unpackTarGz, unpackTarGzFile } from './tar.ts';
 import { loadControlKey, loadControlPublicKey, mintToken, verifyToken } from './tokens.ts';
-import { callControl, controlAddress, ControlError, serveControl } from './wire.ts';
+import { callControl, callControlTls, controlAddress, ControlError, serveControl } from './wire.ts';
+import { createServer as createNetServer, type Server as NetServer, type Socket as NetSocket } from 'node:net';
+import { makeAuthority, makeHubCertificate } from '../api/tls.ts';
 
 const temp = (name: string): string => mkdtempSync(join(tmpdir(), `fnloom-${name}-`));
 
@@ -142,6 +144,72 @@ describe('the control wire', () => {
     expect(controlAddress('/data', 'hub', 'win32')).toMatch(/^\\\\\.\\pipe\\fnloom-hub-/);
     expect(controlAddress('/d', 'hub', 'linux')).toMatch(/run[\\/]hub-.*\.sock$/);
     expect(controlAddress(`/${'x'.repeat(120)}`, 'hub', 'linux')).toContain('fnloom-hub-');
+  });
+});
+
+/** A raw endpoint on `address` (a pipe or socket path, or `host:0` over TLS) that answers every line with `answer`. */
+async function rawEndpoint(listen: (server: NetServer) => Promise<string>, make: (onSocket: (socket: NetSocket) => void) => NetServer, answer: (socket: NetSocket) => void): Promise<{ address: string; close: () => Promise<void> }> {
+  const sockets = new Set<NetSocket>();
+  const server = make((socket) => {
+    sockets.add(socket);
+    socket.on('error', () => undefined);
+    socket.once('data', () => { answer(socket); });
+  });
+  const address = await listen(server);
+  return { address, close: () => new Promise<void>((resolve) => { for (const socket of sockets) socket.destroy(); server.close(() => { resolve(); }); }) };
+}
+
+describe('the control clients', () => {
+  /** What an endpoint might write back. */
+  const answers: ReadonlyArray<[string, (socket: NetSocket) => void, string]> = [
+    ['garbage', (socket) => { socket.write('garbage\n'); }, 'BAD_ANSWER'],
+    ['JSON that is no control response', (socket) => { socket.write('{"hello":1}\n'); }, 'BAD_ANSWER'],
+    ['a close without an answer', (socket) => { socket.end(); }, 'UNREACHABLE'],
+  ];
+
+  it('turn an answer that is not one, or no answer, into a refused call instead of a crash', async () => {
+    const data = temp('wire-raw');
+    for (const [what, answer, code] of answers) {
+      const path = controlAddress(data, `raw-${String(answers.findIndex((one) => one[0] === what))}`);
+      const endpoint = await rawEndpoint((server) => new Promise((resolve) => { server.listen(path, () => { resolve(path); }); }), (on) => createNetServer(on), answer);
+      try {
+        await expect(callControl(endpoint.address, { id: '1', token: 't', command: 'echo' }, 5_000), what).rejects.toMatchObject({ code });
+      } finally {
+        await endpoint.close();
+      }
+    }
+  });
+
+  it('read a whole answer sent a byte at a time, characters split across chunks too', async () => {
+    const data = temp('wire-split');
+    const path = controlAddress(data, 'split');
+    const line = Buffer.from(`${JSON.stringify({ id: '1', ok: true, result: { word: 'café ☕' } })}\n`, 'utf8');
+    const endpoint = await rawEndpoint((server) => new Promise((resolve) => { server.listen(path, () => { resolve(path); }); }), (on) => createNetServer(on), (socket) => {
+      const send = (at: number): void => { if (at < line.length) { socket.write(line.subarray(at, at + 1), () => { setTimeout(() => { send(at + 1); }, 1); }); } };
+      send(0);
+    });
+    try {
+      await expect(callControl(endpoint.address, { id: '1', token: 't', command: 'echo' }, 10_000)).resolves.toEqual({ word: 'café ☕' });
+    } finally {
+      await endpoint.close();
+    }
+  });
+
+  it('over TLS too: garbage from the control port is a refused call', async () => {
+    const { createServer: createTlsServer } = await import('node:tls');
+    const ca = makeAuthority('fnloom.test');
+    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
+    const client = makeHubCertificate(ca, { ips: [], names: ['precheck.fnloom.test'] }, Date.now(), true);
+    const endpoint = await rawEndpoint(
+      (tls) => new Promise((resolve) => { tls.listen(0, '127.0.0.1', () => { const bound = tls.address(); resolve(`127.0.0.1:${String(typeof bound === 'object' && bound !== null ? bound.port : 0)}`); }); }),
+      (on) => createTlsServer({ cert: server.cert, key: server.key, ca: ca.cert, requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.3' }, on),
+      (socket) => { socket.write('not json at all\n'); },
+    );
+    try {
+      await expect(callControlTls(endpoint.address, { ...client, ca: ca.cert }, { id: '1', token: 't', command: 'instance.health' }, 5_000)).rejects.toMatchObject({ code: 'BAD_ANSWER' });
+    } finally {
+      await endpoint.close();
+    }
   });
 });
 

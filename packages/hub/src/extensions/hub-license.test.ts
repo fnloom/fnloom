@@ -5,7 +5,7 @@
  * license covers and that runs on this fnloom), then loading it at start.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportLicenseKey, PERSONAL_CAPABILITIES, signLicense, signRelease, signRevocationList, type LicensePayload } from '@fnloom/core';
@@ -236,10 +236,10 @@ describe('licenses taken back', () => {
 
 describe('installing what a license comes with', () => {
   /** A package: `package/package.json` naming its entry, and the entry (no imports, so it loads anywhere). */
-  function packageOf(version: string, name = 'example-pro'): Buffer {
+  function packageOf(version: string, name = 'example-pro', manifest: Record<string, unknown> = {}): Buffer {
     const stage = tempDir();
     mkdirSync(join(stage, 'package', 'hub'), { recursive: true });
-    writeFileSync(join(stage, 'package', 'package.json'), JSON.stringify({ name, version, fnloom: { extension: 'hub/index.mjs' } }));
+    writeFileSync(join(stage, 'package', 'package.json'), JSON.stringify({ name, version, fnloom: { extension: 'hub/index.mjs' }, ...manifest }));
     writeFileSync(join(stage, 'package', 'hub', 'index.mjs'), `export default { name: 'example-pro', version: '${version}' };\n`);
     return packTarGz(stage);
   }
@@ -249,8 +249,8 @@ describe('installing what a license comes with', () => {
     const token = await keys.license();
     const files = new Map<string, Buffer>();
     const releases: Array<Record<string, unknown>> = [];
-    const add = async (version: string, released: string, covered: boolean, options: { sign?: boolean; fnloom?: string; damage?: boolean } = {}): Promise<void> => {
-      const bytes = packageOf(version);
+    const add = async (version: string, released: string, covered: boolean, options: { sign?: boolean; fnloom?: string; damage?: boolean; manifest?: Record<string, unknown> } = {}): Promise<void> => {
+      const bytes = packageOf(version, 'example-pro', options.manifest);
       const fields = { version, released, file: `example-pro-${version}.tgz`, sha256: createHash('sha256').update(bytes).digest('hex'), fnloom: options.fnloom ?? o.fnloom ?? '>=0.9.0 <0.10.0' };
       files.set(version, options.damage === true ? Buffer.concat([bytes, Buffer.from('x')]) : bytes);
       releases.push({ ...fields, covered, ...(options.sign === false ? {} : { signature: await signRelease(fields, keys.privateKey) }) });
@@ -337,6 +337,39 @@ describe('installing what a license comes with', () => {
     await place.enter(issued.token, 'usr_owner');
     await expect(place.install(undefined, 'usr_owner')).rejects.toThrow(/doesn’t match what its issuer signed/);
     expect(place.installed()).toEqual([]);
+  });
+
+  it('refuses a signed package that is no extension, another version than signed, or whose entry is outside it, and installs nothing', async () => {
+    const data = tempDir();
+    const issued = await issuerWithReleases();
+    // signed by the issuer, so only the unpacking's own checks stand between it and the hub importing it
+    await issued.add('0.1.0', '2026-12-04', true);
+    await issued.add('0.2.0', '2026-12-05', true, { manifest: { fnloom: {} } });
+    await issued.add('0.3.0', '2026-12-06', true, { manifest: { version: '9.9.9' } });
+    await issued.add('0.4.0', '2026-12-07', true, { manifest: { fnloom: { extension: '../outside.mjs' } } });
+    await issued.add('0.5.0', '2026-12-08', true, { manifest: { fnloom: { extension: join(tempDir(), 'elsewhere.mjs') } } });
+    await issued.add('0.6.0', '2026-12-09', true, { manifest: { fnloom: { extension: 'hub/missing.mjs' } } });
+    const place = hubLicense({ data, keys: issued.publicKey, fetch: issued.fetch });
+    await place.load();
+    await place.enter(issued.token, 'usr_owner');
+    await place.install('0.1.0', 'usr_owner');
+    const listed = readFileSync(join(data, 'extensions', 'installed.json'), 'utf8');
+    const refusals: Array<[string, string, RegExp]> = [
+      ['0.2.0', 'NOT_AN_EXTENSION', /names no fnloom.extension/],
+      ['0.3.0', 'WRONG_PACKAGE', /is 9.9.9, not 0.3.0/],
+      ['0.4.0', 'NOT_AN_EXTENSION', /entry isn’t inside it/],
+      ['0.5.0', 'NOT_AN_EXTENSION', /entry isn’t inside it/],
+      ['0.6.0', 'NOT_AN_EXTENSION', /entry isn’t inside it/],
+    ];
+    for (const [version, code, words] of refusals) {
+      const refused = await place.install(version, 'usr_owner').then(() => undefined, (error: unknown) => error);
+      expect(refused, version).toMatchObject({ status: 422, code });
+      expect(refused instanceof Error ? refused.message : '', version).toMatch(words);
+    }
+    // what was installed stays as it was, and no half-unpacked folder is left behind
+    expect(readFileSync(join(data, 'extensions', 'installed.json'), 'utf8')).toBe(listed);
+    expect(place.installed().map((one) => one.version)).toEqual(['0.1.0']);
+    expect(readdirSync(join(data, 'extensions', 'packages'))).toEqual(['example-pro@0.1.0']);
   });
 
   it('says why a download failed: it couldn’t start, the issuer said why, or answered a bare status', async () => {

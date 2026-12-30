@@ -189,6 +189,22 @@ describe('artifacts', () => {
     expect(Stored.parse(running.records('Artifact')[0]?.value).source).toBe(DOC);
   });
 
+  it('says a change lost to another saved at the same moment, never failing the run', async () => {
+    const { kit: running } = await start();
+    const id = (await running.call('create', { kind: 'document', title: 'Plan', source: DOC })).result.artifact.id;
+    // both read version 1; the one that saves second loses at the save itself, past the version check before it
+    const [one, two] = await Promise.all([
+      running.run('doc_replace_section', { id, section: 'Goals', markdown: '- Eighty people by April.' }),
+      running.run('doc_replace_section', { id, section: 'Pricing', markdown: 'The price is twelve dollars a month.' }),
+    ]);
+    const outcomes = [one.outcome, two.outcome];
+    expect(outcomes.filter((outcome) => outcome.status === 'done')).toHaveLength(1);
+    const lost = outcomes.find((outcome) => outcome.status !== 'done');
+    expect(lost).toMatchObject({ status: 'invalid-input' });
+    expect(JSON.stringify(lost)).toContain('changed since version 1');
+    expect(running.records('Artifact')[0]?.version).toBe(2);
+  });
+
   it('changes documents by section key, and refuses document ops on a diagram', async () => {
     const { kit: running } = await start();
     const id = (await running.call('create', { kind: 'document', title: 'Plan', source: DOC })).result.artifact.id;
