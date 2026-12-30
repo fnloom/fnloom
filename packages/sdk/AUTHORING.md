@@ -456,7 +456,7 @@ Say in one or two sentences what this system is for and who would use it.
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.11.1",
+    "@ayepi/env": "^0.12.0",
     "@fnloom/core": "^0.15.0 || 0.0.0",
     "@fnloom/sdk": "^0.15.0 || 0.0.0",
     "vue": "^3.5.22",
@@ -21062,7 +21062,7 @@ export default client(notes, {
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.11.1",
+    "@ayepi/env": "^0.12.0",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "vue": "^3.5.22",
