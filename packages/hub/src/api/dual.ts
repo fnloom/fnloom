@@ -59,7 +59,7 @@ function keyMatches(line: string, key: string): boolean {
 }
 
 /** Whether an address is this computer's own (only the launcher's front door, on this computer, may name a client). */
-function isLoopback(address: string | undefined): boolean {
+export function isLoopback(address: string | undefined): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 

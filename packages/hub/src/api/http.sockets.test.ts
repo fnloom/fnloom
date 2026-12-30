@@ -1,6 +1,7 @@
 /**
  * The hub's sockets on the wire: a browser socket goes compressed (`permessage-deflate`, the window kept between
- * frames), so a chat's token stream costs a fraction of its bytes; the systems' link goes plain.
+ * frames), so a chat's token stream costs a fraction of its bytes; the systems' link goes plain from this computer and
+ * compressed from another.
  */
 import { readFileSync } from 'node:fs';
 import type { Socket } from 'node:net';
@@ -8,7 +9,7 @@ import { server, spec, type Server } from '@ayepi/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { z } from 'zod';
-import { HttpFront } from './http.ts';
+import { HttpFront, isRemoteLink } from './http.ts';
 import { memoryLog } from '../testing.ts';
 
 /** The web API's chat event, in the shape the hub sends a chat's stream (`on.session`: token, reasoning, message). */
@@ -45,10 +46,10 @@ async function start() {
 }
 
 /** Watch the chat on a socket, have the server send the stream, and count what came over the wire. */
-function watch(url: string, app: Server<typeof chat>): Promise<{ extensions: string; wire: number; json: number; frames: number }> {
+function watch(url: string, app: Server<typeof chat>, headers: Record<string, string> = {}): Promise<{ extensions: string; wire: number; json: number; frames: number }> {
   const events = chatStream();
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, { headers });
     let wire: Socket | undefined;
     const bytesRead = (): number => wire?.bytesRead ?? 0;
     let extensions = '';
@@ -81,11 +82,33 @@ describe('HttpFront sockets', () => {
     expect(browser.wire).toBeLessThan(browser.json / 4);
   });
 
-  it('leaves the systems’ link plain', async () => {
+  it('leaves the systems’ link plain for a system on this computer', async () => {
     const { link, url } = await start();
     const systems = await watch(`${url}/link`, link);
     console.info(`link socket: ${String(systems.frames)} frames, ${String(systems.json)} B of JSON, ${String(systems.wire)} B on the wire (${(100 * systems.wire / systems.json).toFixed(1)}%)`);
     expect(systems.extensions).toBe('');
     expect(systems.wire).toBeGreaterThan(systems.json);
+  });
+
+  it('compresses the systems’ link for a system on another computer (here: passed on by a proxy)', async () => {
+    const { link, url } = await start();
+    const systems = await watch(`${url}/link`, link, { 'x-forwarded-for': '192.0.2.7' });
+    expect(systems.extensions).toContain('permessage-deflate');
+    expect(systems.wire).toBeLessThan(systems.json / 4);
+  });
+});
+
+describe('isRemoteLink', () => {
+  const req = (remoteAddress: string | undefined, headers: Record<string, string> = {}) => ({ socket: { remoteAddress }, headers });
+
+  it('is false for this computer’s own addresses', () => {
+    for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) { expect(isRemoteLink(req(address))).toBe(false); }
+  });
+
+  it('is true for another computer, or for one a proxy passed on', () => {
+    expect(isRemoteLink(req('192.168.1.20'))).toBe(true);
+    expect(isRemoteLink(req('100.64.0.3'))).toBe(true);
+    expect(isRemoteLink(req('127.0.0.1', { 'x-forwarded-for': '203.0.113.5' }))).toBe(true);
+    expect(isRemoteLink(req('127.0.0.1', { forwarded: 'for=203.0.113.5' }))).toBe(true);
   });
 });
