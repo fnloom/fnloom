@@ -26,7 +26,7 @@ function type(provider: string, testid: string, value: string): void {
 describe('the sign-in apps card', () => {
   it('lists each provider with how it signs in, and says why fnloom.com can’t be used', async () => {
     const { wrapper } = await card();
-    expect([...document.querySelectorAll('[data-testid="sign-in-app"]')].map((one) => one.getAttribute('data-provider'))).toEqual(['google', 'github', 'microsoft']);
+    expect([...document.querySelectorAll('[data-testid="sign-in-app"]')].map((one) => one.getAttribute('data-provider'))).toEqual(['google', 'github', 'microsoft', 'zendesk']);
     expect(inProvider('google', '.head')?.textContent).toContain('Through fnloom.com');
     expect(inProvider('google', '[data-testid="sign-in-app-fnloom"]')).toHaveProperty('checked', true);
     expect(document.body.textContent).toContain('(recommended)');
@@ -63,6 +63,25 @@ describe('the sign-in apps card', () => {
     await flushPromises();
     expect(api.clearSignInApp.calls).toEqual([[{ provider: 'google' }]]);
     expect(inProvider('google', '.head')?.textContent).toContain('Through fnloom.com');
+    wrapper.unmount();
+  });
+
+  it('offers Zendesk only its own app, which needs the company\'s Zendesk address', async () => {
+    const { wrapper, api } = await card();
+    expect(inProvider('zendesk', '[data-testid="sign-in-app-fnloom"]')).toBeNull();
+    expect(inProvider('zendesk', '[data-testid="sign-in-app-server"]')?.textContent).toContain('Your Zendesk address');
+    type('zendesk', 'sign-in-app-client-id', 'fnloom_acme');
+    type('zendesk', 'sign-in-app-secret', 'shh');
+    await flushPromises();
+    inProvider('zendesk', '[data-testid="sign-in-app-save"]')?.click();
+    await flushPromises();
+    expect(document.body.textContent).toContain('Enter your Zendesk address');
+    expect(api.setSignInApp.calls).toEqual([]);
+    type('zendesk', 'sign-in-app-server', 'https://acme.zendesk.com');
+    await flushPromises();
+    inProvider('zendesk', '[data-testid="sign-in-app-save"]')?.click();
+    await flushPromises();
+    expect(api.setSignInApp.calls).toEqual([[{ provider: 'zendesk', clientId: 'fnloom_acme', clientSecret: 'shh', baseUrl: 'https://acme.zendesk.com' }]]);
     wrapper.unmount();
   });
 

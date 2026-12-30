@@ -7,7 +7,7 @@ summary: "Testing: reference: FakeHub."
 question: "What are the exact signatures and options of FakeHub?"
 when: "When code uses FakeHub and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.testing.reference"
 next: "fs/authoring.testing.reference.fakehuboptions"
 suggest: "none"
@@ -285,7 +285,7 @@ class FakeHub {
   /** Run a fn on the connected system and wait for its outcome. */
   run(fn: QualifiedName, args: Json, extra?: Partial<Omit<RunRequest, "fn" | "args">>): Promise<OutcomeWire>;
   /** How the instance last said people connect to it (`instanceConnect`); `undefined` when it never said. */
-  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab"; scopes: string[]; flow: "provider"; fnloomScopes?: string[] | undefined; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
+  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk"; scopes: string[]; flow: "provider"; fnloomScopes?: string[] | undefined; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
   /** An open proposal by its key, approval id or run id. */
   openProposal(which: string): HubBody<"propose"> & ProposedRun;
   /**

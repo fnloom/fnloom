@@ -7,7 +7,7 @@ summary: "The client: renderers, inputs, resource views and pages: reference: Fa
 question: "What are the exact signatures and options of FactItem, FactsProps, ConfirmProps, SignInAppProps, safeHref, RESOURCE_LINK and 1 more?"
 when: "When code uses FactItem, FactsProps, ConfirmProps, SignInAppProps, safeHref, RESOURCE_LINK and 1 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.client.reference"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -55,7 +55,7 @@ interface ConfirmProps { open: boolean; title: string; body: string; confirm: st
 
 interface · `import { SignInAppProps } from '@fnloom/sdk'`
 
-Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`), as
+Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`, `zendesk`), as
 Settings › Hub › Sign-in apps draws it: through fnloom.com or the hub's own OAuth app (its client id and secret, a
 self-hosted server's address, a Microsoft directory), the redirect URL to register, and what signs in to it. A
 system's config page shows it beside its own settings; it is a hub setting shared by every system that signs in to

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/source-systems.ts."
 question: "Which core types does packages/core/src/source-systems.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/source-systems.ts."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.stores-ts"
 suggest: "none"
@@ -63,12 +63,12 @@ Hub → system: the values for one location field, given the fields filled so fa
 
 ```ts
 type SourceChoicesRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   field: string;
   location: Record<string, string>;
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -119,7 +119,7 @@ Hub → system: one page of a source's files (`page` from the last answer's `nex
 
 ```ts
 type SourceListRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -127,7 +127,7 @@ type SourceListRequest = {
   };
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -146,7 +146,7 @@ Hub → system: one file's bytes, at most `maxBytes` (a larger file is refused, 
 
 ```ts
 type SourceReadRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -159,7 +159,7 @@ type SourceReadRequest = {
   maxBytes: number;
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -179,7 +179,7 @@ Hub → system: start or stop watching a source's change feed (a kind that offer
 
 ```ts
 type SourceWatchRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -188,7 +188,7 @@ type SourceWatchRequest = {
   on: boolean;
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;

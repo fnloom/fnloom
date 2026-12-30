@@ -7,7 +7,7 @@ summary: "Core types: PreviewAnswer."
 question: "What fields does the core type PreviewAnswer have?"
 when: "When code uses the core type PreviewAnswer."
 askedBy: "system"
-lastModified: "2026-12-24"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.limits-ts"
 suggest: "none"
@@ -657,7 +657,7 @@ type PreviewAnswer = {
         flow: "form";
         form: TypeDef$1<any>;
       } | {
-        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
         scopes: string[];
         flow: "provider";
         fnloomScopes?: string[] | undefined;
@@ -678,13 +678,13 @@ type PreviewAnswer = {
         ask: boolean;
       } | undefined;
     } | undefined;
-    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
       label: string;
       about: string;
       schedules: ("live" | "manual" | "periodic")[];
       icon?: string | undefined;
       connect?: {
-        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
         scopes: string[];
         fnloomScopes?: string[] | undefined;
         tokenPaste?: boolean | undefined;

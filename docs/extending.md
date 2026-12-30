@@ -416,6 +416,20 @@ prefix may not start with `ey` (every JWT does). Keys are never read from a URL,
 no live events. Making, hashing, showing once, revoking, last-used
 times and seats are the extension's.
 
+### MCP sign-ins (`mcpSignIns`)
+
+`mcpSignIns: [(context) => ({ name, prefix, capability, verify(token, mcp), resourceMetadata?(mcp) })]`
+(`mcp/sign-ins.ts`): a person connects an outside AI app to a hub MCP as themselves (the MCP authorization spec's
+OAuth, say) instead of with the MCP's secret. A bearer on `/mcp/<slug>` that starts with a sign-in's `prefix` (letters
+and digits ending in `_`, never `ey`, never the hub's own `hmcp_`; prefixes may not overlap) goes to its `verify` alone,
+and only while its `capability` is on (else 401). `verify` answers `{ person, label }` or nothing (401); each tool call
+then runs as that person (their visibility, budgets, approvals and records), the MCP's actor the caller, `label` (the
+app they signed in with) the run's `via`, and the person is read again on every call (turned off, or kept out on a hub
+for one person: refused). A missing or refused bearer's 401 challenge names the first `resourceMetadata(mcp)` a sign-in
+that is on gives (`resource_metadata`, RFC 9728), so a client finds where to sign in. The MCP's rules still decide what
+it offers, and its tool list is the one its own person sees. Issuing tokens, the OAuth endpoints and metadata (with
+`routes`), consent and revocation are the extension's.
+
 ### Tables of its own (`tables`)
 
 An extension declares its own tables with `extensionTable(extension, table, { row, key, indexes?, jsonIndexes? })`

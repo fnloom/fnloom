@@ -137,7 +137,8 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
     <p v-if="app.needs.length > 0" class="dim">Used by {{ app.needs.map((need) => need.what).join(', ') }}.</p>
     <fieldset class="ways">
       <legend class="sr">How {{ app.label }} sign-ins are made</legend>
-      <label class="way" :class="{ off: !app.fnloom.available }">
+      <!-- a provider at the company's own address (Zendesk) has no fnloom.com way at all: its own app only -->
+      <label v-if="!addressed" class="way" :class="{ off: !app.fnloom.available }">
         <input type="radio" :name="`sign-in-${app.provider}`" value="fnloom" :checked="way === 'fnloom'" :disabled="!app.fnloom.available" data-testid="sign-in-app-fnloom" @change="choose('fnloom')" />
         <span>
           <strong>Sign in through fnloom.com</strong><span v-if="app.fnloom.available" class="dim"> (recommended)</span>

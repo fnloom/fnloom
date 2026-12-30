@@ -705,6 +705,12 @@ browser. Its main secret (`hmcp_…`) is shown once, when it is made or rotated.
   runs show its label. The hub keeps only a fingerprint of every secret.
 - **Clients that speak stdio only:** `fnloom mcp <route>` bridges a hub MCP to stdio, the secret in
   `FNLOOM_MCP_SECRET`.
+- **Each person with their own account** (per-person sign-in for MCP, fnloom Pro and Enterprise): an app that speaks
+  the MCP authorization spec's OAuth (Claude's custom connectors, Claude Code, VS Code, Cursor) is given only the
+  address. It opens the hub in the browser, the person signs in as usual and allows it, and from then on its calls run
+  as that person, with their access, budgets and approvals, their runs showing the app's name. Each person sees and
+  ends their own sign-ins under Settings › MCP sign-ins; admins see everyone's, and can turn sign-in off per MCP. The
+  MCP's rules still decide what it offers. Without the module the endpoint asks for a secret, as above.
 
 ## Keep context tidy
 
@@ -757,7 +763,8 @@ reverted from the item's page. Undoing a turn also puts back the context it chan
 A **source** keeps a set of files as context in one group, and keeps it in step with where the files come from. Add one
 on the Context page's **Sources** tab (it needs manage on the group): a **zip** you upload, **files** you pick, or a
 **folder on your computer** that the browser walks (keep the tab open while it syncs). Google Drive and Dropbox come
-with fnloom Pro, and GitHub, GitLab and SharePoint with fnloom Enterprise; they show locked until then.
+with fnloom Pro, and GitHub, GitLab, SharePoint and Zendesk (help center articles, or tickets with their conversations)
+with fnloom Enterprise; they show locked until then.
 
 - **Rules first.** A source takes documents and text by default; choose other kinds of file, folders to include or
   exclude (excluding a folder rules out everything under it), name patterns and a size limit. Files the rules drop cost
@@ -1026,7 +1033,7 @@ Everything on this page comes with every hub. Where a feature fnloom Pro or Ente
 calm locked page or a note saying what it does, with a link to fnloom.com: Admin › People (People, Service accounts),
 Model policy, the Audit log, budgets per person and group, usage reports, per-person sign-in for MCP, sharing in a
 chat's People panel, the Context page's Contributors tab, chargeback reports and sharing that follows the source.
-Google Drive and Dropbox sources are fnloom Pro, and GitHub, GitLab and SharePoint sources are fnloom Enterprise.
+Google Drive and Dropbox sources are fnloom Pro, and GitHub, GitLab, SharePoint and Zendesk sources are fnloom Enterprise.
 **Settings › Hub** lists all of it. Notes can be closed for good, and all of it goes away once the feature is there.
 
 **Settings › License** (admins) takes a license: paste it or **Choose its file**, then **Enter license**. It shows who it

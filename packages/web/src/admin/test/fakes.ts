@@ -354,12 +354,13 @@ export function signInApp(change: Partial<SignInAppView> = {}): SignInAppView {
   };
 }
 
-/** Fake sign-in app callers over Google, GitHub and Microsoft: setting an own app uses it, clearing goes back to fnloom.com. */
+/** Fake sign-in app callers over Google, GitHub, Microsoft and Zendesk: setting an own app uses it, clearing goes back to fnloom.com. */
 export function fakeSignInAppsApi() {
   let apps: SignInAppView[] = [
     signInApp(),
     signInApp({ provider: 'github', label: 'GitHub', use: 'none', fnloom: { available: false, why: 'fnloom.com can’t sign in with the scopes GitHub needs here.' }, needs: [{ what: 'GitHub sources', scopes: ['repo'] }], connections: 0 }),
     signInApp({ provider: 'microsoft', label: 'Microsoft', needs: [{ what: 'Outlook Calendar', scopes: ['Calendars.ReadWrite'] }], connections: 0 }),
+    signInApp({ provider: 'zendesk', label: 'Zendesk', use: 'none', fnloom: { available: false, why: 'Zendesk sign-in goes through your company\'s own Zendesk app.' }, needs: [{ what: 'Zendesk sources', scopes: ['read'] }], connections: 0 }),
   ];
   return {
     signInApps: fakeCaller<'signInApps'>(() => Promise.resolve(apps)),

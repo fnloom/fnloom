@@ -10,6 +10,7 @@ import { TEST_KEYS, testManifest } from '../api/testing/rig.ts';
 import { memoryLog, RecordingBus, testStore } from '../testing.ts';
 import { connectionsEnv } from './env.ts';
 import { ProviderSignIns, providerEndpoints, providerSettings } from './providers.ts';
+import { OwnApps } from './own-apps.ts';
 import { StoreConnectionService } from './service.ts';
 
 const REDIRECT = 'https://hub.example/connect/callback';
@@ -73,11 +74,12 @@ describe('Zendesk sign-ins', () => {
     const row: SystemRecord = { name: SYS, description: '', status: 'connected', enabled: { functions: true, renderers: true }, version: '1', manifestHash: 'h', actor: ADA };
     await store.table('systems').insert(row);
     const fetcher: typeof fetch = async (_input, init) => (new Headers(init?.headers).get('authorization')?.startsWith('Basic ') === true ? Response.json({ user: { email: 'ada@acme.com' } }) : new Response('no', { status: 401 }));
+    const secrets = new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => 0 });
     const service = new StoreConnectionService({
       store, catalog: { manifest: (name: SystemName) => Promise.resolve(name === SYS ? manifest : undefined), check: () => Promise.resolve([]), fn: () => Promise.resolve(undefined) },
-      secrets: new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => 0 }), bus: new RecordingBus(), log: memoryLog().log, clock: () => 0,
+      secrets, bus: new RecordingBus(), log: memoryLog().log, clock: () => 0,
       settings: connectionsEnv.parse(), hubUrl: 'https://hub.example', link: { connection: () => undefined }, signIns: new ProviderSignIns({ service: undefined, clients: {} }, { fetch: fetcher }),
-      ownApps: { get: () => Promise.resolve({}), set: () => Promise.resolve(), clear: () => Promise.resolve(false) },
+      ownApps: new OwnApps({ store, secrets, clock: () => 0 }),
     });
     await expect(service.connectToken(ADA, SYS, 'zendesk', API_TOKEN)).rejects.toMatchObject({ code: 'ADDRESS_NEEDED' });
     const view = await service.connectToken(ADA, SYS, 'zendesk', API_TOKEN, ZENDESK);

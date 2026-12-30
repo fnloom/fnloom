@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/connect-providers.ts."
 question: "Which core types does packages/core/src/connect-providers.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/connect-providers.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.connections-ts"
 suggest: "none"
@@ -28,7 +28,7 @@ system that connects with `flow: 'provider'`, and every source call's `connectio
 ```ts
 type ProviderToken = {
   token: string;
-  provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+  provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
   account?: string | undefined;
   baseUrl?: string | undefined;
   expiresAt?: number | undefined;
