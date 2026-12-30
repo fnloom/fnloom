@@ -1,4 +1,4 @@
-# Signing in to Google, Microsoft, Dropbox, GitHub and GitLab
+# Signing in to Google, Microsoft, Dropbox, GitHub, GitLab and Zendesk
 
 Some systems act as a person at a well-known service: Google Calendar, an Outlook calendar, and the context sources
 that read a Drive folder, a SharePoint library, a Dropbox folder or a repository. The hub signs each person in to the
@@ -21,6 +21,13 @@ An admin picks, per provider, in **Settings › Sign-in apps**:
 Switching a provider from one way to the other asks the people who signed in the other way to sign in again (their
 connections show as needing a new sign-in; a source that used one pauses until it is reconnected). `FNLOOM_CONNECT_SERVICE=off`
 turns fnloom.com off; then only "Use your own app" is offered, and the page says why.
+
+**Zendesk** has no fnloom.com way: every company's Zendesk is its own address (`https://yourcompany.zendesk.com`), with
+its own OAuth clients. An admin adds one in Zendesk (Admin Center › Apps and integrations › APIs › OAuth clients, a
+confidential client with the hub's redirect URL) and enters its unique identifier, its secret and the Zendesk address in
+Settings › Sign-in apps (or `FNLOOM_OAUTH_ZENDESK_CLIENT_ID`, `_SECRET` and `FNLOOM_OAUTH_ZENDESK_URL`, all three). A
+person may instead paste a token with the Zendesk address: an API token as `you@example.com/token:YOUR_TOKEN` (sent as
+HTTP Basic) or an OAuth access token (sent as a bearer).
 
 ## The calendars' scopes
 

@@ -71,6 +71,8 @@ interface Browsing {
 const browsing = ref<Browsing | undefined>(undefined);
 
 const connect = computed(() => props.info.connect);
+/** A provider whose every account is its own address (Zendesk): a pasted token needs it. */
+const addressed = computed(() => connect.value?.provider === 'zendesk');
 const provider = computed(() => (connect.value === undefined ? '' : PROVIDER_LABELS[connect.value.provider]));
 const fields = computed(() => props.info.location ?? []);
 const needsSignIn = computed(() => connect.value !== undefined && props.connection === '');
@@ -197,6 +199,7 @@ async function paste(): Promise<void> {
   const address = server.value.trim();
   if (value === '') { tokenProblem.value = 'Paste the token.'; return; }
   if (address !== '' && !/^https?:\/\/[^\s/]+/i.test(address)) { tokenProblem.value = 'The server address starts with https://, like https://git.example.com.'; return; }
+  if (address === '' && addressed.value) { tokenProblem.value = 'Enter your Zendesk address, like https://yourcompany.zendesk.com.'; return; }
   const made = await props.store.pasteToken(props.info.kind, value, address === '' ? undefined : address);
   if (!made.ok) { tokenProblem.value = made.problem; return; }
   connections.value = [...connections.value.filter((one) => one.id !== made.value.id), made.value];
@@ -357,8 +360,14 @@ const accountLine = (one: SourceSignIn): string => [
       <details v-if="connect.tokenPaste && showSignIn" class="paste" data-testid="source-token">
         <summary>Paste a token instead</summary>
         <div class="paste-form">
-          <UiInput v-model="token" type="password" label="Token" autocomplete="off" data-testid="source-token-value" />
-          <UiInput v-model="server" type="url" label="Server address (self-hosted only)" placeholder="https://git.example.com" data-testid="source-token-server" />
+          <UiInput
+            v-model="token" type="password" label="Token" autocomplete="off" data-testid="source-token-value"
+            :hint="addressed ? 'An API token as you@example.com/token:YOUR_TOKEN (Admin Center › Apps and integrations › Zendesk API), or an OAuth access token.' : ''"
+          />
+          <UiInput
+            v-model="server" type="url" :label="addressed ? 'Your Zendesk address' : 'Server address (self-hosted only)'"
+            :placeholder="addressed ? 'https://yourcompany.zendesk.com' : 'https://git.example.com'" data-testid="source-token-server"
+          />
           <div><UiButton variant="secondary" icon="key" :loading="store.signingIn.busy.value" data-testid="source-token-use" @click="paste">Use this token</UiButton></div>
           <p v-if="tokenProblem !== ''" class="error" role="alert">{{ tokenProblem }}</p>
         </div>

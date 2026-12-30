@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-24"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -468,7 +468,7 @@ type Manifest = {
       flow: "form";
       form: TypeDef$1<any>;
     } | {
-      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
       scopes: string[];
       flow: "provider";
       fnloomScopes?: string[] | undefined;
@@ -489,13 +489,13 @@ type Manifest = {
       ask: boolean;
     } | undefined;
   } | undefined;
-  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
     label: string;
     about: string;
     schedules: ("live" | "manual" | "periodic")[];
     icon?: string | undefined;
     connect?: {
-      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
       scopes: string[];
       fnloomScopes?: string[] | undefined;
       tokenPaste?: boolean | undefined;

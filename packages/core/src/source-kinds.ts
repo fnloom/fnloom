@@ -10,7 +10,7 @@ import { ProviderConnect } from './connect-providers.ts';
  * Every kind of source, in the order they are built (zip, files, local folder, the cloud ones, then folders on a machine
  * the fs system serves).
  */
-export const SOURCE_KINDS = ['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'github', 'gitlab', 'dropbox', 'fs'] as const;
+export const SOURCE_KINDS = ['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'github', 'gitlab', 'dropbox', 'fs', 'zendesk'] as const;
 export const SourceKind = z.enum(SOURCE_KINDS);
 export type SourceKind = z.infer<typeof SourceKind>;
 

@@ -17,7 +17,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { ConnectionNeeded, PROVIDER_LABELS, restrictedScopes, type ConnectProvider, type ConnectVia, type ProviderCredentials, type SignInAppCheck } from '@fnloom/core';
+import { ADDRESSED_PROVIDERS, CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, providerAuthorization, restrictedScopes, type ConnectProvider, type ConnectVia, type ProviderCredentials, type SignInAppCheck } from '@fnloom/core';
 import { checkSignInApp } from './app-check.ts';
 import { open, sealKeys, type SealKeys } from './seal.ts';
 
@@ -63,6 +63,11 @@ export function providerEndpoints(provider: ConnectProvider, base?: string, tena
     case 'gitlab': {
       const web = (base ?? 'https://gitlab.com').replace(/\/+$/, '');
       return { auth: `${web}/oauth/authorize`, token: `${web}/oauth/token`, account: `${web}/api/v4/user`, extra: {}, always: ['read_user'] };
+    }
+    case 'zendesk': {
+      // every Zendesk account is its own address (an own app and a pasted token always name it); `read` names the account
+      const web = (base ?? 'https://www.zendesk.com').replace(/\/+$/, '');
+      return { auth: `${web}/oauth/authorizations/new`, token: `${web}/oauth/tokens`, account: `${web}/api/v2/users/me.json`, extra: {}, always: ['read'] };
     }
   }
 }
@@ -234,6 +239,8 @@ export class ProviderSignIns {
     // never a restricted scope through fnloom.com (Gmail, full Drive), whatever its list says
     const restricted = restrictedScopes(provider, scopes);
     if (restricted.length > 0) return `fnloom.com never signs in to ${label} with ${restricted.join(', ')} (a restricted scope); it needs the hub's own ${label} app.`;
+    // each company's Zendesk is its own address, with its own OAuth clients: fnloom.com has none there
+    if (ADDRESSED_PROVIDERS.includes(provider)) return `${label} sign-in goes through your company's own ${label} app (an OAuth client made in ${label}'s Admin Center), or a pasted token.`;
     if (this.#settings.service === undefined) return 'fnloom Connect is turned off on this hub (FNLOOM_CONNECT_SERVICE=off).';
     const listing = await this.listing();
     if (listing === undefined) return 'fnloom.com can\'t be reached right now to check; try again later.';
@@ -416,7 +423,7 @@ export class ProviderSignIns {
     try {
       const response = await this.#fetch(endpoints.account, {
         method: provider === 'dropbox' ? 'POST' : 'GET',
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'fnloom-hub' },
+        headers: { authorization: providerAuthorization(provider, token), accept: 'application/json', 'user-agent': 'fnloom-hub' },
         signal: AbortSignal.timeout(this.#timeout),
       });
       if (response.status === 401) throw new ConnectionNeeded(`${PROVIDER_LABELS[provider]} refused the token.`);
@@ -522,6 +529,11 @@ function accountName(provider: ConnectProvider, body: unknown): string | undefin
     case 'dropbox': return read('email');
     case 'github': return read('login');
     case 'gitlab': return read('username') ?? read('email');
+    case 'zendesk': {
+      // Zendesk answers `{ user: { email, name } }`
+      const user: unknown = Reflect.get(body, 'user');
+      return typeof user === 'object' && user !== null ? accountName('google', user) : undefined;
+    }
   }
 }
 
@@ -532,12 +544,14 @@ export function providerSettings(env: {
 }): ProviderSettings {
   const service = env.FNLOOM_CONNECT_SERVICE.trim();
   const clients: Partial<Record<ConnectProvider, OwnClient>> = {};
-  for (const provider of ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const) {
+  for (const provider of CONNECT_PROVIDERS) {
     const upper = provider.toUpperCase();
     const id = env[`FNLOOM_OAUTH_${upper}_CLIENT_ID`];
     const secret = env[`FNLOOM_OAUTH_${upper}_CLIENT_SECRET`];
     const base = env[`FNLOOM_OAUTH_${upper}_URL`];
     const tenant = env[`FNLOOM_OAUTH_${upper}_TENANT`];
+    // a Zendesk app is always at the company's Zendesk address: none set, no app
+    if (ADDRESSED_PROVIDERS.includes(provider) && (typeof base !== 'string' || base === '')) continue;
     if (typeof id === 'string' && id !== '' && typeof secret === 'string' && secret !== '') {
       clients[provider] = {
         clientId: id, clientSecret: secret, ...(typeof base === 'string' && base !== '' ? { baseUrl: base } : {}), ...(typeof tenant === 'string' && tenant !== '' ? { tenant } : {}),

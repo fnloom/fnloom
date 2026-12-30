@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/source-kinds.ts."
 question: "Which core types does packages/core/src/source-kinds.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/source-kinds.ts."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.source-systems-ts"
 suggest: "none"
@@ -22,7 +22,7 @@ niche: "developer"
 const, type · declared in `packages/core/src/source-kinds.ts`
 
 ```ts
-type SourceKind = "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+type SourceKind = "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
 ```
 
 #### <a id="core-sourcekinddecl"></a>`SourceKindDecl`
@@ -38,7 +38,7 @@ type SourceKindDecl = {
   schedules: ("live" | "manual" | "periodic")[];
   icon?: string | undefined;
   connect?: {
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     scopes: string[];
     fnloomScopes?: string[] | undefined;
     tokenPaste?: boolean | undefined;

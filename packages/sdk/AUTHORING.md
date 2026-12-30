@@ -17093,7 +17093,7 @@ interface ConfirmProps { open: boolean; title: string; body: string; confirm: st
 
 interface · `import { SignInAppProps } from '@fnloom/sdk'`
 
-Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`), as
+Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`, `zendesk`), as
 Settings › Hub › Sign-in apps draws it: through fnloom.com or the hub's own OAuth app (its client id and secret, a
 self-hosted server's address, a Microsoft directory), the redirect URL to register, and what signs in to it. A
 system's config page shows it beside its own settings; it is a hub setting shared by every system that signs in to
@@ -18792,7 +18792,7 @@ class FakeHub {
   /** Run a fn on the connected system and wait for its outcome. */
   run(fn: QualifiedName, args: Json, extra?: Partial<Omit<RunRequest, "fn" | "args">>): Promise<OutcomeWire>;
   /** How the instance last said people connect to it (`instanceConnect`); `undefined` when it never said. */
-  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab"; scopes: string[]; flow: "provider"; fnloomScopes?: string[] | undefined; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
+  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk"; scopes: string[]; flow: "provider"; fnloomScopes?: string[] | undefined; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
   /** An open proposal by its key, approval id or run id. */
   openProposal(which: string): HubBody<"propose"> & ProposedRun;
   /**
@@ -25127,7 +25127,7 @@ system that connects with `flow: 'provider'`, and every source call's `connectio
 ```ts
 type ProviderToken = {
   token: string;
-  provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+  provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
   account?: string | undefined;
   baseUrl?: string | undefined;
   expiresAt?: number | undefined;
@@ -25167,7 +25167,7 @@ type ConnectAccountRequest = {
   owner: string;
   token: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -25193,7 +25193,7 @@ type ConnectDecl = {
     flow: "form";
     form: TypeDef$1<any>;
   } | {
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     scopes: string[];
     flow: "provider";
     fnloomScopes?: string[] | undefined;
@@ -25374,7 +25374,7 @@ type InstanceConnect = {
     flow: "form";
     form: TypeDef$1<any>;
   } | {
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     scopes: string[];
     flow: "provider";
     fnloomScopes?: string[] | undefined;
@@ -27013,7 +27013,7 @@ type PreviewAnswer = {
         flow: "form";
         form: TypeDef$1<any>;
       } | {
-        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
         scopes: string[];
         flow: "provider";
         fnloomScopes?: string[] | undefined;
@@ -27034,13 +27034,13 @@ type PreviewAnswer = {
         ask: boolean;
       } | undefined;
     } | undefined;
-    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
       label: string;
       about: string;
       schedules: ("live" | "manual" | "periodic")[];
       icon?: string | undefined;
       connect?: {
-        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
         scopes: string[];
         fnloomScopes?: string[] | undefined;
         tokenPaste?: boolean | undefined;
@@ -29021,7 +29021,7 @@ type Manifest = {
       flow: "form";
       form: TypeDef$1<any>;
     } | {
-      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
       scopes: string[];
       flow: "provider";
       fnloomScopes?: string[] | undefined;
@@ -29042,13 +29042,13 @@ type Manifest = {
       ask: boolean;
     } | undefined;
   } | undefined;
-  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
     label: string;
     about: string;
     schedules: ("live" | "manual" | "periodic")[];
     icon?: string | undefined;
     connect?: {
-      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
       scopes: string[];
       fnloomScopes?: string[] | undefined;
       tokenPaste?: boolean | undefined;
@@ -33257,7 +33257,7 @@ type SensitivityFlag = {
 const, type · declared in `packages/core/src/source-kinds.ts`
 
 ```ts
-type SourceKind = "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+type SourceKind = "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
 ```
 
 #### <a id="core-sourcekinddecl"></a>`SourceKindDecl`
@@ -33273,7 +33273,7 @@ type SourceKindDecl = {
   schedules: ("live" | "manual" | "periodic")[];
   icon?: string | undefined;
   connect?: {
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     scopes: string[];
     fnloomScopes?: string[] | undefined;
     tokenPaste?: boolean | undefined;
@@ -33344,12 +33344,12 @@ Hub → system: the values for one location field, given the fields filled so fa
 
 ```ts
 type SourceChoicesRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   field: string;
   location: Record<string, string>;
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -33400,7 +33400,7 @@ Hub → system: one page of a source's files (`page` from the last answer's `nex
 
 ```ts
 type SourceListRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -33408,7 +33408,7 @@ type SourceListRequest = {
   };
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -33427,7 +33427,7 @@ Hub → system: one file's bytes, at most `maxBytes` (a larger file is refused, 
 
 ```ts
 type SourceReadRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -33440,7 +33440,7 @@ type SourceReadRequest = {
   maxBytes: number;
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -33460,7 +33460,7 @@ Hub → system: start or stop watching a source's change feed (a kind that offer
 
 ```ts
 type SourceWatchRequest = {
-  kind: "dropbox" | "github" | "gitlab" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  kind: "dropbox" | "github" | "gitlab" | "zendesk" | "fs" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
   source: {
     id: string;
     location: Record<string, string>;
@@ -33469,7 +33469,7 @@ type SourceWatchRequest = {
   on: boolean;
   connection?: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/connections.ts."
 question: "Which core types does packages/core/src/connections.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/connections.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.context-files-ts"
 suggest: "none"
@@ -31,7 +31,7 @@ type ConnectAccountRequest = {
   owner: string;
   token: {
     token: string;
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
@@ -57,7 +57,7 @@ type ConnectDecl = {
     flow: "form";
     form: TypeDef$1<any>;
   } | {
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     scopes: string[];
     flow: "provider";
     fnloomScopes?: string[] | undefined;
@@ -238,7 +238,7 @@ type InstanceConnect = {
     flow: "form";
     form: TypeDef$1<any>;
   } | {
-    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab" | "zendesk";
     scopes: string[];
     flow: "provider";
     fnloomScopes?: string[] | undefined;

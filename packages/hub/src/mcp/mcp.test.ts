@@ -28,6 +28,7 @@ import { CatalogMcpScopes } from './scopes.ts';
 import { HubMcpPrompts, HubMcpResources } from './sources.ts';
 import { JwtMcpTokens, MCP_TOKEN_AUDIENCE } from './tokens.ts';
 import { HubMcpTools } from './tools.ts';
+import { McpSignIns, NO_MCP_SIGN_INS, type McpSignIn } from './sign-ins.ts';
 
 const ALICE = ActorId.parse(ALICE_INFO.id);
 const CLAUDE = SystemName.parse('claude');
@@ -90,7 +91,7 @@ function testCatalog(): TestCatalog & Pick<Catalog, 'entries' | 'typeClosure' | 
 const stops: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const stop of stops.splice(0)) await stop(); });
 
-async function hub(settings: { ask?: number; total?: number; rate?: number; idle?: number; capabilities?: Set<string> } = {}) {
+async function hub(settings: { ask?: number; total?: number; rate?: number; idle?: number; capabilities?: Set<string>; signIns?: McpSignIns } = {}) {
   const store = await testStore();
   const bus = new MemoryEventBus(() => undefined);
   const { log, records } = memoryLog();
@@ -111,7 +112,7 @@ async function hub(settings: { ask?: number; total?: number; rate?: number; idle
   });
   const sources = { scopes: () => scopes, catalog: () => catalog, resources: () => ({ roots: () => [], read: () => Promise.reject(new Error('no resources here')) }), content: () => ({ read: () => Promise.resolve(new Uint8Array()) }) };
   const endpoints: HubMcpEndpoints = new HubMcpEndpoints({
-    registry: () => registry, tokens: () => tokens, bus, clock, log, maxBody: 1_048_576, idleTimeout: settings.idle ?? 1_800_000, serverInfo: { name: 'harness', version: 'test' },
+    registry: () => registry, tokens: () => tokens, ...(settings.signIns === undefined ? {} : { signIns: () => settings.signIns ?? NO_MCP_SIGN_INS }), bus, clock, log, maxBody: 1_048_576, idleTimeout: settings.idle ?? 1_800_000, serverInfo: { name: 'harness', version: 'test' },
     list: async () => (await store.table('mcps').find({ limit: 50 })).items,
     parts: (mcp) => ({
       tools: new HubMcpTools(mcp, { registry: () => registry, scopes: () => scopes, catalog: () => catalog, runner, log, access: () => ({ scope: (actor) => Promise.resolve(openScope(actor)) }) }),
@@ -442,5 +443,90 @@ describe('hub MCPs', () => {
     await h.endpoints.settled();
     const again = await (await h.connect('claude', secret)).callTool('fs__read', { path: 'README.md' });
     expect(again.isError).not.toBe(true);
+  });
+});
+
+describe('MCP sign-ins (a person connecting an outside app as themselves)', () => {
+  const BOB = ActorId.parse('act_bob');
+  /** A sign-in that takes `flm_<person>` on every MCP while `mcp.oauth` is on, and names where its metadata is. */
+  const signInFor = (caps: Set<string>, accepts: (token: string) => boolean = () => true): { signIns: McpSignIns; seen: string[] } => {
+    const seen: string[] = [];
+    const one: McpSignIn = {
+      name: 'test-oauth', prefix: 'flm_', capability: 'mcp.oauth',
+      verify: (token, mcp) => { seen.push(`${mcp.slug}:${token}`); return Promise.resolve(accepts(token) ? { person: ActorId.parse(token.slice(4)), label: 'Claude' } : undefined); },
+      resourceMetadata: (mcp) => Promise.resolve(`https://hub.example/.well-known/oauth-protected-resource/mcp/${mcp.slug}`),
+    };
+    return { signIns: new McpSignIns([one], (name) => caps.has(name)), seen };
+  };
+  const addBob = async (store: Awaited<ReturnType<typeof testStore>>, disabled = false) => {
+    await store.table('actors').insert({ id: BOB, kind: 'user', name: 'Bob', about: '', email: 'bob@example.com', role: 'member', createdAt: 0, disabled });
+  };
+
+  it('run each call as the person who signed in, the MCP\'s actor the caller and the app\'s label on the run and the event', async () => {
+    const caps = new Set(['mcp.oauth']);
+    const { signIns, seen } = signInFor(caps);
+    const h = await hub({ signIns });
+    await addBob(h.store);
+    const { mcp } = await h.create();
+    const events: Array<HubEvents['mcp.call']> = [];
+    h.bus.subscribe('mcp.call', (event) => { events.push(event); });
+    const client = await h.connect('claude', `flm_${BOB}`);
+    const result = await client.callTool('fs__read', { path: 'README.md' });
+    expect(result.isError).not.toBe(true);
+    expect(seen[0]).toBe(`claude:flm_${BOB}`);
+    expect(h.runs.started).toMatchObject([{ fn: 'fs/read', actor: BOB, caller: mcp.actor, via: 'Claude' }]);
+    expect(await h.store.table('turns').get(h.runs.started[0]?.turn ?? mintId('turn'))).toMatchObject({ actor: BOB, status: 'done' });
+    expect(events).toMatchObject([{ mcp: mcp.id, fn: 'fs/read', actor: BOB, label: 'Claude' }]);
+    expect(await h.endpoints.sessions(mcp.id)).toMatchObject([{ label: `person:${BOB}:Claude`, calls: 1 }]);
+  });
+
+  it('challenge a missing bearer with the sign-in\'s resource metadata, only while its capability is on', async () => {
+    const caps = new Set(['mcp.oauth']);
+    const h = await hub({ signIns: signInFor(caps).signIns });
+    await h.create();
+    const ask = () => h.endpoints.handle(new Request('http://hub/mcp/claude', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }));
+    const on = await ask();
+    expect(on.status).toBe(401);
+    expect(on.headers.get('www-authenticate')).toBe('Bearer realm="harness", resource_metadata="https://hub.example/.well-known/oauth-protected-resource/mcp/claude"');
+    caps.delete('mcp.oauth');
+    expect((await ask()).headers.get('www-authenticate')).toBe('Bearer realm="harness"');
+  });
+
+  it('refuse a sign-in\'s token when it refuses it, when its capability is off, and for a person turned off', async () => {
+    const caps = new Set(['mcp.oauth']);
+    const h = await hub({ signIns: signInFor(caps, (token) => token !== 'flm_act_nobody').signIns });
+    await addBob(h.store);
+    await h.create();
+    await expect(h.connect('claude', 'flm_act_nobody')).rejects.toThrow();
+    const refused = await h.endpoints.handle(new Request('http://hub/mcp/claude', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', authorization: 'Bearer flm_act_nobody' } }));
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('www-authenticate')).toContain('error="invalid_token"');
+    caps.delete('mcp.oauth');
+    await expect(h.connect('claude', `flm_${BOB}`)).rejects.toThrow();
+    caps.add('mcp.oauth');
+    const client = await h.connect('claude', `flm_${BOB}`);
+    await h.store.table('actors').update(BOB, { disabled: true });
+    expect(await client.callTool('fs__read', { path: 'a' })).toMatchObject({ isError: true, content: [{ text: 'You can no longer use this hub: ask an admin, then sign in to the MCP again.' }] });
+    expect(h.runs.started).toEqual([]);
+  });
+
+  it('never hand a secret, a session secret or a minted token to a sign-in', async () => {
+    const caps = new Set(['mcp.oauth']);
+    const { signIns, seen } = signInFor(caps);
+    const h = await hub({ signIns });
+    const { secret } = await h.create();
+    await (await h.connect('claude', secret)).callTool('fs__read', { path: 'a' });
+    expect(seen).toEqual([]);
+    expect(h.runs.started).toMatchObject([{ actor: ALICE }]);
+  });
+
+  it('check sign-ins\' prefixes: letters and digits ending in _, never the hub\'s own, never two alike', () => {
+    const one = (prefix: string): McpSignIn => ({ name: prefix, prefix, capability: 'mcp.oauth', verify: () => Promise.resolve(undefined) });
+    expect(() => new McpSignIns([one('eyx_')], () => true)).toThrow('letters and digits');
+    expect(() => new McpSignIns([one('hmcp_')], () => true)).toThrow('the hub\'s own');
+    expect(() => new McpSignIns([one('flm_'), one('flm_')], () => true)).toThrow('two use the prefix');
+    const signIns = new McpSignIns([one('flm_')], () => false);
+    expect(signIns.for('flm_abc')?.name).toBe('flm_');
+    expect(signIns.for('hmcp_abc')).toBeUndefined();
   });
 });

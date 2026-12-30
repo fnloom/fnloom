@@ -147,14 +147,40 @@ export const McpSecretLabel = z.string().trim().min(1, 'Give it a label.').max(M
 
 /**
  * Who an MCP session's bearer is, as its open sessions and logs name it: the main secret (`secret`), a session token
- * (`token:<label>`) or a session secret (`secret:<label>`).
+ * (`token:<label>`), a session secret (`secret:<label>`), or a person who signed in themselves through an
+ * extension's MCP sign-in (`person:<actor>:<label>`, `mcpPersonSubject`).
  */
 export function mcpSubjectLabel(subject: string | undefined): string | undefined {
   if (subject === undefined || subject === 'secret') return undefined;
+  if (subject.startsWith(PERSON_SUBJECT)) {
+    const rest = subject.slice(PERSON_SUBJECT.length);
+    const colon = rest.indexOf(':');
+    return colon < 0 ? undefined : rest.slice(colon + 1);
+  }
   for (const prefix of ['token:', 'secret:']) {
     if (subject.startsWith(prefix)) return subject.slice(prefix.length);
   }
   return undefined;
+}
+
+/** The start of a person's MCP subject. */
+const PERSON_SUBJECT = 'person:';
+
+/**
+ * The subject of a bearer that signed a person in to an MCP themselves (an extension's MCP sign-in, OAuth): their
+ * calls run as that person, not the MCP's own, and the label (the app they signed in with) shows on the runs.
+ */
+export function mcpPersonSubject(person: ActorId, label: string): string {
+  return `${PERSON_SUBJECT}${person}:${label.replace(/[\r\n]/g, ' ').slice(0, MCP_LABEL_MAX)}`;
+}
+
+/** The person a subject signed in as (`mcpPersonSubject`), or undefined for a secret or a session token (the MCP's own person). */
+export function mcpSubjectPerson(subject: string | undefined): ActorId | undefined {
+  if (subject?.startsWith(PERSON_SUBJECT) !== true) return undefined;
+  const rest = subject.slice(PERSON_SUBJECT.length);
+  const colon = rest.indexOf(':');
+  const read = ActorId.safeParse(colon < 0 ? rest : rest.slice(0, colon));
+  return read.success ? read.data : undefined;
 }
 
 /**

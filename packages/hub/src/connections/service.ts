@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, type ConnectionProblem, PROVIDER_LABELS, connectScopes, missingGrantedScopes, restrictedScopes, ProviderCredentials, ProviderScope, SecureBaseUrl, signInVia, type ConnectionSource, type SourceSignIn, type SignInAppCheck, type SignInAppCheckInput, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { ADDRESSED_PROVIDERS, CONNECT_PROVIDERS, ConnectionNeeded, type ConnectionProblem, PROVIDER_LABELS, connectScopes, missingGrantedScopes, restrictedScopes, ProviderCredentials, ProviderScope, SecureBaseUrl, signInVia, type ConnectionSource, type SourceSignIn, type SignInAppCheck, type SignInAppCheckInput, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type CodeSignIn, type CodeSignInStatus, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -97,6 +97,7 @@ const APP_INSTRUCTIONS: Readonly<Record<ConnectProvider, string>> = {
   dropbox: 'In the Dropbox App Console (dropbox.com/developers/apps), make a Scoped access app, add the redirect URI below, and tick the permissions your systems use.',
   github: 'In GitHub (Settings › Developer settings › OAuth Apps, or your organization\'s), make an OAuth App with the callback URL below. For GitHub Enterprise Server, give its address.',
   gitlab: 'In GitLab (your group or user › Applications), make a confidential application with the redirect URI below and the scopes your systems use. For a self-managed GitLab, give its address.',
+  zendesk: 'In Zendesk (Admin Center › Apps and integrations › APIs › OAuth clients), add a confidential client with the redirect URL below; give its unique identifier, its secret and your Zendesk address (https://yourcompany.zendesk.com).',
 };
 
 /** How a provider sign-in is started: through fnloom Connect or the hub's own client (absent: the hub's when it has one), and the app page to come back to. */
@@ -363,6 +364,7 @@ export class StoreConnectionService implements ConnectionService {
     if (connect.tokenPaste !== true) { throw reject(422, 'NO_TOKEN_PASTE', `${kind} sources sign in through ${PROVIDER_LABELS[connect.provider]}'s page, not a pasted token`); }
     // the token goes to this address: never in the clear across a network
     if (baseUrl !== undefined && !SecureBaseUrl.safeParse(baseUrl).success) { throw reject(400, 'INSECURE_ADDRESS', 'Use an https address for the server (http only on this computer).'); }
+    if (baseUrl === undefined && ADDRESSED_PROVIDERS.includes(connect.provider)) { throw reject(400, 'ADDRESS_NEEDED', `Give your ${PROVIDER_LABELS[connect.provider]} address with the token (https://yourcompany.zendesk.com).`); }
     const signIns = this.#signIns();
     let account: string | undefined;
     try {
@@ -430,6 +432,7 @@ export class StoreConnectionService implements ConnectionService {
     if (this.#deps.ownApps === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub keeps no sign-in apps.'); }
     // the client secret and people's tokens go to this address: never in the clear across a network
     if (input.baseUrl !== undefined && !SecureBaseUrl.safeParse(input.baseUrl).success) { throw reject(400, 'INSECURE_ADDRESS', 'Use an https address for the server (http only on this computer).'); }
+    if (input.baseUrl === undefined && ADDRESSED_PROVIDERS.includes(input.provider)) { throw reject(400, 'ADDRESS_NEEDED', `Give your ${PROVIDER_LABELS[input.provider]} address (https://yourcompany.zendesk.com).`); }
     await this.#deps.ownApps.set(input.provider, input, by);
     await this.#switched(input.provider, 'its own app');
     return this.signInApps();

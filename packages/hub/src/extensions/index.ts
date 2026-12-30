@@ -27,6 +27,7 @@ import type { IdentityProviderFactory } from '../api/identity-providers.ts';
 import type { ModelCallHook } from '../execution/model-hooks.ts';
 import type { ModelDefault } from '../execution/model-defaults.ts';
 import type { KeySignIn } from '../api/key-sign-ins.ts';
+import type { McpSignIn } from '../mcp/sign-ins.ts';
 import type { LogTransportFactory, MetricsExporter } from '../telemetry/index.ts';
 import type { ScheduledJob } from '../jobs/index.ts';
 import type { SourceKindDriver } from '../sources/kinds.ts';
@@ -123,6 +124,12 @@ export interface HubExtension {
    * bearer tokens with its prefix while its capability is on; a call outside a key's scopes is refused.
    */
   readonly keySignIns?: ReadonlyArray<(context: ExtensionContext) => KeySignIn>;
+  /**
+   * MCP sign-ins (`mcp/sign-ins.ts`): a person connects an outside AI app to a hub MCP as themselves (OAuth) rather than
+   * with the MCP's secret. Each takes the bearer tokens with its prefix on `/mcp/<slug>` while its capability is on;
+   * their tool calls run as that person. The OAuth pages themselves are the extension's (`routes`).
+   */
+  readonly mcpSignIns?: ReadonlyArray<(context: ExtensionContext) => McpSignIn>;
   /** Listeners for auditable events. */
   readonly events?: (context: ExtensionContext) => AuditListeners;
   /** Metrics exporters and log transports. */

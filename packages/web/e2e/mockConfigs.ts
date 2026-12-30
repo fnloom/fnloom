@@ -53,6 +53,7 @@ const APP_WORDS: Readonly<Record<ConnectProvider, string>> = {
   dropbox: 'In the Dropbox App Console (dropbox.com/developers/apps), make a Scoped access app, add the redirect URI below, and tick the permissions your systems use.',
   github: 'In GitHub (Settings › Developer settings › OAuth Apps, or your organization\'s), make an OAuth App with the callback URL below. For GitHub Enterprise Server, give its address.',
   gitlab: 'In GitLab (your group or user › Applications), make a confidential application with the redirect URI below and the scopes your systems use. For a self-managed GitLab, give its address.',
+  zendesk: 'In Zendesk (Admin Center › Apps and integrations › APIs › OAuth clients), add a confidential client with the redirect URL below; give its unique identifier, its secret and your Zendesk address (https://yourcompany.zendesk.com).',
 };
 
 /** A provider's sign-in setting on the mock: through fnloom.com, nobody signed in yet, unless `change` says otherwise. */
