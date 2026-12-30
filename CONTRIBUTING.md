@@ -33,7 +33,8 @@ before you hand a change in.
 | `npm run typecheck:bridge` | Every project by the repository's vue-tsc on [typescript-native-bridge](https://www.npmjs.com/package/typescript-native-bridge) (tsgo's checker behind the classic API): the fallback if the content mapper (an alpha) misbehaves. Not incremental yet. | ~2.6 min, every run |
 | `npm test` | The unit and web tests whose files import what changed since the last commit (`npm test -- main` for everything since `main`). A change to `package.json`, the lockfile or the Vitest config runs every test, and a change to a file most code imports (core's) runs most of them. | ~22 s for a file of the tasks system's server (6 test files); ~1.5 s with nothing changed |
 | `npm run test:related -- <files>` | The tests that import the files given (for agents: the files they touched; it ignores a `package.json` change). | the same |
-| `npm run test:full` | Every unit and web test (`npm run coverage`, which `npm run check` runs, is the same with coverage). | about an hour |
+| `npm run test:full` | Every unit and web test (`npm run coverage`, which `npm run check` runs, is the same with coverage). The load tests (`*.load.test.ts`) run here with a small fixture. | about an hour |
+| `npm run test:load` | The load tests at full size (a 50,000-file source listing, 20,000 events, 10,000 context items, the work queue under 16 consumers), one file at a time so each one's timings are its own. A new load test sizes its fixture with `loadSize(full, small)` (`packages/hub/src/testing.ts`). | ~2.5 min |
 | `npm run lint` | ESLint with a cache per area (`node_modules/.cache/eslint`, by file content): a rerun lints only the files that changed. Name areas to lint only those: `npm run lint -- packages/hub scripts`. A type-aware rule's answer for an unchanged file isn't redone when a file it imports changes, so `npm run lint:full` stays the check. | First run as `lint:full` (the web app ~13 min, the hub ~3 min); after that ~3 s an area, ~8–10 s for an area with a changed file |
 | `npm run lint:full` | ESLint with no cache, every area: the lint `npm run check` runs. | ~20–25 min (the web app ~12.5 min, the hub ~3 min) |
 
@@ -93,6 +94,9 @@ unsigned commits can't be merged; `git commit --amend -s` or `git rebase --signo
 - Describe what changed and why, and how you checked it.
 - Checks don't run automatically on pull requests from forks. A maintainer runs `npm run check` (and the end-to-end
   suites where the change needs them) before merging.
+- Every push to `main` runs the test workflow (`.github/workflows/test.yml`, on the project's own runners): the checks
+  `npm run check` runs, the unit and web tests in shards with their coverage merged and its floors checked, the load
+  tests, the update tests and the desktop app's tests. A release runs only after it passes on the tagged commit.
 
 ## Editions
 

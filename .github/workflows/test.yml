@@ -1,0 +1,261 @@
+# The test suite, on every push to main, and the gate every release passes first (release.yml calls this workflow
+# before it packs or builds anything). It runs what `npm run check` runs, spread over jobs:
+#
+# - `checks`: no enterprise code or internal notes, no raw NUL bytes, the generated files up to date (web manifest,
+#   .env.example, the authoring guide, the hub surface, the artifact fonts and PDF assets, the Ollama catalog), and the
+#   typecheck (TypeScript 7 with Vue's content mapper; `npm run build` in the release runs the stock one).
+# - `lint`: `npm run lint:full`, no cache.
+# - `tests`: the unit and web projects in SHARDS slices (`vitest --shard=<i>/<n>`), each with coverage, written as a
+#   blob report. `scripts/ci/blob-root.ts` records which checkout made each blob, since runners check out into folders
+#   of their own.
+# - `coverage`: merges the shards' blobs (`vitest --merge-reports --coverage`): one report of every test, with GitHub
+#   annotations, and the coverage floors in vitest.config.ts checked on the whole (a shard checks none:
+#   FNLOOM_COVERAGE_PARTIAL).
+# - `load`: the load tests at full size (`npm run test:load`).
+# - `updates`: two real hubs side by side on one data folder, and real updates (`npm run test:updates`).
+# - `desktop`: the desktop app's typecheck and tests (`packages/desktop`, its own install).
+# - `gate`: passes only when every job above passed. Its result is the one a release waits for.
+#
+# Called by a release (workflow_call), it first looks for a passed run of this workflow on the same commit (`tested`):
+# a tag almost always points at a commit main already tested, and then the release goes on without running the suite
+# again. Without one (main's run was cancelled by a newer push, or failed and was fixed by retagging), it runs it all.
+#
+# Self-hosted runners only, and never on pull requests: no fork's code reaches the runners. Keep it that way, and keep
+# "Require approval for all outside collaborators" on in the repository's Actions settings. With one runner the jobs
+# take turns; each runner added takes a shard.
+name: test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      reuse:
+        description: Pass without running the suite when this commit already passed a run of this workflow
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  # `tested` lists this workflow's runs
+  actions: read
+
+concurrency:
+  # a newer push to main replaces the run of an older one; a release's call has its own group (its tag's ref)
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+env:
+  # Git for Windows asks "Deletion of directory failed. Should I try again? (y/n)" when checkout's `git clean` meets a
+  # locked file, and on a runner nobody answers; "false" answers no and checkout goes on.
+  GIT_ASK_YESNO: 'false'
+  # Packing the premade systems (the updates tests do) reads each one's contract in a child process; on a busy runner
+  # the web system's can take longer than the CLI's default minute.
+  FNLOOM_CLI_PROBE_TIMEOUT: '300000'
+
+jobs:
+  tested:
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 10
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ inputs.reuse }}
+        run: |
+          set -euo pipefail
+          if [ "${REUSE:-}" != "true" ]; then
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # a lookup that fails runs the whole suite rather than stopping the release
+          if ! runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test.yml --commit "$GITHUB_SHA" --status success --limit 1 --json url --jq '.[].url'); then
+            echo "::warning::could not look for an earlier run of the tests; running them"
+            runs=""
+          fi
+          if [ -n "$runs" ]; then
+            echo "::notice::$GITHUB_SHA already passed the tests: $runs"
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: No enterprise code or internal notes
+        run: npx tsx scripts/no-enterprise.ts --check
+      - name: No raw NUL bytes
+        run: node scripts/check-nul.mjs
+      - name: The generated files are up to date
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx tsx scripts/web-manifest.ts --check
+          npx tsx scripts/env-example.ts --check
+          npx tsx scripts/docs/authoring.ts --check
+          npx tsx scripts/docs/hub-surface.ts --check
+          npx tsx scripts/artifacts-fonts.ts --check
+          npx tsx scripts/artifacts-pdf.ts --check
+          npx tsx scripts/ollama-catalog.ts --check
+      - name: Typecheck
+        run: npm run typecheck
+
+  lint:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run lint:full
+
+  tests:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 90
+    strategy:
+      # every shard runs to the end, so one run shows every failing test
+      fail-fast: false
+      matrix:
+        # SHARDS: change the list to change how many; `coverage` merges however many there are
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Unit and web tests, shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+        env:
+          FNLOOM_COVERAGE_PARTIAL: '1'
+        run: npx vitest run --project unit --project web --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage --reporter=default --reporter=blob
+      - name: Record where the blob was made
+        if: ${{ !cancelled() }}
+        run: npx tsx scripts/ci/blob-root.ts mark
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-${{ matrix.shard }}
+          path: .vitest/blob
+          if-no-files-found: error
+          # .vitest starts with a dot, and upload-artifact skips hidden folders unless asked
+          include-hidden-files: true
+          retention-days: 3
+
+  coverage:
+    needs: [tested, tests]
+    # after failing shards too: the merged report lists every failure in one place
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: blob-*
+          merge-multiple: true
+          path: .vitest/blob
+      - name: Move the blobs to this checkout
+        run: npx tsx scripts/ci/blob-root.ts rebase
+      - name: Every test's result, and the coverage floors on the whole
+        run: npx vitest run --merge-reports --coverage --reporter=default --reporter=github-actions
+
+  load:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run test:load
+
+  updates:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      # the real-update test serves the built app
+      - run: npm run build -w @fnloom/web
+      - run: npm run test:updates
+
+  desktop:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm --prefix packages/desktop ci
+      - run: npm run desktop:typecheck
+      - run: npm run desktop:test
+
+  gate:
+    needs: [tested, checks, lint, tests, coverage, load, updates, desktop]
+    if: ${{ always() }}
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          PASSED: ${{ needs.tested.outputs.passed }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          if [ "$PASSED" = "true" ]; then
+            echo "This commit already passed the tests."
+            exit 0
+          fi
+          node -e '
+            const needs = JSON.parse(process.env.RESULTS);
+            const failed = Object.entries(needs).filter(([, job]) => job.result !== "success").map(([name, job]) => `${name}: ${job.result}`);
+            if (failed.length > 0) { console.log(`::error::the tests did not pass (${failed.join(", ")})`); process.exit(1); }
+            console.log("Every test job passed.");
+          '

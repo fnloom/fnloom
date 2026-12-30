@@ -4,6 +4,8 @@
 # build and check the tarballs without publishing.
 #
 # The jobs:
+# - `test` is the test workflow (test.yml), called first: nothing is packed, built or published until it passes. It
+#   passes at once when main's run of it already passed on the tagged commit, and runs the whole suite otherwise.
 # - `pack` runs on this repository's self-hosted runner: checks, build, the tarballs (`scripts/release/pack.ts`, which
 #   refuses secrets, internal notes and extension packages), uploaded as an artifact.
 # - `publish` runs on a GitHub-hosted runner, because npm trusted publishing (OIDC: no token is stored anywhere) only
@@ -50,7 +52,18 @@ env:
   FNLOOM_CLI_PROBE_TIMEOUT: '300000'
 
 jobs:
+  test:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+      # to find main's passed run of the tests on this commit
+      actions: read
+    with:
+      reuse: true
+
   pack:
+    needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, Windows]
     timeout-minutes: 120
@@ -272,8 +285,9 @@ jobs:
   # Windows runs on a self-hosted runner unless the repository variable DESKTOP_WINDOWS is `off`; macOS always runs, on
   # a GitHub-hosted runner (below); Linux runs in Docker on the Windows runner unless DESKTOP_LINUX is `off`. Signing turns on by itself when its secrets are set
   # (packages/desktop/scripts/signing.cjs); without them the installers are unsigned. Run by hand (workflow_dispatch),
-  # they build without attaching anything.
+  # they build without attaching anything. Each waits for `test`, so no installer is built or attached before the tests pass.
   desktop-windows:
+    needs: test
     if: vars.DESKTOP_WINDOWS != 'off'
     runs-on: [self-hosted, Windows]
     timeout-minutes: 180
@@ -331,6 +345,7 @@ jobs:
   # `latest-mac.yml` (an unsigned Mac app can't update itself), so the site can tell it apart and keep Mac as
   # "Coming soon" until a signed build is there.
   desktop-macos:
+    needs: test
     runs-on: macos-latest
     timeout-minutes: 120
     permissions:
@@ -427,6 +442,7 @@ jobs:
   # smoke-tests the AppImage in another under xvfb (packages/desktop/scripts/linux-docker.mjs; Docker running Linux
   # containers is all it needs). It runs unless the repository variable DESKTOP_LINUX is `off`.
   desktop-linux:
+    needs: test
     if: vars.DESKTOP_LINUX != 'off'
     runs-on: [self-hosted, Windows]
     timeout-minutes: 120
