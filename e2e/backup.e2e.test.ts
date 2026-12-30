@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runCli } from '../packages/cli/src/cli.ts';
 import type { CliIo } from '../packages/cli/src/command.ts';
 import { nodeIo } from '../packages/cli/src/io.ts';
-import { ROOT, startStack, type Stack } from '../scripts/stack.ts';
+import { fsConfig, ROOT, startStack, type Stack } from '../scripts/stack.ts';
 import { settings } from './kit.ts';
 
 /** This suite's hub: its own port and data folders. */
@@ -30,7 +30,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'fnloom-backup-e2e-'));
 /** Start a hub on a data folder. */
 function start(data: string): Promise<Stack> {
   return startStack({
-    port: PORT, data, admin, build: false, watch: false, only: new Set(['hub']), systems: {},
+    port: PORT, data, admin, build: false, watch: false, only: new Set(['hub']), systems: { fs: fsConfig(ROOT) },
     hubEnv: { FNLOOM_LOG_FILES: 'false' }, output: () => undefined,
   });
 }
