@@ -58,6 +58,24 @@ describe('OAuth sign-in to an MCP server', () => {
     expect(await oauth.finish({ connection: 'connection_3', answer: { params: { code: 'x' } } })).toEqual({ problem: 'This sign-in was started before a restart; start it again.' });
   });
 
+  it('finds the authorization server at the server’s .well-known when it gives no challenge, and throws when it can’t be reached', async () => {
+    for (const answer of [
+      () => new Response('', { status: 403 }),
+      () => new Response('<html>', { status: 200 }),
+      () => new Response('', { status: 401 }),
+    ]) {
+      const { seen, fetcher } = scripted();
+      const quiet: typeof fetch = (input, init) => ((input instanceof Request ? input.url : input.toString()) === SERVER ? Promise.resolve(answer()) : fetcher(input, init));
+      const oauth = new OAuthSignIn(SERVER, { kind: 'oauth', per: 'person', scopes: ['read'] }, { fetch: quiet, now: () => 1_000 });
+      const { url } = await oauth.start({ connection: 'connection_1', redirect: REDIRECT, state: 's' });
+      expect(new URL(url).searchParams.get('scope')).toBe('read');
+      expect(seen[0]?.url).toBe('https://mcp.example/.well-known/oauth-protected-resource/mcp');
+    }
+    const down: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
+    const oauth = new OAuthSignIn(SERVER, { kind: 'oauth', per: 'person' }, { fetch: down, now: () => 1_000 });
+    await expect(oauth.start({ connection: 'connection_1', redirect: REDIRECT, state: 's' })).rejects.toMatchObject({ name: 'OAuthError', code: 'no_metadata' });
+  });
+
   it('refreshes refused credentials once and says when they stay refused', async () => {
     let token = 'old';
     let refused = 0;

@@ -2,13 +2,14 @@
  * The config page's checks (the contract's `configComponent.actions`), which an admin's config page sends before
  * claude has a valid config: list the folders in a folder for the folder picker (the drives, `/` and the home folder
  * at the top), say whether a path is a folder sessions can start in, whether Claude Code runs here and who it is
- * signed in as (with the models it offers), and whether a hub MCP the hub mints a token for answers with it. They read only names,
+ * signed in as (with the models it offers), and whether a hub MCP the hub mints a token for opens a session with it. They read only names,
  * access and Claude Code's own account, never a file's content, and refuse a relative path rather than resolve it.
  */
 import { access, constants, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse } from 'node:path';
-import { HubMcpId, type McpConnectAnswer } from '@fnloom/core';
+import { McpClient, McpHttpClientTransport, McpHttpError } from '@ayepi/mcp';
+import { HubMcpId, messageOf, type McpConnectAnswer } from '@fnloom/core';
 import type { HubMcpGrants } from '@fnloom/sdk';
 import type { ClaudeAccountValue, FolderListValue, HubMcpCheckValue, PathCheckValue } from '../shared/index.ts';
 
@@ -109,8 +110,8 @@ export async function checkClaude(probe: ClaudeAccountProbe): Promise<ClaudeAcco
   }
 }
 
-/** How a hub MCP check sends its request: overridable in tests. */
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ status: number }>;
+/** How a hub MCP check reaches the MCP: overridable in tests. */
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** How long a hub MCP check waits for an answer. */
 export const HUB_MCP_TIMEOUT = 10_000;
@@ -123,8 +124,8 @@ export const CHECK_LABEL = 'Claude config check';
 
 /**
  * Whether a hub MCP works for the Claude system: the hub mints a short session token for it (refused when the MCP is
- * gone or off, or doesn't let the Claude system give its sessions its tools), and the MCP answers its `initialize`
- * with that token at the address the hub gave.
+ * gone or off, or doesn't let the Claude system give its sessions its tools), and an MCP client (`@ayepi/mcp`'s) opens
+ * a session with that token at the address the hub gave, then closes it.
  */
 export async function checkHubMcp(mcp: string, hub: Pick<HubMcpGrants, 'connectHubMcp'>, send: FetchLike = fetch): Promise<HubMcpCheckValue> {
   const id = HubMcpId.safeParse(mcp);
@@ -134,16 +135,27 @@ export async function checkHubMcp(mcp: string, hub: Pick<HubMcpGrants, 'connectH
     return { minted: false, reached: false, accepted: false, problem: `The hub didn’t give a token: ${error instanceof Error ? error.message : String(error)}` };
   }
   if (!connection.ok) { return { minted: false, reached: false, accepted: false, problem: connection.problem }; }
-  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fnloom-claude-config', version: '1' } } });
+  const timeout = AbortSignal.timeout(HUB_MCP_TIMEOUT);
+  /** The status of the first `POST` (the `initialize`), once it has come. */
+  let status: number | undefined;
+  const timed: typeof fetch = async (input, init) => {
+    const response = await send(input, { ...init, signal: init?.signal === undefined || init.signal === null ? timeout : AbortSignal.any([init.signal, timeout]) });
+    if (init?.method === 'POST') { status ??= response.status; }
+    return response;
+  };
+  const transport = new McpHttpClientTransport(connection.url, { fetch: timed, headers: { authorization: `Bearer ${connection.token}` }, events: false });
   try {
-    const answer = await send(connection.url, {
-      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${connection.token}` }, body, signal: AbortSignal.timeout(HUB_MCP_TIMEOUT),
-    });
-    if (answer.status === 401 || answer.status === 403) { return { minted: true, reached: true, accepted: false, status: answer.status, problem: 'The hub MCP refused the token the hub gave.' }; }
-    if (answer.status >= 400) { return { minted: true, reached: true, accepted: false, status: answer.status, problem: `The hub MCP answered ${String(answer.status)}.` }; }
-    return { minted: true, reached: true, accepted: true, status: answer.status };
+    const client = await McpClient.connect(transport, { clientInfo: { name: 'fnloom-claude-config', version: '1' }, protocolVersion: '2025-06-18' });
+    await client.close();
+    return { minted: true, reached: true, accepted: true, status: status ?? 200 };
   } catch (error) {
-    const late = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { minted: true, reached: false, accepted: false, problem: late ? `No answer within ${String(HUB_MCP_TIMEOUT / 1000)} s.` : `This machine couldn’t reach the hub MCP at ${connection.url}: is the hub’s public address one this machine can reach?` };
+    await transport.close();
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      return { minted: true, reached: status !== undefined, accepted: false, problem: `No answer within ${String(HUB_MCP_TIMEOUT / 1000)} s.` };
+    }
+    if (error instanceof McpHttpError) { return { minted: true, reached: true, accepted: false, status: error.status, problem: 'The hub MCP refused the token the hub gave.' }; }
+    if (status === undefined) { return { minted: true, reached: false, accepted: false, problem: `This machine couldn’t reach the hub MCP at ${connection.url}: is the hub’s public address one this machine can reach?` }; }
+    if (status >= 400) { return { minted: true, reached: true, accepted: false, status, problem: `The hub MCP answered ${String(status)}.` }; }
+    return { minted: true, reached: true, accepted: false, status, problem: `The hub MCP didn’t answer as an MCP: ${messageOf(error)}` };
   }
 }

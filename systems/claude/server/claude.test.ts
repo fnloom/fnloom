@@ -149,7 +149,15 @@ describe('claude system', () => {
     const driver = new FakeClaudeDriver();
     const server = createClaudeImpl({
       settings: claudeEnv.parse(), driver,
-      fetch: (url, init) => { sent.push({ url, auth: init.headers['authorization'] }); return Promise.resolve({ status: 200 }); },
+      fetch: (input, init) => {
+        const request = new Request(input, init);
+        // the session's close (`DELETE`); the `initialize` is what the check sends
+        if (request.method !== 'POST') { return Promise.resolve(new Response(null, { status: 204 })); }
+        const id: unknown = Reflect.get(Object(JSON.parse(typeof init?.body === 'string' ? init.body : '{}')), 'id');
+        if (id === undefined) { return Promise.resolve(new Response(null, { status: 202 })); }
+        sent.push({ url: request.url, auth: request.headers.get('authorization') ?? undefined });
+        return Promise.resolve(Response.json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'hub', version: '1' } } }, { headers: { 'mcp-session-id': 's1' } }));
+      },
     });
     const served = await testHub(claude, server.impl, { config: { folders: [{ path: ROOT, label: 'Code' }] } });
     kit = served;
