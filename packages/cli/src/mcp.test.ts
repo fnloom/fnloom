@@ -169,6 +169,36 @@ describe('the stdio bridge', () => {
     await done;
   });
 
+  it('passes the hub’s progress reports and elicitations through to a client that takes them', async () => {
+    const asked: string[] = [];
+    const tools: McpToolSource = {
+      tools: () => [ECHO],
+      async call(_name, _args, _signal, caller) {
+        caller.progress?.(1, 2, 'half way');
+        const answer = await caller.elicit?.({ message: 'Go on?', requestedSchema: { type: 'object', properties: { yes: { type: 'boolean' } } } });
+        asked.push(answer?.action ?? 'not asked');
+        return textResult(JSON.stringify(answer?.content ?? null));
+      },
+    };
+    const hub = mcpSourceServer({ tools });
+    const input = new LineQueue();
+    const output = new Written();
+    const done = bridge(new McpMemoryClientTransport(hub), input, output);
+    input.push({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: { elicitation: {} }, clientInfo: { name: 'claude', version: '1' } } });
+    await output.next(answerTo('init'));
+    input.push({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    input.push({ jsonrpc: '2.0', id: 'go', method: 'tools/call', params: { name: 'echo', arguments: {}, _meta: { progressToken: 'p1' } } });
+    expect(await output.next(notice('notifications/progress'))).toMatchObject({ params: { progressToken: 'p1', progress: 1, total: 2, message: 'half way' } });
+    const elicit = await output.next(notice('elicitation/create'));
+    expect(elicit).toMatchObject({ params: { message: 'Go on?' } });
+    const id = typeof elicit === 'object' && elicit !== null && 'id' in elicit ? elicit.id : undefined;
+    input.push({ jsonrpc: '2.0', id, result: { action: 'accept', content: { yes: true } } });
+    expect(await output.next(answerTo('go'))).toMatchObject({ result: { content: [{ type: 'text', text: '{"yes":true}' }] } });
+    expect(asked).toEqual(['accept']);
+    input.end();
+    await done;
+  });
+
   it('answers a line that is not JSON with a parse error and skips blank lines', async () => {
     const { input, output, done } = await bridged();
     input.push('');
