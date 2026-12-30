@@ -1,20 +1,22 @@
 /**
  * A full listing of a big source: finishing it (renames by content, what went away) reads the ledger a page at a time
- * and matches each old file to its new path at once, so 50,000 files that all moved finish in seconds.
+ * and matches each old file to its new path at once, so 50,000 files that all moved finish in seconds (`npm run test:load`;
+ * the unit run lists 1,000).
  */
 import type { ListedFile, SourceFileRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import type { Asking } from '../resources/index.ts';
 import { allRows } from '../store/rows.ts';
+import { loadSize } from '../testing.ts';
 import type { SourceKindDriver, SourceListingPage } from './kinds.ts';
 import { ADMIN, sourceArgs, sourcesRig } from './testing.ts';
 
 const admin: Asking = { actor: ADMIN, admin: true };
-const FILES = 50_000;
+const FILES = loadSize(50_000, 1_000);
 const PAGE = 1000;
 
 describe('a big full listing', () => {
-  it('recognizes 50,000 moved files by content, quickly, and marks the rest gone', async () => {
+  it(`recognizes ${FILES.toLocaleString('en-US')} moved files by content, quickly, and marks the rest gone`, async () => {
     const r = await sourcesRig();
     const pages: SourceListingPage[] = [];
     const driver: SourceKindDriver = {

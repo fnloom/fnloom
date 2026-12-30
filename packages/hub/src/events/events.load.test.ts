@@ -1,5 +1,6 @@
 /**
- * Load: reading the event log a page at a time stays fast as it grows. The default run fills 20,000 events;
+ * Load: reading the event log a page at a time stays fast as it grows. `npm run test:load` fills 20,000 events (the unit
+ * run, 1,000);
  * `FNLOOM_EVENTS_LOAD=1000000` fills a million (the size the plan measures), which takes minutes to write. Every read a
  * consumer or a person's page makes (after a cursor; one event's; a person's own) must come back in under 50 ms.
  */
@@ -7,8 +8,9 @@ import { performance } from 'node:perf_hooks';
 import { ActorId, IDS, QualifiedName, SystemName, type EventRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { openTestStore } from '../store/fixtures.ts';
+import { loadSize } from '../testing.ts';
 
-const COUNT = Number(process.env['FNLOOM_EVENTS_LOAD'] ?? '20000');
+const COUNT = Number(process.env['FNLOOM_EVENTS_LOAD'] ?? String(loadSize(20_000, 1_000)));
 const NAMES = ['notes/note.saved', 'notes/note.removed', 'tasks/task.done', 'hub/run.settled'].map((name) => QualifiedName.parse(name));
 /** The name of the n-th event. */
 const nameAt = (n: number): QualifiedName => NAMES[n % NAMES.length] ?? QualifiedName.parse('notes/note.saved');

@@ -1,6 +1,9 @@
 /**
- * Tests. Three projects:
- * - `unit`: every package's `*.test.ts` in Node, with injected seams and no live network.
+ * Tests, in these projects:
+ * - `unit`: every package's `*.test.ts` in Node, with injected seams and no live network. It runs each
+ *   `*.load.test.ts` too, with a small fixture (`loadSize` in `packages/hub/src/testing.ts`), so its code path stays covered.
+ * - `load`: `*.load.test.ts` at full size (tens of thousands of rows, timed), one file at a time so the timings are
+ *   the file's own; `npm run test:load`. CI runs it in a job of its own.
  * - `web`: the Vue app's `*.test.ts` in happy-dom.
  * - `live`: `*.live.test.ts`, which call real services (OpenRouter with `OPENROUTER_API_KEY`, GPT-6 Luna). They are skipped by `npm test`; run them with `npm run test:live`.
  * - `e2e`: `e2e/*.e2e.test.ts`, the whole stack booted by `e2e/global-setup.ts` with GPT-6 Luna; `npm run e2e`.
@@ -12,6 +15,8 @@ import { defineConfig } from 'vitest/config';
 
 const live = '**/*.live.test.ts';
 const e2e = 'e2e/**/*.e2e.test.ts';
+/** Load tests: in `unit` small, in `load` full size. */
+const load = ['packages/*/src/**/*.load.test.ts', 'systems/*/{shared,server}/**/*.load.test.ts'];
 /**
  * aeye's published dist imports its own files without extensions, which Node's loader refuses (the hub and systems run
  * under tsx, which allows it), so Vite transforms it instead of handing it to Node, as it did when it was linked.
@@ -31,6 +36,18 @@ export default defineConfig({
           exclude: [live, '**/node_modules/**', 'packages/sdk/src/client-ui/**'],
           // a file's first test pays for its imports' transform; under coverage on a full parallel run that can pass 5 s
           testTimeout: 20_000,
+        },
+      },
+      {
+        test: {
+          name: 'load',
+          environment: 'node',
+          server,
+          include: load,
+          exclude: [live, '**/node_modules/**'],
+          env: { FNLOOM_LOAD_TESTS: '1' },
+          fileParallelism: false,
+          testTimeout: 1_800_000,
         },
       },
       {

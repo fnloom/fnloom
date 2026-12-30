@@ -80,6 +80,7 @@
     "test:related": "vitest related --run --project unit --project web",
     "test:watch": "vitest --project unit --project web",
     "test:live": "vitest run --project live",
+    "test:load": "vitest run --project load",
     "coverage": "vitest run --project unit --project web --coverage",
     "lint": "tsx scripts/lint.ts --cache",
     "lint:full": "tsx scripts/lint.ts",
