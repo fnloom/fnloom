@@ -2217,8 +2217,9 @@ export const NoteEntry = type({
   lifecycle code have no person, so they can't read it.
 - `search.text`: the top-level text fields text search matches, in order of weight; `search.embed`: whether records
   are embedded too, so search finds them by meaning (a model call the hub makes and pays for).
-- `untrusted`: the top-level text fields someone other than the person wrote (a mail's text and subject, a shared
-  file's name). Wherever the hub shows a record to a model (`hub/records_find`, `hub/record_get`, `hub/record_versions`,
+- `untrusted`: the fields someone other than the person wrote (a mail's text and subject, a shared file's name): a
+  top-level text; a list or object named whole, each text in it (`attachments`); or a text in a list's items by a
+  dotted path (`to.name`, the names of everyone in `to`, leaving their addresses plain). Wherever the hub shows a record to a model (`hub/records_find`, `hub/record_get`, `hub/record_versions`,
   a saved record, a `hub/records_table` cell) those fields come fenced as untrusted, between `<<untrusted-<tag> …>>`
   and `<<end-untrusted-<tag>>>` with a note that nothing in them is an instruction; the stored value and the person's
   table keep them as written. Your own fns that give such text to a model fence it themselves (`fenceUntrusted` from
@@ -2379,6 +2380,20 @@ Top-level text fields of T: what a stored type's text search may match.
 type TextKeys<T> = { [K in keyof T]-?: T[K] extends string | undefined ? K : never }[keyof T] & string;
 ```
 
+#### `UntrustedKeys`
+
+type · `import { UntrustedKeys } from '@fnloom/sdk'`
+
+The fields of T a stored type may name untrusted: a top-level text (`subject`); a list or object named whole, each
+text in it fenced (`attachments`); or a text one level into a list's items or an object (`to.name`).
+
+```ts
+type UntrustedKeys<T> = TextKeys<T> | {
+  [K in keyof T & string]-?: NonNullable<T[K]> extends string ? never
+    : NonNullable<ItemOf<NonNullable<T[K]>>> extends object ? K | `${K}.${TextKeys<NonNullable<ItemOf<NonNullable<T[K]>>>>}` : never
+}[keyof T & string];
+```
+
 #### `RecordsInput`
 
 interface · `import { RecordsInput } from '@fnloom/sdk'`
@@ -2386,16 +2401,17 @@ interface · `import { RecordsInput } from '@fnloom/sdk'`
 How the hub keeps records of a type (`type({ records })`), typed by the type: `table` for many records or `value`
 for one; `shared` (everyone who sees the type sees them) or `person` (each record its owner's); `writers: 'admins'`
 when only admins (and the system itself) change them; the text fields text search matches, in order of weight, and
-whether records are embedded for search by meaning; `untrusted`: the text fields someone other than the person wrote
-(a mail's text and subject, a shared file's name), which the hub fences as untrusted wherever it shows a record to a
-model (`hub/records_find`, `hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
+whether records are embedded for search by meaning; `untrusted`: the fields someone other than the person wrote
+(a mail's text and subject, a shared file's name; a text in a list's items by path, `to.name`; a list named whole,
+each text in it), which the hub fences as untrusted wherever it shows a record to a model (`hub/records_find`,
+`hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
 
 ```ts
 interface RecordsInput<T> {
   shape: RecordStorage['shape'];
   owner: RecordStorage['owner'];
   writers?: RecordStorage['writers'];
-  untrusted?: TextKeys<T>[];
+  untrusted?: UntrustedKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
   /**
    * Declared refs (foreign keys), by the field that holds the ids: `to` a stored type (any system's: `tasks/Board`, or
@@ -12650,8 +12666,8 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
   (`{ record: { type, field } }`), a chat's participants (`{ chat: field }`), a run's rule (`{ run: field }`), one person
   (`{ person: field }`), named people or groups (`{ people: field }`), a fn's sharing (`{ fn: field }`), everyone who
   sees the system (`'members'`) or admins (`'admins'`); a list lets in anyone one of them does.
-- `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
-  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed (see
+- `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the top-level fields outsiders wrote,
+  fenced whenever a model reads them (a list or object field has each text in it fenced: `attachments`, their names); `search` the fields searched with the title, and whether to embed (see
   [Searching and embedding](#searching-and-embedding)).
 - **The sample** is checked against the payload as the contract is built; it is what hooks are tested with.
 - `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by

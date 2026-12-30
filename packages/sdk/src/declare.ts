@@ -34,19 +34,32 @@ export interface TypeDef<T, M extends Methods> {
 /** Top-level text fields of T: what a stored type's text search may match. */
 export type TextKeys<T> = { [K in keyof T]-?: T[K] extends string | undefined ? K : never }[keyof T] & string;
 
+/** A list's item type, or the type itself. */
+type ItemOf<V> = V extends ReadonlyArray<infer I> ? I : V;
+
+/**
+ * The fields of T a stored type may name untrusted: a top-level text (`subject`); a list or object named whole, each
+ * text in it fenced (`attachments`); or a text one level into a list's items or an object (`to.name`).
+ */
+export type UntrustedKeys<T> = TextKeys<T> | {
+  [K in keyof T & string]-?: NonNullable<T[K]> extends string ? never
+    : NonNullable<ItemOf<NonNullable<T[K]>>> extends object ? K | `${K}.${TextKeys<NonNullable<ItemOf<NonNullable<T[K]>>>>}` : never
+}[keyof T & string];
+
 /**
  * How the hub keeps records of a type (`type({ records })`), typed by the type: `table` for many records or `value`
  * for one; `shared` (everyone who sees the type sees them) or `person` (each record its owner's); `writers: 'admins'`
  * when only admins (and the system itself) change them; the text fields text search matches, in order of weight, and
- * whether records are embedded for search by meaning; `untrusted`: the text fields someone other than the person wrote
- * (a mail's text and subject, a shared file's name), which the hub fences as untrusted wherever it shows a record to a
- * model (`hub/records_find`, `hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
+ * whether records are embedded for search by meaning; `untrusted`: the fields someone other than the person wrote
+ * (a mail's text and subject, a shared file's name; a text in a list's items by path, `to.name`; a list named whole,
+ * each text in it), which the hub fences as untrusted wherever it shows a record to a model (`hub/records_find`,
+ * `hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
  */
 export interface RecordsInput<T> {
   shape: RecordStorage['shape'];
   owner: RecordStorage['owner'];
   writers?: RecordStorage['writers'];
-  untrusted?: TextKeys<T>[];
+  untrusted?: UntrustedKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
   /**
    * Declared refs (foreign keys), by the field that holds the ids: `to` a stored type (any system's: `tasks/Board`, or

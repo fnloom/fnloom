@@ -11,7 +11,7 @@
  */
 import { ApiError, reject } from '@ayepi/core';
 import {
-  ActorId, DataRecord, isRecordTarget, mintId, QualifiedName, RecordId, recordVersionId, refsTo,
+  ActorId, DataRecord, isRecordTarget, mintId, QualifiedName, RecordId, recordVersionId, refsTo, untrustedHead,
   type DataSetPage, type Json, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type RecordGet, type RecordPage,
   type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordUpdate, type RecordVersion, type RecordVersionsPage, type ResultColumn,
   type RecordVersionsQuery, type ResultTable, type Sort, type TypeRecord,
@@ -227,7 +227,8 @@ export class StoreDataService implements DataService {
     const limit = query.limit ?? this.#deps.settings.FNLOOM_RECORD_PAGE;
     const page = await this.find({ type: query.type, query: { ...query.query, cursor: offset === 0 ? undefined : String(offset), limit }, ...(query.search === undefined ? {} : { search: query.search }) }, asker);
     const fields = stored.fields;
-    const untrusted = new Set(stored.type.records.untrusted ?? []);
+    // a column is marked when a field names it whole or a path starts at it (`to.name` marks `to`)
+    const untrusted = new Set((stored.type.records.untrusted ?? []).map(untrustedHead));
     const refs = await this.#refColumns(stored, asker);
     const rows = page.items.map((record) => {
       const value = typeof record.value === 'object' && record.value !== null && !Array.isArray(record.value) ? record.value : {};

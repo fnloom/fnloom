@@ -31,7 +31,7 @@ export {
 export {
   type, setting, attachment, kind, arg, context, hook, hookBlock, mention, sectioner, sectionKeys, action, agents,
   type AgentPattern, type AgentTarget, type InjectInput,
-  type TypeDef, type AnyTypeDef, type ValueOf, type NamingKeys, type TextKeys, type RecordsInput, type ContextLinkDef, type ContextLinkTarget, type MethodImpl, type SettingDef, type AttachmentDef, type KindDef, type KindImpl, type KindEstimateInput,
+  type TypeDef, type AnyTypeDef, type ValueOf, type NamingKeys, type TextKeys, type UntrustedKeys, type RecordsInput, type ContextLinkDef, type ContextLinkTarget, type MethodImpl, type SettingDef, type AttachmentDef, type KindDef, type KindImpl, type KindEstimateInput,
   type KindCheckCtx, type KindRunCtx, type ArgDef, type ArgsOf, type ContextDef, type AnyContextDef, type ContextInput, type ContextImpl,
   type HookDef, type HookContribution, type HookImpl, type MentionDef, type MentionOption, type MentionCtx, type MentionImpl,
   type SectionerDef, type SectionerImpl, type ActionDef, type ActionImpl,

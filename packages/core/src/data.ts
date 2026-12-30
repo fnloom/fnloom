@@ -81,9 +81,11 @@ export const RecordStorage = z.object({
    */
   writers: z.literal('admins').optional(),
   /**
-   * Top-level text fields written by someone other than the person (a mail's text and subject, a shared file's name):
-   * wherever the hub puts a record in front of a model (`hub/records_find`, `hub/record_get`, a record table's cells)
-   * they are fenced as untrusted (`untrusted.ts`), so nothing in them reads as an instruction.
+   * Fields written by someone other than the person (a mail's text and subject, a shared file's name): a top-level
+   * field (a text, or a list or object whose every text is meant), or a dotted path into a list's items or an object
+   * (`to.name`). Wherever the hub puts a record in front of a model (`hub/records_find`, `hub/record_get`, a record
+   * table's cells) they are fenced as untrusted (`untrusted.ts`, `fenceRecordValue`), so nothing in them reads as an
+   * instruction.
    */
   untrusted: z.array(z.string().min(1)).optional(),
   search: z.object({
