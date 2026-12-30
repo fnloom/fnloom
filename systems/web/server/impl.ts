@@ -1,7 +1,7 @@
 /**
  * The web system's implementation: every fn, mention and lifecycle event the contract declares, wired to the
- * server's parts. `createWebImpl` takes every seam (the search provider, the page source, the uploads, the renderers
- * and the clock), so tests run it with fakes and no network.
+ * server's parts. `createWebImpl` takes every seam (the search provider, the page source, the renderers and the
+ * clock), so tests run it with fakes and no network. Fetched bytes reach the hub through the run's own `ctx.files.upload`.
  */
 import { ResourceReadResult, ResourceRecord, type InputProblem, type ResourceImportArgs, type ResourceReadArgs } from '@fnloom/core';
 import { CallFailed, type FnCtx, type FnTypes, type Outcome, type SystemImpl } from '@fnloom/sdk';
@@ -12,7 +12,7 @@ import { checkBrowser, testSearch, webMachine } from './config-checks.ts';
 import { Crawler, FetchedPages, crawlFolder, crawlRoot } from './crawl.ts';
 import { withScripts } from './scripts.ts';
 import type { WebSettings } from './env.ts';
-import type { ContentUploads, FetchSettings, PageSource, SearchArgs, SearchProvider, WebConfig } from './index.ts';
+import type { FetchSettings, PageSource, SearchArgs, SearchProvider, WebConfig } from './index.ts';
 import { PageMentions } from './mentions.ts';
 import { WebProblem } from './problem.ts';
 import type { Renderers } from './renderer.ts';
@@ -22,7 +22,6 @@ export interface WebDeps {
   readonly settings: WebSettings;
   readonly search: SearchProvider;
   readonly pages: PageSource;
-  readonly uploads: ContentUploads;
   readonly renderers: Renderers;
   readonly now: () => number;
 }
@@ -144,7 +143,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
           ctx.budget.spend(credits * s.WEB_TAVILY_CREDIT, `Tavily search (${credits} ${credits === 1 ? 'credit' : 'credits'})`);
           // the results are kept as a hub resource, so they can be read again, searched and made into context
           const page = searchPage(args.query, results, new Date(deps.now()).toISOString());
-          const content = await deps.uploads.upload(ctx.signal, new TextEncoder().encode(page.markdown), 'text/markdown');
+          const content = await ctx.files.upload(new TextEncoder().encode(page.markdown), 'text/markdown');
           const importing: ResourceImportArgs = { content, name: page.name };
           const record = ResourceRecord.parse(await ctx.fns.importResource(importing));
           ctx.log.info('web.search.done', { results: results.results.length, depth: args.depth ?? 'basic', topic: args.topic ?? 'general', answer: results.answer !== undefined, uri: record.uri });
@@ -174,7 +173,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
           const shot = await deps.pages.screenshot(url.href, fetchSettings(ctx.config, s, 'always'), {
             width: args.width ?? SHOT_DEFAULTS.width, height: args.height ?? SHOT_DEFAULTS.height, fullPage: args.fullPage ?? false, scale: SHOT_SCALE,
           }, ctx.signal);
-          const content = await deps.uploads.upload(ctx.signal, shot.bytes, 'image/png');
+          const content = await ctx.files.upload(shot.bytes, 'image/png');
           const finalUrl = parseWebUrl(shot.url) ?? url;
           // kept beside the site's pages (`web/<host>/…`), named for the page and when it was taken
           const importing: ResourceImportArgs = { content, name: shotName(finalUrl, deps.now()), path: `web/${finalUrl.hostname}/pictures` };
@@ -189,7 +188,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
           if (parseWebUrl(args.url) === undefined) { return ctx.invalid([urlProblem(args.url)]); }
           const started = deps.now();
           const page = held.take(parseWebUrl(args.url)?.href ?? args.url) ?? await deps.pages.fetch(args.url, fetchSettings(ctx.config, s, args.render), ctx.signal);
-          const content = await deps.uploads.upload(ctx.signal, page.bytes, page.mime);
+          const content = await ctx.files.upload(page.bytes, page.mime);
           ctx.log.info('web.fetch.done', {
             url: redactUrl(page.finalUrl), status: page.status, mime: page.mime, bytes: page.bytes.byteLength, rendered: page.rendered,
             took: deps.now() - started, ...(page.renderError === undefined ? {} : { renderError: page.renderError }),

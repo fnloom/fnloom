@@ -96,7 +96,7 @@ function services(options: FakeOptions, recorded: Recorded) {
     ai: unused('ai'),
     notifyAdmins: unused('notifyAdmins'),
     updateResult: unused('updateResult'),
-    files: { read: unused('files'), readText: unused('files'), write: unused('files'), list: unused('files'), remove: unused('files'), share: unused('files') },
+    files: { read: unused('files'), readText: unused('files'), write: unused('files'), list: unused('files'), remove: unused('files'), share: unused('files'), upload: unused('files'), download: unused('files') },
     fetch: unused('fetch'),
     resources: { stat: unused('resources'), text: unused('resources'), bytes: unused('resources'), links: unused('resources'), sections: unused('resources'), search: unused('resources') },
     types: { definitions: unused('types') },

@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SECRET_KEPT, mintId, type Json, type RunSettled } from '@fnloom/core';
-import { serve, type RunningSystem } from '@fnloom/sdk/server';
+import { NodeFiles, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { web } from '../shared/index.ts';
@@ -16,7 +16,6 @@ import { createWebImpl, READ_FAILED_NOTE } from './impl.ts';
 import type { FetchedPage, PageSource } from './index.ts';
 import { PageTabs } from './renderer.ts';
 import { FakePages, FakeSearch, fakeLauncher, fetchedPage } from './testing.ts';
-import { RunUploads } from './uploads.ts';
 
 const settings = { ...webEnv.parse(), TAVILY_API_KEY: undefined, WEB_CHROME: '/opt/chrome' };
 
@@ -36,10 +35,9 @@ describe('web over the link, its edges', () => {
 
   async function start(pages: PageSource, config: object = {}): Promise<void> {
     const renderers = new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
-    const uploads = new RunUploads(state);
-    const server = createWebImpl({ settings, search, pages, uploads, renderers, now: () => 1_000 });
+    const server = createWebImpl({ settings, search, pages, renderers, now: () => 1_000 });
     hub = new FakeHub({ config });
-    running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: uploads.factory }, hub.host());
+    running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: NodeFiles.at(state) }, hub.host());
     await running.ready();
   }
 

@@ -9,15 +9,13 @@ import { z } from 'zod';
 import { artifacts } from '../shared/index.ts';
 import { artifactsEnv } from './env.ts';
 import { createArtifactsImpl } from './impl.ts';
-import { RunUploads } from './outputs.ts';
 
 const DECK = '---\ntitle: Launch\naccent: "#1d4ed8"\nbackground: "#ffffff"\ntext: "#0f172a"\nfont: serif\nheadingFont: mono\nscale: large\nfooter: Acme\nlogo: hub://resources/logo.png\n---\n\n# Launch\n\n---\n<!-- slide: goals -->\n\n# Goals\n\n- One\n';
 const Stored = z.object({ source: z.string() });
 
 let kit: TestSystem<'artifacts', (typeof artifacts)['defs']>;
 beforeEach(async () => {
-  const uploads = new RunUploads('.harness-test/artifacts-null');
-  kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid: { check: () => Promise.resolve({ ok: true, type: 'flowchart-v2' }) }, uploads }), { serve: { files: uploads.factory } });
+  kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid: { check: () => Promise.resolve({ ok: true, type: 'flowchart-v2' }) } }));
 });
 afterEach(async () => { await kit.stop(); });
 

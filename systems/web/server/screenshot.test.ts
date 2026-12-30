@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDefaultResourceRegistry } from '@aeye/resources/default';
 import { Json, ResourceRecord, type OutcomeWire, type RunSettled } from '@fnloom/core';
-import { serve, type RunningSystem } from '@fnloom/sdk/server';
+import { NodeFiles, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -18,7 +18,6 @@ import { createWebImpl, shotName } from './impl.ts';
 import { PageLoader } from './loader.ts';
 import { PageTabs, requestFilter, SHOT_BLOCKED_REQUESTS } from './renderer.ts';
 import { FakeSearch, PUBLIC_DNS, fakeLauncher, scriptedFetch, tableLookup } from './testing.ts';
-import { RunUploads } from './uploads.ts';
 import { AddressGuard } from './guard.ts';
 
 const settings = webEnv.parse();
@@ -64,9 +63,8 @@ describe('web/screenshot over the link', () => {
     state = await mkdtemp(join(tmpdir(), 'harness-web-shot-'));
     launch = fakeLauncher(() => Promise.reject(new Error('no loads')));
     const renderers = new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
-    const uploads = new RunUploads(state);
     const server = createWebImpl({
-      settings, search: new FakeSearch({ results: [] }), uploads, renderers, now: () => Date.UTC(2026, 11, 3, 14, 5),
+      settings, search: new FakeSearch({ results: [] }), renderers, now: () => Date.UTC(2026, 11, 3, 14, 5),
       pages: new PageLoader({ registry: createDefaultResourceRegistry(), fetch: scriptedFetch({}), lookup: tableLookup({ ...PUBLIC_DNS, 'intranet.test': ['10.0.0.5'] }), renderers, redirects: 5, userAgent: 'test' }),
     });
     hub = new FakeHub({ config: {} });
@@ -74,7 +72,7 @@ describe('web/screenshot over the link', () => {
       const args = ImportArgs.parse(call.args);
       return Promise.resolve(call.fn === 'hub/resource_import' ? kept(args.path ?? 'uploads', args.name ?? 'x.png') : { status: 'failed', error: { class: 'fatal', message: 'no' } });
     };
-    running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: uploads.factory }, hub.host());
+    running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: NodeFiles.at(state) }, hub.host());
     await running.ready();
   });
   afterEach(async () => {

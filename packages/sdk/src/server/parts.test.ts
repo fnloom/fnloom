@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger, type LogRecord } from '@ayepi/log';
-import { InstanceName, LinkLimits, mintId, ResourceUri, type OutcomeWire } from '@fnloom/core';
+import { InstanceName, LinkLimits, mintId, ResourceUri, type ContentRef, type OutcomeWire } from '@fnloom/core';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { fn } from '../fn.ts';
@@ -287,6 +287,26 @@ describe('files', () => {
     await expect(files.list('a')).rejects.toThrow();
     expect(mimeOf('x.unknown')).toBe('application/octet-stream');
     expect(fileUri(join(base, 'x')).startsWith('file:///')).toBe(true);
+  });
+
+  it('uploads bytes in memory and downloads by ref over the run\'s own transfer, with the run\'s signal', async () => {
+    const held = new LocalContent(1e6);
+    const signals: Array<AbortSignal | undefined> = [];
+    const content = {
+      upload: (bytes: Uint8Array, mime: string, signal?: AbortSignal) => { signals.push(signal); return Promise.resolve(held.put(bytes, mime)); },
+      download: (ref: ContentRef, signal?: AbortSignal) => {
+        signals.push(signal);
+        const chunk = held.chunk(ref, 0, ref.size);
+        return chunk === undefined ? Promise.reject(new Error('gone')) : Promise.resolve(new Uint8Array(Buffer.from(chunk, 'base64')));
+      },
+    };
+    const run = new AbortController();
+    const files = NodeFiles.at(await folder())({ content, signal: run.signal });
+    const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const ref = await files.upload(bytes, 'image/png');
+    expect(ref).toMatchObject({ mime: 'image/png', size: 7 });
+    expect(await files.download(ref)).toEqual(bytes);
+    expect(signals).toEqual([run.signal, run.signal]);
   });
 
   it('names a fleet instance as the host of a file URI, and reads it back', () => {

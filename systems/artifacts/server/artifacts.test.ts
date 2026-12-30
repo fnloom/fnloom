@@ -19,7 +19,6 @@ import { artifactsEnv } from './env.ts';
 import { bestSection, createArtifactsImpl, searchText } from './impl.ts';
 import { runFileJob } from './import/jobs.ts';
 import { useFileJobs } from './import/offload.ts';
-import { RunUploads } from './outputs.ts';
 import { toXlsx } from './sheet/index.ts';
 
 /** A matcher for text matching a pattern, typed as what it stands in for. */
@@ -56,9 +55,8 @@ const wordFile = (name: string) => new Uint8Array(readFileSync(new URL(`./import
 /** Serve the system with a scripted hub: versions from the kit's records, imports kept, widgets and the browser as given. */
 async function start(options: { browser?: 'svg' | 'absent' | 'fails'; widgets?: boolean; xlsx?: Uint8Array; files?: Readonly<Record<string, { bytes: Uint8Array; mime?: string; size?: number }>>; noImports?: boolean } = {}): Promise<{ kit: Kit; seen: Seen }> {
   const xlsx = options.xlsx;
-  const uploads = new RunUploads('.harness-test/artifacts');
   const mermaid = { check: (source: string) => Promise.resolve(source.includes('-->') && !source.trim().endsWith('-->') ? { ok: true as const, type: 'flowchart-v2' } : { ok: false as const, message: 'Parse error on line 2: oops', line: 2 }) };
-  kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid, uploads }), { serve: { files: uploads.factory } });
+  kit = await testHub(artifacts, createArtifactsImpl({ settings: artifactsEnv.parse(), mermaid }));
   const running = kit;
   const seen: Seen = { calls: [], imports: 0, kept: new Map() };
   running.hub.onResource = (read) => {

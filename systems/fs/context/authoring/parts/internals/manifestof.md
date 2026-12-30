@@ -528,6 +528,8 @@ class NodeFiles implements Files {
   list(path: string): Promise<ResourceStat[]>;
   remove(path: string): Promise<void>;
   share(path: string): Promise<ContentRef>;
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef>;
+  download(ref: ContentRef): Promise<Uint8Array>;
 }
 ```
 

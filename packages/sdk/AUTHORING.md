@@ -6305,7 +6305,8 @@ compile). Without a renderer the chat shows the data as a plain card. To attach 
 stored file or another run), use `ctx.link({ resource })`, `{ url, title }`, `{ file, title }` or `{ run, title }`.
 
 To **send the person a file** without the model reading it (a build, a PDF, an export of any size), share it with
-the hub and link it: `ctx.link({ file: await ctx.files.share(path), title: 'report.pdf' })`. The hub keeps it as a
+the hub and link it: `ctx.link({ file: await ctx.files.share(path), title: 'report.pdf' })`, or, for bytes made in
+memory, `ctx.link({ file: await ctx.files.upload(bytes, 'application/pdf'), title: 'report.pdf' })`. The hub keeps it as a
 resource of the person's and the chat shows it as a download; the model reads only its name, type, size and uri.
 Return those details as the fn's result, never the bytes. fs's `fs/send_file` does this for a file under its roots.
 
@@ -11184,7 +11185,9 @@ Every implementation gets a context (`ctx`) typed by what it implements.
 
   In tests, `fakeHubAi({ models, reply })` (from `@fnloom/sdk/server/testing`) gives the same type with scripted answers.
 - `ctx.files`: file operations the system allows (`read`, `readText`, `write`, `list`, `remove`, and `share(path)` to
-  upload to the hub and get a `ContentRef`).
+  upload to the hub and get a `ContentRef`), plus `upload(bytes, mime)` for bytes the run has in memory (a fetched
+  page, a rendered picture) and `download(ref)` for content the hub holds, both over the run's own transfer and
+  stopped with it. Never keep a map of runs to transfers yourself: these are the run's.
 - `ctx.fetch`: `fetch` through the system's outbound rules.
 - `ctx.resources`: resources from any system the person may see (`stat`, `text`, `links`, `sections`, `search`).
 - `ctx.types.definitions(names)`: named types of any system, with what they reference.
@@ -11572,6 +11575,13 @@ interface Files {
   remove(path: string): Promise<void>;
   /** Upload to the hub so it can be attached or passed by ref. */
   share(path: string): Promise<ContentRef>;
+  /**
+   * Upload bytes the run has in memory (a fetched page, a rendered picture) to the hub, with their MIME type, for a
+   * ref to attach or pass on: `share` without a file on disk. In chunks the hub allows; stops with the run.
+   */
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef>;
+  /** The bytes of content the hub holds, by its ref, with their hash checked. Stops with the run. */
+  download(ref: ContentRef): Promise<Uint8Array>;
 }
 ```
 
@@ -23021,6 +23031,8 @@ class NodeFiles implements Files {
   list(path: string): Promise<ResourceStat[]>;
   remove(path: string): Promise<void>;
   share(path: string): Promise<ContentRef>;
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef>;
+  download(ref: ContentRef): Promise<Uint8Array>;
 }
 ```
 

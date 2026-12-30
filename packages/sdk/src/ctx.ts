@@ -78,6 +78,13 @@ export interface Files {
   remove(path: string): Promise<void>;
   /** Upload to the hub so it can be attached or passed by ref. */
   share(path: string): Promise<ContentRef>;
+  /**
+   * Upload bytes the run has in memory (a fetched page, a rendered picture) to the hub, with their MIME type, for a
+   * ref to attach or pass on: `share` without a file on disk. In chunks the hub allows; stops with the run.
+   */
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef>;
+  /** The bytes of content the hub holds, by its ref, with their hash checked. Stops with the run. */
+  download(ref: ContentRef): Promise<Uint8Array>;
 }
 
 /** Reading resources. The hub routes each URI to the system that serves it. */

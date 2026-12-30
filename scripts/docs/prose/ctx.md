@@ -41,7 +41,9 @@ Every implementation gets a context (`ctx`) typed by what it implements.
 
   In tests, `fakeHubAi({ models, reply })` (from `@fnloom/sdk/server/testing`) gives the same type with scripted answers.
 - `ctx.files`: file operations the system allows (`read`, `readText`, `write`, `list`, `remove`, and `share(path)` to
-  upload to the hub and get a `ContentRef`).
+  upload to the hub and get a `ContentRef`), plus `upload(bytes, mime)` for bytes the run has in memory (a fetched
+  page, a rendered picture) and `download(ref)` for content the hub holds, both over the run's own transfer and
+  stopped with it. Never keep a map of runs to transfers yourself: these are the run's.
 - `ctx.fetch`: `fetch` through the system's outbound rules.
 - `ctx.resources`: resources from any system the person may see (`stat`, `text`, `links`, `sections`, `search`).
 - `ctx.types.definitions(names)`: named types of any system, with what they reference.

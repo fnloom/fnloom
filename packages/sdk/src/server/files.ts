@@ -1,7 +1,8 @@
 /**
  * `ctx.files`: file operations for a run. The default `NodeFiles` works on the local disk relative to a base folder;
  * a system that limits paths (the fs system's roots) passes its own `FilesFactory` to `serve`. `share` uploads a file
- * to the hub so it can be attached or passed by ref.
+ * to the hub so it can be attached or passed by ref; `upload` does the same for bytes in memory, and `download` reads
+ * content the hub holds by its ref, each over the run's own content transfer and stopping with the run.
  */
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
@@ -96,7 +97,15 @@ export class NodeFiles implements Files {
   }
 
   async share(path: string): Promise<ContentRef> {
-    return this.#content.upload(await this.read(path), mimeOf(path), this.#signal);
+    return this.upload(await this.read(path), mimeOf(path));
+  }
+
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef> {
+    return this.#content.upload(bytes, mime, this.#signal);
+  }
+
+  download(ref: ContentRef): Promise<Uint8Array> {
+    return this.#content.download(ref, this.#signal);
   }
 
   #path(path: string): string {

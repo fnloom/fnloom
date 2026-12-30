@@ -7,7 +7,7 @@ summary: "The run context and services: reference: FnCtx, Services, SystemCtx, S
 question: "What are the exact signatures and options of FnCtx, Services, SystemCtx, SystemPlace, UndoCtx, AskerCtx and 13 more?"
 when: "When code uses FnCtx, Services, SystemCtx, SystemPlace, UndoCtx, AskerCtx and 13 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.ctx.reference"
 next: "fs/authoring.ctx.reference.decisions"
 suggest: "none"
@@ -355,6 +355,13 @@ interface Files {
   remove(path: string): Promise<void>;
   /** Upload to the hub so it can be attached or passed by ref. */
   share(path: string): Promise<ContentRef>;
+  /**
+   * Upload bytes the run has in memory (a fetched page, a rendered picture) to the hub, with their MIME type, for a
+   * ref to attach or pass on: `share` without a file on disk. In chunks the hub allows; stops with the run.
+   */
+  upload(bytes: Uint8Array, mime: string): Promise<ContentRef>;
+  /** The bytes of content the hub holds, by its ref, with their hash checked. Stops with the run. */
+  download(ref: ContentRef): Promise<Uint8Array>;
 }
 ```
 

@@ -1,40 +1,14 @@
 /**
- * Keeping made files as hub resources. A run's services only share files from disk, so `RunUploads` (as the web
- * system's) is the files factory that also hands each run its content transfer, keyed by the run's signal. A file is
+ * Keeping made files as hub resources: a run uploads a made file's bytes (`ctx.files.upload`) and the file is
  * imported as an ordinary hub resource under `artifacts/<record id>/` (decision `artifacts-private-exports`), named
  * after the artifact with a key made from everything the file is made from, so asking for the same file again finds
  * the one already kept (`ctx.resources.stat`) instead of making it again.
  */
 import { createHash } from 'node:crypto';
-import { HUB_RESOURCE_ROOT, type ContentRef } from '@fnloom/core';
-import type { Files } from '@fnloom/sdk';
-import { NodeFiles, type FilesFactory, type FilesScope } from '@fnloom/sdk/server';
+import { HUB_RESOURCE_ROOT } from '@fnloom/core';
 
 /** Raise when the way a file is made changes, so cached files are made again. */
 export const RENDER_VERSION = 6;
-
-/** The `FilesFactory` for `serve` that also lets fns upload bytes for their run. */
-export class RunUploads {
-  readonly #transfers = new WeakMap<AbortSignal, FilesScope['content']>();
-  readonly #files: FilesFactory;
-
-  /** `base` is where `ctx.files` works (the system's state folder). */
-  constructor(base: string) {
-    this.#files = NodeFiles.at(base);
-  }
-
-  /** The factory to pass as `serve`'s `files`. */
-  readonly factory: FilesFactory = (scope: FilesScope): Files => {
-    this.#transfers.set(scope.signal, scope.content);
-    return this.#files(scope);
-  };
-
-  upload(signal: AbortSignal, bytes: Uint8Array, mime: string): Promise<ContentRef> {
-    const transfer = this.#transfers.get(signal);
-    if (transfer === undefined) { return Promise.reject(new Error('No content transfer for this run: the system was not served with RunUploads.factory.')); }
-    return transfer.upload(bytes, mime, signal);
-  }
-}
 
 /** A file name's safe part: the title in lowercase words joined by dashes, at most 60 characters. */
 export function slug(title: string): string {

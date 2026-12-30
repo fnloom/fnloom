@@ -19,7 +19,6 @@ import { imagesEvents } from '../shared/events.ts';
 import { imagesEnv } from './env.ts';
 import { createImagesImpl, folderOfUri, titleOf, type ImageModels } from './impl.ts';
 import { SpendApprovals } from './spend.ts';
-import { RunUploads } from './uploads.ts';
 
 const packageManifest = SystemPackageManifest.parse(JSON.parse(readFileSync(new URL('../system.json', import.meta.url), 'utf8')));
 
@@ -57,7 +56,6 @@ interface Models extends ImageModels {
 
 /** Serve the system with a scripted hub: resources kept on import and read back, versions from the kit's records. */
 async function start(options: { config?: { askOver?: number }; pictureHits?: readonly string[] } = {}): Promise<{ kit: Kit; models: Models; kept: Map<string, ContentRef> }> {
-  const uploads = new RunUploads('.harness-test/images');
   const kept = new Map<string, ContentRef>();
   const holder: { kit: Kit | undefined } = { kit: undefined };
   const models: Models = {
@@ -76,8 +74,8 @@ async function start(options: { config?: { askOver?: number }; pictureHits?: rea
     },
   };
   imagesEnv.set({});
-  const running = await testHub(images, createImagesImpl({ settings: imagesEnv.parse(), transfers: uploads, spend: new SpendApprovals(), models: () => models }), {
-    serve: { files: uploads.factory }, ...(options.config === undefined ? {} : { config: options.config }),
+  const running = await testHub(images, createImagesImpl({ settings: imagesEnv.parse(), spend: new SpendApprovals(), models: () => models }), {
+    ...(options.config === undefined ? {} : { config: options.config }),
   });
   holder.kit = running;
   const hubRef = running.hub;
