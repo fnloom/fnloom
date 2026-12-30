@@ -93,6 +93,8 @@ export interface EventServiceDeps {
    * record save's transaction it is the transaction's, and nothing else may be read then.
    */
   readonly runCause?: (run: RunId, store: HubStore) => Promise<RunCause | undefined>;
+  /** Hears each event published, stored (`dropped` undefined) or dropped and why: the hub's metrics (`observeEvent`). */
+  readonly counted?: (name: string, dropped: EventDropReason | undefined) => void;
   /** The hub-wide emits per minute (default `EVENT_HUB_RATE`). */
   readonly hubRate?: number;
 }
@@ -320,6 +322,7 @@ export class EventService {
   }
 
   #tally(name: string, at: number, dropped: EventDropReason | undefined): void {
+    this.#deps.counted?.(name, dropped);
     const key = `${name}\u0000${eventHour(at)}`;
     const tally = this.#tallies.get(key) ?? { count: 0, dropped: 0, droppedBy: {} };
     if (dropped === undefined) tally.count += 1;

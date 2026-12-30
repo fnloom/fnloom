@@ -56,7 +56,8 @@ import { Marketplace, publicMarketplaceSource } from '../marketplace/index.ts';
 import { MarketplaceInstaller } from '../marketplace/install.ts';
 import { agentNames } from '../catalog/injections.ts';
 import { createTelemetry } from '../telemetry/index.ts';
-import { instrumentHub, observeHttp } from '../telemetry/instrument.ts';
+import { instrumentHub, observeHttp, observeJob } from '../telemetry/instrument.ts';
+import { traceHub } from '../telemetry/spans.ts';
 import { hubFnNames, hubManifest } from './hub-manifest.ts';
 import { ACCESS_TOKEN, announceSetup, SETUP_FILE, sweepAuthSessions } from '../api/auth.ts';
 import { FILES_PATH, HttpFront } from '../api/http.ts';
@@ -260,7 +261,14 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     }))];
     const stopAudit = added.audit.map((subscribe) => subscribe(bus));
     const hubFns = new Set((await hubManifest(extensionFns.decls())).fns.map((fn) => `${HUB_SYSTEM}/${fn.name}`));
-    const stopInstruments = instrumentHub(telemetry, { bus, queue: () => jobQueue.ports.work.queue, clock, version: HUB_INFO.version, hubFns });
+    const stopInstruments = instrumentHub(telemetry, {
+      bus, queue: () => jobQueue.ports.work.queue, clock, version: HUB_INFO.version, hubFns,
+      loop: () => hub.workers.loop.view().minute,
+      consumers: async () => (await store.table('eventConsumers').find({ limit: 1000, unread: { filter: [], gaps: [], poisoned: [] } })).items,
+      ...(store.size === undefined ? {} : { dbBytes: () => store.size?.() ?? Promise.resolve(undefined) }),
+    });
+    // spans of turns, runs and model calls, made only while an exporter listens (`telemetry/spans.ts`)
+    const stopTraces = traceHub(telemetry.spans, { bus, store: () => store, clock, failed: (error) => { log.debug('telemetry.span.failed', {}, error); } });
     const marketplaceKeys = settings.extensionsEnv.FNLOOM_MARKETPLACE_KEYS.split(',').map((key) => key.trim()).filter((key) => key !== '');
     const marketplace = new Marketplace([publicMarketplaceSource({ url: settings.extensionsEnv.FNLOOM_MARKETPLACE_URL, keys: marketplaceKeys, clock }), ...added.marketplaceSources], has);
     const marketplaceInstaller = new MarketplaceInstaller({
@@ -294,6 +302,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       ports: { queue: jobsQueue, store: jobQueue.ports.work.store, pubsub: jobQueue.ports.work.pubsub }, leases, clock,
       // a job that threw three firings in a row: `hub/job.failed`
       failing: (report) => { bus.publish('job.failed', { ...report }); },
+      ran: observeJob(telemetry),
     });
     // the rolling handover: runs handed between hubs, systems this hub runs as processes, and the old hub's drain
     const handover = new Handover({
@@ -613,6 +622,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       ui: hubUiInfo(HUB_INFO.version, webDist(settings)),
     });
     late.front = front;
+    telemetry.registry.collect(() => { telemetry.metrics.browsersConnected.set({}, front.browserCount()); });
     const onError = (error: unknown, phase: string, plugin: string): void => { log.warn('plugin.teardown.failed', { phase, plugin }, error); };
     const webHost = createPluginHost(web, { onError });
     const linkHost = createPluginHost(link, { onError });
@@ -636,6 +646,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
           await hubHost.stop();
           for (const stop of stopAudit) stop();
           stopInstruments();
+          stopTraces();
           contentFiles.close();
           await jobQueue.close?.();
           await store.close();

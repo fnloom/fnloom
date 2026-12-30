@@ -74,7 +74,15 @@ export interface JobSchedulerOptions {
    * cleanly again.
    */
   readonly failing?: (report: { readonly job: string; readonly error: string; readonly count: number }) => void;
+  /**
+   * Hears every run of a job on this hub as it ends: `done`, `failed` (it threw), `handoff` (a hold handed it on) or
+   * `stopped` (a stop cut it short), and how long it ran (the hub's metrics, `observeJob`).
+   */
+  readonly ran?: (report: { readonly job: string; readonly status: JobRunStatus; readonly ms: number }) => void;
 }
+
+/** How a job's run on this hub ended. */
+export type JobRunStatus = 'done' | 'failed' | 'handoff' | 'stopped';
 
 /** Firings in a row a job throws before it is reported failing. */
 export const JOB_FAILING_AFTER = 3;
@@ -109,12 +117,14 @@ export class JobScheduler {
   readonly #due = new Map<string, number>();
   readonly #finishWithin: number;
   readonly #failing: JobSchedulerOptions['failing'];
+  readonly #ran: JobSchedulerOptions['ran'];
   /** Each job's firings that threw in a row. */
   readonly #failures = new Map<string, number>();
 
   constructor(log: Logger, options: JobSchedulerOptions = {}) {
     this.#log = log;
     this.#failing = options.failing;
+    this.#ran = options.ran;
     this.#clock = options.clock ?? Date.now;
     this.#ports = options.ports ?? memoryBackend();
     this.#leases = options.leases;
@@ -267,10 +277,13 @@ export class JobScheduler {
     stopped?.addEventListener('abort', onStop, { once: true });
     const running = { controller, handoff: false };
     this.#running.set(job.name, running);
+    const began = this.#clock();
+    let threw = false;
     try {
       await during(`job ${job.name}`, () => job.run(controller.signal, info));
       this.#failures.delete(job.name);
     } catch (error) {
+      threw = true;
       if (!running.handoff) {
         this.#log.warn('job.failed', { job: job.name, key: info.key }, error);
         const count = (this.#failures.get(job.name) ?? 0) + 1;
@@ -281,8 +294,9 @@ export class JobScheduler {
       this.#running.delete(job.name);
       stopped?.removeEventListener('abort', onStop);
     }
-    if (running.handoff) return 'handoff';
-    return controller.signal.aborted ? 'stopped' : 'done';
+    const ended = running.handoff ? 'handoff' : controller.signal.aborted ? 'stopped' : 'done';
+    try { this.#ran?.({ job: job.name, status: ended === 'done' && threw ? 'failed' : ended, ms: Math.max(0, this.#clock() - began) }); } catch { /* a listener never changes how the job ended */ }
+    return ended;
   }
 
   /** The next fire time after `now`, aligned to the clock so every hub computes the same occurrences. */

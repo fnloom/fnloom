@@ -238,6 +238,8 @@ export interface HubQueue extends Queue {
   size(): Promise<number>;
   /** Items that ran out of retries, oldest first (default 100). */
   dead(limit?: number): Promise<SqliteDeadLetter[]>;
+  /** How many items ran out of retries, counted by the database. Absent on a backend that can't count them. */
+  deadCount?(): Promise<number>;
   /**
    * Bring items queued before tags up to date (their priority, and tags from `classify`); returns how many it
    * classified. Absent on a backend that keeps no tags or has no items from before them.
@@ -324,6 +326,8 @@ export interface HubStore {
    * deployment backs it up itself). Absent on a store that can't.
    */
   backup?(file: string): Promise<boolean>;
+  /** The database's size in bytes, as its driver measures it (SQLite: its pages; Postgres: its schema). Absent on a store that can't. */
+  size?(): Promise<number | undefined>;
   /** SQL an update's installer may send with `db.read`/`db.write` (`update-sql.ts`); absent when the driver doesn't serve it. */
   readonly updateSql?: UpdateSql | undefined;
   /** The hub data query's reads (`DataQueryPort`); absent when the driver doesn't serve them. */

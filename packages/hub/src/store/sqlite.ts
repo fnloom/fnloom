@@ -100,6 +100,12 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
         return { changes: database.transaction(() => statement.run(...params).changes)() };
       })),
     } : {}),
+    // the database's size: its pages (the file less what the WAL has yet to write back)
+    size: () => rootScope.exclusive(() => {
+      const pages = database.pragma('page_count', { simple: true });
+      const size = database.pragma('page_size', { simple: true });
+      return typeof pages === 'number' && typeof size === 'number' ? pages * size : 0;
+    }),
     // the hub data query: one statement SQLite marks read-only, its rows read on the queries' thread (refused at
     // the deadline), or on the hub's connection one at a time against the deadline (in memory, or the thread off)
     dataQuery: {

@@ -91,6 +91,8 @@ describe('queue', () => {
     await queue.deadLetter('c', 'gave up');
     expect(await queue.size()).toBe(0);
     expect(await queue.dead()).toMatchObject([{ body: 'c', error: 'gave up', at: clock }]);
+    // counted by the database, for the metrics: no dead letter read into the hub
+    expect(await queue.deadCount?.()).toBe(1);
   });
 
   it('redelivers an item whose lease lapsed, with the next attempt, and ignores the stale lease', async () => {
