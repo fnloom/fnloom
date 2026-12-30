@@ -7,7 +7,7 @@ summary: "Signatures and options for the hub contract."
 question: "What are the exact signatures and options in the API of the hub contract?"
 when: "When writing code for the hub contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.hub"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -160,6 +160,8 @@ const HUB_READ_ENDPOINTS = {
   fns_metrics: metricsSlice.endpoints.fnMetrics,
   sessions_list: chatSlice.endpoints.sessions,
   session_messages: chatSlice.endpoints.messages,
+  /** One chat as Markdown or JSON, as the chat's Export gives it. */
+  chat_export: chatTransferSlice.endpoints.chatExport,
   systems_list: systemsSlice.endpoints.systems,
   system_get: systemsSlice.endpoints.system,
   system_fns: adminSlice.endpoints.systemFns,

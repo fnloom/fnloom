@@ -54,6 +54,7 @@ import compactionCost from './compaction-cost.ts';
 import composerFit from './composer-fit.ts';
 import costWarning from './cost-warning.ts';
 import chatManage from './chat-manage.ts';
+import chatTransfer from './chat-transfer.ts';
 import modelShown from './model-shown.ts';
 import chatShell from './chat-shell.ts';
 import chatModes from './chat-modes.ts';
@@ -136,7 +137,7 @@ import adminBatch1216 from './admin-batch-1216.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, sharedViewer, messageDetails, reasoning, timestamps,
   runCards, runDrawer, runControls, runLive, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, chatNotices, timeZones, settings, accountSecurity, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, waitForBackground, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, freshToken, states,
+  inbox, chatNotices, timeZones, settings, accountSecurity, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, waitForBackground, chatPolish, compactionCost, composerFit, costWarning, chatManage, chatTransfer, modelShown, attachments, uploads, undo, reconnect, connection, freshToken, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, sourceInstances, disconnectWarning, qrPairing,

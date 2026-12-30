@@ -6,7 +6,8 @@
  * A pass reads the chat from its newest indexed exchange on (`Session.messagesIndexed`), so each answer in a long chat
  * costs what was said since the last pass, not the whole chat again. Unchanged exchanges keep their rows (the indexer
  * compares a hash); vectors are made in the background. A deleted chat's items go with it; an undone turn's exchange
- * goes on the next pass.
+ * goes on the next pass. An imported chat (`chat/transfer/import.ts`) is indexed whole once it is made, compacted or
+ * not, one imported chat at a time.
  */
 import type { Logger } from '@ayepi/log';
 import type { ChatMessage, MessageId, Session, SessionId } from '@fnloom/core';
@@ -104,6 +105,9 @@ export class ChatMessageIndex {
   readonly #again = new Set<SessionId>();
   /** Settled messages older than where a chat's index stands (an answer a late run attached to): their exchanges are indexed again. */
   readonly #changed = new Map<SessionId, ChatMessage[]>();
+  /** Imported chats waiting to be indexed, and the pass working through them. */
+  readonly #imported: SessionId[] = [];
+  #draining: Promise<void> | undefined;
 
   constructor(deps: ChatMessageIndexDeps) {
     this.#deps = deps;
@@ -116,6 +120,7 @@ export class ChatMessageIndex {
       bus.subscribe('compaction', ({ compaction }) => { if (compaction.status === 'done' && !compaction.undone) this.#soon(compaction.session); }),
       bus.subscribe('message', ({ message }) => { if (message.role === 'assistant' && message.status === 'done') this.#soon(message.session, true, message); }),
       bus.subscribe('session.deleted', ({ session }) => { this.#changed.delete(session); void this.forget(session).catch((error: unknown) => { this.#failed(session, error); }); }),
+      bus.subscribe('session.imported', ({ session }) => { this.#queueImported(session); }),
     ];
     return () => { for (const stop of stops) stop(); };
   }
@@ -136,9 +141,35 @@ export class ChatMessageIndex {
     this.#running.set(session, pass);
   }
 
-  /** Resolves once the passes running now are done (tests). */
+  /**
+   * Index an imported chat (`session.imported`): one at a time, in the order they came, as an import makes many chats at
+   * once and each pass reads a whole chat.
+   */
+  #queueImported(session: SessionId): void {
+    this.#imported.push(session);
+    this.#drainImported();
+  }
+
+  /**
+   * Start a pass over the imported chats waiting, unless one is running. The pass is cleared a microtask after its loop
+   * ends, so a chat queued in that gap is picked up by a fresh pass started when the old one clears.
+   */
+  #drainImported(): void {
+    if (this.#draining !== undefined || this.#imported.length === 0) return;
+    this.#draining = (async () => {
+      for (let next = this.#imported.shift(); next !== undefined; next = this.#imported.shift()) {
+        const id = next;
+        await this.index(id).catch((error: unknown) => { this.#failed(id, error); });
+      }
+    })().finally(() => {
+      this.#draining = undefined;
+      this.#drainImported();
+    });
+  }
+
+  /** Resolves once the passes running now (and the imported chats waiting) are done (tests). */
   async idle(): Promise<void> {
-    while (this.#running.size > 0) await Promise.all([...this.#running.values()]);
+    while (this.#running.size > 0 || this.#draining !== undefined) await Promise.all([...this.#running.values(), this.#draining]);
   }
 
   /**

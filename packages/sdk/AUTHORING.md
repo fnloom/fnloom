@@ -8205,6 +8205,16 @@ This is the hub contract as the SDK declares it now:
     /* session id */ session: text
   }) => obj{ items, cursor? … }
   ```
+- `hub/chat_export`: One of the person's chats exported as Markdown (the conversation to read: each message under who wrote it and when, with the files and fns it used named) or JSON (lossless: every message with all its parts, the people and a summary of each run): the file's name, type and text. Tags: `read`.
+
+  ```text
+  (obj{ session, format? … }) => obj{
+    /* A file name for it: the chat's title and the extension. */ name: text,
+    mime: text,
+    /* The export itself. */ text: text,
+    /* How many messages it holds. */ messages: num{whole=true, min=0}
+  }
+  ```
 - `hub/systems_list`: Every system: whether it is connected, its version, instances and what it offers. Tags: `read`.
 
   ```text
@@ -8366,12 +8376,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, imported?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, imported?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -9917,6 +9927,8 @@ const HUB_READ_ENDPOINTS = {
   fns_metrics: metricsSlice.endpoints.fnMetrics,
   sessions_list: chatSlice.endpoints.sessions,
   session_messages: chatSlice.endpoints.messages,
+  /** One chat as Markdown or JSON, as the chat's Export gives it. */
+  chat_export: chatTransferSlice.endpoints.chatExport,
   systems_list: systemsSlice.endpoints.systems,
   system_get: systemsSlice.endpoints.system,
   system_fns: adminSlice.endpoints.systemFns,

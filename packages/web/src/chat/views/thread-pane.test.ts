@@ -194,6 +194,44 @@ describe('the header and the meta row', () => {
     expect(api.updateSession.calls.at(-1)?.[0]).toEqual({ session: 'ses_1', agent: 'fs/explore' });
   });
 
+  it('exports the chat from its menu as Markdown, JSON or a zip with its files', async () => {
+    const { app, api, chat, toasts } = await start();
+    const openExport = async (): Promise<void> => {
+      await app.get('[data-testid=chat-menu]').trigger('click');
+      await flushPromises();
+      [...document.body.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes('Export chat'))?.click();
+      await flushPromises();
+    };
+    const dialog = (): HTMLElement | null => document.body.querySelector('[data-testid=export-chat-dialog]');
+    const confirm = (): HTMLButtonElement | null => document.body.querySelector('[data-testid=export-confirm]');
+    await openExport();
+    expect(dialog()?.textContent).toContain('Export “');
+    expect(confirm()?.textContent).toContain('Export Markdown');
+    confirm()?.click();
+    await flushPromises();
+    expect(api.chatExport.calls.at(-1)?.[0]).toEqual({ session: 'ses_1', format: 'markdown' });
+    expect(chat.downloads.saved.map((s) => s.name)).toEqual(['Plans.md']);
+    expect(toasts()).toContain('Chat exported');
+    expect(dialog()).toBeNull();
+
+    await openExport();
+    [...document.body.querySelectorAll<HTMLElement>('[data-testid=export-format] [role=radio]')].find((b) => b.textContent.includes('JSON'))?.click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid=export-about]')?.textContent).toContain('import into another hub');
+    confirm()?.click();
+    await flushPromises();
+    expect(chat.downloads.saved.map((s) => s.name)).toEqual(['Plans.md', 'Plans.json']);
+
+    await openExport();
+    document.body.querySelector<HTMLElement>('[data-testid=export-files] [role=switch], [data-testid=export-files] input')?.click();
+    await flushPromises();
+    expect(confirm()?.textContent).toContain('Export zip');
+    confirm()?.click();
+    await flushPromises();
+    expect(api.chatsExport.calls.at(-1)?.[0]).toEqual({ sessions: ['ses_1'], files: true });
+    expect(chat.downloads.opened.map((o) => o.name)).toEqual(['Plans.zip']);
+  });
+
   it('says when a change to the chat is refused', async () => {
     const { app, toasts } = await start((a) => { a.updateSession = failingCaller<'updateSession'>(new ApiError(500, 'boom')); });
     await app.get('[data-testid=chat-menu]').trigger('click');

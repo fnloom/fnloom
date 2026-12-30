@@ -7,7 +7,7 @@ summary: "The hub contract: the hub fns a system can call and what each does."
 question: "Which hub fns can a system call?"
 when: "When a system's code or agents call hub fns (context, memory, runs, asking people, resources, configuration)."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.server"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -18,14 +18,14 @@ choices:
     when: "Pick this for: Which hub fns work with context questions, statuses and plans?"
   - to: "fs/authoring.hub.hub-fns-load"
     when: "Pick this for hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get, hub/fns_save, hub/fns_remove, hub/fns_allow_runs, hub/llm_save, hub/llm_try, hub/llm_remove,…"
-  - to: "fs/authoring.hub.hub-systems-list"
-    when: "Pick this for hub/systems_list, hub/system_get, hub/system_fns, hub/system_logs, hub/model_roles, hub/model_limits, hub/query, hub/graph, hub/item_versions, hub/update_status, hub/update_notes,…"
-  - to: "fs/authoring.hub.hub-records-fns-generate"
-    when: "Pick this for hub/records_fns_generate, hub/events_catalog, hub/event_type, hub/event_get, hub/events_search, hub/event_wait, hub/event_emit_test, hub/vault_list, hub/vault_declare, hub/vault_set,…"
-  - to: "fs/authoring.hub.hub-chats-list"
-    when: "Pick this for hub/chats_list, hub/chat_send, hub/chat_instances, hub/notify_me, hub/read_table, hub/visuals, hub/row_actions, hub/chat, hub/chat_small, hub/plan_agent, hub/configure_provider,…"
-  - to: "fs/authoring.hub.hub-priority-rules-list"
-    when: "Pick this for hub/priority_rules_list, hub/providers_list, hub/actors_list, hub/actor_settings_list, hub/mcps_list, hub/mcp_sessions_list, hub/pairings_list, hub/auto_pairs_list, hub/instances_list,…"
+  - to: "fs/authoring.hub.hub-chat-export"
+    when: "Pick this for hub/chat_export, hub/systems_list, hub/system_get, hub/system_fns, hub/system_logs, hub/model_roles, hub/model_limits, hub/query, hub/graph, hub/item_versions, hub/update_status,…"
+  - to: "fs/authoring.hub.hub-records-fns-available"
+    when: "Pick this for hub/records_fns_available, hub/records_fns_generate, hub/events_catalog, hub/event_type, hub/event_get, hub/events_search, hub/event_wait, hub/event_emit_test, hub/vault_list,…"
+  - to: "fs/authoring.hub.hub-subagent"
+    when: "Pick this for hub/subagent, hub/chats_list, hub/chat_send, hub/chat_instances, hub/notify_me, hub/read_table, hub/visuals, hub/row_actions, hub/chat, hub/chat_small, hub/plan_agent,…"
+  - to: "fs/authoring.hub.hub-budgets-list"
+    when: "Pick this for hub/budgets_list, hub/policies_list, hub/priority_rules_list, hub/providers_list, hub/actors_list, hub/actor_settings_list, hub/mcps_list, hub/mcp_sessions_list, hub/pairings_list,…"
   - to: "fs/authoring.hub.kinds-of-hub"
     when: "Pick this for Kinds of hub, Types of hub, Mentions of hub, Sectioners of hub."
   - to: "fs/authoring.hub.reference"
@@ -48,10 +48,10 @@ This is the hub contract as the SDK declares it now:
 This part is in 6 pieces; load the one you need:
 
 - [hub/fns_load … hub/session_messages](context:fs/authoring.hub.hub-fns-load)
-- [hub/systems_list … hub/records_fns_available](context:fs/authoring.hub.hub-systems-list)
-- [hub/records_fns_generate … hub/subagent](context:fs/authoring.hub.hub-records-fns-generate)
-- [hub/chats_list … hub/policies_list](context:fs/authoring.hub.hub-chats-list)
-- [hub/priority_rules_list … hub/system_store_backups](context:fs/authoring.hub.hub-priority-rules-list)
+- [hub/chat_export … hub/records_drill_down](context:fs/authoring.hub.hub-chat-export)
+- [hub/records_fns_available … hub/chat_read](context:fs/authoring.hub.hub-records-fns-available)
+- [hub/subagent … hub/system_store_backup_delete](context:fs/authoring.hub.hub-subagent)
+- [hub/budgets_list … hub/system_store_backups](context:fs/authoring.hub.hub-budgets-list)
 - [Kinds of hub … Sectioners of hub](context:fs/authoring.hub.kinds-of-hub)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

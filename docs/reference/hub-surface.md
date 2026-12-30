@@ -205,7 +205,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-207 fns: 65 for admins only, 98 tagged `read`, 14 never shown to the model.
+208 fns: 65 for admins only, 99 tagged `read`, 14 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -272,9 +272,9 @@ load and drop fns whose jobs the fixed calls do are never shown in it:
 "Asks first" is whether a run waits for the person's approval when no policy matches; "Shown to" is the fn's
 visibility. Args are the fn's gin type, shortened to its field names when long.
 
-### Chat (`chat`, 15)
+### Chat (`chat`, 16)
 
-Chat agents and subagents, sessions and their messages, searching and reading a compacted chat's earlier messages, listing the person's other chats and sending one a message, asking the person, and notifying them on their devices and in their Inbox.
+Chat agents and subagents, sessions and their messages, searching and reading a compacted chat's earlier messages, exporting a chat, listing the person's other chats and sending one a message, asking the person, and notifying them on their devices and in their Inbox.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -285,6 +285,7 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
   limit?: num{whole=true, min=1, max=200},
   /* session id */ session: text
 }` |
+| `hub/chat_export` | One of the person's chats exported as Markdown (the conversation to read: each message under who wrote it and when, with the files and fns it used named) or JSON (lossless: every message with all its parts, the people and a summary of each run): the file's name, type and text. | anyone who sees it | no (`read`) | the model and people | `obj{ session, format? … }` |
 | `hub/session_create` | Start a chat session for the person, with an agent and the systems it may use. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{
   agent?: text,
   systems?: or<list<text>, literal<text>{value="all"}>,
@@ -755,7 +756,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-447 endpoints and 4 event channels; 187 endpoints are for admins only, and 134 are also hub fns.
+450 endpoints and 4 event channels; 187 endpoints are for admins only, and 135 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1213,6 +1214,14 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `setMyCompaction` | POST | signed in | `{ value: CompactionSettings }` | `MyCompactionView` |  |  |
 | `hubCompaction` | POST | signed in | `{}` | `HubCompactionView` |  | The admin's compaction defaults, with the hub's under them. |
 | `setHubCompaction` | POST | signed in, admin | `{ value: CompactionSettings }` | `HubCompactionView` |  | Set the hub's compaction defaults (a person's and a chat's own still win). |
+
+### `chatTransfer`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `chatExport` | POST | signed in | `ChatExportArgs` | `ChatExportFile` | `hub/chat_export` | One chat the person sees as Markdown (to read) or JSON (lossless): the file's name, type and text. |
+| `chatsExport` | POST | signed in | `ChatsExportArgs` | `ChatsExported` |  | Chats of the person's own (some, or all) as a zip of Markdown and JSON, with their files when asked; a download link to it. |
+| `chatImport` | POST | signed in | `ChatImportArgs` | `ChatImportResult` |  | Import an uploaded export's conversations as chats of the person's own, in a folder, archived unless asked not to. |
 
 ### `chatView`
 

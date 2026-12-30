@@ -1037,6 +1037,10 @@ export function mockHub(options: MockHubOptions): MockHub {
       setMyCompaction: ({ data }) => compaction.setMyCompaction.call(data),
       hubCompaction: ({ data }) => compaction.hubCompaction.call(data),
       setHubCompaction: ({ data }) => compaction.setHubCompaction.call(data),
+      // chats in and out: the chat's test double (a Markdown or JSON file, a zip's link, an import of three conversations)
+      chatExport: ({ data }) => compaction.chatExport.call(data),
+      chatsExport: ({ data }) => compaction.chatsExport.call(data),
+      chatImport: ({ data }) => compaction.chatImport.call(data),
       searchDecisions: ({ data }) => searching.searchDecisions.call(data),
       setSearchDecision: ({ data }) => searching.setSearchDecision.call(data),
       imageEmbedding: ({ data }) => searching.imageEmbedding.call(data),
@@ -1105,6 +1109,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'sourceKinds', 'contextSources', 'contextSource', 'addContextSource', 'updateContextSource', 'removeContextSource', 'syncContextSource', 'previewSourceList', 'sourceListPage', 'sourceWanted',
     'sourceFileReady', 'sourceFiles', 'decideSourceFiles', 'reevaluateSource', 'pauseContextSources', 'rollbackSource', 'releaseSourceFile', 'sourceSyncs', 'sourceAudit',
     'compactions', 'compact', 'compactionCheck', 'undoCompaction', 'myCompaction', 'setMyCompaction', 'myChatView', 'setMyChatView', 'myChatPolicy', 'chatSettingsPolicy', 'setChatSettingsPolicy', 'hubCompaction', 'setHubCompaction',
+    'chatExport', 'chatsExport', 'chatImport',
     'searchDecisions', 'setSearchDecision', 'imageEmbedding', 'setImageEmbedding', 'embedder', 'setEmbedder',
     'vaultList', 'vaultGet', 'vaultDeclare', 'vaultSet', 'vaultClear', 'vaultShare', 'vaultHostDecide', 'vaultRemove', 'vaultUses', 'vaultReveal', 'vaultFnNeeds',
     'dataSets', 'records', 'recordTable', 'record', 'saveRecord', 'updateRecord', 'removeRecord', 'recordVersions', 'rowActions', 'itemVersions',

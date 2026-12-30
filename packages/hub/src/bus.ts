@@ -24,6 +24,8 @@ export interface HubEvents {
   'session.changed': { session: SessionSummary; participants: readonly ActorId[] };
   /** A session was deleted for good. */
   'session.deleted': { session: SessionId; participants: readonly ActorId[] };
+  /** A chat was made from an imported conversation (`chat/transfer/import.ts`): the message index takes it in. */
+  'session.imported': { session: SessionId; owner: ActorId };
   /**
    * A chat's owner shared it with a person (`view` or `send`), or stopped (`none`): the person hears of it on their own
    * channel, and once stopped their open windows of it close.
