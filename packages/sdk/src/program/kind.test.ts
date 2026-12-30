@@ -1,9 +1,9 @@
 /**
- * A program kind's shared plumbing: the check cache (reuse while fresh, by key; the least recently used dropped past
- * its size; one check for concurrent asks; only what `keep` accepts kept; off at 0), and `ProgramKind` over a fake run
- * hub: a run's check reads every callee (`hub/fns_get`) and the named types once, then the next runs by the same person
- * of the same payload read nothing, while another person, another payload, a stale check or one with problems is
- * checked again; a run's check writes no gin code, a describe's does.
+ * A program kind's shared plumbing: the check cache (reuse while fresh and valid, by key; the least recently used
+ * dropped past its size; one check for concurrent asks; only what `keep` accepts kept; off at 0), and `ProgramKind`
+ * over a fake run hub: every run reads its callees (`hub/fns_get`) and named types, and the next runs by the same
+ * person of the same payload reuse the check while those read the same, while an edited callee or type, another
+ * person, another payload or a check with problems is checked again; a run's check writes no gin code, a describe's does.
  */
 import type { ExprDef } from '@aeye/gin';
 import { QualifiedName, TypeDefinitions, mintId, type Json } from '@fnloom/core';
@@ -42,24 +42,26 @@ function answered(answer: Promise<Json>): FnCall<Json> {
 }
 
 /** A kind run's hub side that counts what it is asked: `hub/fns_get` per callee, and type definitions. */
-function runHub(user = 'act_ada', forecast: Json = { fn: 'weather/forecast', kind: 'native', description: 'The forecast.', version: 1, available: true, args: CITY, returns: FORECAST }) {
+function runHub(user = 'act_ada') {
   const asked = { fns: 0, types: 0 };
+  /** What `hub/fns_get` answers for weather/forecast and the description weather/City has: a test edits them. */
+  const hubHas: { forecast: Json; city: string } = { forecast: { fn: 'weather/forecast', kind: 'native', description: 'The forecast.', version: 1, available: true, args: CITY, returns: FORECAST }, city: 'A city.' };
   const ctx: ProgramRunCtx = {
     run: { fn: QualifiedName.parse('code/summary'), user: { id: user } },
     types: {
       definitions(names: readonly QualifiedName[]): Promise<TypeDefinitions> {
         asked.types += 1;
-        return Promise.resolve(TypeDefinitions.parse({ types: names.includes(QualifiedName.parse('weather/City')) ? [CITY_TYPE] : [], missing: [] }));
+        return Promise.resolve(TypeDefinitions.parse({ types: names.includes(QualifiedName.parse('weather/City')) ? [{ ...CITY_TYPE, description: hubHas.city }] : [], missing: [] }));
       },
     },
     call(fn: QualifiedName, args: Json): FnCall<Json> {
       expect(fn).toBe(hub.fns.fns_get.name);
       asked.fns += 1;
       const wanted = typeof args === 'object' && args !== null && !Array.isArray(args) ? args['fn'] : undefined;
-      return answered(wanted === 'weather/forecast' ? Promise.resolve(forecast) : Promise.reject(new CallFailed(undefined, { class: 'caller', message: 'no such fn' })));
+      return answered(wanted === 'weather/forecast' ? Promise.resolve(hubHas.forecast) : Promise.reject(new CallFailed(undefined, { class: 'caller', message: 'no such fn' })));
     },
   };
-  return { ctx, asked };
+  return { ctx, asked, hubHas };
 }
 
 describe('ProgramCheckCache', () => {
@@ -102,6 +104,23 @@ describe('ProgramCheckCache', () => {
     expect(made).toBe(1);
   });
 
+  it('reuses a kept value only while valid says it holds, and makes it again when not (or when valid throws)', async () => {
+    const cache = new ProgramCheckCache({ ttl: 1_000, max: 10 });
+    let made = 0;
+    let holds: boolean | 'throws' = true;
+    const make = () => Promise.resolve(++made);
+    const valid = () => holds === 'throws' ? Promise.reject(new Error('hub down')) : Promise.resolve(holds);
+    expect(await cache.get('a', make, () => true, valid)).toBe(1);
+    expect(await cache.get('a', make, () => true, valid)).toBe(1);
+    holds = false;
+    expect(await cache.get('a', make, () => true, valid)).toBe(2);
+    holds = true;
+    expect(await cache.get('a', make, () => true, valid)).toBe(2);
+    holds = 'throws';
+    expect(await cache.get('a', make, () => true, valid)).toBe(3);
+    expect(cache.size).toBe(1);
+  });
+
   it('keeps only what keep accepts, keeps nothing when make fails, and keeps nothing at a ttl of 0', async () => {
     const cache = new ProgramCheckCache({ ttl: 1_000, max: 10 });
     let made = 0;
@@ -118,7 +137,7 @@ describe('ProgramCheckCache', () => {
 });
 
 describe('ProgramKind', () => {
-  it('checks a run once, then reuses it for the same person and payload without asking the hub again', async () => {
+  it('checks a run once, then reuses it for the same person and payload while its callees and types read the same', async () => {
     const code = kind();
     const { ctx, asked } = runHub();
     const first = await code.forRun(SPEC, SPEC, ctx);
@@ -127,9 +146,33 @@ describe('ProgramKind', () => {
     // the run never writes the program as code: that is only for showing
     expect(first.check.code).toBeUndefined();
     expect(asked).toEqual({ fns: 1, types: 1 });
+    // the next run reads them again (all at once), finds them unchanged and uses the same check
     const again = await code.forRun(SPEC, SPEC, ctx);
     expect(again).toBe(first);
-    expect(asked).toEqual({ fns: 1, types: 1 });
+    expect(asked).toEqual({ fns: 2, types: 2 });
+  });
+
+  it('checks again on the next run once a callee or a named type it read was edited', async () => {
+    const code = kind();
+    const { ctx, asked, hubHas } = runHub();
+    const first = await code.forRun(SPEC, SPEC, ctx);
+    // the forecast fn now returns a number: the program's .summary no longer checks
+    hubHas.forecast = { fn: 'weather/forecast', kind: 'native', description: 'The forecast.', version: 2, available: true, args: CITY, returns: { name: 'num' } };
+    const broken = await code.forRun(SPEC, SPEC, ctx);
+    expect(broken).not.toBe(first);
+    expect(broken.check.problems).not.toEqual([]);
+    // the run read the callee once: the check made after the kept one failed to hold used that same answer
+    expect(asked.fns).toBe(2);
+    // put back, it checks clean again (a check with problems was never kept)
+    hubHas.forecast = { fn: 'weather/forecast', kind: 'native', description: 'The forecast.', version: 3, available: true, args: CITY, returns: FORECAST };
+    const fixed = await code.forRun(SPEC, SPEC, ctx);
+    expect(fixed.check.problems).toEqual([]);
+    expect(await code.forRun(SPEC, SPEC, ctx)).toBe(fixed);
+    // a named type the payload uses, edited
+    hubHas.city = 'A city, by name.';
+    const retyped = await code.forRun(SPEC, SPEC, ctx);
+    expect(retyped).not.toBe(fixed);
+    expect(retyped.check.problems).toEqual([]);
   });
 
   it('checks again for another person, another payload, and while the last check had problems', async () => {
@@ -144,6 +187,7 @@ describe('ProgramKind', () => {
     // the problems are worded with the program's code, though a run doesn't otherwise write it
     expect(wrong.check.problems.join(' ')).toContain('expected');
     await code.forRun(other, other, ada.ctx);
+    // the clean check is read again and reused (1 read each); the one with problems is checked anew each time
     expect(ada.asked).toEqual({ fns: 3, types: 3 });
   });
 

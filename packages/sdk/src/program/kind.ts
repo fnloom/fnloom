@@ -2,7 +2,8 @@
  * What a kind whose payload holds gin programs (code's `program`, api's `request`) shares: the payload checked in the
  * world its lookups give (`ProgramKind.checked`), its problems for the kind's `check`, the deps its `describe` declares,
  * and the check a run uses, kept for the next runs (`ProgramCheckCache`): a payload never changes within a fn version,
- * so a run doesn't read every callee from the hub and check the whole program again each time.
+ * so a run whose callees and named types read the same as when it was checked reuses that check instead of checking
+ * the whole program again. Each run still reads them, so an edited callee or type is seen by the very next run.
  */
 import type { ExprDef, TypeDef } from '@aeye/gin';
 import type { QualifiedName } from '@fnloom/core';
@@ -11,7 +12,7 @@ import type { KindCheckCtx } from '../declare.ts';
 import { hub } from '../hub.ts';
 import { programEnv } from './env.ts';
 import { kindCheckLookups, kindRunLookups, type KindRunHub } from './lookups.ts';
-import { storedProgramScope, type ProgramLookups, type ProgramScope } from './runtime.ts';
+import { storedProgramScope, type ProgramFn, type ProgramLookups, type ProgramScope } from './runtime.ts';
 
 /** What a program kind's check finds, at the least: its problems and every fn its programs call. */
 export interface KindProgramCheck {
@@ -42,10 +43,11 @@ export interface ProgramRunCtx extends KindRunHub {
 }
 
 /**
- * Checked programs kept for the next runs: by fn, person and payload, for `FNLOOM_PROGRAM_CHECK_CACHE` ms (callees
- * and types may change while a payload doesn't), at most `FNLOOM_PROGRAM_CHECK_CACHE_SIZE` at once, the least recently
- * used dropped first. Runs that ask for one key at once share one check. Only what `keep` accepts is kept (a check
- * with problems is not: a callee fixed meanwhile is seen at once).
+ * Checked programs kept for the next runs: by key (fn, person and payload), for `FNLOOM_PROGRAM_CHECK_CACHE` ms, at
+ * most `FNLOOM_PROGRAM_CHECK_CACHE_SIZE` at once, the least recently used dropped first. A kept value is reused only
+ * when `valid` says it still holds (a program kind's: its callees and types read the same now); else it is made
+ * again. Asks for one key while it is being made share that one. Only what `keep` accepts is kept (a check with
+ * problems is not: a callee fixed meanwhile is seen at once).
  */
 export class ProgramCheckCache {
   readonly #ttl: () => number;
@@ -67,8 +69,11 @@ export class ProgramCheckCache {
     return this.#kept.size;
   }
 
-  /** The value kept for `key`, else `make`'s (kept when `keep` says so); concurrent asks for one key share one `make`. */
-  async get<T>(key: string, make: () => Promise<T>, keep: (value: T) => boolean): Promise<T> {
+  /**
+   * The value kept for `key` while fresh and `valid`, else `make`'s (kept when `keep` says so); concurrent asks for
+   * one key share one `make`. A `valid` that throws counts as no longer valid.
+   */
+  async get<T>(key: string, make: () => Promise<T>, keep: (value: T) => boolean, valid?: (value: T) => Promise<boolean>): Promise<T> {
     const ttl = this.#ttl();
     if (ttl <= 0) return make();
     const kept = this.#kept.get(key);
@@ -77,7 +82,10 @@ export class ProgramCheckCache {
       if (this.#now() - kept.at < ttl) {
         this.#kept.set(key, kept);
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- kept under this key by this method, as a T
-        return kept.value as T;
+        const value = kept.value as T;
+        if (valid === undefined || await valid(value).catch(() => false)) return value;
+        // another ask may have kept a newer value meanwhile: only this one is dropped
+        if (this.#kept.get(key) === kept) this.#kept.delete(key);
       }
     }
     const running = this.#checking.get(key);
@@ -108,6 +116,64 @@ export class ProgramCheckCache {
   }
 }
 
+/** One lookup a check made, with its answer as JSON: a kept check holds while every one reads the same again. */
+type LookupRead =
+  | { readonly fn: QualifiedName; readonly answer: string }
+  | { readonly types: readonly QualifiedName[]; readonly answer: string };
+
+/** A kept run check: what it found and every lookup it was made from. */
+interface KeptCheck<C extends KindProgramCheck> {
+  readonly checked: CheckedPrograms<C>;
+  readonly reads: readonly LookupRead[];
+}
+
+/** A lookup's answer as JSON text (a fn that isn't there: none). */
+const answerText = (answer: unknown): string => answer === undefined ? 'none' : JSON.stringify(answer);
+
+/** `lookups`, noting each fn and types lookup it answers (and how) in `reads`. */
+function recordedLookups(lookups: ProgramLookups): { readonly lookups: ProgramLookups; readonly reads: LookupRead[] } {
+  const reads: LookupRead[] = [];
+  return {
+    reads,
+    lookups: {
+      async fn(name): Promise<ProgramFn | undefined> {
+        const answer = await lookups.fn(name);
+        reads.push({ fn: name, answer: answerText(answer) });
+        return answer;
+      },
+      async types(names) {
+        const answer = await lookups.types(names);
+        reads.push({ types: [...names], answer: JSON.stringify(answer) });
+        return answer;
+      },
+    },
+  };
+}
+
+/** `lookups` asked each fn, and each list of types, at most once (a failed lookup is asked again). */
+function onceLookups(lookups: ProgramLookups): ProgramLookups {
+  const asked = new Map<string, Promise<unknown>>();
+  const once = <T>(key: string, ask: () => Promise<T>): Promise<T> => {
+    const known = asked.get(key);
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- kept under this key by this function, as a T
+    if (known !== undefined) return known as Promise<T>;
+    const answer = ask();
+    asked.set(key, answer);
+    void answer.catch(() => { asked.delete(key); });
+    return answer;
+  };
+  return {
+    fn: (name) => once(`fn\u0000${name}`, () => lookups.fn(name)),
+    types: (names) => once(`types\u0000${names.join('\u0000')}`, () => lookups.types(names)),
+  };
+}
+
+/** Whether every lookup a check was made from answers the same now (read all at once). */
+async function readsSame(reads: readonly LookupRead[], lookups: ProgramLookups): Promise<boolean> {
+  const now = await Promise.all(reads.map(async (read) => 'fn' in read ? answerText(await lookups.fn(read.fn)) : JSON.stringify(await lookups.types(read.types))));
+  return now.every((answer, at) => answer === reads[at]?.answer);
+}
+
 /** One program kind's shared plumbing: check, describe's deps and a run's (reused) check. */
 export class ProgramKind<S, C extends KindProgramCheck> {
   readonly #spec: ProgramKindSpec<S, C>;
@@ -130,13 +196,20 @@ export class ProgramKind<S, C extends KindProgramCheck> {
   }
 
   /**
-   * The check a run of `payload` uses: the last one made for this fn and person when it is fresh and was clean, else
-   * one made now from the run's lookups (callees through `hub/fns_get`, types through `ctx.types`), without the
-   * display code. A run whose check has problems fails it; a clean one is kept for the next runs.
+   * The check a run of `payload` uses. The run reads its callees (`hub/fns_get`) and named types (`ctx.types`) from
+   * the hub every time; when the last clean check made for this fn and person read exactly the same, it is used as it
+   * is, else the payload is checked now in what was read, without the display code. A run whose check has problems
+   * fails it; a clean one is kept for the next runs. So a callee or type edited since is seen by the next run.
    */
-  forRun(spec: S, payload: unknown, ctx: ProgramRunCtx): Promise<CheckedPrograms<C>> {
+  async forRun(spec: S, payload: unknown, ctx: ProgramRunCtx): Promise<CheckedPrograms<C>> {
     const key = `${ctx.run.fn}\u0000${ctx.run.user.id}\u0000${JSON.stringify(payload)}`;
-    return this.#cache.get(key, () => this.checked(spec, kindRunLookups(ctx), { readable: false }), (checked) => checked.check.problems.length === 0);
+    // one run reads each callee and type list once: a check made after a kept one no longer held uses what was read
+    const lookups = onceLookups(kindRunLookups(ctx));
+    const kept = await this.#cache.get<KeptCheck<C>>(key, async () => {
+      const recorded = recordedLookups(lookups);
+      return { checked: await this.checked(spec, recorded.lookups, { readable: false }), reads: recorded.reads };
+    }, (made) => made.checked.check.problems.length === 0, (made) => readsSame(made.reads, lookups));
+    return kept.checked;
   }
 
   /** The deps a payload's fn declares: the fns it calls, and `hub/fns_get` to read their signatures when it runs. */
