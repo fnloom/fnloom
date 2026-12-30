@@ -215,6 +215,8 @@ const MAX_BUSY_WAIT = 3_600_000;
 const STARTED_FOR = 15 * 60_000;
 /** How long after a pass with more to read the scope is due again (10 s). */
 const MORE_SOON = 10_000;
+/** How many pending service ids one look for their records names (`#adopt`). */
+const ADOPT_AT_ONCE = 100;
 
 /** What a page did, and what the store should keep of it (`SyncRows.commitPage`). */
 interface PageDone {
@@ -237,6 +239,8 @@ interface ItemPlan {
   /** Its item row's id. */
   readonly id: string;
   readonly had: ItemRow | undefined;
+  /** Its record was found by its service id (a save whose answer was lost, `ScopeRow.pending`): new to the system. */
+  readonly adopted: boolean;
   readonly value: JsonObject;
   readonly hash: string;
   readonly bytes: number;
@@ -620,7 +624,8 @@ export class SyncEngine<C> {
         const committed = await rows.commitPage({
           items: done.rows, remove: done.dropped, scope: row.id,
           update: (current) => {
-            const next = counted(current);
+            // the page's new records are in its rows now: none is pending
+            const next = { ...counted(current), pending: undefined };
             // a page with a refused save is read again: its saved items are unchanged then, and not written twice
             if (done.failed !== undefined) { return next; }
             if (page.cursor !== undefined) {
@@ -679,6 +684,12 @@ export class SyncEngine<C> {
     const items = [...new Map(page.items.map((item) => [item.id, item])).values()];
     const removedIds = [...new Set(page.removed ?? [])];
     const had = await rows.itemsById([...items.map((item) => keyOf(scope.account, item.id)), ...removedIds.map((item) => keyOf(scope.account, item))]);
+    // new records an earlier page sent whose answer was lost: found by their service id, taken over, not made again
+    const adopted = scope.pending === undefined || scope.pending.length === 0 ? new Map<string, string>() : await this.#adopt(data, rows, scope);
+    for (const [item, record] of adopted) {
+      const id = keyOf(scope.account, item);
+      if (!had.has(id)) { had.set(id, { id, account: scope.account, item, owner: scope.owner, record, scopes: [], seen: {}, hash: '', bytes: 0, syncing: true }); }
+    }
 
     // what each item would write, and whether it changed
     const plans: ItemPlan[] = [];
@@ -691,7 +702,7 @@ export class SyncEngine<C> {
       const fields = item.value as JsonObject;
       const value: JsonObject = { ...fields, providerId: item.id, account: scope.accountLabel, accountId: scope.account, syncedAt: new Date(now).toISOString(), syncing: true };
       const hash = hashOf(value);
-      plans.push({ item, id, had: before, value, hash, bytes: Buffer.byteLength(JSON.stringify(value)), write: before === undefined || before.hash !== hash || !before.syncing });
+      plans.push({ item, id, had: before, adopted: before !== undefined && adopted.get(item.id) === before.record && before.scopes.length === 0, value, hash, bytes: Buffer.byteLength(JSON.stringify(value)), write: before === undefined || before.hash !== hash || !before.syncing });
     }
 
     // the records the changed items have, read in one go: their `ext` and version for the save, their value for `onItem`
@@ -704,6 +715,12 @@ export class SyncEngine<C> {
       const ext = extOf(record.value);
       return { value: ext === undefined ? plan.value : { ...plan.value, ext }, id: record.id, expect: record.version };
     });
+    // the items whose records are made new are pending until the page's rows are kept: a lost answer is found again
+    // (and the ones taken over stay pending until then, should this page's rows not be kept either)
+    const pending = [...new Set([...writes.flatMap((plan, index) => (saves[index]?.id === undefined ? [plan.item.id] : [])), ...adopted.keys()])];
+    if (pending.length > 0 || (scope.pending?.length ?? 0) > 0) {
+      await rows.updateScope(scope.id, (current) => ({ ...current, pending: pending.length > 0 ? pending : undefined }));
+    }
     const outcomes = saves.length === 0 ? [] : await data.saveMany(type, saves);
     for (const [index, plan] of writes.entries()) {
       const outcome = outcomes[index];
@@ -722,9 +739,10 @@ export class SyncEngine<C> {
         continue;
       }
       plan.record = record;
-      const before = plan.had === undefined ? undefined : objectOf(existing.get(plan.had.record)?.value);
-      await this.#told({ kind: plan.had === undefined ? 'added' : 'changed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item: plan.item.id, record, before, after: plan.value });
-      if (plan.had === undefined) { done.added += 1; } else { done.changed += 1; }
+      const fresh = plan.had === undefined || plan.adopted;
+      const before = plan.had === undefined || plan.adopted ? undefined : objectOf(existing.get(plan.had.record)?.value);
+      await this.#told({ kind: fresh ? 'added' : 'changed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item: plan.item.id, record, before, after: plan.value });
+      if (fresh) { done.added += 1; } else { done.changed += 1; }
     }
 
     // the item rows to keep: every one written, and every one whose scopes or last-seen pass moved
@@ -739,6 +757,14 @@ export class SyncEngine<C> {
       done.rows.push({ id: plan.id, account: scope.account, item: plan.item.id, owner: scope.owner, record, scopes, seen, hash: plan.hash, bytes: plan.bytes, syncing: true });
       done.items += inScope === undefined ? 1 : 0;
       done.bytes += plan.bytes - (inScope?.bytes ?? 0);
+    }
+    // a record taken over whose item this page doesn't list: kept in the scope (written over when it is listed again)
+    const listed = new Set(plans.map((plan) => plan.item.id));
+    for (const [item, record] of adopted) {
+      const id = keyOf(scope.account, item);
+      if (listed.has(item) || had.get(id)?.record !== record || (had.get(id)?.scopes.length ?? 0) > 0) { continue; }
+      done.rows.push({ id, account: scope.account, item, owner: scope.owner, record, scopes: [scope.scope], seen: { [scope.scope]: scope.pass }, hash: '', bytes: 0, syncing: true });
+      done.items += 1;
     }
 
     // the items gone from the scope: out of it, and their records removed (in one go) when no other scope holds them
@@ -764,6 +790,30 @@ export class SyncEngine<C> {
       }
     }
     return done;
+  }
+
+  /**
+   * The records of a scope's pending items (`ScopeRow.pending`) the hub has, by service id: item id to record id. They
+   * were saved but their answer was lost, so they have no item row; the first found of an item is the one kept.
+   */
+  async #adopt(data: Data, rows: SyncRows, scope: ScopeRow): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const pending = [...new Set(scope.pending ?? [])];
+    const known = await rows.itemsById(pending.map((item) => keyOf(scope.account, item)));
+    const unknown = pending.filter((item) => !known.has(keyOf(scope.account, item)));
+    for (let at = 0; at < unknown.length; at += ADOPT_AT_ONCE) {
+      const part = unknown.slice(at, at + ADOPT_AT_ONCE);
+      let cursor: string | undefined;
+      do {
+        const page = await data.find(this.#o.type, { query: { filters: [{ field: 'providerId', op: 'in', values: part }, { field: 'accountId', op: 'is', value: scope.account }], limit: 200, ...(cursor === undefined ? {} : { cursor }) } });
+        for (const record of page.items) {
+          const item = objectOf(record.value)?.['providerId'];
+          if (typeof item === 'string' && !out.has(item)) { out.set(item, record.id); }
+        }
+        cursor = page.cursor;
+      } while (cursor !== undefined);
+    }
+    return out;
   }
 
   /** Save a record's value: over the one it has (keeping its `ext`, retrying when another writer moved it on), else a new one as its owner. */

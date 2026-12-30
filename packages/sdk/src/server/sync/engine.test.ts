@@ -4,7 +4,8 @@
  * delete chores resume across ticks within their budget; a save another writer moved on is read again and redone (up
  * to four times, keeping their `ext`), and fails the pass after that; the timer with no fn to run as the owner; and the
  * per-page batching: one batch read and one batch save of records a page, one store transaction for its rows, one
- * record at a time on a hub without batches, and a refused save that keeps the rest of its page.
+ * record at a time on a hub without batches, and a refused save that keeps the rest of its page; and a batch the hub
+ * saved whose answer was lost, whose records are found and taken over on the next pass instead of made again.
  */
 import { QualifiedName, mintId, type ConnectionId, type DataRecord, type Json, type OutcomeWire, type RunConnection } from '@fnloom/core';
 import { reject } from '@ayepi/core';
@@ -299,5 +300,41 @@ describe('the sync engine', () => {
     expect(titles()).toEqual(['', 'Note 1', 'Note 3']);
     expect((await status()).syncs[0]).toMatchObject({ items: 3, phase: 'up to date' });
     expect(told.filter((change) => change.kind === 'added')).toHaveLength(3);
+  });
+
+  it('takes over the records of a batch the hub saved whose answer was lost, instead of making them again', async () => {
+    await start();
+    for (let i = 1; i <= 3; i += 1) { notebook.put('inbox', `n${String(i)}`, `Note ${String(i)}`); }
+    notebook.put('work', 'w1', 'Work one');
+    await call('sync_on', { scopes: ['inbox', 'work'] });
+    const data = kit.hub.data;
+    const saveMany = data.saveMany.bind(data);
+    let lose = 1;
+    // the hub saves the first batch, then the link drops before its answer comes back
+    data.saveMany = (body, time) => {
+      const saved = saveMany(body, time);
+      if (lose > 0) { lose -= 1; throw new Error('The link to the hub dropped.'); }
+      return saved;
+    };
+    // an enricher writes to one of them before the sync looks again: what it wrote is kept
+    await call('sync_now', {});
+    expect((await status()).syncs.find((one) => one.scope === 'inbox')?.error).toMatch(/dropped/);
+    expect(records()).toHaveLength(4);
+    const n2 = byNote('n2');
+    if (n2 === undefined) { throw new Error('no record'); }
+    data.save({ type: TYPE, id: n2.id, value: { ...Value.parse(n2.value), ext: { enricher: { tagged: true } } } });
+    // a note the service no longer lists by then is still kept in the folder, and written over once it is listed again
+    notebook.folders.get('inbox')?.delete('n3');
+    told.length = 0;
+    await call('sync_now', {});
+    expect(records()).toHaveLength(4);
+    expect((await status()).syncs.map((one) => [one.scope, one.items, one.error])).toEqual([['inbox', 3, undefined], ['work', 1, undefined]]);
+    expect(Value.parse(byNote('n2')?.value).ext).toEqual({ enricher: { tagged: true } });
+    expect(told.filter((change) => change.scope.id === 'inbox').map((change) => `${change.kind}:${change.item}`)).toEqual(['added:n1', 'added:n2']);
+    notebook.put('inbox', 'n3', 'Three again');
+    await call('sync_now', {});
+    expect(records()).toHaveLength(4);
+    expect(Value.parse(byNote('n3')?.value).title).toBe('Three again');
+    expect((await status()).syncs.find((one) => one.scope === 'inbox')?.items).toBe(3);
   });
 });

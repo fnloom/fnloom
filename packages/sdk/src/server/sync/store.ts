@@ -69,6 +69,13 @@ export interface ScopeRow {
   /** Busy answers in a row (the wait grows with them). */
   readonly busy?: number | undefined;
   readonly chore?: SyncChore | undefined;
+  /**
+   * The service ids of the items whose new records a page sent to the hub and whose rows aren't kept yet: set before
+   * the save, cleared in the page's transaction. Still set on the next page means the answer was lost (the link
+   * dropped, the process stopped) after the hub may have saved them: that page looks for their records first
+   * (`providerId`, `accountId`) and takes them over instead of making them again.
+   */
+  readonly pending?: readonly string[] | undefined;
   readonly created: number;
 }
 
@@ -162,6 +169,17 @@ export class SyncRows {
     const had = await this.#db.selectFrom('sync_scopes').select(['id']).where('id', '=', row.id).executeTakeFirst();
     if (had === undefined) { await this.#db.insertInto('sync_scopes').values({ id: row.id, owner: row.owner, value }).execute(); return; }
     await this.#db.updateTable('sync_scopes').set({ value }).where('id', '=', row.id).execute();
+  }
+
+  /** A scope's row read and replaced by `update` of it as it is now, in one transaction; undefined when it is gone. */
+  async updateScope(id: string, update: (current: ScopeRow) => ScopeRow): Promise<ScopeRow | undefined> {
+    return this.#db.transaction().execute(async (tx) => {
+      const row = await tx.selectFrom('sync_scopes').select(['value']).where('id', '=', id).executeTakeFirst();
+      if (row === undefined) { return undefined; }
+      const next = update(parsed<ScopeRow>(row.value));
+      await tx.updateTable('sync_scopes').set({ value: JSON.stringify(next) }).where('id', '=', id).execute();
+      return next;
+    });
   }
 
   async removeScope(id: string): Promise<void> {
