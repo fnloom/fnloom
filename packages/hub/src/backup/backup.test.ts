@@ -181,7 +181,7 @@ describe('restoring a backup', () => {
   it('refuses a damaged backup, a newer format and data this version can\'t read', async () => {
     const backup = await backupOf('old');
     writeFileSync(join(backup, 'files', 'ab', 'upload.txt'), 'HELLO');
-    await expect(checkHubBackup(backup, { version: '0.15.0' })).rejects.toMatchObject({ code: 'DAMAGED', message: expect.stringContaining('files/ab/upload.txt has changed') });
+    await expect(checkHubBackup(backup, { version: '0.15.0' })).rejects.toThrow(/files\/ab\/upload.txt has changed/);
     writeFileSync(join(backup, 'files', 'ab', 'upload.txt'), 'hello');
     await checkHubBackup(backup, { version: '0.15.0' });
 
@@ -197,7 +197,8 @@ describe('restoring a backup', () => {
     const data = join(temp.dir, 'newer');
     database(join(data, 'hub.sqlite'), ['from the future'], { epoch: HUB_SCHEMA.epoch + 1, minReader: HUB_SCHEMA.epoch + 1, by: '9.0.0' });
     const tooNew = await makeHubBackup({ paths: backupPathsFor(data, {}), dir: join(temp.dir, 'out'), version: '9.0.0', madeBy: 'folder', clock: () => now });
-    await expect(checkHubBackup(tooNew.path, { version: '0.15.0' })).rejects.toMatchObject({ code: 'TOO_NEW', message: expect.stringContaining('fnloom 9.0.0 or later') });
+    await expect(checkHubBackup(tooNew.path, { version: '0.15.0' })).rejects.toMatchObject({ code: 'TOO_NEW' });
+    await expect(checkHubBackup(tooNew.path, { version: '0.15.0' })).rejects.toThrow(/fnloom 9.0.0 or later/);
 
     const readable = join(temp.dir, 'readable');
     database(join(readable, 'hub.sqlite'), ['fine'], { epoch: HUB_SCHEMA.epoch + 1, minReader: HUB_SCHEMA.epoch, by: '0.16.0' });

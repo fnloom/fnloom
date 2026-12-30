@@ -47,8 +47,14 @@ function cli(env: Record<string, string>, stdin: readonly string[] = []): CliIo 
   };
 }
 
+/** The hub started last (a test that needs one fails without it). */
+function running(): Stack {
+  if (stack === undefined) throw new Error('no hub is running');
+  return stack;
+}
+
 async function titles(hub: Stack): Promise<string[]> {
-  return (await hub.admin.hub.call('sessions', { limit: 100 })).items.map((s) => s.title ?? '');
+  return (await hub.admin.hub.call('sessions', { limit: 100 })).items.map((s) => s.title);
 }
 
 let backup = '';
@@ -75,10 +81,11 @@ describe('fnloom backup and fnloom restore on a real hub', () => {
     backup = (made ?? '').replace(/^backed up to (.*) \(.*\) on the hub's machine$/, '$1');
     expect(backup.startsWith(join(DATA, 'backups'))).toBe(true);
     expect(io.warnings).toEqual([]);
-    const view: HubBackupsView = await (stack as Stack).admin.hub.call('hubBackups', {});
+    const hub = running();
+    const view: HubBackupsView = await hub.admin.hub.call('hubBackups', {});
     expect(view.backups[0]).toMatchObject({ path: backup, keys: 'sealed', database: 'included' });
     // made after the backup: not in it
-    await (stack as Stack).admin.hub.call('createSession', { title: 'after the backup' });
+    await hub.admin.hub.call('createSession', { title: 'after the backup' });
   }, 300_000);
 
   it('refuses to restore while the hub runs', async () => {

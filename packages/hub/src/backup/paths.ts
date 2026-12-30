@@ -30,7 +30,7 @@ export const LEFT_OUT = ['backups', 'logs', 'run', 'runtimes', 'updates', 'store
 
 /** Whether a name at the top of the data folder is one a backup leaves out, or what a restore set aside. */
 export function leftOut(name: string, db: string | undefined): boolean {
-  if ((LEFT_OUT as readonly string[]).includes(name)) return true;
+  if (LEFT_OUT.some((one) => one === name)) return true;
   if (/\.(replaced|restoring)-[0-9TZ-]+$/.test(name) || name.endsWith('.partial')) return true;
   // the database and its journal files (copied on their own, consistently)
   if (db !== undefined && (name === basename(db) || name.startsWith(`${basename(db)}-`))) return true;
