@@ -106,7 +106,7 @@ describe('webhook endpoints', () => {
     const made = await w.hooks.create({ name: 'Stripe' }, { id: ADA });
     const body = JSON.stringify({ type: 'invoice.paid', id: 'evt_1' });
     const res = await w.call(pathOf(made.url), {
-      body, headers: { 'content-type': 'application/json', 'user-agent': 'Stripe/1.0', 'stripe-signature': 't=1,v1=abc', authorization: 'Bearer nope', cookie: 'a=b', 'x-other': 'dropped' },
+      body, headers: { 'content-type': 'application/json', 'user-agent': 'Stripe/1.0', 'stripe-signature': 't=1,v1=abc', authorization: 'Bearer nope', cookie: 'a=b', 'x-gitlab-token': 'shared-secret', 'x-other': 'dropped' },
     });
     expect(res.status).toBe(202);
     const answer = await res.json() as { ok: boolean; event: string }; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the route's JSON answer

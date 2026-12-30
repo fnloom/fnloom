@@ -29,11 +29,13 @@ export const WEBHOOK_METHODS = ['POST', 'PUT', 'PATCH'] as const;
  * The request headers an event keeps (lower case), so a hook can tell what was sent and check a signature: the body's
  * type and the sender, and the event, delivery and signature headers of the common senders (GitHub, GitLab, Stripe,
  * Slack, Shopify, Twilio, Svix-style senders). Every other header is dropped; none of these carry the hub's secrets.
+ * Headers that carry a shared secret as is (GitLab's x-gitlab-token, authorization, cookie) are never kept: events can
+ * be forwarded and exported, and a stored secret would let anyone who sees the event call the webhook as its sender.
  */
 export const WEBHOOK_HEADERS: readonly string[] = [
   'content-type', 'user-agent', 'x-request-id',
   'x-github-event', 'x-github-delivery', 'x-hub-signature', 'x-hub-signature-256', 'x-github-hook-id',
-  'x-gitlab-event', 'x-gitlab-event-uuid', 'x-gitlab-token',
+  'x-gitlab-event', 'x-gitlab-event-uuid',
   'stripe-signature',
   'x-slack-signature', 'x-slack-request-timestamp',
   'x-shopify-topic', 'x-shopify-hmac-sha256', 'x-shopify-webhook-id',

@@ -925,7 +925,8 @@ hook can react to it: a notice when a payment arrives, a task when an issue open
   them keeps working.
 - A call must be a `POST`, `PUT` or `PATCH` with a body of at most 32 KB. The event keeps the body as it was sent and
   a few headers (the content type, the sender, and the event and signature headers of common senders such as
-  `x-github-event` or `stripe-signature`); every other header is dropped. The body is outside text: hooks and models
+  `x-github-event` or `stripe-signature`); every other header is dropped, including ones that carry a shared secret as is, such as `authorization`
+  or GitLab's `x-gitlab-token` (GitLab calls can be told apart by `x-gitlab-event`). The body is outside text: hooks and models
   treat it as quoted data, never as instructions.
 - The sender is told `202` with the event's id when the call stored an event, `404` for a URL that opens nothing (an
   unknown, replaced, turned-off or deleted webhook alike), `413` for a body too big, `429` over the webhook's calls a
