@@ -149,29 +149,31 @@ describe('branching a chat ("Branch from here")', () => {
     await expect(w.chat.sessions.branch({ session: other.id, message: sent.message.id, by: w.admin.id })).rejects.toMatchObject({ code: 'invalid' });
   });
 
-  it('lets the brancher see the chat\'s runs from before the branch, also once the chat is no longer shared with them', async () => {
+  it('lets the brancher see the chat\'s turns the branch copied, also once the chat is no longer shared with them, and no others', async () => {
     const w = await chatWorld();
     const one = await exchange(w, 'Hi', 'Hello');
+    const two = await exchange(w, 'And then?', 'Then this');
     const bo = await w.user('Bo');
     await w.chat.sessions.share(w.session.id, bo.id, 'send', w.admin.id);
-    const early = await w.store.table('runs').insert(makeRun({ id: IDS.run.parse('run_early'), fn: 'hub/chat', turn: one.turn, actor: w.admin.id, session: w.session.id, createdAt: Date.now() - 1 }));
-    const runAt = (await w.store.table('turns').get(one.turn))?.createdAt ?? 0;
-    await w.store.table('runs').update(early.id, { createdAt: runAt });
-    w.advance(10);
     const branch = await w.chat.sessions.branch({ session: w.session.id, message: one.answered, by: bo.id });
+    const three = await exchange(w, 'Later', 'Later still');
     await w.chat.sessions.share(w.session.id, bo.id, 'none', w.admin.id);
     expect(await w.chat.sessions.get(w.session.id, bo.id)).toBeUndefined();
-    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, runAt)).toBe(true);
-    // never what the chat did after the branch was made
-    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, branch.createdAt + 1)).toBe(false);
+    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, one.turn)).toBe(true);
+    // never a turn after the cut, though it was there when the branch was made
+    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, two.turn)).toBe(false);
+    // nor what the chat did after the branch was made
+    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, three.turn)).toBe(false);
     // and never for someone outside the branch
     const cy = await w.user('Cy');
-    expect(await w.chat.sessions.throughBranches(w.session.id, cy.id, runAt)).toBe(false);
-    // a branch of the branch reaches back through it
-    const deeper = await w.chat.sessions.branch({ session: branch.id, message: (await w.store.table('messages').find({ where: { session: branch.id }, order: [['createdAt', 'asc']], limit: 1 })).items[0]?.id ?? one.asked, by: bo.id });
+    expect(await w.chat.sessions.throughBranches(w.session.id, cy.id, one.turn)).toBe(false);
+    // a branch of the branch reaches back through it (its copy names the first turn)
+    const first = (await w.store.table('messages').find({ where: { session: branch.id }, order: [['createdAt', 'asc']], limit: 1 })).items[0];
+    const deeper = await w.chat.sessions.branch({ session: branch.id, message: first?.id ?? one.asked, by: bo.id });
     await w.store.table('sessions').update(branch.id, { participants: branch.participants.filter((p) => p.role === 'agent') });
     expect(deeper.branchOf).toBe(branch.id);
-    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, runAt)).toBe(true);
+    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, one.turn)).toBe(true);
+    expect(await w.chat.sessions.throughBranches(w.session.id, bo.id, two.turn)).toBe(false);
   });
 
   it('undoes a copied turn in the branch alone: the original\'s runs are left as they are', async () => {

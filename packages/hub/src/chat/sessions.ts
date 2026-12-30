@@ -7,7 +7,7 @@
 import {
   type BranchKeep, type ChatAccess, type MessageId, type Participant, type SessionShare,
   ACTIVE_RUN_STATUSES, IDS, describeChanges, SessionSummary, isUnsettled, mintId, patchInstances, type InstanceName, type ActorId, type ChatMessage, type Page, type Presence, type Priority, type PriorityRule, type QualifiedName,
-  type Run, type RunId, type Session, type Turn, type SessionControls, type SessionId, type SessionPatch, type SystemName, type Compact, type SessionListQuery, type MessageListQuery, type SessionControlAction, type Detail,
+  type Run, type RunId, type Session, type Turn, type TurnId, type SessionControls, type SessionId, type SessionPatch, type SystemName, type Compact, type SessionListQuery, type MessageListQuery, type SessionControlAction, type Detail,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import type { ChatDeps } from './deps.ts';
@@ -109,8 +109,8 @@ export class StoreSessionService implements SessionService {
     return branch;
   }
 
-  throughBranches(session: SessionId, viewer: ActorId, at: number): Promise<boolean> {
-    return seenThroughBranches(this.#deps.store, session, viewer, at);
+  throughBranches(session: SessionId, viewer: ActorId, turn: TurnId): Promise<boolean> {
+    return seenThroughBranches(this.#deps.store, session, viewer, turn);
   }
 
   async list(viewer: ActorId, query: Compact<SessionListQuery>): Promise<Page<SessionSummary>> {

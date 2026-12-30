@@ -284,7 +284,8 @@ turns here. Undoing a turn in a branch takes it out of the branch's conversation
 
 A branch is yours, even of a chat someone shared with you to send in; people it is shared with only to read can't
 branch it. It isn't shared with anyone until you share it, and it keeps the cards of the answers it copied, also if the
-chat it came from is deleted later. The session state systems keep for a chat is copied as it is now.
+chat it came from is deleted or no longer shared with you later. Only those cards: the branch never shows you anything
+else of the chat it came from. The session state systems keep for a chat is copied as it is now.
 
 ### Dictate
 

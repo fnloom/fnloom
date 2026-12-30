@@ -15,8 +15,8 @@
  * - **Session state** as it is now (systems keep no history of it to go back to).
  *
  * The copied messages keep their run cards: the runs stay the original chat's, readable from the branch for as long as
- * the branch lasts, also after the original is deleted or unshared (`throughBranches`), but never a run from after the
- * branch was made.
+ * the branch lasts, also after the original is deleted or unshared (`throughBranches`), but only the turns the branch
+ * copied: nothing after the cut, and nothing the original did later.
  */
 import { mintId, type ActorId, type BranchKeep, type ChatMessage, type Compaction, type CompactionId, type MessageId, type Session, type SessionId, type Turn, type TurnId } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -27,10 +27,8 @@ import { allRows } from '../store/rows.ts';
 /** Turn statuses still going: a turn being answered can't be branched through. */
 const GOING: ReadonlySet<Turn['status']> = new Set(['running', 'paused']);
 
-/** How many chats branched from one chat are looked through, per level, when reading a run through a branch. */
-const BRANCH_FAN = 50;
-/** How deep a run is looked up through branches of branches. */
-const BRANCH_DEPTH = 5;
+/** How many copies of one turn are looked through when reading its runs through a branch. */
+const COPIES_FAN = 100;
 
 /** What branching needs. */
 export type BranchDeps = Pick<ChatDeps, 'store' | 'clock' | 'random' | 'log'>;
@@ -158,22 +156,17 @@ export async function branchSession(deps: BranchDeps, input: { session: Session;
 }
 
 /**
- * Whether `viewer` sees something of `session` made at `at` through a branch of it: a chat branched from it (or from a
- * branch of it, a few levels down) that they are in, made after `at`. A branch's copied cards read the original's runs
- * this way, also once the original is deleted or no longer shared with them; nothing from after the branch is seen.
+ * Whether `viewer` sees turn `turn` of `session` (and its runs) through a branch: the turn was copied into a chat
+ * branched from it (or from a branch of it: `copyOf` always names the first turn) that they are in. A branch's copied
+ * cards read the original's runs this way, also once the original is deleted or no longer shared with them. Only the
+ * turns the branch holds are seen: none after its cut, and nothing the original did after the branch was made.
  */
-export async function seenThroughBranches(store: BranchDeps['store'], session: SessionId, viewer: ActorId, at: number): Promise<boolean> {
-  let level: SessionId[] = [session];
-  for (let depth = 0; depth < BRANCH_DEPTH && level.length > 0; depth += 1) {
-    const next: SessionId[] = [];
-    for (const from of level) {
-      const { items } = await store.table('sessions').find({ where: { branchOf: from, createdAt: { gte: at } }, limit: BRANCH_FAN });
-      for (const branch of items) {
-        if (participantOf(branch, viewer) !== undefined) { return true; }
-        next.push(branch.id);
-      }
-    }
-    level = next;
+export async function seenThroughBranches(store: BranchDeps['store'], session: SessionId, viewer: ActorId, turn: TurnId): Promise<boolean> {
+  const { items: copies } = await store.table('turns').find({ where: { copyOf: turn }, limit: COPIES_FAN });
+  for (const copy of copies) {
+    if (copy.session === undefined || copy.session === session) { continue; }
+    const branch = await store.table('sessions').get(copy.session);
+    if (branch?.branchOf !== undefined && participantOf(branch, viewer) !== undefined) { return true; }
   }
   return false;
 }

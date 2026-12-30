@@ -27,10 +27,11 @@ export interface SessionService {
    */
   branch(input: { session: SessionId; message: MessageId; keep?: BranchKeep | undefined; by: ActorId }): Promise<Session>;
   /**
-   * Whether `viewer` sees what `session` held at `at` through a chat branched from it that they are in (made after
-   * `at`): a branch's copied cards read the original's runs and turns this way.
+   * Whether `viewer` sees turn `turn` of `session` (and its runs) through a chat branched from it that they are in,
+   * which holds a copy of that turn: a branch's copied cards read the original's runs and turns this way, and nothing
+   * of the original the branch does not hold.
    */
-  throughBranches(session: SessionId, viewer: ActorId, at: number): Promise<boolean>;
+  throughBranches(session: SessionId, viewer: ActorId, turn: TurnId): Promise<boolean>;
   list(viewer: ActorId, query: Compact<SessionListQuery>): Promise<Page<SessionSummary>>;
   /**
    * Change a session. `notify` is the choice of `by` alone; everything else needs `by` to own the session. An

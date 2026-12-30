@@ -91,15 +91,15 @@ export async function visibleSession(hub: Pick<HubServices, 'chat'>, session: Se
 }
 
 /**
- * Whether the person may see what happened in a session (or, outside a session, what they started). Something made at
- * `createdAt` in a chat they don't see is still theirs to see through a branch of that chat they are in, made after it
- * (a branch's copied cards).
+ * Whether the person may see what happened in a session (or, outside a session, what they started). A turn (and its
+ * runs) of a chat they don't see is still theirs to see when a branch of that chat they are in holds a copy of that
+ * turn (a branch's copied cards); nothing else of that chat is.
  */
-export async function mayView(hub: Pick<HubServices, 'chat'>, user: Viewer, where: { session?: SessionId | undefined; actor: string; createdAt?: number | undefined }): Promise<boolean> {
+export async function mayView(hub: Pick<HubServices, 'chat'>, user: Viewer, where: { session?: SessionId | undefined; actor: string; turn?: TurnId | undefined }): Promise<boolean> {
   if (user.role === 'admin') { return true; }
   if (where.session !== undefined) {
     if ((await hub.chat.sessions.get(where.session, user.id)) !== undefined) { return true; }
-    return where.createdAt !== undefined && hub.chat.sessions.throughBranches(where.session, user.id, where.createdAt);
+    return where.turn !== undefined && hub.chat.sessions.throughBranches(where.session, user.id, where.turn);
   }
   return where.actor === user.id;
 }
@@ -126,7 +126,7 @@ export async function refuseChatViewer(hub: Pick<HubServices, 'store'>, session:
 /** A turn the person may see, or 404. */
 export async function visibleTurn(hub: Pick<HubServices, 'chat' | 'store'>, turn: TurnId, user: Viewer): Promise<Turn> {
   const found = await hub.store.table('turns').get(turn);
-  if (found === undefined || !(await mayView(hub, user, found))) { throw reject(404, 'TURN_NOT_FOUND', 'no such turn'); }
+  if (found === undefined || !(await mayView(hub, user, { session: found.session, actor: found.actor, turn: found.id }))) { throw reject(404, 'TURN_NOT_FOUND', 'no such turn'); }
   return found;
 }
 

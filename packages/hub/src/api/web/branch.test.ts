@@ -1,9 +1,9 @@
 /**
  * "Branch from here" on the web API: `branchSession` hands the chat module a chat the person sees, and a branch's copied
- * cards read the original chat's runs through the branch (`mayView`), never one made after it.
+ * cards read the original chat's runs through the branch (`mayView`): only the runs of the turns the branch copied.
  */
 import { describe, expect, it } from 'vitest';
-import { IDS, mintId, MessageId, QualifiedName, SessionId, type ActorId, type Session, type Tokens } from '@fnloom/core';
+import { IDS, mintId, MessageId, QualifiedName, SessionId, type ActorId, type Session, type Tokens, type TurnId } from '@fnloom/core';
 import { ScryptHasher } from '../hash.ts';
 import { rig, severalPeople, testSettings, webRig } from '../testing/rig.ts';
 import { makeRun } from '../../chat/testing.ts';
@@ -35,17 +35,20 @@ describe('branching on the web API', () => {
     await expect(web.client.call('branchSession', { session: SessionId.parse('ses_none'), message }, web.as(tokens))).rejects.toMatchObject({ status: 404 });
   });
 
-  it('shows a member a run of a chat they no longer see through their branch of it, made before the branch', async () => {
-    const seen: Array<{ session: SessionId; viewer: ActorId; at: number }> = [];
-    const early = makeRun({ id: IDS.run.parse('run_early'), fn: 'hub/chat', turn: IDS.turn.parse('trn_1'), session: chatId, actor: mintId('actor'), createdAt: 100 });
-    const late = makeRun({ id: IDS.run.parse('run_late'), fn: 'hub/chat', turn: IDS.turn.parse('trn_1'), session: chatId, actor: mintId('actor'), createdAt: 900 });
+  it('shows a member a run of a chat they no longer see through their branch of it, only a run of a turn the branch copied', async () => {
+    const seen: Array<{ session: SessionId; viewer: ActorId; turn: TurnId }> = [];
+    const copied = IDS.turn.parse('trn_copied');
+    const after = IDS.turn.parse('trn_after');
+    const early = makeRun({ id: IDS.run.parse('run_early'), fn: 'hub/chat', turn: copied, session: chatId, actor: mintId('actor'), createdAt: 100 });
+    // made before the branch, but in a turn after its cut
+    const late = makeRun({ id: IDS.run.parse('run_late'), fn: 'hub/chat', turn: after, session: chatId, actor: mintId('actor'), createdAt: 100 });
     const r = await rig({
       chat: {
         sessions: {
           // the member is no longer in the chat
           get: () => Promise.resolve(undefined),
-          // their branch was made at 500
-          throughBranches: (session, viewer, at) => { seen.push({ session, viewer, at }); return Promise.resolve(at <= 500); },
+          // their branch holds a copy of the first turn only
+          throughBranches: (session, viewer, turn) => { seen.push({ session, viewer, turn }); return Promise.resolve(turn === copied); },
         },
       },
       execution: { runs: { get: (id) => Promise.resolve(id === early.id ? early : id === late.id ? late : undefined) } },
@@ -58,6 +61,6 @@ describe('branching on the web API', () => {
     const member: Tokens = await web.client.call('signIn', { email: 'mem@example.com', password: 'member password' });
     expect((await web.client.call('run', { run: early.id }, web.as(member))).id).toBe(early.id);
     await expect(web.client.call('run', { run: late.id }, web.as(member))).rejects.toMatchObject({ status: 404 });
-    expect(seen).toEqual([{ session: chatId, viewer: id, at: 100 }, { session: chatId, viewer: id, at: 900 }]);
+    expect(seen).toEqual([{ session: chatId, viewer: id, turn: copied }, { session: chatId, viewer: id, turn: after }]);
   });
 });

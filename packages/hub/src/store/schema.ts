@@ -73,12 +73,12 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   access: [['scoped']],
   // the background job's and Review's selections (`store/derived.ts`)
   context: [['system'], ['updatedAt'], ['wantsMetadata', 'updatedAt'], ['wantsCheck', 'updatedAt'], ['inReview'], ['group'], ['owner']],
-  // and the chats branched from one (`Session.branchOf`), which read its runs (`throughBranches`)
-  sessions: [['owner', 'updatedAt'], ['updatedAt'], ['forkOf'], ['branchOf', 'createdAt']],
+  sessions: [['owner', 'updatedAt'], ['updatedAt'], ['forkOf']],
   sessionShares: [['user']],
   messages: [['session', 'createdAt'], ['turn']],
   // and a turn's subagents' turns (`Turn.parentTurn`: the ledger counts their calls and tokens against the calling turn)
-  turns: [['session', 'createdAt'], ['status'], ['parentTurn']],
+  // and a turn's copies in branches (`Turn.copyOf`: a branch reads the copied turn's runs, `throughBranches`)
+  turns: [['session', 'createdAt'], ['status'], ['parentTurn'], ['copyOf']],
   compactions: [['session', 'createdAt']],
   // and the runs list newest first, all or a person's own
   runs: [['createdAt'], ['actor', 'createdAt'], ['turn', 'createdAt'], ['parent'], ['root'], ['session', 'createdAt'], ['status'], ['fn', 'createdAt']],
