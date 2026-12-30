@@ -65,13 +65,16 @@ interface PersonLink {
 
 /**
  * Signs a person's link with their connection's credentials. Refused OAuth tokens are refreshed and handed to the hub
- * through the newest run on the link (`update`), which is also told when they can't be.
+ * through the newest run on the link (`update`), which is also told when they can't be. One refresh at a time: calls
+ * refused together share it (a rotated refresh token is spent once), and a call refused with credentials already
+ * replaced just tries the new ones.
  */
 class PersonSigner implements Signer {
   credentials: RemoteCredentials;
   link: ServerLink | undefined;
   update: CallingRun['updateConnection'] | undefined;
   readonly #oauth: OAuthSignIn | undefined;
+  #refreshing: Promise<boolean> | undefined;
 
   constructor(credentials: RemoteCredentials, oauth: OAuthSignIn | undefined) {
     this.credentials = credentials;
@@ -80,7 +83,13 @@ class PersonSigner implements Signer {
 
   headers(): Promise<Record<string, string>> { return Promise.resolve(credentialHeaders(this.credentials)); }
 
-  async refresh(): Promise<boolean> {
+  refresh(sent?: Readonly<Record<string, string>>): Promise<boolean> {
+    if (sent !== undefined && !sameHeaders(sent, credentialHeaders(this.credentials))) { return Promise.resolve(true); }
+    this.#refreshing ??= this.#refresh().finally(() => { this.#refreshing = undefined; });
+    return this.#refreshing;
+  }
+
+  async #refresh(): Promise<boolean> {
     const fresh = await this.#oauth?.refresh(this.credentials);
     if (fresh === undefined) {
       if ('accessToken' in this.credentials) { await this.#tell({ expired: 'The server refused the sign-in and it could not be renewed: sign in again.' }); }
@@ -97,6 +106,12 @@ class PersonSigner implements Signer {
   }
 
   refused(): void { this.link?.credentialsRefused(); }
+}
+
+/** Whether two sets of request headers are the same. */
+function sameHeaders(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 /** The text of a server answer that failed, for a run's failure. */
