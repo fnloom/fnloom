@@ -20,7 +20,7 @@ function rig(more: Partial<InstrumentDeps> = {}) {
   const state = { now: 1_000_000, size: 3, dead: 2, deadCalls: 0 };
   const queue = {
     size: () => Promise.resolve(state.size),
-    dead: (limit?: number) => { state.deadCalls += 1; return Promise.resolve(Array.from({ length: Math.min(state.dead, limit ?? 100) }, (_, id) => ({ id, body: '', error: 'x', at: 0 }))); },
+    dead: (limit?: number) => { state.deadCalls += 1; return Promise.resolve(Array.from({ length: Math.min(state.dead, limit ?? 100) }, (_, id) => ({ id: String(id), body: '', error: 'x', at: 0 }))); },
     deadCount: () => Promise.resolve(state.dead),
   };
   const stop = instrumentHub(telemetry, { bus, queue: () => queue, clock: () => state.now, version: '9.9.9', hubFns: new Set(['hub/chat']), ...more });
@@ -76,7 +76,7 @@ describe('instrumentHub', () => {
     let read = 0;
     instrumentHub(telemetry, {
       bus: new MemoryEventBus(() => undefined), clock: () => 0, version: '1', hubFns: new Set(),
-      queue: () => ({ size: () => Promise.resolve(0), dead: (limit?: number) => { read = limit ?? 0; return Promise.resolve([{ id: 1, body: '', error: '', at: 0 }]); } }),
+      queue: () => ({ size: () => Promise.resolve(0), dead: (limit?: number) => { read = limit ?? 0; return Promise.resolve([{ id: '1', body: '', error: '', at: 0 }]); } }),
     });
     expect(await telemetry.registry.render()).toContain('fnloom_queue_dead_letters{queue="work"} 1');
     expect(read).toBe(1000);
