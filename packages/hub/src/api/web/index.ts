@@ -56,6 +56,8 @@ import { chatViewPlugin } from './chat-view.ts';
 import { httpsPlugin } from './https.ts';
 import { updateInfoPlugin, updatesPlugin } from '../../updates/api.ts';
 import type { UpdateService } from '../../updates/service.ts';
+import { backupsPlugin } from '../../backup/api.ts';
+import type { HubBackups } from '../../backup/service.ts';
 import { workersPlugin } from './workers.ts';
 import { llmFnsPlugin } from './llm-fns.ts';
 import { vaultPlugin } from './vault.ts';
@@ -76,6 +78,8 @@ export interface WebPluginOptions extends AuthPluginOptions {
   readonly extensions?: () => readonly ExtensionView[];
   /** Updates on this hub (`updates/service.ts`); absent (tests), its calls answer that updates aren't available here. */
   readonly updates?: () => UpdateService;
+  /** Whole-hub backups (`backup/service.ts`); absent (tests), its calls answer that backups aren't available here. */
+  readonly backups?: () => HubBackups;
   /** Settings › License (`extensions/hub-license.ts`); absent (tests), its calls answer that it isn't available here. */
   readonly hubLicense?: HubLicenseParts;
   /** Browse systems (`marketplace/install.ts`); absent (tests), its calls answer that the marketplace isn't available here. */
@@ -179,6 +183,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     httpsPlugin(hub, systems),
     updatesPlugin(options.updates ?? (() => { throw reject(503, 'NO_UPDATES', 'Updates are not available on this hub.'); }), systems),
     updateInfoPlugin(options.updates ?? (() => { throw reject(503, 'NO_UPDATES', 'Updates are not available on this hub.'); }), auth),
+    backupsPlugin(options.backups ?? (() => { throw reject(503, 'NO_BACKUPS', 'Backups are not available on this hub.'); }), systems),
     workersPlugin(hub, systems),
     hubLicensePlugin(() => options.hubLicense ?? (() => { throw reject(503, 'NO_LICENSE_PLACE', 'Settings › License isn’t available on this hub.'); })(), systems),
     marketplacePlugin(options.marketplace ?? (() => { throw reject(503, 'NO_MARKETPLACE', 'The marketplace isn’t available on this hub.'); }), systems),

@@ -25,6 +25,8 @@ import { SqliteTextIndex, createTextTables } from './text.ts';
 import { SqliteVectorIndex, createVectorTables } from './vectors.ts';
 import { ReadThread, ReadThreadError } from './read-thread.ts';
 import { during } from '../metrics/loop.ts';
+import { VectorReader } from './vector-thread.ts';
+import { copySqlite } from './copy-thread.ts';
 import { sqliteUpdateSql } from './update-sql.ts';
 
 export { SQLITE_SQL };
@@ -82,12 +84,13 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
     // a lot since, each from a bounded sample of its indexes (about 0.3 s for a million rows with five indexes the
     // first time; nothing when they are current)
     optimize: () => rootScope.exclusive(() => { database.exec(`PRAGMA analysis_limit = ${ANALYSIS_LIMIT}; PRAGMA optimize = 0x10002;`); }),
-    // a consistent copy while the hub runs: `VACUUM INTO` reads one snapshot and never blocks readers (an in-memory
-    // database has none to keep)
+    // a consistent copy while the hub runs: `VACUUM INTO` on a read-only connection in a thread of its own reads one
+    // snapshot of what was committed, beside the writer, and leaves the event loop free (an in-memory database has
+    // none to keep)
     ...(onDisk ? {
       backup: async (file: string) => {
         mkdirSync(dirname(file), { recursive: true });
-        await rootScope.exclusive(() => { database.prepare('VACUUM INTO ?').run(file); });
+        await copySqlite(options.file, file, tuning.FNLOOM_DB_BUSY_TIMEOUT);
       },
     } : {}),
     ...(onDisk ? {

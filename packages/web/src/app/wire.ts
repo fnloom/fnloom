@@ -25,6 +25,7 @@ import { ChatGPTPlanStore } from '../state/chatgpt-plan.ts';
 import { NoticesStore } from '../state/notices.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
+import { BackupsStore } from '../state/backups.ts';
 import { LicenseStore } from '../state/license.ts';
 import { MarketplaceStore } from '../admin/state/marketplace.ts';
 import { BrowserInstall, InstallStore } from '../state/install.ts';
@@ -175,6 +176,7 @@ export function createStores(win: Window): Stores {
     install: new InstallStore(new BrowserInstall(win)),
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),
+    backups: new BackupsStore(api.backups),
     license: new LicenseStore(api.license),
     marketplace: new MarketplaceStore(api.marketplace),
     guide: new GuideStore(api.guide, () => session.user.value?.role === 'admin'),

@@ -1029,6 +1029,18 @@ version before.
 
 Installing needs a hub run by `fnloom start` or the desktop app; elsewhere the page can check but not install.
 
+## Back up your hub
+
+**Settings › Updates › Backups** (admins) backs up the whole hub while you keep using it: chats, context, records,
+settings and people, the Vault's keys, uploaded files, installed systems and their data. **Back up now** shows how far
+it has got and lists the backups kept (the newest 5). Turn on **Seal the keys with a passphrase** so a copy that goes
+astray can't open your Vault; putting it back then needs the passphrase. Copy backups to another disk or computer to be
+safe from this one failing.
+
+To put one back, stop fnloom and run `fnloom restore <backup folder>`; what was there is kept beside it, not deleted.
+From a terminal, `fnloom backup` makes one too. [Installing and running it](install.md#backing-up-and-restoring) has
+the details.
+
 ## fnloom Pro and Enterprise
 
 Everything on this page comes with every hub. Where a feature fnloom Pro or Enterprise adds would be, the app shows a

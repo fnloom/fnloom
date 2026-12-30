@@ -90,6 +90,12 @@ export const COMMAND_LIST: readonly CommandEntry[] = [
   { path: ['reset-password'], usage: '[--email <email>] [--data <dir>] [--password -]',
     summary: 'Set a new password for the hub’s owner (or --email someone) when it is lost, from its data folder; their devices are signed out.',
     load: async () => (await import('./commands/reset-password.ts')).resetPasswordCommand },
+  { path: ['backup'], usage: '[--to <dir>] [--passphrase -] [--data <dir>]',
+    summary: 'Back up the whole hub (database, keys, files, systems and their stores) while it runs, or a stopped hub’s folder with --data.',
+    load: async () => (await import('./commands/backup.ts')).backupCommand },
+  { path: ['restore'], usage: '<backup folder> [--data <dir>] [--passphrase -] [--force]',
+    summary: 'Put a backup back onto a stopped hub (what is there now is moved aside, not deleted).',
+    load: async () => (await import('./commands/backup.ts')).restoreCommand },
 ];
 
 /** A command's call as people type it: `harness system build [dir] [--skip-typecheck]`. */

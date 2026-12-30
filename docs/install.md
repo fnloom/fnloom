@@ -627,6 +627,42 @@ nothing about your hub or its license, and offline everything keeps working with
 | `FNLOOM_LICENSE_KEYS` | none | more license issuers to trust (their public keys, comma-separated); trust one only as fully as fnloom.com |
 | `FNLOOM_LICENSE_REVOCATIONS` | `true` | `false` never fetches the list of licenses taken back |
 
+## Backing up and restoring
+
+A backup holds everything your hub needs to start again, on this computer or another one: its database (chats, runs,
+context, records, settings, people), its keys (`keys.json`, which open the Vault and the secrets saved in it), uploaded
+files, installed systems, the stores of systems placed on the hub, and the rest of the data folder (its certificates,
+licensed extensions, workers, and what systems keep on this computer). It leaves out what fnloom makes again or doesn't
+need: logs, downloaded updates and runtimes, the copies made before updates, and other backups.
+
+- **Back up while it runs.** In the app: **Settings › Updates › Backups**, **Back up now** (admins; the owner on a
+  personal hub). From a terminal: `fnloom backup`. fnloom keeps working meanwhile: the database and each store are
+  copied as they were at one moment, beside what is being written, and the page (or the terminal) shows how far it has
+  got. Each backup is a folder `fnloom-backup-<time>` in `backups` in your data folder (`FNLOOM_BACKUP_DIR` puts them
+  elsewhere: another disk keeps them safe from this one failing). The newest 5 are kept (`FNLOOM_HUB_BACKUP_KEEP`).
+  `fnloom backup --to <folder>` also copies the new one into a folder of your own when the hub runs on this computer.
+- **Seal the keys.** A backup with the keys in it opens your Vault for whoever has it. Turn on **Seal the keys with a
+  passphrase** (or `fnloom backup --passphrase -`, which reads it from the terminal's input, or set
+  `FNLOOM_BACKUP_PASSPHRASE`), and the keys are sealed with it: putting the backup back then needs the passphrase,
+  and without it the secrets saved in the Vault can't be opened. Keys you give fnloom in its environment
+  (`FNLOOM_SECRET_KEY` and the like) aren't in a backup: keep them with it yourself.
+- **A stopped hub.** `fnloom backup --data <folder>` backs up a data folder directly, with no hub running.
+- **Put one back.** Stop fnloom, then `fnloom restore <backup folder>` (`--data <folder>` for a data folder other
+  than `~/.fnloom`; `--passphrase -` for a sealed one), and start fnloom again. Before it changes anything it checks
+  every file against the backup's checksums, that this version of fnloom can read its data, that the passphrase opens
+  its keys, and that no hub is running on the folder. What is there now is moved aside (`hub.sqlite.replaced-<time>`,
+  `files.replaced-<time>`, ...), never deleted: remove it once the restored hub works. A backup from an older version
+  is updated when the hub starts, as any update is (a copy of the database is made first). One from a newer version is
+  put back only if this version can read its data; otherwise it says which version to install.
+- A hub whose database is Postgres (fnloom Enterprise) backs up everything else; the database is backed up by your own
+  database backups, and the page says so.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `FNLOOM_BACKUP_DIR` | `<data>/backups` | where whole-hub backups go |
+| `FNLOOM_HUB_BACKUP_KEEP` | `5` | how many of them the hub keeps; it removes older ones it made after each new one |
+| `FNLOOM_BACKUP_PASSPHRASE` | none | for `fnloom backup` and `fnloom restore`: the passphrase that seals and opens the keys |
+
 ## Updating and removing
 
 - Update from the app: **Settings › Updates** (admins; the owner on a personal hub). fnloom checks fnloom.com for new
@@ -660,10 +696,11 @@ nothing about your hub or its license, and offline everything keeps working with
   (`--json` for CI; exit code 1 when it wouldn't work, 2 for warnings with `--strict`).
 - Update by hand: stop it (Ctrl+C), `npm install -g fnloom@latest`, start it again. Your data folder stays as it is.
   A version updated from the app stays in use only while it is newer than the one you installed.
-- Backups: the first time a new version starts, fnloom copies its database into `backups` in your data folder
+- Copies before updates: the first time a new version starts, fnloom copies its database into `backups` in your data folder
   (`hub-<old version>-to-<new version>-<time>.sqlite`) before it changes anything. It keeps the newest 3 copies, and any
   from the last 14 days (`FNLOOM_BACKUP_KEEP`, `FNLOOM_BACKUP_DAYS`; `FNLOOM_BACKUPS=false` turns it off). To go back,
-  stop fnloom, install the version you had, and put the copy in place of `hub.sqlite`.
+  stop fnloom, install the version you had, and put the copy in place of `hub.sqlite`. These copies hold the database
+  only; for everything (keys, files, systems), see [Backing up and restoring](#backing-up-and-restoring).
 - An older version won't start on data a newer one has changed in a way it can't read: it says which version changed
   it, so you can start that one or put a backup back.
 - Two copies of fnloom can share one data folder (as an update will, briefly, when the new version starts beside the old

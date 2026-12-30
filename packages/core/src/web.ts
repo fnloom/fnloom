@@ -23,6 +23,7 @@ import { HttpsView, PhoneSignInMade } from './https.ts';
 import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
 import { SubagentView } from './subagent.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
+import { HubBackupsView, MakeHubBackup } from './backups.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
@@ -1984,6 +1985,19 @@ export const updatesSlice = spec({
 });
 
 /**
+ * Whole-hub backups (admins; the owner on a personal hub): Settings › Updates › Backups and `fnloom backup`. A backup
+ * is made by the hub while it runs, into its backups folder; putting one back is `fnloom restore`, on a stopped hub.
+ */
+export const backupsSlice = spec({
+  endpoints: use(tel, hubAuth, adminOnly).group({
+    /** The backups this hub made (newest first), the one being made, and where they go. */
+    hubBackups: { body: z.object({}), response: HubBackupsView, ws: 'hubBackups' },
+    /** Start a backup now (one at a time); the view shows it under way. */
+    makeHubBackup: { body: MakeHubBackup, response: HubBackupsView, ws: 'makeHubBackup' },
+  }),
+});
+
+/**
  * What anyone signed in may ask about updates (the chat fns `hub/update_status` and `hub/update_notes` read these):
  * the version, an update under way, and release notes. What was found and what is left to do are for admins.
  */
@@ -2108,7 +2122,7 @@ export type HubWebSlices = readonly [
   typeof compactionSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof calendarSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
-  typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
+  typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice, typeof backupsSlice,
   typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice, typeof modelVisibilitySlice, typeof guideSlice,
   typeof hubEventsSlice, typeof chatgptPlanSlice,
 ];
@@ -2123,7 +2137,7 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
+  extensionsSlice, updatesSlice, backupsSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
   hubEventsSlice, chatgptPlanSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

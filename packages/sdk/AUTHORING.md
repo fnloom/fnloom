@@ -18066,6 +18066,8 @@ Every command, read from the CLI itself:
 | `harness system check --against <version> [folder] [--json] [--strict]` | Check a system folder against a fnloom release with that release’s own checker (no hub needed). |
 | `harness updates mirror --to <folder> [--channel stable\|beta] [--platforms linux-x64,win32-x64] [--since <version>] [--from <url>]` | Copy fnloom’s update files (checked against the release keys) into a folder hubs can update from. |
 | `harness reset-password [--email <email>] [--data <dir>] [--password -]` | Set a new password for the hub’s owner (or --email someone) when it is lost, from its data folder; their devices are signed out. |
+| `harness backup [--to <dir>] [--passphrase -] [--data <dir>]` | Back up the whole hub (database, keys, files, systems and their stores) while it runs, or a stopped hub’s folder with --data. |
+| `harness restore <backup folder> [--data <dir>] [--passphrase -] [--force]` | Put a backup back onto a stopped hub (what is there now is moved aside, not deleted). |
 
 `harness system new` fills the name in everywhere the template has `template`: as is in strings and paths, in camel
 case in identifiers (`templateEnv` becomes `notesDbEnv`) and Pascal case in type names (`TemplateDeps` becomes

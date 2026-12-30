@@ -19,6 +19,7 @@ import type { ChatGPTPlanStore } from './chatgpt-plan.ts';
 import type { NoticesStore } from './notices.ts';
 import type { HttpsStore } from './https.ts';
 import type { UpdatesStore } from './updates.ts';
+import type { BackupsStore } from './backups.ts';
 import type { LicenseStore } from './license.ts';
 import type { MarketplaceStore } from '../admin/state/marketplace.ts';
 import type { GuideStore } from '../guide/state/guide.ts';
@@ -83,6 +84,8 @@ export interface Stores {
   readonly https: HttpsStore;
   /** Settings › Updates. */
   readonly updates: UpdatesStore;
+  /** Settings › Updates › Backups. */
+  readonly backups: BackupsStore;
   /** Settings › License. */
   readonly license: LicenseStore;
   /** Browse systems (admins): the marketplace's listings and installing one. */

@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-76 endpoints a system calls on the hub, 55 the hub calls on a system.
+79 endpoints a system calls on the hub, 55 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -114,8 +114,11 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `records` (`rq`) | linked system; capability `data` | `RecordQuery` | `RecordPage` | The data system (`data.ts`), as the run's person (`run`), or as the system outside a run. Capability `data`. |
 | `record` (`rg`) | linked system; capability `data` | `RecordGet` | `{ record?: DataRecord }` | Body: Get one record. |
 | `recordTable` (`rtb`) | linked system; capability `data` | `RecordTableQuery` | `ResultTable` | Body: The same records as a `ResultTable` (`hub/records_table`), which widgets and the result view draw: one column per top-level field of the type, then `id` with `ref` set to the type, so actions find each row's record. |
-| `saveRecord` (`rsv`) | linked system; capability `data` | `RecordSave` | `DataRecord` | Body: Add a record (no `id`) or replace one; for a `value` type there is one record and `id` is left out. `expect` makes the save fail when the record moved on past that version (two people editing at once). |
+| `saveRecord` (`rsv`) | linked system; capability `data` | `RecordSave` | `DataRecord` | Body: Add a record (no `id`) or replace one; for a `value` type there is one record and `id` is left out. `expect` makes the save fail when the record moved on past that version (two people editing at once): `RECORD_MOVED_ON`. |
 | `removeRecord` (`rrm`) | linked system; capability `data` | `RecordRemove` | `{ removed: boolean }` | Body: Remove a record; its versions stay. |
+| `recordsGet` (`rgx`) | linked system; capability `data` | `RecordsGet` | `{ records: DataRecord[] }` | The same, for many records of one type in one call (hub feature `dataBatch`): the records found (the rest are gone or not the asker's), each save's outcome in order (one refused leaves the others done), and the ids removed. |
+| `recordsSave` (`rsx`) | linked system; capability `data` | `RecordsSave` | `RecordsSaved` | Body: Several saves of records of one type, in one call. Each is its own save: one refused leaves the others done. |
+| `recordsRemove` (`rrx`) | linked system; capability `data` | `RecordsRemove` | `{ removed: RecordId[] }` | Body: Remove several records of one type, in one call; the answer names the ones that were there. |
 | `vaultRead` (`vr`) | linked system; capability `vault` | `VaultReadRequest` | `VaultReadAnswer` | Capability `vault`: entries' values for a run's person (theirs, a group's, else the shared one), or outside a run the shared values of the entries `grants.vault` names. A name outside the grant (and the run's fn's needs), an entry the person may not use, or a secret for a `host` not on its hosts is refused before anything is read, and recorded. |
 | `storeOpen` (`sto`) | linked system | `{}` | `{ bytes: number }` | Open the instance's store on the hub (its file is made the first time); answers once it is open. |
 | `storeRun` (`stq`) | linked system | `StoreStatement` | `StoreResult` | Run one compiled statement on the instance's store: alone (waiting for an open transaction to end), or inside its transaction when `lease` is given (which renews the lease). Refused: ATTACH, DETACH, load_extension, VACUUM, transaction statements, and pragmas outside a small allowed list. |
@@ -752,7 +755,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-445 endpoints and 4 event channels; 185 endpoints are for admins only, and 134 are also hub fns.
+447 endpoints and 4 event channels; 187 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1413,6 +1416,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `updateActionDone` | POST | signed in, admin | `{ id: string, skip?: boolean }` | `UpdatesView` |  | Mark a required action done, or skip one that doesn't block. |
 | `rollbackUpdate` | POST | signed in, admin | `{}` | `UpdatesView` |  | Go back to the version before (a short stop). |
 | `restoreUpdateBackup` | POST | signed in, admin | `{}` | `UpdatesView` |  | Put back the copy of the data made before the update that brought this version, and go back to the version before it (when going back alone is refused). |
+
+### `backups`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `hubBackups` | POST | signed in, admin | `{}` | `HubBackupsView` |  | The backups this hub made (newest first), the one being made, and where they go. |
+| `makeHubBackup` | POST | signed in, admin | `MakeHubBackup` | `HubBackupsView` |  | Start a backup now (one at a time); the view shows it under way. |
 
 ### `workers`
 

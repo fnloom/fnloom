@@ -29,7 +29,7 @@ import {
 } from '@fnloom/core';
 import { z } from 'zod';
 import { hub, wireType } from '@fnloom/sdk';
-import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, PlanApproveArgs, PlanKnobArgs, QualifiedName, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
+import { type ChatGPTPlanView, type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, PlanApproveArgs, PlanKnobArgs, QualifiedName, SystemName, type HttpsView, type HubBackupEntry, type HubBackupsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -469,6 +469,30 @@ export function mockHub(options: MockHubOptions): MockHub {
   // the models page's search settings (who filters search hits, the text and image embedders): the admin pages' test double
   const searching = fakeAdminApi();
   // hub events: the catalog, a morning's log with a cause chain, consumers and settings; a new event on the tail now and then
+  // whole-hub backups: two made before, and one being made (about six seconds) once asked
+  const backupState: { kept: HubBackupEntry[]; making: { startedAt: number; sealed: boolean } | undefined } = {
+    kept: [
+      { name: 'fnloom-backup-20261228T021500000Z-a1b2c3', path: '/home/ada/.fnloom/backups/fnloom-backup-20261228T021500000Z-a1b2c3', madeAt: NOW - 86_400_000, version: '0.0.0-mock', bytes: 182_452_224, keys: 'sealed', database: 'included' },
+      { name: 'fnloom-backup-20261221T021500000Z-d4e5f6', path: '/home/ada/.fnloom/backups/fnloom-backup-20261221T021500000Z-d4e5f6', madeAt: NOW - 8 * 86_400_000, version: '0.0.0-mock', bytes: 175_112_192, keys: 'plain', database: 'included' },
+    ],
+    making: undefined,
+  };
+  const backupsView = (): HubBackupsView => {
+    const making = backupState.making;
+    const total = 190_840_832;
+    if (making !== undefined && Date.now() - making.startedAt >= 6_000) {
+      const at = Date.now();
+      const made: HubBackupEntry = { name: `fnloom-backup-${new Date(at).toISOString().replace(/[-:.]/g, '')}-0a0b0c`, path: '/home/ada/.fnloom/backups/fnloom-backup-new', madeAt: at, version: '0.0.0-mock', bytes: total, keys: making.sealed ? 'sealed' : 'plain', database: 'included' };
+      backupState.kept = [made, ...backupState.kept].slice(0, 5);
+      backupState.making = undefined;
+    }
+    const now = backupState.making;
+    const done = now === undefined ? 0 : Math.min(total, Math.round(total * (Date.now() - now.startedAt) / 6_000));
+    return {
+      folder: '/home/ada/.fnloom/backups', keep: 5, backups: backupState.kept, databaseExternal: false,
+      ...(now === undefined ? {} : { current: { startedAt: now.startedAt, by: owner(), step: done < total / 3 ? 'Copying the database' : 'Copying files', done, total } }),
+    };
+  };
   const events = mockEvents(() => Date.now());
   /** The admin's other signed-in devices (Settings › Account), as the hub lists them: the last seen first; each sign-in starts them again. */
   const seedDevices = () => [
@@ -1054,6 +1078,9 @@ export function mockHub(options: MockHubOptions): MockHub {
       guideFacts: () => (state.guideFresh ? freshFacts() : mockGuideFacts(state.guideInstalled, (system) => reviews.stage(system), state.guideMachine)),
       myGuide: () => state.guide,
       setMyGuide: ({ data }) => { state.guide = data; return data; },
+      // Settings › Updates › Backups: two kept, and one made over about six seconds when asked
+      hubBackups: () => backupsView(),
+      makeHubBackup: ({ data }) => { backupState.making = { startedAt: Date.now(), sealed: data.passphrase !== undefined }; return backupsView(); },
     }));
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
@@ -1081,7 +1108,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'searchDecisions', 'setSearchDecision', 'imageEmbedding', 'setImageEmbedding', 'embedder', 'setEmbedder',
     'vaultList', 'vaultGet', 'vaultDeclare', 'vaultSet', 'vaultClear', 'vaultShare', 'vaultHostDecide', 'vaultRemove', 'vaultUses', 'vaultReveal', 'vaultFnNeeds',
     'dataSets', 'records', 'recordTable', 'record', 'saveRecord', 'updateRecord', 'removeRecord', 'recordVersions', 'rowActions', 'itemVersions',
-    'eventLog', 'eventGet', 'eventSearch', 'eventTypes', 'hookRules', 'eventCatalog', 'setEventSettings', 'setSystemEvents', 'eventCounts', 'eventConsumers', 'setConsumerPersonal', 'eventsSettings', 'setEventsSettings',
+    'hubBackups', 'makeHubBackup', 'eventLog', 'eventGet', 'eventSearch', 'eventTypes', 'hookRules', 'eventCatalog', 'setEventSettings', 'setSystemEvents', 'eventCounts', 'eventConsumers', 'setConsumerPersonal', 'eventsSettings', 'setEventsSettings',
   ] as const;
   // system names must match their pattern, which the generator can't read from a regex
   const systemName = (g: { rng: () => number }): string => SYSTEM_NAMES[Math.floor(g.rng() * SYSTEM_NAMES.length)] ?? 'fs';
