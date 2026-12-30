@@ -107,4 +107,30 @@ describe('following the bus', () => {
     expect(r.records.some((rec) => rec.msg === 'chat.messages.index-failed')).toBe(true);
     stop();
   });
+
+  it('indexes every imported chat, also one that comes just as the pass before it ends', async () => {
+    // a chat imported a few microtasks after the last pass's chat is read lands somewhere between the loop ending and
+    // the pass clearing; each delay is tried so the gap between the two is hit
+    for (let ticks = 0; ticks < 12; ticks++) {
+      const r = await rig();
+      const stop = r.index.start();
+      const seen: string[] = [];
+      const second = IDS.session.parse(`ses_late${String(ticks)}`);
+      r.index.index = (id) => {
+        seen.push(id);
+        if (id === CHAT) {
+          void (async () => {
+            for (let i = 0; i < ticks; i++) await Promise.resolve();
+            r.bus.publish('session.imported', { session: second, owner: ADA });
+          })();
+        }
+        return Promise.resolve(0);
+      };
+      r.bus.publish('session.imported', { session: CHAT, owner: ADA });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await r.index.idle();
+      expect(seen, `after ${String(ticks)} ticks`).toEqual([CHAT, second]);
+      stop();
+    }
+  });
 });

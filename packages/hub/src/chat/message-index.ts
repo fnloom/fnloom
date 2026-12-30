@@ -147,13 +147,24 @@ export class ChatMessageIndex {
    */
   #queueImported(session: SessionId): void {
     this.#imported.push(session);
-    if (this.#draining !== undefined) return;
+    this.#drainImported();
+  }
+
+  /**
+   * Start a pass over the imported chats waiting, unless one is running. The pass is cleared a microtask after its loop
+   * ends, so a chat queued in that gap is picked up by a fresh pass started when the old one clears.
+   */
+  #drainImported(): void {
+    if (this.#draining !== undefined || this.#imported.length === 0) return;
     this.#draining = (async () => {
       for (let next = this.#imported.shift(); next !== undefined; next = this.#imported.shift()) {
         const id = next;
         await this.index(id).catch((error: unknown) => { this.#failed(id, error); });
       }
-    })().finally(() => { this.#draining = undefined; });
+    })().finally(() => {
+      this.#draining = undefined;
+      this.#drainImported();
+    });
   }
 
   /** Resolves once the passes running now (and the imported chats waiting) are done (tests). */
