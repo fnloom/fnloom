@@ -24,6 +24,8 @@ export type { ModelCallHook, ModelCallView, ModelCallEnd, ModelCallVerdict } fro
 export type { DefaultChoice, ModelDefault, ModelDefaultAsk, ModelPin } from './execution/model-defaults.ts';
 export type { KeyCredential, KeyRequest, KeySignIn } from './api/key-sign-ins.ts';
 export { inScopes, KEY_PREFIX } from './api/key-sign-ins.ts';
+export type { McpSignIn, McpSignedIn } from './mcp/sign-ins.ts';
+export { MCP_PATH } from './api/http.ts';
 export type { ScheduledJob } from './jobs/index.ts';
 export type { SourceKindDriver, SourceSession, SourceListingPage, SourceOpenInput } from './sources/kinds.ts';
 export type { MetricsExporter } from './telemetry/index.ts';

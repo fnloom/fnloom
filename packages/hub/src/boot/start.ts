@@ -22,6 +22,7 @@ import { ModelCallHooks } from '../execution/model-hooks.ts';
 import { ModelDefaults } from '../execution/model-defaults.ts';
 import { installSource } from '../api/admin-ops.ts';
 import { KeySignIns } from '../api/key-sign-ins.ts';
+import { McpSignIns } from '../mcp/sign-ins.ts';
 import { contextOf, extensionParts, extensionViews, ExtensionBundleRoute, LICENSE_CHECK, noExtensions, openJobQueue, replacedModules, storeFactory } from '../extensions/host.ts';
 import type { HubExtension } from '../extensions/index.ts';
 import { ExtensionHubFns, NO_EXTENSION_HUB_FNS } from '../extensions/hub-fns.ts';
@@ -246,6 +247,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const added = extensionParts(extensions.loaded, hub);
     for (const hook of added.modelCallHooks) modelHooks.add(hook);
     for (const one of added.modelDefaults) modelDefaults.add(one);
+    // people connecting outside apps to hub MCPs as themselves (an extension's OAuth), read on every MCP request
+    hub.mcp.endpoints.useSignIns(new McpSignIns(added.mcpSignIns, has));
     const built = [...builds(), ...extensions.loaded.flatMap((one) => Object.entries(one.extension.modules ?? {}).map(([name, make]) => {
       log.info('extension.module.built', { extension: one.extension.name, module: name });
       return make({ ...context, ...contextOf(one, hub) });

@@ -11,44 +11,59 @@ import {
   bearerToken, mcpSourceServer, McpRouter, type McpAuthDecision, type McpAuthorizer, type McpHttpSession, type McpServer, type McpSessionEndReason,
 } from '@ayepi/mcp';
 import type { Logger } from '@ayepi/log';
-import { messageOf, type HubMcp, type HubMcpId, type McpSessionView } from '@fnloom/core';
+import { mcpPersonSubject, messageOf, type HubMcp, type HubMcpId, type McpSessionView } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import type { McpEndpoints, McpRegistry, McpTokens } from './index.ts';
 import { MCP_PATH } from '../api/http.ts';
 import { SECRET_PREFIX, secretDigest } from './registry.ts';
 import type { HubMcpTools } from './tools.ts';
+import { NO_MCP_SIGN_INS, type McpSignIns } from './sign-ins.ts';
 import type { HubMcpPrompts, HubMcpResources } from './sources.ts';
 
 /** The realm a refused bearer is challenged with. */
 const REALM = 'harness';
 
 /**
- * Who a bearer lets in on one MCP: its endpoint secret (`secret`), one of its session secrets (`secret:<label>`), or a
- * session token minted from it (`token:<label>`). Checked on every request, so a revoked session secret or an expired
- * token is refused at its next one.
+ * Who a bearer lets in on one MCP: its endpoint secret (`secret`), one of its session secrets (`secret:<label>`), a
+ * session token minted from it (`token:<label>`), or a person signed in through an extension's MCP sign-in
+ * (`person:<actor>:<label>`, `sign-ins.ts`). Checked on every request, so a revoked session secret or an expired
+ * token is refused at its next one. A missing or refused bearer is challenged with the sign-ins' `resource_metadata`
+ * (when one is on), so an MCP client that speaks OAuth finds where to sign in.
  */
 export class McpBearer implements McpAuthorizer {
   readonly #mcp: HubMcpId;
   readonly #registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>;
   readonly #tokens: () => Pick<McpTokens, 'verify'>;
+  readonly #signIns: () => McpSignIns;
 
-  constructor(mcp: HubMcpId, registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>, tokens: () => Pick<McpTokens, 'verify'>) {
+  constructor(mcp: HubMcpId, registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>, tokens: () => Pick<McpTokens, 'verify'>, signIns: () => McpSignIns = () => NO_MCP_SIGN_INS) {
     this.#mcp = mcp;
     this.#registry = registry;
     this.#tokens = tokens;
+    this.#signIns = signIns;
   }
 
   async authorize(request: Request): Promise<McpAuthDecision> {
     const token = bearerToken(request);
-    if (token === undefined) return { ok: false, status: 401, message: 'a bearer token is required', challenge: `Bearer realm="${REALM}"` };
     const record = await this.#registry().record(this.#mcp);
-    const refused: McpAuthDecision = { ok: false, status: 401, message: 'the bearer token is not valid here', challenge: `Bearer realm="${REALM}", error="invalid_token"` };
+    const metadata = record?.enabled === true ? await this.#signIns().resourceMetadata(record) : undefined;
+    const challenge = (error?: string): string => [`Bearer realm="${REALM}"`, ...(metadata === undefined ? [] : [`resource_metadata="${metadata}"`]), ...(error === undefined ? [] : [`error="${error}"`])].join(', ');
+    if (token === undefined) return { ok: false, status: 401, message: 'a bearer token is required', challenge: challenge() };
+    const refused: McpAuthDecision = { ok: false, status: 401, message: 'the bearer token is not valid here', challenge: challenge('invalid_token') };
     if (record?.enabled !== true) return refused;
     if (token.startsWith(SECRET_PREFIX)) {
       const digest = secretDigest(token);
       if (sameDigest(digest, record.secretDigest)) return { ok: true, auth: { subject: 'secret', scopes: [] } };
       const session = await this.#registry().sessionSecretByDigest(record.id, digest);
       return session === undefined ? refused : { ok: true, auth: { subject: `secret:${session.label}`, scopes: [] } };
+    }
+    const signIns = this.#signIns();
+    const signIn = signIns.for(token);
+    if (signIn !== undefined) {
+      // an extension's token: only its own sign-in reads it, and only while that is on
+      if (!signIns.on(signIn)) return refused;
+      const who = await signIn.verify(token, record).catch(() => undefined);
+      return who === undefined ? refused : { ok: true, auth: { subject: mcpPersonSubject(who.person, who.label), scopes: [] } };
     }
     const claims = await this.#tokens().verify(token);
     return claims?.mcp === record.id ? { ok: true, auth: { subject: `token:${claims.label}`, scopes: [] } } : refused;
@@ -84,7 +99,9 @@ export interface FaceParts {
 export interface HubMcpEndpointsDeps {
   readonly registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>;
   readonly tokens: () => Pick<McpTokens, 'verify'>;
-  readonly list: () => Promise<readonly HubMcp[]>;
+  /** The extensions' MCP sign-ins (`HubExtension.mcpSignIns`), read on every request; none by default. */
+  readonly signIns?: () => McpSignIns;
+  readonly list:() => Promise<readonly HubMcp[]>;
   /** The tools, resources and prompts of one MCP. */
   readonly parts: (mcp: HubMcp) => FaceParts;
   readonly bus: EventBus;
@@ -101,12 +118,18 @@ export class HubMcpEndpoints implements McpEndpoints {
   readonly #deps: HubMcpEndpointsDeps;
   readonly #router: McpRouter;
   readonly #faces = new Map<HubMcpId, Face>();
+  /** The extensions' MCP sign-ins, once the hub has them (`useSignIns`). */
+  #signIns: McpSignIns = NO_MCP_SIGN_INS;
   /** Each MCP's latest remount, so changes in quick succession apply in order. */
   #queue: Promise<void> = Promise.resolve();
 
   constructor(deps: HubMcpEndpointsDeps) {
     this.#deps = deps;
     this.#router = new McpRouter({ base: MCP_PATH, defaults: { maxBody: deps.maxBody, idleTimeout: deps.idleTimeout } });
+  }
+
+  useSignIns(signIns: McpSignIns): void {
+    this.#signIns = signIns;
   }
 
   handle(request: Request): Promise<Response> {
@@ -172,7 +195,7 @@ export class HubMcpEndpoints implements McpEndpoints {
     });
     this.#faces.set(record.id, { record, server, tools: parts.tools, prompts: parts.prompts, sessions, unhear });
     this.#router.mount(record.slug, server, {
-      authorize: new McpBearer(record.id, this.#deps.registry, this.#deps.tokens),
+      authorize: new McpBearer(record.id, this.#deps.registry, this.#deps.tokens, () => this.#deps.signIns?.() ?? this.#signIns),
       allowedOrigins: record.origins,
       onSessionOpened: (session) => { this.#opened(record, sessions, session); },
       onSessionEnded: (session, reason) => { this.#ended(record, sessions, session, reason); },

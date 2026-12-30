@@ -15,6 +15,8 @@
  * - `McpTokens` mints short-lived session tokens for grantee systems (`hub/mint_mcp_token`, and `mcpConnect` on the
  *   link outside a run), so a Claude system can give each Claude Code session its own labelled credential, with the
  *   MCP's address, without the secret leaving the hub; `McpGrants` lists a grantee's MCPs for its config page.
+ * - MCP sign-ins (`sign-ins.ts`, `HubExtension.mcpSignIns`): an extension's way for a person to connect an outside app
+ *   as themselves (OAuth); their calls run as that person, the app's label on the runs.
  * - Session secrets: extra secrets an admin makes for one remote session each (shown once, kept as digests), each
  *   revoked on its own; their label, like a session token's, shows on the runs their calls make (`Run.via`).
  *
@@ -24,6 +26,7 @@ import type {
   ActorId, GrantedHubMcp, HubMcp, HubMcpId, HubMcpInput, HubMcpView, McpConnectAnswer, McpSecretId, McpSessionSecret, McpSessionSecretView, McpSlug, McpRules, McpScopePreview, McpSessionView, McpTokenClaims,
   MintMcpTokenArgs, QualifiedName, SystemName,
 } from '@fnloom/core';
+import type { McpSignIns } from './sign-ins.ts';
 
 /** Hub MCP records and their secrets. */
 export interface McpRegistry {
@@ -74,6 +77,8 @@ export interface McpEndpoints {
   sessions(mcp: HubMcpId): Promise<McpSessionView[]>;
   /** Mount every enabled MCP (on start); later changes remount each as it changes. Returns the stop. */
   start(): Promise<() => void>;
+  /** The extensions' MCP sign-ins (`HubExtension.mcpSignIns`), handed over once they are made; none until then. */
+  useSignIns(signIns: McpSignIns): void;
 }
 
 /** Short-lived session tokens minted from an MCP for its grantee systems. */

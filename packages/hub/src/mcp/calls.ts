@@ -1,5 +1,6 @@
 /**
- * One MCP tool call as a real run (`McpRunner`): a turn for the MCP's person (their limits, at interactive priority),
+ * One MCP tool call as a real run (`McpRunner`): a turn for the MCP's person, or for the person who signed in to the MCP
+ * themselves (an extension's MCP sign-in, `sign-ins.ts`) (their limits, at interactive priority),
  * the run of the fn with that person as its actor and the MCP's actor as its caller (so policies, approvals, budgets,
  * the ledger and metrics all apply; the label of a session token or session secret it came with kept as the run's `via`), a wait bounded by `FNLOOM_HUB_MCP_ASK_TIMEOUT` while it needs approval and
  * `FNLOOM_HUB_MCP_RUN_TIMEOUT` in all, the run cancelled when the client goes away, and the outcome as an MCP result:
@@ -10,7 +11,7 @@ import { errorResult, jsonResult, type McpCaller, type McpToolResult } from '@ay
 import type { PeopleRules } from '../access/people.ts';
 import type { Logger } from '@ayepi/log';
 import type { Limiter } from '@ayepi/rate';
-import { mcpSubjectLabel, mintId, messageOf, problemLine, UserView, type HubMcp, type InputProblem, type InstanceName, type Json, type QualifiedName, type Run, type RunId, type Turn } from '@fnloom/core';
+import { mcpSubjectLabel, mcpSubjectPerson, mintId, messageOf, problemLine, UserView, type ActorId, type HubMcp, type InputProblem, type InstanceName, type Json, type QualifiedName, type Run, type RunId, type Turn } from '@fnloom/core';
 import { userInfo } from '../api/web/access.ts';
 import type { LimitResolver, RunService } from '../execution/index.ts';
 import { timeInfo } from '../execution/time.ts';
@@ -78,7 +79,9 @@ export class McpRunner {
     // the session token's or session secret's label (a Claude session, `laptop`): kept on the run and told with the call
     const via = mcpSubjectLabel(caller.auth?.subject);
     const labelled = via === undefined ? {} : { label: via };
-    const refused = (reason: string): void => { bus?.publish('mcp.call', { mcp: mcp.id, fn, actor: mcp.user, refused: reason, ...labelled }); };
+    // a person who signed in to the MCP themselves (an extension's MCP sign-in) runs as themselves; else the MCP's person
+    const actor = mcpSubjectPerson(caller.auth?.subject) ?? mcp.user;
+    const refused = (reason: string): void => { bus?.publish('mcp.call', { mcp: mcp.id, fn, actor, refused: reason, ...labelled }); };
     const rate = await this.#deps.rate.check(mcp.id, { now: clock() });
     if (!rate.allowed) {
       log.warn('mcp.call.refused', { mcp: mcp.id, fn, reason: 'rate' });
@@ -87,7 +90,7 @@ export class McpRunner {
     }
     let turn: Turn;
     try {
-      turn = await this.#turn(mcp);
+      turn = await this.#turn(mcp, actor);
     } catch (error) {
       log.warn('mcp.call.refused', { mcp: mcp.id, fn, reason: messageOf(error) });
       refused(messageOf(error));
@@ -96,7 +99,7 @@ export class McpRunner {
     let started: { run: RunId; settled: Promise<unknown> };
     try {
       started = await this.#deps.runs().start({
-        fn, args, turn: turn.id, key: `mcp:${caller.session}`, actor: mcp.user, caller: mcp.actor, priority: turn.limits.priority, background: false, handlers: [],
+        fn, args, turn: turn.id, key: `mcp:${caller.session}`, actor, caller: mcp.actor, priority: turn.limits.priority, background: false, handlers: [],
         ...(on === undefined ? {} : { on }), ...(via === undefined ? {} : { via }),
       });
     } catch (error) {
@@ -106,9 +109,9 @@ export class McpRunner {
       return errorResult(messageOf(error));
     }
     log.info('mcp.call', { mcp: mcp.id, fn, run: started.run, label: caller.auth?.subject ?? 'secret', session: caller.session });
-    bus?.publish('mcp.call', { mcp: mcp.id, fn, actor: mcp.user, run: started.run, ...labelled });
+    bus?.publish('mcp.call', { mcp: mcp.id, fn, actor, run: started.run, ...labelled });
     await this.#store(turn, started.run);
-    const answer = await this.#await(mcp, started.run, started.settled, signal);
+    const answer = await this.#await(mcp, actor, started.run, started.settled, signal);
     const run = await this.#deps.runs().get(started.run);
     await this.#end(turn, run?.status === 'done' ? 'done' : run?.status === 'cancelled' ? 'cancelled' : 'failed');
     if (answer !== undefined) return answer;
@@ -119,7 +122,7 @@ export class McpRunner {
    * Wait for the run to settle; an answer of its own when the wait ends first (the client left, approval took too
    * long, or the call ran out of time), after cancelling the run.
    */
-  async #await(mcp: HubMcp, run: RunId, settled: Promise<unknown>, signal: AbortSignal): Promise<McpToolResult | undefined> {
+  async #await(mcp: HubMcp, actor: ActorId, run: RunId, settled: Promise<unknown>, signal: AbortSignal): Promise<McpToolResult | undefined> {
     const { settings, sleep } = this.#deps;
     const stop = new AbortController();
     const outcome = await new Promise<'settled' | 'gone' | 'unapproved' | 'timeout'>((resolve) => {
@@ -133,7 +136,7 @@ export class McpRunner {
     });
     stop.abort();
     if (outcome === 'settled') return undefined;
-    await this.#deps.runs().cancel(run, mcp.user);
+    await this.#deps.runs().cancel(run, actor);
     this.#deps.log.info('mcp.call.ended', { mcp: mcp.id, run, why: outcome });
     switch (outcome) {
       case 'gone': return errorResult('The call was cancelled by the client.');
@@ -142,17 +145,19 @@ export class McpRunner {
     }
   }
 
-  /** A turn for one call, for the MCP's person with their limits. */
-  async #turn(mcp: HubMcp): Promise<Turn> {
+  /** A turn for one call, for the person it runs as (the MCP's, or one signed in themselves) with their limits. */
+  async #turn(mcp: HubMcp, as: ActorId): Promise<Turn> {
     const { store, clock } = this.#deps;
-    const actor = await store.table('actors').get(mcp.user);
+    const actor = await store.table('actors').get(as);
     // a kept person on a hub for one person is let in nowhere, MCP calls included
-    if (actor?.kind !== 'user' || actor.disabled || (this.#deps.people !== undefined && !(await this.#deps.people.maySignIn(actor.id)))) throw new Error('This MCP\'s person can no longer use the hub.');
+    if (actor?.kind !== 'user' || actor.disabled || (this.#deps.people !== undefined && !(await this.#deps.people.maySignIn(actor.id)))) {
+      throw new Error(as === mcp.user ? 'This MCP\'s person can no longer use the hub.' : 'You can no longer use this hub: ask an admin, then sign in to the MCP again.');
+    }
     const user = await userInfo({ store }, UserView.parse(actor));
     const limits = await this.#deps.limits().resolve({ user, requested: 'interactive' });
     const now = clock();
     return store.table('turns').insert({
-      id: mintId('turn'), actor: mcp.user, user, time: timeInfo(now, user.timeZone), status: 'running', limits, cost: 0, errors: { max: 1 }, createdAt: now,
+      id: mintId('turn'), actor: as, user, time: timeInfo(now, user.timeZone), status: 'running', limits, cost: 0, errors: { max: 1 }, createdAt: now,
     });
   }
 
