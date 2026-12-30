@@ -14,6 +14,16 @@ same version.
 - **What a system prints itself is in its output as it happens**: a `console.log`, a warning from Node, a crash's stack.
   This is for systems the hub starts, built with this version of the SDK or later.
 - **Secrets the Vault holds are masked in systems' output**, and so is what follows a name like `password=` in printed lines.
+- **The newer fnloom always runs.** After an update from **Settings › Updates**, installing a newer fnloom yourself
+  (`npm install -g`, or an update of the desktop app) runs that newer version; before, the version the hub had updated
+  itself to kept running. The desktop app and its background service look for an update at each start of the hub.
+- **Stopping the hub from the desktop app or its background service is quick after a hub update**: the stop reaches
+  the hub at once instead of waiting 20 seconds and ending it, and a hub is no longer left running if the app closes
+  unexpectedly.
+- **The desktop app no longer misses that the hub has started** when its output arrives in pieces, which made it wait
+  for its 6-minute timeout.
+- **`fnloom --help` and `fnloom mcp` start faster** (about 0.4 s and 1 s, from about 2.5 s): each command loads only
+  what it uses.
 
 ## 0.15.0 (2026-12-24)
 
