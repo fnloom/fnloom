@@ -22,6 +22,12 @@ const load = ['packages/*/src/**/*.load.test.ts', 'systems/*/{shared,server}/**/
  * under tsx, which allows it), so Vite transforms it instead of handing it to Node, as it did when it was linked.
  */
 const server = { deps: { inline: [/[\\/]@aeye[\\/]/] } };
+/**
+ * A CI shard (`.github/workflows/test.yml`) runs a slice of the tests with coverage and writes a blob report; its
+ * coverage is partial, so it checks no floors. The job that merges every shard's blob (`vitest --merge-reports
+ * --coverage`, without this) checks them on the whole.
+ */
+const partialCoverage = process.env['FNLOOM_COVERAGE_PARTIAL'] === '1';
 
 export default defineConfig({
   test: {
@@ -129,7 +135,7 @@ export default defineConfig({
       // Each glob counts every file it matches (so `packages/hub/src/**` includes execution); the execution engine, the
       // SDK runtime and build 2's modules (the contextor, hub MCPs, resources, the CLI, the web system) have floors of
       // their own, so a drop there can't hide behind the rest of their package.
-      thresholds: {
+      thresholds: partialCoverage ? {} : {
         statements: 84, branches: 73, functions: 78, lines: 88,
         'packages/core/src/**': { statements: 99, branches: 88, functions: 99, lines: 99 },
         'packages/hub/src/**': { statements: 91, branches: 82, functions: 90, lines: 94 },
