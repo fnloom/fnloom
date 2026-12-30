@@ -40,8 +40,9 @@ describe('installedRuntime', () => {
     expect(installedRuntime(data, { own: '0.16.0', orSame: true })?.version).toBe('0.16.0');
     // a prerelease of the same version is older than the release
     expect(installedRuntime(data, { own: '0.16.0-beta.3' })?.version).toBe('0.16.0');
-    // no version given: not compared
-    expect(installedRuntime(data)?.version).toBe('0.16.0');
+    // the program's own version can't be read: none wins, not even a newer one
+    expect(installedRuntime(data, { own: undefined })).toBeUndefined();
+    expect(installedRuntime(data, { own: 'not a version' })).toBeUndefined();
   });
 
   it('refuses a runtime that is not checked, names no folder, or whose files are not there', () => {
@@ -51,13 +52,13 @@ describe('installedRuntime', () => {
     expect(installedRuntime(empty, { own: '0.15.0' })).toBeUndefined();
     mkdirSync(join(empty, 'runtimes'));
     writeFileSync(join(empty, 'runtimes', 'current.json'), JSON.stringify({ version: '0.15.0', path: '', manifestSha256: 'm' }));
-    expect(installedRuntime(empty)).toBeUndefined();
+    expect(installedRuntime(empty, { own: '0.14.0' })).toBeUndefined();
     // it carries no Node.js and names none: only with a fallback (the CLI's own; the desktop app gives none)
     const bare = installed('0.16.0', { bundledNode: false });
     expect(installedRuntime(bare.data, { own: '0.15.0' })).toBeUndefined();
     expect(installedRuntime(bare.data, { own: '0.15.0', fallbackNode: process.execPath })).toMatchObject({ node: process.execPath, ownNode: false });
     // a runtime.json that doesn't read as one, or a version that isn't one
-    expect(installedRuntime(installed('0.16.0', { descriptor: { hub: 'not a list' } }).data)).toBeUndefined();
+    expect(installedRuntime(installed('0.16.0', { descriptor: { hub: 'not a list' } }).data, { own: '0.15.0' })).toBeUndefined();
     expect(installedRuntime(installed('soon').data, { own: '0.15.0' })).toBeUndefined();
   });
 

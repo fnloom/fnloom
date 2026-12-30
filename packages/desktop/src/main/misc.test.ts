@@ -165,6 +165,12 @@ describe('a runtime an update installed', () => {
     expect(stagedRuntime('/d', app, 'win32', installed('1.1.0'))).toBeUndefined();
     expect(stagedRuntime('/d', app, 'win32', installed('1.2.0'))).toBeUndefined();
   });
+  it('is left alone when the version of the app itself cannot be read', () => {
+    const unreadable = installed('1.0.0');
+    const read = (path: string) => { if (path === join('/app', 'runtime', 'fnloom', 'package.json')) throw new Error('missing'); return unreadable.read(path); };
+    expect(stagedRuntime('/d', app, 'win32', { ...unreadable, read })).toBeUndefined();
+    expect(stagedRuntime('/d', app, 'win32', { ...unreadable, read: (path) => path.endsWith('package.json') ? '{}' : unreadable.read(path) })).toBeUndefined();
+  });
   it('is left alone when it is not checked, missing, or the installed package itself', () => {
     expect(stagedRuntime('/d', app, 'win32', installed('1.0.0', 'other'))).toBeUndefined();
     expect(stagedRuntime('/d', app, 'linux', files({}))).toBeUndefined();

@@ -7,8 +7,8 @@
  * - `fnloom start` (`scripts/stack.ts`, through `runtimeLaunch` in `stage.ts`) starts its hub from it.
  *
  * An installed runtime is used only when `current.json` names a folder whose `.verified` note names the same manifest,
- * its `runtime.json` reads, its Node.js and CLI are there, and (when the caller says which version it is) it is newer
- * than the caller (`own`), or the same with `orSame`. An older one never wins: after `npm i -g fnloom@<newer>` or an
+ * its `runtime.json` reads, its Node.js and CLI are there, and it is newer than the caller (`own`), or the same with
+ * `orSame`. An older one never wins, and neither does any when either version can't be read: after `npm i -g fnloom@<newer>` or an
  * app update, the newer program runs, though a hub self-update staged an older runtime before.
  *
  * It also picks the data folder those launchers look in (`defaultDataFolder`: `~/.fnloom`, or an earlier `~/.harness`).
@@ -66,9 +66,9 @@ export interface RuntimeLookup {
 export interface InstalledRuntimeOptions extends RuntimeLookup {
   /**
    * The version of the program asking. An installed runtime is used only when it is newer (or the same, with `orSame`);
-   * unset, the version isn't compared.
+   * undefined (the program's version can't be read), none is: the program runs its own.
    */
-  readonly own?: string | undefined;
+  readonly own: string | undefined;
   /** Use an installed runtime of the same version as `own` too (it carries its own environment and web app). */
   readonly orSame?: boolean;
 }
@@ -150,9 +150,10 @@ export function newerRuntime(installed: string, own: string, orSame = false): bo
 /**
  * The runtime an update installed in a data folder, when it is to run: `runtimes/current.json` names it, its `.verified`
  * note names the same manifest, its `runtime.json` reads, its Node.js and CLI are there, and it is newer than `own`
- * (when given). Undefined otherwise: the program runs its own.
+ * (which must read: an unreadable `own` uses none). Undefined otherwise: the program runs its own.
  */
-export function installedRuntime(data: string, options: InstalledRuntimeOptions = {}): InstalledRuntime | undefined {
+export function installedRuntime(data: string, options: InstalledRuntimeOptions): InstalledRuntime | undefined {
+  if (options.own === undefined) return undefined;
   const read = options.read ?? readText;
   const exists = options.exists ?? existsSync;
   try {
@@ -163,7 +164,7 @@ export function installedRuntime(data: string, options: InstalledRuntimeOptions 
     const verified: unknown = JSON.parse(read(join(path, '.verified')));
     if (typeof sha !== 'string' || field(verified, 'manifestSha256') !== sha) return undefined;
     const fields = runtimeFields(JSON.parse(read(join(path, 'runtime.json'))));
-    if (options.own !== undefined && !newerRuntime(fields.version, options.own, options.orSame)) return undefined;
+    if (!newerRuntime(fields.version, options.own, options.orSame)) return undefined;
     const parts = runtimeParts(path, fields, { ...options, exists });
     if (parts === undefined || !exists(parts.node) || !exists(parts.cli)) return undefined;
     return { ...parts, version: fields.version, path };
