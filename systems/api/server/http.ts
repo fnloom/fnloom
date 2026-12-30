@@ -6,7 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { accountLabel, credentialHeaders, maskHeaders, readCredentials, secretHeaderNames, type RemoteCredentials } from '@fnloom/sdk';
-import { followRedirects, type FollowedResponse } from '@fnloom/sdk/server';
+import { followRedirects, type FollowedResponse, type PinnedConnect } from '@fnloom/sdk/server';
 import { Json, placeholdersIn, vaultPlaceholder, vaultText, withPlaceholders, type ConnectionAccount, type ContentRef, type ResourceUri } from '@fnloom/core';
 import type { VaultReader } from '@fnloom/sdk';
 import type { ApiService, HttpExchange } from '../shared/services.ts';
@@ -44,7 +44,8 @@ export class ResponseFailed extends Error {
 
 /** What sending needs from the run: fetch, the person's connection, files to keep a file response, resource bytes. */
 export interface SendCtx {
-  readonly fetch: typeof fetch;
+  /** How a checked request is sent: to the address the guard checked (aeye's `pinnedConnect()`, `ApiDeps.connect`). */
+  readonly connect: PinnedConnect;
   readonly signal: AbortSignal;
   /** The run's connection to the service (the person's own, or the one an admin shares), as the hub sent it. */
   readonly credentials: Json | undefined;
@@ -306,11 +307,11 @@ export interface Sent {
 async function follow(prepared: Prepared, service: ApiService, ctx: SendCtx, signal: AbortSignal): Promise<FollowedResponse> {
   const reads = prepared.init.method === 'GET' || prepared.init.method === 'HEAD';
   return await followRedirects(prepared.url.href, { ...prepared.init, signal }, {
-    fetch: ctx.fetch,
+    connect: ctx.connect,
     redirects: reads ? ctx.maxRedirects : 0,
     async check(url, checking) {
       if (!underBase(service.baseUrl, url)) { throw new RequestRefused(`The service redirected to ${url.href}, outside its base URL (${service.baseUrl}).`); }
-      await ctx.guard.check(url, checking);
+      return await ctx.guard.check(url, checking);
     },
     problems: {
       noLocation: (at) => new RequestRefused(`The service at ${at.href} redirected without saying where.`),

@@ -11,17 +11,21 @@
  *
  * Tool calls run here, as local runs on behalf of the MCP client: args and results are checked as usual, but nothing
  * goes through the hub's queue, so a fn whose run calls other fns, the hub's LLM or session state needs the hub link.
+ * A client that asks for progress hears the run's (`ctx.progress`) as `notifications/progress`; a client that takes
+ * elicitation fills a fn's form (`ctx.form()`, when the form is a flat object of plain fields) as an MCP elicitation,
+ * and declining it cancels the run.
  */
 import { createServer, type Server as HttpServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import { createRequestListener } from '@ayepi/node';
 import {
   errorResult, mcpHttp, mcpSourceServer, serveStdio, textResult,
-  type McpHttpHandler, type McpServer, type McpTool, type McpToolResult, type McpToolSource,
+  type McpCaller, type McpHttpHandler, type McpServer, type McpTool, type McpToolResult, type McpToolSource,
 } from '@ayepi/mcp';
 import { LENIENT } from '@aeye/schema';
-import { ginBundle, Json, MAIN_INSTANCE, mintId, modelFnName, qualify, type RunRequest } from '@fnloom/core';
+import { ginBundle, Json, MAIN_INSTANCE, mcpProgress, mergeProgress, mintId, modelFnName, qualify, type ProgressWire, type RunRequest } from '@fnloom/core';
 import type { AnyFnDef } from '../fn.ts';
+import type { GinType } from '../gin.ts';
 import type { McpServe } from './index.ts';
 import { MCP_ACTOR, mcpAsker } from './mcp-caller.ts';
 import { McpPrompts, type ContextTexts } from './mcp-prompts.ts';
@@ -34,6 +38,21 @@ import { messageOf, problemsText } from './wire.ts';
 export interface McpLimits {
   readonly timeout: number;
   readonly maxBody: number;
+}
+
+/** The JSON Schema types an MCP elicitation form may hold in its fields. */
+const FORM_FIELD_TYPES: ReadonlySet<unknown> = new Set(['string', 'number', 'integer', 'boolean']);
+
+/**
+ * A form type's JSON Schema, when MCP elicitation can carry it: an object whose fields are plain strings, numbers,
+ * integers or booleans (enums included). `undefined` for any other form.
+ */
+export function elicitationSchema(type: GinType): Record<string, unknown> | undefined {
+  const schema: unknown = ginBundle(type, { includeDocs: 'all' }).bind(type.registry).render(LENIENT).jsonSchema;
+  if (typeof schema !== 'object' || schema === null || !('type' in schema) || schema.type !== 'object') { return undefined; }
+  const properties = 'properties' in schema && typeof schema.properties === 'object' && schema.properties !== null ? Object.values(schema.properties) : [];
+  const plain = properties.every((field: unknown) => typeof field === 'object' && field !== null && 'type' in field && FORM_FIELD_TYPES.has(field.type));
+  return plain ? { ...schema } : undefined;
 }
 
 /** A fn offered as a tool. */
@@ -78,11 +97,11 @@ export class McpFace implements McpToolSource {
   }
 
   /** Run the fn behind a tool; `undefined` when there is no such tool. */
-  async call(name: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<McpToolResult | undefined> {
+  async call(name: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal, caller?: McpCaller): Promise<McpToolResult | undefined> {
     const offered = this.#current().get(name);
     if (offered === undefined) { return undefined; }
     try {
-      return textResult(JSON.stringify(await this.#run(offered.local, args, signal)));
+      return textResult(JSON.stringify(await this.#run(offered, args, signal, caller)));
     } catch (error) {
       return errorResult(messageOf(error));
     }
@@ -147,8 +166,40 @@ export class McpFace implements McpToolSource {
     });
   }
 
-  /** Run a fn locally for an MCP client; a client that goes away cancels it. */
-  async #run(local: string, args: unknown, signal: AbortSignal): Promise<Json> {
+  /** Pass a run's progress to a client that asked for it, and its forms to one that takes elicitation. */
+  #observe(run: ActiveRun, tool: McpTool, caller: McpCaller | undefined, signal: AbortSignal): void {
+    const progress = caller?.progress;
+    const elicit = caller?.elicit;
+    let wire: ProgressWire | undefined;
+    run.observe({
+      ...(progress === undefined ? {} : {
+        progress: (report) => {
+          wire = mergeProgress(wire, report);
+          const now = mcpProgress(wire);
+          if (now !== undefined) { progress(now.progress, now.total, now.message); }
+        },
+      }),
+      ...(elicit === undefined ? {} : {
+        form: (type) => {
+          const requestedSchema = elicitationSchema(type);
+          if (requestedSchema === undefined) { return; }
+          const message = `${tool.description ?? tool.name}: fill in the form to go on.`;
+          void elicit({ message, requestedSchema }, signal).then((answer) => {
+            if (answer.action === 'accept') { run.submit(Json.parse(answer.content ?? {})); } else { void run.control('cancel'); }
+          }).catch((error: unknown) => {
+            this.#env.log.warn('mcp.form-failed', { tool: tool.name, error: messageOf(error) });
+            void run.control('cancel');
+          });
+        },
+      }),
+    });
+  }
+
+  /**
+   * Run a fn locally for an MCP client; a client that goes away cancels it. Its progress goes to a client that asked
+   * for it, and its form to a client that takes elicitation.
+   */
+  async #run({ local, tool }: Offered, args: unknown, signal: AbortSignal, caller: McpCaller | undefined): Promise<Json> {
     const target = this.#table.target(local, 'native');
     if (typeof target === 'string') { throw new Error(target); }
     const now = this.#env.now();
@@ -176,6 +227,7 @@ export class McpFace implements McpToolSource {
       configVersion: config,
     };
     const run = new ActiveRun(request, target, this.#env);
+    this.#observe(run, tool, caller, signal);
     const cancel = (): void => { void run.control('cancel'); };
     signal.addEventListener('abort', cancel, { once: true });
     try {

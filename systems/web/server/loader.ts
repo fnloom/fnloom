@@ -7,7 +7,7 @@
 import { fetchResource, htmlToCleanMarkdown, type FetchFn, type ResolveOptions, type ResourceRegistry } from '@aeye/resources';
 import type { RenderModeValue } from '../shared/index.ts';
 import { labelOf, parseWebUrl, redactUrl } from '../shared/urls.ts';
-import type { HostLookup } from '@fnloom/sdk/server';
+import type { HostLookup, PinnedConnect } from '@fnloom/sdk/server';
 import { AddressGuard, type AddressCheck } from './guard.ts';
 import { guardedFetch } from './http.ts';
 import type { FetchedPage, FetchSettings, PageSource } from './index.ts';
@@ -27,7 +27,8 @@ export function titleFor(type: string | undefined, bytes: Uint8Array, url: strin
 export interface LoaderDeps {
   /** What detects types and parses pages (`createDocumentRegistry`). */
   readonly registry: ResourceRegistry;
-  readonly fetch: FetchFn;
+  /** How each checked request is sent: to the address it was checked at (aeye's `pinnedConnect()` in production). */
+  readonly connect: PinnedConnect;
   readonly lookup: HostLookup;
   readonly renderers: Renderers;
   /** The most redirects one fetch follows. */
@@ -55,8 +56,8 @@ export class PageLoader implements PageSource {
     const guard = new AddressGuard(this.#deps.lookup, settings.allowPrivate);
     const render: RenderModeValue = settings.render;
     // every URL that goes out, redirects included, is said on the run (credentials redacted)
-    const told: AddressCheck = { check: async (url, given) => { await guard.check(url, given); fetched(redactUrl(url)); }, address: (host, given) => guard.address(host, given) };
-    const guarded = guardedFetch({ fetch: this.#deps.fetch, guard: told, redirects: this.#deps.redirects, maxBytes: settings.maxBytes });
+    const told: AddressCheck = { check: async (url, given) => { const address = await guard.check(url, given); fetched(redactUrl(url)); return address; }, address: (host, given) => guard.address(host, given) };
+    const guarded = guardedFetch({ connect: this.#deps.connect, guard: told, redirects: this.#deps.redirects, maxBytes: settings.maxBytes });
     // a crawl's links may carry fragments, which are never sent
     const fetch: FetchFn = before === undefined ? guarded : async (input, init) => {
       const url = parseWebUrl(input);

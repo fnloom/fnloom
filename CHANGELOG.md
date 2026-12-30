@@ -5,6 +5,16 @@ same version.
 
 ## Unreleased
 
+- **Fetching a URL can't be turned toward the hub's machine by DNS rebinding.** The hub's own URL imports, the web
+  system's fetches and crawls, and the api system's requests, service checks and OpenAPI reads resolve each host once,
+  check it, and connect to that same address (`@aeye/resources`' guarded fetch and `pinnedConnect`). The SDK's
+  `followRedirects` takes a `connect` for this, and `addressVerdict` gives the address it checked.
+- **How an image edit's mask reaches the model comes from aeye's model data** (`ModelInfo.imageMask`, on the hub's
+  model list as `imageMask`) instead of a table in the hub; Replicate's fill and inpainting models are told apart by
+  what their transformer sends, not by their names.
+- Token estimates without a model use aeye's `estimateTokens`, and a model's characters per token come from aeye's
+  ratio for its tokenizer family (Grok and Nova now have one). Embedding models aeye now sizes (Bedrock's, Replicate's,
+  Cohere Embed v4, Voyage 4) can be picked for the index.
 - **Change an api fn by asking.** `api/make_api` takes `fn`, an api fn to change, with `request` saying what to
   change: the agent sees the fn as it stands (its signature, its request and output programs as written and as code),
   writes the change through the same checks (a GET is tried) and saves it as a new version under the same name, so

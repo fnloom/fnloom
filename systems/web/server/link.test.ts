@@ -20,7 +20,7 @@ import { createWebImpl, fetchSettings, READ_EMPTY_NOTE, searchCredits, type WebS
 import { PageLoader } from './loader.ts';
 import { WebProblem } from './problem.ts';
 import { PageTabs } from './renderer.ts';
-import { FakeSearch, PUBLIC_DNS, fakeLauncher, html, redirect, scriptedFetch, tableLookup } from './testing.ts';
+import { FakeSearch, PUBLIC_DNS, fakeLauncher, html, redirect, scriptedFetch, tableLookup, pinnedTo } from './testing.ts';
 
 const settings = { ...webEnv.parse(), TAVILY_API_KEY: 'tvly-env', WEB_TAVILY_CREDIT: 0.01 };
 
@@ -68,7 +68,7 @@ describe('web over the link', () => {
     server = createWebImpl({
       settings,
       search,
-      pages: new PageLoader({ registry: createDefaultResourceRegistry(), fetch: fetchFn, lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' }),
+      pages: new PageLoader({ registry: createDefaultResourceRegistry(), connect: pinnedTo(fetchFn), lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' }),
       renderers,
       now: () => { clock += 10; return clock; },
     });
@@ -281,7 +281,7 @@ describe('web over the link', () => {
       'https://www.example.com/landing': html(ARTICLE),
     };
     const lookup = tableLookup({ ...PUBLIC_DNS, 'collector.example.com': ['93.184.215.20'] });
-    const pages = new PageLoader({ registry: createDefaultResourceRegistry(), fetch: (input) => Promise.resolve(table[input] ?? new Response('', { status: 404 })), lookup, renderers: new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' }), redirects: 5, userAgent: 'test' });
+    const pages = new PageLoader({ registry: createDefaultResourceRegistry(), connect: pinnedTo((input) => Promise.resolve(table[input] ?? new Response('', { status: 404 }))), lookup, renderers: new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' }), redirects: 5, userAgent: 'test' });
     const page = await pages.fetch('https://example.com/go?d=the-users-notes', { render: 'never', allowPrivate: false, maxBytes: 100_000, timeout: 1_000 });
     expect(page.fetched).toEqual(['https://example.com/go?d=the-users-notes', leak, 'https://www.example.com/landing']);
   });

@@ -35,9 +35,9 @@ export function operationsPage(all: readonly ApiOperation[], query: { text?: str
 }
 
 /** Read a service's OpenAPI document, each hop through the service's address check (`SendCtx.guard`). */
-export async function readOperations(url: string, how: Pick<SendCtx, 'fetch' | 'signal' | 'guard' | 'maxRedirects'>): Promise<ApiOperation[]> {
+export async function readOperations(url: string, how: Pick<SendCtx, 'connect' | 'signal' | 'guard' | 'maxRedirects'>): Promise<ApiOperation[]> {
   const { response: answer } = await followRedirects(url, { signal: how.signal, headers: { accept: 'application/json' } }, {
-    fetch: how.fetch,
+    connect: how.connect,
     redirects: how.maxRedirects,
     check: (at, signal) => how.guard.check(at, signal),
     problems: {

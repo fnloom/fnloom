@@ -97,6 +97,12 @@ export const ModelInfo = z.object({
    */
   embedding: z.object({ dimensions: z.number().int().min(1).optional(), prefixes: EmbedPrefixes.optional() }).optional(),
   /**
+   * How an image edit's mask reaches it (an image model; aeye's `ModelInfo.imageMask`): `real` (the mask itself),
+   * `described` (in words, the mask as a picture after the one to edit) or `dropped`; absent when aeye doesn't say,
+   * which reads as `dropped` (`ImageMaskUse`).
+   */
+  imageMask: z.enum(['real', 'described', 'dropped']).optional(),
+  /**
    * Zero data retention (`zdr.ts`): whether the hub can call it with nothing kept at its provider, from aeye's model
    * data and the provider's record (`zdrAccount`); `zdrReason` says why not.
    */

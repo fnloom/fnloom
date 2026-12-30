@@ -23,7 +23,15 @@ async function rig(roles: Record<string, { model: string; provider: string }> = 
   const images: ImageCall[] = [];
   const recorded = <T>(value: T): Promise<Recorded<T>> => Promise.resolve({ value, call: ModelCallId.parse('mdl_1'), cost: 0.01, model: 'served', ...(served.provider === undefined ? {} : { provider: served.provider }) });
   const llm: Pick<LlmGateway, 'embed' | 'image' | 'estimateImage' | 'transcribe' | 'listen' | 'speech' | 'decide' | 'models'> = {
-    models: () => Promise.resolve([{ id: 'maker/judge', provider: 'openrouter', name: 'Judge', contextWindow: 1_000, capabilities: ['decision'], tier: 'efficient' }]),
+    models: () => Promise.resolve([
+      { id: 'maker/judge', provider: 'openrouter', name: 'Judge', contextWindow: 1_000, capabilities: ['decision'], tier: 'efficient' },
+      // how each image model takes a mask, as aeye's model data says (`ModelInfo.imageMask`)
+      { id: 'served', provider: 'openai', name: 'Served', capabilities: ['image'], imageMask: 'real' },
+      { id: 'served', provider: 'google', name: 'Served', capabilities: ['image'], imageMask: 'described' },
+      { id: 'served', provider: 'openrouter', name: 'Served', capabilities: ['image'], imageMask: 'dropped' },
+      { id: 'served', provider: 'replicate', name: 'Served', capabilities: ['image'] },
+      { id: 'gpt-image-2', provider: 'google', name: 'Picture', capabilities: ['image'], imageMask: 'described' },
+    ]),
     listen: async function* (input, site) {
       asked.push({ modality: 'listen', input, site });
       for await (const chunk of input.audio) yield { delta: `${chunk.length}` };
@@ -160,7 +168,7 @@ describe('image calls through the model gateway', () => {
     expect(Buffer.from(await content.read(image, 0, image.size)).includes('GPSPLACE')).toBe(true);
   });
 
-  it('says how the mask reached the model, by who served it', async () => {
+  it('says how the mask reached the model, from the served model\'s data', async () => {
     const edit = async (provider: string, withMask = true) => {
       const { gateway, content } = await rig(IMAGE_ROLE, { provider });
       const image = await content.put(new Uint8Array([1]), 'image/png');
@@ -171,6 +179,9 @@ describe('image calls through the model gateway', () => {
     expect(await edit('openai')).toBe('real');
     expect(await edit('google')).toBe('described');
     expect(await edit('openrouter')).toBe('dropped');
+    // a model aeye says nothing of, or one the hub doesn't list, gets no mask
+    expect(await edit('replicate')).toBe('dropped');
+    expect(await edit('ollama')).toBe('dropped');
     expect(await edit('openai', false)).toBe('none');
     // a picture made from words alone sends no mask
     const { gateway } = await rig(IMAGE_ROLE, { provider: 'openai' });

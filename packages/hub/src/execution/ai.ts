@@ -887,6 +887,7 @@ export class AeyeLlm implements RefreshableEngine {
       ...(model.maxRequestBytes === undefined ? {} : { maxRequestBytes: model.maxRequestBytes }),
       ...(text?.input === undefined && text?.output === undefined ? {} : { pricing: { input: text.input ?? 0, output: text.output ?? 0, ...(text.cached === undefined ? {} : { cached: text.cached }) } }),
       ...(embeddingOf(model) === undefined ? {} : { embedding: embeddingOf(model) }),
+      ...(model.imageMask === undefined ? {} : { imageMask: model.imageMask }),
       ...(model.capabilities.has('hearing') ? { transcription: transcriptionStreaming(model) } : {}),
       ...zdrOf(this.#ai.registry.zdrRefusalFor(model, true), required),
       ...deprecationOf(model),

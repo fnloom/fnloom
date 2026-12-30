@@ -478,11 +478,12 @@ only process on its data:
 - **Versions** between the parts: systems say their link protocols and SDK version in `Hello` (`protocols`, `sdk`; the
   hub speaks `LINK_PROTOCOL_MIN..LINK_PROTOCOL` and answers the one agreed; a protocol-1 system, built with an SDK up to
   0.11, refuses a body key it doesn't know, so its connection's peer sends only the keys protocol 1 has and none of the
-  endpoints added since, `protocolPeer` over `LINK_V1_BODY_KEYS`; from protocol 2 the SDK drops unknown top-level keys,
-  `tolerantServes`, and gets every field. The other way round a hub up to 0.11 refuses such keys too: the SDK's
+  endpoints added since, `protocolPeer` over `LINK_V1_BODY_KEYS`; from protocol 2 the SDK drops unknown top-level keys
+  (its link server runs with ayepi's `unknownKeys: 'strip'`), and gets every field. The other way round a hub up to 0.11 refuses such keys too: the SDK's
   `protocolHub` sends a hello it refuses for one again with only the protocol-1 keys, and once the welcome says protocol
   1 sends only those, `LINK_V1_HUB_BODY_KEYS`; a hub from protocol 2 drops a newer SDK's unknown keys on its
-  `/link` socket, `tolerantLinkServer`), `system.json` names the hub versions it is
+  `/link` server, `unknownKeys: 'strip'`; a refusal for such a key is told by ayepi's `unrecognized_keys` issue,
+  `refusedUnknownKey`), `system.json` names the hub versions it is
   for (`hub`), and the web app sends `x-fnloom-ui` (`<version>;<apiEpoch>;<build>`; the socket's `ui` parameter); a
   window whose API generation the hub doesn't accept gets `409 ui-outdated` (core `uiVerdict`); another version gets
   `x-fnloom-ui-verdict: reload-offered` (a rebuild of the same version, or a `dev` app, is `ok`). Windows from before
@@ -749,19 +750,24 @@ Still open:
 
 - **@ayepi/core:** binary ws frames.
 - **@ayepi/sqlite:** a `FileStore` over SQLite (the resources lane keeps a `SqliteFiles` in the hub until then).
-- **@ayepi/mcp:** server progress notifications.
 - **@aeye/core:** `forget` counting tool definitions; a provider hook for the served context window.
 - **@aeye/gin:** a secret marker for text fields (the web system's Tavily key is plain text today), so exports can carry
   config without its secrets.
 - **@aeye/resources:** `CODE_TYPES` from a browser-safe subpath (core lists the code formats itself and the hub checks
   them against the library's at compile time); versioned converter ids (`htmlConverter@2`); `basenameFromLocation`
   for non-local `file://` URLs on Windows.
-- **@ayepi/mcp:** a stdio-to-HTTP proxy helper (the CLI's `fnloom mcp` bridges by hand).
 - **@aeye/resources:** robots.txt (parse a site's rules for a user agent and say whether a URL may be fetched, with its
   crawl delay). The web system parses robots.txt itself for `web/crawl` (`systems/web/server/robots.ts`) until the owner
   decides.
 - **@ayepi/log:** a browser transport (batched lines sent to an endpoint, with the same levels and fields as the
   server's). The web app has its own log client (`packages/web/src/state/client-logs.ts`) until the owner decides.
+
+Done in the next `@aeye/*` release (after 0.18.4): `@aeye/resources` pins the checked address in its url loader
+(`guardedFetch`, `ResolveOptions.addresses`; the hub's imports use it, and the SDK's `followRedirects` takes its
+`pinnedConnect`, which the web and api systems send through); `@aeye/models` says how each image model takes an edit's mask (`ModelInfo.imageMask`; the hub's
+`models/image-masks.ts` keeps no table) and fills more embedding sizes and tokenizers; `@aeye/ai` has the
+characters-per-token ratios by tokenizer and `estimateTokens` (`@aeye/ai/tokens` for core), which replace the hub's
+and core's copies.
 
 Done in `@ayepi/*` 0.11.1 and `@aeye/*` 0.18.4: `@ayepi/node` `perMessageDeflate` (the hub compresses browser
 sockets with it, and the systems' link for a system on another computer: `api/http.ts` `isRemoteLink`) and
@@ -773,6 +779,9 @@ Done for build 2: `@ayepi/mcp` caller info, annotations, `McpRouter`, `BearerAut
 loader with page renderers, the folder resolver, sections of a version, `inferType` letting a name's extension beat a generic
 `text/*` mime (which the hub's `RegistryConverters.typeOf` calls), and a Node ESM dist; `@ayepi/mcp` HTTP session
 lifecycle (`idleTimeout`, `onSessionOpened`, `onSessionEnded`).
+Done in the @ayepi/mcp release after 0.11.1: server progress notifications and elicitation (`caller.progress`,
+`caller.elicit`; the hub's MCP calls report their runs' progress, a system's MCP face its runs' progress and forms) and
+a proxy (`mcpProxy`, which `fnloom mcp` bridges with).
 
 Settled in the libraries (fnloom carries no workaround):
 

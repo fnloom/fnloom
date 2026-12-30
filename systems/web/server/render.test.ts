@@ -18,7 +18,7 @@ import { PageLoader } from './loader.ts';
 import { WebProblem } from './problem.ts';
 import { PageTabs, drawOn, pageOnly, type DrawPage } from './renderer.ts';
 import { scriptOf, withScripts } from './scripts.ts';
-import { FakeSearch, PUBLIC_DNS, fakeLauncher, scriptedFetch, tableLookup } from './testing.ts';
+import { FakeSearch, PUBLIC_DNS, fakeLauncher, scriptedFetch, tableLookup, pinnedTo } from './testing.ts';
 
 const settings = { ...webEnv.parse(), WEB_DRAW_TIMEOUT: 2_000, WEB_DRAW_TIMEOUT_MAX: 3_000 };
 
@@ -123,7 +123,7 @@ describe('web/render over the link', () => {
     const renderers = new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
     const server = createWebImpl({
       settings, search: new FakeSearch({ results: [] }), renderers, now: () => 1,
-      pages: new PageLoader({ registry: createDefaultResourceRegistry(), fetch: scriptedFetch({}), lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' }),
+      pages: new PageLoader({ registry: createDefaultResourceRegistry(), connect: pinnedTo(scriptedFetch({})), lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' }),
     });
     hub = new FakeHub({ config: {} });
     running = await serve(web, server.impl, { hub: 'ws://hub.test/link', state, version: '0.0.0', files: NodeFiles.at(state) }, hub.host());

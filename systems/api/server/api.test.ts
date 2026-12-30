@@ -20,6 +20,7 @@ import { apiEvents } from '../shared/events.ts';
 import { API_EXAMPLES } from './authoring.ts';
 import { apiEnv } from './env.ts';
 import { authHeaders, NoCredential, prepare } from './http.ts';
+import { pinnedTo } from './testing.ts';
 import { createApiImpl } from './impl.ts';
 
 type Kit = TestSystem<'api', typeof api.defs>;
@@ -79,7 +80,7 @@ afterEach(async () => { await kit?.stop(); kit = undefined; });
 const lookupOf = (): HostLookup => () => Promise.resolve(['93.184.216.34']);
 
 async function start(script: readonly ScriptStep[], sent: Sent[], kept: readonly ApiService[] = [TRACKER, BOARD]): Promise<Kit> {
-  kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: lookupOf() }), { model: mockModel(script), serve: { fetch: services(sent) }, records: kept.map(serviceRecord) });
+  kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: lookupOf(), connect: pinnedTo(services(sent)) }), { model: mockModel(script), records: kept.map(serviceRecord) });
   return kit;
 }
 
@@ -445,7 +446,7 @@ describe('api events', () => {
   });
 
   it('tells error answers, a refused sign-in once in a while, a request to slow down, and nothing for one that worked', async () => {
-    kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: lookupOf() }), { serve: { fetch: answering }, records: [TRACKER, BOARD].map(serviceRecord) });
+    kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: lookupOf(), connect: pinnedTo(answering) }), { records: [TRACKER, BOARD].map(serviceRecord) });
     const running = kit;
     await call(running, { owner: 'acme', repo: 'web' });
     expect(running.hub.emitted()).toEqual([]);

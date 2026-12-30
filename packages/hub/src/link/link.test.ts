@@ -1,5 +1,5 @@
 import { ApiError } from '@ayepi/core';
-import { ApprovalId, InstanceName, LINK_PROTOCOL, MAIN_INSTANCE, MessageId, noFnStats, QualifiedName, ResourceUri, RunId, SessionId, SystemName, TurnId, type InstallSubject, type InstanceRef, type KindDescription, type Manifest } from '@fnloom/core';
+import { ApprovalId, InstanceName, LINK_PROTOCOL, refusedUnknownKey, MAIN_INSTANCE, MessageId, noFnStats, QualifiedName, ResourceUri, RunId, SessionId, SystemName, TurnId, type InstallSubject, type InstanceRef, type KindDescription, type Manifest } from '@fnloom/core';
 import { g, wireType } from '@fnloom/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, declOf, manifestFor, orders, shop, vectors } from '../catalog/fixtures.ts';
@@ -7,7 +7,6 @@ import { settle } from '../testing.ts';
 import { fingerprint, makeKeyPair, signNonce } from './keys.ts';
 import { checkedInstall } from './install.ts';
 import { FakeSystem, linkRig, pairDirectly, type LinkRig } from './rig.ts';
-import { tolerantLinkServer } from './connections.ts';
 import { UNKNOWN_ADDRESS } from '../api/client-address.ts';
 
 const q = (name: string) => QualifiedName.parse(name);
@@ -105,14 +104,24 @@ describe('a call from a system built with a newer SDK', () => {
   it('loses the top-level keys this hub does not know instead of being refused', async () => {
     // what a newer SDK sends: a key this hub has never heard of
     const body = { changes: [], addedLater: true };
+    // a hub up to 0.11 (ayepi's default) refuses it, with the issue `refusedUnknownKey` reads
     const plain = new FakeSystem(rig.app, 'shop', shopManifest);
     await pairDirectly(rig, plain);
     await plain.start();
-    await expect(plain.sdk.call('resourcesChanged', body)).rejects.toThrow('key "addedLater" does not belong to this endpoint');
+    const refused: unknown = await plain.sdk.call('resourcesChanged', body).then(() => undefined, (error: unknown) => error);
+    expect(refused).toMatchObject({ code: 'VALIDATION', message: 'key "addedLater" does not belong to this endpoint' });
+    expect(refusedUnknownKey(refused)).toBe(true);
     plain.drop();
-    const newer = new FakeSystem(tolerantLinkServer(rig.app), 'shop', shopManifest, plain.keys);
-    await newer.start();
-    await expect(newer.sdk.call('resourcesChanged', body)).resolves.toBeUndefined();
+    // this hub's link server strips it (link protocol 2)
+    const tolerant = await linkRig({ unknownKeys: 'strip' });
+    try {
+      const newer = new FakeSystem(tolerant.app, 'shop', shopManifest);
+      await pairDirectly(tolerant, newer);
+      await newer.start();
+      await expect(newer.sdk.call('resourcesChanged', body)).resolves.toBeUndefined();
+    } finally {
+      await tolerant.stop();
+    }
   });
 });
 

@@ -215,7 +215,7 @@ export const OUTLINE: readonly Topic[] = [
       'LlmWire', 'LlmWireOptions', 'UNSENDABLE_CONTENT', 'messageFromWire', 'requestFromWire', 'filledWire', 'deferredProblems', 'isObjectSchema', 'schemaFromWire', 'lenientJson', 'plannedOf', 'AnswerDecoder',
       'usageToWire', 'usageFromWire', 'chunkToWire', 'chunkFromWire', 'ChunkWriter', 'ChunkReader', 'responseToWire', 'decisionInputToWire', 'decisionInputFromWire',
       'addressVerdict', 'followRedirects', 'isLocalName', 'isPrivateAddress', 'systemLookup', 'REDIRECT_STATUSES', 'AddressRefusal', 'AddressRules', 'AddressVerdict',
-      'FollowedResponse', 'HostLookup', 'RedirectOptions', 'RedirectProblems',
+      'FollowedResponse', 'HostLookup', 'PinnedConnect', 'pinnedConnect', 'RedirectOptions', 'RedirectProblems',
       'localStorePaths', 'LocalStorePaths', 'fileHash',
     ],
   },

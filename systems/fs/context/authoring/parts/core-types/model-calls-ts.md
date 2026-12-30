@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/model-calls.ts."
 question: "Which core types does packages/core/src/model-calls.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/model-calls.ts."
 askedBy: "system"
-lastModified: "2026-12-24"
+lastModified: "2026-12-30"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.model-names-ts"
 suggest: "none"
@@ -29,7 +29,7 @@ type ImageEstimate = {
   cost: number;
   model: string;
   provider: string;
-  mask: "none" | "dropped" | "described" | "real";
+  mask: "none" | "dropped" | "real" | "described";
 };
 ```
 
@@ -61,7 +61,7 @@ type ImageForwardEvent = {
       size: number;
       mime: string;
     }[];
-    mask?: "none" | "dropped" | "described" | "real" | undefined;
+    mask?: "none" | "dropped" | "real" | "described" | undefined;
   } | {
     modality: "transcribe";
     text: string;
@@ -160,7 +160,7 @@ the area to the model and sent the mask as a picture after it), `dropped` (the p
 mask was given).
 
 ```ts
-type ImageMaskUse = "none" | "dropped" | "described" | "real";
+type ImageMaskUse = "none" | "dropped" | "real" | "described";
 ```
 
 #### <a id="core-modelforward"></a>`ModelForward`
@@ -332,7 +332,7 @@ type ModelForwardResult = ({
     size: number;
     mime: string;
   }[];
-  mask?: "none" | "dropped" | "described" | "real" | undefined;
+  mask?: "none" | "dropped" | "real" | "described" | undefined;
 } | {
   modality: "transcribe";
   text: string;

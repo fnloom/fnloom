@@ -227,7 +227,9 @@ export interface WebRig {
 
 /** Install the web API plugins on an ayepi server over a rig's services. */
 export async function webRig(r: Pick<Rig, 'hub'>): Promise<WebRig> {
-  const app = server(spec({ endpoints: {} }), []);
+  // the body limits the hub's web server has (`boot/start.ts`), not ayepi's smaller defaults
+  const { FNLOOM_MAX_BODY, FNLOOM_MAX_UPLOAD } = r.hub.settings.httpEnv;
+  const app = server(spec({ endpoints: {} }), [], { maxBody: FNLOOM_MAX_BODY, maxForm: FNLOOM_MAX_UPLOAD });
   const host = createPluginHost(app);
   for (const plugin of webPlugins(r.hub, { secret: TEST_KEYS.jwtSecret, sockets: app.ws })) { await host.install(plugin); }
   const client = apiClient<HubWebSpec>({ baseUrl: 'http://hub', manifest: hubWebSpec, validate: hubWebSpec, fetchImpl: (req) => app.fetch(req) });

@@ -10,7 +10,7 @@ import { fnOfModelNameByRule, KindDescription, placeholdersIn, QualifiedName, st
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
 import { CallFailed, credentialsFromForm, EVENT_SHORT_TEXT_MAX, eventText, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { authoringFailure, calleesMode, hubProgramHost, programDefaults, programKind, kindCheckLookups, ProgramError } from '@fnloom/sdk/program';
-import { AuthoringError, systemLookup, type HostLookup } from '@fnloom/sdk/server';
+import { AuthoringError, pinnedConnect, systemLookup, type HostLookup, type PinnedConnect } from '@fnloom/sdk/server';
 import { api, HttpRequest, type ApiContract } from '../shared/index.ts';
 import { ApiAuthoring, apiAuthoring, editRequest, type EditedApi } from './authoring.ts';
 import { checkService, serviceList } from './config-checks.ts';
@@ -26,6 +26,11 @@ export interface ApiDeps {
   readonly settings: ApiSettings;
   /** How hostnames resolve for the address check (default: the machine's resolver); a seam, so tests answer without DNS. */
   readonly lookup?: HostLookup;
+  /**
+   * How a checked request is sent: to the address its host was checked at (default aeye's `pinnedConnect()`, over node's
+   * http and https), so a name that resolves elsewhere after the check can't move it. A seam, so tests answer without a network.
+   */
+  readonly connect?: PinnedConnect;
 }
 
 /**
@@ -40,9 +45,11 @@ const apiRequestKind = () => programKind<ApiFnSpec, ApiCheck>({
   check: (program, spec, { readable }) => checkApi(program, spec, { readable }),
 });
 
-/** What a run brings to sending: its fetch and signal, its connection, files for a file response, resource bytes. */
+/** Requests go to the address their host was checked at, over node's http and https. */
+const DEFAULT_CONNECT: PinnedConnect = pinnedConnect();
+
+/** What a run brings to sending: its signal, its connection, files for a file response, resource bytes. */
 interface RunSending {
-  readonly fetch: typeof fetch;
   readonly signal: AbortSignal;
   readonly files: Files;
   readonly resources: { bytes(uri: ResourceUri): Promise<Uint8Array> };
@@ -54,7 +61,7 @@ interface RunSending {
 }
 
 /**
- * How a run sends to a service: its fetch and signal, files to keep a file response, resource bytes, and the run's
+ * How a run sends to a service: the deps' connection (to the checked address) and the run's signal, files to keep a file response, resource bytes, and the run's
  * connection, but only when the run acts through this service (`connectedTo`): a connection to one service never
  * signs a request to another.
  */
@@ -62,7 +69,7 @@ function sendCtx(deps: ApiDeps, ctx: RunSending, service: ApiService, connectedT
   return {
     maxRedirects: ctx.config?.maxRedirects ?? deps.settings.FNLOOM_API_MAX_REDIRECTS,
     guard: new ServiceGuard(deps.lookup ?? systemLookup, service),
-    fetch: ctx.fetch,
+    connect: deps.connect ?? DEFAULT_CONNECT,
     signal: ctx.signal,
     ...(ctx.vault === undefined ? {} : { vault: ctx.vault }),
     credentials: connectedTo === service.name ? ctx.connection?.credentials : undefined,
@@ -174,7 +181,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
       services: async (_input, ctx) => serviceList(new Services(ctx.data, { id: ctx.actor, admin: true }, lookup)),
       check_service: async (input, ctx) => {
         const service = await new Services(ctx.data, { id: ctx.actor, admin: true }, lookup).get(input.name);
-        return service === undefined ? { reached: false, problem: `There is no service ${input.name}.` } : await checkService(service, { lookup, fetch: ctx.fetch });
+        return service === undefined ? { reached: false, problem: `There is no service ${input.name}.` } : await checkService(service, { lookup, connect: deps.connect ?? DEFAULT_CONNECT });
       },
     },
     fns: {

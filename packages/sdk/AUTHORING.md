@@ -456,7 +456,7 @@ Say in one or two sentences what this system is for and who would use it.
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.11.0",
+    "@ayepi/env": "^0.12.0",
     "@fnloom/core": "^0.15.0 || 0.0.0",
     "@fnloom/sdk": "^0.15.0 || 0.0.0",
     "vue": "^3.5.22",
@@ -10463,7 +10463,9 @@ running.onStatus((status) => { log.info('notes.status', { status }); });
 
 **Options** (`ServeOptions`): `hub` (the link URL, `ws://<host>:4300/link`), `state` (the folder for its key pair and
 outcome journal), `pairingToken` (a one-time token an admin made), `client` (the folder of the built renderers),
-`version` (default: from `package.json`), `mcp` (also serve its native fns as an MCP server over stdio or HTTP),
+`version` (default: from `package.json`), `mcp` (also serve its native fns as an MCP server over stdio or HTTP: a client that asks for progress hears a
+run's `ctx.progress`, and a client that takes elicitation fills a run's `ctx.form()` when the form is a flat object of
+plain fields; declining it cancels the run),
 `connectTimeout`, `cleanup`, and seams for `files` and `fetch`.
 
 **Stopping.** The SDK handles Ctrl+C, SIGTERM and SIGBREAK itself: it runs `lifecycle.stopping` (once configured), lets the runs in
@@ -21060,7 +21062,7 @@ export default client(notes, {
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.11.0",
+    "@ayepi/env": "^0.12.0",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "vue": "^3.5.22",
@@ -23818,7 +23820,7 @@ class McpFace implements McpToolSource {
   /** The tools offered now. */
   tools(): McpTool[];
   /** Run the fn behind a tool; `undefined` when there is no such tool. */
-  call(name: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<McpToolResult | undefined>;
+  call(name: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal, caller?: McpCaller): Promise<McpToolResult | undefined>;
   /** Fns added or removed at runtime change the tool list. */
   onChange(listener: () => void): () => void;
   /** Serve over stdin/stdout or Streamable HTTP. Resolves once listening (stdio serves until stdin ends). */
@@ -24164,8 +24166,9 @@ function decisionInputFromWire(input: DecisionInput): string | Message[];
 
 function · `import { addressVerdict } from '@fnloom/sdk/server'`
 
-Whether `url` may be fetched under `rules`. A literal address and a local name are judged without DNS; a name is
-refused when any of its addresses is private, when it resolves to nothing, or when the lookup fails.
+Whether `url` may be fetched under `rules` (aeye's `vetAddress`). A literal address and a local name are judged
+without DNS; a name is looked up once and refused when any of its addresses is private, when it resolves to
+nothing, or when the lookup fails.
 
 ```ts
 function addressVerdict(url: URL, rules: AddressRules, signal?: AbortSignal): Promise<AddressVerdict>;
@@ -24185,7 +24188,7 @@ function followRedirects(input: string, init: RequestInit, options: RedirectOpti
 
 function · `import { isLocalName } from '@fnloom/sdk/server'`
 
-True when a hostname names this machine or its network whatever DNS says.
+True when a host name names this machine or its network whatever DNS says.
 
 ```ts
 function isLocalName(hostname: string): boolean;
@@ -24249,11 +24252,12 @@ interface AddressRules {
 
 type · `import { AddressVerdict } from '@fnloom/sdk/server'`
 
-Whether a URL may be fetched; a refusal says why (and, for `unresolved`, what the lookup threw).
+Whether a URL may be fetched; a refusal says why (and, for `unresolved`, what the lookup threw). An allowed URL
+carries the address its host was checked at (absent when private addresses are allowed: nothing was looked up).
 
 ```ts
 type AddressVerdict =
-| { readonly ok: true }
+| { readonly ok: true; readonly address?: string }
 | { readonly ok: false; readonly refusal: AddressRefusal; readonly cause?: unknown };
 ```
 
@@ -24274,10 +24278,32 @@ interface FollowedResponse {
 
 type · `import { HostLookup } from '@fnloom/sdk/server'`
 
-Resolves a hostname to its addresses (every A and AAAA record). A seam, so tests answer without DNS.
+Resolves a host name to its addresses (every A and AAAA record). A seam, so tests answer without DNS.
 
 ```ts
 type HostLookup = (hostname: string, signal?: AbortSignal) => Promise<readonly string[]>;
+```
+
+#### `PinnedConnect`
+
+type · `import { PinnedConnect } from '@fnloom/sdk/server'`
+
+Makes one request to `url`, connecting to `address` (an IP address) instead of resolving the URL's host; the host
+stays in the `Host` header and the TLS server name. `address` is undefined when private addresses are allowed:
+the host is then resolved as usual. Never follows redirects. A seam, so tests answer without a network.
+
+```ts
+type PinnedConnect = (url: URL, address: string | undefined, init: RequestInit) => Promise<Response>;
+```
+
+#### `pinnedConnect`
+
+function · `import { pinnedConnect } from '@fnloom/sdk/server'`
+
+Node's http and https, connecting to the checked address (see {@link PinnedConnect}).
+
+```ts
+function pinnedConnect(ca?: AddressPolicy["ca"]): PinnedConnect;
 ```
 
 #### `RedirectOptions`
@@ -24288,10 +24314,15 @@ How `followRedirects` fetches.
 
 ```ts
 interface RedirectOptions {
-  /** The fetch underneath; it is always called with `redirect: 'manual'`. */
-  readonly fetch: FetchFn;
-  /** Checked before every hop is requested; throws to refuse it. */
-  check(url: URL, signal?: AbortSignal): Promise<void>;
+  /** The fetch underneath; it is always called with `redirect: 'manual'`. Not used when `connect` is given. */
+  readonly fetch?: FetchFn;
+  /**
+   * Sends each hop to the address its check gave (aeye's `pinnedConnect()`), so the connection goes where the check
+   * looked: no DNS rebinding. A hop whose check gave no address (private addresses allowed) resolves as usual.
+   */
+  readonly connect?: PinnedConnect;
+  /** Checked before every hop is requested; throws to refuse it. It may give the address it checked, for `connect`. */
+  check(url: URL, signal?: AbortSignal): Promise<string | undefined | void>;
   /** The most redirects followed. */
   readonly redirects: number;
   readonly problems: RedirectProblems;
@@ -24421,6 +24452,7 @@ type HubModelInfo = {
       query?: string | undefined;
     } | undefined;
   } | undefined;
+  imageMask?: "dropped" | "real" | "described" | undefined;
   zdr?: boolean | undefined;
   zdrReason?: string | undefined;
   transcription?: "text" | "none" | "live" | undefined;
@@ -29984,7 +30016,7 @@ type ImageEstimate = {
   cost: number;
   model: string;
   provider: string;
-  mask: "none" | "dropped" | "described" | "real";
+  mask: "none" | "dropped" | "real" | "described";
 };
 ```
 
@@ -30016,7 +30048,7 @@ type ImageForwardEvent = {
       size: number;
       mime: string;
     }[];
-    mask?: "none" | "dropped" | "described" | "real" | undefined;
+    mask?: "none" | "dropped" | "real" | "described" | undefined;
   } | {
     modality: "transcribe";
     text: string;
@@ -30115,7 +30147,7 @@ the area to the model and sent the mask as a picture after it), `dropped` (the p
 mask was given).
 
 ```ts
-type ImageMaskUse = "none" | "dropped" | "described" | "real";
+type ImageMaskUse = "none" | "dropped" | "real" | "described";
 ```
 
 #### <a id="core-modelforward"></a>`ModelForward`
@@ -30287,7 +30319,7 @@ type ModelForwardResult = ({
     size: number;
     mime: string;
   }[];
-  mask?: "none" | "dropped" | "described" | "real" | undefined;
+  mask?: "none" | "dropped" | "real" | "described" | undefined;
 } | {
   modality: "transcribe";
   text: string;

@@ -438,7 +438,7 @@ class McpFace implements McpToolSource {
   /** The tools offered now. */
   tools(): McpTool[];
   /** Run the fn behind a tool; `undefined` when there is no such tool. */
-  call(name: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<McpToolResult | undefined>;
+  call(name: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal, caller?: McpCaller): Promise<McpToolResult | undefined>;
   /** Fns added or removed at runtime change the tool list. */
   onChange(listener: () => void): () => void;
   /** Serve over stdin/stdout or Streamable HTTP. Resolves once listening (stdio serves until stdin ends). */

@@ -6,7 +6,7 @@
  * it. An output limit that no admin set is held to a quarter of the window, since model cards often give the whole
  * window as the output limit. The view carries the model's calibration ratio too.
  */
-import type { ModelInfo as AeyeModelInfo } from '@aeye/ai';
+import { charsPerToken as familyCharsPerToken, type ModelInfo as AeyeModelInfo } from '@aeye/ai';
 import { OllamaApi, reasons, servedWindow, unsetWindow, type OllamaShow } from '@aeye/ollama';
 import type { Logger } from '@ayepi/log';
 import { messageOf, MODEL_LIMIT_FIELDS, namesModel, type ActorId, type LimitSource, type ModelInfo, type ModelLimitField, type ModelLimits, type ModelLimitsView, type ProviderConfig, type ResolvedModelLimits, withoutDeprecated } from '@fnloom/core';
@@ -14,7 +14,7 @@ import { allRows } from '../store/rows.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ContextorEnv } from './env.ts';
 import type { ModelLimitsService } from './index.ts';
-import { CALIBRATION, DEFAULT_CHARS_PER_TOKEN, TOKENIZER_CHARS } from './tokens.ts';
+import { CALIBRATION, DEFAULT_CHARS_PER_TOKEN } from './tokens.ts';
 
 
 /** The model key limits are resolved under when the model is picked automatically (by weights). */
@@ -102,7 +102,7 @@ export class HubModelLimits implements ModelLimitsService {
     const card: ModelLimits = {
       ...(info?.contextWindow !== undefined && info.contextWindow > 0 ? { contextWindow: info.contextWindow } : known !== undefined && known.contextWindow > 0 ? { contextWindow: known.contextWindow } : {}),
       ...(known?.maxOutputTokens === undefined ? {} : { maxOutputTokens: known.maxOutputTokens }),
-      ...(known?.tokenizer === undefined || TOKENIZER_CHARS[known.tokenizer] === undefined ? {} : { charsPerToken: TOKENIZER_CHARS[known.tokenizer] }),
+      ...(known?.tokenizer === undefined ? {} : { charsPerToken: familyCharsPerToken(known) }),
     };
     const sources: Partial<Record<ModelLimitField, LimitSource>> = {};
     const pick = (field: ModelLimitField, fallback: number): number => {
