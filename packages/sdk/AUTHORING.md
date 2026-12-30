@@ -2672,6 +2672,12 @@ waits for the transaction to end. On the hub, a transaction holds the store's fi
 seconds between statements); one that goes quiet longer is rolled back. Keep transactions short, and never wait on a
 person or a model inside one.
 
+On the hub, one statement reads at most 100,000 rows (and about 64 MB); a read past either is refused with
+`STORE_TOO_MANY_ROWS`, so read big tables in parts: a `where` on an indexed column, or `limit` and `offset`. Rows
+come a page at a time over the link, so a result bigger than one link frame is fine: `execute()` gathers the pages,
+and `stream()` hands rows on as each page comes. A read outside a transaction runs beside the hub's own work, and
+one that runs past a minute is refused with `STATEMENT_TIMEOUT`: give its `where` an index.
+
 ### How does a system keep vectors in its store and find the nearest ones?
 
 Declare the store with `vectors: true`, and make each set in a migration with `db.vectors.create(name, { dimensions })`
@@ -19883,6 +19889,8 @@ by default every call is refused, as a hub that keeps no store for the system wo
 interface FakeStoreEndpoints {
   open(): Promise<{ bytes: number }>;
   run(statement: StoreStatement): Promise<StoreResult>;
+  /** The next page of a statement's rows (`more`); absent: refused, as a hub that never pages. */
+  more?(token: StoreRowsToken): Promise<StoreResult>;
   begin(): Promise<StoreLease>;
   commit(lease: StoreLeaseId): Promise<void>;
   rollback(lease: StoreLeaseId): Promise<void>;
@@ -19899,7 +19907,7 @@ interface FakeStoreEndpoints {
 }
 ```
 
-Refers to: [`StoreLease`](#core-storelease), [`StoreLeaseId`](#core-storeleaseid), [`StoreMoveId`](#core-storemoveid), [`StoreResult`](#core-storeresult), [`StoreSnapshotName`](#core-storesnapshotname), [`StoreStatement`](#core-storestatement).
+Refers to: [`StoreLease`](#core-storelease), [`StoreLeaseId`](#core-storeleaseid), [`StoreMoveId`](#core-storemoveid), [`StoreResult`](#core-storeresult), [`StoreRowsToken`](#core-storerowstoken), [`StoreSnapshotName`](#core-storesnapshotname), [`StoreStatement`](#core-storestatement).
 
 #### `FakeEmit`
 
@@ -33297,7 +33305,18 @@ type StoreResult = {
   } | null>[];
   changes?: number | undefined;
   insertId?: number | undefined;
+  more?: string | undefined;
 };
+```
+
+#### <a id="core-storerowstoken"></a>`StoreRowsToken`
+
+const, type · declared in `packages/core/src/stores.ts`
+
+The rest of a statement's rows the hub keeps for a while (`StoreResult.more`), read a page at a time with `storeMore`.
+
+```ts
+type StoreRowsToken = string;
 ```
 
 #### <a id="core-storesnapshotname"></a>`StoreSnapshotName`
@@ -33323,6 +33342,7 @@ type StoreStatement = {
     $bytes: string;
   } | null)[];
   lease?: string | undefined;
+  page?: boolean | undefined;
 };
 ```
 

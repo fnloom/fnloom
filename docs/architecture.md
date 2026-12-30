@@ -389,12 +389,16 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
 - **Progress, hashing, sectioning.** A worker's `progress` reaches the caller (`onProgress`) and a run's progress.
   `hub/hash` hashes content of `FNLOOM_WORKER_HASH_MIN` and more for the content store (`direct`: never queued, so a
   task settling never waits behind the queue); `hub/section` cuts texts of `FNLOOM_WORKER_MIN_BYTES` and more with the
-  hub's own sectioners. Store vector searches the hub keeps for systems (`stores/host.ts`) run on a read-only thread too.
+  hub's own sectioners. Reads in the stores the hub keeps for systems (`stores/host.ts`) run on a read-only thread too.
 - **Scaling.** `/internal/workers/depth` and `/internal/workers/metrics` (with `FNLOOM_WORKERS_METRICS_TOKEN`) give a
   pool's queued tasks, oldest wait, tasks in flight and workers, for an autoscaler; the hub never scales anything.
 - **Vector search** on a SQLite database file runs on a read-only connection in a thread of its own
-  (`store/vector-thread.ts`, `FNLOOM_VECTOR_THREAD`), not as a task: it needs the database and answers in
-  milliseconds. Inside a transaction it stays on the hub's connection.
+  (`store/read-thread.ts`, `FNLOOM_VECTOR_THREAD`), not as a task: it needs the database and answers in
+  milliseconds. Inside a transaction it stays on the hub's connection. Hub data queries run on another such thread
+  (`FNLOOM_READ_THREAD`), answering `timeout` at their deadline even before their first row, and so do the plain
+  reads of each store the hub keeps for a system, capped (`STORE_READ_ROWS`) and paged to fit the link (`storeMore`).
+  A thread runs its reads one at a time and starts a read's clock when the read starts there, so a read that runs
+  too long ends its thread alone: the reads waiting behind it go to a new thread, each within its own deadline.
 - **Model pools.** No hub code runs on a GPU: a GPU is a model server, and several of them serving one model are a
   pool. Every connected instance of the same model (one system, the same model id and `version`, Ollama's digest) of
   a chat or decision model is one `ModelPool` (`models/pools.ts`, worked out again from the hub AI's providers on each

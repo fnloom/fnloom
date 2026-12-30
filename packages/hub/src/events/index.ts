@@ -28,7 +28,7 @@ import type { ModuleFactory } from '../boot/index.ts';
 import { HUB_INFO } from '../boot/info.ts';
 import { dataStep, HUB_DATA_STEPS, runDataSteps } from '../store/data-steps.ts';
 import { catalogStoredEvents, EventCatalog, HUB_EVENTS_SYSTEM } from './catalog.ts';
-import { EventConsumers } from './consumers.ts';
+import { EventConsumers, pokedEvent } from './consumers.ts';
 import { eventsLinkPlugin, SystemListeners } from './link.ts';
 import { sweepEvents } from './retention.ts';
 import { EventService, raiseSeqFloor } from './service.ts';
@@ -200,9 +200,9 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
           if (unscreen !== undefined) stops.push(unscreen);
           indexTypesSoon(0);
           native.start();
-          // a stored event (here, or on another hub on the data) wakes the consumers at once
-          stops.push(hub.bus.subscribe('event', () => { consumers.poke(); wake(); }));
-          if (context.remoteBus !== undefined) stops.push(context.remoteBus.subscribe('event', () => { consumers.poke(); wake(); }));
+          // a stored event (here, or on another hub on the data) wakes the consumers that hear it at once
+          stops.push(hub.bus.subscribe('event', (event) => { consumers.poke(pokedEvent(event)); wake(); }));
+          if (context.remoteBus !== undefined) stops.push(context.remoteBus.subscribe('event', (event) => { consumers.poke(pokedEvent(event)); wake(); }));
           stops.push(hub.bus.subscribe('system.contract', ({ system }) => {
             indexTypesSoon();
             void syncRecordEvents(system).catch((error: unknown) => { hub.log.warn('events.records.sync-failed', { system, error: error instanceof Error ? error.message : String(error) }); });

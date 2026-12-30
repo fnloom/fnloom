@@ -18,7 +18,7 @@ import {
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
   type LlmForwardChunk, type LogLine, type Manifest, type ManifestPatch, type OutcomeWire, type PairingId, type QualifiedName,
-  type StoreLease, type StoreLeaseId, type StoreMoveId, type StoreOpen, type StoreResult, type StoreSnapshotName, type StoreStatement, type StoreStatusReport,
+  type StoreLease, type StoreLeaseId, type StoreMoveId, type StoreOpen, type StoreResult, type StoreRowsToken, type StoreSnapshotName, type StoreStatement, type StoreStatusReport,
   type PairingGrant, type PairingGrantRequest, type KindFnWire, type StartedRun, RunId, TurnId, type ResourceRead, type ResourceHit, type MentionResourceSearch, type FlagsAnswer, type ClaimsAnswer, type ArgsCheckAnswer, type MentionOption as WireMentionOption, type RunControl, type Section, type RunInfo, type RunRequest, type RunSettled, type StateOwner, type SystemLinkSpec, type TypeDefinitions, type UserInfo, ActorId, SystemName, type VaultReadRequest,
   checkGinValue, EVENTS_FEATURE, REFS_FEATURE, EventView, type EmitEvent, type EmitResult, type EventId,
 } from '@fnloom/core';
@@ -264,6 +264,8 @@ export interface FakeEmit extends EmitEvent {
 export interface FakeStoreEndpoints {
   open(): Promise<{ bytes: number }>;
   run(statement: StoreStatement): Promise<StoreResult>;
+  /** The next page of a statement's rows (`more`); absent: refused, as a hub that never pages. */
+  more?(token: StoreRowsToken): Promise<StoreResult>;
   begin(): Promise<StoreLease>;
   commit(lease: StoreLeaseId): Promise<void>;
   rollback(lease: StoreLeaseId): Promise<void>;
@@ -1155,6 +1157,7 @@ export class FakeHub {
         },
         storeOpen: () => this.stores.open(),
         storeRun: ({ data }) => this.stores.run(data),
+        storeMore: ({ data }) => (this.stores.more ?? NO_STORES)(data.token),
         storeBegin: () => this.stores.begin(),
         storeCommit: ({ data }) => this.stores.commit(data.lease),
         storeRollback: ({ data }) => this.stores.rollback(data.lease),

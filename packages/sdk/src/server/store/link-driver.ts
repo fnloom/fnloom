@@ -7,6 +7,10 @@
  * store waiting, each statement of the transaction carries the lease and renews it, and `storeCommit` or
  * `storeRollback` ends it. A transaction that goes quiet longer than the lease (30 s by default) is rolled back by
  * the hub, and its next statement is refused.
+ *
+ * Rows come a page at a time (`page`): a read whose rows don't fit in one answer gets the first page and a token
+ * (`more`), and the rest come with `storeMore` (`streamQuery` hands Kysely each page as it comes; `executeQuery` gathers
+ * them). The hub caps one read (`STORE_READ_ROWS`, `STORE_READ_BYTES`) and refuses more (`STORE_TOO_MANY_ROWS`).
  */
 import {
   SqliteAdapter, SqliteIntrospector, SqliteQueryCompiler,
@@ -34,24 +38,34 @@ class LinkConnection implements DatabaseConnection {
   }
 
   async executeQuery<R>(compiled: CompiledQuery): Promise<QueryResult<R>> {
-    const hub = await this.#hub.ready(this.#signal);
-    const result = await hub.call('storeRun', {
-      sql: compiled.sql,
-      params: compiled.parameters.map(storeCell),
-      ...(this.#lease === undefined ? {} : { lease: this.#lease }),
-    }, { signal: this.#signal });
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Kysely types a driver's rows by the query it compiled, as its own SQLite driver does
-    const rows = result.rows.map(decodeRow) as R[];
-    return {
-      rows,
-      ...(result.changes === undefined ? {} : { numAffectedRows: BigInt(result.changes) }),
-      ...(result.insertId === undefined ? {} : { insertId: BigInt(result.insertId) }),
-    };
+    let first: QueryResult<R> | undefined;
+    const rows: R[] = [];
+    for await (const page of this.streamQuery<R>(compiled)) {
+      first ??= page;
+      rows.push(...page.rows);
+    }
+    return { ...first, rows };
   }
 
+  /** The statement's answers: its first page, then each page `more` leaves, until none is left. */
   async *streamQuery<R>(compiled: CompiledQuery): AsyncIterableIterator<QueryResult<R>> {
-    // the hub answers a statement whole; a stream is that one answer
-    yield await this.executeQuery<R>(compiled);
+    const hub = await this.#hub.ready(this.#signal);
+    let result = await hub.call('storeRun', {
+      sql: compiled.sql,
+      params: compiled.parameters.map(storeCell),
+      page: true,
+      ...(this.#lease === undefined ? {} : { lease: this.#lease }),
+    }, { signal: this.#signal });
+    for (;;) {
+      yield {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Kysely types a driver's rows by the query it compiled, as its own SQLite driver does
+        rows: result.rows.map(decodeRow) as R[],
+        ...(result.changes === undefined ? {} : { numAffectedRows: BigInt(result.changes) }),
+        ...(result.insertId === undefined ? {} : { insertId: BigInt(result.insertId) }),
+      };
+      if (result.more === undefined) return;
+      result = await (await this.#hub.ready(this.#signal)).call('storeMore', { token: result.more }, { signal: this.#signal });
+    }
   }
 
   async begin(): Promise<void> {

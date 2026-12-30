@@ -19,7 +19,7 @@ import { StoreError } from './errors.ts';
 import { WITHIN_CHUNK, type IndexWhere, type VectorIndex } from './index.ts';
 import { during } from '../metrics/loop.ts';
 import { pacedAtomic } from './paced.ts';
-import type { VectorReader } from './vector-thread.ts';
+import type { ReadThread } from './read-thread.ts';
 
 /**
  * sqlite-vec's ceiling on a KNN's k (`SQLITE_VEC_VEC0_K_MAX`): a larger k is an error ("k value in knn query too large"),
@@ -134,9 +134,9 @@ export class SqliteVectorIndex implements VectorIndex {
   readonly #dimensions: Map<string, number>;
   readonly #log: Logger;
   /** Where searches run off the hub's loop (a file database); absent: on the hub's connection. */
-  readonly #reader: VectorReader | undefined;
+  readonly #reader: ReadThread | undefined;
 
-  constructor(scope: Scope, dimensions: Map<string, number>, log: Logger, reader?: VectorReader) {
+  constructor(scope: Scope, dimensions: Map<string, number>, log: Logger, reader?: ReadThread) {
     this.#scope = scope;
     this.#dimensions = dimensions;
     this.#log = log;

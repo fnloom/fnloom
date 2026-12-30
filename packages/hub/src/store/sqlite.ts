@@ -23,7 +23,8 @@ import type { StoreFactory, StoreOptions } from './index.ts';
 import { PORT_PREFIX, type RawPorts, ScopedPorts } from './ports.ts';
 import { SqliteTextIndex, createTextTables } from './text.ts';
 import { SqliteVectorIndex, createVectorTables } from './vectors.ts';
-import { VectorReader } from './vector-thread.ts';
+import { ReadThread, ReadThreadError } from './read-thread.ts';
+import { during } from '../metrics/loop.ts';
 import { sqliteUpdateSql } from './update-sql.ts';
 
 export { SQLITE_SQL };
@@ -63,7 +64,10 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
   /** Each embedder's table size, as made in the database (grows as `vectors.ensure` makes tables). */
   const dimensions = new Map(Object.entries(options.dimensions ?? {}));
   // vector searches on a database file run on a read-only connection in a thread of their own (FNLOOM_VECTOR_THREAD)
-  const reader = onDisk && tuning.FNLOOM_VECTOR_THREAD ? new VectorReader({ file: options.file, log, busy: tuning.FNLOOM_DB_BUSY_TIMEOUT }) : undefined;
+  const reader = onDisk && tuning.FNLOOM_VECTOR_THREAD ? new ReadThread({ file: options.file, log, busy: tuning.FNLOOM_DB_BUSY_TIMEOUT, name: 'store.vectors.thread' }) : undefined;
+  // hub data queries too, on a thread of their own (FNLOOM_READ_THREAD), so a long one never waits behind a search or
+  // holds one up, and its time limit is kept to however long SQLite works before a row
+  const queries = onDisk && tuning.FNLOOM_READ_THREAD ? new ReadThread({ file: options.file, log, busy: tuning.FNLOOM_DB_BUSY_TIMEOUT, name: 'store.queries.thread' }) : undefined;
   return {
     root: rootScope,
     text: (scope) => new SqliteTextIndex(scope),
@@ -93,15 +97,23 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
         return { changes: database.transaction(() => statement.run(...params).changes)() };
       })),
     } : {}),
-    // the hub data query: one statement SQLite marks read-only, its rows read one at a time against the deadline
+    // the hub data query: one statement SQLite marks read-only, its rows read on the queries' thread (refused at
+    // the deadline), or on the hub's connection one at a time against the deadline (in memory, or the thread off)
     dataQuery: {
       dialect: 'sqlite',
-      read: (statement, limits) => rootScope.exclusive(() => readDataQuery(database, statement, limits)),
+      read: async (statement, limits) => {
+        if (queries?.working() === true) {
+          const threaded = await readDataQueryOn(queries, statement, limits);
+          if (threaded !== undefined) return threaded;
+        }
+        return rootScope.exclusive(() => during('data query', () => readDataQuery(database, statement, limits)));
+      },
     },
     close: async () => {
       // what this connection's reads showed would gain from fresh statistics, as SQLite advises before closing
       try { database.pragma('optimize'); } catch (error) { log.warn('store.optimize.failed', {}, error); }
       await reader?.close();
+      await queries?.close();
       raw.pubsub.close();
       raw.bus?.close();
       await root.destroy();
@@ -135,6 +147,27 @@ export function readDataQuery(database: Database.Database, statement: DataQueryS
     if (rows.length >= limits.maxRows) break;
   }
   return { columns, rows };
+}
+
+/**
+ * One hub data query statement on a read thread: refused unless SQLite says it only reads, at most `maxRows` rows, and
+ * refused once the deadline passes (`timeout`), the thread ended (`ReadThread`). Queries take turns on the thread, and
+ * the deadline counts from when the query was asked, so one waiting its turn has only what is left. `undefined` when the thread
+ * turned out to be off: the caller reads on the hub's connection instead.
+ */
+export async function readDataQueryOn(thread: ReadThread, statement: DataQueryStatement, limits: DataQueryLimits): Promise<{ columns: string[]; rows: Json[][] } | undefined> {
+  const left = limits.deadline - limits.now();
+  if (left < 0) throw new StoreError('timeout', 'the query ran past its time limit');
+  try {
+    const read = await thread.read<unknown[]>({ sql: statement.sql, parameters: statement.params, maxRows: limits.maxRows, raw: true, timeout: () => limits.deadline - limits.now() });
+    return { columns: read.columns, rows: read.rows.map((row) => row.map(cellJson)) };
+  } catch (error) {
+    if (!(error instanceof ReadThreadError)) throw error;
+    if (error.code === 'timeout') throw new StoreError('timeout', 'the query ran past its time limit');
+    if (error.code === 'not-a-read') throw new StoreError('not-a-read', 'a hub data query only reads: this statement would change data');
+    if (error.code === 'off') return undefined;
+    throw new Error(error.message, { cause: error });
+  }
 }
 
 /** The SQLite store driver. */

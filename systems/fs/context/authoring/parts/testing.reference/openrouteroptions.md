@@ -7,7 +7,7 @@ summary: "Testing: reference: OpenRouterOptions, preview, PreviewOptions, SavedS
 question: "What are the exact signatures and options of OpenRouterOptions, preview, PreviewOptions, SavedShot, renderHtml, galleryHtml and 24 more?"
 when: "When code uses OpenRouterOptions, preview, PreviewOptions, SavedShot, renderHtml, galleryHtml and 24 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-19"
+lastModified: "2026-12-29"
 parent: "fs/authoring.testing.reference"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -319,6 +319,8 @@ by default every call is refused, as a hub that keeps no store for the system wo
 interface FakeStoreEndpoints {
   open(): Promise<{ bytes: number }>;
   run(statement: StoreStatement): Promise<StoreResult>;
+  /** The next page of a statement's rows (`more`); absent: refused, as a hub that never pages. */
+  more?(token: StoreRowsToken): Promise<StoreResult>;
   begin(): Promise<StoreLease>;
   commit(lease: StoreLeaseId): Promise<void>;
   rollback(lease: StoreLeaseId): Promise<void>;
@@ -335,7 +337,7 @@ interface FakeStoreEndpoints {
 }
 ```
 
-Refers to: [`StoreLease`](context:fs/authoring.core-types.stores-ts#core-storelease), [`StoreLeaseId`](context:fs/authoring.core-types.stores-ts#core-storeleaseid), [`StoreMoveId`](context:fs/authoring.core-types.stores-ts#core-storemoveid), [`StoreResult`](context:fs/authoring.core-types.stores-ts#core-storeresult), [`StoreSnapshotName`](context:fs/authoring.core-types.stores-ts#core-storesnapshotname), [`StoreStatement`](context:fs/authoring.core-types.stores-ts#core-storestatement).
+Refers to: [`StoreLease`](context:fs/authoring.core-types.stores-ts#core-storelease), [`StoreLeaseId`](context:fs/authoring.core-types.stores-ts#core-storeleaseid), [`StoreMoveId`](context:fs/authoring.core-types.stores-ts#core-storemoveid), [`StoreResult`](context:fs/authoring.core-types.stores-ts#core-storeresult), [`StoreRowsToken`](context:fs/authoring.core-types.stores-ts#core-storerowstoken), [`StoreSnapshotName`](context:fs/authoring.core-types.stores-ts#core-storesnapshotname), [`StoreStatement`](context:fs/authoring.core-types.stores-ts#core-storestatement).
 
 #### `FakeEmit`
 

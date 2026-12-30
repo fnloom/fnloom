@@ -7,7 +7,7 @@ summary: "ctx.store is Kysely over the tables plus vectors(name); transactions, 
 question: "How does a fn read and write its system's store?"
 when: "When a fn or a timer reads or writes a system's store with ctx.store, or uses a transaction."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-29"
 parent: "fs/authoring.store"
 next: "fs/authoring.store.vectors"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -45,5 +45,11 @@ Inside a transaction, use its `tx` for every statement: the store is one connect
 waits for the transaction to end. On the hub, a transaction holds the store's file for itself under a lease (30
 seconds between statements); one that goes quiet longer is rolled back. Keep transactions short, and never wait on a
 person or a model inside one.
+
+On the hub, one statement reads at most 100,000 rows (and about 64 MB); a read past either is refused with
+`STORE_TOO_MANY_ROWS`, so read big tables in parts: a `where` on an indexed column, or `limit` and `offset`. Rows
+come a page at a time over the link, so a result bigger than one link frame is fine: `execute()` gathers the pages,
+and `stream()` hands rows on as each page comes. A read outside a transaction runs beside the hub's own work, and
+one that runs past a minute is refused with `STATEMENT_TIMEOUT`: give its `where` an index.
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.
