@@ -20,7 +20,7 @@ import { Connection, dialectOf, type DatabaseConfig, type DatabaseInfo, type Que
 import type { Enricher } from './author.ts';
 import { TableCatalog } from './catalog.ts';
 import { compileQuery, planCall, type CallPlan, type CompiledQuery, type PageLimits, type Refusal } from '@fnloom/sdk/query';
-import { openDatabase, type Database, type Rows, type Written } from './drivers/index.ts';
+import { openDatabase, type Database, type Rows, type RunOptions, type Written } from './drivers/index.ts';
 import { z } from 'zod';
 import { ScannedTable, schemaHash } from './schema.ts';
 import { hubTypeOf, identifierOf, qualifiedTypeOf, typeNameOf, type KeptType, type TableEnrichment } from './types.ts';
@@ -323,17 +323,19 @@ export class DatabaseInstance {
     return planCall(compiled, this.#catalog.dialect, args, sort, this.#deps.limits);
   }
 
-  read(plan: CallPlan): Promise<Rows> {
-    return this.db.read({ sql: plan.sql, params: plan.params });
+  /** Read a call's rows; stopped at the database when `options.signal` aborts (`QueryStopped`). */
+  read(plan: CallPlan, options: RunOptions = {}): Promise<Rows> {
+    return this.db.read({ sql: plan.sql, params: plan.params }, options);
   }
 
-  write(plan: CallPlan): Promise<Written> {
-    return this.db.write([{ sql: plan.sql, params: plan.params }]);
+  /** Run a call's write in a transaction; stopped and rolled back when `options.signal` aborts before it commits. */
+  write(plan: CallPlan, options: RunOptions = {}): Promise<Written> {
+    return this.db.write([{ sql: plan.sql, params: plan.params }], options);
   }
 
   /** What a write would do, run in a transaction that is rolled back. */
-  dryRun(plan: CallPlan): Promise<Written> {
-    return this.db.dryRun([{ sql: plan.sql, params: plan.params }]);
+  dryRun(plan: CallPlan, options: RunOptions = {}): Promise<Written> {
+    return this.db.dryRun([{ sql: plan.sql, params: plan.params }], options);
   }
 
   /** The table a gin row type describes: a new one, or the current one changed to fit. */

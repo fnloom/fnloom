@@ -15,8 +15,11 @@ import {
 } from '@fnloom/sdk/query';
 import { QueryPayload, SortArg, type DrillArgs, type QueryDraft, type QueryRun, type SavedQueryRef, type WriteResult } from '../shared/shapes.ts';
 
-/** How rows read reach the person and the model: attached for the person, worded for whether anyone is watching. */
-export type ReadCtx = Pick<QueryRunCtx, 'attach'> & { readonly watched: boolean | undefined };
+/**
+ * How rows read reach the person and the model: attached for the person, worded for whether anyone is watching; the
+ * run's signal stops the statement at the database when the run is cancelled.
+ */
+export type ReadCtx = Pick<QueryRunCtx, 'attach' | 'signal'> & { readonly watched: boolean | undefined };
 import type { DatabaseSettings } from './env.ts';
 import type { DatabaseInstance } from './instance.ts';
 
@@ -53,6 +56,8 @@ export interface QueryRunCtx {
   getFn(fn: string): Promise<StoredQuery>;
   /** `hub/fns_save`. */
   saveFn(save: SaveQuery): Promise<{ fn: QualifiedName; version: number; created: boolean }>;
+  /** The run's signal: a statement it runs is stopped at the database when the run is cancelled. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Why a request couldn't be answered: the caller's to fix (`invalid`), or a failure. */
@@ -221,7 +226,7 @@ export class QueryService {
     };
     if (compiled.writes) {
       if (!instance.writes) { return { invalid: `${instance.config.label} is read-only now.` }; }
-      const preview = await this.preview(instance, compiled, plan, payload.description);
+      const preview = await this.preview(instance, compiled, plan, payload.description, ctx.signal);
       const local = queryInstance(stored.fn)?.local ?? stored.fn;
       const proposed = await ctx.propose(local, Json.parse(callOf(values, sort)), { preview, approver: 'person' });
       return {
@@ -229,15 +234,15 @@ export class QueryService {
         approval: { run: proposed.run, state: 'waiting', says: `${preview.title}: this waits for the person to approve it in the chat. Tell them what it will do and end your turn; once approved it runs and its result shows, and if they decline you are told why.` },
       };
     }
-    return { ...base, result: await this.read(instance, compiled, plan, called, callOf(values, sort), { attach: (table, title) => { ctx.attach(table, title); }, watched: ctx.run.watched }) };
+    return { ...base, result: await this.read(instance, compiled, plan, called, callOf(values, sort), { attach: (table, title) => { ctx.attach(table, title); }, watched: ctx.run.watched, signal: ctx.signal }) };
   }
 
   /**
    * Read rows as a result table: a saved query run directly (its output is the table; the hub words it for the model).
    * `drill` says how its groups are drilled into, when they can be.
    */
-  async table(instance: DatabaseInstance, compiled: CompiledQuery, plan: CallPlan, drill?: ResultDrill): Promise<ResultTable> {
-    const table = resultTable(await instance.read(plan), compiled.columns, plan);
+  async table(instance: DatabaseInstance, compiled: CompiledQuery, plan: CallPlan, drill?: ResultDrill, signal?: AbortSignal): Promise<ResultTable> {
+    const table = resultTable(await instance.read(plan, { signal }), compiled.columns, plan);
     return drill === undefined ? table : { ...table, drill };
   }
 
@@ -247,7 +252,7 @@ export class QueryService {
    * pinned to the clicked group's value; a query that can't be drilled into, or a group without a value for a key
    * (NULL included: it pins no rows), is the caller's to fix.
    */
-  async drill(instance: DatabaseInstance, args: DrillArgs, ctx: Pick<QueryRunCtx, 'getFn'>): Promise<ResultTable | QueryProblem> {
+  async drill(instance: DatabaseInstance, args: DrillArgs, ctx: Pick<QueryRunCtx, 'getFn' | 'signal'>): Promise<ResultTable | QueryProblem> {
     const stored = await ctx.getFn(args.fn);
     const parsed = QueryPayload.safeParse(stored.payload);
     if (stored.kind !== QUERY_KIND || !parsed.success) { return { invalid: `${args.fn} is not a saved database query.` }; }
@@ -278,12 +283,12 @@ export class QueryService {
     if (!('query' in drilled)) { return { failed: `The rows behind that group can't be read: ${drilled.problems.join(' ')}` }; }
     const page = { ...(args.limit === undefined ? {} : { limit: args.limit }), ...(args.offset === undefined ? {} : { offset: args.offset }) };
     const plan = instance.plan(drilled, { ...bound, ...page }, []);
-    return resultTable(await instance.read(plan), drilled.columns, plan);
+    return resultTable(await instance.read(plan, { signal: ctx.signal }), drilled.columns, plan);
   }
 
   /** Read rows for a call: attach them for the person, and give the model its result block (`args` as called, sort too, for the next page's call). */
   async read(instance: DatabaseInstance, compiled: CompiledQuery, plan: CallPlan, fn: { name: string; signature: string }, args: Readonly<Record<string, Json>>, ctx: ReadCtx): Promise<ResultBlock> {
-    const read = resultTable(await instance.read(plan), compiled.columns, plan);
+    const read = resultTable(await instance.read(plan, { signal: ctx.signal }), compiled.columns, plan);
     const drill = drillFor(compiled, fn.name, callArgs(Json.parse({ ...args })).values);
     const table = drill === undefined ? read : { ...read, drill };
     ctx.attach(table, fn.name);
@@ -292,7 +297,7 @@ export class QueryService {
 
   /** Run an approved write, and what the model reads about it. */
   async write(instance: DatabaseInstance, compiled: CompiledQuery, plan: CallPlan, fn: { name: string; signature: string }, ctx: ReadCtx): Promise<WriteResult> {
-    const written = await instance.write(plan);
+    const written = await instance.write(plan, { signal: ctx.signal });
     const shown = `${written.affected} ${written.affected === 1 ? 'row' : 'rows'} changed.`;
     if (written.columns.length === 0) { return { shown, affected: written.affected }; }
     // rows a write returns show what it changed: the view of them is read-only
@@ -302,8 +307,8 @@ export class QueryService {
   }
 
   /** What a write would do: its SQL, how many rows (from a rolled-back run), and the rows it matches now. */
-  async preview(instance: DatabaseInstance, compiled: CompiledQuery, plan: CallPlan, description: string): Promise<ApprovalPreview> {
-    const dry = await instance.dryRun(plan);
+  async preview(instance: DatabaseInstance, compiled: CompiledQuery, plan: CallPlan, description: string, signal?: AbortSignal): Promise<ApprovalPreview> {
+    const dry = await instance.dryRun(plan, { signal });
     const verb = compiled.def.kind === 'insert' ? 'Insert' : compiled.def.kind === 'delete' ? 'Delete' : 'Change';
     const target = compiled.tables[0] ?? 'rows';
     const parts: ApprovalPreview['parts'] = [

@@ -25,6 +25,11 @@ export const databaseEnv = env({
   DATABASE_TABLE_FNS_DEPTH: z.number().int().min(0).max(4).default(2),
   /** Kept for configs that set it: the hub caps generated fns per type now. */
   DATABASE_TABLE_FNS_CAP: z.number().int().min(5).max(200).default(40),
+  /**
+   * How long (ms) a statement told to stop (its run cancelled, or past its timeout) is still waited for: one that hasn't
+   * answered by then is given up on, and a write is reported as maybe written.
+   */
+  DATABASE_STOP_GRACE: z.number().int().min(0).default(5_000),
   /** With the decision model off or failed: the least share of a request's words a database's tables must match to be picked. */
   DATABASE_PICK_MIN: z.number().min(0).max(1).default(0.2),
   /** With the decision model off or failed: how far the best database's match must lead the next one to be picked without asking. */

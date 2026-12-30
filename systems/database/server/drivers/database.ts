@@ -22,15 +22,40 @@ export interface Written extends Rows {
   readonly affected: number;
 }
 
+/**
+ * How long a statement may run. When `signal` aborts, the driver stops it at the database (Postgres cancels its
+ * backend, SQL Server cancels its request; SQLite runs on this thread, so it is only refused before it starts) and the
+ * call rejects with `QueryStopped`. `timeout` (ms) is also given to the database where it keeps one itself (Postgres's
+ * `statement_timeout`), so a statement stops even when this process can no longer ask.
+ */
+export interface RunOptions {
+  readonly signal?: AbortSignal | undefined;
+  readonly timeout?: number | undefined;
+}
+
+/**
+ * A statement stopped before it finished: its signal aborted, or the database's own timeout ran out. `undone` says
+ * nothing it did is kept: always for a read and a dry run, and for a write stopped before its commit (rolled back).
+ */
+export class QueryStopped extends Error {
+  readonly undone: boolean;
+
+  constructor(undone: boolean, cause?: unknown) {
+    super(undone ? 'The statement was stopped and rolled back.' : 'The statement was stopped; whether it was written is not known.', cause === undefined ? undefined : { cause });
+    this.name = 'QueryStopped';
+    this.undone = undone;
+  }
+}
+
 /** A connected database. */
 export interface Database {
   readonly dialect: DialectName;
   /** Read rows. A read never changes data, whatever its SQL: each driver enforces that itself. */
-  read(statement: Statement): Promise<Rows>;
+  read(statement: Statement, options?: RunOptions): Promise<Rows>;
   /** Run the statements in one transaction: all of them, or none when one fails. A read-only database refuses. */
-  write(statements: readonly Statement[]): Promise<Written>;
+  write(statements: readonly Statement[], options?: RunOptions): Promise<Written>;
   /** Run the statements in a transaction that is always rolled back: what a write would do, without doing it. */
-  dryRun(statements: readonly Statement[]): Promise<Written>;
+  dryRun(statements: readonly Statement[], options?: RunOptions): Promise<Written>;
   /** Every table, with its columns, keys and foreign keys. */
   schema(): Promise<ScannedTable[]>;
   close(): Promise<void>;

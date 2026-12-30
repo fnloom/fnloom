@@ -2,14 +2,16 @@
  * Postgres through `pg` (a pool over the configured URL), the `public` schema. Columns come from
  * `information_schema.columns` (enum types give their labels as the closed set of values), keys and checks from
  * `pg_constraint`, row counts from the planner's estimate. Every read runs in a `READ ONLY` transaction; a read-only
- * database's sessions also default to read-only transactions, and it refuses writes outright.
+ * database's sessions also default to read-only transactions, and it refuses writes outright. A statement given a
+ * timeout runs under `SET LOCAL statement_timeout`; one whose signal aborts is cancelled (`pg_cancel_backend`, from a
+ * connection of its own, so a full pool never holds the cancel back) and its transaction rolled back.
  */
 import pg from 'pg';
 import { z } from 'zod';
 import type { ColumnSpec, TableSpec } from '@aeye/query';
 import { dialectFor } from '../dialects.ts';
 import { ScannedTable, anyValues, checkValues } from '../schema.ts';
-import { READ_ONLY, bindValue, jsonValue, type Database, type Rows, type Statement, type Written } from './database.ts';
+import { QueryStopped, READ_ONLY, bindValue, jsonValue, type Database, type Rows, type RunOptions, type Statement, type Written } from './database.ts';
 
 const ColumnRow = z.object({
   table_name: z.string(), column_name: z.string(), data_type: z.string(), udt_name: z.string(), is_nullable: z.string(),
@@ -55,14 +57,44 @@ function numberOf(text: string): number | string {
   return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)) ? value : text;
 }
 
+/** Postgres's code for a statement cancelled (by `pg_cancel_backend` or `statement_timeout`). */
+const QUERY_CANCELED = '57014';
+
+/** Whether an error is Postgres saying it cancelled the statement. */
+function cancelled(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && Reflect.get(error, 'code') === QUERY_CANCELED;
+}
+
+/** What cancels a busy backend: a seam, so tests count cancels without a server. */
+export type CancelBackend = (pid: number) => Promise<void>;
+
+/** One query's answer, as a transaction reads it. */
+export interface PgAnswer {
+  readonly rowCount: number | null;
+  readonly fields: ReadonlyArray<{ readonly name: string }>;
+  readonly rows: unknown[];
+}
+
+/** A pooled connection, as a transaction uses it (`pg`'s `PoolClient`; a seam, so tests script one without a server). */
+export interface PgConnection {
+  query(text: string): Promise<PgAnswer>;
+  // eslint-disable-next-line @typescript-eslint/unified-signatures -- pg's PoolClient has these as separate overloads: one union signature would not take it
+  query(config: pg.QueryArrayConfig): Promise<PgAnswer>;
+  release(error?: Error | boolean): void;
+}
+
 /** A Postgres database. */
 export class PostgresDatabase implements Database {
   readonly dialect = 'postgres' as const;
   readonly #pool: pg.Pool;
   readonly #readonly: boolean;
+  readonly #cancel: CancelBackend;
+  readonly #connect: () => Promise<PgConnection>;
 
-  constructor(url: string, options: { readonly: boolean }) {
+  constructor(url: string, options: { readonly: boolean; cancel?: CancelBackend; connect?: () => Promise<PgConnection> }) {
     this.#readonly = options.readonly;
+    this.#cancel = options.cancel ?? ((pid) => cancelBackend(url, pid));
+    this.#connect = options.connect ?? (() => this.#pool.connect());
     this.#pool = new pg.Pool({ connectionString: url, max: 4, ...(options.readonly ? { options: '-c default_transaction_read_only=on' } : {}) });
     for (const oid of NUMERIC_OIDS) { pg.types.setTypeParser(oid, numberOf); }
     // a date and a timestamp without a zone stay as written: pg reads them in this machine's zone, so a hub in Berlin
@@ -70,40 +102,69 @@ export class PostgresDatabase implements Database {
     for (const oid of WALL_CLOCK_OIDS) { pg.types.setTypeParser(oid, (text: string) => text); }
   }
 
-  async read(statement: Statement): Promise<Rows> {
-    const { columns, rows } = await this.#transaction([statement], 'read');
+  async read(statement: Statement, options: RunOptions = {}): Promise<Rows> {
+    const { columns, rows } = await this.#transaction([statement], 'read', options);
     return { columns, rows };
   }
 
-  write(statements: readonly Statement[]): Promise<Written> {
+  write(statements: readonly Statement[], options: RunOptions = {}): Promise<Written> {
     if (this.#readonly) { return Promise.reject(new Error(READ_ONLY)); }
-    return this.#transaction(statements, 'commit');
+    return this.#transaction(statements, 'commit', options);
   }
 
-  dryRun(statements: readonly Statement[]): Promise<Written> {
-    return this.#transaction(statements, 'roll back');
+  dryRun(statements: readonly Statement[], options: RunOptions = {}): Promise<Written> {
+    return this.#transaction(statements, 'roll back', options);
   }
 
-  /** Run statements in one transaction: a read-only one, or one that commits or always rolls back. */
-  async #transaction(statements: readonly Statement[], mode: 'read' | 'commit' | 'roll back'): Promise<Written> {
-    const client = await this.#pool.connect();
+  /**
+   * Run statements in one transaction: a read-only one, or one that commits or always rolls back. Stopped (the signal,
+   * or the database's statement timeout) before its COMMIT, it is rolled back: `QueryStopped`, undone. The COMMIT itself
+   * is never cancelled: it settles as the database says.
+   */
+  async #transaction(statements: readonly Statement[], mode: 'read' | 'commit' | 'roll back', options: RunOptions): Promise<Written> {
+    const { signal, timeout } = options;
+    /** Whether the signal has aborted now (read afresh each time: it aborts while the work runs). */
+    const aborted = (): boolean => signal?.aborted === true;
+    if (aborted()) { throw new QueryStopped(true); }
+    const client = await this.#connect();
     const commit = mode === 'commit';
+    // an object, so the catch below reads where the work had got to (a plain flag reads as its first value there)
+    const at = { committing: false, cancelSent: false };
+    let broken: Error | undefined;
+    const pid: unknown = Reflect.get(client, 'processID');
+    // cancelling reaches whatever the backend runs now: never its COMMIT, and nothing once the work is done
+    const cancel = () => {
+      if (at.committing || typeof pid !== 'number') { return; }
+      at.cancelSent = true;
+      void this.#cancel(pid).catch(() => undefined);
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
       await client.query(mode === 'read' ? 'BEGIN READ ONLY' : 'BEGIN');
+      if (timeout !== undefined) { await client.query(`SET LOCAL statement_timeout = ${String(Math.max(1, Math.ceil(timeout)))}`); }
       let affected = 0;
       let last: Rows = { columns: [], rows: [] };
       for (const statement of statements) {
+        if (aborted()) { throw new QueryStopped(true); }
         const result = await client.query({ text: statement.sql, values: statement.params.map(bindValue), rowMode: 'array' });
         affected += result.rowCount ?? 0;
         last = { columns: result.fields.map((field) => field.name), rows: rowsOf(result.rows) };
       }
+      if (aborted()) { throw new QueryStopped(true); }
+      at.committing = true;
       await client.query(commit ? 'COMMIT' : 'ROLLBACK');
       return { affected, ...last };
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (at.committing) { throw error; }
+      // a rollback that fails never hides why the work stopped; the connection is dropped rather than reused
+      await client.query('ROLLBACK').catch((problem: unknown) => { broken = problem instanceof Error ? problem : new Error(String(problem)); });
+      if (error instanceof QueryStopped) { throw error; }
+      if (cancelled(error)) { throw new QueryStopped(true, error); }
       throw error;
     } finally {
-      client.release();
+      signal?.removeEventListener('abort', cancel);
+      // a cancel may land late, on whatever the connection runs next: one that was sent never goes back to the pool
+      client.release(broken ?? (at.cancelSent ? new Error('cancelled') : undefined));
     }
   }
 
@@ -153,6 +214,17 @@ export class PostgresDatabase implements Database {
 
   async #rows<T>(schema: z.ZodType<T>, sql: string): Promise<T[]> {
     return z.array(schema).parse((await this.#pool.query(sql)).rows);
+  }
+}
+
+/** Cancel the statement a backend runs, from a connection of its own (a same-role session may cancel its own backends). */
+async function cancelBackend(url: string, pid: number): Promise<void> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query('SELECT pg_cancel_backend()', [pid]);
+  } finally {
+    await client.end();
   }
 }
 
