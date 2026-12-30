@@ -329,6 +329,11 @@ certificate. When `FNLOOM_URL` is https with the hub's own authority or mkcert, 
 authority's file so the systems the hub starts trust it. Settings › Hub › Secure address (or `FNLOOM_HTTPS`) turns
 https off.
 
+Inbound webhooks (GitHub, Stripe and other services calling the hub, see [using.md](using.md#let-outside-services-start-your-hooks-webhooks))
+need the hub reachable from the internet: a public address, a reverse proxy or a tunnel (Cloudflare Tunnel, Tailscale
+Funnel, ngrok). Set `FNLOOM_PUBLIC_URL` to that address so the webhook URLs the hub hands out use it. Only
+`/hooks/in/` needs to be reachable from outside; a proxy can forward just that path.
+
 ## Premade systems
 
 fnloom comes with these systems. `fnloom start` runs the lightweight ones in the first group (they need
