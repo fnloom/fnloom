@@ -8,13 +8,18 @@
  * no MIME sniffing, never framed by another page, and the origin only as a referrer. The app page adds its content
  * security policy (`appCsp`). A client build's files other than what a page loads into itself (scripts, styles,
  * fonts, pictures) are sent as downloads, so a build's `.html` or `.svg` never runs as a page on the hub's origin.
+ *
+ * Text goes compressed when the browser takes it (`compress.ts`): the web app's files from the `.br` and `.gz` copies its
+ * build writes beside each one, the app page and the install manifest compressed as they are made, and a client build's
+ * files compressed as they go out.
  */
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
 import { AUTHORITY_PATHS, SystemName } from '@fnloom/core';
+import { compressBytes, compressible, compressor, ENCODED_EXTENSION, MIN_COMPRESS, requestEncodings, type Encoding } from './compress.ts';
 import type { ContentStore } from './index.ts';
 import { mimeOf } from './mime.ts';
 import type { SystemLifecycle } from '../link/lifecycle.ts';
@@ -82,9 +87,29 @@ const CLIENT_INLINE = /\.(?:m?js|css|map|woff2?|ttf|otf|json|wasm|png|jpe?g|gif|
 const FOREVER = 'public, max-age=31536000, immutable';
 const ALWAYS_CHECK = 'no-cache';
 
-function send(res: ServerResponse, status: number, headers: Record<string, string | number>, body: Readable | string): void {
+function send(res: ServerResponse, status: number, headers: Record<string, string | number>, body: Readable | string | Buffer): void {
   res.writeHead(status, headers);
-  if (typeof body === 'string') { res.end(body); } else { body.pipe(res); }
+  if (typeof body === 'string' || Buffer.isBuffer(body)) { res.end(body); } else { body.pipe(res); }
+}
+
+/** A stream compressed in an encoding; an error reading the source ends the compressed one too. */
+function compressed(source: Readable, encoding: Encoding): Readable {
+  const out = compressor(encoding, false);
+  pipeline(source, out, () => undefined);
+  return out;
+}
+
+/**
+ * Answer with a text made for this request (the app page, the install manifest), compressed when the browser takes it
+ * and it is big enough to be worth it.
+ */
+function sendText(req: IncomingMessage, res: ServerResponse, headers: Record<string, string | number>, text: string): void {
+  const plain = Buffer.from(text, 'utf8');
+  const encoding = plain.length >= MIN_COMPRESS ? requestEncodings(req.headers)[0] : undefined;
+  const body = encoding === undefined ? plain : compressBytes(plain, encoding);
+  send(res, 200, {
+    ...headers, 'content-length': body.length, vary: 'Accept-Encoding', ...(encoding === undefined ? {} : { 'content-encoding': encoding }),
+  }, headOnly(req) ? '' : body);
 }
 
 /** A decoded URL path or segment, or undefined when it isn't valid percent-encoding. */
@@ -208,7 +233,7 @@ export class WebAppRoute implements FileRoute {
     if (req.method !== 'GET' && req.method !== 'HEAD') { return false; }
     if (path === MANIFEST_PATH) {
       const body = webManifest((await this.#identity.identity()).name);
-      send(res, 200, { 'content-type': 'application/manifest+json; charset=utf-8', 'content-length': Buffer.byteLength(body), 'cache-control': ALWAYS_CHECK }, headOnly(req) ? '' : body);
+      sendText(req, res, { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': ALWAYS_CHECK }, body);
       return true;
     }
     const file = await this.#file(path)
@@ -217,15 +242,30 @@ export class WebAppRoute implements FileRoute {
     if (file === undefined) { return false; }
     if (file.path === join(this.#root, 'index.html')) {
       const body = namedIndexHtml(await readFile(file.path, 'utf8'), (await this.#identity.identity()).name);
-      send(res, 200, {
-        'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body), 'cache-control': ALWAYS_CHECK,
-        'content-security-policy': appCsp(this.#hubUrl, req.headers.host),
-      }, headOnly(req) ? '' : body);
+      sendText(req, res, {
+        'content-type': 'text/html; charset=utf-8', 'cache-control': ALWAYS_CHECK, 'content-security-policy': appCsp(this.#hubUrl, req.headers.host),
+      }, body);
       return true;
     }
-    const headers = { 'content-type': mimeOf(file.path), 'content-length': file.size, 'cache-control': path.startsWith('/assets/') ? FOREVER : ALWAYS_CHECK };
-    send(res, 200, headers, headOnly(req) ? '' : createReadStream(file.path));
+    const type = mimeOf(file.path);
+    // a text file's copy compressed at build time, in the best encoding the browser takes that the build wrote
+    const packed = compressible(type) ? await this.#packed(file.path, requestEncodings(req.headers)) : undefined;
+    const headers = {
+      'content-type': type, 'content-length': packed?.size ?? file.size, 'cache-control': path.startsWith('/assets/') ? FOREVER : ALWAYS_CHECK,
+      ...(compressible(type) ? { vary: 'Accept-Encoding' } : {}), ...(packed === undefined ? {} : { 'content-encoding': packed.encoding }),
+    };
+    send(res, 200, headers, headOnly(req) ? '' : createReadStream(packed?.path ?? file.path));
     return true;
+  }
+
+  /** The first of a file's compressed copies (`.br`, `.gz` beside it) in an encoding taken, or undefined. */
+  async #packed(path: string, encodings: readonly Encoding[]): Promise<{ path: string; size: number; encoding: Encoding } | undefined> {
+    for (const encoding of encodings) {
+      const packed = `${path}${ENCODED_EXTENSION[encoding]}`;
+      const info = await stat(packed).catch(() => undefined);
+      if (info?.isFile() === true) return { path: packed, size: info.size, encoding };
+    }
+    return undefined;
   }
 
   /** A file under the root (never outside it), or undefined. */
@@ -269,20 +309,26 @@ export class ClientBuildRoute implements FileRoute {
     const file = client?.files.find((f) => f.path === rest.join('/'));
     const bytes = file === undefined ? undefined : await this.#content.open(file.hash);
     if (file === undefined || bytes === undefined) { return notFound(res); }
+    const type = mimeOf(file.path);
+    // text big enough to be worth it goes compressed as it goes out; its tag names the compressed bytes (`<hash>.br`)
+    const encoding = compressible(type) && bytes.size >= MIN_COMPRESS ? requestEncodings(req.headers)[0] : undefined;
+    const etag = `"${file.hash}${encoding === undefined ? '' : `.${encoding}`}"`;
     const headers = {
-      'content-type': mimeOf(file.path), 'content-length': bytes.size, 'cache-control': FOREVER, etag: `"${file.hash}"`,
+      'content-type': type, 'cache-control': FOREVER, etag,
+      ...(encoding === undefined ? { 'content-length': bytes.size } : { 'content-encoding': encoding }),
+      ...(compressible(type) ? { vary: 'Accept-Encoding' } : {}),
       ...(CLIENT_INLINE.test(file.path) ? {} : { 'content-disposition': 'attachment' }),
     };
-    if (req.headers['if-none-match'] === headers.etag) {
+    if (req.headers['if-none-match'] === etag) {
       await bytes.stream.cancel();
-      send(res, 304, { etag: headers.etag, 'cache-control': FOREVER }, '');
+      send(res, 304, { etag, 'cache-control': FOREVER, ...(compressible(type) ? { vary: 'Accept-Encoding' } : {}) }, '');
       return true;
     }
     if (headOnly(req)) {
       await bytes.stream.cancel();
       send(res, 200, headers, '');
     } else {
-      send(res, 200, headers, Readable.from(bytes.stream));
+      send(res, 200, headers, encoding === undefined ? Readable.from(bytes.stream) : compressed(Readable.from(bytes.stream), encoding));
     }
     return true;
   }

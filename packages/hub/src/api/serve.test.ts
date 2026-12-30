@@ -1,9 +1,10 @@
 import { X509Certificate } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type IncomingHttpHeaders, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SystemName, type Manifest } from '@fnloom/core';
@@ -26,6 +27,83 @@ async function serveRoutes(routes: readonly FileRoute[]): Promise<{ url: string;
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   return { url: `http://127.0.0.1:${port}`, close: () => new Promise((resolve) => { server.close(() => { resolve(); }); }) };
 }
+
+/** A request as the bytes come over the wire (fetch would undo the compression). */
+function rawRequest(url: string, headers: Record<string, string>, method = 'GET'): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(url, { headers, method }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+      res.on('end', () => { resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }); });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+describe('WebAppRoute compression', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-web-packed-'));
+  const script = `export const words = [${Array.from({ length: 300 }, (_, i) => `"word ${String(i)}"`).join(',')}];\n`;
+  let site: Awaited<ReturnType<typeof serveRoutes>>;
+  beforeAll(async () => {
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), `<!doctype html><title>Harness</title>${'<link rel="modulepreload" href="/assets/chunk.js">'.repeat(40)}`);
+    writeFileSync(join(dir, 'assets', 'app-1.js'), script);
+    // the build's copies: marked so a test can tell which file was sent
+    writeFileSync(join(dir, 'assets', 'app-1.js.br'), brotliCompressSync(Buffer.from(`${script}//br`)));
+    writeFileSync(join(dir, 'assets', 'app-1.js.gz'), gzipSync(Buffer.from(`${script}//gz`)));
+    writeFileSync(join(dir, 'assets', 'plain-2.js'), script);
+    writeFileSync(join(dir, 'assets', 'icon.png'), Buffer.alloc(4000));
+    site = await serveRoutes([new WebAppRoute(dir, { identity: () => Promise.resolve({ name: 'Family Desk', source: 'setting' as const, version: '1.0.0' }) }, 'http://hub.test')]);
+  });
+  afterAll(async () => {
+    await site.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('serves a script\'s brotli copy to a browser that takes brotli, its gzip copy to one that takes gzip, else the file', async () => {
+    const br = await rawRequest(`${site.url}/assets/app-1.js`, { 'accept-encoding': 'gzip, deflate, br' });
+    expect(br.headers['content-encoding']).toBe('br');
+    expect(br.headers.vary).toBe('Accept-Encoding');
+    expect(br.headers['content-type']).toContain('text/javascript');
+    expect(br.headers['cache-control']).toContain('immutable');
+    expect(Number(br.headers['content-length'])).toBe(br.body.length);
+    expect(brotliDecompressSync(br.body).toString('utf8')).toBe(`${script}//br`);
+    const gz = await rawRequest(`${site.url}/assets/app-1.js`, { 'accept-encoding': 'gzip, deflate' });
+    expect(gz.headers['content-encoding']).toBe('gzip');
+    expect(gunzipSync(gz.body).toString('utf8')).toBe(`${script}//gz`);
+    const plain = await rawRequest(`${site.url}/assets/app-1.js`, {});
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.body.toString('utf8')).toBe(script);
+    const head = await rawRequest(`${site.url}/assets/app-1.js`, { 'accept-encoding': 'br' }, 'HEAD');
+    expect(head.headers['content-encoding']).toBe('br');
+    expect(head.headers['content-length']).toBe(String(br.body.length));
+    expect(head.body.length).toBe(0);
+  });
+
+  it('serves a file without copies as it is, saying it varies, and pictures without Vary', async () => {
+    const plain = await rawRequest(`${site.url}/assets/plain-2.js`, { 'accept-encoding': 'br' });
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.headers.vary).toBe('Accept-Encoding');
+    expect(plain.body.toString('utf8')).toBe(script);
+    const picture = await rawRequest(`${site.url}/assets/icon.png`, { 'accept-encoding': 'br' });
+    expect(picture.headers['content-encoding']).toBeUndefined();
+    expect(picture.headers.vary).toBeUndefined();
+  });
+
+  it('compresses the app page as it is made, with the hub\'s name in it', async () => {
+    const page = await rawRequest(`${site.url}/chat`, { 'accept-encoding': 'br' });
+    expect(page.headers['content-encoding']).toBe('br');
+    expect(page.headers['content-security-policy']).toContain("script-src 'self'");
+    const html = brotliDecompressSync(page.body).toString('utf8');
+    expect(html).toContain('<title>Family Desk</title>');
+    expect(Number(page.headers['content-length'])).toBe(page.body.length);
+    const plain = await rawRequest(`${site.url}/chat`, {});
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.body.toString('utf8')).toBe(html);
+  });
+});
 
 describe('WebAppRoute after an update', () => {
   it('serves a hashed file of the version before from its build, and nothing else from there', async () => {
@@ -171,10 +249,14 @@ const WebManifest = z.object({
   icons: z.array(Image), screenshots: z.array(Image), shortcuts: z.array(z.object({ name: z.string(), url: z.string() })),
 });
 
+/** A client build's script over the size worth compressing. */
+const BIG_SCRIPT = `export default [${Array.from({ length: 400 }, (_, i) => String(i * 7)).join(',')}];`;
+
 describe('ClientBuildRoute', () => {
   const fs = SystemName.parse('fs');
   const fileHash = 'b'.repeat(64);
-  const manifest = { client: { entry: 'index.js', hash: 'build1', files: [{ path: 'chunks/view.js', size: 6, hash: fileHash }] } };
+  const bigHash = 'c'.repeat(64);
+  const manifest = { client: { entry: 'index.js', hash: 'build1', files: [{ path: 'chunks/view.js', size: 6, hash: fileHash }, { path: 'index.js', size: BIG_SCRIPT.length, hash: bigHash }] } };
   let site: Awaited<ReturnType<typeof serveRoutes>>;
   /** Whether the lifecycle says the build is approved (the real rule is tested in `link/client-approval.test.ts`). */
   let approved = true;
@@ -184,7 +266,7 @@ describe('ClientBuildRoute', () => {
       content: {
         open: (hash) => Promise.resolve(hash === fileHash
           ? { stream: new Blob(['view()']).stream(), size: 6, mime: 'application/octet-stream' }
-          : undefined),
+          : hash === bigHash ? { stream: new Blob([BIG_SCRIPT]).stream(), size: BIG_SCRIPT.length, mime: 'application/octet-stream' } : undefined),
       },
     });
     site = await serveRoutes([route]);
@@ -208,6 +290,24 @@ describe('ClientBuildRoute', () => {
   it('says not modified when the browser has it', async () => {
     const res = await fetch(`${site.url}${clientUrl(fs, 'build1', 'chunks/view.js')}`, { headers: { 'if-none-match': `"${fileHash}"` } });
     expect(res.status).toBe(304);
+  });
+
+  it('compresses a large file as it goes out, tagged as the compressed bytes, and says not modified for that tag', async () => {
+    const url = `${site.url}${clientUrl(fs, 'build1', 'index.js')}`;
+    const br = await rawRequest(url, { 'accept-encoding': 'gzip, br' });
+    expect(br.status).toBe(200);
+    expect(br.headers['content-encoding']).toBe('br');
+    expect(br.headers.etag).toBe(`"${bigHash}.br"`);
+    expect(br.headers.vary).toBe('Accept-Encoding');
+    expect(br.headers['content-length']).toBeUndefined();
+    expect(brotliDecompressSync(br.body).toString('utf8')).toBe(BIG_SCRIPT);
+    const gz = await rawRequest(url, { 'accept-encoding': 'gzip' });
+    expect(gz.headers.etag).toBe(`"${bigHash}.gzip"`);
+    expect(gunzipSync(gz.body).toString('utf8')).toBe(BIG_SCRIPT);
+    const plain = await rawRequest(url, {});
+    expect(plain.headers.etag).toBe(`"${bigHash}"`);
+    expect(plain.body.toString('utf8')).toBe(BIG_SCRIPT);
+    expect((await rawRequest(url, { 'accept-encoding': 'br', 'if-none-match': `"${bigHash}.br"` })).status).toBe(304);
   });
 
   it('refuses another build, an unknown file or system, and bad paths, without falling through to the app', async () => {

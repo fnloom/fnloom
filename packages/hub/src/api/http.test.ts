@@ -1,3 +1,5 @@
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { endpoint, implement, server, spec } from '@ayepi/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -13,12 +15,30 @@ import { TEST_KEYS } from './testing/rig.ts';
 const ping = spec({ endpoints: {
   ping: endpoint({ method: 'GET', response: z.object({ pong: z.boolean() }) }),
   greet: endpoint({ method: 'POST', body: z.object({ name: z.string() }), response: z.object({ greeting: z.string() }) }),
+  big: endpoint({ method: 'GET', response: z.object({ items: z.array(z.string()) }) }),
 } });
+
+/** A list answer well over the size worth compressing. */
+const BIG = { items: Array.from({ length: 400 }, (_, i) => `item number ${String(i)} of the list`) };
+
+/** A GET as the bytes come over the wire (fetch would undo the compression). */
+function rawGet(url: string, headers: Record<string, string>): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(url, { headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+      res.on('end', () => { resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }); });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 const fronts: HttpFront[] = [];
 afterEach(async () => { for (const front of fronts.splice(0)) { await front.close(); } });
 
 async function start(options: { expiry?: number; ready?: boolean; compat?: CompatAdapters } = {}) {
-  const web = server(ping, [implement(ping).handlers({ ping: () => ({ pong: true }), greet: ({ data }) => ({ greeting: `hi ${data.name}` }) })]);
+  const web = server(ping, [implement(ping).handlers({ ping: () => ({ pong: true }), greet: ({ data }) => ({ greeting: `hi ${data.name}` }), big: () => BIG })]);
   const front = new HttpFront({
     web, link: server(spec({ endpoints: {} }), []), files: [], heartbeat: 60_000,
     mcp: { fetch: (request) => Promise.resolve(Response.json({ path: new URL(request.url).pathname, auth: request.headers.get('authorization') })) }, tokenMargin: 0, clock: Date.now, log: memoryLog().log,
@@ -55,6 +75,36 @@ describe('HttpFront', () => {
     expect(res.headers.get('connection')).toBe('close');
     front?.setDraining(false);
     expect((await fetch(`${http}/readyz`)).status).toBe(200);
+  });
+
+  it('compresses the API\'s JSON for a browser that takes it, brotli before gzip, and leaves small answers alone', async () => {
+    const { http } = await start();
+    const br = await rawGet(`${http}/api/big`, { 'accept-encoding': 'gzip, deflate, br' });
+    expect(br.status).toBe(200);
+    expect(br.headers['content-encoding']).toBe('br');
+    expect(br.headers.vary).toMatch(/Accept-Encoding/i);
+    expect(JSON.parse(brotliDecompressSync(br.body).toString('utf8'))).toEqual(BIG);
+    expect(br.body.length).toBeLessThan(JSON.stringify(BIG).length / 4);
+    // plain http: browsers offer no brotli there
+    const gz = await rawGet(`${http}/api/big`, { 'accept-encoding': 'gzip, deflate' });
+    expect(gz.headers['content-encoding']).toBe('gzip');
+    expect(JSON.parse(gunzipSync(gz.body).toString('utf8'))).toEqual(BIG);
+    const plain = await rawGet(`${http}/api/big`, {});
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(JSON.parse(plain.body.toString('utf8'))).toEqual(BIG);
+    const refused = await rawGet(`${http}/api/big`, { 'accept-encoding': 'br;q=0, gzip;q=0' });
+    expect(refused.headers['content-encoding']).toBeUndefined();
+    const small = await rawGet(`${http}/api/ping`, { 'accept-encoding': 'br' });
+    expect(small.headers['content-encoding']).toBeUndefined();
+    expect(JSON.parse(small.body.toString('utf8'))).toEqual({ pong: true });
+  });
+
+  it('translates an older app\'s answer from the plain JSON even when its browser takes compression', async () => {
+    const compat: CompatAdapters = { 0: { '/big': { response: (body) => ({ count: typeof body === 'object' && body !== null && 'items' in body && Array.isArray(body.items) ? body.items.length : -1 }) } } };
+    const { http } = await start({ compat });
+    const old = await rawGet(`${http}/api/big`, { 'accept-encoding': 'br, gzip', [UI_VERSION_HEADER]: '1.0.0;0;b1' });
+    expect(old.headers['content-encoding']).toBeUndefined();
+    expect(JSON.parse(old.body.toString('utf8'))).toEqual({ count: 400 });
   });
 
   it('serves the web API under /api only', async () => {
