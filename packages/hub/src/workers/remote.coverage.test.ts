@@ -151,3 +151,19 @@ describe('the /workers upgrade', () => {
     await broker.close();
   });
 });
+
+describe('workersUpgrade heartbeat', () => {
+  it('lets go of a worker that stops answering pings', async () => {
+    const { log } = memoryLog();
+    const broker = new WorkerBroker({ log, clock: Date.now, token: 'x'.repeat(40), version: '1', grace: 100 });
+    const upgrade = workersUpgrade({ broker: () => broker, on: () => true, heartbeat: 30, maxPayload: 1024 * 1024 });
+    const server: Server = createServer((_req, res) => { res.writeHead(404).end(); });
+    server.on('upgrade', (req, socket, head) => { upgrade.upgrade(req, socket, head); });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    cleanups.push(() => new Promise<void>((resolve) => { upgrade.sockets.close(); server.closeAllConnections(); server.close(() => { resolve(); }); }));
+    const ws = new WebSocket(`ws://127.0.0.1:${portOf(server.address())}${WORKERS_PATH}`, { autoPong: false });
+    const code = await new Promise<number>((resolve) => { ws.on('close', (c) => { resolve(c); }); });
+    expect(code).toBe(1006); // terminated by the hub, not closed
+    await broker.close();
+  });
+});

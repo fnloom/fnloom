@@ -763,6 +763,11 @@ Still open:
 - **@ayepi/log:** a browser transport (batched lines sent to an endpoint, with the same levels and fields as the
   server's). The web app has its own log client (`packages/web/src/state/client-logs.ts`) until the owner decides.
 
+Done in `@ayepi/*` 0.11.1 and `@aeye/*` 0.18.4: `@ayepi/node` `perMessageDeflate` (the hub compresses browser
+sockets with it, and the systems' link for a system on another computer: `api/http.ts` `isRemoteLink`) and
+`heartbeat(ws, options)` (the `/workers` server uses it); `@ayepi/otel` reading a W3C `traceparent`; `@aeye/ai`
+`isModelCapability` (the sdk's `server/llm.ts` and the hub's `models/remote.ts` keep no capability list of their own).
+
 Done for build 2: `@ayepi/mcp` caller info, annotations, `McpRouter`, `BearerAuth`, views and `McpToolSet`;
 `@ayepi/push` (web push, which the hub sends with); `@aeye/resources` converted versions and converters, the url
 loader with page renderers, the folder resolver, sections of a version, `inferType` letting a name's extension beat a generic

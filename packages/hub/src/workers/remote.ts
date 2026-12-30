@@ -19,12 +19,12 @@ import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { Logger } from '@ayepi/log';
-import { HEARTBEAT_GRACE, HEARTBEAT_SLACK } from '@ayepi/node';
+import { heartbeat } from '@ayepi/node';
 import {
   ActorId, JoinedWorker, RemoteWorkerId, RevokedPoolToken, WORKER_REMOTES_OPTION, WorkerJoinToken, WorkerRemotes, WorkerTokenId, WorkerTokenInput,
   type JoinedWorkerView, type WorkerTokenMade, type WorkerTokenView,
 } from '@fnloom/core';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocketServer } from 'ws';
 import type { HubStore } from '../store/index.ts';
 import type { RemoteGate, RemoteIdentity, WorkerBroker } from './broker.ts';
 import { wsChannel, type WorkerAuth } from './protocol.ts';
@@ -374,25 +374,6 @@ export interface WorkersUpgradeOptions {
 /** The `/workers` upgrade: the `UpgradeHandler` shape the hub's front routes sockets to. */
 export function workersUpgrade(options: WorkersUpgradeOptions) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: options.maxPayload, perMessageDeflate: false });
-  const alive = new WeakMap<WebSocket, boolean>();
-  let due = Date.now() + options.heartbeat;
-  const ping = setInterval(() => {
-    // a check that runs late means the loop was held (a GC pause, a busy machine): a pong may be queued unread behind
-    // this timer, so a silent socket gets a grace before it is let go (as `@ayepi/node`'s own heartbeat does)
-    const held = Date.now() - due > HEARTBEAT_SLACK;
-    due = Date.now() + options.heartbeat;
-    for (const ws of sockets.clients) {
-      if (alive.get(ws) === false) {
-        if (held) setTimeout(() => { if (alive.get(ws) === false) ws.terminate(); }, HEARTBEAT_GRACE).unref();
-        else ws.terminate();
-        continue;
-      }
-      alive.set(ws, false);
-      ws.ping();
-    }
-  }, options.heartbeat);
-  ping.unref();
-  sockets.on('close', () => { clearInterval(ping); });
   return {
     sockets,
     upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -402,8 +383,8 @@ export function workersUpgrade(options: WorkersUpgradeOptions) {
         return;
       }
       sockets.handleUpgrade(req, socket, head, (ws) => {
-        alive.set(ws, true);
-        ws.on('pong', () => { alive.set(ws, true); });
+        // @ayepi/node's heartbeat (0.11.1+): a worker that misses a pong is let go, with a grace when the loop was held
+        ws.on('close', heartbeat(ws, { every: options.heartbeat }));
         const address = options.address?.(req) ?? req.socket.remoteAddress;
         broker.acceptRemote((events) => wsChannel(ws, 'remote', address, events));
       });

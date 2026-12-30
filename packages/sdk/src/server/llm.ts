@@ -18,7 +18,7 @@
  * speech in aeye's shapes use `ctx.ai()` (in any context) or `hubAi(system)` (anywhere in the process).
  */
 import {
-  AI, embeddingTexts, type AIContextAny, type DecisionRequest, type DecisionResponse, type EmbeddingRequest, type EmbeddingResponse, type ImageEditRequest, type ImageGenerationRequest, type ImageGenerationResponse, type ImageOutputOptions, type ModelCapability,
+  AI, embeddingTexts, isModelCapability, type AIContextAny, type DecisionRequest, type DecisionResponse, type EmbeddingRequest, type EmbeddingResponse, type ImageEditRequest, type ImageGenerationRequest, type ImageGenerationResponse, type ImageOutputOptions,
   type ModelInfo, type Provider,
   type SpeechRequest, type SpeechResponse, type TranscriptionRequest, type TranscriptionResponse,
 } from '@aeye/ai';
@@ -34,7 +34,6 @@ import { HubContent, type ContentTransfer } from './content.ts';
 import type { HubAccess } from './link.ts';
 import { ChunkReader, decisionInputToWire, LlmWire, usageFromWire } from './llm-wire.ts';
 import { decodeOrThrow, fnError, InvalidValue } from './wire.ts';
-import { expectType, type Equal } from '../util.ts';
 
 /** The provider key and the one model the system-side registry knows. */
 export const HUB_PROVIDER = 'hub';
@@ -59,19 +58,6 @@ export const HUB_MODEL: ModelInfo = {
   contextWindow: 1_000_000,
 };
 
-/** Every capability name aeye knows; the `expectType` below fails to compile when aeye adds one this list lacks. */
-const AEYE_CAPABILITIES = [
-  'chat', 'tools', 'vision', 'files', 'videoInput', 'json', 'structured', 'streaming', 'reasoning', 'image', 'audio', 'hearing', 'embedding', 'imageEmbedding', 'crossModalEmbedding', 'rerank',
-  'decision', 'zdr', 'toolsStrict',
-] as const satisfies readonly ModelCapability[];
-expectType<Equal<(typeof AEYE_CAPABILITIES)[number], ModelCapability>>(true);
-const CAPABILITY_NAMES: ReadonlySet<string> = new Set(AEYE_CAPABILITIES);
-
-/** Whether a capability word from the hub is one of aeye's. */
-function isCapability(name: string): name is ModelCapability {
-  return CAPABILITY_NAMES.has(name);
-}
-
 /** The aeye model id of a hub model: its id under its provider (`openrouter/meta-llama/llama-3.2-3b-instruct`), which the hub reads (`namesModel`). */
 export function hubModelId(model: Pick<HubModelInfo, 'id' | 'provider'>): string {
   return `${model.provider}/${model.id}`;
@@ -91,7 +77,7 @@ export function aeyeModelOf(model: HubModelInfo, id: string = hubModelId(model),
     id,
     provider: HUB_PROVIDER,
     name,
-    capabilities: new Set(model.capabilities.filter(isCapability)),
+    capabilities: new Set(model.capabilities.filter(isModelCapability)),
     tier: model.tier,
     pricing: model.pricing === undefined ? {} : { text: { input: model.pricing.input, output: model.pricing.output } },
     contextWindow: model.contextWindow ?? 0,

@@ -10,7 +10,11 @@
  * and certificate), so turning it on or off, or a new certificate, needs no restart.
  *
  * Answers go compressed (brotli or gzip) when the browser takes it (`compress.ts`): the API's JSON as it goes out, the
- * web app's files from the copies compressed when it was built. The sockets are not compressed.
+ * web app's files from the copies compressed when it was built. A browser socket goes compressed too (`permessage-deflate`,
+ * which every browser offers, with the window kept from frame to frame): a chat's stream of small token frames goes out
+ * at about a tenth of its size, for about 100 KiB of compressor per open window. The systems' link is compressed the
+ * same way only for a system on another computer (`isRemoteLink`): one on the hub's own computer stays plain, where
+ * compressing would cost CPU and save nothing.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -20,7 +24,7 @@ import type { Logger } from '@ayepi/log';
 import { createRequestListener, routeUpgrades, upgradeHandler, type UpgradeHandler } from '@ayepi/node';
 import { parseUiVersion, UI_OUTDATED, UI_VERSION_HEADER, uiVerdict, uiVersionHeader, type HubUiInfo, type UiVerdict } from '@fnloom/core';
 import { compressing } from './compress.ts';
-import { dualServer, type DualServer, type TlsSource } from './dual.ts';
+import { dualServer, isLoopback, type DualServer, type TlsSource } from './dual.ts';
 import { secureFileResponse, secureResponse, type FileRoute } from './serve.ts';
 import { COMPAT_ADAPTERS, compatAdapter, type CompatAdapters, type EndpointAdapter } from './web/compat/index.ts';
 
@@ -97,6 +101,15 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/**
+ * Whether a link upgrade comes from a system on another computer: its connection is not from this computer's own
+ * address (`remoteAddress` is the client a front door's PROXY line named), or a proxy on this computer passed it on
+ * (`X-Forwarded-For` / `Forwarded`). Only what the link is compressed with depends on it.
+ */
+export function isRemoteLink(req: Pick<IncomingMessage, 'headers'> & { readonly socket: { readonly remoteAddress?: string | undefined } }): boolean {
+  return !isLoopback(req.socket.remoteAddress) || req.headers['x-forwarded-for'] !== undefined || req.headers.forwarded !== undefined;
+}
+
 /** The header every `/api` answer carries: `<version>;<apiEpoch>;<build>` of the hub. */
 export const HUB_VERSION_HEADER = 'x-fnloom-hub';
 /** The header saying what a window should do when it isn't the hub's own build: `reload-offered` or `reload-needed`. */
@@ -117,6 +130,8 @@ export class HttpFront {
   readonly #webPlain: (req: IncomingMessage, res: ServerResponse) => void;
   readonly #mcp: (req: IncomingMessage, res: ServerResponse) => void;
   readonly #sockets: readonly UpgradeHandler[];
+  /** The systems' link: plain for a system on this computer, compressed for one on another. */
+  readonly #link: UpgradeHandler;
   /** Draining for an update: not ready, and every response ends its connection (so the next goes to the new hub). */
   #draining = false;
 
@@ -129,13 +144,22 @@ export class HttpFront {
     const ui = options.ui;
     const browser = upgradeHandler(options.web, {
       heartbeat: options.heartbeat, clock: options.clock, closeAt: (req) => this.#closeAt(req), maxPayload: options.maxMessage.browser,
+      perMessageDeflate: true, // @ayepi/node 0.11.1+
       // a window from an app this hub no longer speaks to reloads instead of opening a socket it would misread
       ...(ui === undefined ? {} : { admit: (req: Request) => Promise.resolve(requestVerdict(ui, new URL(req.url).searchParams.get('ui')) !== 'reload-needed') }),
     });
     const gate = options.linkGate;
-    const systems = upgradeHandler(options.link, { heartbeat: options.heartbeat, maxPayload: options.maxMessage.link, ...(gate === undefined ? {} : { admit: (req: Request) => gate.admit(req) }) });
+    const linkOptions = { heartbeat: options.heartbeat, maxPayload: options.maxMessage.link, ...(gate === undefined ? {} : { admit: (req: Request) => gate.admit(req) }) };
+    const localLinks = upgradeHandler(options.link, linkOptions);
+    const remoteLinks = upgradeHandler(options.link, { ...linkOptions, perMessageDeflate: true });
+    const systems: UpgradeHandler = {
+      sockets: localLinks.sockets,
+      upgrade: (req, socket, head) => { (isRemoteLink(req) ? remoteLinks : localLinks).upgrade(req, socket, head); },
+      close: (conn, code, reason) => { localLinks.close(conn, code, reason); remoteLinks.close(conn, code, reason); },
+    };
+    this.#link = systems;
     gate?.bind((conn, code, reason) => { systems.close(conn, code, reason); });
-    this.#sockets = [browser, systems, ...Object.values(options.upgrades ?? {})];
+    this.#sockets = [browser, localLinks, remoteLinks, ...Object.values(options.upgrades ?? {})];
     this.#dual = dualServer((req, res) => { this.#observed(req, res); void this.#request(req, res); }, options.tls, (side) => {
       routeUpgrades(side, { ...options.upgrades, [WS_PATH]: browser, [LINK_PATH]: systems });
     }, options.clock, { proxyHeader: options.proxyHeader === true, proxyKey: options.proxyKey ?? '' });
@@ -188,7 +212,7 @@ export class HttpFront {
 
   /** Close one system link from the server side (the system reconnects). */
   closeLink(conn: WsConn, code: number, reason: string): void {
-    this.#sockets[1]?.close(conn, code, reason);
+    this.#link.close(conn, code, reason);
   }
 
   /** How many browser sockets are open. */

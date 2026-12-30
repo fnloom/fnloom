@@ -11,9 +11,9 @@
  * systems come and go. The index's embedders (`index/embedders.ts`) follow the same list.
  */
 import type {
-  DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionResponse, EmbeddingInput, EmbeddingRequest, EmbeddingResponse, ModelCapability, ModelInfo, Provider, Providers,
+  DecisionAnswer, DecisionQuestion, DecisionRequest, DecisionResponse, EmbeddingInput, EmbeddingRequest, EmbeddingResponse, ModelInfo, Provider, Providers,
 } from '@aeye/ai';
-import { embeddingImageURL, embeddingInputs, isEmbeddingImage } from '@aeye/ai';
+import { embeddingImageURL, embeddingInputs, isEmbeddingImage, isModelCapability } from '@aeye/ai';
 import { fillRequest, getResponseFromChunks, planRequest, type Chunk, type Request, type Response } from '@aeye/core';
 import {
   EmbedLane, qualify, type Compact, type DecisionAnswer as WireDecisionAnswer, type EmbedInput as WireEmbedInput, type DecisionQuestion as WireDecisionQuestion, type LiveProviderModel, type ProviderChat, type ProviderModelDecl,
@@ -32,16 +32,6 @@ true satisfies Same<WireDecisionQuestion, DecisionQuestion>;
 true satisfies Same<WireDecisionAnswer, DecisionAnswer>;
 // an embed input as it crosses the link is one aeye takes as it is (an image as an http(s) or data URL), once compacted
 true satisfies (Compact<Exclude<WireEmbedInput, string>> extends Exclude<EmbeddingInput, string> ? true : false);
-
-/** Every aeye model capability; a declared capability aeye doesn't know is left out. */
-const CAPABILITIES = {
-  chat: true, tools: true, vision: true, files: true, videoInput: true, json: true, structured: true, streaming: true, reasoning: true, image: true,
-  audio: true, hearing: true, embedding: true, imageEmbedding: true, crossModalEmbedding: true, rerank: true, decision: true, zdr: true, toolsStrict: true,
-} as const satisfies Record<ModelCapability, true>;
-
-function isCapability(name: string): name is ModelCapability {
-  return Object.hasOwn(CAPABILITIES, name);
-}
 
 /** An aeye embed input as it crosses the link: text as it is, an image as an http(s) or data URL (its bytes read here). */
 export async function wireEmbedInput(input: EmbeddingInput): Promise<WireEmbedInput> {
@@ -68,7 +58,7 @@ export function remoteModelInfo(key: string, model: ProviderModelDecl, live?: Li
     id: model.id,
     provider: key,
     name: model.name ?? model.id,
-    capabilities: new Set(model.capabilities.filter(isCapability)),
+    capabilities: new Set(model.capabilities.filter(isModelCapability)),
     tier: 'efficient',
     contextWindow: live?.contextWindow ?? model.contextWindow,
     ...(maxOutput === undefined ? {} : { maxOutputTokens: maxOutput }),
