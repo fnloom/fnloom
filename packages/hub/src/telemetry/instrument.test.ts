@@ -8,7 +8,7 @@ import { MemoryEventBus } from '../bus/memory.ts';
 import { JobScheduler } from '../jobs/index.ts';
 import { memoryLog, settle } from '../testing.ts';
 import { createTelemetry } from './index.ts';
-import { instrumentHub, observeHttp, observeJob, STARTED_KEPT, type InstrumentDeps } from './instrument.ts';
+import { instrumentHub, observeHttp, observeJob, STARTED_KEPT, STARTED_MAX, type InstrumentDeps } from './instrument.ts';
 
 const FS = QualifiedName.parse('fs/read');
 const SAVED = QualifiedName.parse('hub/triage_ticket');
@@ -93,6 +93,35 @@ describe('instrumentHub', () => {
     const text = await r.render();
     expect(text).toContain('fnloom_runs_total{system="fs",fn="fs/read",status="done"} 1');
     expect(text).not.toContain('fnloom_run_duration_seconds_count{system="fs",status="done"}');
+    r.stop();
+  });
+
+  it('forgets old run starts when new runs start, with nothing scraping (the public build)', async () => {
+    const r = rig();
+    r.bus.publish('run.update', status('run_lost', FS, 'running'));
+    await settle();
+    r.state.now += STARTED_KEPT + 1;
+    // no render: the next start prunes
+    r.bus.publish('run.update', status('run_new', FS, 'running'));
+    await settle();
+    r.bus.publish('run.update', status('run_lost', FS, 'done'));
+    await settle();
+    const text = await r.render();
+    expect(text).toContain('fnloom_runs_total{system="fs",fn="fs/read",status="done"} 1');
+    expect(text).not.toContain('fnloom_run_duration_seconds_count{system="fs",status="done"}');
+    r.stop();
+  });
+
+  it('keeps at most STARTED_MAX run starts, dropping the oldest, with nothing scraping', async () => {
+    const r = rig();
+    for (let i = 0; i <= STARTED_MAX; i++) r.bus.publish('run.update', status(`run_${i}`, FS, 'running'));
+    // the first start went when the cap was passed; the last is still timed
+    r.bus.publish('run.update', status('run_0', FS, 'done'));
+    r.bus.publish('run.update', status(`run_${STARTED_MAX}`, FS, 'failed'));
+    await settle();
+    const text = await r.render();
+    expect(text).not.toContain('fnloom_run_duration_seconds_count{system="fs",status="done"}');
+    expect(text).toContain('fnloom_run_duration_seconds_count{system="fs",status="failed"} 1');
     r.stop();
   });
 

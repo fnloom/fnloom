@@ -63,7 +63,10 @@ export function instrumentHub(telemetry: Telemetry, deps: InstrumentDeps): () =>
   /** Each running run's start; a Map keeps insertion order, so the oldest come first. */
   const started = new Map<RunId, number>();
   const connected = new Set<string>();
-  /** Forget starts older than `STARTED_KEPT`, and past `STARTED_MAX` the oldest. */
+  /**
+   * Forget starts older than `STARTED_KEPT`, and past `STARTED_MAX` the oldest. Called on each new start and each
+   * scrape; it stops at the first young entry, so a call costs about one entry per start it forgets.
+   */
   const prune = (): void => {
     const before = deps.clock() - STARTED_KEPT;
     for (const [run, at] of started) {
@@ -115,7 +118,11 @@ export function instrumentHub(telemetry: Telemetry, deps: InstrumentDeps): () =>
   const stops = [
     deps.bus.subscribe('run.update', ({ run, fn, update }) => {
       if (update.type !== 'status') return;
-      if (update.status === 'running' && !started.has(run)) started.set(run, deps.clock());
+      if (update.status === 'running' && !started.has(run)) {
+        started.set(run, deps.clock());
+        // pruned on every start, not only when scraped, so the bound holds on a hub nothing scrapes (the public build)
+        prune();
+      }
       if (!isSettled(update.status)) return;
       const system = fn.split('/')[0] ?? fn;
       metrics.runs.inc({ system, fn: fnLabel(fn, deps.hubFns), status: update.status });
