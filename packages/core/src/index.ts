@@ -55,7 +55,8 @@
  * - `capabilities`: what this hub may do, one set every part reads; `license`: signed licenses an extension turns more on with.
  * - `updates`: release manifests and their flags, combining a path of versions, data step headers, version ranges and the
  *   version handshake between the web app and the hub; `update-control`: the update control channel (capabilities,
- *   commands, tokens), the checker's facts and report, and an update's records.
+ *   commands, tokens), the checker's facts and report, and an update's records; `backups`: whole-hub backups
+ *   (`fnloom backup` / `fnloom restore`): a backup folder's manifest and Settings › Updates › Backups.
  */
 export * from './primitives.ts';
 export * from './model-names.ts';
@@ -198,6 +199,7 @@ export * from './marketplace.ts';
 export * from './marketplace-details.ts';
 export * from './updates.ts';
 export * from './update-control.ts';
+export * from './backups.ts';
 export * from './extension-rows.ts';
 export * from './events.ts';
 export * from './events/native.ts';

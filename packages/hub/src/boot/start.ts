@@ -9,7 +9,7 @@
  * the port stops taking requests, queues stop, plugins are uninstalled, the store closes, and the log flushes last.
  */
 import { PeopleRules } from '../access/people.ts';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { verifyJwt } from '@ayepi/auth/server';
 import { peers, server, spec, type AnySpec, type Server } from '@ayepi/core';
 import { mountFiles } from '@ayepi/files/server';
@@ -75,6 +75,8 @@ import type { HubStore } from '../store/index.ts';
 import { parseHubSettings, type HubSettings } from './env.ts';
 import { HUB_INFO, HUB_PACKAGE_DIR } from './info.ts';
 import { readHubIdentity } from './identity.ts';
+import { HubBackups } from '../backup/service.ts';
+import { backupPathsOf } from '../backup/paths.ts';
 import { applyHubTimeZone } from './time-zone.ts';
 import { loadKeys, randomSecret, type KeyMaker } from './keys.ts';
 import { makeLogger } from './log.ts';
@@ -438,6 +440,13 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         };
       },
     });
+    // whole-hub backups (Settings › Updates › Backups, `fnloom backup`): made in the background while the hub runs
+    const backups = new HubBackups({
+      paths: backupPathsOf(settings), dir: resolve(updatesEnv.FNLOOM_BACKUP_DIR === '' ? join(settings.hubEnv.FNLOOM_DATA, 'backups') : updatesEnv.FNLOOM_BACKUP_DIR),
+      keep: updatesEnv.FNLOOM_HUB_BACKUP_KEEP, version: HUB_INFO.version, hubName: () => identity.name,
+      database: store.backup === undefined ? undefined : (file) => store.backup?.(file) ?? Promise.resolve(false),
+      clock, log, bus,
+    });
     // the chat fns about updates (`hub/update_status`, `hub/update_notes`) read what Settings › Updates reads
     {
       const execution: object = hub.execution;
@@ -628,7 +637,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         name: COMPONENTS.plugins, deps: [COMPONENTS.store],
         up: async () => {
           const views = (): ReturnType<typeof extensionViews> => extensionViews(extensions.loaded, capabilities);
-          for (const plugin of webPlugins(hub, { secret: keys.jwtSecret, sockets: { close: (conn) => { web.ws.close(conn); }, end: (conn, code, reason) => { front.closeBrowser(conn, code, reason); } }, extensions: views, keySignIns: new KeySignIns(added.keySignIns, has), updates: () => updates, ...(extensions.license === undefined ? {} : { hubLicense: { license: extensions.license, recheck, updates } }), marketplace: () => marketplaceInstaller })) { await webHost.install(plugin); }
+          for (const plugin of webPlugins(hub, { secret: keys.jwtSecret, sockets: { close: (conn) => { web.ws.close(conn); }, end: (conn, code, reason) => { front.closeBrowser(conn, code, reason); } }, extensions: views, keySignIns: new KeySignIns(added.keySignIns, has), updates: () => updates, backups: () => backups, ...(extensions.license === undefined ? {} : { hubLicense: { license: extensions.license, recheck, updates } }), marketplace: () => marketplaceInstaller })) { await webHost.install(plugin); }
           // extensions' web API slices, merged into the same spec (and its docs)
           for (const plugin of added.apiSlices) { await webHost.install(plugin); }
           for (const plugin of built.flatMap((m) => m.linkPlugins ?? [])) { await linkHost.install(plugin); }

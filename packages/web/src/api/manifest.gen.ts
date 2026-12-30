@@ -8116,6 +8116,44 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "hubBackups": {
+      "method": "POST",
+      "path": "/hubBackups",
+      "ws": "hubBackups",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "makeHubBackup": {
+      "method": "POST",
+      "path": "/makeHubBackup",
+      "ws": "makeHubBackup",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "passphrase"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "workers": {
       "method": "POST",
       "path": "/workers",
