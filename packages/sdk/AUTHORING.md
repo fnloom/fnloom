@@ -8205,7 +8205,7 @@ This is the hub contract as the SDK declares it now:
     /* session id */ session: text
   }) => obj{ items, cursor? … }
   ```
-- `hub/chat_export`: One of the person's chats exported as Markdown (the conversation to read: each message under who wrote it and when, with the files and fns it used named) or JSON (lossless: every message with all its parts, the people and a summary of each run): the file's name, type and text. Tags: `read`.
+- `hub/chat_export`: One of the person's chats exported as Markdown (the conversation to read: each message under who wrote it and when, with the files and fns it used named) or JSON (lossless: every message with all its parts, the people, a summary of each run, and the chat's whole history: its runs, approvals, model calls, subagents' chats and cost, which imports as the same chat): the file's name, type and text. Tags: `read`.
 
   ```text
   (obj{ session, format? … }) => obj{
@@ -8376,12 +8376,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, branchOf?, branchAt?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, imported?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, branchOf?, branchAt?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, imported?, importedView?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, branchOf?, branchAt?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, imported?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, branchOf?, branchAt?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, imported?, importedView?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 

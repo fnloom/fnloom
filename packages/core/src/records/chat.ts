@@ -24,6 +24,7 @@ import { NotifiedVia } from '../notify-me.ts';
 import { SubagentScope } from '../subagent.ts';
 import { PlanScope } from '../plan-research.ts';
 import { ChatSuggestions } from '../chat-suggestions.ts';
+import { SessionCost } from '../spending.ts';
 
 export * from './announced.ts';
 export * from './chat-instances.ts';
@@ -57,6 +58,28 @@ export type SessionShare = z.infer<typeof SessionShare>;
 /** Someone in a chat, by name, as the people in it see them (`sessionPeople`). */
 export const SessionPerson = z.object({ actor: ActorId, name: z.string(), email: z.string().optional(), role: Participant.shape.role });
 export type SessionPerson = z.infer<typeof SessionPerson>;
+
+/** The most people an imported chat names by name (`ImportedView.people`). */
+export const IMPORTED_PEOPLE_MAX = 500;
+
+/**
+ * What an imported fnloom chat shows as it was on the hub it came from (`chat-transfer.ts`): the names of the people in
+ * it who aren't on this hub (each stands in its messages and people list under an id of its own that no one signs in
+ * as, so importing a chat shares it with no one), and the chat's cost there. The cost is shown, never charged: the
+ * imported model calls aren't this hub's spend, so they stay out of its ledger, budgets and spending reports. The model
+ * its agent last called there shows too, until it calls one here.
+ */
+/** The model a chat's agent last called, as its model tag says (`ChatModelView.last`). */
+export const ImportedLastCall = z.object({ model: z.string(), provider: z.string(), at: Timestamp, routedTo: z.string().optional() });
+export type ImportedLastCall = z.infer<typeof ImportedLastCall>;
+
+export const ImportedView = z.object({
+  people: z.array(z.object({ actor: ActorId, name: z.string(), email: z.string().optional() })).max(IMPORTED_PEOPLE_MAX),
+  cost: SessionCost.optional(),
+  /** The model its agent last called there, until it calls one here. */
+  lastCall: ImportedLastCall.optional(),
+});
+export type ImportedView = z.infer<typeof ImportedView>;
 
 /** A session's state. */
 export const SessionStatus = z.enum(['idle', 'running', 'paused']);
@@ -178,6 +201,8 @@ export const Session = z.object({
    * as `<source>:<id>` (`chatgpt:…`, `claude:…`, `fnloom:…`), so importing the same export again skips it.
    */
   imported: z.string().max(SESSION_IMPORTED_MAX).optional(),
+  /** An imported fnloom chat's people and cost as they were where it came from (`ImportedView`). */
+  importedView: ImportedView.optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   archived: z.boolean(),

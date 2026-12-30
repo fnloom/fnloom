@@ -187,8 +187,11 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       sessionPeople: async ({ data, user }) => {
         const session = await visibleSession(hub, data.session, user);
         const actors = await Promise.all(session.participants.map(async (p) => ({ p, actor: await hub.store.table('actors').get(p.actor) })));
+        // an imported chat's people who aren't on this hub, by the names they had where it came from
+        const imported = new Map((session.importedView?.people ?? []).map((person) => [person.actor, person]));
         return actors.map(({ p, actor }) => ({
-          actor: p.actor, role: p.role, name: actor?.name ?? (p.role === 'agent' ? 'Agent' : 'Someone'), ...(actor?.kind === 'user' ? { email: actor.email } : {}),
+          actor: p.actor, role: p.role, name: actor?.name ?? imported.get(p.actor)?.name ?? (p.role === 'agent' ? 'Agent' : 'Someone'),
+          ...(actor?.kind === 'user' ? { email: actor.email } : actor === undefined && imported.get(p.actor)?.email !== undefined ? { email: imported.get(p.actor)?.email } : {}),
         }));
       },
       limits: async ({ data, user }) => {

@@ -89,7 +89,7 @@ export async function sessionCost(store: HubStore, session: SessionId): Promise<
   const partCost = (part: string): Usd => parts.find((row) => row.group === part)?.sums['cost'] ?? 0;
   const split = parts.reduce((sum, row) => sum + (row.sums['cost'] ?? 0), 0);
   // the breakdown is a partition: each call counted once (summaries and background work said apart, wherever they ran)
-  return {
+  const live: SessionCost = {
     total: whole.cost,
     chat: own.cost - ownSummaries.cost - ownBackground.cost,
     subagents: (whole.cost - own.cost) - (summaries.cost - ownSummaries.cost) - (background.cost - ownBackground.cost),
@@ -101,6 +101,29 @@ export async function sessionCost(store: HubStore, session: SessionId): Promise<
     calls: whole.calls,
     retries: failed,
     byTool,
+  };
+  // an imported chat shows what it cost where it came from, beside what it has cost here since (never charged here)
+  const imported = (await store.table('sessions').get(session))?.importedView?.cost;
+  return imported === undefined ? live : withImportedCost(live, imported);
+}
+
+/**
+ * A chat's cost here with what it cost on the hub it was imported from (`ImportedView.cost`) added: as it was there
+ * until it is carried on here, then the two added up (the newest turns' costs are this hub's).
+ */
+export function withImportedCost(live: SessionCost, imported: SessionCost): SessionCost {
+  const { hidden: _hidden, limitsHidden: _limitsHidden, ...was } = imported;
+  if (live.calls === 0 && live.total === 0) return was;
+  const byTool = new Map<string, SessionCost['byTool'][number]>();
+  for (const tool of [...was.byTool, ...live.byTool]) {
+    const one = byTool.get(tool.fn);
+    byTool.set(tool.fn, one === undefined ? tool : { fn: tool.fn, cost: one.cost + tool.cost, calls: one.calls + tool.calls, estimated: one.estimated || tool.estimated });
+  }
+  return {
+    total: live.total + was.total, chat: live.chat + was.chat, subagents: live.subagents + was.subagents, summaries: live.summaries + was.summaries, background: live.background + was.background,
+    rest: { system: live.rest.system + was.rest.system, history: live.rest.history + was.rest.history, reasoning: live.rest.reasoning + was.rest.reasoning, text: live.rest.text + was.rest.text, unsplit: live.rest.unsplit + was.rest.unsplit },
+    ...(live.thisTurn === undefined ? {} : { thisTurn: live.thisTurn }), ...(live.lastTurn === undefined ? {} : { lastTurn: live.lastTurn }),
+    calls: live.calls + was.calls, retries: live.retries + was.retries, byTool: [...byTool.values()].sort((a, b) => b.cost - a.cost),
   };
 }
 
