@@ -6,9 +6,10 @@
 import { ApiError } from '@ayepi/core/client';
 import { ActorId, SystemName, type GinTypeDef, type RunTranscript } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import App from '../app/App.vue';
+import { loadAppParts } from '../app/app-parts.ts';
 import { createAppRouter } from '../app/router.ts';
 import RunCard from '../chat/components/RunCard.vue';
 import type { RunView } from '../chat/logic/runs.ts';
@@ -84,6 +85,8 @@ function promptBox(): HTMLTextAreaElement {
 }
 const input = (testid: string): HTMLElement => find(`[data-testid="${testid}"] input, textarea[data-testid="${testid}"], [data-testid="${testid}"] textarea`);
 
+// the fn modal is an async part of the app: loaded first, it draws as soon as it opens
+beforeAll(loadAppParts);
 beforeEach(() => { document.body.innerHTML = ''; });
 afterEach(() => { document.body.innerHTML = ''; });
 

@@ -4,9 +4,10 @@
  * the modal's switch makes the same hub call as the page's, and the page still shows the same sections.
  */
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import App from '../app/App.vue';
+import { loadAppParts } from '../app/app-parts.ts';
 import { createAppRouter } from '../app/router.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeStores } from '../test/fakes.ts';
@@ -35,6 +36,8 @@ function sections(root: HTMLElement): string[] {
 }
 const SECTIONS = ['fn-overview', 'fn-on', 'fn-facts', 'fn-uses', 'fn-stats', 'fn-period', 'fn-metrics', 'fn-recent', 'fn-runs'];
 
+// the fn modal is an async part of the app: loaded first, it draws as soon as it opens
+beforeAll(loadAppParts);
 beforeEach(() => { document.body.innerHTML = ''; });
 afterEach(() => { document.body.innerHTML = ''; });
 
