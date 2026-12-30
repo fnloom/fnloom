@@ -7,7 +7,7 @@ summary: "serve() and the implementation object the contract types."
 question: "How do I write a system's server/impl.ts and server/main.ts?"
 when: "When writing serve() and the implementation object the contract types."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.ctx"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -78,19 +78,28 @@ const running = await serve(notes, impl, {
   client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
+// Ctrl+C and SIGTERM stop it: the SDK runs `lifecycle.stopping` and the `cleanup` option (none here), then exits
 running.onStatus((status) => { log.info('notes.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 ```
 
 **Options** (`ServeOptions`): `hub` (the link URL, `ws://<host>:4300/link`), `state` (the folder for its key pair and
 outcome journal), `pairingToken` (a one-time token an admin made), `client` (the folder of the built renderers),
 `version` (default: from `package.json`), `mcp` (also serve its native fns as an MCP server over stdio or HTTP),
-`connectTimeout`, and seams for `files` and `fetch`.
+`connectTimeout`, `cleanup`, and seams for `files` and `fetch`.
+
+**Stopping.** The SDK handles Ctrl+C, SIGTERM and SIGBREAK itself: it runs `lifecycle.stopping` (once configured), lets the runs in
+flight end (then cancels the rest), runs `cleanup`, closes the link and exits. A hub asking it to stop, `running.stop()` and a
+restart take the same path. So `main.ts` adds **no** `process.on('SIGINT')` handlers of its own (one would race the
+SDK's shutdown and exit first): what the process holds outside the implementation (a headless browser, a child server,
+a worker, a database pool) goes in `cleanup`, which runs whatever stopped it, configured or not:
+
+```ts
+const running = await serve(web, server.impl, {
+  hub: settings.FNLOOM_HUB,
+  state: settings.FNLOOM_SYSTEM_STATE,
+  cleanup: async () => { await renderers.close(); },
+}, host);
+```
 
 **Env.** A system's tunables are an `@ayepi/env` slice that spreads `systemFields()` (the hub URL `FNLOOM_HUB`, the
 instance `FNLOOM_INSTANCE`, the pairing token `FNLOOM_PAIRING_TOKEN`, the data and cache folders) and its own, each a

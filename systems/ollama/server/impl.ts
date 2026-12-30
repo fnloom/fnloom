@@ -7,7 +7,7 @@
  */
 import { join } from 'node:path';
 import type { ProviderModelDecl, QualifiedName } from '@fnloom/core';
-import type { EventRef, Log, SystemCtx, SystemImpl, SystemPlace } from '@fnloom/sdk';
+import { eventText, type EventRef, type Log, type SystemCtx, type SystemImpl, type SystemPlace } from '@fnloom/sdk';
 import {
   InstallArgs, ModelArgs, OLLAMA_SYSTEM_PORT, OllamaConfig, taggedModel, type FoundOllama, type InstalledModel, type OllamaContract, type OllamaStatus,
   type PullProgress, type ServerCheck, ollama,
@@ -53,15 +53,8 @@ export interface OllamaServer {
   close(): Promise<void>;
 }
 
-/** The most characters of Ollama's words an event carries. */
-const EVENT_TEXT_MAX = 500;
 /** The most characters of a server's output an event carries. */
 const OUTPUT_TAIL_MAX = 2_000;
-
-/** Words cut for an event. */
-function clip(text: string): string {
-  return text.length <= EVENT_TEXT_MAX ? text : `${text.slice(0, EVENT_TEXT_MAX - 1)}…`;
-}
 
 /** The last lines of a server's output, at most `OUTPUT_TAIL_MAX` characters. */
 function tailOf(lines: readonly string[]): string {
@@ -317,7 +310,7 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
               progress: (fraction, message) => { ctx.progress.set(fraction, message); }, signal: ctx.signal,
             });
           } catch (error) {
-            if (!ctx.signal.aborted) { await ctx.emit('install.failed', { instance: ctx.instance, version, error: clip(error instanceof Error ? error.message : String(error)) }).catch(() => undefined); }
+            if (!ctx.signal.aborted) { await ctx.emit('install.failed', { instance: ctx.instance, version, error: eventText(error instanceof Error ? error.message : String(error)) }).catch(() => undefined); }
             throw error;
           }
           await ctx.emit('install.finished', { instance: ctx.instance, version: outcome.install.version, checked: outcome.checked === 'sha256', already: outcome.already });
@@ -410,7 +403,7 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
           } catch (error) {
             if (ctx.signal.aborted) { return ctx.cancelled(); }
             const message = error instanceof Error ? error.message : String(error);
-            await ctx.emit('model.pull_failed', { instance: ctx.instance, model, error: clip(message) });
+            await ctx.emit('model.pull_failed', { instance: ctx.instance, model, error: eventText(message) });
             return /file does not exist|not found|manifest unknown/i.test(message)
               ? ctx.invalid([{ path: 'model', message: `Ollama has no model ${model}: ${message}` }])
               : ctx.fail('retry', message, { code: 'PULL_FAILED' });

@@ -22,9 +22,3 @@ const running = await serve(template, impl, {
   // client: the folder of the built renderers (`buildClient` from `@fnloom/sdk/build`), once `client/` has any.
 }, host);
 running.onStatus((status) => { log.info('template.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

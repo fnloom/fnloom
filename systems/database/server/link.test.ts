@@ -4,7 +4,8 @@
  * config fields), the query source the hub queries through (a query checked and run as the person), its own saved
  * queries (kept in the hub and run, a taken name, a new version), a saved query run through its kind, a write proposed for the person's approval (with its
  * preview) and run once approved, a read-only database refusing writes, a schema change previewed and applied, and a
- * rescan whose breaking change (found through the hub's search) waits for an admin.
+ * rescan whose breaking change (found through the hub's search) waits for an admin. A statement past its time, or whose
+ * run is cancelled, is stopped at the database (a write rolled back, or said to be maybe written when it never answers).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,12 +13,14 @@ import { ActorId, SystemPackageManifest, mintId, type Json, type OutcomeWire } f
 import { CallFailed, eventDecl, hub as hubContract, SAVE_FN_TAKEN } from '@fnloom/sdk';
 import { TEST_USER, type FakeHub } from '@fnloom/sdk/server/testing';
 import BetterSqlite3 from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { QUERY_KIND, QueryRun, database } from '../shared/index.ts';
 import { databaseEvents } from '../shared/events.ts';
 import { serveDatabase, shopConfig, shopFile, type RecordingHub, type ServedDatabase } from './fixture.ts';
 import type { DatabaseServer } from './impl.ts';
+import type { Connection } from '../shared/shapes.ts';
+import { openDatabase, QueryStopped, type Database, type RunOptions } from './drivers/index.ts';
 
 const packageManifest = SystemPackageManifest.parse(JSON.parse(readFileSync(new URL('../system.json', import.meta.url), 'utf8')));
 
@@ -57,8 +60,8 @@ describe('the database system over the link', () => {
   /** Called after each table type patch reaches the hub (the real hub describes saved queries again then). */
   let afterPatch: (() => Promise<void>) | undefined;
 
-  async function start(config = shopConfig()): Promise<void> {
-    served = await serveDatabase({ dir, config, afterPatch: async () => { await afterPatch?.(); } });
+  async function start(config = shopConfig(), extra: Pick<Parameters<typeof serveDatabase>[0], 'open' | 'settings'> = {}): Promise<void> {
+    served = await serveDatabase({ dir, config, afterPatch: async () => { await afterPatch?.(); }, ...extra });
     ({ hub, server, types } = served);
   }
 
@@ -150,6 +153,71 @@ describe('the database system over the link', () => {
     ({ hub, server, types } = served);
     expect(JSON.stringify(await hub.queryValidate({ query: ORDERS_BY_STATUS.query, as: { user: bo } }))).toContain('You may not use the Shop database');
     await expect(hub.queryRun({ query: select, params: { status: 'paid', limit: 10 }, includeTotal: false, maxRows: 10, timeout: 5_000, as: { user: bo } })).rejects.toThrow();
+  });
+
+  /**
+   * The real database, with the statements `held` matches held: stopped once their signal aborts, as a driver stops
+   * them (a write rolled back), or never answering with `never`. `seen` is how each held statement was asked to run.
+   */
+  function holding() {
+    const state: { held: RegExp | undefined; never: boolean } = { held: undefined, never: false };
+    const seen: RunOptions[] = [];
+    const open = (connection: Connection, options: { dataDir: string; readonly: boolean }): Database => {
+      const real = openDatabase(connection, options);
+      const hold = <T>(sql: string, run: RunOptions | undefined, go: () => Promise<T>): Promise<T> => {
+        if (state.held?.test(sql) !== true) { return go(); }
+        seen.push(run ?? {});
+        return new Promise<T>((_resolve, reject) => {
+          if (state.never) { return; }
+          run?.signal?.addEventListener('abort', () => { reject(new QueryStopped(true)); }, { once: true });
+        });
+      };
+      return {
+        dialect: real.dialect,
+        read: (statement, run) => hold(statement.sql, run, () => real.read(statement, run)),
+        write: (statements, run) => hold(statements.map((one) => one.sql).join('; '), run, () => real.write(statements, run)),
+        dryRun: (statements, run) => hold(statements.map((one) => one.sql).join('; '), run, () => real.dryRun(statements, run)),
+        schema: () => real.schema(),
+        close: () => real.close(),
+      };
+    };
+    return { state, seen, open };
+  }
+
+  it('stops a query the hub wrote at the database once it runs past its time: a read, a write rolled back, and a write that never answers', async () => {
+    dir = shopFile().dir;
+    const db = holding();
+    await start(shopConfig(), { open: db.open, settings: { DATABASE_STOP_GRACE: 30 } });
+    const as = { user: TEST_USER };
+    const select = { ...ORDERS_BY_STATUS.query, limit: { kind: 'param', name: 'limit' } };
+    db.state.held = /orders/i;
+    await expect(hub.queryRun({ query: select, params: { status: 'paid', limit: 10 }, includeTotal: false, maxRows: 10, timeout: 40, as })).rejects.toThrow('The query ran past its 40 ms and was stopped.');
+    // the driver was given the time (Postgres keeps it as its statement timeout) and a signal that aborted
+    expect(db.seen[0]?.timeout).toBe(40);
+    expect(db.seen[0]?.signal?.aborted).toBe(true);
+    await expect(hub.queryRun({ query: MARK_PAID.query, params: {}, includeTotal: false, maxRows: 10, timeout: 40, as, writes: true })).rejects.toThrow('was stopped before it committed: it was rolled back, so nothing was written.');
+    db.state.never = true;
+    await expect(hub.queryRun({ query: MARK_PAID.query, params: {}, includeTotal: false, maxRows: 10, timeout: 40, as, writes: true })).rejects.toThrow('it may still have been written. Read the rows before running it again.');
+    // a write that wasn't stopped in time is never told as written
+    expect(hub.emitted('database/rows.written')).toEqual([]);
+    db.state.held = undefined;
+    expect((await hub.queryRun({ query: select, params: { status: 'paid', limit: 10 }, includeTotal: false, maxRows: 10, timeout: 5_000, as })).rows).toHaveLength(2);
+  });
+
+  it('stops a saved query\'s statement at the database when its run is cancelled', async () => {
+    dir = shopFile().dir;
+    const db = holding();
+    await start(shopConfig(), { open: db.open });
+    await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
+    const payload = hub.fns.kept.get('database/main.orders_by_status')?.saved.payload ?? null;
+    db.state.held = /orders/i;
+    const run = hub.runInfo('database/main.orders_by_status');
+    const outcome = hub.run('database/main.orders_by_status', { status: 'paid' }, { kind: QUERY_KIND, payload, run });
+    await vi.waitFor(() => { expect(db.seen).toHaveLength(1); });
+    expect(db.seen[0]?.signal?.aborted).toBe(false);
+    expect(await hub.peer().call('control', { run: run.id, action: 'cancel' })).toEqual({ accepted: true });
+    expect((await outcome).status).not.toBe('done');
+    expect(db.seen[0]?.signal?.aborted).toBe(true);
   });
 
   it('keeps its own saved queries in the hub, runs them, and keeps a new version', async () => {

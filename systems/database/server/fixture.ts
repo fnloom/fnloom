@@ -11,8 +11,8 @@ import BetterSqlite3 from 'better-sqlite3';
 import { database } from '../shared/index.ts';
 import type { DatabaseConfig } from '../shared/shapes.ts';
 import type { Enricher } from './author.ts';
-import { databaseEnv } from './env.ts';
-import { SELF_FLEET, createDatabaseImpl, type DatabaseServer } from './impl.ts';
+import { databaseEnv, type DatabaseSettings } from './env.ts';
+import { SELF_FLEET, createDatabaseImpl, type DatabaseDeps, type DatabaseServer } from './impl.ts';
 import { DatabaseInstance, type HubSide } from './instance.ts';
 import { tableMetaOf, type KeptType } from './types.ts';
 
@@ -162,7 +162,13 @@ export function settledOf(outcome: OutcomeWire): RunSettled {
  * its fleet, searches its saved fns (and, for `types.reads`, the saved queries whose payload names a table), and
  * forwards a tool's work to this instance. `afterPatch` runs after each table type patch reaches the hub.
  */
-export async function serveDatabase(options: { dir: string; config?: DatabaseConfig; afterPatch?: () => Promise<void> }): Promise<ServedDatabase> {
+export async function serveDatabase(options: {
+  dir: string; config?: DatabaseConfig; afterPatch?: () => Promise<void>;
+  /** How the database is opened (default: the real drivers): a test wraps one to see or slow its statements. */
+  open?: DatabaseDeps['open'];
+  /** Settings over the defaults. */
+  settings?: Partial<DatabaseSettings>;
+}): Promise<ServedDatabase> {
   const config = options.config ?? shopConfig();
   const hub = new FakeHub({ config });
   const types = new RecordingHub();
@@ -176,8 +182,9 @@ export async function serveDatabase(options: { dir: string; config?: DatabaseCon
     });
   };
   const server = createDatabaseImpl({
-    settings: databaseEnv.parse(), instance: InstanceName.parse('main'), dataDir: options.dir, fleet: SELF_FLEET, enricher: NO_ENRICHER, now: () => 1_000,
+    settings: { ...databaseEnv.parse(), ...options.settings }, instance: InstanceName.parse('main'), dataDir: options.dir, fleet: SELF_FLEET, enricher: NO_ENRICHER, now: () => 1_000,
     hub: () => ({ types: async (upsert, remove) => { await types.types(upsert, remove); await options.afterPatch?.(); }, searchFns }),
+    ...(options.open === undefined ? {} : { open: options.open }),
   });
   hub.onCall = async (call) => hub.fns.settle(call) ?? settledOf(await hub.run(call.fn, call.args));
   const running: RunningSystem<'database'> = await serve(database, server.impl, { hub: 'ws://hub.test/link', state: 'unused', version: SYSTEM_VERSION }, hub.host());

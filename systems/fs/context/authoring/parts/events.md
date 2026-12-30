@@ -7,7 +7,7 @@ summary: "Declaring the hub events a system emits (event(), kits, syncEvents), c
 question: "How does a system emit hub events and listen to them?"
 when: "When a system declares events it emits (ctx.emit), shares a kit's event set, or listens to hub events with on handlers."
 askedBy: "system"
-lastModified: "2026-12-29"
+lastModified: "2026-12-30"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.owner-runs"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -104,6 +104,16 @@ hub refuses anyway (an older hub) comes back `{ stored: false, why: 'not-granted
 until the hub says which are on again. In tests, `kit.hub.eventsGranted = false` refuses emits that way
 (`kit.hub.refusedEmits` counts them). `dedupe` drops a second emit with the same key within a day (a
 sync loop that may see an item again); `cause` names the event this one follows from.
+
+A payload field of free text (an error, what a server or a person said) is cut with `eventText(text, options?)`: at most
+`EVENT_TEXT_MAX` (500) characters, or `max` (`EVENT_SHORT_TEXT_MAX`, 300, for what someone asked for or a command), the last
+one `…` when it was cut; `oneLine: true` first folds whitespace and newlines into single spaces. Say the limit in the
+field's docs ("cut to 500 characters"), and cut with it rather than a helper of your own:
+
+```ts
+await ctx.emit('program.failed', { fn: ctx.run.fn, run: ctx.run.id, kind: 'failed', message: eventText(error.message) });
+await ctx.emit('program.saved', { fn, version, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }) });
+```
 
 ### Listening
 

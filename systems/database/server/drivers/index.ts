@@ -10,7 +10,7 @@ import { PostgresDatabase } from './postgres.ts';
 import { SqliteDatabase } from './sqlite.ts';
 import { SqlServerDatabase } from './sqlserver.ts';
 
-export { READ_ONLY, bindValue, errorText, jsonValue, type Database, type Rows, type Statement, type Written } from './database.ts';
+export { QueryStopped, READ_ONLY, bindValue, errorText, jsonValue, type Database, type Rows, type RunOptions, type Statement, type Written } from './database.ts';
 
 /** Connect to a database. */
 export function openDatabase(connection: Connection, options: { dataDir: string; readonly: boolean }): Database {

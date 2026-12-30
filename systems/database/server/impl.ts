@@ -8,7 +8,7 @@
  * the `query` kind runs them, and previews the writes among them for their approval.
  */
 import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type UserInfo } from '@fnloom/core';
-import { CallFailed, ginAs, sampleArgs, wireType, type EventRef, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
+import { CallFailed, eventText, ginAs, sampleArgs, wireType, type EventRef, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
 import { ParamValues, QueryPayload, WriteResult, Connection, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
@@ -16,7 +16,7 @@ import type { Enricher } from './author.ts';
 import { argProblems, argsTypeOf, compileQuery, effectsOf, signatureOf, type CompiledQuery } from '@fnloom/sdk/query';
 import { parseQueryRequest } from '@aeye/query';
 import { checkConnection } from './config-checks.ts';
-import { openDatabase, type Database } from './drivers/index.ts';
+import { openDatabase, QueryStopped, type Database } from './drivers/index.ts';
 import type { DatabaseSettings } from './env.ts';
 import { DatabaseInstance, changeWords, widens, type HubSide, type ScanReport } from './instance.ts';
 import { QueryService, callArgs, drillFor, isProblem, mayUse, notYours, queryInstance, type QueryProblem, type QueryRunCtx } from './queries.ts';
@@ -27,7 +27,7 @@ import { hubTypeOf, qualifiedTypeOf, tableMetaOf } from './types.ts';
 type CtxOf<K extends keyof DatabaseContract['defs']['fns']> = FnCtx<TypesOf<DatabaseContract['defs']['fns'][K]>, DatabaseConfig>;
 
 /** What a reading tool's work needs of its run: both instance fns give it (`read_at_instance`, `at_instance`). */
-type ReadCtx = Pick<CtxOf<'read_at_instance'>, 'run' | 'llm' | 'log' | 'searchFns' | 'fns'>;
+type ReadCtx = Pick<CtxOf<'read_at_instance'>, 'run' | 'llm' | 'log' | 'searchFns' | 'fns' | 'signal'>;
 
 /** Another database instance of this system, as get_query chooses between them. */
 export interface FleetMember {
@@ -214,6 +214,45 @@ export function tableClaims(tables: readonly string[]): string[] {
   return tables.map((table) => `table:${table}`);
 }
 
+/** A statement the system stopped, in the words the caller gets (the driver's `QueryStopped`, or one that never answered). */
+class StoppedQuery extends Error {
+  override readonly name = 'StoppedQuery';
+}
+
+/** What is said of a stopped statement, by why it stopped (`ran past its 5000 ms`, `was cancelled`). */
+export function stoppedWords(why: string): { read: string; undone: string; unknown: string } {
+  return {
+    read: `The query ${why} and was stopped.`,
+    undone: `The write ${why} and was stopped before it committed: it was rolled back, so nothing was written.`,
+    unknown: `The write ${why} and was told to stop, but did not answer: it may still have been written. Read the rows before running it again.`,
+  };
+}
+
+/**
+ * Wait for a statement that `signal` stops at the database. The driver's `QueryStopped` becomes `StoppedQuery` in
+ * `words`; a statement still not settled `grace` ms after the signal aborted is no longer waited for (a write's outcome
+ * is then unknown, and said so). Any other failure is the statement's own.
+ */
+export async function stoppable<T>(work: Promise<T>, signal: AbortSignal, kind: 'read' | 'write', words: ReturnType<typeof stoppedWords>, grace: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let start = (): void => undefined;
+  const abandoned = new Promise<never>((_resolve, reject) => {
+    start = () => { timer = setTimeout(() => { reject(new StoppedQuery(kind === 'read' ? words.read : words.unknown)); }, grace); };
+    if (signal.aborted) { start(); } else { signal.addEventListener('abort', start, { once: true }); }
+  });
+  // a statement left behind still settles; its outcome is already told
+  void work.catch(() => undefined);
+  try {
+    return await Promise.race([work, abandoned]);
+  } catch (error) {
+    if (error instanceof QueryStopped) { throw new StoppedQuery(kind === 'read' ? words.read : error.undone ? words.undone : words.unknown, { cause: error }); }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', start);
+  }
+}
+
 /** Build the database implementation. */
 export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   const s = deps.settings;
@@ -294,7 +333,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         if (!unreachable) {
           unreachable = true;
           const problem = error instanceof Error ? error.message : String(error);
-          await tell(database.events['connection.failed'], { instance: deps.instance, label: config.label, error: problem.length <= 500 ? problem : `${problem.slice(0, 499)}…` });
+          await tell(database.events['connection.failed'], { instance: deps.instance, label: config.label, error: eventText(problem) });
         }
         throw error;
       }
@@ -328,9 +367,9 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   }
 
   /** The run's side of a query tool: its approvals, attachments and the hub's fns as its person. */
-  function runCtx(ctx: Pick<CtxOf<'at_instance'>, 'run' | 'log' | 'propose' | 'attach' | 'fns'>): QueryRunCtx {
+  function runCtx(ctx: Pick<CtxOf<'at_instance'>, 'run' | 'log' | 'propose' | 'attach' | 'fns' | 'signal'>): QueryRunCtx {
     return {
-      run: ctx.run, log: ctx.log,
+      run: ctx.run, log: ctx.log, signal: ctx.signal,
       propose: (fn, args, options) => ctx.propose(fn, args, options),
       attach: (table, title) => { ctx.attach(database.attachments.result, table, title); },
       getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }),
@@ -349,7 +388,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   /** Do one reading tool's work here. */
   async function readHere(op: ReadInstanceOp, here: DatabaseInstance, ctx: ReadCtx): Promise<InstanceAnswer | QueryProblem> {
     // the one reading op left: the rows behind a group
-    const table = await queries.drill(here, op.drill, { getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }) });
+    const table = await queries.drill(here, op.drill, { getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }), signal: ctx.signal });
     return 'columns' in table ? { op: 'drill', table } : table;
   }
 
@@ -525,21 +564,18 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         const parsed = parseQueryRequest(here.catalog.engine, { query: request.query });
         if (parsed.query === null) { throw new Error('The query could not be read.'); }
         const emitted = here.catalog.engine.toSQL(parsed.query.toJSON(), here.catalog.dialect, { params: request.params, includeTotal: request.includeTotal });
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { reject(new Error(`The query ran past its ${String(request.timeout)} ms and was stopped.`)); }, request.timeout); });
-        try {
-          if (writes) {
-            const written = await Promise.race([here.db.write([{ sql: emitted.sql, params: emitted.params }]), late]);
-            const compiled = compileQuery(here.catalog.engine, request.query, { readOnly: false });
-            const tables = 'query' in compiled ? [...effectsOf(compiled).writes] : [];
-            await tell(database.events['rows.written'], { instance: deps.instance, label: here.config.label, tables, count: written.affected, by: request.as.user.id });
-            return { columns: written.columns, rows: written.rows.slice(0, request.maxRows), affected: written.affected };
-          }
-          const read = await Promise.race([here.db.read({ sql: emitted.sql, params: emitted.params }), late]);
-          return { columns: read.columns, rows: read.rows.slice(0, request.maxRows) };
-        } finally {
-          clearTimeout(timer);
+        // past its timeout the statement is stopped at the database (a write rolled back), not only no longer waited for
+        const run = { signal: AbortSignal.timeout(request.timeout), timeout: request.timeout };
+        const words = stoppedWords(`ran past its ${String(request.timeout)} ms`);
+        if (writes) {
+          const written = await stoppable(here.db.write([{ sql: emitted.sql, params: emitted.params }], run), run.signal, 'write', words, s.DATABASE_STOP_GRACE);
+          const compiled = compileQuery(here.catalog.engine, request.query, { readOnly: false });
+          const tables = 'query' in compiled ? [...effectsOf(compiled).writes] : [];
+          await tell(database.events['rows.written'], { instance: deps.instance, label: here.config.label, tables, count: written.affected, by: request.as.user.id });
+          return { columns: written.columns, rows: written.rows.slice(0, request.maxRows), affected: written.affected };
         }
+        const read = await stoppable(here.db.read({ sql: emitted.sql, params: emitted.params }, run), run.signal, 'read', words, s.DATABASE_STOP_GRACE);
+        return { columns: read.columns, rows: read.rows.slice(0, request.maxRows) };
       },
     },
     kinds: {
@@ -600,12 +636,23 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
             if (!instance.writes) { return ctx.fail('caller', `${instance.config.label} is read-only now.`); }
             // a write always asks (its description says so); never run one the hub sent without an approval
             if (ctx.approved === undefined) { return ctx.fail('caller', 'This write needs the person to approve it first.'); }
-            const wrote = await queries.write(instance, compiled, plan, fn, { attach, watched: ctx.run.watched });
+            let wrote: Awaited<ReturnType<typeof queries.write>>;
+            try {
+              wrote = await stoppable(queries.write(instance, compiled, plan, fn, { attach, watched: ctx.run.watched, signal: ctx.signal }), ctx.signal, 'write', stoppedWords('was cancelled'), s.DATABASE_STOP_GRACE);
+            } catch (error) {
+              if (error instanceof StoppedQuery) { return ctx.fail('caller', error.message); }
+              throw error;
+            }
             await ctx.emit(database.events['rows.written'], { instance: deps.instance, label: instance.config.label, tables: [...effectsOf(compiled).writes], count: wrote.affected, fn: ctx.run.fn, by: ctx.run.user.id });
             return ctx.done(Json.parse(wrote));
           }
           // a grouped read says how a click on one of its groups reads the rows behind it (drill_down)
-          return ctx.done(Json.parse(await queries.table(instance, compiled, plan, drillFor(compiled, ctx.run.fn, values))));
+          try {
+            return ctx.done(Json.parse(await stoppable(queries.table(instance, compiled, plan, drillFor(compiled, ctx.run.fn, values), ctx.signal), ctx.signal, 'read', stoppedWords('was cancelled'), s.DATABASE_STOP_GRACE)));
+          } catch (error) {
+            if (error instanceof StoppedQuery) { return ctx.fail('caller', error.message); }
+            throw error;
+          }
         },
         async preview(payload, args, ctx): Promise<PreviewAnswer> {
           if (instance === undefined) { return { refused: 'This database is not configured yet.' }; }

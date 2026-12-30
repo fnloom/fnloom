@@ -26,11 +26,6 @@ const running = await serve(notes, impl, {
   client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
+// Ctrl+C and SIGTERM stop it: the SDK runs `lifecycle.stopping` and the `cleanup` option (none here), then exits
 running.onStatus((status) => { log.info('notes.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 // #endregion main

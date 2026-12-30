@@ -92,11 +92,12 @@ export interface ApiCheck {
 /** The parts of an api fn its check reads. */
 export type ApiPrograms = Pick<ApiFnSpec, 'args' | 'returns' | 'request' | 'responseType' | 'output'>;
 
-/** Check both programs, the literal method and the body slots. */
-export function checkApi(program: ProgramScope, spec: ApiPrograms): ApiCheck {
+/** Check both programs, the literal method and the body slots (`readable` false: no gin code written, as a run checks). */
+export function checkApi(program: ProgramScope, spec: ApiPrograms, options: { readonly readable?: boolean } = {}): ApiCheck {
+  const readable = options.readable ?? true;
   const problems: string[] = [];
   if (spec.args.name !== 'obj') problems.push('args must be an obj type.');
-  const request = checkProgram(program, spec.request, { args: spec.args, returns: { name: REQUEST_TYPE }, label: 'request' });
+  const request = checkProgram(program, spec.request, { args: spec.args, returns: { name: REQUEST_TYPE }, label: 'request', readable });
   problems.push(...request.problems);
   const method = requestMethod(spec.request);
   if (method === undefined) problems.push('request: write `method` literally (GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS) in the api/HttpRequest it gives, the same in every branch: a computed method can\'t be approved before it runs. Two methods are two fns.');
@@ -109,7 +110,7 @@ export function checkApi(program: ProgramScope, spec: ApiPrograms): ApiCheck {
   } else if (spec.responseType === undefined) {
     problems.push('output: give responseType, the type of response.body the output program reads.');
   } else {
-    output = checkProgram(program, spec.output, { args: spec.args, returns: spec.returns, owned: new Map([[RESPONSE_SCOPE, responseType(program, spec.responseType)]]), label: 'output' });
+    output = checkProgram(program, spec.output, { args: spec.args, returns: spec.returns, owned: new Map([[RESPONSE_SCOPE, responseType(program, spec.responseType)]]), label: 'output', readable });
     problems.push(...output.problems);
   }
   return { problems, method, request, output, calls: [...new Set([...request.calls, ...(output?.calls ?? [])])] };

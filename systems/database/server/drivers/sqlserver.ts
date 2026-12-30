@@ -3,7 +3,8 @@
  * order. Columns come from `INFORMATION_SCHEMA`, keys from its constraints, foreign keys and checks from `sys`, row
  * counts from `sys.partitions`. SQL Server keeps `col IN ('a', 'b')` checks as `[col]='a' OR [col]='b'`; both read.
  * SQL Server has no read-only transaction, so every read runs in a transaction that is always rolled back: whatever a
- * read did to data is undone. A read-only database also refuses writes outright.
+ * read did to data is undone. A read-only database also refuses writes outright. A statement whose signal aborts is
+ * cancelled (`request.cancel()`) and its transaction rolled back.
  */
 import { readFileSync } from 'node:fs';
 import mssql from 'mssql';
@@ -12,7 +13,7 @@ import type { Connection } from '../../shared/shapes.ts';
 import type { ColumnSpec, TableSpec } from '@aeye/query';
 import { dialectFor } from '../dialects.ts';
 import { ScannedTable, checkValues, orValues } from '../schema.ts';
-import { READ_ONLY, bindValue, jsonValue, type Database, type Rows, type Statement, type Written } from './database.ts';
+import { QueryStopped, READ_ONLY, bindValue, jsonValue, type Database, type Rows, type RunOptions, type Statement, type Written } from './database.ts';
 
 const ColumnRow = z.object({
   table_name: z.string(), column_name: z.string(), data_type: z.string(), is_nullable: z.string(),
@@ -63,6 +64,21 @@ export function sqlServerTls(connection: Extract<Connection, { kind: 'sqlserver'
   return { encrypt, trustServerCertificate, cryptoCredentialsDetails: { ca: read(connection.caFile) } };
 }
 
+/** A request in a transaction, its params bound (mssql's `Request`). */
+export interface SqlServerRequest {
+  query(sql: string): Promise<{ readonly rowsAffected: number[]; readonly recordset?: mssql.IRecordSet<unknown> | undefined }>;
+  cancel(): void;
+}
+
+/** A transaction as the driver runs one (mssql's `Transaction`; a seam, so tests script one without a server). */
+export interface SqlServerTransaction {
+  begin(): Promise<unknown>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  /** A request in it for this statement, its params bound by name. */
+  request(statement: Statement): SqlServerRequest;
+}
+
 /** A SQL Server database. */
 export class SqlServerDatabase implements Database {
   readonly dialect = 'sqlserver' as const;
@@ -70,8 +86,14 @@ export class SqlServerDatabase implements Database {
   readonly #readonly: boolean;
   #connected: Promise<mssql.ConnectionPool> | undefined;
 
-  constructor(connection: Extract<Connection, { kind: 'sqlserver' }>, options: { readonly: boolean }) {
+  readonly #transactionOf: () => Promise<SqlServerTransaction>;
+
+  constructor(connection: Extract<Connection, { kind: 'sqlserver' }>, options: { readonly: boolean; transaction?: () => Promise<SqlServerTransaction> }) {
     this.#readonly = options.readonly;
+    this.#transactionOf = options.transaction ?? (async () => {
+      const transaction = new mssql.Transaction(await this.#pool_());
+      return { begin: () => transaction.begin(), commit: () => transaction.commit(), rollback: () => transaction.rollback(), request: (statement) => this.#request(transaction, statement) };
+    });
     this.#pool = new mssql.ConnectionPool({
       server: connection.host, port: connection.port ?? 1433, database: connection.database, user: connection.user, password: connection.password,
       options: { ...sqlServerTls(connection) },
@@ -79,37 +101,61 @@ export class SqlServerDatabase implements Database {
     });
   }
 
-  async read(statement: Statement): Promise<Rows> {
-    const { columns, rows } = await this.#transaction([statement], false);
+  async read(statement: Statement, options: RunOptions = {}): Promise<Rows> {
+    const { columns, rows } = await this.#transaction([statement], false, options);
     return { columns, rows };
   }
 
-  write(statements: readonly Statement[]): Promise<Written> {
+  write(statements: readonly Statement[], options: RunOptions = {}): Promise<Written> {
     if (this.#readonly) { return Promise.reject(new Error(READ_ONLY)); }
-    return this.#transaction(statements, true);
+    return this.#transaction(statements, true, options);
   }
 
-  dryRun(statements: readonly Statement[]): Promise<Written> {
-    return this.#transaction(statements, false);
+  dryRun(statements: readonly Statement[], options: RunOptions = {}): Promise<Written> {
+    return this.#transaction(statements, false, options);
   }
 
-  async #transaction(statements: readonly Statement[], commit: boolean): Promise<Written> {
-    const pool = await this.#pool_();
-    const transaction = new mssql.Transaction(pool);
+  /**
+   * Run statements in one transaction that commits or always rolls back. Stopped by the signal before its commit, the
+   * running request is cancelled and the transaction rolled back: `QueryStopped`, undone. The commit is never cancelled.
+   */
+  async #transaction(statements: readonly Statement[], commit: boolean, options: RunOptions): Promise<Written> {
+    const { signal } = options;
+    /** Whether the signal has aborted now (read afresh each time: it aborts while the work runs). */
+    const aborted = (): boolean => signal?.aborted === true;
+    if (aborted()) { throw new QueryStopped(true); }
+    const transaction = await this.#transactionOf();
     await transaction.begin();
+    let running: SqlServerRequest | undefined;
+    // an object, so the catch below reads where the work had got to (a plain flag reads as its first value there)
+    const at = { committing: false };
+    const cancel = () => { if (!at.committing) { running?.cancel(); } };
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
       let affected = 0;
       let last: Rows = { columns: [], rows: [] };
       for (const statement of statements) {
-        const result = await this.#request(transaction, statement).query(statement.sql);
+        if (aborted()) { throw new QueryStopped(true); }
+        running = transaction.request(statement);
+        const result = await running.query(statement.sql);
+        running = undefined;
         affected += result.rowsAffected.reduce((sum, n) => sum + n, 0);
         last = rowsOf(result);
       }
+      if (aborted()) { throw new QueryStopped(true); }
+      at.committing = true;
       if (commit) { await transaction.commit(); } else { await transaction.rollback(); }
       return { affected, ...last };
     } catch (error) {
-      await transaction.rollback();
+      if (at.committing) { throw error; }
+      // SQL Server aborts a transaction itself after some errors (a cancel among them): rolling it back again throws
+      // EABORT, which must never hide why the work stopped
+      await transaction.rollback().catch(() => undefined);
+      if (error instanceof QueryStopped) { throw error; }
+      if (aborted() || codeOf(error) === 'ECANCEL') { throw new QueryStopped(true, error); }
       throw error;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
     }
   }
 
@@ -171,6 +217,11 @@ export class SqlServerDatabase implements Database {
   async #rows<T>(schema: z.ZodType<T>, sql: string): Promise<T[]> {
     return z.array(schema).parse((await new mssql.Request(await this.#pool_()).query(sql)).recordset);
   }
+}
+
+/** An mssql error's code (`ECANCEL`, `ETIMEOUT`, `EABORT`). */
+function codeOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
 }
 
 /** Items grouped by a key, in first-seen order. */

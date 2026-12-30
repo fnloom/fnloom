@@ -17,6 +17,15 @@ export const programEnv = env({
   FNLOOM_PROGRAM_MAX_CALLS: z.coerce.number().int().min(0).default(50),
   /** The most complex program accepted (gin's `complexity()`: loops and lambdas cost more). */
   FNLOOM_PROGRAM_MAX_COMPLEXITY: z.coerce.number().int().min(10).default(600),
+  /**
+   * How long, in milliseconds, a code or api fn's checked program is kept for its next runs by the same person. Each
+   * run still reads its callees and types from the hub and reuses the check only when they read the same as when it
+   * was made (a fn's payload never changes within a version; what it calls may), so an edit is seen by the next run.
+   * 0 checks on every run.
+   */
+  FNLOOM_PROGRAM_CHECK_CACHE: z.coerce.number().int().min(0).default(600_000),
+  /** The checked programs kept for reuse at once (the least recently used go first). */
+  FNLOOM_PROGRAM_CHECK_CACHE_SIZE: z.coerce.number().int().min(1).default(256),
   /** The fns one authoring search lists. */
   FNLOOM_PROGRAM_SEARCH_LIMIT: z.coerce.number().int().min(1).max(50).default(8),
   /** The characters of type definitions one load prints before it lists the rest by name. */

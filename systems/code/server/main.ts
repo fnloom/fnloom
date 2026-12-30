@@ -22,9 +22,3 @@ const running = await serve(code, createCodeImpl({ settings }), {
 }, host);
 running.onStatus((status) => { log.info('code.status', { status }); });
 await running.ready();
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

@@ -166,7 +166,7 @@ let guardGate = new Deferred<void>();
 
 async function start(hub: FakeHub, options: { onPauseCopy?: boolean } = {}): Promise<RunningSystem<'notes'>> {
   lifecycle.length = 0;
-  running = await serve(notes, impl(options), { hub: 'ws://hub.test/link', state: 'unused', version: '1.2.3' }, hub.host());
+  running = await serve(notes, impl(options), { hub: 'ws://hub.test/link', state: 'unused', version: '1.2.3', cleanup: () => { lifecycle.push('cleanup'); } }, hub.host());
   await running.ready();
   return running;
 }
@@ -607,7 +607,7 @@ describe('everything else the hub asks', () => {
     await start(hub);
     await hub.peer().call('restart', { reason: 'new code' });
     await vi.waitFor(() => { expect(hub.process.restarts).toHaveLength(1); });
-    expect(lifecycle).toContain('stopping:restart');
+    expect(lifecycle.slice(-2)).toEqual(['stopping:restart', 'cleanup']);
   });
 
   it('stops: lifecycle, then the link closes and it reports stopped', async () => {
@@ -615,8 +615,20 @@ describe('everything else the hub asks', () => {
     const system = await start(hub);
     await system.stop();
     expect(system.status).toBe('stopped');
-    expect(lifecycle.at(-1)).toBe('stopping:shutdown');
+    expect(lifecycle.slice(-2)).toEqual(['stopping:shutdown', 'cleanup']);
+    // stopping again lets go of nothing twice
+    await system.stop();
+    expect(lifecycle.filter((entry) => entry === 'cleanup')).toHaveLength(1);
     running = undefined;
+  });
+
+  it('lets go of what the process holds on stopping even before it is configured, and a failing cleanup still stops it', async () => {
+    const hub = new FakeHub();
+    let cleaned = 0;
+    const system = await serve(notes, impl(), { hub: 'ws://hub.test/link', state: 'unused', version: '1.2.3', cleanup: () => { cleaned += 1; throw new Error('the browser was gone'); } }, hub.host());
+    await system.stop();
+    expect(cleaned).toBe(1);
+    expect(system.status).toBe('stopped');
   });
 
   it('stops when the hub removes it: stopping, then the process exits', async () => {
@@ -624,7 +636,9 @@ describe('everything else the hub asks', () => {
     const system = await start(hub);
     await hub.peer().call('stop', { reason: 'removed', timeout: 500 });
     await vi.waitFor(() => { expect(hub.process.exits).toEqual([0]); });
+    // what the process holds is let go of before it exits, after the system's own stopping
     expect(lifecycle).toContain('stopping:removed');
+    expect(lifecycle.at(-1)).toBe('cleanup');
     expect(system.status).toBe('stopped');
     running = undefined;
   });

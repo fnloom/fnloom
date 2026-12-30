@@ -62,13 +62,7 @@ const running = await serve(web, server.impl, {
   state: settings.FNLOOM_SYSTEM_STATE,
   client: clientFolder,
   files: NodeFiles.at(settings.FNLOOM_SYSTEM_STATE),
+  cleanup: async () => { files.close(); await renderers.close(); },
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 running.onStatus((status) => { log.info('web.status', { status }); });
-
-const stop = () => {
-  files.close();
-  renderers.close().finally(() => running.stop()).finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

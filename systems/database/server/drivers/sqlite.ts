@@ -2,14 +2,15 @@
  * SQLite through better-sqlite3: a new file in the instance's data folder or an existing one. The schema comes from
  * `sqlite_master` and the table pragmas, read into `TableSpec`s by the SQLite DDL writer; a column's closed set of
  * values from a `CHECK (col IN (...))` in its table's SQL. Booleans bind as 0 and 1. A read runs only a statement
- * SQLite says changes nothing; a read-only database opens the file read-only.
+ * SQLite says changes nothing; a read-only database opens the file read-only. better-sqlite3 runs a statement on this
+ * thread to the end (it has no interrupt), so a signal that aborted refuses the work before it starts, never midway.
  */
 import type { ColumnSpec, ForeignKeySpec, TableSpec, UniqueSpec } from '@aeye/query';
 import BetterSqlite3 from 'better-sqlite3';
 import { z } from 'zod';
 import { dialectFor } from '../dialects.ts';
 import { ScannedTable, checkValues } from '../schema.ts';
-import { READ_ONLY, bindValue, jsonValue, type Database, type Rows, type Statement, type Written } from './database.ts';
+import { QueryStopped, READ_ONLY, bindValue, jsonValue, type Database, type Rows, type RunOptions, type Statement, type Written } from './database.ts';
 
 const TableRow = z.object({ name: z.string(), sql: z.string().nullable() });
 const ColumnRow = z.object({ name: z.string(), type: z.string(), notnull: z.number(), dflt_value: z.string().nullable(), pk: z.number(), hidden: z.number().optional() });
@@ -46,17 +47,20 @@ export class SqliteDatabase implements Database {
     this.#db.pragma('foreign_keys = ON');
   }
 
-  read(statement: Statement): Promise<Rows> {
+  read(statement: Statement, options: RunOptions = {}): Promise<Rows> {
+    if (options.signal?.aborted === true) { return Promise.reject(new QueryStopped(true)); }
     if (!this.#db.prepare(statement.sql).readonly) { return Promise.reject(new Error('A read may not change data.')); }
     return Promise.resolve(this.#run(statement));
   }
 
-  write(statements: readonly Statement[]): Promise<Written> {
+  write(statements: readonly Statement[], options: RunOptions = {}): Promise<Written> {
     if (this.#readonly) { return Promise.reject(new Error(READ_ONLY)); }
+    if (options.signal?.aborted === true) { return Promise.reject(new QueryStopped(true)); }
     return Promise.resolve(this.#db.transaction(() => this.#apply(statements))());
   }
 
-  dryRun(statements: readonly Statement[]): Promise<Written> {
+  dryRun(statements: readonly Statement[], options: RunOptions = {}): Promise<Written> {
+    if (options.signal?.aborted === true) { return Promise.reject(new QueryStopped(true)); }
     let written: Written = { affected: 0, columns: [], rows: [] };
     try {
       this.#db.transaction(() => {

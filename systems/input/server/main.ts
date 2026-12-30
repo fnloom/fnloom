@@ -23,9 +23,3 @@ const running = await serve(input, createInputImpl({ settings }), {
 }, host);
 running.onStatus((status) => { log.info('input.status', { status }); });
 await running.ready();
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

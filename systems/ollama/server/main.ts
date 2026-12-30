@@ -56,13 +56,8 @@ const running = await serve(ollama, server.impl, {
   hub: settings.FNLOOM_HUB,
   state: settings.FNLOOM_SYSTEM_STATE,
   client: clientFolder,
+  cleanup: () => server.close(),
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 running.onStatus((status) => { log.info('ollama.status', { status }); });
 await server.attach(async (models) => { await running.models(ollama.providers.server, models); });
-
-const stop = () => {
-  server.close().then(() => running.stop()).finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

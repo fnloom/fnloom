@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { proposalKeyFor, type QualifiedName, type ApprovalPreview, type GinTypeDef, type Json, type RecordId, type RunId, type SessionId } from '@fnloom/core';
 import type { ClaudePermissionMode, ClaudeSession, ClaudeSessionId, ClaudeTask } from '../shared/session.ts';
-import { g, wireType, type EventRef, type Log } from '@fnloom/sdk';
+import { eventText, g, wireType, type EventRef, type Log } from '@fnloom/sdk';
 import { claude } from '../shared/index.ts';
 import type { ClaudeDriver, DriverEvent, DriverOpen, HubMcpAccess, LiveSession, PermitDecision, PermitRequest, QuestionReply, SessionListener, TaskChange } from './driver.ts';
 import { permitPreview, questionPreview } from './preview.ts';
@@ -519,7 +519,6 @@ export function mergeTask(current: ClaudeTask | undefined, change: TaskChange, n
 
 /** Text as one line of at most `max` characters. */
 export function oneLine(text: string, max: number): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length <= max ? line : `${line.slice(0, max - 1)}…`;
+  return eventText(text, { max, oneLine: true });
 }
 

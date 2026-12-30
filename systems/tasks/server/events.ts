@@ -13,7 +13,7 @@
  *   date (kept in the store, and `dedupe` at the hub);
  * - claims, links, comments, attachments, executor runs, levels, repeats and boards: where the fns and the loop do them.
  */
-import type { EmitOptions, EventEmits, EventPayloadOf, OwnEvents } from '@fnloom/sdk';
+import { eventText, type EmitOptions, type EventEmits, type EventPayloadOf, type OwnEvents } from '@fnloom/sdk';
 import { tasks, type TasksContract } from '../shared/index.ts';
 import { PRIORITIES, TASK_STATES, type Priority, type TaskState } from '../shared/states.ts';
 import type { Assignee, BoardValue, TaskValue } from '../shared/types.ts';
@@ -52,7 +52,7 @@ export async function emit<R extends TasksEvents>(ctx: TaskEmitter, event: R, pa
 
 /** A text cut to `max` characters, or undefined. */
 export function clip(text: string | undefined, max = 500): string | undefined {
-  return text === undefined ? undefined : text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  return text === undefined ? undefined : eventText(text, { max });
 }
 
 /** A state name as the events take it, or undefined for one the system doesn't know. */

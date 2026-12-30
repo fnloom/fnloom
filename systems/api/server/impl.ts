@@ -8,8 +8,8 @@
  */
 import { KindDescription, placeholdersIn, strongerMode, VaultNeed, Json, type QualifiedName, type ResourceUri, type UserInfo } from '@fnloom/core';
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
-import { CallFailed, credentialsFromForm, hub, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type KindCheckCtx, type SystemImpl } from '@fnloom/sdk';
-import { calleesMode, hubProgramHost, programDefaults, kindCheckLookups, kindRunLookups, ProgramError, storedProgramScope, type ProgramLookups } from '@fnloom/sdk/program';
+import { CallFailed, credentialsFromForm, EVENT_SHORT_TEXT_MAX, eventText, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type SystemImpl } from '@fnloom/sdk';
+import { authoringFailure, calleesMode, hubProgramHost, programDefaults, programKind, kindCheckLookups, ProgramError } from '@fnloom/sdk/program';
 import { AuthoringError, systemLookup, type HostLookup } from '@fnloom/sdk/server';
 import { api, HttpRequest, type ApiContract } from '../shared/index.ts';
 import { ApiAuthoring, apiAuthoring } from './authoring.ts';
@@ -28,17 +28,17 @@ export interface ApiDeps {
   readonly lookup?: HostLookup;
 }
 
-/** A payload's programs checked in the world its lookups give. */
-async function checked(spec: ApiFnSpec, lookups: ProgramLookups): Promise<{ check: ApiCheck; program: Awaited<ReturnType<typeof storedProgramScope>> }> {
-  const programs = [spec.request, ...(spec.output === undefined ? [] : [spec.output])];
-  const types = [spec.args, spec.returns, ...(spec.responseType === undefined ? [] : [spec.responseType])];
-  const program = await storedProgramScope({ types, programs }, lookups);
-  return { check: checkApi(program, spec), program };
-}
-
-async function payloadProblems(spec: ApiFnSpec, ctx: KindCheckCtx): Promise<string[]> {
-  return (await checked(spec, kindCheckLookups(ctx))).check.problems;
-}
+/**
+ * The `request` kind's payload as the shared program-kind plumbing reads it: its signature and response type, its request
+ * program and output program, checked by `checkApi`. One per implementation: its runs share a check cache (`ProgramKind.forRun`).
+ */
+const apiRequestKind = () => programKind<ApiFnSpec, ApiCheck>({
+  world: (spec) => ({
+    types: [spec.args, spec.returns, ...(spec.responseType === undefined ? [] : [spec.responseType])],
+    programs: [spec.request, ...(spec.output === undefined ? [] : [spec.output])],
+  }),
+  check: (program, spec, { readable }) => checkApi(program, spec, { readable }),
+});
 
 /** What a run brings to sending: its fetch and signal, its connection, files for a file response, resource bytes. */
 interface RunSending {
@@ -93,11 +93,6 @@ function failure(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Text cut to `max` characters for an event. */
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
 /** How often `auth.failed` is told per person and service, and `rate_limited` per service (ms). */
 const AUTH_FAILED_EVERY = 3_600_000;
 const RATE_LIMITED_EVERY = 600_000;
@@ -109,6 +104,7 @@ function hostOf(url: string): string {
 
 /** Build the api implementation. */
 export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
+  const requestKind = apiRequestKind();
   const lookup = deps.lookup ?? systemLookup;
   /** When each throttled event was last told, by its key. */
   const told = new Map<string, number>();
@@ -125,14 +121,14 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
     const fn = ctx.run.fn;
     const person = ctx.run.user.id;
     if (error instanceof NoCredential) {
-      await ctx.emit(api.events['credential.missing'], { fn, service, person, why: clip(error.message, 500) }, { dedupe: `${service}:${person}` });
+      await ctx.emit(api.events['credential.missing'], { fn, service, person, why: eventText(error.message) }, { dedupe: `${service}:${person}` });
       return;
     }
     if (error instanceof ResponseFailed) {
       const exchange = error.exchange;
       const status = exchange.response?.status ?? 0;
       const body = JSON.stringify(exchange.response?.body ?? '');
-      await ctx.emit(api.events['request.failed'], { fn, service, run: ctx.run.id, method: exchange.method, host: hostOf(exchange.url), status, message: clip(body, 300) });
+      await ctx.emit(api.events['request.failed'], { fn, service, run: ctx.run.id, method: exchange.method, host: hostOf(exchange.url), status, message: eventText(body, { max: EVENT_SHORT_TEXT_MAX }) });
       if ((status === 401 || status === 403) && due(`auth:${service}:${person}`, AUTH_FAILED_EVERY)) await ctx.emit(api.events['auth.failed'], { fn, service, person, status });
       if (status === 429 && due(`rate:${service}`, RATE_LIMITED_EVERY)) {
         const retry = Number(exchange.response?.headers.find((header) => header.key.toLowerCase() === 'retry-after')?.value);
@@ -140,7 +136,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
       }
       return;
     }
-    if (error instanceof RequestRefused) await ctx.emit(api.events['request.refused'], { fn, service, run: ctx.run.id, why: clip(error.message, 500) });
+    if (error instanceof RequestRefused) await ctx.emit(api.events['request.refused'], { fn, service, run: ctx.run.id, why: eventText(error.message) });
   };
   /** The services as a run's person sees them. */
   const servicesFor = (ctx: { readonly data: Data; readonly run: { readonly user: UserInfo } }) => new Services(ctx.data, viewerOf(ctx.run.user), lookup);
@@ -208,8 +204,9 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
             return ctx.done(result);
           } catch (error) {
             if (!(error instanceof AuthoringError)) throw error;
-            const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
-            return ctx.fail('caller', `No api fn was written: ${error.message}${last} Say more exactly which service, which operation and what the result holds.`);
+            const why = authoringFailure(error);
+            await ctx.emit('authoring.failed', { run: ctx.run.id, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }), why: eventText(why), ...(given === undefined ? {} : { service: given.name }) });
+            return ctx.fail('caller', `No api fn was written: ${why} Say more exactly which service, which operation and what the result holds.`);
           }
         },
       },
@@ -252,11 +249,11 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
     types: { Service: {}, HttpHeader: {}, HttpParam: {}, HttpPart: {}, HttpBody: {}, HttpRequest: {}, HttpResponse: {} },
     kinds: {
       request: {
-        check: (payload, ctx) => payloadProblems(ApiFnSpec.parse(payload), ctx),
+        check: (payload, ctx) => requestKind.problems(ApiFnSpec.parse(payload), ctx),
         async describe(payload, ctx) {
           const spec = ApiFnSpec.parse(payload);
           const lookups = kindCheckLookups(ctx);
-          const { check } = await checked(spec, lookups);
+          const { check } = await requestKind.checked(spec, lookups);
           const readable = readableApi(check, spec.service);
           const needs = requestNeeds(spec);
           // GET and HEAD read; anything else changes the service; a program that calls fns also does what they do
@@ -264,7 +261,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
           return KindDescription.parse({
             args: spec.args,
             returns: spec.returns,
-            deps: check.calls.length === 0 ? [] : [...check.calls, hub.fns.fns_get.name],
+            deps: requestKind.deps(check.calls),
             operations: { cancel: true, pause: false, undo: false, background: false },
             // a mode past read makes the hub's policies ask before it runs
             effects: { mode },
@@ -281,7 +278,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
           const spec = ApiFnSpec.parse(payload);
           const service = await servicesFor(ctx).get(spec.service);
           if (service === undefined) return ctx.fail('fatal', `${ctx.run.fn} is for the service ${spec.service}, which is gone.`);
-          const { check, program } = await checked(spec, kindRunLookups(ctx));
+          const { check, program } = await requestKind.forRun(spec, payload, ctx);
           if (check.problems.length > 0) return ctx.fail('fatal', `${ctx.run.fn} no longer checks: ${check.problems.join(' ')}`);
           try {
             const outcome = await runApi({ program, spec, check, service, send: sendCtx(deps, ctx, service, spec.service), call: async (fn, input) => ctx.call(fn, input), limits: ctx.config.limits }, args);

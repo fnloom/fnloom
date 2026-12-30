@@ -137,6 +137,27 @@ function checked<P>(what: string, def: EventDef<P>): EventDef<P> {
   return def;
 }
 
+/** The most characters of free text (an error, what a server said) an event payload field carries. */
+export const EVENT_TEXT_MAX = 500;
+/** The most characters of a short text an event carries: what someone asked for, a command, a response's start. */
+export const EVENT_SHORT_TEXT_MAX = 300;
+
+/**
+ * Text cut for an event payload field: at most `max` characters (default `EVENT_TEXT_MAX`), its last one `…` when it
+ * was cut. `oneLine` first folds every run of whitespace (newlines too) into one space and trims the ends: for a
+ * server's words or a progress line, not for text whose lines matter (a comment, a multi-line command).
+ *
+ * ```ts
+ * await ctx.emit('program.failed', { fn, run: ctx.run.id, message: eventText(error.message) });
+ * await ctx.emit('tool.failed', { tool, error: eventText(answer, { oneLine: true }) });
+ * ```
+ */
+export function eventText(text: string, options: { readonly max?: number; readonly oneLine?: boolean } = {}): string {
+  const max = Math.max(1, options.max ?? EVENT_TEXT_MAX);
+  const line = options.oneLine === true ? text.replace(/\s+/g, ' ').trim() : text;
+  return line.length <= max ? line : `${line.slice(0, max - 1)}…`;
+}
+
 /** Declare an event a system emits. Its name is its key in the contract's `events`. */
 export function event<P>(def: EventInput<P>): EventDef<P> {
   return checked(`event "${def.title}"`, def);

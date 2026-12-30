@@ -374,6 +374,11 @@ export interface ProgramExpectations {
   readonly owned?: ReadonlyMap<string, Type> | undefined;
   /** Where the problems are, for the agent (`request`, `output`); absent for a lone program. */
   readonly label?: string | undefined;
+  /**
+   * Whether to write the program as gin code (`ProgramCheck.code`) for people and the agent; default true. A run passes
+   * false: the code is only for showing, so it is written then only to word the problems of a program that fails.
+   */
+  readonly readable?: boolean | undefined;
 }
 
 /** The locals a program sees: `args`, the loaded fns as `fns`, then what the kind owns. */
@@ -408,14 +413,15 @@ export function checkProgram(program: ProgramScope, def: ExprDef, expect: Progra
   }
   const max = programEnv.get('FNLOOM_PROGRAM_MAX_COMPLEXITY');
   const complexity = expr.complexity();
-  const code = program.engine.toGinCode(expr);
   const errors = found.list.filter((problem) => problem.severity === 'error');
+  // the gin code is for showing (and for wording problems): a run that checks clean never writes it
+  const code = expect.readable === false && errors.length === 0 ? undefined : program.engine.toGinCode(expr);
   const problems = [
     ...facts.problems.map((problem) => `${at}${problem}`),
-    ...(errors.length === 0 ? [] : [`${at}${code.formatProblems(found)}`]),
+    ...(errors.length === 0 || code === undefined ? [] : [`${at}${code.formatProblems(found)}`]),
     ...(complexity > max ? [`${at}it is too complex (${String(complexity)}, the most is ${String(max)}): split the work into smaller fns.`] : []),
   ];
-  return { problems, code: code.toString(), produces: produced.toCode(g), calls: facts.calls, expr };
+  return { problems, ...(code === undefined ? {} : { code: code.toString() }), produces: produced.toCode(g), calls: facts.calls, expr };
 }
 
 /** Every named type a program spells (in `new`, `define` and `lambda` types and call generics). */

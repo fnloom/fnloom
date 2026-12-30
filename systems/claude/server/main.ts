@@ -30,14 +30,9 @@ const running = await serve(claude, server.impl, {
   hub: settings.FNLOOM_HUB,
   state: settings.FNLOOM_SYSTEM_STATE,
   client: clientFolder,
+  cleanup: () => server.close(),
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 resolveRunning(running);
 running.onStatus((status) => { log.info('claude.status', { status }); });
 await running.ready();
-
-const stop = () => {
-  server.close().then(() => running.stop()).finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

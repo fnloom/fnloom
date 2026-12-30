@@ -27,9 +27,3 @@ const running = await serve(images, createImagesImpl({ settings, spend }), {
 }, host);
 running.onStatus((status) => { log.info('images.status', { status }); });
 await running.ready();
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

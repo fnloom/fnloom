@@ -5,7 +5,7 @@
  * code, as in fs's other fns.
  */
 import { detectMime } from '@fnloom/core';
-import type { FnCtx, FnTypes, Outcome, SystemImpl } from '@fnloom/sdk';
+import { eventText, type FnCtx, type FnTypes, type Outcome, type SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
 import { PHOTO_BYTES_MAX, type Comment, type FILES_PAGE_FNS } from '../../shared/files-page.ts';
 import { fs, type FsContract } from '../../shared/index.ts';
@@ -75,9 +75,8 @@ export function filesPageFns(deps: FilesPageDeps): FilesPageImpl {
   const told = async (
     ctx: Pick<FnCtx<FnTypes, FsConfig>, 'emit' | 'run'>, name: 'comment.added' | 'comment.replied' | 'comment.resolved' | 'comment.deleted', comment: Comment, text: string,
   ): Promise<void> => {
-    const words = text.length <= 500 ? text : `${text.slice(0, 499)}…`;
-    await ctx.emit(fs.events[name], {
-      comment: comment.id, root: comment.path.split('/')[0] ?? comment.path, path: comment.path, by: ctx.run.user.id, text: words, status: comment.status,
+        await ctx.emit(fs.events[name], {
+      comment: comment.id, root: comment.path.split('/')[0] ?? comment.path, path: comment.path, by: ctx.run.user.id, text: eventText(text), status: comment.status,
       ...(comment.line === undefined ? {} : { line: comment.line }),
     });
   };

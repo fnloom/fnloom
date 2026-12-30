@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   Markup, RecordId, RecordVersionsPage, ResourceRecord, ResourceUri, hasPaint, markupNotes, jsonOf, type ContentRef, type ImageEstimate, type Json, type RunInfo, type UndoOutcome,
 } from '@fnloom/core';
-import { CallFailed, hub, isRecordMoved, parseValue, RECORD_MOVED_ON, type Data, type Files, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, eventText, hub, isRecordMoved, parseValue, RECORD_MOVED_ON, type Data, type Files, type FnCtx, type FnTypes, type ImageCallOptions, type Log, type ModelInput, type ModelOutput, type Proposals, type Resources, type StoredRecord, type SystemImpl } from '@fnloom/sdk';
 import { z } from 'zod';
 import {
   ASPECT_SIZES, DEFAULT_ASK_OVER, draftMessage, draftName, draftPath, images, type BeforeValue, type FileValue, type HowValue, type ImageOrigin, type ImageValue, type ImageViewValue, type ImagesContract,
@@ -341,7 +341,7 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
   /** Tell a picture call that failed (`generation.failed`), never failing the run for it. */
   async function callFailed(ctx: RunCtx, fn: string, error: string, missing: boolean): Promise<void> {
     const how = fn === 'edit' || fn === 'variations' || fn === 'remove_background' ? fn : 'generate';
-    await ctx.emit(images.events['generation.failed'], { run: ctx.run.id, how, error: error.length <= 500 ? error : `${error.slice(0, 499)}…`, noModel: missing });
+    await ctx.emit(images.events['generation.failed'], { run: ctx.run.id, how, error: eventText(error), noModel: missing });
   }
 
   /** The person's own image for a picture that isn't in the library yet (kept as it came), or the one it is. */

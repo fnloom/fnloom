@@ -28,4 +28,7 @@ when rows change outside the hub: for "new rows in a table", run a query on a sc
 
 - Changing tables (create, alter) always asks first; read-only databases never write.
 - Large results are cut to a page at a time; an admin sets the data query’s limits (Admin › Limits › Data query).
+- A query that runs past its time, or whose run is cancelled, is stopped in the database itself (Postgres and SQL Server
+  cancel it; SQLite runs each statement to the end), and a write stopped before it commits is rolled back. A write that
+  doesn’t stop in time is reported as maybe written, never as failed.
 - Who may use each database is set per instance.

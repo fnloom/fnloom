@@ -7,7 +7,7 @@ summary: "The system folder and the template: systems/template/server/impl.ts, s
 question: "What does the system folder and the template say about systems/template/server/impl.ts, systems/template/server/index.ts, systems/template/server/link.test.ts, systems/template/server/main.ts,…?"
 when: "When the work needs what the system folder and the template says about systems/template/server/impl.ts, systems/template/server/index.ts, systems/template/server/link.test.ts, systems/template/server/main.ts,…."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.folder"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -186,12 +186,6 @@ const running = await serve(template, impl, {
   // client: the folder of the built renderers (`buildClient` from `@fnloom/sdk/build`), once `client/` has any.
 }, host);
 running.onStatus((status) => { log.info('template.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 ```
 
 #### `systems/template/shared/index.ts`

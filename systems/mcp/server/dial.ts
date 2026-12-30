@@ -24,8 +24,12 @@ export interface Dialer {
 export interface Signer {
   /** The headers every request carries (`Authorization`, an API key header); `{}` for none. */
   headers(): Promise<Record<string, string>>;
-  /** The server refused the credentials: refresh them if that can be done (true: try again). */
-  refresh(): Promise<boolean>;
+  /**
+   * The server refused the credentials: refresh them if that can be done (true: try again). `sent` is the headers the
+   * refused request carried: when they are no longer the current ones (another request refreshed them meanwhile), it
+   * is tried again with those, without refreshing again. Concurrent refreshes share one.
+   */
+  refresh(sent?: Readonly<Record<string, string>>): Promise<boolean>;
   /** The server refused them and they could not be refreshed: someone has to sign in. */
   refused(): void;
 }
@@ -41,18 +45,19 @@ export interface DialerFactory {
 /** A `fetch` that signs every request and, on a `401`, refreshes the credentials once and tries again. */
 export function signedFetch(base: typeof fetch, signer: Signer): typeof fetch {
   return async (input, init) => {
-    const send = async (): Promise<Response> => {
+    const send = async (signed: Record<string, string>): Promise<Response> => {
       const headers = new Headers(init?.headers);
-      for (const [name, value] of Object.entries(await signer.headers())) { headers.set(name, value); }
+      for (const [name, value] of Object.entries(signed)) { headers.set(name, value); }
       return base(input, { ...init, headers });
     };
-    const first = await send();
+    const sent = await signer.headers();
+    const first = await send(sent);
     if (first.status !== 401) { return first; }
-    if (!(await signer.refresh())) {
+    if (!(await signer.refresh(sent))) {
       signer.refused();
       return first;
     }
-    const again = await send();
+    const again = await send(await signer.headers());
     if (again.status === 401) { signer.refused(); }
     return again;
   };

@@ -7,7 +7,7 @@ import type { McpClient, McpElicitRequest, McpElicitResult, McpTool, McpToolResu
 import { McpError } from '@ayepi/mcp';
 import { Json, JsonObject, ResourceUri, messageOf, type QualifiedName, type ConnectionUpdate, type ImportReport, type InstanceConnect, type InstanceName, type Page, type ReadWant, type ResourceRead, type ResourceRoot, type ResourceStat, type RunConnection, type RunInfo } from '@fnloom/core';
 import { McpServerConfig, mcpRootOf, type McpServerState, type McpServerStatus } from '../shared/servers.ts';
-import { credentialHeaders, instanceConnectOf, readCredentials, sharedHeaders, usesConnections, type EventRef, type Log, type RemoteCredentials, type ResourceProvider } from '@fnloom/sdk';
+import { credentialHeaders, eventText, instanceConnectOf, readCredentials, sharedHeaders, usesConnections, type EventRef, type Log, type RemoteCredentials, type ResourceProvider } from '@fnloom/sdk';
 import { mcp } from '../shared/index.ts';
 import type { SystemPatch } from '@fnloom/sdk/server';
 import type { z } from 'zod';
@@ -65,13 +65,16 @@ interface PersonLink {
 
 /**
  * Signs a person's link with their connection's credentials. Refused OAuth tokens are refreshed and handed to the hub
- * through the newest run on the link (`update`), which is also told when they can't be.
+ * through the newest run on the link (`update`), which is also told when they can't be. One refresh at a time: calls
+ * refused together share it (a rotated refresh token is spent once), and a call refused with credentials already
+ * replaced just tries the new ones.
  */
 class PersonSigner implements Signer {
   credentials: RemoteCredentials;
   link: ServerLink | undefined;
   update: CallingRun['updateConnection'] | undefined;
   readonly #oauth: OAuthSignIn | undefined;
+  #refreshing: Promise<boolean> | undefined;
 
   constructor(credentials: RemoteCredentials, oauth: OAuthSignIn | undefined) {
     this.credentials = credentials;
@@ -80,7 +83,13 @@ class PersonSigner implements Signer {
 
   headers(): Promise<Record<string, string>> { return Promise.resolve(credentialHeaders(this.credentials)); }
 
-  async refresh(): Promise<boolean> {
+  refresh(sent?: Readonly<Record<string, string>>): Promise<boolean> {
+    if (sent !== undefined && !sameHeaders(sent, credentialHeaders(this.credentials))) { return Promise.resolve(true); }
+    this.#refreshing ??= this.#refresh().finally(() => { this.#refreshing = undefined; });
+    return this.#refreshing;
+  }
+
+  async #refresh(): Promise<boolean> {
     const fresh = await this.#oauth?.refresh(this.credentials);
     if (fresh === undefined) {
       if ('accessToken' in this.credentials) { await this.#tell({ expired: 'The server refused the sign-in and it could not be renewed: sign in again.' }); }
@@ -97,6 +106,12 @@ class PersonSigner implements Signer {
   }
 
   refused(): void { this.link?.credentialsRefused(); }
+}
+
+/** Whether two sets of request headers are the same. */
+function sameHeaders(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 /** The text of a server answer that failed, for a run's failure. */
@@ -465,13 +480,9 @@ export class McpInstance {
   }
 }
 
-/** The most characters of a server's words an event carries. */
-const EVENT_TEXT_MAX = 500;
-
-/** A server's words cut for an event. */
+/** A server's words cut for an event, on one line. */
 export function clipped(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length <= EVENT_TEXT_MAX ? line : `${line.slice(0, EVENT_TEXT_MAX - 1)}…`;
+  return eventText(text, { oneLine: true });
 }
 
 /** The config value read with its defaults; `undefined` when it isn't a valid MCP server config. */

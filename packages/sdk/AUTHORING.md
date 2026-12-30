@@ -668,12 +668,6 @@ const running = await serve(template, impl, {
   // client: the folder of the built renderers (`buildClient` from `@fnloom/sdk/build`), once `client/` has any.
 }, host);
 running.onStatus((status) => { log.info('template.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 ```
 
 #### `systems/template/shared/index.ts`
@@ -10451,19 +10445,28 @@ const running = await serve(notes, impl, {
   client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
+// Ctrl+C and SIGTERM stop it: the SDK runs `lifecycle.stopping` and the `cleanup` option (none here), then exits
 running.onStatus((status) => { log.info('notes.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 ```
 
 **Options** (`ServeOptions`): `hub` (the link URL, `ws://<host>:4300/link`), `state` (the folder for its key pair and
 outcome journal), `pairingToken` (a one-time token an admin made), `client` (the folder of the built renderers),
 `version` (default: from `package.json`), `mcp` (also serve its native fns as an MCP server over stdio or HTTP),
-`connectTimeout`, and seams for `files` and `fetch`.
+`connectTimeout`, `cleanup`, and seams for `files` and `fetch`.
+
+**Stopping.** The SDK handles Ctrl+C, SIGTERM and SIGBREAK itself: it runs `lifecycle.stopping` (once configured), lets the runs in
+flight end (then cancels the rest), runs `cleanup`, closes the link and exits. A hub asking it to stop, `running.stop()` and a
+restart take the same path. So `main.ts` adds **no** `process.on('SIGINT')` handlers of its own (one would race the
+SDK's shutdown and exit first): what the process holds outside the implementation (a headless browser, a child server,
+a worker, a database pool) goes in `cleanup`, which runs whatever stopped it, configured or not:
+
+```ts
+const running = await serve(web, server.impl, {
+  hub: settings.FNLOOM_HUB,
+  state: settings.FNLOOM_SYSTEM_STATE,
+  cleanup: async () => { await renderers.close(); },
+}, host);
+```
 
 **Env.** A system's tunables are an `@ayepi/env` slice that spreads `systemFields()` (the hub URL `FNLOOM_HUB`, the
 instance `FNLOOM_INSTANCE`, the pairing token `FNLOOM_PAIRING_TOKEN`, the data and cache folders) and its own, each a
@@ -10545,6 +10548,12 @@ interface ServeOptions {
   files?: FilesFactory;
   /** The `ctx.fetch` each run gets. Default: the global `fetch`. */
   fetch?: typeof fetch;
+  /**
+   * What the process lets go of when it stops (a headless browser, a child server, a database pool, a file worker),
+   * run once its runs have ended, within the stop timeout, whatever stopped it: a signal (Ctrl+C, SIGTERM; the SDK
+   * handles them and exits), the hub, `running.stop()` or a restart. A system's `main.ts` adds no signal handlers of its own.
+   */
+  cleanup?: () => Promise<void> | void;
   /**
    * The system's context folder (markdown files with YAML headers, `context-files.ts`), sent as its context; `false`
    * for none. Default: `context/` beside its `system.json`, when there is one. A folder with problems stops the start;
@@ -12803,6 +12812,16 @@ until the hub says which are on again. In tests, `kit.hub.eventsGranted = false`
 (`kit.hub.refusedEmits` counts them). `dedupe` drops a second emit with the same key within a day (a
 sync loop that may see an item again); `cause` names the event this one follows from.
 
+A payload field of free text (an error, what a server or a person said) is cut with `eventText(text, options?)`: at most
+`EVENT_TEXT_MAX` (500) characters, or `max` (`EVENT_SHORT_TEXT_MAX`, 300, for what someone asked for or a command), the last
+one `…` when it was cut; `oneLine: true` first folds whitespace and newlines into single spaces. Say the limit in the
+field's docs ("cut to 500 characters"), and cut with it rather than a helper of your own:
+
+```ts
+await ctx.emit('program.failed', { fn: ctx.run.fn, run: ctx.run.id, kind: 'failed', message: eventText(error.message) });
+await ctx.emit('program.saved', { fn, version, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }) });
+```
+
 ### Listening
 
 A system hears hub events by naming them in `listens` and handling them in `on`, keyed by pattern. A pattern is a
@@ -12924,6 +12943,43 @@ Declare an event a system emits. Its name is its key in the contract's `events`.
 
 ```ts
 function event<P>(def: EventInput<P>): EventDef<P>;
+```
+
+#### `eventText`
+
+function · `import { eventText } from '@fnloom/sdk'`
+
+Text cut for an event payload field: at most `max` characters (default `EVENT_TEXT_MAX`), its last one `…` when it
+was cut. `oneLine` first folds every run of whitespace (newlines too) into one space and trims the ends: for a
+server's words or a progress line, not for text whose lines matter (a comment, a multi-line command).
+
+```ts
+await ctx.emit('program.failed', { fn, run: ctx.run.id, message: eventText(error.message) });
+await ctx.emit('tool.failed', { tool, error: eventText(answer, { oneLine: true }) });
+```
+
+```ts
+function eventText(text: string, options?: { readonly max?: number; readonly oneLine?: boolean; }): string;
+```
+
+#### `EVENT_TEXT_MAX`
+
+const · `import { EVENT_TEXT_MAX } from '@fnloom/sdk'`
+
+The most characters of free text (an error, what a server said) an event payload field carries.
+
+```ts
+const EVENT_TEXT_MAX: 500;
+```
+
+#### `EVENT_SHORT_TEXT_MAX`
+
+const · `import { EVENT_SHORT_TEXT_MAX } from '@fnloom/sdk'`
+
+The most characters of a short text an event carries: what someone asked for, a command, a response's start.
+
+```ts
+const EVENT_SHORT_TEXT_MAX: 300;
 ```
 
 #### `kitEvents`
@@ -21377,13 +21433,8 @@ const running = await serve(notes, impl, {
   client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
+// Ctrl+C and SIGTERM stop it: the SDK runs `lifecycle.stopping` and the `cleanup` option (none here), then exits
 running.onStatus((status) => { log.info('notes.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 // #endregion main
 ```
 

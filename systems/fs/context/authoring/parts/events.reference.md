@@ -7,7 +7,7 @@ summary: "Signatures and options for hub events: emitting and listening."
 question: "What are the exact signatures and options in the API of hub events: emitting and listening?"
 when: "When writing code for hub events: emitting and listening and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-30"
 parent: "fs/authoring.events"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -24,6 +24,43 @@ Declare an event a system emits. Its name is its key in the contract's `events`.
 
 ```ts
 function event<P>(def: EventInput<P>): EventDef<P>;
+```
+
+#### `eventText`
+
+function · `import { eventText } from '@fnloom/sdk'`
+
+Text cut for an event payload field: at most `max` characters (default `EVENT_TEXT_MAX`), its last one `…` when it
+was cut. `oneLine` first folds every run of whitespace (newlines too) into one space and trims the ends: for a
+server's words or a progress line, not for text whose lines matter (a comment, a multi-line command).
+
+```ts
+await ctx.emit('program.failed', { fn, run: ctx.run.id, message: eventText(error.message) });
+await ctx.emit('tool.failed', { tool, error: eventText(answer, { oneLine: true }) });
+```
+
+```ts
+function eventText(text: string, options?: { readonly max?: number; readonly oneLine?: boolean; }): string;
+```
+
+#### `EVENT_TEXT_MAX`
+
+const · `import { EVENT_TEXT_MAX } from '@fnloom/sdk'`
+
+The most characters of free text (an error, what a server said) an event payload field carries.
+
+```ts
+const EVENT_TEXT_MAX: 500;
+```
+
+#### `EVENT_SHORT_TEXT_MAX`
+
+const · `import { EVENT_SHORT_TEXT_MAX } from '@fnloom/sdk'`
+
+The most characters of a short text an event carries: what someone asked for, a command, a response's start.
+
+```ts
+const EVENT_SHORT_TEXT_MAX: 300;
 ```
 
 #### `kitEvents`

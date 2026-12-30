@@ -32,14 +32,14 @@ async function start(script: readonly ScriptStep[]): Promise<Kit> {
 }
 
 /** Answer child calls as the hub does: `hub/fns_get` of tickets/status with its signature, the status itself, else the kit's fns. */
-function scriptHub(running: Kit): Array<{ fn: string; args: Json }> {
+function scriptHub(running: Kit, status: () => { readonly args: object; readonly returns: object } = () => STATUS_FN): Array<{ fn: string; args: Json }> {
   const seen: Array<{ fn: string; args: Json }> = [];
   running.hub.onFnShape = (name) => Promise.resolve(name === 'tickets/status' ? { fn: { ...STATUS_FN, description: 'The status of a ticket.', mode: 'read' as const } } : {});
   running.hub.onCall = async (call) => {
     seen.push({ fn: call.fn, args: call.args });
     await running.hub.peer().call('child', { parent: call.parent, key: call.key, run: mintId('run') });
     if (call.fn === hub.fns.fns_get.name && JSON.stringify(call.args).includes('tickets/status')) {
-      return done(Json.parse({ fn: 'tickets/status', kind: 'native', description: 'The status of a ticket.', version: 1, available: true, ...STATUS_FN }));
+      return done(Json.parse({ fn: 'tickets/status', kind: 'native', description: 'The status of a ticket.', version: 1, available: true, ...status() }));
     }
     if (call.fn === 'tickets/status') return done({ summary: 'Open' });
     return running.hub.fns.settle(call) ?? done(null);
@@ -159,6 +159,20 @@ describe('the program kind', () => {
     const outcome = await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-12' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) });
     expect(outcome).toMatchObject({ status: 'done', result: 'T-12: Open' });
     expect(seen.map((call) => call.fn)).toEqual([hub.fns.fns_get.name, 'tickets/status']);
+  });
+
+  it('reads the callee\'s signature on every run, reusing the check while it is unchanged and seeing an edit at once', async () => {
+    const running = await start([]);
+    let status: { readonly args: object; readonly returns: object } = STATUS_FN;
+    const seen = scriptHub(running, () => status);
+    const runLine = (ticket: string) => running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) });
+    expect(await runLine('T-12')).toMatchObject({ status: 'done', result: 'T-12: Open' });
+    expect(await runLine('T-13')).toMatchObject({ status: 'done', result: 'T-13: Open' });
+    expect(seen.map((call) => call.fn)).toEqual([hub.fns.fns_get.name, 'tickets/status', hub.fns.fns_get.name, 'tickets/status']);
+    // tickets/status edited to answer a bare text: the very next run is checked against it and fails, calling nothing
+    status = { args: STATUS_FN.args, returns: { name: 'text' } };
+    expect(await runLine('T-14')).toMatchObject({ status: 'failed' });
+    expect(seen.map((call) => call.fn).slice(4)).toEqual([hub.fns.fns_get.name]);
   });
 });
 

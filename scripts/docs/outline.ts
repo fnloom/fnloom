@@ -129,7 +129,7 @@ export const OUTLINE: readonly Topic[] = [
     id: 'events',
     title: 'Hub events: emitting and listening',
     exports: [
-      'event', 'kitEvents', 'eventDecl', 'payloadOf', 'EventInput', 'EventDef', 'AnyEventDef', 'EventRef', 'ListenHandler', 'EventEmits', 'EmitOptions', 'EmitOutcome', 'EventSwitches',
+      'event', 'eventText', 'EVENT_TEXT_MAX', 'EVENT_SHORT_TEXT_MAX', 'kitEvents', 'eventDecl', 'payloadOf', 'EventInput', 'EventDef', 'AnyEventDef', 'EventRef', 'ListenHandler', 'EventEmits', 'EmitOptions', 'EmitOutcome', 'EventSwitches',
       'AnyEventRef', 'EventKey', 'EmitPayload', 'EventPayloadOf', 'KitEventDef', 'AnyKitEventDef', 'KitEvents', 'ListenEntry', 'ListenPattern', 'listenPattern', 'ListenEvent',
       'OwnEvents', 'ListenPatterns', 'ListenPayload',
       'EVENTS_FEATURE', 'EventDecl', 'EventView', 'EventPattern', 'matchesEventPattern', 'EventAudienceDecl', 'EventAudienceRule', 'EventSubject', 'EventSensitivity', 'EmitResult',
