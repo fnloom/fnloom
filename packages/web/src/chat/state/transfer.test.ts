@@ -49,7 +49,8 @@ describe('importing', () => {
     const done = await chat.transfer.importFile(new Blob(['[]'], { type: 'application/json' }), 'conversations.json', { folder: '  Old chats ', archive: false });
     expect(done.ok).toBe(true);
     expect(sender.sent).toHaveLength(1);
-    expect(api.chatImport.calls[0]?.[0]).toMatchObject({ archive: false, folder: 'Old chats', file: { size: expect.any(Number) as number } });
+    expect(api.chatImport.calls[0]?.[0]).toMatchObject({ archive: false, folder: 'Old chats' });
+    expect(api.chatImport.calls[0]?.[0].file.hash).toMatch(/^[a-f0-9]+$/);
     expect(chat.transfer.lastImport.value).toMatchObject({ imported: 2, folder: 'Old chats', newest: 'ses_imported' });
     expect(chat.transfer.uploadProgress.value).toBeUndefined();
     expect(api.sessions.calls.length).toBeGreaterThan(listed);
