@@ -461,6 +461,7 @@ indexes, and its rows don't carry the extension's and collection's names in ever
 |---|---|---|
 | `auth.signed-in` | a person signed in (a password, a provider, or making the first admin) | `user`, `method` (`password`, `external`), `device`, `from` (the client's address, when known) |
 | `auth.sign-in-refused` | a sign-in was refused | `method`, `reason`, `from` |
+| `auth.password-changed` | a person changed their own password (Settings › Account) | `user`, `signedOut` (how many of their other devices it signed out), `from` |
 | `admin.action` | an admin-only web API call succeeded, in any slice | `by`, `endpoint`, `read` (it only read; `api/web/admin-actions.ts`), `from` |
 | `permission.changed` | who may see or do what changed | `by`, `change`: `sharing` (`target`, `owner`, `visibility`, `with`), `role` (`user`, `role`, `disabled`), `membership` (`group`, `user`, `member`), `context-group` (`group`, `action`) or `chat` (`session`, `owner`, `user`, `access`: `view`, `send` or `none`; `title`, and the person's `name` and `email`) |
 | `vault.used` | a Vault entry was used, refused, revealed or changed | `use` (its audit row, no value) |

@@ -171,6 +171,8 @@ describe('extension points', () => {
     await api().call('setProxyTrust', { proxies: 1 }, as);
     await api().call('modelRoles', {}, as);
     await api().call('budgets', {}, as);
+    // a person changing their own password (the password sign-in's session is signed out by it)
+    await api().call('changePassword', { current: 'correct horse battery', password: 'a new horse battery' }, as);
     const of = <E extends AuditEventName>(event: E) => record.audit.filter((one) => one.event === event).map((one) => one.data);
     // making the first admin signs them in, then the password sign-in
     // the password sign-in and its refusal carry the address they came from, as admin calls do
@@ -198,6 +200,7 @@ describe('extension points', () => {
     bus.publish('record.refs', { type: QualifiedName.parse('tasks/Board'), id: 'rec_1', outcome: 'refused', refs: [], reason: 'named by tasks', by: tokens.user.id });
     bus.publish('system.audit', { system: SystemName.parse('tasks'), instance: InstanceName.parse('main'), caller: tokens.user.id, action: 'task.state', target: { type: 'tasks/task', id: 't1' }, at: 1 });
     await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(of('auth.password-changed')).toEqual([{ user: tokens.user.id, signedOut: 1, from: '127.0.0.1' }]);
     expect(new Set(record.audit.map((one) => one.event))).toEqual(new Set(Object.keys(AUDIT_EVENTS)));
     await expect(api().call('hubCapabilities', as)).resolves.toMatchObject({ seats: 10, notices: [] });
   });

@@ -56,8 +56,11 @@ export interface HubEvents {
   'system.notice': { system: SystemName; title: string; body: string };
   'system.output': { system: SystemName; line: OutputLine };
   'pairing': { pairing: PairingRequest };
-  /** A person's access ended: one sign-in (`session`, signed out) or all of theirs (turned off). Their live events stop. */
-  'access.ended': { user: ActorId; session?: AuthSessionId };
+  /**
+   * A person's access ended: one sign-in (`session`) or all of theirs (turned off). Their live events stop. `why`: what
+   * ended it, when it wasn't that sign-in signing out or the person being turned off.
+   */
+  'access.ended': { user: ActorId; session?: AuthSessionId; why?: AccessEndedWhy | undefined };
   /** Build 8: the hub's display name changed. */
   'identity': { identity: HubIdentity };
   /**
@@ -104,6 +107,8 @@ export interface HubEvents {
   // ─── Auditable events (`AUDIT_EVENTS`): a stable contract an extension subscribes to ───
   /** A person signed in: with a password, or through a sign-in provider (`external`). */
   'auth.signed-in': { user: ActorId; method: 'password' | 'external' | 'link'; device: string; /** The address the sign-in came from, when known. */ from?: string | undefined };
+  /** A person changed their own password (Settings › Account); `signedOut`: how many of their other devices that signed out. */
+  'auth.password-changed': { user: ActorId; signedOut: number; /** The address the change came from, when known. */ from?: string | undefined };
   /** A sign-in was refused (wrong password, unknown or turned-off person, a provider's claims refused). */
   'auth.sign-in-refused': { method: 'password' | 'external' | 'link'; reason: string; /** The address the try came from, when known. */ from?: string | undefined };
   /** An admin-only web API call succeeded: who, the endpoint's name, and whether it only read (`api/web/admin-actions.ts`). */
@@ -232,6 +237,9 @@ export interface ContextDecision {
   readonly items: ReadonlyArray<{ readonly id: string; readonly status: string }>;
 }
 
+/** What ended a sign-in, besides that sign-in signing out or its person being turned off. */
+export type AccessEndedWhy = 'signed out from another device' | 'password changed';
+
 /**
  * The auditable events: a stable list an extension subscribes to (`HubExtension.events`) for an audit log or its
  * export to security monitoring. Names and fields only grow; one is never renamed or removed without a major version.
@@ -239,6 +247,7 @@ export interface ContextDecision {
 export const AUDIT_EVENTS = {
   'auth.signed-in': 'A person signed in.',
   'auth.sign-in-refused': 'A sign-in was refused.',
+  'auth.password-changed': 'A person changed their own password.',
   'admin.action': 'An admin-only web API call succeeded.',
   'permission.changed': 'Who sees and may do what changed: sharing, a role, a membership, a context group, a chat shared with a person.',
   'vault.used': 'A Vault entry was used, refused, revealed or changed.',

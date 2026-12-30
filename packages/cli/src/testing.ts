@@ -9,7 +9,7 @@ import type { CallReturn, ClientData } from '@ayepi/core';
 import { hubWebSpec, Manifest, type SystemTestReport, type ContentRef, type HubWebSpec } from '@fnloom/core';
 import { PackageError, checkManifest, sha256, unzip } from '@fnloom/hub/package';
 import type { SystemPackage } from '@fnloom/hub/installer';
-import type { CliIo } from './command.ts';
+import type { CliIo, ResetPasswordOptions } from './command.ts';
 import { summaryOfManifest, type ContractSummary, type SystemBuilder, type SystemTestRunner, type TestRunOptions } from '@fnloom/build';
 import type { CliFiles, FileStat } from './files.ts';
 import type { StartOptions, WorkerOptions } from './local.ts';
@@ -265,6 +265,8 @@ export interface TestIo extends CliIo {
   readonly started: Array<Omit<StartOptions, 'out'>>;
   /** What `harness worker` was asked, in order. */
   readonly workers: Array<Omit<WorkerOptions, 'out'>>;
+  /** What `harness reset-password` asked, in order. */
+  readonly resets: ResetPasswordOptions[];
 }
 
 /** A test runner that answers with a set report and records each folder it was asked to test. */
@@ -279,7 +281,11 @@ export class FakeTests implements SystemTestRunner {
 }
 
 /** Io over memory files, a fake builder and the given hub; `cwd` is a made-up absolute folder. */
-export function testIo(options: { hub?: FakeHub; cwd?: string; stdin?: readonly string[]; env?: Readonly<Record<string, string | undefined>> } = {}): TestIo {
+export function testIo(options: {
+  hub?: FakeHub; cwd?: string; stdin?: readonly string[]; env?: Readonly<Record<string, string | undefined>>;
+  /** What a reset answers (a refusal when not given). */
+  reset?: (asked: ResetPasswordOptions) => { exit: number; result: Record<string, unknown> };
+} = {}): TestIo {
   const memory = new MemoryFiles();
   const lines: string[] = [];
   const warnings: string[] = [];
@@ -290,8 +296,10 @@ export function testIo(options: { hub?: FakeHub; cwd?: string; stdin?: readonly 
   const machine = new FakeMachine(memory);
   const started: Array<Omit<StartOptions, 'out'>> = [];
   const workers: Array<Omit<WorkerOptions, 'out'>> = [];
+  const resets: ResetPasswordOptions[] = [];
   return {
-    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers, machine,
+    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers, machine, resets,
+    resetPassword: (asked) => { resets.push(asked); return Promise.resolve(options.reset?.(asked) ?? { exit: 1, result: { refused: 'this test has no hub data' } }); },
     start: ({ out: _out, ...options }) => { started.push(options); return Promise.resolve(0); },
     worker: ({ out: _out, ...options }) => { workers.push(options); return Promise.resolve(0); },
     out: { line: (text) => { lines.push(text); }, warn: (text) => { warnings.push(text); } },

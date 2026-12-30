@@ -12,7 +12,8 @@
  * A deployment's one-shot commands (`boot/cluster.ts`): `migrate --exit` (migrate the store and exit), `drain --wait
  * [--timeout <ms>]` (ask the hub on this data to finish its work before it is stopped) and `updater plan [--json]`
  * (whether this version can take over the data as it is), `updater run --control <host:port> --phase pre|post
- * --state-secret <name>` (one phase of an update in a cluster, `updates/cluster-updater.ts`).
+ * --state-secret <name>` (one phase of an update in a cluster, `updates/cluster-updater.ts`), and `reset-password
+ * [--email <email>]` (set a lost password from the data folder, the new one read from stdin; `boot/reset-password.ts`).
  */
 import { loadEnv } from '@ayepi/env/load';
 
@@ -29,6 +30,24 @@ if (process.argv[2] === 'drain') {
   const outcome = await drainHere({ data: parseHubSettings().hubEnv.FNLOOM_DATA, timeout: Number.isFinite(timeout) ? timeout : 900_000 });
   console.info(JSON.stringify(outcome.result));
   process.exitCode = outcome.exit;
+} else if (process.argv[2] === 'reset-password') {
+  // a lost password: set a new one from the data folder (`boot/reset-password.ts`), read from stdin's first line
+  const { logger } = await import('@ayepi/log');
+  const { resetPasswordFrom } = await import('./boot/reset-password.ts');
+  const { createInterface } = await import('node:readline');
+  const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const password = String((await lines.next()).value ?? '');
+  process.stdin.destroy();
+  const at = process.argv.indexOf('--email');
+  const email = at > 0 ? process.argv[at + 1] : undefined;
+  try {
+    const outcome = await resetPasswordFrom({ ...loadEnv({ files: ['.env'] }), ...process.env }, { email, password }, logger);
+    console.info(JSON.stringify(outcome.result));
+    process.exitCode = outcome.exit;
+  } catch (error) {
+    console.error('hub.reset-password.failed', error);
+    process.exitCode = 1;
+  }
 } else if (process.argv[2] === 'worker') {
   const { runWorker } = await import('./workers/worker-main.ts');
   // only the worker's own settings: a .env beside it may hold the hub's secrets (a database password), never a worker's
@@ -43,34 +62,14 @@ if (process.argv[2] === 'drain') {
 /** Start the hub (its modules are loaded only here, so a worker never loads them). */
 async function startHubProcess(mode: 'start' | 'migrate' | 'plan' | 'run'): Promise<void> {
   const { logger } = await import('@ayepi/log');
-  const { HUB_SETTINGS, parseHubSettings } = await import('./boot/env.ts');
-  const { HUB_INFO, HUB_PACKAGE_DIR } = await import('./boot/info.ts');
-  const { HubLicense } = await import('./extensions/hub-license.ts');
+  const { HUB_INFO } = await import('./boot/info.ts');
+  const { loadHub } = await import('./boot/load.ts');
   const { hubModules } = await import('./boot/modules.ts');
   const { startHub } = await import('./boot/start.ts');
-  const { loadExtensions } = await import('./extensions/load.ts');
   const { listenForIntake } = await import('./updates/intake.ts');
-  const values = { ...loadEnv({ files: ['.env'] }), ...process.env };
-  HUB_SETTINGS.set(values);
-  /** The same values as text, for the extensions' settings. */
-  const texts = Object.fromEntries(Object.entries(values).flatMap(([key, value]) => (typeof value === 'string' ? [[key, value]] : [])));
   try {
-    const settings = parseHubSettings();
-    const hubKeys = new Set(HUB_SETTINGS.describe().flatMap((field) => field.vars));
-    // Settings › License: the license entered there, the list of licenses taken back, and the packages installed
-    const license = new HubLicense({
-      data: settings.hubEnv.FNLOOM_DATA, service: settings.extensionsEnv.FNLOOM_LICENSE_SERVICE, extraKeys: settings.extensionsEnv.FNLOOM_LICENSE_KEYS,
-      revocations: settings.extensionsEnv.FNLOOM_LICENSE_REVOCATIONS, version: HUB_INFO.version, log: logger,
-    });
-    await license.load();
-    license.sweep();
-    const packages = license.installed().map((one) => ({ name: one.name, version: one.version, ...(one.fnloom === undefined ? {} : { fnloom: one.fnloom }), entry: license.entryOf(one) }));
-    const extensions = {
-      ...await loadExtensions(settings.extensionsEnv.FNLOOM_EXTENSIONS, HUB_PACKAGE_DIR, { env: texts, hubKeys, now: Date.now(), log: logger, licenses: license }, {
-        packages, root: license.home, version: HUB_INFO.version, report: license,
-      }),
-      license,
-    };
+    // the settings, the license and the extensions: what every process on the hub's data reads first
+    const { settings, extensions } = await loadHub({ ...loadEnv({ files: ['.env'] }), ...process.env }, logger);
     // the one-shot commands a deployment runs (`migrate --exit`, `updater plan`): print, exit
     if (mode === 'run') {
       // a cluster's update Job: one phase of the release's own installer over the control port (`updates/cluster-updater.ts`)

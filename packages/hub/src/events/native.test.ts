@@ -5,7 +5,7 @@
  * license, the index) each become their event.
  */
 import {
-  ActorId, ApprovalId, BudgetId, ConnectionId, IDS, MessageId, NATIVE_EVENTS, NEVER_EVENTS, NotificationId, PairingId, QualifiedName, RunId, SessionId, SystemName, TurnId,
+  ActorId, ApprovalId, AuthSessionId, BudgetId, ConnectionId, IDS, MessageId, NATIVE_EVENTS, NEVER_EVENTS, NotificationId, PairingId, QualifiedName, RunId, SessionId, SystemName, TurnId,
   type Approval, type BudgetRule, type ChatMessage, type EventRecord, type Run, type SessionSummary,
 } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -158,6 +158,21 @@ describe('the bus bridge', () => {
     expect(by['hub/group.membership_changed']?.aud).toEqual([{ kind: 'admins' }, { kind: 'people', people: ['act_team'] }]);
     expect(by['hub/system.connected']?.payload).toEqual({ system: 'notes', version: '1.2.0', protocol: 2 });
     expect(by['hub/notification.sent']?.aud).toEqual([{ kind: 'person', person: ANN }]);
+  });
+
+  it('tells a changed password, and why each sign-in ended', async () => {
+    const w = await world();
+    const session = AuthSessionId.parse('aus_phone');
+    w.bus.publish('auth.password-changed', { user: ANN, signedOut: 2, from: '10.0.0.5' });
+    w.bus.publish('access.ended', { user: ANN, session, why: 'password changed' });
+    w.bus.publish('access.ended', { user: ANN, session, why: 'signed out from another device' });
+    w.bus.publish('access.ended', { user: ANN, session });
+    w.bus.publish('access.ended', { user: ANN });
+    const events = await w.events();
+    expect(events.find((event) => event.name === 'hub/person.password_changed')).toMatchObject({
+      payload: { person: ANN, signedOut: 2, from: '10.0.0.5' }, aud: [{ kind: 'admins' }, { kind: 'person', person: ANN }],
+    });
+    expect(events.filter((event) => event.name === 'hub/access.ended').map((event) => event.payload?.['why'])).toEqual(['password changed', 'signed out from another device', 'signed out', 'turned off']);
   });
 
   it('never stores the never-events', async () => {

@@ -1,5 +1,7 @@
 /** The io the `harness` binary runs commands over: the console, the disk, Vite, a hub over HTTP, and stdin. */
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { loadEnv } from '@ayepi/env/load';
 import type { CliIo } from './command.ts';
 import { ViteBuilder, VitestRunner } from '@fnloom/build';
 import { scrubbedEnv } from '@fnloom/sdk/server';
@@ -35,6 +37,11 @@ export function nodeIo(cwd: string, environment: Readonly<Record<string, string 
       const script: unknown = await import(pathToFileURL(WORKER_SCRIPT).href);
       if (!isWorkerScript(script)) { throw new Error(`${WORKER_SCRIPT} does not export runWorkerCommand`); }
       return script.runWorkerCommand(options);
+    },
+    // the hub's own loading (its settings from .env here and the environment, license and extensions), on the data folder given
+    resetPassword: async ({ data, ...input }) => {
+      const { resetPasswordFrom } = await import('@fnloom/hub/reset-password');
+      return resetPasswordFrom({ ...loadEnv({ files: [join(cwd, '.env')] }), ...environment, FNLOOM_DATA: data }, input);
     },
   };
 }

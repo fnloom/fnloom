@@ -11,7 +11,7 @@
 import type { PushExtras } from './push.ts';
 import type { EmitFn, WsConn } from '@ayepi/core';
 import type { Listener, WebSockets } from './events.ts';
-import type { AccessClaims, ActorId, ContentRef, HubWebSpec, Notification, SecretId, SetupState, Tokens, UserActor, UserView } from '@fnloom/core';
+import type { AccessClaims, ActorId, AuthSessionId, ContentRef, HubWebSpec, Notification, SecretId, SetupState, SignedInDevice, Tokens, UserActor, UserView } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
 import type { HubEvents } from '../bus.ts';
 
@@ -40,6 +40,13 @@ export type ExternalLink = (store: HubStore) => Promise<{ readonly user: UserAct
  * sign in here); undefined for a wrong email or password (the same answer for both).
  */
 export type PasswordSignIn = Tokens | SignInRefused | undefined;
+
+/**
+ * What changing your own password did: how many of your other devices it signed out, or why it was refused: the
+ * current password is wrong, the account has no password sign-in, an admin is acting as you, or the sign-in asking
+ * has ended.
+ */
+export type PasswordChangeOutcome = { readonly signedOut: number } | { readonly refused: 'wrong' | 'no-password' | 'acting' | 'signed-out' };
 
 /**
  * Sign-in: one admin account made on first start (the hub's owner), passwords (only the owner's while an identity
@@ -73,6 +80,14 @@ export interface Authenticator {
   signInWith(link: ExternalLink, device: string, from?: string): Promise<ExternalSignIn>;
   /** Sign this person in on another device (a one-tap phone sign-in link someone signed in made); refused as `signInWith` is. */
   signInAs(user: ActorId, device: string, from?: string): Promise<ExternalSignIn>;
+  /** Change your own password (the current one checked first); your other sign-ins end. `from`: the client's address, for the auditable event. */
+  changePassword(claims: AccessClaims, input: { current: string; password: string; from?: string | undefined }): Promise<PasswordChangeOutcome>;
+  /** Your sign-ins that haven't expired, as devices, the last seen first. */
+  signedInDevices(claims: AccessClaims): Promise<SignedInDevice[]>;
+  /** End one sign-in of yours: 1, or `undefined` when it isn't yours (or is gone). */
+  signOutDevice(claims: AccessClaims, device: AuthSessionId): Promise<number | undefined | { refused: 'acting' }>;
+  /** End every sign-in of yours but the one asking; how many ended. */
+  signOutOtherDevices(claims: AccessClaims): Promise<number | { refused: 'acting' }>;
 }
 
 /** Content refs: bytes stored once by hash, read in chunks, uploaded by presigned URL. */

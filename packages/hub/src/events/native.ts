@@ -321,7 +321,8 @@ export class NativeEventBridge {
       // ─── People, sign-in and permissions ───
       'auth.signed-in': ({ user, method, device, from }) => [{ name: 'person.signed_in', actor: user, payload: { person: user, method, device: cut(device, 200), from } }],
       'auth.sign-in-refused': ({ method, reason, from }) => [{ name: 'sign_in.refused', payload: { method, reason: cut(reason, 300), from } }],
-      'access.ended': ({ user, session }) => [{ name: 'access.ended', payload: { person: user, session, why: session === undefined ? 'turned off' : 'signed out' } }],
+      'access.ended': ({ user, session, why }) => [{ name: 'access.ended', payload: { person: user, session, why: why ?? (session === undefined ? 'turned off' : 'signed out') } }],
+      'auth.password-changed': ({ user, signedOut, from }) => [{ name: 'person.password_changed', actor: user, payload: { person: user, signedOut, from } }],
       'permission.changed': ({ by, change }) => {
         switch (change.kind) {
           case 'sharing': {

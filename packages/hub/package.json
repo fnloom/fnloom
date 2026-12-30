@@ -13,7 +13,8 @@
     "./boot/testing": "./src/boot/testing.ts",
     "./extend": "./src/extend.ts",
     "./extend/testing": "./src/extend-testing.ts",
-    "./updates": "./src/updates/index.ts"
+    "./updates": "./src/updates/index.ts",
+    "./reset-password": "./src/boot/reset-password.ts"
   },
   "bin": {
     "harness-hub": "./src/main.ts"
