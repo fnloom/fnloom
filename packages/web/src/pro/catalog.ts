@@ -131,7 +131,7 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['people.manage'] },
   },
   {
-    id: 'usage-reports', name: 'Usage reports per person and group', icon: 'chart', edition: 'pro', status: 'coming',
+    id: 'usage-reports', name: 'Usage reports per person and group', icon: 'chart', edition: 'pro', status: 'available',
     does: 'See who used which models and what it cost, by person and by group.',
     place: { kind: 'note', page: 'model-calls' },
     real: { adminPage: 'usage', capabilities: ['usage.metering'] },
@@ -157,10 +157,10 @@ export const FEATURES: readonly ProFeature[] = [
     real: { contextTab: 'contributors' },
   },
   {
-    id: 'chargeback', name: 'Chargeback reports', icon: 'coins', edition: 'pro', status: 'coming',
+    id: 'chargeback', name: 'Chargeback reports', icon: 'coins', edition: 'pro', status: 'available',
     does: 'Charge what context and models cost back to each team, project or department, in reports you can export.',
     place: { kind: 'note', page: 'context-costs' },
-    real: { capabilities: ['usage.metering'] },
+    real: { adminPage: 'usage', capabilities: ['usage.metering'] },
   },
   {
     id: 'permission-mirroring', name: 'Sharing that follows the source', icon: 'link', edition: 'pro', status: 'coming',
@@ -218,6 +218,13 @@ export const FEATURES: readonly ProFeature[] = [
     does: 'Keep the hub’s data on your own Postgres database.',
     place: { kind: 'list' },
     real: { capabilities: ['store.postgres'] },
+  },
+  {
+    // the `telemetry` module: a /metrics endpoint, OTLP push of metrics and traces, logs to Loki, Grafana dashboards
+    id: 'monitoring', name: 'Monitoring export', icon: 'chart', edition: 'enterprise', status: 'available',
+    does: 'The hub’s metrics, traces of every turn, run and model call, and its logs sent to your monitoring (Prometheus, Grafana, Loki or any OpenTelemetry collector), with ready-made dashboards and alerts.',
+    place: { kind: 'list' },
+    real: { capabilities: ['telemetry.export'] },
   },
   {
     id: 'kubernetes', name: 'Kubernetes', icon: 'server', edition: 'enterprise', status: 'coming',

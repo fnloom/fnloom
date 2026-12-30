@@ -122,7 +122,8 @@ describe('the catalog', () => {
     const editions = Object.fromEntries(FEATURES.map((feature) => [feature.id, feature.edition]));
     expect(editions).toMatchObject({ contributors: 'pro', chargeback: 'pro', 'permission-mirroring': 'pro', 'context-sources': 'pro', 'git-sources': 'enterprise' });
     const statuses = Object.fromEntries(FEATURES.map((feature) => [feature.id, feature.status]));
-    expect(statuses).toMatchObject({ 'context-sources': 'available', 'git-sources': 'available', 'private-marketplace': 'available', 'update-policy': 'available', kubernetes: 'coming' });
+    expect(statuses).toMatchObject({ 'context-sources': 'available', 'git-sources': 'available', 'private-marketplace': 'available', 'update-policy': 'available', kubernetes: 'coming', 'usage-reports': 'available', chargeback: 'available', monitoring: 'available' });
+    expect(editions['monitoring']).toBe('enterprise');
   });
 
   it('lists the tasks system\'s Enterprise parts, locked until their capabilities are on', () => {
@@ -249,7 +250,9 @@ describe('in the app', () => {
     localStorage.setItem(DISMISSED_KEY, 'not json');
     const calls = await start('/admin/model-calls', undefined);
     expect(calls.app.get('[data-testid=pro-note]').attributes('data-feature')).toBe('usage-reports');
-    expect(calls.app.get('[data-testid=pro-note]').text()).toContain('Coming to fnloom Pro');
+    // usage reports have shipped: the note says they come with fnloom Pro, not that they are coming
+    expect(calls.app.get('[data-testid=pro-note]').text()).toContain('fnloom Pro');
+    expect(calls.app.get('[data-testid=pro-note]').text()).not.toContain('Coming to fnloom Pro');
     calls.app.unmount();
     const mcps = await start('/admin/mcps', undefined);
     expect(mcps.app.get('[data-testid=pro-note]').attributes('data-feature')).toBe('mcp-sign-in');
