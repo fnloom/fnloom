@@ -7,7 +7,7 @@ summary: "Signatures and options for the client: renderers, inputs, resource vie
 question: "What are the exact signatures and options in the API of the client: renderers, inputs, resource views and pages?"
 when: "When writing code for the client: renderers, inputs, resource views and pages and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-17"
+lastModified: "2026-12-29"
 parent: "fs/authoring.client"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -15,20 +15,20 @@ niche: "developer"
 choices:
   - to: "fs/authoring.client.reference.client"
     when: "Pick this for client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf, AttachmentView, AttachmentViewOf, InputView, InputViewOf, MentionView, ResourceView, SystemClient, WithSystem,…"
-  - to: "fs/authoring.client.reference.wireviews"
-    when: "Pick this for WireViews, Mount, InputMount, VisualOption, VisualSource, VISUALS, ApprovalView, ApprovalViewOf, ApprovalOutcome, ApprovalAnswerOptions, ResultView, ResultViewOf, RESULT_VIEW,…"
-  - to: "fs/authoring.client.reference.imageprops"
-    when: "Pick this for ImageProps, ImageMarkupProps, HUB_IMAGE_ACTIONS, imageAction, ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset, McpPresetOptions, EVENTS_MCP, PageView,…"
-  - to: "fs/authoring.client.reference.markdownprops"
-    when: "Pick this for MarkdownProps, IconProps, EmptyProps, LoadStateProps, ReasoningProps, TypingProps, RecordPickerProps, EventsProps, SharingProps, PageRuns, PageRunsOptions, PageInbox, PageNotify,…"
-  - to: "fs/authoring.client.reference.factitem"
-    when: "Pick this for FactItem, FactsProps, ConfirmProps, SignInAppProps, safeHref, RESOURCE_LINK, APP_PATH."
+  - to: "fs/authoring.client.reference.anyviews"
+    when: "Pick this for AnyViews, WireViews, Mount, InputMount, VisualOption, VisualSource, VISUALS, ApprovalView, ApprovalViewOf, ApprovalOutcome, ApprovalAnswerOptions, ResultView, ResultViewOf,…"
+  - to: "fs/authoring.client.reference.imageactionhost"
+    when: "Pick this for ImageActionHost, ImageActionEntry, ImageProps, ImageMarkupProps, HUB_IMAGE_ACTIONS, imageAction, ImageActionInput, HUB_MCP_PRESETS, McpPresetDecl, McpPresetInput, mcpPreset,…"
+  - to: "fs/authoring.client.reference.code-highlighter"
+    when: "Pick this for CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps, InputProps, MarkdownProps, IconProps, EmptyProps, LoadStateProps, ReasoningProps, TypingProps,…"
+  - to: "fs/authoring.client.reference.switchprops"
+    when: "Pick this for SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem, FactsProps, ConfirmProps, SignInAppProps, safeHref, RESOURCE_LINK, APP_PATH."
 ---
 
 This part is in 5 pieces; load the one you need:
 
-- [client … AnyViews](context:fs/authoring.client.reference.client)
-- [WireViews … ImageActionEntry](context:fs/authoring.client.reference.wireviews)
-- [ImageProps … InputProps](context:fs/authoring.client.reference.imageprops)
-- [MarkdownProps … FnListProps](context:fs/authoring.client.reference.markdownprops)
-- [FactItem … APP_PATH](context:fs/authoring.client.reference.factitem)
+- [client … clientUiComponents](context:fs/authoring.client.reference.client)
+- [AnyViews … ImageActionView](context:fs/authoring.client.reference.anyviews)
+- [ImageActionHost … SharedComponents](context:fs/authoring.client.reference.imageactionhost)
+- [CODE_HIGHLIGHTER … SegmentedProps](context:fs/authoring.client.reference.code-highlighter)
+- [SwitchProps … APP_PATH](context:fs/authoring.client.reference.switchprops)

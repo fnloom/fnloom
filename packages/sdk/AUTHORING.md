@@ -14440,7 +14440,11 @@ loaded and `tokens` would answer better.
 follow light and dark themes, and keep them responsive (`min-width: 0`, wrapping, no fixed widths).
 
 **Building.** `buildClient({ entry, outDir })` (from `@fnloom/sdk/build`) bundles `client/index.ts` with Vite, `.vue`
-files and CSS included, keeping `vue` and `@fnloom/sdk` external so renderers share the chat's copies. Pass `outDir`
+files and CSS included. What the chat already has stays external, and renderers share the chat's copies (`SHARED_IMPORTS`):
+`vue`, `@fnloom/sdk` and its `sync`, `client`, `client-ui` and `client-ui/state` parts, `@fnloom/core`, `zod` and
+`@aeye/gin`. A bundle then carries only the system's own code and the libraries only it uses (a chart library), so
+keep it small: the first-party systems' bundles have a size budget (`scripts/system-bundles.test.ts`). A bundle built
+this way needs a hub that shares all of these, which the hub versions it is built for (`hubRangeFor`) see to. Pass `outDir`
 as `serve`'s `client` option and the system uploads the bundle when it connects; `harness system build` does the same
 for a packaged system. Before bundling, `harness system build` and `fs/install_system` typecheck the folder with `tsc -b`,
 which can't read a `.vue` file: `import Page from './Page.vue'` fails there with TS2307 unless the folder declares what
@@ -14473,7 +14477,7 @@ drawn this way: one page each, the list at its root and one item under it (`serv
 host, the app provides `AppParts` (`inject(APP_PARTS)`): the admin pages' own parts (`Tabs`, `Segmented`, `Switch`,
 `ChipInput`, `IconButton`, `Card`, `FnList`, `Facts`, `Confirm`, and `People`, the people and groups picker), `href(place)` / `go(place)` to the app's own places
 (`AppPlace`: a fn's page, an instance, a connections page, the resource browser under a root, a context item) and
-`bytes(count)`. `@fnloom/sdk/client-ui` holds what such pages share, bundled into each client build: `useParts()` (the
+`bytes(count)`. `@fnloom/sdk/client-ui` holds what such pages share, taken from the chat like the SDK: `useParts()` (the
 host's components and the admin parts together), `useAppParts()`, `usePageHost()`, `plainClick`, the state helpers
 (`Loaded`, `Task`, `problemText`, `checkPaths`, `draftFields`), and for a remote service's forms the sign-in draft and
 kept secrets (`authDraft`, `authCandidate`, `checkConfig`, `withoutKept`) with `RemoteAuthFields`, `PairRowsEditor`,
@@ -15131,10 +15135,54 @@ function inlineCss(): Plugin;
 
 const · `import { SHARED_IMPORTS } from '@fnloom/sdk/build'`
 
-The modules a bundle takes from the chat, and the key each lives under in the shared-modules global.
+The modules a bundle takes from the chat, and the key each lives under in the shared-modules global. A bundle built
+with more of them than an older app shares can't load there; the hub versions a system is built for
+(`hubRangeFor`) keep it off older hubs.
 
 ```ts
-const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync"];
+const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync", "@fnloom/sdk/client", "@fnloom/sdk/client-ui", "@fnloom/sdk/client-ui/state", "@fnloom/core", "zod", "@aeye/gin"];
+```
+
+#### `SharedImport`
+
+type · `import { SharedImport } from '@fnloom/sdk/build'`
+
+A module a bundle takes from the chat.
+
+```ts
+type SharedImport = (typeof SHARED_IMPORTS)[number];
+```
+
+#### `sharedModuleCode`
+
+function · `import { sharedModuleCode } from '@fnloom/sdk/build'`
+
+The module a bundle gets in place of a shared one: each export read from the chat's copy. Each name goes through a
+local alias, since an export may be a reserved word (zod's `enum`, `function`, `null`).
+
+```ts
+function sharedModuleCode(source: SharedImport, names: readonly string[]): string;
+```
+
+#### `exportNames`
+
+function · `import { exportNames } from '@fnloom/sdk/build'`
+
+The export names of a shared module, read from the copy this build would otherwise bundle.
+
+```ts
+function exportNames(id: SharedImport): Promise<string[]>;
+```
+
+#### `clientUiComponents`
+
+function · `import { clientUiComponents } from '@fnloom/sdk/build'`
+
+The single-file components `@fnloom/sdk/client-ui` exports (`export { default as Name } from './Name.vue'`), read
+from its source: Node can't import the `.vue` files to list them.
+
+```ts
+function clientUiComponents(): Promise<string[]>;
 ```
 
 #### `AnyViews`

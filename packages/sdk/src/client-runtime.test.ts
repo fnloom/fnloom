@@ -6,7 +6,13 @@ import { mintId, type DeliveryId, type DeliveryStatus, type Json } from '@fnloom
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as vue from 'vue';
 import { h, watchEffect } from 'vue';
-import { buildClient } from './build.ts';
+import * as gin from '@aeye/gin';
+import * as core from '@fnloom/core';
+import * as zod from 'zod';
+import { buildClient, SHARED_IMPORTS, sharedModuleCode } from './build.ts';
+import * as clientRuntime from './client-runtime.ts';
+import * as clientUiState from './client-ui/state.ts';
+import * as sync from './sync/shapes.ts';
 import { client, type AttachmentViewOf, type ConfigView, type FnView, type FnViewOf, type InputViewOf, type ResourceView, type WithSystem } from './client.ts';
 import { ClientRuntime, isClientModule, shareModules, type ClientBridge } from './client-runtime.ts';
 import { action, attachment, kind, mention, type } from './declare.ts';
@@ -279,6 +285,48 @@ describe('buildClient', () => {
     expect(loaded.system).toBe('greet');
     expect(runtime.fnRenderer('greet/hi')).toBeDefined();
   }, 60_000);
+
+  it('takes core, zod, gin and the SDK\'s client parts from the chat too, so a bundle carries none of them', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'harness-client-shared-'));
+    folders.push(root);
+    await writeFile(join(root, 'index.ts'), [
+      'import { client, fn, g, system } from "@fnloom/sdk";',
+      'import { shareModules } from "@fnloom/sdk/client";',
+      'import { Loaded } from "@fnloom/sdk/client-ui/state";',
+      'import { QualifiedName } from "@fnloom/core";',
+      'import { ObjType } from "@aeye/gin";',
+      'import * as zz from "zod";',
+      'import { z } from "zod";',
+      'const shape = z.object({ n: z.number(), none: zz.null() });',
+      'Reflect.set(globalThis, "__sharedSeen", { z, QualifiedName, Loaded, ObjType, shareModules, parsed: shape.parse({ n: 1, none: null }) });',
+      'const greet = system("shared", { description: "Shares." }).with({ fns: { hi: fn({ description: "Hi.", args: g.obj({}), returns: g.text() }) } });',
+      'export default client(greet, { fns: {} });',
+    ].join('\n'));
+    const out = join(root, 'dist');
+    const bundle = await buildClient({ entry: join(root, 'index.ts'), outDir: out, minify: false });
+    const code = new TextDecoder().decode(bundle.files.find((f) => f.path === 'index.js')?.bytes);
+    // zod's messages and core's schemas are the chat's, never the bundle's
+    expect(code).not.toContain('Too big: expected');
+    expect(bundle.assets.files.find((f) => f.path === 'index.js')?.size).toBeLessThan(150_000);
+    shareModules({ vue, sdk, sync, client: clientRuntime, clientUiState, core, zod, gin });
+    await new ClientRuntime(fakeBridge().bridge).load(pathToFileURL(join(out, 'index.js')).href);
+    const seen: unknown = Reflect.get(globalThis, '__sharedSeen');
+    expect(seen).toEqual({ z: zod.z, QualifiedName: core.QualifiedName, Loaded: clientUiState.Loaded, ObjType: gin.ObjType, shareModules: clientRuntime.shareModules, parsed: { n: 1, none: null } });
+  }, 60_000);
+
+  it('reads each shared export by name, reserved words too, and says which module the chat did not share', async () => {
+    expect(SHARED_IMPORTS).toEqual(expect.arrayContaining(['vue', '@fnloom/sdk', '@fnloom/core', 'zod', '@aeye/gin', '@fnloom/sdk/client-ui']));
+    const root = await mkdtemp(join(tmpdir(), 'harness-shared-code-'));
+    folders.push(root);
+    const file = join(root, 'shared.mjs');
+    await writeFile(file, sharedModuleCode('zod', ['enum', 'function', 'null', 'z']));
+    Reflect.set(globalThis, Symbol.for('harness.shared'), { zod: { enum: 1, function: 2, null: 3, z: 4, default: 5 } });
+    const read: unknown = await import(pathToFileURL(file).href);
+    expect(read).toMatchObject({ enum: 1, function: 2, null: 3, z: 4, default: 5 });
+    const missing = join(root, 'missing.mjs');
+    await writeFile(missing, sharedModuleCode('@aeye/gin', ['ObjType']));
+    await expect(import(pathToFileURL(missing).href)).rejects.toThrow('The chat has not shared @aeye/gin with system renderers');
+  });
 
   it('folds the renderers\' CSS into the entry, so loading it styles them', async () => {
     const root = await mkdtemp(join(tmpdir(), 'harness-client-css-'));
