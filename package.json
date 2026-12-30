@@ -145,9 +145,9 @@
     "artifacts:pdf": "tsx scripts/artifacts-pdf.ts"
   },
   "devDependencies": {
-    "@ayepi/context": "^0.11.1",
-    "@ayepi/mock": "^0.11.1",
-    "@ayepi/stress": "^0.11.1",
+    "@ayepi/context": "^0.12.0",
+    "@ayepi/mock": "^0.12.0",
+    "@ayepi/stress": "^0.12.0",
     "@eslint/js": "^10.0.1",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.20.5",
@@ -168,7 +168,7 @@
     "yaml": "^2.9.1"
   },
   "dependencies": {
-    "@ayepi/env": "^0.11.1",
+    "@ayepi/env": "^0.12.0",
     "zod": "^4.6.7"
   }
 }

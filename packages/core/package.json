@@ -12,13 +12,13 @@
     "./push": "./src/push.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.18.4",
-    "@aeye/schema": "^0.18.4",
-    "@aeye/resources": "^0.18.4",
-    "@ayepi/auth": "^0.11.1",
-    "@ayepi/core": "^0.11.1",
-    "@ayepi/log": "^0.11.1",
-    "@ayepi/otel": "^0.11.1",
+    "@aeye/gin": "^0.18.5",
+    "@aeye/schema": "^0.18.5",
+    "@aeye/resources": "^0.18.5",
+    "@ayepi/auth": "^0.12.0",
+    "@ayepi/core": "^0.12.0",
+    "@ayepi/log": "^0.12.0",
+    "@ayepi/otel": "^0.12.0",
     "zod": "^4.6.7"
   }
 }

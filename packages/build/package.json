@@ -10,7 +10,7 @@
     "./files": "./src/files.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.18.4",
+    "@aeye/gin": "^0.18.5",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "typescript": "~5.9",
