@@ -3,11 +3,13 @@
  * Settings › Updates (admins; the owner on a personal hub): this hub's version and the last check, an update found
  * with what's new and what it needs (a short stop, data changes, things to do), the compatibility check, installing,
  * the update in progress with the installer's questions (answered with the form their type asks for) and the work it
- * waits for (each run can be stopped), things to do after an update, history, and the settings.
+ * waits for (each run can be stopped), things to do after an update, backups of the whole hub (`BackupsCard`), history,
+ * and the settings.
  */
 import { RunId, type AutoInstallWhen, type Json } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ApprovalAsk from '../components/approvals/ApprovalAsk.vue';
+import BackupsCard from './BackupsCard.vue';
 import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, relativeTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
@@ -202,6 +204,8 @@ async function finishDrain(): Promise<void> {
         </li>
       </ul>
     </UiCard>
+
+    <BackupsCard />
 
     <UiCard title="Settings" data-testid="updates-settings">
       <UiBanner v-if="view?.policy" tone="neutral" data-testid="updates-policy">

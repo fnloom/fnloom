@@ -18,6 +18,7 @@ import { ChatGPTPlanStore } from '../state/chatgpt-plan.ts';
 import { NoticesStore } from '../state/notices.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
+import { BackupsStore } from '../state/backups.ts';
 import { LicenseStore } from '../state/license.ts';
 import { MarketplaceStore } from '../admin/state/marketplace.ts';
 import { InstallStore, type InstallPlatform, type InstallPrompt } from '../state/install.ts';
@@ -243,6 +244,10 @@ export function fakeApi() {
       rollbackUpdate: fakeCaller<'rollbackUpdate'>(() => Promise.resolve(UPDATES_VIEW)),
       restoreUpdateBackup: fakeCaller<'restoreUpdateBackup'>(() => Promise.resolve(UPDATES_VIEW)),
     },
+    backups: {
+      hubBackups: fakeCaller<'hubBackups'>(() => Promise.resolve(BACKUPS_VIEW)),
+      makeHubBackup: fakeCaller<'makeHubBackup'>(() => Promise.resolve({ ...BACKUPS_VIEW, current: { startedAt: 0, by: 'act_admin', step: 'Starting', done: 0, total: 0 } })),
+    },
     license: {
       hubLicense: fakeCaller<'hubLicense'>(() => Promise.resolve(LICENSE_VIEW)),
       enterHubLicense: fakeCaller<'enterHubLicense'>(() => Promise.resolve(LICENSE_VIEW)),
@@ -330,6 +335,9 @@ export function fakePush(options: { supported?: boolean; answer?: NotificationPe
 export const UPDATES_VIEW = {
   version: '1.0.0', settings: { check: true, autoInstall: false, channel: 'stable' as const, when: 'idle' as const, quietHours: { start: '02:00', end: '05:00' }, dataChanges: 'ask' as const }, install: { ok: true }, asks: [], actions: [], history: [], activity: [],
 };
+
+/** What the fake hub says about its backups: none made yet. */
+export const BACKUPS_VIEW = { folder: '/data/backups', keep: 5, backups: [], databaseExternal: false };
 
 /** What the fake hub says about its license: none entered, nothing installed. */
 export const LICENSE_VIEW: HubLicenseView = { fromSettings: false, running: [], installed: [], restartNeeded: false, canRestart: true, revocationsOn: true, version: '1.0.0' };
@@ -430,6 +438,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     install: new InstallStore(options.install ?? fakeInstall()),
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),
+    backups: new BackupsStore(api.backups),
     license: new LicenseStore(api.license),
     marketplace: new MarketplaceStore(api.marketplace),
     guide: new GuideStore(api.guide, () => session.user.value?.role === 'admin'),

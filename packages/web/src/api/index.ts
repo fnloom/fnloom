@@ -10,6 +10,7 @@ import { modelVisibilityApi, type ModelVisibilityApi } from './model-visibility.
 import { limitsApi, type LimitsApi } from './limits.ts';
 import { httpsApi, type HttpsApi } from './https.ts';
 import { updatesApi, type UpdatesApi } from './updates.ts';
+import { backupsApi, type BackupsApi } from './backups.ts';
 import { licenseApi, type LicenseApi } from './license.ts';
 import { marketplaceApi, type MarketplaceApi } from './marketplace.ts';
 import { guideApi, type GuideApi } from './guide.ts';
@@ -44,6 +45,8 @@ export interface Api {
   readonly https: HttpsApi;
   /** Settings › Updates (admins). */
   readonly updates: UpdatesApi;
+  /** Settings › Updates › Backups (admins). */
+  readonly backups: BackupsApi;
   /** Settings › License (admins). */
   readonly license: LicenseApi;
   readonly marketplace: MarketplaceApi;
@@ -91,6 +94,7 @@ export function createApi(hub: Hub, me: () => ActorId | undefined, tokenless: Hu
     limits: limitsApi(hub),
     https: httpsApi(hub),
     updates: updatesApi(hub),
+    backups: backupsApi(hub),
     license: licenseApi(hub),
     marketplace: marketplaceApi(hub),
     guide: guideApi(hub),
