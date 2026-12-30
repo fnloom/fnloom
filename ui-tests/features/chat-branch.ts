@@ -29,12 +29,17 @@ export default feature({
     await find(page, 'assistant-answer');
     await settle(page, 500);
     await ctx.shot('branched');
+    // the "Branch made" toast sits over the composer's corner: dismissed, out of the way
+    await page.click('.ui-toaster .toast button[aria-label="Dismiss"]');
+    await page.waitForFunction(() => document.querySelector('.ui-toaster .toast') === null, { timeout: 5_000 });
 
     // editing the first message in the branch: the confirm offers Edit in a new branch beside Undo and send
-    if (!isTouch(ctx)) { await point(ctx, '[data-testid="user-message"]'); }
+    // (on touch, a message's actions open with its More tap)
+    if (isTouch(ctx)) { await page.click('[data-testid="user-message"] .more-tap'); } else { await point(ctx, '[data-testid="user-message"]'); }
     await page.waitForSelector(`${USER_BAR} [data-action="edit"]`, { visible: true });
     await page.click(`${USER_BAR} [data-action="edit"]`);
     await settle(page, 300);
+    await ctx.shot('editing');
     await page.click(tid('send'));
     await find(page, 'confirm-alternative');
     check((await textOf(page, 'confirm-alternative')).includes('Edit in a new branch'), 'the edit confirm offers Edit in a new branch');

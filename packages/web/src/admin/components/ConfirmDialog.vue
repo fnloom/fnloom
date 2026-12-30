@@ -11,7 +11,7 @@ const emit = defineEmits<{ confirm: []; alternative: [] }>();
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="title" role="alertdialog" width="420px">
+  <UiDialog v-model:open="open" :title="title" role="alertdialog" :width="alternative ? '480px' : '420px'">
     <p class="body">{{ body }}</p>
     <template #footer>
       <UiButton variant="ghost" @click="open = false">Cancel</UiButton>
