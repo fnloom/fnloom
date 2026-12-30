@@ -196,7 +196,9 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const hubActor = await ensureHubActor(store, clock, identity.name);
 
     // the API docs take the name the hub started with
-    const web = emptyServer({ docs: settings.httpEnv.FNLOOM_DOCS ? { info: { title: identity.name, version: identity.version } } : false, shed: {
+    // request bodies are capped as they are read: JSON at FNLOOM_MAX_BODY (as big as a browser socket's message), a
+    // multipart form at FNLOOM_MAX_UPLOAD; streamed uploads (`/_files`) check their own size
+    const web = emptyServer({ maxBody: settings.httpEnv.FNLOOM_MAX_BODY, maxForm: settings.httpEnv.FNLOOM_MAX_UPLOAD, docs: settings.httpEnv.FNLOOM_DOCS ? { info: { title: identity.name, version: identity.version } } : false, shed: {
       thresholdMs: settings.httpEnv.FNLOOM_SHED_THRESHOLD, sustainedMs: settings.httpEnv.FNLOOM_SHED_SUSTAINED, recoverMs: settings.httpEnv.FNLOOM_SHED_RECOVER,
       response: () => Response.json({ error: { code: 'OVERLOADED', message: 'the hub is busy; try again shortly' } }, { status: 503, headers: { 'retry-after': '1' } }),
     } });

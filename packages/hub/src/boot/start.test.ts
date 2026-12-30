@@ -78,6 +78,13 @@ describe('a running hub', () => {
     await expect(api().call('me', { headers: { authorization: `Bearer ${tokens.access}` } })).resolves.toMatchObject({ email: 'admin@example.com' });
   });
 
+  it('refuses an /api body over FNLOOM_MAX_BODY (413 TOO_LARGE) and takes one within it', async () => {
+    const max = testSettings().httpEnv.FNLOOM_MAX_BODY;
+    await expect(api().call('signIn', { email: 'admin@example.com', password: 'p'.repeat(max) })).rejects.toMatchObject({ status: 413, code: 'TOO_LARGE' });
+    // the connection that refused it takes the next request (`@ayepi/node` drains the unread body)
+    await expect(api().call('signIn', { email: 'admin@example.com', password: 'p'.repeat(max / 2) })).rejects.toMatchObject({ status: 401 });
+  });
+
   it('serves the web app, with the page itself for app routes', async () => {
     const page = await fetch(`${hub.url}/sessions/ses_1`);
     expect(page.status).toBe(200);
