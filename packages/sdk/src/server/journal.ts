@@ -3,7 +3,7 @@
  * sends the same run (same `RunId`) again on the next connection, and the system answers from the journal instead of
  * running it twice.
  */
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { OutcomeWire, RunId } from '@fnloom/core';
 import { z } from 'zod';
@@ -69,17 +69,25 @@ export class MemoryJournal implements OutcomeJournal {
 const Line = z.object({ run: RunId, outcome: OutcomeWire });
 
 /**
- * A journal in `journal.jsonl` in the system's state folder: one line per outcome, rewritten to the newest `size`
- * entries when it grows past that. A line that doesn't parse (a torn write) is skipped.
+ * A journal in `journal.jsonl` in the system's state folder: one line per outcome. Lines are appended; once the file
+ * holds twice `size` lines it is compacted to the newest `size` entries, written to a temporary file and renamed over
+ * the journal, so a crash mid-compaction leaves either the old file or the new one, never half of one. A line that
+ * doesn't parse (a torn write) is skipped, and the next append starts on a fresh line so it isn't glued to the torn one.
  */
 export class FileJournal implements OutcomeJournal {
   readonly #file: string;
   readonly #recent: Recent;
+  readonly #size: number;
   #loaded: Promise<void> | undefined;
   #writes: Promise<void> = Promise.resolve();
+  /** Lines in the file now, counting skipped ones, so compaction runs at twice the size. */
+  #lines = 0;
+  /** The file may not end in a newline (a torn write, or an append that failed part way). */
+  #torn = false;
 
   constructor(stateFolder: string, size: number) {
     this.#file = join(stateFolder, 'journal.jsonl');
+    this.#size = size;
     this.#recent = new Recent(size);
   }
 
@@ -90,10 +98,24 @@ export class FileJournal implements OutcomeJournal {
 
   async put(run: RunId, outcome: OutcomeWire): Promise<void> {
     await this.#load();
-    const dropped = this.#recent.put(run, outcome);
+    this.#recent.put(run, outcome);
     const line = `${JSON.stringify({ run, outcome })}\n`;
-    this.#writes = this.#writes.then(() => (dropped ? this.#rewrite() : appendFile(this.#file, line)));
-    await this.#writes;
+    const write = this.#writes.then(() => this.#write(line));
+    // a failed write is reported to its caller only: the queue goes on for the next one
+    this.#writes = write.catch(() => undefined);
+    await write;
+  }
+
+  async #write(line: string): Promise<void> {
+    if (this.#lines + 1 > this.#size * 2) {
+      await this.#compact();
+      return;
+    }
+    const text = this.#torn ? `\n${line}` : line;
+    this.#torn = true;
+    await appendFile(this.#file, text);
+    this.#torn = false;
+    this.#lines += 1;
   }
 
   #load(): Promise<void> {
@@ -109,16 +131,28 @@ export class FileJournal implements OutcomeJournal {
     } catch (error) {
       if (!isMissing(error)) { throw error; }
     }
+    this.#torn = text !== '' && !text.endsWith('\n');
     for (const raw of text.split('\n')) {
       if (raw.trim() === '') { continue; }
+      this.#lines += 1;
       const line = Line.safeParse(safeJson(raw));
       if (line.success) { this.#recent.put(line.data.run, line.data.outcome); }
     }
   }
 
-  async #rewrite(): Promise<void> {
+  /** Write the newest entries (the new one included) to a temporary file and rename it over the journal. */
+  async #compact(): Promise<void> {
     const lines = [...this.#recent.entries()].map(([run, outcome]) => `${JSON.stringify({ run, outcome })}\n`);
-    await writeFile(this.#file, lines.join(''));
+    const temp = `${this.#file}.${process.pid}.tmp`;
+    try {
+      await writeFile(temp, lines.join(''));
+      await rename(temp, this.#file);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+    this.#lines = lines.length;
+    this.#torn = false;
   }
 }
 
