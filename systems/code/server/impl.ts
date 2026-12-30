@@ -5,7 +5,7 @@
  */
 import { fnOfModelNameByRule, KindDescription, QualifiedName, splitName, Json } from '@fnloom/core';
 import { CODE_KIND, CodeFnSpec, VAULT_SCOPE, vaultReads, vaultType } from '../shared/program.ts';
-import { CallFailed, hub, sampleArgs, type FnCtx, type KindCheckCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
+import { CallFailed, EVENT_SHORT_TEXT_MAX, eventText, hub, sampleArgs, type FnCtx, type KindCheckCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import {
   ProgramError, calleesMode, programDefaults, checkProgram, hubProgramHost, kindCheckLookups, kindRunLookups, runProgram, storedProgramScope, type ProgramCheck, type ProgramLookups,
 } from '@fnloom/sdk/program';
@@ -54,11 +54,6 @@ async function edited(name: string, fns: MakeFns): Promise<EditedCode | string> 
   return { fn: fn.data, spec: spec.data };
 }
 
-/** Text cut to `max` characters for an event. */
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
 /** Build the code implementation. */
 export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']> {
   return {
@@ -94,7 +89,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
                   kind: CODE_KIND, name: save.name, description: save.description, instructions: `Asked for: ${args.request}`,
                   payload: save.payload, examples: save.examples, tags: ['code'], ...(save.replace ? { replace: true } : {}),
                 });
-                await ctx.emit('program.saved', { fn: saved.fn, version: saved.version, how: 'make_code', request: clip(args.request, 300), by: ctx.run.user.id });
+                await ctx.emit('program.saved', { fn: saved.fn, version: saved.version, how: 'make_code', request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }), by: ctx.run.user.id });
                 return { fn: saved.fn, version: saved.version };
               },
             },
@@ -113,7 +108,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
           } catch (error) {
             if (!(error instanceof AuthoringError)) throw error;
             const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
-            await ctx.emit('authoring.failed', { run: ctx.run.id, request: clip(args.request, 300), why: clip(`${error.message}${last}`, 500) });
+            await ctx.emit('authoring.failed', { run: ctx.run.id, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }), why: eventText(`${error.message}${last}`) });
             return ctx.fail('caller', `No code fn was written: ${error.message}${last} Say more exactly what it should do.`);
           }
         },
@@ -164,11 +159,11 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
             return ctx.done(result);
           } catch (error) {
             if (error instanceof CallFailed) {
-              await ctx.emit(code.events['program.failed'], { fn: ctx.run.fn, run: ctx.run.id, kind: 'call_failed', message: clip(error.message, 500) });
+              await ctx.emit(code.events['program.failed'], { fn: ctx.run.fn, run: ctx.run.id, kind: 'call_failed', message: eventText(error.message) });
               return ctx.fail('caller', `A fn it calls failed: ${error.message}`);
             }
             if (error instanceof ProgramError) {
-              await ctx.emit(code.events['program.failed'], { fn: ctx.run.fn, run: ctx.run.id, kind: error.reason, message: clip(error.message, 500) });
+              await ctx.emit(code.events['program.failed'], { fn: ctx.run.fn, run: ctx.run.id, kind: error.reason, message: eventText(error.message) });
               return ctx.fail('caller', error.message);
             }
             throw error;

@@ -7,7 +7,7 @@ import { stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename } from 'node:path';
 import { ResourceUri, flagsVerdict, limitHit, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
-import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
+import { EVENT_SHORT_TEXT_MAX, eventText, type ClaimsCtx, type FnCtx, type FnTypes, type HookContribution, type Log, type Outcome, type PreviewCtx, type SystemImpl, type ToolClaims } from '@fnloom/sdk';
 import type { StoreSource } from '@fnloom/sdk/server';
 import { COMMAND_TIMEOUT_MIN, fs, type FsContract } from '../shared/index.ts';
 import { commandTimeout, CommandRunner, outputOf, timeoutStop, type CommandOutcome } from './commands.ts';
@@ -309,7 +309,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
     if (!ctx.events.on(ref)) { return; }
     const changed = (run.changes?.files.length ?? 0) + (run.changes?.ignored ?? 0);
     await ctx.emit(ref, {
-      ...(root === undefined ? {} : { root }), cwd: run.cwd, command: command.length <= 300 ? command : `${command.slice(0, 299)}…`, ended: run.ended,
+      ...(root === undefined ? {} : { root }), cwd: run.cwd, command: eventText(command, { max: EVENT_SHORT_TEXT_MAX }), ended: run.ended,
       ...(typeof run.exitCode === 'number' ? { exit: run.exitCode } : {}), changedFiles: changed, by,
     });
   };
@@ -529,7 +529,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
           } catch (error) {
             if (!ctx.signal.aborted) {
               const problem = error instanceof Error ? error.message : String(error);
-              await ctx.emit('hosted.install_failed', { system: subject.system, folder: at.path, error: problem.length <= 500 ? problem : `${problem.slice(0, 499)}…`, by: ctx.run.user.id });
+              await ctx.emit('hosted.install_failed', { system: subject.system, folder: at.path, error: eventText(problem), by: ctx.run.user.id });
             }
             throw error;
           }

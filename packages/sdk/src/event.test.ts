@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Manifest } from '@fnloom/core';
-import { event, kitEvents } from './event.ts';
+import { EVENT_TEXT_MAX, event, eventText, kitEvents } from './event.ts';
 import { g } from './gin.ts';
 import { contractHash, manifestBody, manifestOf } from './manifest.ts';
 import { system } from './system.ts';
@@ -77,5 +77,25 @@ describe('the manifest', () => {
     expect('listens' in body).toBe(false);
     const manifest = await manifestOf(plain, { version: '1.0.0' });
     expect(await contractHash(manifest)).toBe(await contractHash({ ...manifest }));
+  });
+});
+
+describe('eventText()', () => {
+  it('keeps text that fits as it is, lines and all', () => {
+    expect(eventText('line one\n\nline two')).toBe('line one\n\nline two');
+    expect(eventText('x'.repeat(EVENT_TEXT_MAX))).toBe('x'.repeat(EVENT_TEXT_MAX));
+  });
+
+  it('cuts longer text to the most characters, its last one an ellipsis', () => {
+    const cut = eventText('x'.repeat(EVENT_TEXT_MAX + 1));
+    expect(cut).toHaveLength(EVENT_TEXT_MAX);
+    expect(cut.endsWith('x…')).toBe(true);
+    expect(eventText('abcdefgh', { max: 5 })).toBe('abcd…');
+    expect(eventText('abc', { max: 0 })).toBe('…');
+  });
+
+  it('folds whitespace into single spaces first when asked for one line', () => {
+    expect(eventText('  it\n broke\t\there  ', { oneLine: true })).toBe('it broke here');
+    expect(eventText('a  b  c  d', { max: 5, oneLine: true })).toBe('a b …');
   });
 });

@@ -8,7 +8,7 @@
  * the `query` kind runs them, and previews the writes among them for their approval.
  */
 import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type UserInfo } from '@fnloom/core';
-import { CallFailed, ginAs, sampleArgs, wireType, type EventRef, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
+import { CallFailed, eventText, ginAs, sampleArgs, wireType, type EventRef, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
 import { ParamValues, QueryPayload, WriteResult, Connection, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
@@ -294,7 +294,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         if (!unreachable) {
           unreachable = true;
           const problem = error instanceof Error ? error.message : String(error);
-          await tell(database.events['connection.failed'], { instance: deps.instance, label: config.label, error: problem.length <= 500 ? problem : `${problem.slice(0, 499)}…` });
+          await tell(database.events['connection.failed'], { instance: deps.instance, label: config.label, error: eventText(problem) });
         }
         throw error;
       }

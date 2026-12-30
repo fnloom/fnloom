@@ -8,7 +8,7 @@
  */
 import { KindDescription, placeholdersIn, strongerMode, VaultNeed, Json, type QualifiedName, type ResourceUri, type UserInfo } from '@fnloom/core';
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
-import { CallFailed, credentialsFromForm, hub, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type KindCheckCtx, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, credentialsFromForm, EVENT_SHORT_TEXT_MAX, eventText, hub, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type KindCheckCtx, type SystemImpl } from '@fnloom/sdk';
 import { calleesMode, hubProgramHost, programDefaults, kindCheckLookups, kindRunLookups, ProgramError, storedProgramScope, type ProgramLookups } from '@fnloom/sdk/program';
 import { AuthoringError, systemLookup, type HostLookup } from '@fnloom/sdk/server';
 import { api, HttpRequest, type ApiContract } from '../shared/index.ts';
@@ -93,11 +93,6 @@ function failure(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Text cut to `max` characters for an event. */
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
 /** How often `auth.failed` is told per person and service, and `rate_limited` per service (ms). */
 const AUTH_FAILED_EVERY = 3_600_000;
 const RATE_LIMITED_EVERY = 600_000;
@@ -125,14 +120,14 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
     const fn = ctx.run.fn;
     const person = ctx.run.user.id;
     if (error instanceof NoCredential) {
-      await ctx.emit(api.events['credential.missing'], { fn, service, person, why: clip(error.message, 500) }, { dedupe: `${service}:${person}` });
+      await ctx.emit(api.events['credential.missing'], { fn, service, person, why: eventText(error.message) }, { dedupe: `${service}:${person}` });
       return;
     }
     if (error instanceof ResponseFailed) {
       const exchange = error.exchange;
       const status = exchange.response?.status ?? 0;
       const body = JSON.stringify(exchange.response?.body ?? '');
-      await ctx.emit(api.events['request.failed'], { fn, service, run: ctx.run.id, method: exchange.method, host: hostOf(exchange.url), status, message: clip(body, 300) });
+      await ctx.emit(api.events['request.failed'], { fn, service, run: ctx.run.id, method: exchange.method, host: hostOf(exchange.url), status, message: eventText(body, { max: EVENT_SHORT_TEXT_MAX }) });
       if ((status === 401 || status === 403) && due(`auth:${service}:${person}`, AUTH_FAILED_EVERY)) await ctx.emit(api.events['auth.failed'], { fn, service, person, status });
       if (status === 429 && due(`rate:${service}`, RATE_LIMITED_EVERY)) {
         const retry = Number(exchange.response?.headers.find((header) => header.key.toLowerCase() === 'retry-after')?.value);
@@ -140,7 +135,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
       }
       return;
     }
-    if (error instanceof RequestRefused) await ctx.emit(api.events['request.refused'], { fn, service, run: ctx.run.id, why: clip(error.message, 500) });
+    if (error instanceof RequestRefused) await ctx.emit(api.events['request.refused'], { fn, service, run: ctx.run.id, why: eventText(error.message) });
   };
   /** The services as a run's person sees them. */
   const servicesFor = (ctx: { readonly data: Data; readonly run: { readonly user: UserInfo } }) => new Services(ctx.data, viewerOf(ctx.run.user), lookup);

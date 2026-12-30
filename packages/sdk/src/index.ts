@@ -73,7 +73,7 @@ export {
 } from './hub.ts';
 export { APP_PATH, safeHref, RESOURCE_LINK } from './links.ts';
 export {
-  event, kitEvents, eventDecl, payloadOf, listenPattern, type EventInput, type EventDef, type AnyEventDef, type EventRef, type AnyEventRef, type EventKey, type EmitPayload,
+  event, eventText, EVENT_TEXT_MAX, EVENT_SHORT_TEXT_MAX, kitEvents, eventDecl, payloadOf, listenPattern, type EventInput, type EventDef, type AnyEventDef, type EventRef, type AnyEventRef, type EventKey, type EmitPayload,
   type EventPayloadOf, type KitEventDef, type AnyKitEventDef, type KitEvents, type ListenEntry, type ListenPattern, type ListenEvent,
 } from './event.ts';
 export {

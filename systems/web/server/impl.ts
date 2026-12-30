@@ -4,7 +4,7 @@
  * and the clock), so tests run it with fakes and no network.
  */
 import { ResourceReadResult, ResourceRecord, type InputProblem, type ResourceImportArgs, type ResourceReadArgs } from '@fnloom/core';
-import { CallFailed, type FnCtx, type FnTypes, type Outcome, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, eventText, type FnCtx, type FnTypes, type Outcome, type SystemImpl } from '@fnloom/sdk';
 import { CRAWL_PAGES_DEFAULT, SHOT_DEFAULTS, web, type PageTargetValue, type RenderModeValue, type WebContract } from '../shared/index.ts';
 import { labelOf, parseWebUrl, redactUrl } from '../shared/urls.ts';
 import { searchPage } from './searches.ts';
@@ -120,7 +120,7 @@ export function createWebImpl(deps: WebDeps): WebServer {
   };
   /** Tell admins of a problem that stops every search or every drawing: Tavily refusing, the browser not starting. */
   const problemEvents = async (ctx: Pick<FnCtx<FnTypes>, 'emit'>, problem: WebProblem): Promise<void> => {
-    const why = problem.message.length <= 500 ? problem.message : `${problem.message.slice(0, 499)}…`;
+    const why = eventText(problem.message);
     const code = problem.code;
     if ((code === 'no-search-key' || code === 'search-refused' || code === 'search-busy') && due(code)) { await ctx.emit(web.events['search.refused'], { code, why }); }
     if (code === 'render-failed' && problem.message.includes('headless browser didn\'t start') && due('browser')) { await ctx.emit(web.events['browser.unavailable'], { why }); }

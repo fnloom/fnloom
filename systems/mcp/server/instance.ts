@@ -7,7 +7,7 @@ import type { McpClient, McpElicitRequest, McpElicitResult, McpTool, McpToolResu
 import { McpError } from '@ayepi/mcp';
 import { Json, JsonObject, ResourceUri, messageOf, type QualifiedName, type ConnectionUpdate, type ImportReport, type InstanceConnect, type InstanceName, type Page, type ReadWant, type ResourceRead, type ResourceRoot, type ResourceStat, type RunConnection, type RunInfo } from '@fnloom/core';
 import { McpServerConfig, mcpRootOf, type McpServerState, type McpServerStatus } from '../shared/servers.ts';
-import { credentialHeaders, instanceConnectOf, readCredentials, sharedHeaders, usesConnections, type EventRef, type Log, type RemoteCredentials, type ResourceProvider } from '@fnloom/sdk';
+import { credentialHeaders, eventText, instanceConnectOf, readCredentials, sharedHeaders, usesConnections, type EventRef, type Log, type RemoteCredentials, type ResourceProvider } from '@fnloom/sdk';
 import { mcp } from '../shared/index.ts';
 import type { SystemPatch } from '@fnloom/sdk/server';
 import type { z } from 'zod';
@@ -465,13 +465,9 @@ export class McpInstance {
   }
 }
 
-/** The most characters of a server's words an event carries. */
-const EVENT_TEXT_MAX = 500;
-
-/** A server's words cut for an event. */
+/** A server's words cut for an event, on one line. */
 export function clipped(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length <= EVENT_TEXT_MAX ? line : `${line.slice(0, EVENT_TEXT_MAX - 1)}…`;
+  return eventText(text, { oneLine: true });
 }
 
 /** The config value read with its defaults; `undefined` when it isn't a valid MCP server config. */
