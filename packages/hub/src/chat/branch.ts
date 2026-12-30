@@ -126,7 +126,8 @@ export async function branchSession(deps: BranchDeps, input: { session: Session;
     return { ...rest, id: turnOf(turn.id), session: id, copyOf: turn.copyOf ?? turn.id, cost: 0, ...(start === undefined ? {} : { start }) };
   });
   const copiedMessages = messages.map((m): ChatMessage => {
-    const { replyTo, covers, hold: _hold, ...rest } = m;
+    // a compared message's variants stay with the original turn: in the branch it reads as the answer chosen
+    const { replyTo, covers, hold: _hold, compared: _compared, ...rest } = m;
     const reply = replyTo === undefined ? undefined : messageOf(replyTo);
     const covered = covers?.flatMap((one) => { const mapped = messageOf(one); return mapped === undefined ? [] : [mapped]; });
     return {

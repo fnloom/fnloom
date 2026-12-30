@@ -189,6 +189,16 @@ describe('branching a chat ("Branch from here")', () => {
     expect((await w.store.table('turns').get(one.turn))?.status).toBe('done');
   });
 
+  it('copies a compared message as the answer chosen, without its variants', async () => {
+    const w = await chatWorld();
+    const one = await exchange(w, 'Which?', 'This one');
+    await w.store.table('messages').update(one.asked, { compared: true });
+    const branch = await w.chat.sessions.branch({ session: w.session.id, message: one.answered, by: w.admin.id });
+    const copied = await w.store.table('messages').find({ where: { session: branch.id }, limit: 10 });
+    expect(copied.items.some((m) => m.compared === true)).toBe(false);
+    expect(copied.items).toHaveLength(2);
+  });
+
   it('marks a branch\'s title once, and keeps it short', () => {
     expect(branchTitle('Plans')).toBe('Plans (branch)');
     expect(branchTitle('Plans (branch)')).toBe('Plans (branch)');

@@ -7,7 +7,7 @@ summary: "The hub contract: hub/systems_list, hub/system_get, hub/system_fns, hu
 question: "What do the hub fns hub/systems_list, hub/system_get, hub/system_fns, hub/system_logs, hub/model_roles, hub/model_limits and 39 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/systems_list, hub/system_get, hub/system_fns, hub/system_logs, hub/model_roles, hub/model_limits and 39 more."
 askedBy: "system"
-lastModified: "2026-12-24"
+lastModified: "2026-12-30"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-records-fns-generate"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -178,12 +178,12 @@ niche: "developer"
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, branchOf?, branchAt?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, branchOf?, branchAt?, plan?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
