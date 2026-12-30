@@ -27,8 +27,11 @@ const PACKED = /\.(?:m?js|css|svg|json|webmanifest|txt|wasm)$/i;
 
 /** The most bytes each part of the app may be, before compression. */
 export const WEB_BUDGET = {
-  /** Every script the app page loads or preloads before its first page draws. */
-  firstPage: 1_900_000,
+  /**
+   * Every script the app page loads or preloads before its first page draws. It includes the whole of zod, gin and
+   * `@fnloom/core`, which the chat hands to systems' client builds (`chat/shared.ts`), so no build carries its own.
+   */
+  firstPage: 2_000_000,
   /** The service worker (`sw.js`) and every chunk it imports: it runs on install and on each push. */
   worker: 16_384,
 } as const;
