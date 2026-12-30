@@ -14,11 +14,15 @@
  *   then (one that can't be cancelled) keeps its rows until it settles; the sweep finds the chat's turns with no chat
  *   (`sweepDeletedChats`) and finishes, which also cleans up chats deleted before this existed. The chat's spend stays
  *   in the ledger and `modelCalls`, which hold no text of it.
+ * - **What a branch still shows.** A branch (`chat/branch.ts`) keeps the run cards of the turns it copied, also after
+ *   the chat it came from is deleted: a turn a branch holds a copy of (`Turn.copyOf`) keeps its row and its runs, with
+ *   their handler calls, approvals, model calls and subagent chats, for as long as such a branch is there. Once the last
+ *   one is deleted, the sweep finds that turn with no chat and finishes it.
  */
 import type { Logger } from '@ayepi/log';
 import { SETTLED_RUN_STATUSES, type LlmRequest, type RowOf, type SessionId, type TableName } from '@fnloom/core';
 import type { ScheduledJob } from '../jobs/index.ts';
-import { selectOf, type HubStore, type HubTable, type Where } from '../store/index.ts';
+import { selectOf, type HubStore, type HubTable, type SubSelect, type Where } from '../store/index.ts';
 
 const DAY = 86_400_000;
 /** How often the sweep runs. */
@@ -93,6 +97,11 @@ export async function pruneModelCalls(deps: RetentionDeps, signal?: AbortSignal)
   return pruned;
 }
 
+/** The turns a branch still holds a copy of (`Turn.copyOf` in a chat that is there): their runs stay for its cards. */
+function branchHeld(): { inSelect: SubSelect } {
+  return selectOf('turns', 'copyOf', { copyOf: { exists: true }, session: selectOf('sessions', 'id', { branchOf: { exists: true } }) });
+}
+
 /**
  * Remove what a deleted chat left (see the file's notes): call it once the chat's row is gone. What a run still
  * settling needs stays, for the sweep to finish later. Answers what went, by table.
@@ -100,7 +109,10 @@ export async function pruneModelCalls(deps: RetentionDeps, signal?: AbortSignal)
 export async function forgetChat(store: HubStore, session: SessionId, signal?: AbortSignal): Promise<ForgetReport> {
   const report: Record<string, number> = {};
   const add = (table: string, count: number): void => { if (count > 0) report[table] = (report[table] ?? 0) + count; };
-  const settledRuns = selectOf('runs', 'id', { session, status: { in: [...SETTLED_RUN_STATUSES] } });
+  // a run of a turn a branch holds a copy of stays, with what hangs off it (a run with no turn is never held)
+  const held = branchHeld();
+  const unheld: Where<RowOf<'runs'>> = { $or: [{ turn: { exists: false } }, { turn: { notInSelect: held.inSelect } }] };
+  const settledRuns = selectOf('runs', 'id', { session, status: { in: [...SETTLED_RUN_STATUSES] }, ...unheld });
   // the subagent chats its settled runs started (their own chats, never listed): theirs go the same way
   const subagents = (await store.table('sessions').find({ where: { subagentOf: settledRuns }, limit: DELETED_CHATS_PER_SWEEP })).items;
   for (const sub of subagents) {
@@ -121,9 +133,10 @@ export async function forgetChat(store: HubStore, session: SessionId, signal?: A
   // its settled runs, with what hangs off them
   add('handlerCalls', await removeAll(store.table('handlerCalls'), { run: settledRuns }));
   add('approvals', await removeAll(store.table('approvals'), { run: settledRuns }));
-  add('runs', await removeAll(store.table('runs'), { session, status: { in: [...SETTLED_RUN_STATUSES] } }));
-  // its turns last, and only once no run of it is left: the sweep finds a deleted chat by its turns
-  if (await store.table('runs').count({ session }) === 0) add('turns', await removeAll(store.table('turns'), { session }));
+  add('runs', await removeAll(store.table('runs'), { session, status: { in: [...SETTLED_RUN_STATUSES] }, ...unheld }));
+  // its turns last, and only once no run of it is left but those branches hold: the sweep finds a deleted chat by its
+  // turns; the turns branches hold stay with their runs
+  if (await store.table('runs').count({ session, ...unheld }) === 0) add('turns', await removeAll(store.table('turns'), { session, id: { notInSelect: held.inSelect } }));
   return report;
 }
 
@@ -133,7 +146,8 @@ export async function forgetChat(store: HubStore, session: SessionId, signal?: A
  * finished and what went.
  */
 export async function sweepDeletedChats(store: HubStore, signal?: AbortSignal): Promise<{ chats: number; removed: ForgetReport }> {
-  const orphans = await store.table('turns').find({ where: { session: { notInSelect: selectOf('sessions', 'id').inSelect } }, limit: DELETED_CHATS_PER_SWEEP });
+  // never a turn a branch holds (it stays, and would fill every sweep's page)
+  const orphans = await store.table('turns').find({ where: { session: { notInSelect: selectOf('sessions', 'id').inSelect }, id: { notInSelect: branchHeld().inSelect } }, limit: DELETED_CHATS_PER_SWEEP });
   const sessions = [...new Set(orphans.items.flatMap((turn) => (turn.session === undefined ? [] : [turn.session])))];
   const removed: Record<string, number> = {};
   let chats = 0;

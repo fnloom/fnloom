@@ -146,6 +146,32 @@ describe('a deleted chat’s leftovers', () => {
     expect(await store.table('runs').get(IDS.run.parse('run_sub'))).toBeUndefined();
   });
 
+  it('keeps the turns a branch holds a copy of, with their runs, until the last such branch goes', async () => {
+    const store = await testStore();
+    const chat = await chatWithHistory(store, 'a');
+    await store.table('runs').update(IDS.run.parse('run_a2'), { status: 'done' });
+    // a branch copied the first turn (its cards read that turn's runs), and an A/B fork copied the second: no branch
+    const branch = IDS.session.parse('ses_branch');
+    await store.table('sessions').insert(session('ses_branch', { branchOf: chat }));
+    await store.table('turns').insert({ ...turn('trn_copy', branch), copyOf: IDS.turn.parse('trn_a1') });
+    await store.table('sessions').insert(session('ses_other'));
+    await store.table('turns').insert({ ...turn('trn_other', IDS.session.parse('ses_other')), copyOf: IDS.turn.parse('trn_a2') });
+    await store.table('sessions').remove(chat);
+    expect(await forgetChat(store, chat)).toEqual({ llmInteractions: 1, runs: 1, turns: 1 });
+    // the held turn keeps its row, its runs (the child too), the child's handler call and the model call
+    expect(await store.table('turns').get(IDS.turn.parse('trn_a1'))).toBeDefined();
+    expect(await store.table('turns').get(IDS.turn.parse('trn_a2'))).toBeUndefined();
+    expect((await store.table('runs').find({ where: { session: chat }, limit: 10 })).items.map((r) => r.id).toSorted()).toEqual(['run_a1', 'run_ac']);
+    expect(await store.table('handlerCalls').count()).toBe(1);
+    expect(await store.table('llmInteractions').get(IDS.llmInteraction.parse('llm_a1'))).toBeDefined();
+    // the sweep leaves it be
+    expect((await sweepRetention(deps(store, 0))).chats).toBe(0);
+    // the branch is deleted (its own leftovers go): now the held turn has no branch, and the sweep finishes it
+    await store.table('sessions').remove(branch);
+    expect(await sweepRetention(deps(store, 0))).toMatchObject({ chats: 2, removed: { runs: 2, handlerCalls: 1, llmInteractions: 1 } });
+    for (const table of ['runs', 'turns', 'llmInteractions'] as const) expect(await store.table(table).count({ session: chat })).toBe(0);
+  });
+
   it('finds chats deleted before this by their turns, a chat at a time', async () => {
     const store = await testStore();
     const old = await chatWithHistory(store, 'o');
