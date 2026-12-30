@@ -7,7 +7,7 @@ summary: "Worked examples: scripts/docs/example/server/main.ts."
 question: "What is in the worked example file scripts/docs/example/server/main.ts?"
 when: "When copying from scripts/docs/example/server/main.ts of a working system."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-30"
 parent: "fs/authoring.examples"
 next: "fs/authoring.examples.server-notes-test-ts"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -48,13 +48,8 @@ const running = await serve(notes, impl, {
   client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
+// Ctrl+C and SIGTERM stop it: the SDK runs `lifecycle.stopping` and the `cleanup` option (none here), then exits
 running.onStatus((status) => { log.info('notes.status', { status }); });
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
 // #endregion main
 ```
 

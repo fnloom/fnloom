@@ -23,9 +23,3 @@ const running = await serve(api, createApiImpl({ settings }), {
 }, host);
 running.onStatus((status) => { log.info('api.status', { status }); });
 await running.ready();
-
-const stop = () => {
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

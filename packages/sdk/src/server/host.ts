@@ -742,6 +742,9 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
       await runs.cancelAll();
       await withTimeout(runs.idle(), timeout);
     }
+    // what the process holds (a browser, a child server, a pool), let go of once no run uses it, whatever stopped it
+    const cleanup = this.#options.cleanup;
+    if (cleanup !== undefined) { await this.#lifecycleEvent('cleanup', () => withTimeout(Promise.resolve().then(cleanup), timeout)); }
     this.#runtime?.unwatchAll();
     await this.#store?.close().catch((error: unknown) => { this.#log.warn('store.close-failed', { error: messageOf(error) }); });
     clearTimeout(this.#unreachable);

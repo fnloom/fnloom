@@ -55,6 +55,12 @@ export interface ServeOptions {
   /** The `ctx.fetch` each run gets. Default: the global `fetch`. */
   fetch?: typeof fetch;
   /**
+   * What the process lets go of when it stops (a headless browser, a child server, a database pool, a file worker),
+   * run once its runs have ended, within the stop timeout, whatever stopped it: a signal (Ctrl+C, SIGTERM; the SDK
+   * handles them and exits), the hub, `running.stop()` or a restart. A system's `main.ts` adds no signal handlers of its own.
+   */
+  cleanup?: () => Promise<void> | void;
+  /**
    * The system's context folder (markdown files with YAML headers, `context-files.ts`), sent as its context; `false`
    * for none. Default: `context/` beside its `system.json`, when there is one. A folder with problems stops the start;
    * with `FNLOOM_CONTEXT_WATCH` its changes go to the hub live.

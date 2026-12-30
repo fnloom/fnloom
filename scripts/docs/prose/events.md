@@ -81,6 +81,16 @@ until the hub says which are on again. In tests, `kit.hub.eventsGranted = false`
 (`kit.hub.refusedEmits` counts them). `dedupe` drops a second emit with the same key within a day (a
 sync loop that may see an item again); `cause` names the event this one follows from.
 
+A payload field of free text (an error, what a server or a person said) is cut with `eventText(text, options?)`: at most
+`EVENT_TEXT_MAX` (500) characters, or `max` (`EVENT_SHORT_TEXT_MAX`, 300, for what someone asked for or a command), the last
+one `…` when it was cut; `oneLine: true` first folds whitespace and newlines into single spaces. Say the limit in the
+field's docs ("cut to 500 characters"), and cut with it rather than a helper of your own:
+
+```ts
+await ctx.emit('program.failed', { fn: ctx.run.fn, run: ctx.run.id, kind: 'failed', message: eventText(error.message) });
+await ctx.emit('program.saved', { fn, version, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }) });
+```
+
 ### Listening
 
 A system hears hub events by naming them in `listens` and handling them in `on`, keyed by pattern. A pattern is a

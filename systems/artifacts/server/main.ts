@@ -60,17 +60,11 @@ async function serveArtifacts(entry: URL): Promise<void> {
     state: settings.FNLOOM_SYSTEM_STATE,
     client: clientFolder,
     files: uploads.factory,
+    cleanup: async () => { files.close(); await pool?.close(); },
     ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
   }, host);
   running.onStatus((status) => { log.info('artifacts.status', { status }); });
   await running.ready();
-
-  const stop = () => {
-    files.close();
-    Promise.resolve(pool?.close()).finally(() => running.stop()).finally(() => { process.exit(0); }).catch(() => undefined);
-  };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
 }
 
 const role: unknown = isMainThread || typeof workerData !== 'object' || workerData === null ? undefined : Reflect.get(workerData, 'role');

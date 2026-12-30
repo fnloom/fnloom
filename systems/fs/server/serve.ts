@@ -156,13 +156,7 @@ const running: RunningSystem<'fs'> = await serve(fs, server.impl, {
   state: settings.FNLOOM_SYSTEM_STATE,
   client: clientFolder,
   store: { migrations: [...fsMigrations, ...commentMigrations] },
+  cleanup: () => { files.close(); },
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 running.onStatus((status) => { log.info('fs.status', { status }); });
-
-const stop = () => {
-  files.close();
-  running.stop().finally(() => { process.exit(0); }).catch(() => undefined);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
