@@ -1,6 +1,7 @@
 import { ActorId, QualifiedName, RunId, SystemName, TurnId, type Actor, type Run, type UserConnection, ConnectionId, CapabilitySet, type CapabilityName } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { FixtureCatalog } from '../chat/testing.ts';
+import { acting, actingAs } from '../store/acting.ts';
 import { RecordingBus, testStore } from '../testing.ts';
 import type { ConnectionGate } from './index.ts';
 import { StoreAccessService } from './service.ts';
@@ -51,6 +52,18 @@ describe('visibility', () => {
     const several = await world(undefined, ['people.manage', 'groups.manage', 'sharing.people']);
     expect(await several.access.info()).toEqual({ multiUser: true });
     await expect(several.access.set(ADA, { kind: 'fn', fn: READ }, { visibility: 'shared', with: [BEN] })).resolves.toMatchObject({ sharing: { visibility: 'shared', with: [BEN] } });
+  });
+
+  it('works a scope out as the hub, even inside a person\'s read: its bookkeeping is no person\'s to read', async () => {
+    const { access, store } = await world();
+    const meta = store.meta;
+    const readers: unknown[] = [];
+    const get = meta.get.bind(meta);
+    meta.get = (key) => { readers.push(acting()); return get(key); };
+    // a list asks for the scope inside the person's read (`HubQuery`)
+    expect((await actingAs({ actor: BEN }, () => access.scope(BEN))).seesFn({ name: READ, system: FS })).toBe(true);
+    expect(readers.length).toBeGreaterThan(0);
+    expect(readers.every((reader) => reader === undefined)).toBe(true);
   });
 
   it('keeps nothing between requests: a row written by another hub process is seen at once', async () => {
