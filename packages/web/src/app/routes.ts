@@ -102,6 +102,8 @@ export const ROUTES = {
   adminEvent: 'admin-event',
   /** Admin › Events › Listeners (`/admin/events/listeners`): every durable consumer and the hooks by owner. */
   adminEventListeners: 'admin-event-listeners',
+  /** Admin › Events › Webhooks (`/admin/events/webhooks`): every inbound webhook endpoint. */
+  adminWebhooks: 'admin-webhooks',
   /** Admin › Events › Settings (`/admin/events/settings`): who may make hooks, presets, caps, the kill switch. */
   adminEventSettings: 'admin-event-settings',
   /** One event for anyone who may see it (`/event/<id>`): "Events about this" and "My events" lead here. */
@@ -349,6 +351,7 @@ export const links = {
   adminEventLog: (query: RouteQuery<typeof ROUTES.adminEventLog> = {}): RouteLocationRaw => ({ name: ROUTES.adminEventLog, ...queryOf(ROUTES.adminEventLog, query) }),
   adminEvent: (id: string): RouteLocationRaw => ({ name: ROUTES.adminEvent, params: { id } }),
   adminEventListeners: (): RouteLocationRaw => ({ name: ROUTES.adminEventListeners }),
+  adminWebhooks: (): RouteLocationRaw => ({ name: ROUTES.adminWebhooks }),
   adminEventSettings: (): RouteLocationRaw => ({ name: ROUTES.adminEventSettings }),
   /** One event, for anyone who may see it. */
   event: (id: string): RouteLocationRaw => ({ name: ROUTES.event, params: { id } }),
@@ -501,6 +504,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'events/log', name: ROUTES.adminEventLog, component: () => import('../admin/views/EventLogView.vue'), meta: { title: 'Event log' } },
       { path: 'events/log/:id', name: ROUTES.adminEvent, component: () => import('../admin/views/EventView.vue'), meta: { title: 'Event' } },
       { path: 'events/listeners', name: ROUTES.adminEventListeners, component: () => import('../admin/views/EventListenersView.vue'), meta: { title: 'Listeners' } },
+      { path: 'events/webhooks', name: ROUTES.adminWebhooks, component: () => import('../admin/views/WebhooksView.vue'), meta: { title: 'Webhooks' } },
       { path: 'events/settings', name: ROUTES.adminEventSettings, component: () => import('../admin/views/EventSettingsView.vue'), meta: { title: 'Events settings' } },
       { path: 'vault', name: ROUTES.adminVault, component: () => import('../admin/views/VaultView.vue'), meta: { title: 'Vault' } },
       { path: 'vault/:name', name: ROUTES.adminVaultEntry, component: () => import('../pages/VaultEntryPage.vue'), meta: { title: 'Vault' } },

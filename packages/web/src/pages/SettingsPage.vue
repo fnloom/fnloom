@@ -21,6 +21,7 @@ import type { PushState } from '../state/push.ts';
 import HubNameCard from '../components/HubNameCard.vue';
 import UpdatesSection from '../updates/UpdatesSection.vue';
 import ConnectionsSettings from '../connect/ConnectionsSettings.vue';
+import WebhooksSettings from '../components/events/WebhooksSettings.vue';
 import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
 import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
@@ -97,7 +98,7 @@ const WHERE = {
   app: 'Install the app on this device, or use it on your phone.',
   notifications: 'Notifications on this device, and which chats may notify you.',
   account: 'Your account on this hub.',
-  connections: 'The accounts you connected (Google, Microsoft…). Only you see them.',
+  connections: 'The accounts you connected (Google, Microsoft…) and your webhooks. Only you see them.',
   hub: 'These apply to everyone on this hub.',
   updates: 'New versions of fnloom: what changed, checking they work here, and installing them.',
   license: 'The license on this hub, and installing what it comes with.',
@@ -220,7 +221,10 @@ async function rename(name: string | null): Promise<void> {
           </UiCard>
           <ChatNoticesCard />
         </div>
-        <ConnectionsSettings v-else-if="value === 'connections'" />
+        <div v-else-if="value === 'connections'" class="column">
+          <ConnectionsSettings />
+          <WebhooksSettings />
+        </div>
         <UpdatesSection v-else-if="value === 'updates' && isAdmin" />
         <LicenseSection v-else-if="value === 'license' && isAdmin" />
         <div v-else-if="value === 'hub' && isAdmin" class="stack">
@@ -321,6 +325,7 @@ async function rename(name: string | null): Promise<void> {
 <style scoped>
 /* the page takes the whole width: cards sit side by side once there is room for two at a readable width, and a
    banner spans the row */
+.column { display: grid; gap: var(--space-4); }
 .stack { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); align-items: start; gap: var(--space-4); }
 .stack > :deep(.ui-banner) { grid-column: 1 / -1; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }

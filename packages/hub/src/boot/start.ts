@@ -64,6 +64,7 @@ import { generateVapidKeys, webPushSender, type PushSender } from '../api/push.t
 import { SandboxPageRoute } from '../api/sandbox-page.ts';
 import { AuthorityRoute, ClientBuildRoute, WebAppRoute } from '../api/serve.ts';
 import { ConnectCallbackRoute } from '../api/connect.ts';
+import { WebhookRoute } from '../api/webhooks.ts';
 import { DevSignInRoute, devSignInSwitch } from '../api/dev-sign-in.ts';
 import { NamedContentFiles } from '../api/files.ts';
 import { openContentFiles } from '../resources/storage.ts';
@@ -601,7 +602,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       upgrades: hub.workers.upgrades,
       files: [
         hub.workers.route,
-        new ConnectCallbackRoute(() => hub.connections), ...api.signIns.routes(), ...devSignIn, new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
+        new ConnectCallbackRoute(() => hub.connections), new WebhookRoute(() => hub.events.webhooks), ...api.signIns.routes(), ...devSignIn, new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
         new AuthorityRoute(() => api.https.authority(), api.https.host), new SandboxPageRoute(), new ExtensionBundleRoute(extensions.loaded), ...added.routes,
         new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL, updatesEnv.FNLOOM_WEB_PREVIOUS),
       ],

@@ -45,6 +45,7 @@ import { ContextSourceRecord, SourceAuditRecord, SourceFileRecord, SourceSyncRec
 import { ContextNotesRecord, PlanLinkRecord } from '../context-notes.ts';
 import { ActionTemplatesRecord } from '../action-messages.ts';
 import { EventConsumerRecord, EventCountRecord, EventDedupeRecord, EventRecord, EventTypeRecord } from '../events.ts';
+import { WebhookEndpointRecord } from '../webhooks.ts';
 
 /** A stored section: a resource's section at one version, with the hash of its text. */
 export const SectionRow = Section.extend({ uri: ResourceUri, version: z.string(), hash: z.string() });
@@ -232,6 +233,8 @@ export const HUB_TABLES = {
   eventConsumers: byField(EventConsumerRecord, 'id'),
   eventCounts: byFields(EventCountRecord, 'name', 'hour', 'boot'),
   eventDedupes: byFields(EventDedupeRecord, 'name', 'dedupe'),
+  // inbound webhook endpoints (`webhooks.ts`): each a token URL whose calls become `hub/webhook.received` events
+  webhookEndpoints: byField(WebhookEndpointRecord, 'id'),
 } as const;
 
 /** The table names. */

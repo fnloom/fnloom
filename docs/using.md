@@ -965,6 +965,35 @@ it and whether it can run now, and why not. A name opens the fn; **Edit** opens 
 starts one. Code fns and api fns are made and changed by asking in the chat. An llm fn can use a **model category**:
 the editor lists every category with the models it tries, for everyone, not only admins.
 
+## Let outside services start your hooks (webhooks)
+
+A **webhook** is a secret URL that GitHub, Stripe, a form tool or anything else that can call a web address sends
+to. Each call becomes a **Webhook called** event (`hub/webhook.received`) that only the webhook's person hears, so a
+hook can react to it: a notice when a payment arrives, a task when an issue opens.
+
+- **Admin › Events › Webhooks** lists every webhook with its person, its calls and the calls it refused. **Make
+  webhook** gives it a name, a number of calls a minute (60 unless you choose, at most 600) and, for an admin, the
+  person it is for. Its URL is shown **once**: copy it into the sender. The hub keeps only a fingerprint of it.
+- **New URL** replaces the URL (the old one stops at once); **Answers calls** turns it off without deleting it;
+  **Delete** removes it. Events it already made stay until the event log's retention removes them.
+- Only admins make webhooks until an admin chooses otherwise under **Admin › Events › Settings › Who may make
+  webhooks** (everyone, or admins and some groups). People who may then find theirs under **Settings › Connections ›
+  Webhooks**. When someone may no longer make webhooks, the ones they made stop answering; one an admin made for
+  them keeps working.
+- A call must be a `POST`, `PUT` or `PATCH` with a body of at most 32 KB. The event keeps the body as it was sent and
+  a few headers (the content type, the sender, and the event and signature headers of common senders such as
+  `x-github-event` or `stripe-signature`); every other header is dropped, including ones that carry a shared secret as is, such as `authorization`
+  or GitLab's `x-gitlab-token` (GitLab calls can be told apart by `x-gitlab-event`). The body is outside text: hooks and models
+  treat it as quoted data, never as instructions.
+- The sender is told `202` with the event's id when the call stored an event, `404` for a URL that opens nothing (an
+  unknown, replaced, turned-off or deleted webhook alike), `413` for a body too big, `429` over the webhook's calls a
+  minute or the event's own rate (try again in a minute), and `503` while an admin has turned the event off in the
+  catalog.
+
+The URL starts with the hub's public address (`FNLOOM_PUBLIC_URL`). A hub on a laptop or a home network usually can't
+be reached from the internet: put it behind a public address or a tunnel first, or the page warns that senders can't
+reach it. Nothing answers at `/hooks/in/` until someone makes a webhook.
+
 ## Keep keys in the Vault
 
 A fn that needs an API key or an account id asks the **Vault** for it (in the sidebar). The first time, the entry waits

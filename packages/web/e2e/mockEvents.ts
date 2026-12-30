@@ -9,6 +9,7 @@
 import {
   ActorId, EVENTS_HUB_DEFAULT, EventTypeRow, type EventDecl, EventId, Json, QualifiedName, SystemName, type EventConsumerRecord, type EventDetail, type EventLogItem, type EventsHubSettings, type EventTypeRecord,
   type EventView, type GinTypeDef, type ReadFnArgs, type HookRules, type EventLogQuery, type EventGet, type EventSearchQuery, type EventCatalogQuery, type SetEventSettings, type SetSystemEvents, type EventCountsQuery, type SetConsumerPersonal,
+  WebhookId, type WebhookCreate, type WebhookEndpoint, type WebhookUpdate,
 } from '@fnloom/core';
 import { wireType } from '@fnloom/sdk';
 import { hooks } from '@fnloom/system-hooks';
@@ -101,6 +102,13 @@ export function mockEvents(now: () => number) {
   const log = (): Array<EventView & { readonly withheld?: true }> => logOf(now());
   const find = (event: string) => log().find((one) => one.id === event) ?? fresh.find((one) => one.id === event);
   const fresh: Array<EventView & { readonly withheld?: true }> = [];
+  const BASE = 'https://hub.example.com/hooks/in';
+  let webhooks: WebhookEndpoint[] = [
+    { id: WebhookId.parse('whk_github'), name: 'GitHub pushes', owner: ADMIN, tokenHint: 'q7Zk', enabled: true, perMinute: 120, createdBy: ADMIN, createdAt: now() - 9 * 86_400_000, updatedAt: now() - 9 * 86_400_000, lastCalledAt: now() - 4 * 60_000, calls: 318, base: BASE },
+    { id: WebhookId.parse('whk_stripe'), name: 'Stripe payments', owner: ActorId.parse(ANN), tokenHint: 'M2ce', enabled: true, createdBy: ADMIN, createdAt: now() - 3 * 86_400_000, updatedAt: now() - 3 * 86_400_000, lastCalledAt: now() - 2 * HOUR, calls: 12, refused: 2, base: BASE },
+    { id: WebhookId.parse('whk_old'), name: 'Old form tool', owner: ADMIN, tokenHint: 'x01b', enabled: false, createdBy: ADMIN, createdAt: now() - 40 * 86_400_000, updatedAt: now() - 20 * 86_400_000, calls: 4, base: BASE },
+  ];
+  let madeHooks = 0;
   const rules = (): HookRules => ({ mayMake: true, presets: ['notify', 'task', 'chat', 'schedule', 'program', 'api', 'agent', 'fn'], admin: true, maxDepth: settings.maxDepth, paused: settings.pauseHooks });
 
   return {
@@ -184,6 +192,36 @@ export function mockEvents(now: () => number) {
       },
       eventsSettings: () => ({ value: settings, setBy: ADMIN, updatedAt: now() - 86_400_000 }),
       setEventsSettings: ({ data }: { data: { value: EventsHubSettings } }) => { settings = data.value; return { value: settings, setBy: ADMIN, updatedAt: now() }; },
+      // inbound webhooks: the admin sees every one
+      webhookRules: () => ({ mayMake: true, admin: true, base: BASE, publicUrl: true }),
+      webhookList: () => webhooks,
+      webhookCreate: ({ data }: { data: WebhookCreate }) => {
+        madeHooks += 1;
+        const token = `mockToken${String(madeHooks)}aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1x`;
+        const made: WebhookEndpoint = {
+          id: WebhookId.parse(`whk_new${String(madeHooks)}`), name: data.name, owner: data.owner ?? ADMIN, tokenHint: token.slice(-4), enabled: true, createdBy: ADMIN,
+          createdAt: now(), updatedAt: now(), calls: 0, base: BASE, ...(data.perMinute === undefined ? {} : { perMinute: data.perMinute }),
+        };
+        webhooks = [made, ...webhooks];
+        return { endpoint: made, url: `${BASE}/${token}` };
+      },
+      webhookUpdate: ({ data }: { data: WebhookUpdate }) => {
+        const had = webhooks.find((one) => one.id === data.id);
+        if (had === undefined) throw new Error('404 no such webhook');
+        const { perMinute: _rate, ...rest } = had;
+        const rate = data.perMinute === undefined ? had.perMinute : data.perMinute ?? undefined;
+        const next: WebhookEndpoint = { ...rest, ...(data.name === undefined ? {} : { name: data.name }), ...(data.enabled === undefined ? {} : { enabled: data.enabled }), ...(rate === undefined ? {} : { perMinute: rate }), updatedAt: now() };
+        webhooks = webhooks.map((one) => (one.id === data.id ? next : one));
+        return next;
+      },
+      webhookRotate: ({ data }: { data: { id: WebhookId } }) => {
+        const had = webhooks.find((one) => one.id === data.id);
+        if (had === undefined) throw new Error('404 no such webhook');
+        const next: WebhookEndpoint = { ...had, tokenHint: 'R0t8', updatedAt: now() };
+        webhooks = webhooks.map((one) => (one.id === data.id ? next : one));
+        return { endpoint: next, url: `${BASE}/mockRotatedTokenZ9y8X7w6V5u4T3s2R1q0R0t8` };
+      },
+      webhookDelete: ({ data }: { data: { id: WebhookId } }) => { webhooks = webhooks.filter((one) => one.id !== data.id); return { ok: true as const }; },
     },
   };
 }

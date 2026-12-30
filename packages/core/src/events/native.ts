@@ -65,6 +65,7 @@ function sampleOf(def: GinTypeDef, name: string): Json | undefined {
     case 'num': return 1;
     case 'bool': return true;
     case 'list': return [];
+    case 'map': return {};
     case 'enum': {
       const options: unknown = def.options;
       const values = typeof options === 'object' && options !== null && 'values' in options && typeof options.values === 'object' && options.values !== null ? Object.values(options.values) : [];
@@ -361,8 +362,10 @@ const EVENTS = declare('events', {
     fields: { event: text(), setting: text(), by: text(), from: text(), to: text() } },
   'consumer.behind': { description: 'A durable consumer (the hook engine, a system, a forwarder) is past its lag limit, lost events to retention, or parked a poisoned event.', title: '{{consumer}} is behind', audience: [A, P('owner')],
     fields: { consumer: text(), kind: text(), lag: whole(), age: whole(), lost: opt(whole()), why: opt(text()), owner: opt(text()) } },
-  'webhook.received': { description: 'An admin-made inbound endpoint was called.', title: 'Webhook {{name}} called', audience: P('owner'), untrusted: ['body'],
-    fields: { endpoint: text(), name: text(), owner: text(), method: text(), contentType: text(), body: text(), headers: r.obj({}) } },
+  'webhook.received': {
+    description: 'An inbound webhook endpoint was called (its URL, made on the Webhooks page). The body is what the sender sent (at most 32 KB of text, untrusted); headers keeps the content type, the sender and the event and signature headers of common senders.',
+    title: 'Webhook {{name}} called', audience: P('owner'), untrusted: ['body', 'headers'],
+    fields: { endpoint: text(), name: text(), owner: text(), method: text(), contentType: text(), body: text(), headers: r.map(r.text(), r.text()) } },
 });
 
 /** Every native event declaration, by group, as the `hub` system emits them. */

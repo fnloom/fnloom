@@ -888,6 +888,12 @@ export function mockHub(options: MockHubOptions): MockHub {
       setConsumerPersonal: ({ data }) => events.handlers.setConsumerPersonal({ data }),
       eventsSettings: () => events.handlers.eventsSettings(),
       setEventsSettings: ({ data }) => events.handlers.setEventsSettings({ data }),
+      webhookRules: () => events.handlers.webhookRules(),
+      webhookList: () => events.handlers.webhookList(),
+      webhookCreate: ({ data }) => events.handlers.webhookCreate({ data }),
+      webhookUpdate: ({ data }) => events.handlers.webhookUpdate({ data }),
+      webhookRotate: ({ data }) => events.handlers.webhookRotate({ data }),
+      webhookDelete: ({ data }) => events.handlers.webhookDelete({ data }),
       // the pages a test or screenshot run gives the mock, with their fleets' instances
       systemPages: () => [...(options.pages?.pages ?? [])],
       systemInstances: ({ data }) => [...(options.pages?.instances[data.system] ?? [])],
@@ -1117,6 +1123,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'vaultList', 'vaultGet', 'vaultDeclare', 'vaultSet', 'vaultClear', 'vaultShare', 'vaultHostDecide', 'vaultRemove', 'vaultUses', 'vaultReveal', 'vaultFnNeeds',
     'dataSets', 'records', 'recordTable', 'record', 'saveRecord', 'updateRecord', 'removeRecord', 'recordVersions', 'rowActions', 'itemVersions',
     'hubBackups', 'makeHubBackup', 'eventLog', 'eventGet', 'eventSearch', 'eventTypes', 'hookRules', 'eventCatalog', 'setEventSettings', 'setSystemEvents', 'eventCounts', 'eventConsumers', 'setConsumerPersonal', 'eventsSettings', 'setEventsSettings',
+    'webhookRules', 'webhookList', 'webhookCreate', 'webhookUpdate', 'webhookRotate', 'webhookDelete',
   ] as const;
   // system names must match their pattern, which the generator can't read from a regex
   const systemName = (g: { rng: () => number }): string => SYSTEM_NAMES[Math.floor(g.rng() * SYSTEM_NAMES.length)] ?? 'fs';

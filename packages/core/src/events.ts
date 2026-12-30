@@ -765,6 +765,11 @@ export const EventsHubSettings = z.object({
   embedPersonalInCloud: z.boolean(),
   /** "Pause all hooks": the hook engine fires nothing while on; events still store. */
   pauseHooks: z.boolean(),
+  /**
+   * Inbound webhooks (`webhooks.ts`): who may make endpoints of their own besides admins. Absent: admins only. An
+   * endpoint whose owner may no longer make one stops answering until they may again.
+   */
+  webhooks: z.object({ who: EventListenerMakers }).optional(),
 });
 export type EventsHubSettings = z.infer<typeof EventsHubSettings>;
 

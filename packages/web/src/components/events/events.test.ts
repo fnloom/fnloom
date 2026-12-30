@@ -72,7 +72,7 @@ describe('the event pages\' logic', () => {
     const ids = groups.map((group) => group.id);
     expect(ids.indexOf('events')).toBe(ids.indexOf('activity') + 1);
     const events = groups.find((group) => group.id === 'events');
-    expect(events?.entries.map((entry) => entry.label)).toEqual(['Catalog', 'Log', 'Listeners', 'Settings']);
+    expect(events?.entries.map((entry) => entry.label)).toEqual(['Catalog', 'Log', 'Listeners', 'Webhooks', 'Settings']);
     expect(events?.active).toBe(true);
   });
 
@@ -96,6 +96,8 @@ function fakeEvents(detail?: (details: boolean) => EventDetail) {
     eventCatalog: fakeCaller<'eventCatalog'>(unused), setEventSettings: fakeCaller<'setEventSettings'>(unused), setSystemEvents: fakeCaller<'setSystemEvents'>(unused),
     eventCounts: fakeCaller<'eventCounts'>(unused), eventConsumers: fakeCaller<'eventConsumers'>(unused), setConsumerPersonal: fakeCaller<'setConsumerPersonal'>(unused),
     eventsSettings: fakeCaller<'eventsSettings'>(unused), setEventsSettings: fakeCaller<'setEventsSettings'>(unused), systemFns: fakeCaller<'systemFns'>(unused),
+    webhookRules: fakeCaller<'webhookRules'>(unused), webhookList: fakeCaller<'webhookList'>(unused), webhookCreate: fakeCaller<'webhookCreate'>(unused),
+    webhookUpdate: fakeCaller<'webhookUpdate'>(unused), webhookRotate: fakeCaller<'webhookRotate'>(unused), webhookDelete: fakeCaller<'webhookDelete'>(unused),
   };
   const typed: EventsApi = api;
   return { api, typed, push: (one: EventLogItem) => { for (const listener of listeners) { listener(one); } }, listening: () => listeners.size };

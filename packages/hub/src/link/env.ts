@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 export const packagingEnv = env({
   FNLOOM_PUBLIC_URL: z.url().optional().describe(
-    'The hub as a phone or another machine reaches it, for pairing links and QR codes (`https://hub.example`). Unset: built from the address the system used to reach the hub.',
+    'The hub as a phone or another machine reaches it, for pairing links and QR codes and the URLs of inbound webhooks (`https://hub.example`). Unset: built from the address the system used to reach the hub (webhooks: FNLOOM_URL).',
   ),
   FNLOOM_AUTO_PAIR_LIMIT: z.number().int().min(1).default(10).describe('Most auto-pair attempts per address, and per secret, in FNLOOM_AUTO_PAIR_WINDOW.'),
   FNLOOM_AUTO_PAIR_WINDOW: z.number().int().min(1_000).default(600_000).describe('The window auto-pair attempts are counted in, in milliseconds.'),

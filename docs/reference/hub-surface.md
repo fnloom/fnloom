@@ -756,7 +756,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-451 endpoints and 4 event channels; 187 endpoints are for admins only, and 135 are also hub fns.
+457 endpoints and 4 event channels; 187 endpoints are for admins only, and 135 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1526,6 +1526,12 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `eventTypes` | POST | signed in | `EventCatalogQuery` | `EventTypeRecord[]` |  | The event types the person may listen to (on, not gone, and open to them), for building reactions. |
 | `eventSearch` | POST | signed in | `EventSearchQuery` | `EventSearchPage` |  | Search the log by words and meaning (best first), or newest first without words, of what the person may see: the search page's Events facet and a record's "Events about this" (`subject`). |
 | `hookRules` | POST | signed in | `{}` | `HookRules` |  | What the hook builder may offer the person: whether they may make hooks, and with which reaction presets. |
+| `webhookRules` | POST | signed in | `{}` | `WebhookRules` |  | What the webhooks page may offer the person: whether they may make endpoints, whether they are an admin, the URL base. |
+| `webhookList` | POST | signed in | `{}` | `WebhookEndpoint[]` |  | The inbound webhook endpoints the person may manage: their own, or every one for an admin. |
+| `webhookCreate` | POST | signed in | `WebhookCreate` | `WebhookMade` |  | Make an endpoint (the person's own, or an admin's for anyone): its URL with the token, shown this once. |
+| `webhookUpdate` | POST | signed in | `WebhookUpdate` | `WebhookEndpoint` |  | Rename an endpoint, turn it on or off, or change its calls a minute. |
+| `webhookRotate` | POST | signed in | `{ id: WebhookId }` | `WebhookMade` |  | Give an endpoint a new token: the old URL stops answering at once; the new one is shown this once. |
+| `webhookDelete` | POST | signed in | `{ id: WebhookId }` | `{ ok: true }` |  | Delete an endpoint: its URL stops answering; the events it made stay until retention removes them. |
 | `eventCatalog` | POST | signed in, admin | `EventCatalogQuery` | `EventTypeRow[]` |  | Every event type with its settings, its counts over the asked days and the consumers that hear it. |
 | `setEventSettings` | POST | signed in, admin | `SetEventSettings` | `EventTypeRecord` |  | Change one type's settings: on or off, who may listen, retention, keep, embed, rate cap. |
 | `setSystemEvents` | POST | signed in, admin | `SetSystemEvents` | `{ changed: number }` |  | Turn a system's types on or off (all, one origin, or those off by default); answers how many changed. |

@@ -203,4 +203,5 @@ export * from './update-control.ts';
 export * from './backups.ts';
 export * from './extension-rows.ts';
 export * from './events.ts';
+export * from './webhooks.ts';
 export * from './events/native.ts';
