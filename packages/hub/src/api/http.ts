@@ -10,7 +10,10 @@
  * and certificate), so turning it on or off, or a new certificate, needs no restart.
  *
  * Answers go compressed (brotli or gzip) when the browser takes it (`compress.ts`): the API's JSON as it goes out, the
- * web app's files from the copies compressed when it was built. The sockets are not compressed.
+ * web app's files from the copies compressed when it was built. A browser socket goes compressed too (`permessage-deflate`,
+ * which every browser offers, with the window kept from frame to frame): a chat's stream of small token frames goes out
+ * at about a tenth of its size, for about 100 KiB of compressor per open window. The systems' link is not compressed:
+ * a system mostly runs on the hub's own computer, where it would cost CPU and save nothing.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -129,6 +132,7 @@ export class HttpFront {
     const ui = options.ui;
     const browser = upgradeHandler(options.web, {
       heartbeat: options.heartbeat, clock: options.clock, closeAt: (req) => this.#closeAt(req), maxPayload: options.maxMessage.browser,
+      perMessageDeflate: true, // @ayepi/node 0.11.1+
       // a window from an app this hub no longer speaks to reloads instead of opening a socket it would misread
       ...(ui === undefined ? {} : { admit: (req: Request) => Promise.resolve(requestVerdict(ui, new URL(req.url).searchParams.get('ui')) !== 'reload-needed') }),
     });
