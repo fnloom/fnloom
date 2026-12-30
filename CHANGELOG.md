@@ -11,7 +11,8 @@ same version.
   when it signed in and was last seen, **Sign out** for one, or **Sign out all other devices**. Phones signed in with a
   link are listed too.
 - **`fnloom reset-password`** sets a lost password from the hub's data folder (the owner's, or `--email` someone's),
-  signs that account's devices out and updates `admin.json`. The sign-in page points to it after a refused password.
+  signs that account's devices out and updates `admin.json`. A running hub closes their open windows' live updates
+  within about 15 seconds. The sign-in page points to it after a refused password.
 - The admin made from `FNLOOM_ADMIN_EMAIL` / `FNLOOM_ADMIN_PASSWORD` no longer leaves an unused sign-in behind.
 - A new auditable event, `auth.password-changed`, and the hub event `hub/person.password_changed`; `hub/access.ended`
   says when a sign-in ended because of a new password or another device.

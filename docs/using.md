@@ -1064,7 +1064,9 @@ echo 'my new password' | fnloom reset-password --password -   # one you choose, 
 ```
 
 It finds the hub's data the way `fnloom start` does (`--data <dir>`, else `FNLOOM_DATA`, else `~/.fnloom`), works
-whether or not the hub is running, signs out every device the person was signed in on, and updates `admin.json` when
+whether or not the hub is running, signs out every device the person was signed in on (with the hub running, each
+device's next step asks it to sign in again, and a window left open stops getting live updates within about 15
+seconds), and updates `admin.json` when
 the account is the one saved there. A turned-off account stays off. A hub run without the `fnloom` command (in a
 container) has the same as a one-shot of the hub's own entry, beside `migrate --exit`: `reset-password [--email <email>]`,
 with the new password on stdin.

@@ -5,7 +5,9 @@
  * email names someone; their password is set (made, for someone who had none, such as an owner who signed in through a
  * provider), every sign-in of theirs ends, and the admin account `fnloom start` keeps for the command line follows
  * (`api/saved-admin.ts`). A person turned off stays off. It works while the hub runs: each of its calls reads the
- * sign-in again, so the person's devices are signed out at their next call.
+ * sign-in again, so the person's devices are signed out at their next call. Nothing the running hub hears is published
+ * from here (this process is no hub), so their open windows' live events end at the hub's next check of its sockets'
+ * sign-ins instead (`BusEventRelay.sweep`, every `SWEEP_EVERY`).
  */
 import { existsSync } from 'node:fs';
 import type { Logger } from '@ayepi/log';

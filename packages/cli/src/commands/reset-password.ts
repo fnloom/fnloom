@@ -3,7 +3,8 @@
  * data folder with no sign-in (whoever has the data folder can read everything in it anyway). The hub's owner unless
  * `--email` names someone else. The new password is made and printed, or read from stdin's first line with
  * `--password -`; every device the person was signed in on is signed out, and `admin.json` (the account `harness
- * start` keeps for the command line) follows. It works whether or not the hub is running.
+ * start` keeps for the command line) follows. It works whether or not the hub is running: a running hub closes the
+ * person's open live-event sockets at its next check of their sign-ins (within about 15 seconds).
  */
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
