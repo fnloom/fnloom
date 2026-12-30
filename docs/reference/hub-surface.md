@@ -751,7 +751,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-441 endpoints and 4 event channels; 185 endpoints are for admins only, and 134 are also hub fns.
+443 endpoints and 4 event channels; 187 endpoints are for admins only, and 134 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1408,6 +1408,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `updateActionDone` | POST | signed in, admin | `{ id: string, skip?: boolean }` | `UpdatesView` |  | Mark a required action done, or skip one that doesn't block. |
 | `rollbackUpdate` | POST | signed in, admin | `{}` | `UpdatesView` |  | Go back to the version before (a short stop). |
 | `restoreUpdateBackup` | POST | signed in, admin | `{}` | `UpdatesView` |  | Put back the copy of the data made before the update that brought this version, and go back to the version before it (when going back alone is refused). |
+
+### `backups`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `hubBackups` | POST | signed in, admin | `{}` | `HubBackupsView` |  | The backups this hub made (newest first), the one being made, and where they go. |
+| `makeHubBackup` | POST | signed in, admin | `MakeHubBackup` | `HubBackupsView` |  | Start a backup now (one at a time); the view shows it under way. |
 
 ### `workers`
 

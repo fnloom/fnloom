@@ -7,7 +7,7 @@ summary: "system.json, building, packing and installing, from the chat with fs/i
 question: "How do I build, pack and install a system?"
 when: "When writing system.json, or building, packing or installing a system from the chat or the CLI."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.testing"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash", "fs/install_system", "fs/system_status"]
@@ -287,6 +287,8 @@ Every command, read from the CLI itself:
 | `harness update [status\|check\|install\|rollback\|restore] [--dry-run] [--allow-data]` | See, check for, install or roll back fnloom updates on a hub. |
 | `harness system check --against <version> [folder] [--json] [--strict]` | Check a system folder against a fnloom release with that release’s own checker (no hub needed). |
 | `harness updates mirror --to <folder> [--channel stable\|beta] [--platforms linux-x64,win32-x64] [--since <version>] [--from <url>]` | Copy fnloom’s update files (checked against the release keys) into a folder hubs can update from. |
+| `harness backup [--to <dir>] [--passphrase -] [--data <dir>]` | Back up the whole hub (database, keys, files, systems and their stores) while it runs, or a stopped hub’s folder with --data. |
+| `harness restore <backup folder> [--data <dir>] [--passphrase -] [--force]` | Put a backup back onto a stopped hub (what is there now is moved aside, not deleted). |
 
 `harness system new` fills the name in everywhere the template has `template`: as is in strings and paths, in camel
 case in identifiers (`templateEnv` becomes `notesDbEnv`) and Pascal case in type names (`TemplateDeps` becomes

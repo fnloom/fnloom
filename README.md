@@ -242,8 +242,8 @@ hub's tools").
 
 ### The CLI
 
-`fnloom` (from a clone, `npx harness`; the `@fnloom/cli` workspace) starts the hub, updates it, and makes, builds,
-packs and installs systems (`fnloom --help` lists every command and option):
+`fnloom` (from a clone, `npx harness`; the `@fnloom/cli` workspace) starts the hub, updates it, backs it up, and makes,
+builds, packs and installs systems (`fnloom --help` lists every command and option):
 
 ```sh
 fnloom start [--port <n>] [--data <dir>] [--root <dir>] [--systems <list>]   # the hub and default systems (docs/install.md)
@@ -260,6 +260,8 @@ fnloom test [dir] [--previews]      # run a system's tests (vitest), optionally 
 fnloom mcp <slug>                   # bridge a hub MCP to stdio (secret in FNLOOM_MCP_SECRET)
 fnloom update [status|check|install|rollback|restore]  # see, check for, install or roll back an fnloom update
 fnloom updates mirror --to <dir>    # copy checked update files into a folder hubs can update from
+fnloom backup [--to <dir>] [--passphrase -]  # back up the whole hub while it runs (--data <dir>: a stopped one)
+fnloom restore <backup folder>      # put a backup back onto a stopped hub (what was there is moved aside)
 ```
 
 Commands that talk to a hub take `--hub <url>` (or `FNLOOM_URL`) and sign in with `FNLOOM_TOKEN`, `--token -` (the
