@@ -8,8 +8,13 @@ same version.
 - **Change an api fn by asking.** `api/make_api` takes `fn`, an api fn to change, with `request` saying what to
   change: the agent sees the fn as it stands (its signature, its request and output programs as written and as code),
   writes the change through the same checks (a GET is tried) and saves it as a new version under the same name, so
-  whatever calls it keeps working and its earlier versions stay in its history. It refuses a fn that isn't an api fn,
-  one of another service than the one named, and another person's fn (unless an admin asks).
+  whatever calls it keeps working and its earlier versions stay in its history. Its service, and the person's
+  connection to it, come from the fn. It refuses a fn that isn't an api fn, one of another service than the one
+  named, and another person's fn (unless an admin asks).
+- **Only a fn's owner or an admin can save over it.** `hub/fns_save` with `replace` now refuses anyone else
+  (`not-yours`), as `hub/fns_remove` already did, for every system that saves fns (`save_api`, `make_code`, …).
+- A key-scoped fn's `connectKey` can say `{ arg, fn }`: a call that leaves `arg` out but names one of the system's
+  fns in `fn` acts through that fn's own key, which the hub sets as `arg` before the run starts.
 - **Change your password** in **Settings › Account › Password**: the current one first, then the new one. Your other
   devices are signed out; this one stays. `admin.json` follows when `fnloom start` made the account.
 - **See and sign out the devices signed in to your account** in **Settings › Account › Signed-in devices**: what each is,

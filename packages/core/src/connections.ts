@@ -53,9 +53,11 @@ export type ConnectKey = z.infer<typeof ConnectKey>;
 
 /**
  * A fn's connection key, for a key-scoped system: a fixed key (an api fn's service, from its kind's description), or the
- * arg whose value names it (a fn that takes the service to act on).
+ * arg whose value names it (a fn that takes the service to act on). With `fn`, a call that leaves `arg` out but names
+ * one of the system's fns in that arg (`make_api` changing an api fn) acts through that fn's own key, which the hub
+ * sets as `arg` before the run starts.
  */
-export const FnConnectKey = z.union([ConnectKey, z.object({ arg: LocalName })]);
+export const FnConnectKey = z.union([ConnectKey, z.object({ arg: LocalName, fn: LocalName.optional() })]);
 export type FnConnectKey = z.infer<typeof FnConnectKey>;
 
 /** A system's `connect` declaration: its page, how to connect, the per-person settings and the fns that act as the person. */

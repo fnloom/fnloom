@@ -636,8 +636,12 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     const [existing, kindRecord] = await Promise.all([deps.catalog().fn(name), deps.catalog().kind(kind.data)]);
     if (existing !== undefined && args.replace !== true) throw new RunRefused(fnError('caller', `${name} is taken: pick another name, or save over it with replace`, SAVE_FN_TAKEN));
     if (existing?.origin === 'contract') throw new RunRefused(fnError('caller', `${name} is one of ${system}'s own fns and can't be saved over`, SAVE_FN_TAKEN));
+    // saving over a fn changes it for everyone it is shared with: only its owner or an admin may (as removing it)
+    const user = ctx.request.run.user;
+    const owner = existing === undefined ? undefined : (await deps.sharing().sharing({ kind: 'fn', fn: name })).owner;
+    if (owner !== undefined && owner !== user.id && user.role !== 'admin') throw new RunRefused(fnError('caller', `${name} is not ${user.name}'s: only its owner or an admin may save over it`, 'not-yours'));
     await checkDeclared(deps, parent, { thing: 'fns', action: existing === undefined ? 'create' : 'update', kind: kind.data });
-    const person = ctx.request.run.user.id;
+    const person = user.id;
     if (kind.data === HOOK_KIND) await checkHookRules(deps, person, args.payload);
     const decl: FnDecl = {
       name: args.name, description: args.description, ...(args.instructions === undefined ? {} : { instructions: args.instructions }), kind: kind.data, payload: args.payload,
@@ -653,7 +657,7 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     const refused = report.refused[0];
     if (refused !== undefined) throw new InvalidArgs(refused.problems.join('; ') || `${name} was refused`);
     const share = args.share ?? (existing === undefined ? { visibility: 'private' as const, with: [] } : undefined);
-    if (share !== undefined) await deps.sharing().own({ kind: 'fn', fn: name }, existing === undefined ? person : (await deps.sharing().sharing({ kind: 'fn', fn: name })).owner, share);
+    if (share !== undefined) await deps.sharing().own({ kind: 'fn', fn: name }, owner ?? person, share);
     // every save is a version of the fn (`itemVersions`, written with it), numbered from 1
     const version = Math.max(1, await itemVersionCount(deps.store(), system, 'fns', name));
     ctx.undoWith({ fn: name, version, created: existing === undefined });

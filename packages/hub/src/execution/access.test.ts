@@ -17,7 +17,7 @@ const CONNECTION: UserConnection = {
 };
 
 /** A scope that hides some fns and says how per-person fns stand. */
-function scope(hidden: readonly string[], connection: (record: FnRef) => FnConnection | undefined): AccessScope {
+function scope(hidden: readonly string[], connection: (record: FnRef, args?: Json) => FnConnection | undefined): AccessScope {
   return { ...openScope(ALICE), admin: false, seesFn: (record) => !hidden.includes(record.name), mayUse: (record) => !hidden.includes(record.name), connection };
 }
 
@@ -119,6 +119,35 @@ describe('visibility at a run start', () => {
     missing = undefined;
     const { run } = await r.module.runs.start({ ...input(turn, record.name), caller: AGENT });
     expect((await r.module.runs.get(run))?.status).toBe('awaiting-approval');
+  });
+
+  it('acts through the key of a fn a call names when it leaves its key arg out (connectKey.fn), only one of its system the person sees', async () => {
+    const seen: Array<Json | undefined> = [];
+    const r = await started(scope(['cal/hidden.list'], (record, args) => { if (record.name === 'cal/make') seen.push(args); return undefined; }));
+    const make = r.catalog.add('cal', 'make', fn({ description: 'Make or change one.', args: g.obj({ request: g.text(), service: g.optional(g.text()), fn: g.optional(g.text()) }), returns: g.text(), tags: ['read'] }));
+    r.catalog.set(make.name, { decl: { ...make.decl, connectKey: { arg: 'service', fn: 'fn' } } });
+    for (const [system, local, key] of [['cal', 'tracker.issues', 'tracker'], ['cal', 'hidden.list', 'hidden'], ['fs', 'other.list', 'other']] as const) {
+      const record = r.catalog.add(system, local, listEvents);
+      r.catalog.set(record.name, { decl: { ...record.decl, connectKey: ConnectKey.parse(key) } });
+    }
+    const cal = r.connect('cal');
+    const turn = await r.turn();
+    let calls = 0;
+    const call = async (args: Json): Promise<void> => { calls += 1; await (await r.module.runs.start({ ...input(turn, make.name, args), key: `k${String(calls)}` })).settled; };
+    // its key is the named fn's own, set as the arg the run gets
+    await call({ request: 'Change it.', fn: 'cal/tracker.issues' });
+    // a key the call names is kept; a fn the person doesn't see, or another system's, gives none
+    await call({ request: 'Change it.', fn: 'cal/tracker.issues', service: 'board' });
+    await call({ request: 'Change it.', fn: 'cal/hidden.list' });
+    await call({ request: 'Change it.', fn: 'fs/other.list' });
+    // the gate is asked more than once a run: each call's args, in order
+    expect([...new Set(seen.map((args) => JSON.stringify(args)))].map((args): unknown => JSON.parse(args))).toEqual([
+      { request: 'Change it.', fn: 'cal/tracker.issues', service: 'tracker' },
+      { request: 'Change it.', fn: 'cal/tracker.issues', service: 'board' },
+      { request: 'Change it.', fn: 'cal/hidden.list' },
+      { request: 'Change it.', fn: 'fs/other.list' },
+    ]);
+    expect(cal.requests[0]?.args).toEqual({ request: 'Change it.', fn: 'cal/tracker.issues', service: 'tracker' });
   });
 
   it('never looks for a key when the call already has a connection to act as', async () => {

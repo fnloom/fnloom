@@ -115,6 +115,7 @@ async function edited(name: string, fns: MakeFns, user: UserInfo): Promise<Edite
   if (stored.kind !== API_KIND || !spec.success) {
     return `${stored.fn} is not an api fn (it is ${stored.kind === 'native' ? 'one of a system\'s own fns' : `a fn of the kind ${stored.kind}`}), so make_api can't change it: only api/request fns are changed this way.`;
   }
+  // the hub refuses the save too (hub/fns_save with replace); asked here first, so no model call is spent on a change it can't keep
   if (stored.owner !== undefined && stored.owner !== user.id && user.role !== 'admin') return `${stored.fn} is not ${user.name}'s: only its owner or an admin may change it.`;
   return { fn: QualifiedName.parse(stored.fn), description: stored.description, spec: spec.data };
 }
@@ -218,8 +219,9 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
                   return added;
                 },
               },
-              // the hub sends the person's connection to the service named in `service` (`connectKey`), so a change signs with it only when named
-              send: (service) => sendCtx(deps, ctx, service, args.service),
+              // the run's connection is the person's to the service named in `service` (`connectKey`), or, changing an api
+              // fn without naming one, to that fn's service (the hub sets it as `service`): it signs requests to that one only
+              send: (service) => sendCtx(deps, ctx, service, serviceName),
               async operations(service, query) {
                 if (service.openapi === undefined) throw new Error(`${service.label} has no OpenAPI document set.`);
                 return operationsPage(await readOperations(service.openapi, sendCtx(deps, ctx, service, undefined)), query);

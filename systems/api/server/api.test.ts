@@ -231,6 +231,24 @@ describe('make_api changing an api fn', () => {
     expect(sent.at(-1)).toMatchObject({ url: 'https://tracker.test/v1/repos/acme/web/issues?state=closed', auth: 'Bearer secret-token' });
   });
 
+  it('changed without naming its service: written for the fn\'s service, the trial GET signed with the run\'s connection to it', async () => {
+    const sent: Sent[] = [];
+    const running = await start([
+      toolCall('search', { text: 'issues' }),
+      toolCall('examples', {}),
+      toolCall('set', { draft: { name: 'open_issues', description: 'The closed issues of a repository.', request: issuesIn('closed'), sample } }),
+      toolCall('return', {}),
+      'Changed.',
+    ], sent);
+    running.hub.fns.save({ kind: API_KIND, name: 'tracker.open_issues', description: 'The open issues of a repository.', payload: encodeValue(ApiPayload, ISSUES) });
+    // the hub hands the run the person's connection to the fn's service (`connectKey.fn`), as for one named
+    const { result } = await running.call('make_api', { request: 'The closed ones instead.', fn: 'api/tracker.open_issues' }, connected('secret-token'));
+    expect(result).toMatchObject({ fn: 'api/tracker.open_issues', version: 2, preview: [{ number: 3, title: 'Old' }] });
+    expect(sent).toEqual([expect.objectContaining({ method: 'GET', url: 'https://tracker.test/v1/repos/acme/web/issues?state=closed', auth: 'Bearer secret-token' })]);
+    // make_api reads its connection key from `service`, or from the fn it changes
+    expect(api.defs.fns.make_api.connectKey).toEqual({ arg: 'service', fn: 'fn' });
+  });
+
   it('keeps the vault entries the fn declares, and a name saved without its service\'s prefix', async () => {
     const needs = [{ name: 'tracker_key', hosts: ['tracker.test'] }];
     const running = await start([

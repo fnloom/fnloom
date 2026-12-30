@@ -14085,7 +14085,8 @@ yours whose records each carry `name` (the key), `label` and `auth` (`ConnectKey
 shows a card per key on the Connections page, worked out with `keyConnectOf(label, auth)`: a per-person token or headers
 is each person's own form, and a shared one is one admin's form, shared with everyone. A fn acts through its key:
 `connectKey: { arg: 'service' }` on a fn that names the key in an arg, or `connectKey` in a kind's description (an api
-fn's service): the run gets the person's (or the shared) connection to that key, or none, and then your system says
+fn's service); `{ arg: 'service', fn: 'fn' }` also lets a call leave `service` out and name one of your fns in `fn`,
+whose own key the hub then sets as `service` (`make_api` changing an api fn): the run gets the person's (or the shared) connection to that key, or none, and then your system says
 the key needs one (fail with `code: 'not-connected'`). `connectFinish` gets the `key`; read the shared form with `credentialsFromForm(auth, form, 'any')`.
 
 **Credentials.** A form connection's `connectFinish` reads the filled form with `credentialsFromForm(auth, form)` into
@@ -25348,11 +25349,14 @@ type FnConnectAccount = {
 const, type · declared in `packages/core/src/connections.ts`
 
 A fn's connection key, for a key-scoped system: a fixed key (an api fn's service, from its kind's description), or the
-arg whose value names it (a fn that takes the service to act on).
+arg whose value names it (a fn that takes the service to act on). With `fn`, a call that leaves `arg` out but names
+one of the system's fns in that arg (`make_api` changing an api fn) acts through that fn's own key, which the hub
+sets as `arg` before the run starts.
 
 ```ts
 type FnConnectKey = ConnectKey | {
   arg: string;
+  fn?: string | undefined;
 };
 ```
 
@@ -26761,6 +26765,7 @@ type PreviewAnswer = {
       } | undefined;
       connectKey?: ConnectKey | {
         arg: string;
+        fn?: string | undefined;
       } | undefined;
       connectAccount?: {
         arg: string;
@@ -28235,6 +28240,7 @@ type FnDecl = {
   } | undefined;
   connectKey?: ConnectKey | {
     arg: string;
+    fn?: string | undefined;
   } | undefined;
   connectAccount?: {
     arg: string;
@@ -28769,6 +28775,7 @@ type Manifest = {
     } | undefined;
     connectKey?: ConnectKey | {
       arg: string;
+      fn?: string | undefined;
     } | undefined;
     connectAccount?: {
       arg: string;
@@ -29456,6 +29463,7 @@ type ManifestPatch = {
       } | undefined;
       connectKey?: ConnectKey | {
         arg: string;
+        fn?: string | undefined;
       } | undefined;
       connectAccount?: {
         arg: string;
@@ -31684,6 +31692,7 @@ type FnRecord = {
     } | undefined;
     connectKey?: ConnectKey | {
       arg: string;
+      fn?: string | undefined;
     } | undefined;
     connectAccount?: {
       arg: string;

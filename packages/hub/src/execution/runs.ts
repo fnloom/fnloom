@@ -14,7 +14,7 @@ import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
   type Session, type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
-  flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type UserConnection, type QualifiedName, qualify,
+  flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type UserConnection, QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal, limitHit, type LimitHit, type Approval,
 } from '@fnloom/core';
 import { reject as refuseAnswer } from '@ayepi/core';
@@ -381,6 +381,16 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (problem !== undefined) throw new RunRefused(fnError('caller', problem, 'vault'));
       const missing = await vault.unavailable(fn, turn.user.id);
       if (missing !== undefined) throw new RunRefused(fnError('retry', missing, 'unavailable'));
+    }
+    // a call that leaves its key arg out for a fn it names (`FnConnectKey.fn`: make_api changing an api fn) acts through
+    // that fn's own key, set as the arg, when the person sees that fn and it is the same system's
+    const keyed = fn.decl.connectKey;
+    const callArgs = input.args;
+    if (typeof keyed === 'object' && keyed.fn !== undefined && callArgs !== null && typeof callArgs === 'object' && !Array.isArray(callArgs) && callArgs[keyed.arg] === undefined) {
+      const named = QualifiedName.safeParse(callArgs[keyed.fn]);
+      const other = named.success ? await catalog.fn(named.data) : undefined;
+      const key = other?.decl.connectKey;
+      if (other !== undefined && other.system === fn.system && access.seesFn(other) && typeof key === 'string') input = { ...input, args: { ...callArgs, [keyed.arg]: key } };
     }
     const connection = access.connection(fn, input.args);
     if (connection?.state === 'missing' && !blockedCall) throw new RunRefused(fnError('retry', `${input.fn} acts as you: connect your account on the ${connection.page} page first.`, 'unavailable'));

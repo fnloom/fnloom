@@ -69,7 +69,7 @@ const MAKE_USAGE = [
   'Find the service first with api/services and name it in `service`. When none is set up, it can add one only from a base URL you give in `request` (the person\'s, or the service\'s documented one): never make up a service or its URL.',
   'Describe the request in `request`: the service or its base URL, the operation (method and path when known, from api/operations), the args, what the result should hold, and an example.',
   'Another agent writes the request, checks it (a GET is sent once to try it) and saves it as an api/request fn named for its service (such as api/github.open_issues). It reuses an api fn that already does it.',
-  'To change an api fn (another path, more fields in the result, a new arg), pass its name as `fn` and its service as `service`, and say in `request` only what to change: the agent sees the fn as it stands, and the change is saved as a new version under the same name, so whatever calls it keeps working. Keep its args unless the change needs new ones. Only api/request fns can be changed this way.',
+  'To change an api fn (another path, more fields in the result, a new arg), pass its name as `fn` and say in `request` only what to change (its service is the fn\'s own, and its trial GET uses the person\'s connection to it): the agent sees the fn as it stands, and the change is saved as a new version under the same name, so whatever calls it keeps working. Keep its args unless the change needs new ones. Only api/request fns can be changed this way.',
   'It returns `fn`, `signature`, `call` and `preview`: the preview is only the trial while writing it. To answer the person, load the saved fn and call it by name with their args; a request that changes something (anything but GET) asks the person to approve each run.',
   'A service that needs a sign-in uses the person\'s connection to it; if the result says it is not connected, tell the person to connect that service on the Connections page. Don\'t invent other steps or links.',
 ].join(' ');
@@ -178,17 +178,18 @@ const declared = system(API_SYSTEM, {
         instructions: MAKE_USAGE,
         args: g.obj({
           request: g.field(g.text({ minLength: 1 }), { docs: 'What the request does: the service or its base URL, the operation, its args, what the result holds, and an example.' }),
-          service: g.field(g.optional(serviceName()), { docs: 'The service to write it for, by name; left out, the agent picks or adds one. With `fn`, that fn\'s service.' }),
+          service: g.field(g.optional(serviceName()), { docs: 'The service to write it for, by name; left out, the agent picks or adds one. With `fn`, that fn\'s service (left out, it is taken from the fn).' }),
           fn: g.field(g.optional(g.fnName()), { docs: 'An api fn to change, by its name as your tools and search hits spell it (`api/github.open_issues`); `request` then says what to change, and a new version of it is saved under the same name.' }),
         }),
         returns: authoredFn,
         deps: { getFn: hub.fns.fns_get, saveFn: hub.fns.fns_save },
-        // GETs sent while writing act through the person's connection to the service named
-        connectKey: { arg: 'service' },
+        // GETs sent while writing act through the person's connection to the service named, or (changing an api fn
+        // without naming one) to that fn's service, which the hub then sets as `service`
+        connectKey: { arg: 'service', fn: 'fn' },
         examples: [
           { args: { request: 'The open issues of a repository: GET /repos/{owner}/{repo}/issues?state=open; args owner and repo; give each issue\'s number and title.', service: 'github' }, note: 'A GET, tried while it is written.' },
           { args: { request: 'Create an issue on https://api.github.com: POST /repos/{owner}/{repo}/issues with a JSON body of title and body; give the new issue\'s number.' }, note: 'A write, on a service the agent picks or adds: checked but not sent while written, and asks on every run.' },
-          { args: { request: 'Also give each issue\'s author login (user.login).', service: 'github', fn: 'api/github.open_issues' }, note: 'Changing an api fn saves a new version under the same name.' },
+          { args: { request: 'Also give each issue\'s author login (user.login).', fn: 'api/github.open_issues' }, note: 'Changing an api fn saves a new version under the same name.' },
         ],
         status: status('Writing a request…', 'Wrote {output.fn}', 'Writing a request failed'),
         effects: { mode: 'write', free: false, writes: [API_SERVICE_TYPE], registry: [{ thing: 'fns', action: 'create', kind: API_KIND }, { thing: 'fns', action: 'update', kind: API_KIND }] },
@@ -273,7 +274,7 @@ const declared = system(API_SYSTEM, {
           '2. Is there a saved request already? hub/fns_search with a few words of what it should get. If one fits, load it and call it by name.',
           '3. Otherwise api/make_api. Example args: {"request":"The open issues of a repository: GET /repos/{owner}/{repo}/issues?state=open; args owner and repo; give each issue\'s number and title.","service":"github"}. api/operations {"service":"github","text":"issues"} helps you find the method and path first.',
           '4. It answers with the saved fn ({"fn":"api/github.open_issues","signature":…,"preview":…}). The preview was only a trial: load the fn and call it with the person\'s values to get the real answer.',
-          '5. To change a saved request, call api/make_api with `fn` set to its name, `service` to its service and `request` saying only what to change: {"request":"Also give each issue\'s author login.","service":"github","fn":"api/github.open_issues"}. It is saved as a new version under the same name, so what calls it keeps working.',
+          '5. To change a saved request, call api/make_api with `fn` set to its name and `request` saying only what to change: {"request":"Also give each issue\'s author login.","fn":"api/github.open_issues"}. It is saved as a new version under the same name, so what calls it keeps working.',
           '',
           'Sign-ins: a service that needs one uses each person\'s own connection (or an admin\'s, shared). If a call says it is not connected, tell the person to connect that service on the Connections page; you can\'t do it for them.',
           'Requests other than GET change something on the service, so each run asks the person to approve it first. Until they approve, it has not happened.',
