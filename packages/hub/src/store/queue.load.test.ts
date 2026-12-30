@@ -9,8 +9,10 @@ import { describe, expect, it } from 'vitest';
 import { openTestStore, tempDir, testDriver, user } from './fixtures.ts';
 import type { HubQueue } from './index.ts';
 import type { SqliteStore } from './sqlite.ts';
+import { loadSize } from '../testing.ts';
 
-const ITEMS = 2_000;
+/** Items each drain delivers (`npm run test:load`; the unit run, 200). */
+const ITEMS = loadSize(2_000, 200);
 
 /** Drain a queue with `consumers` concurrent workers; returns every body each worker acked. */
 async function drain(queues: readonly HubQueue[], consumers: number, onBatch?: (batch: readonly PulledWork[]) => Promise<void>): Promise<string[]> {
@@ -95,12 +97,12 @@ describe('queue under load', () => {
     }
   }, 60_000);
 
-  it('runs a thousand jobs through the work engine, each once, eight at a time', async () => {
+  it('runs a thousand jobs (in the unit run, two hundred) through the work engine, each once, eight at a time', async () => {
     // a database's (Postgres) every poll is a round trip, and each waiting result polls the store every 250 ms (ayepi's
     // WAIT_POLL): a thousand waiters at once would fill its connections with polls, so it runs a hundred, polled as
     // often as the hub polls (FNLOOM_QUEUE_POLL), the pub/sub waking it
     const sqlite = testDriver().name === 'sqlite';
-    const jobs = sqlite ? 1_000 : 100;
+    const jobs = sqlite ? loadSize(1_000, 200) : 100;
     const pollInterval = sqlite ? 2 : 250;
     const store = await openTestStore();
     try {

@@ -4,6 +4,8 @@ node_modules/
 .types/
 dist/
 coverage/
+# Vitest blob reports (the CI test shards, merged by --merge-reports)
+.vitest/
 .harness/
 .env
 .env.local

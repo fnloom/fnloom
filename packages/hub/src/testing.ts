@@ -42,6 +42,15 @@ export async function settle(ms = 0): Promise<void> {
 }
 
 /**
+ * How big a load test (`*.load.test.ts`) makes its fixture: `full` in the `load` project (`npm run test:load`, which sets
+ * `FNLOOM_LOAD_TESTS=1`), `smoke` in the `unit` project, which runs the same file small so the code path keeps its
+ * coverage without the minutes a full fixture takes.
+ */
+export function loadSize(full: number, smoke: number): number {
+  return process.env['FNLOOM_LOAD_TESTS'] === '1' ? full : smoke;
+}
+
+/**
  * A migrated store on the test driver (`store/fixtures.ts`: SQLite's `:memory:` unless `FNLOOM_TEST_STORE_DRIVER`
  * names another a driver package registered), with no embedder tables unless `dimensions` names some.
  */

@@ -11,12 +11,13 @@ import { describe, expect, it } from 'vitest';
 import { ALICE, resourcesRig } from '../resources/testing.ts';
 import { fillContextWork } from '../store/derived.ts';
 import { openTestStore, tempDir, testDriver } from '../store/fixtures.ts';
+import { loadSize } from '../testing.ts';
 import type { Where } from '../store/index.ts';
 import { metadataHash } from './pending.ts';
 import { metadataAnswer, RuleDecider } from './testing.ts';
 
-/** Items in the table, all settled (checked, no metadata to fill): what a pass must not read. */
-const SETTLED = 10_000;
+/** Items in the table, all settled (checked, no metadata to fill): what a pass must not read (`npm run test:load`; the unit run, 500). */
+const SETTLED = loadSize(10_000, 500);
 /** The longest the event loop may be held at once by a pass or a Review read (ms); reading every item held it ~250 ms. */
 const MAX_HOLD = 80;
 

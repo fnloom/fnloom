@@ -36,6 +36,14 @@ same version.
   certificate as it is** (`trustServerCertificate: true`), which is only safe on a network you trust. Postgres and
   SQLite connections are unchanged.
 
+### Development
+
+- A test workflow runs on every push to main (`.github/workflows/test.yml`): the checks `npm run check` runs, the unit and
+  web tests in shards with their coverage floors checked on the merged result, the load tests, the update tests and the
+  desktop app's tests. A release packs and publishes nothing until it has passed on the tagged commit.
+- The load tests run at full size in a project of their own, `npm run test:load`; `npm test` and `test:full` run them with
+  a small fixture, about 140 s less in a full run.
+
 ## 0.15.0 (2026-12-24)
 
 - **A subagent starts with the fns it was named**: the fns in `hub/subagent`'s `fns` (names, not patterns; the first 12)
