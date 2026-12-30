@@ -4,7 +4,8 @@
  *
  * - **Raw content** of every resource the hub has read lives in the content store (`api`'s `ContentStore` over an
  *   ayepi `FileStore`): files under the data folder by default, or the hub's database (`FNLOOM_CONTENT_AT=database`,
- *   `SqliteFiles` in `sqlite-files.ts`, beside the store but outside `HUB_TABLES`; `openContentFiles` chooses).
+ *   `@ayepi/sqlite`'s `sqliteFiles` on the `content_blobs` table, beside the store but outside `HUB_TABLES`;
+ *   `openContentFiles` chooses).
  *   Hub resources (`hub://resources/…`: uploads, fetched pages, fn outputs) live only there; system resources keep a
  *   snapshot of what their system served, refetched when its version changes.
  * - **Forms** are made once per raw hash, kind and converter (`FormRecord`), by one job per key at a time, with the

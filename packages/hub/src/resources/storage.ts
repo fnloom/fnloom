@@ -1,15 +1,16 @@
 /**
  * The files store seam: where the hub keeps raw content and forms, chosen by `FNLOOM_CONTENT_AT`. The public
- * backends are `files` (`fsFiles`, under the data folder, the default) and `database` (`SqliteFiles`, the hub's
- * database). An extension adds another (`HubExtension.filesStores`), such as S3-compatible storage through
+ * backends are `files` (`fsFiles`, under the data folder, the default) and `database` (`@ayepi/sqlite`'s `sqliteFiles`,
+ * a table in the hub's database). An extension adds another (`HubExtension.filesStores`), such as S3-compatible storage through
  * `@ayepi/files`; it needs its capability on. Everything above it (`FileContentStore`, `mountFiles`, presigned
  * downloads with Range) takes any `FileStore`, so the choice is made here once, at boot, and nothing else changes.
  */
+import Database from 'better-sqlite3';
 import { fsFiles } from '@ayepi/files/fs';
 import type { FileStore } from '@ayepi/files';
+import { sqliteFiles } from '@ayepi/sqlite/files';
 import type { CapabilityName } from '@fnloom/core';
 import type { ResourcesEnv } from './env.ts';
-import { SqliteFiles } from './sqlite-files.ts';
 
 /** What choosing the content store needs. */
 export interface ContentFilesOptions {
@@ -41,6 +42,20 @@ export interface FilesBackend {
   open(options: ContentFilesOptions): ContentFiles;
 }
 
+/** The table the database backend keeps the bytes in: one row per key, outside `HUB_TABLES`. */
+export const CONTENT_BLOBS = 'content_blobs';
+
+/**
+ * A files store in a table of the SQLite database `file` (`:memory:` in tests), on its own connection (WAL lets it
+ * and the hub's work at once; a write waits `busyTimeout` ms for the hub's to let go). Closing it closes the connection.
+ */
+export function databaseFiles(options: { readonly file: string; readonly busyTimeout: number; readonly clock: () => number }): ContentFiles {
+  const db = new Database(options.file);
+  db.pragma(`busy_timeout = ${String(options.busyTimeout)}`);
+  if (options.file !== ':memory:') db.pragma('journal_mode = WAL');
+  return { files: sqliteFiles(db, { table: CONTENT_BLOBS, now: options.clock }), close: () => { db.close(); } };
+}
+
 /** Files under the data folder. */
 export const fsFilesBackend: FilesBackend = {
   name: 'files',
@@ -55,8 +70,7 @@ export const databaseFilesBackend: FilesBackend = {
   open: (options) => {
     const store = options.store ?? 'sqlite';
     if (store !== 'sqlite') throw new Error(`FNLOOM_CONTENT_AT=database keeps content in the hub's SQLite database, but FNLOOM_STORE=${store}: use files, or a files store an extension adds`);
-    const files = new SqliteFiles({ file: options.database, busyTimeout: options.busyTimeout, clock: options.clock });
-    return { files, close: () => { files.close(); } };
+    return databaseFiles({ file: options.database, busyTimeout: options.busyTimeout, clock: options.clock });
   },
 };
 
