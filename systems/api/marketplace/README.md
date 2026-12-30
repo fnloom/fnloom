@@ -6,6 +6,7 @@ Each service is a record with its base URL and how it signs in; people sign in p
 ## What you can ask
 
 - "Set up the Linear API and make a fn that lists my open issues."
+- "Change my open-issues fn to give each issue's assignee too." (saved as a new version of the same fn)
 - "What can the payments API do? Show its operations."
 - "Try a GET on /status of the inventory service."
 

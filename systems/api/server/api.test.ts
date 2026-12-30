@@ -6,10 +6,12 @@
  * service as the fn's connection key) and runs (sent to the service the payload names, signed with the run's
  * connection, which the trace masks; a connection given for another base URL refused; a url leaving the base URL
  * refused); `services` and `operations`; and connecting per service with a typed token, shared or per person.
+ * Changing an api fn with `make_api`'s `fn`: written, then changed into version 2 of the same fn (the agent shown it as
+ * it stands, its name kept, its history and vault needs kept, the new version run), and the fns it refuses to change.
  */
 import { ConnectKey, Json, mintId, QualifiedName, type DataRecord, type LlmForward, type RunConnection } from '@fnloom/core';
 import { API_KIND, API_SERVICE_TYPE, ApiService, type ApiFnSpec } from '../shared/services.ts';
-import { encodeValue, eventDecl, sampleArgs } from '@fnloom/sdk';
+import { encodeValue, eventDecl, hub as hubContract, sampleArgs } from '@fnloom/sdk';
 import type { HostLookup } from '@fnloom/sdk/server';
 import { examplesChecked, mockModel, testHub, toolCall, type ScriptStep, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -51,6 +53,7 @@ function services(sent: Sent[]): typeof fetch {
     const json = (status: number, value: Json) => Promise.resolve(new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } }));
     if (url === 'https://tracker.test/openapi.json') return json(200, OPENAPI);
     if (method === 'GET' && url === 'https://tracker.test/v1/repos/acme/web/issues?state=open') return json(200, [{ number: 1, title: 'Bug' }, { number: 2, title: 'Idea' }]);
+    if (method === 'GET' && url === 'https://tracker.test/v1/repos/acme/web/issues?state=closed') return json(200, [{ number: 3, title: 'Old' }]);
     if (method === 'GET' && url === 'https://tracker.test/v1/repos/acme/web') return json(200, { name: 'web', stargazers_count: 42 });
     if (method === 'POST' && url === 'https://tracker.test/v1/repos/acme/web/issues') return json(201, { number: 7 });
     if (method === 'GET' && url === 'https://board.test/api/repos/acme/web/issues?state=open') return json(200, [{ number: 9, title: 'Card' }]);
@@ -161,6 +164,114 @@ describe('make_api', () => {
     const told = running.hub.emitted('api/authoring.failed').map((emit) => emit.payload);
     expect(told).toHaveLength(1);
     expect(told[0]).toMatchObject({ request: 'Something with the tracker.', service: 'tracker', why: 'api_author stopped in the find stage without saving.' });
+  });
+});
+
+describe('make_api changing an api fn', () => {
+  /** The open-issues request with another `state` param. */
+  const issuesIn = (state: string) => ({
+    kind: 'new', type: { name: 'api/HttpRequest' },
+    value: {
+      method: 'GET',
+      url: { kind: 'template', template: '/repos/{owner}/{repo}/issues', params: { kind: 'get', path: [{ prop: 'args' }] } },
+      params: { kind: 'new', type: { name: 'list', generic: { V: { name: 'api/HttpParam' } } }, value: [{ kind: 'new', type: { name: 'api/HttpParam' }, value: { key: 'state', value: { kind: 'new', type: { name: 'text' }, value: state } } }] },
+    },
+  });
+  const sample = { owner: 'acme', repo: 'web' };
+
+  it('writes an api fn, then changes it into version 2 of the same fn: shown as it stands, its name kept, its history kept, the new version run', async () => {
+    const sent: Sent[] = [];
+    const running = await start([
+      // written
+      toolCall('search', { text: 'open issues' }),
+      toolCall('signature', API_EXAMPLES.openIssues.signature),
+      toolCall('set', { draft: { name: 'open_issues', description: 'The open issues of a repository.', request: API_EXAMPLES.openIssues.request, sample } }),
+      toolCall('return', {}),
+      'Saved api/tracker.open_issues.',
+      // changed: a reuse is refused, another name is refused, then the change is saved over it
+      toolCall('search', { text: 'issues' }),
+      toolCall('reuse', { fn: 'api/tracker.open_issues' }),
+      toolCall('examples', {}),
+      toolCall('set', { draft: { name: 'closed_issues', description: 'The closed issues of a repository.', request: issuesIn('closed'), sample } }),
+      toolCall('set', { draft: { name: 'open_issues', description: 'The closed issues of a repository.', request: issuesIn('closed'), sample } }),
+      toolCall('return', {}),
+      'Changed api/tracker.open_issues.',
+    ], sent);
+    const fake = running.hub;
+    const made = await running.call('make_api', { request: 'The open issues of a repository.', service: 'tracker' }, connected('secret-token'));
+    expect(made.result).toMatchObject({ fn: 'api/tracker.open_issues', version: 1, reused: false });
+    const asked = fake.forwards.length;
+    const { result } = await running.call('make_api', { request: 'Give the closed issues instead of the open ones.', service: 'tracker', fn: 'api/tracker.open_issues' }, connected('secret-token'));
+    expect(result).toMatchObject({ fn: 'api/tracker.open_issues', version: 2, reused: false, preview: [{ number: 3, title: 'Old' }] });
+    // one fn, two versions: the first kept in its history, the new one saved over it
+    const kept = fake.fns.kept.get('api/tracker.open_issues');
+    expect([...fake.fns.kept.keys()]).toEqual(['api/tracker.open_issues']);
+    expect(kept?.history).toHaveLength(1);
+    expect(JSON.stringify(kept?.history[0]?.payload)).toContain('"open"');
+    expect(kept?.saved).toMatchObject({ replace: true, description: 'The closed issues of a repository.', instructions: 'Last changed: Give the closed issues instead of the open ones.', tags: ['api', 'tracker'] });
+    expect(fake.emitted('api/api_fn.saved').map((emit) => emit.payload)).toEqual([
+      expect.objectContaining({ fn: 'api/tracker.open_issues', version: 1, how: 'make_api' }),
+      expect.objectContaining({ fn: 'api/tracker.open_issues', version: 2, how: 'make_api' }),
+    ]);
+    // the agent saw the fn as it stands: its name to keep, its signature, its request program as JSON and as code
+    const shown = JSON.stringify(fake.forwards[asked]?.request.messages);
+    expect(shown).toContain('Change api/tracker.open_issues');
+    expect(shown).toContain('keep its name \\"open_issues\\"');
+    expect(shown).toContain('api/tracker.open_issues(owner: text, repo: text)');
+    expect(shown).toContain('/repos/{owner}/{repo}/issues');
+    expect(shown).toContain('As code:');
+    // its service is set: the service tools are not offered
+    expect(offered(fake.forwards[asked])).toEqual(['search']);
+    // a reuse and another name were refused in words
+    expect(JSON.stringify(fake.forwards[asked + 2]?.request.messages)).toContain('You are changing api/tracker.open_issues');
+    expect(JSON.stringify(fake.forwards[asked + 4]?.request.messages)).toContain('Keep the name \\"open_issues\\"');
+    // the new version runs as the fn: the closed issues, sent to the tracker signed with the run's connection
+    const ran = await fake.run(QualifiedName.parse('api/tracker.open_issues'), sample, { kind: API_KIND, payload: kept?.saved.payload ?? null, ...connected('secret-token') });
+    expect(ran).toMatchObject({ status: 'done', result: [{ number: 3, title: 'Old' }] });
+    expect(sent.at(-1)).toMatchObject({ url: 'https://tracker.test/v1/repos/acme/web/issues?state=closed', auth: 'Bearer secret-token' });
+  });
+
+  it('keeps the vault entries the fn declares, and a name saved without its service\'s prefix', async () => {
+    const needs = [{ name: 'tracker_key', hosts: ['tracker.test'] }];
+    const running = await start([
+      toolCall('search', { text: 'issues' }),
+      toolCall('examples', {}),
+      toolCall('set', { draft: { name: 'issues', description: 'The closed issues of a repository.', request: issuesIn('closed'), sample } }),
+      toolCall('return', {}),
+      'Changed.',
+    ], []);
+    running.hub.fns.save({ kind: API_KIND, name: 'issues', description: 'The open issues of a repository.', payload: encodeValue(ApiPayload, { ...ISSUES, needs }) });
+    const { result } = await running.call('make_api', { request: 'The closed ones instead.', fn: 'api/issues' }, connected('secret-token'));
+    expect(result).toMatchObject({ fn: 'api/issues', version: 2 });
+    expect(running.hub.fns.kept.get('api/issues')?.saved.payload).toMatchObject({ service: 'tracker', needs });
+  });
+
+  it('refuses a fn that is not an api fn, one not there, another service than its own, and another person\'s', async () => {
+    const running = await start([], []);
+    const fake = running.hub;
+    fake.fns.save({ kind: 'code/program', name: 'price_with_tax', description: 'A price with tax.', payload: { args: { name: 'obj', props: {} }, returns: { name: 'num' }, program: { kind: 'new', type: { name: 'num' }, value: 1 } } });
+    fake.fns.save({ kind: API_KIND, name: 'tracker.open_issues', description: 'The open issues of a repository.', payload: encodeValue(ApiPayload, ISSUES) });
+    const failure = async (args: { request: string; fn: `${string}/${string}`; service?: string }, extra = {}) => {
+      const { outcome } = await running.run('make_api', args, extra);
+      expect(outcome).toMatchObject({ status: 'failed', error: { class: 'caller' } });
+      return JSON.stringify(outcome);
+    };
+    expect(await failure({ request: 'Round it.', fn: 'code/price_with_tax' })).toContain('code/price_with_tax is not an api fn (it is a fn of the kind code/program), so make_api can\'t change it');
+    expect(await failure({ request: 'Round it.', fn: 'api/nowhere' })).toContain('There is no fn api/nowhere to change');
+    expect(await failure({ request: 'Closed ones.', fn: 'api/tracker.open_issues', service: 'board' })).toContain('is an api fn of the tracker service, not board');
+    // another person's fn, changed by a member: refused (an admin may)
+    const inner = fake.onCall;
+    fake.onCall = async (call) => {
+      const settled = await inner(call);
+      const stored = settled.status === 'done' ? settled.result : undefined;
+      const isRecord = typeof stored === 'object' && stored !== null && !Array.isArray(stored);
+      return call.fn === hubContract.fns.fns_get.name && isRecord ? { status: 'done', result: { ...stored, owner: 'act_someone_else' } } : settled;
+    };
+    const member = { run: fake.runInfo(QualifiedName.parse('api/make_api'), { user: { ...fake.runInfo(QualifiedName.parse('api/make_api')).user, role: 'member' } }) };
+    expect(await failure({ request: 'Closed ones.', fn: 'api/tracker.open_issues' }, member)).toContain('only its owner or an admin may change it');
+    // nothing was written or saved
+    expect(fake.forwards).toEqual([]);
+    expect(fake.fns.kept.get('api/tracker.open_issues')?.version).toBe(1);
   });
 });
 

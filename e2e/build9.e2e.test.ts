@@ -4,7 +4,7 @@
  *   a local server over stdio (its tool called from chat), and one over HTTP behind a bearer token (called by hand);
  * - a code fn is written by `code/make_code` and runs;
  * - an API service added as a record of the one api instance gets an api fn written by `api/make_api` against a local
- *   JSON service, which runs;
+ *   JSON service, which runs; changed by `api/make_api` with `fn`, it runs as version 2 under the same name;
  * - with `FNLOOM_E2E_CLAUDE` (it starts one real Claude Code session, on Haiku), the claude system starts a session in
  *   a scratch folder, its tool permission shows as an approval card in the chat, and the answer goes back to Claude.
  * The local services listen on `FNLOOM_E2E_SERVICE_PORT` and the one after it.
@@ -23,8 +23,8 @@ import { admin, Approver, ask, clientInfo, SessionWatch, settings, settle, settl
 import { approvePending, goLive } from './review.ts';
 
 const TOKEN = 'e2e-bearer-token-4f2a';
-/** What an authoring fn (`make_code`, `make_api`) answers: the fn it saved. */
-const Authored = z.object({ fn: z.string() });
+/** What an authoring fn (`make_code`, `make_api`) answers: the fn it saved, and its version. */
+const Authored = z.object({ fn: z.string(), version: z.number().optional() });
 const MCP_PORT = settings.FNLOOM_E2E_SERVICE_PORT;
 const API_PORT = settings.FNLOOM_E2E_SERVICE_PORT + 1;
 const MCP = SystemName.parse('mcp');
@@ -171,7 +171,11 @@ describe('code and api fns', () => {
     const { fn } = Authored.parse(made);
     expect(fn).toMatch(/^api\/todos\./);
     expect(JSON.stringify(resultOf((await invoked(fn, { id: 12 })).run))).toContain('Todo number 12');
-  }, 3 * TURN + START);
+    // changed: a new version of the same fn, which gives what the change asked for
+    const changed = Authored.parse(resultOf((await invoked('api/make_api', { request: 'Give the todo\'s title and whether it is done: returns obj{title: text, done: bool}. Todo 7 gives {"title":"Todo number 7","done":false}.', service: 'todos', fn })).run));
+    expect(changed).toMatchObject({ fn, version: 2 });
+    expect(resultOf((await invoked(fn, { id: 12 })).run)).toMatchObject({ title: 'Todo number 12', done: false });
+  }, 5 * TURN + START);
 });
 
 describe.runIf(settings.FNLOOM_E2E_CLAUDE)('the claude system', () => {

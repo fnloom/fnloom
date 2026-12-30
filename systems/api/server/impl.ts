@@ -1,18 +1,18 @@
 /**
  * The api system's implementation, one instance that authors api fns (like `code`): the `request` kind (check,
  * describe and run through the shared program runtime and the executor), `make_api` (the authoring agent in
- * `authoring.ts`), `services`, `operations`, `test_request`, and `connect` (a person's own token or header values for a
+ * `authoring.ts`; given an api fn, it changes it into a new version), `services`, `operations`, `test_request`, and `connect` (a person's own token or header values for a
  * service, or the shared ones an admin sets for everyone). The services are records in the hub (`services.ts`), each
  * seen as the run's person sees it; api fns are the hub's; a person's credentials are the hub's secrets, sent with each
  * run that acts through a service. Every request and OpenAPI fetch goes through the service's address check (`guard.ts`).
  */
-import { KindDescription, placeholdersIn, strongerMode, VaultNeed, Json, type QualifiedName, type ResourceUri, type UserInfo } from '@fnloom/core';
+import { fnOfModelNameByRule, KindDescription, placeholdersIn, QualifiedName, strongerMode, VaultNeed, Json, type ResourceUri, type UserInfo } from '@fnloom/core';
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
-import { CallFailed, credentialsFromForm, EVENT_SHORT_TEXT_MAX, eventText, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type SystemImpl } from '@fnloom/sdk';
+import { CallFailed, credentialsFromForm, EVENT_SHORT_TEXT_MAX, eventText, sampleArgs, type Data, type Files, type FnCtx, type FnTypes, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import { authoringFailure, calleesMode, hubProgramHost, programDefaults, programKind, kindCheckLookups, ProgramError } from '@fnloom/sdk/program';
 import { AuthoringError, systemLookup, type HostLookup } from '@fnloom/sdk/server';
 import { api, HttpRequest, type ApiContract } from '../shared/index.ts';
-import { ApiAuthoring, apiAuthoring } from './authoring.ts';
+import { ApiAuthoring, apiAuthoring, editRequest, type EditedApi } from './authoring.ts';
 import { checkService, serviceList } from './config-checks.ts';
 import type { ApiSettings } from './env.ts';
 import { boundCredentials, NoCredential, prepare, RequestRefused, ResponseFailed, responseFile, send, serviceAccount, type SendCtx } from './http.ts';
@@ -93,6 +93,32 @@ function failure(error: unknown): string | undefined {
   return undefined;
 }
 
+/** The fns a run of `make_api` calls. */
+type MakeFns = FnCtx<TypesOf<ApiContract['defs']['fns']['make_api']>>['fns'];
+
+/**
+ * The api fn `make_api` was asked to change, or why it can't: only an api fn (of the `request` kind) it can see, and
+ * only its owner's or an admin's, since the change is saved over it for everyone it is shared with.
+ */
+async function edited(name: string, fns: MakeFns, user: UserInfo): Promise<EditedApi | string> {
+  // the hub reads a fn name the model wrote back at the boundary; the tools' spelling is read by the rule here too
+  const fn = QualifiedName.safeParse(name.includes('/') ? name : fnOfModelNameByRule(name) ?? name);
+  if (!fn.success) return `${name} is not an api fn's name: give it as your tools and search hits spell it (api/<service>.<name>).`;
+  let stored;
+  try {
+    stored = await fns.getFn({ fn: fn.data });
+  } catch (error) {
+    if (error instanceof CallFailed) return `There is no fn ${fn.data} to change: ${error.message}`;
+    throw error;
+  }
+  const spec = ApiFnSpec.safeParse(stored.payload);
+  if (stored.kind !== API_KIND || !spec.success) {
+    return `${stored.fn} is not an api fn (it is ${stored.kind === 'native' ? 'one of a system\'s own fns' : `a fn of the kind ${stored.kind}`}), so make_api can't change it: only api/request fns are changed this way.`;
+  }
+  if (stored.owner !== undefined && stored.owner !== user.id && user.role !== 'admin') return `${stored.fn} is not ${user.name}'s: only its owner or an admin may change it.`;
+  return { fn: QualifiedName.parse(stored.fn), description: stored.description, spec: spec.data };
+}
+
 /** How often `auth.failed` is told per person and service, and `rate_limited` per service (ms). */
 const AUTH_FAILED_EVERY = 3_600_000;
 const RATE_LIMITED_EVERY = 600_000;
@@ -166,12 +192,22 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
       make_api: {
         async run(args, ctx) {
           const services = servicesFor(ctx);
-          const given = args.service === undefined ? undefined : await services.get(args.service);
-          if (args.service !== undefined && given === undefined) return ctx.fail('caller', new NoService(args.service).message);
+          const editing = args.fn === undefined ? undefined : await edited(args.fn, ctx.fns, ctx.run.user);
+          if (typeof editing === 'string') return ctx.fail('caller', editing);
+          if (editing !== undefined && args.service !== undefined && args.service !== editing.spec.service) {
+            return ctx.fail('caller', `${editing.fn} is an api fn of the ${editing.spec.service} service, not ${args.service}: give service ${editing.spec.service}, or leave it out.`);
+          }
+          // a change is written for its fn's service
+          const serviceName = editing?.spec.service ?? args.service;
+          const given = serviceName === undefined ? undefined : await services.get(serviceName);
+          if (serviceName !== undefined && given === undefined) {
+            return ctx.fail('caller', editing === undefined ? new NoService(serviceName).message : `${editing.fn} is for the service ${serviceName}, which is gone: ${new NoService(serviceName).message}`);
+          }
           const getFn = async (fn: QualifiedName) => await ctx.fns.getFn({ fn });
           const state = new ApiAuthoring({
             host: hubProgramHost(ctx, getFn),
             service: given,
+            ...(editing === undefined ? {} : { editing }),
             deps: {
               services: {
                 find: (query) => services.find(query),
@@ -182,6 +218,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
                   return added;
                 },
               },
+              // the hub sends the person's connection to the service named in `service` (`connectKey`), so a change signs with it only when named
               send: (service) => sendCtx(deps, ctx, service, args.service),
               async operations(service, query) {
                 if (service.openapi === undefined) throw new Error(`${service.label} has no OpenAPI document set.`);
@@ -190,22 +227,30 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
               getFn,
               async saveFn(save) {
                 const saved = await ctx.fns.saveFn({
-                  kind: API_KIND, name: save.name, description: save.description, instructions: `Asked for: ${args.request}`, payload: save.payload,
-                  examples: save.examples, tags: ['api', save.service],
+                  kind: API_KIND, name: save.name, description: save.description, instructions: `${editing === undefined ? 'Asked for' : 'Last changed'}: ${args.request}`, payload: save.payload,
+                  examples: save.examples, tags: ['api', save.service], ...(save.replace ? { replace: true } : {}),
                 });
                 await ctx.emit('api_fn.saved', { fn: saved.fn, service: save.service, version: saved.version, how: 'make_api', by: ctx.run.user.id });
                 return { fn: saved.fn, version: saved.version };
               },
             },
           });
+          let request = args.request;
+          if (editing !== undefined) {
+            // the fn being changed: its programs' types bound and the fns they call loaded, so the agent edits it as it stands
+            const { spec } = editing;
+            await state.preload({ types: [spec.args, spec.returns, ...(spec.responseType === undefined ? [] : [spec.responseType])], programs: [spec.request, ...(spec.output === undefined ? [] : [spec.output])] });
+            request = editRequest(args.request, state);
+          }
           try {
-            const { result } = await apiAuthoring.run(await ctx.ai(), args.request, state);
-            ctx.log.info('api.authored', { fn: result.fn, reused: result.reused, service: state.service?.name ?? null });
+            const { result } = await apiAuthoring.run(await ctx.ai(), request, state);
+            ctx.log.info('api.authored', { fn: result.fn, reused: result.reused, edited: editing !== undefined, service: state.service?.name ?? null });
             return ctx.done(result);
           } catch (error) {
             if (!(error instanceof AuthoringError)) throw error;
             const why = authoringFailure(error);
             await ctx.emit('authoring.failed', { run: ctx.run.id, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }), why: eventText(why), ...(given === undefined ? {} : { service: given.name }) });
+            if (editing !== undefined) return ctx.fail('caller', `${editing.fn} was not changed: ${why} Say more exactly what to change.`);
             return ctx.fail('caller', `No api fn was written: ${why} Say more exactly which service, which operation and what the result holds.`);
           }
         },

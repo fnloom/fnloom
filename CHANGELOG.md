@@ -5,6 +5,11 @@ same version.
 
 ## Unreleased
 
+- **Change an api fn by asking.** `api/make_api` takes `fn`, an api fn to change, with `request` saying what to
+  change: the agent sees the fn as it stands (its signature, its request and output programs as written and as code),
+  writes the change through the same checks (a GET is tried) and saves it as a new version under the same name, so
+  whatever calls it keeps working and its earlier versions stay in its history. It refuses a fn that isn't an api fn,
+  one of another service than the one named, and another person's fn (unless an admin asks).
 - **Change your password** in **Settings › Account › Password**: the current one first, then the new one. Your other
   devices are signed out; this one stays. `admin.json` follows when `fnloom start` made the account.
 - **See and sign out the devices signed in to your account** in **Settings › Account › Signed-in devices**: what each is,
