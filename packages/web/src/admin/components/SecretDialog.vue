@@ -7,7 +7,9 @@
 import { ref, watch } from 'vue';
 import { UiBanner, UiButton, UiDialog, UiIconButton, copyText } from '../../ui/index.ts';
 
-const props = withDefaults(defineProps<{ secret: string; title: string; lost?: string }>(), { lost: 'If it is lost, rotate the secret to make a new one.' });
+const props = withDefaults(defineProps<{ secret: string; title: string; lost?: string; description?: string }>(), {
+  lost: 'If it is lost, rotate the secret to make a new one.', description: 'Give it to the MCP client. The hub keeps only a fingerprint of it.',
+});
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{ copied: [] }>();
 const shown = ref(false);
@@ -19,7 +21,7 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="title" description="Give it to the MCP client. The hub keeps only a fingerprint of it." width="520px">
+  <UiDialog v-model:open="open" :title="title" :description="description" width="520px">
     <div class="secret" data-testid="secret-dialog">
       <div class="value">
         <code data-testid="secret-value">{{ shown ? secret : '•'.repeat(Math.min(32, secret.length)) }}</code>

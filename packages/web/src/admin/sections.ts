@@ -6,7 +6,7 @@ import { SYSTEM_PART_SECTIONS } from '@fnloom/core';
 import { z } from 'zod';
 
 /** The admin sections, in the order the admin nav lists them. */
-export const AdminSection = z.enum(['systems', 'fns', 'graph', 'models', 'limits', 'people', 'policies', 'actor-settings', 'chat-settings', 'runs', 'model-calls', 'workers', 'events', 'event-log', 'listeners', 'event-settings', 'mcps', 'vault']);
+export const AdminSection = z.enum(['systems', 'fns', 'graph', 'models', 'limits', 'people', 'policies', 'actor-settings', 'chat-settings', 'runs', 'model-calls', 'workers', 'events', 'event-log', 'listeners', 'webhooks', 'event-settings', 'mcps', 'vault']);
 export type AdminSection = z.infer<typeof AdminSection>;
 
 /** A fn's tabs, on its page (`?tab=`) and in the fn modal (`?fnTab=`): everything about it, for an agent what is injected into it, and for the plan agent its settings. */

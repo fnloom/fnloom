@@ -2,7 +2,8 @@
 /**
  * Admin › Events › Settings (`/admin/events/settings`): the hub's events settings. Who may make hooks (everyone,
  * admins, or the members of some groups), which reactions people who aren't admins may use (the hook builder offers
- * only those, and the hub refuses a hook with any other when it is saved), each person's daily caps, how deep a
+ * only those, and the hub refuses a hook with any other when it is saved), who may make inbound webhooks of their own
+ * (admins only by default), each person's daily caps, how deep a
  * cause chain may go before hooks stop firing on it, whether a cloud embedder may embed personal events, and
  * "Pause all hooks".
  */
@@ -31,16 +32,20 @@ interface Draft {
   maxDepth: string;
   embedPersonalInCloud: boolean;
   pauseHooks: boolean;
+  webhooksWho: 'everyone' | 'admins' | 'groups';
+  webhooksGroups: string;
 }
 const draft = ref<Draft>(draftOf(EVENTS_HUB_DEFAULT));
 
 function draftOf(value: EventsHubSettings): Draft {
   const who = value.hooks.who;
+  const hookIns = value.webhooks?.who ?? 'admins';
   return {
     who: Array.isArray(who) ? 'groups' : who, groups: Array.isArray(who) ? who.join(', ') : '',
     presets: value.hooks.kinds === undefined ? [...HOOK_PRESETS_DEFAULT] : HOOK_PRESETS.filter((preset) => value.hooks.kinds?.includes(preset)),
     firingsPerDay: String(value.perPerson.firingsPerDay), activeHooks: String(value.perPerson.activeHooks), spendPerDay: value.perPerson.spendPerDay === undefined ? '' : String(value.perPerson.spendPerDay),
     maxDepth: String(value.maxDepth), embedPersonalInCloud: value.embedPersonalInCloud, pauseHooks: value.pauseHooks,
+    webhooksWho: Array.isArray(hookIns) ? 'groups' : hookIns, webhooksGroups: Array.isArray(hookIns) ? hookIns.join(', ') : '',
   };
 }
 
@@ -83,6 +88,8 @@ function whole(text: string, min: number, max: number, fallback: number): number
 const value = computed((): EventsHubSettings => {
   const base = loaded.value ?? EVENTS_HUB_DEFAULT;
   const groups = draft.value.groups.split(',').map((one) => one.trim()).filter((one) => one !== '');
+  const webhookGroups = draft.value.webhooksGroups.split(',').map((one) => one.trim()).filter((one) => one !== '');
+  const webhookWho = draft.value.webhooksWho === 'groups' ? (webhookGroups.length > 0 ? webhookGroups : 'admins') : draft.value.webhooksWho;
   const spend = Number(draft.value.spendPerDay);
   return {
     hooks: {
@@ -97,6 +104,8 @@ const value = computed((): EventsHubSettings => {
     maxDepth: whole(draft.value.maxDepth, 1, EVENT_MAX_DEPTH_CAP, base.maxDepth),
     embedPersonalInCloud: draft.value.embedPersonalInCloud,
     pauseHooks: draft.value.pauseHooks,
+    // admins only is the default: stored as no setting
+    ...(webhookWho === 'admins' ? {} : { webhooks: { who: webhookWho } }),
   };
 });
 
@@ -132,6 +141,12 @@ async function save(): Promise<void> {
             v-for="preset in HOOK_PRESETS" :key="preset" :model-value="draft.presets.includes(preset)" :label="PRESET_WORDS[preset].label" :description="PRESET_WORDS[preset].about"
             :data-testid="`events-preset-${preset}`" @update:model-value="setPreset(preset, $event)"
           />
+        </section>
+        <section class="card" data-testid="events-settings-webhooks">
+          <h2 class="title">Who may make webhooks</h2>
+          <UiSelect v-model="draft.webhooksWho" :options="WHO" label="Who" data-testid="events-settings-webhooks-who" />
+          <UiInput v-if="draft.webhooksWho === 'groups'" v-model="draft.webhooksGroups" label="Groups" placeholder="act_team, act_ops" hint="Group ids, separated by commas. Admins always may." />
+          <p class="note">A webhook is a secret URL an outside service calls; each call is an event only its person hears. Admins may make one for anyone. When someone may no longer make webhooks, the ones they made stop answering.</p>
         </section>
         <section class="card">
           <h2 class="title">Each person’s limits</h2>

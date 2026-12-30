@@ -43,6 +43,7 @@ import schedulePages from './schedule-pages.ts';
 import ollamaPage from './ollama-page.ts';
 import tasksPages from './tasks-pages.ts';
 import eventsPages from './events-pages.ts';
+import webhooks from './webhooks.ts';
 import chatList from './chat-list.ts';
 import chatSteady from './chat-steady.ts';
 import chatDetail from './chat-detail.ts';
@@ -138,5 +139,5 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, sourceInstances, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, recordsQuery, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill, saveWidget,
-  schedulePages, ollamaPage, tasksPages, eventsPages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, planResearch, planStaged, planKnobs, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
+  schedulePages, ollamaPage, tasksPages, eventsPages, webhooks, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, planResearch, planStaged, planKnobs, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
 ];
