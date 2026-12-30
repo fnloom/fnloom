@@ -118,6 +118,19 @@ export const syncMigrations: readonly Migration[] = [
 /** A short stable key. */
 export const keyOf = (...parts: readonly string[]): string => createHash('sha256').update(parts.join('\n')).digest('hex');
 
+/**
+ * How many rows one statement reads by id or inserts: within every engine's limit on parameters (SQL Server takes
+ * 2,100; an item row is 3).
+ */
+const ROWS_AT_ONCE = 200;
+
+/** A list in parts of `ROWS_AT_ONCE`. */
+function parts<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let at = 0; at < items.length; at += ROWS_AT_ONCE) { out.push(items.slice(at, at + ROWS_AT_ONCE)); }
+  return out;
+}
+
 /** A JSON value as kept (text on SQLite and SQL Server, an object on Postgres). */
 function parsed<T>(value: unknown): T {
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- written by this module only, as T
@@ -169,6 +182,39 @@ export class SyncRows {
 
   async removeItem(id: string): Promise<void> {
     await this.#db.deleteFrom('sync_items').where('id', '=', id).execute();
+  }
+
+  /** Item rows by id, in one read per `ROWS_AT_ONCE` ids: the ones there. */
+  async itemsById(ids: readonly string[]): Promise<Map<string, ItemRow>> {
+    const out = new Map<string, ItemRow>();
+    for (const part of parts([...new Set(ids)])) {
+      const rows = await this.#db.selectFrom('sync_items').select(['value']).where('id', 'in', part).execute();
+      for (const row of rows) {
+        const item = parsed<ItemRow>(row.value);
+        out.set(item.id, item);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * A page's writes in one transaction: its item rows put (each replaced whole: removed, then inserted together), the
+   * rows of items gone removed, and the scope's row read and replaced by `update` of it as it is now (the person may
+   * have changed its state meanwhile). Gives the scope as written, or undefined when it is gone (deleted meanwhile).
+   */
+  async commitPage(page: { readonly items: readonly ItemRow[]; readonly remove: readonly string[]; readonly scope: string; readonly update: (current: ScopeRow) => ScopeRow }): Promise<ScopeRow | undefined> {
+    return this.#db.transaction().execute(async (tx) => {
+      const gone = [...new Set([...page.items.map((item) => item.id), ...page.remove])];
+      for (const part of parts(gone)) { await tx.deleteFrom('sync_items').where('id', 'in', part).execute(); }
+      for (const part of parts(page.items)) {
+        await tx.insertInto('sync_items').values(part.map((item) => ({ id: item.id, account: item.account, value: JSON.stringify(item) }))).execute();
+      }
+      const row = await tx.selectFrom('sync_scopes').select(['value']).where('id', '=', page.scope).executeTakeFirst();
+      if (row === undefined) { return undefined; }
+      const next = page.update(parsed<ScopeRow>(row.value));
+      await tx.updateTable('sync_scopes').set({ value: JSON.stringify(next) }).where('id', '=', page.scope).execute();
+      return next;
+    });
   }
 
   /** An account's item rows after `after`, in id order, at most `limit`. */

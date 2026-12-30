@@ -27,7 +27,7 @@
  */
 import { createHash } from 'node:crypto';
 import { KindDescription, QualifiedName, type ActorId, type Json, type JsonObject, type RunConnection } from '@fnloom/core';
-import type { Data, KindFn, Own, StoredType, SystemCtx } from '../../ctx.ts';
+import type { Data, KindFn, Own, StoredRecord, StoredType, SystemCtx } from '../../ctx.ts';
 import type { AnyKindRef, AnyPageRef } from '../../refs.ts';
 import type { SystemStore } from '../../store.ts';
 import { eventRef, type EventPayloadOf } from '../../event.ts';
@@ -215,6 +215,42 @@ const MAX_BUSY_WAIT = 3_600_000;
 const STARTED_FOR = 15 * 60_000;
 /** How long after a pass with more to read the scope is due again (10 s). */
 const MORE_SOON = 10_000;
+
+/** What a page did, and what the store should keep of it (`SyncRows.commitPage`). */
+interface PageDone {
+  added: number;
+  changed: number;
+  removed: number;
+  /** How the scope's item count and bytes move. */
+  items: number;
+  bytes: number;
+  /** The item rows to put, and the ids of those to remove. */
+  readonly rows: ItemRow[];
+  readonly dropped: string[];
+  /** The first save the hub refused (after the rest of the page was done). */
+  failed?: Error;
+}
+
+/** One item of a page, as the page means to write it. */
+interface ItemPlan {
+  readonly item: SyncItem;
+  /** Its item row's id. */
+  readonly id: string;
+  readonly had: ItemRow | undefined;
+  readonly value: JsonObject;
+  readonly hash: string;
+  readonly bytes: number;
+  /** It is new, or changed, or was frozen: its record is saved. */
+  readonly write: boolean;
+  /** Its record once saved. */
+  record?: string;
+}
+
+/** A record's value as an object, or undefined (gone, or not an object). */
+function objectOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record's value is a JSON object (the system's record shape)
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;
+}
 
 /** The sync engine of one system. */
 export class SyncEngine<C> {
@@ -518,18 +554,6 @@ export class SyncEngine<C> {
     }
   }
 
-  /** A record's value as stored, or undefined (gone, or unreadable). */
-  async #valueOf(data: Data, record: string): Promise<Readonly<Record<string, unknown>> | undefined> {
-    try {
-      const existing = await data.get(this.#o.type, record);
-      const value: unknown = existing?.value;
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record's value is a JSON object (the system's record shape)
-      return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   /** Tell the system of an item a pass wrote or took out (`onItem`); never fails the pass. */
   async #told(change: SyncItemChange): Promise<void> {
     const ctx = this.#ctx;
@@ -580,31 +604,42 @@ export class SyncEngine<C> {
           await this.#emit('sync.restarted', { ...words, why: 'the service no longer knew its cursor (it had expired)' });
           continue;
         }
-        // "how far back" 0 is everything: no item is too old
-        const from = row.settings.backDays === 0 ? undefined : now - row.settings.backDays * 86_400_000;
-        for (const item of page.items) {
-          read += 1;
-          const wrote = await this.#upsert(rows, row, item, from);
-          if (wrote !== false) { written += 1; }
-          if (wrote === 'added') { added += 1; } else if (wrote === 'changed') { changed += 1; }
-        }
-        for (const id of page.removed ?? []) {
-          if (await this.#drop(rows, row, id)) { removed += 1; }
-        }
-        row = (await rows.scope(row.id)) ?? row;
-        const copied = (row.copied ?? 0) + (row.phase === 'full' ? page.items.length : 0);
-        if (page.cursor !== undefined) {
-          const finishing = row.phase === 'full';
-          if (finishing && row.reconcile === true) { removed += await this.#reconcile(rows, row); }
-          row = { ...(await rows.scope(row.id)) ?? row, phase: 'delta', position: page.cursor, reconcile: undefined, copied: undefined, backlog: 0, ...(finishing ? { cursorAt: now } : {}) };
+        if (page.cursor === undefined && page.next === undefined) { throw new Error(`${this.#o.words.service} gave a page with neither a next page nor a cursor.`); }
+        // the page's items and removals: read, written to the hub and kept in the store a page at a time
+        const done = await this.#page(rows, row, page, now);
+        read += page.items.length;
+        written += done.added + done.changed;
+        added += done.added;
+        changed += done.changed;
+        removed += done.removed;
+        const phase = row.phase;
+        const finishing = page.cursor !== undefined && phase === 'full';
+        const reconcile = finishing && row.reconcile === true;
+        const counted = (current: ScopeRow): ScopeRow => ({ ...current, items: Math.max(0, current.items + done.items), bytes: Math.max(0, current.bytes + done.bytes) });
+        // the scope moves on in the same transaction as the page's rows, unless a reconcile comes between
+        const committed = await rows.commitPage({
+          items: done.rows, remove: done.dropped, scope: row.id,
+          update: (current) => {
+            const next = counted(current);
+            // a page with a refused save is read again: its saved items are unchanged then, and not written twice
+            if (done.failed !== undefined) { return next; }
+            if (page.cursor !== undefined) {
+              return reconcile ? next : { ...next, phase: 'delta', position: page.cursor, reconcile: undefined, copied: undefined, backlog: 0, ...(finishing ? { cursorAt: now } : {}) };
+            }
+            const copied = (next.copied ?? 0) + (phase === 'full' ? page.items.length : 0);
+            const backlog = page.estimate === undefined ? undefined : Math.max(0, page.estimate - copied);
+            return { ...next, position: page.next, ...(phase === 'full' ? { copied, backlog } : {}) };
+          },
+        });
+        row = committed ?? row;
+        // a save the hub refused fails the pass once the page's other items are kept, so none is copied twice
+        if (done.failed !== undefined) { throw done.failed; }
+        if (reconcile && page.cursor !== undefined) {
+          removed += await this.#reconcile(rows, row);
+          row = { ...(await rows.scope(row.id)) ?? row, phase: 'delta', position: page.cursor, reconcile: undefined, copied: undefined, backlog: 0, cursorAt: now };
           await rows.putScope(row);
-          break;
         }
-        if (page.next === undefined) { throw new Error(`${this.#o.words.service} gave a page with neither a next page nor a cursor.`); }
-        const backlog = page.estimate === undefined ? undefined : Math.max(0, page.estimate - copied);
-        row = { ...row, position: page.next, ...(row.phase === 'full' ? { copied, backlog } : {}) };
-        await rows.putScope(row);
-        if (read >= budget) { break; }
+        if (page.cursor !== undefined || read >= budget) { break; }
       }
       const more = row.phase === 'full' || read >= budget;
       await rows.putScope({ ...row, lastOk: now, lastTry: now, nextDue: more ? now + MORE_SOON : now + this.#every(row), started: undefined, error: undefined, errorAt: undefined, busy: undefined });
@@ -627,39 +662,108 @@ export class SyncEngine<C> {
     }
   }
 
-  /** Write an item's record (a new one, or the one it has, keeping `ext`); false when nothing changed. */
-  async #upsert(rows: SyncRows, scope: ScopeRow, item: SyncItem, from: number | undefined): Promise<'added' | 'changed' | false> {
-    const id = keyOf(scope.account, item.id);
-    const had = await rows.item(id);
-    // an item older than the window is only kept up to date when it is in the copy already
-    if (had === undefined && from !== undefined && item.at !== undefined && item.at < from) { return false; }
-    const now = this.#clock.now();
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record's fields are JSON (the system's record shape, checked by the hub on save)
-    const fields = item.value as JsonObject;
-    const value: JsonObject = { ...fields, providerId: item.id, account: scope.accountLabel, accountId: scope.account, syncedAt: new Date(now).toISOString(), syncing: true };
-    const hash = hashOf(value);
-    const bytes = Buffer.byteLength(JSON.stringify(value));
-    const inScope = had !== undefined && had.scopes.includes(scope.scope);
-    const hadBytes = had?.bytes ?? 0;
-    const seen = { ...had?.seen, [scope.scope]: scope.pass };
-    const scopes = inScope ? had.scopes : [...had?.scopes ?? [], scope.scope];
+  /**
+   * One page's items and removals, a page at a time: the item rows read in one go, the records that changed read and
+   * saved in one batch each (`ctx.data.getMany`, `saveMany`), the system told of each, and what the store should keep
+   * handed back for one transaction (`SyncRows.commitPage`). An item that didn't change isn't written again; a save
+   * another writer moved on is read again and redone on its own. A save the hub refused is given back as `failed`,
+   * after the rest of the page, so the pass fails once what was saved is kept.
+   */
+  async #page(rows: SyncRows, scope: ScopeRow, page: SyncPage, now: number): Promise<PageDone> {
+    const done: PageDone = { added: 0, changed: 0, removed: 0, items: 0, bytes: 0, rows: [], dropped: [] };
     const data = this.#data();
-    let record = had?.record;
-    let wrote = false;
-    let before: Readonly<Record<string, unknown>> | undefined;
-    if (had === undefined || had.hash !== hash || !had.syncing) {
-      if (this.#o.onItem !== undefined && had !== undefined) { before = await this.#valueOf(data, had.record); }
-      record = await this.#write(data, had?.record, scope.owner, value);
-      wrote = true;
+    const type = this.#o.type;
+    // "how far back" 0 is everything: no item is too old
+    const from = scope.settings.backDays === 0 ? undefined : now - scope.settings.backDays * 86_400_000;
+    // an item listed twice in a page is the later listing
+    const items = [...new Map(page.items.map((item) => [item.id, item])).values()];
+    const removedIds = [...new Set(page.removed ?? [])];
+    const had = await rows.itemsById([...items.map((item) => keyOf(scope.account, item.id)), ...removedIds.map((item) => keyOf(scope.account, item))]);
+
+    // what each item would write, and whether it changed
+    const plans: ItemPlan[] = [];
+    for (const item of items) {
+      const id = keyOf(scope.account, item.id);
+      const before = had.get(id);
+      // an item older than the window is only kept up to date when it is in the copy already
+      if (before === undefined && from !== undefined && item.at !== undefined && item.at < from) { continue; }
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record's fields are JSON (the system's record shape, checked by the hub on save)
+      const fields = item.value as JsonObject;
+      const value: JsonObject = { ...fields, providerId: item.id, account: scope.accountLabel, accountId: scope.account, syncedAt: new Date(now).toISOString(), syncing: true };
+      const hash = hashOf(value);
+      plans.push({ item, id, had: before, value, hash, bytes: Buffer.byteLength(JSON.stringify(value)), write: before === undefined || before.hash !== hash || !before.syncing });
     }
-    if (record === undefined) { return false; }
-    if (wrote) { await this.#told({ kind: had === undefined ? 'added' : 'changed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item: item.id, record, before, after: value }); }
-    await rows.putItem({ id, account: scope.account, item: item.id, owner: scope.owner, record, scopes, seen, hash, bytes, syncing: true });
-    if (!inScope || hadBytes !== bytes) {
-      const current = (await rows.scope(scope.id)) ?? scope;
-      await rows.putScope({ ...current, items: current.items + (inScope ? 0 : 1), bytes: Math.max(0, current.bytes + bytes - (inScope ? hadBytes : 0)) });
+
+    // the records the changed items have, read in one go: their `ext` and version for the save, their value for `onItem`
+    const writes = plans.filter((plan) => plan.write);
+    const kept = [...new Set(writes.flatMap((plan) => (plan.had === undefined ? [] : [plan.had.record])))];
+    const existing = kept.length === 0 ? new Map<string, StoredRecord<unknown>>() : await data.getMany(type, kept);
+    const saves = writes.map((plan) => {
+      const record = plan.had === undefined ? undefined : existing.get(plan.had.record);
+      if (record === undefined) { return { value: plan.value, owner: scope.owner }; }
+      const ext = extOf(record.value);
+      return { value: ext === undefined ? plan.value : { ...plan.value, ext }, id: record.id, expect: record.version };
+    });
+    const outcomes = saves.length === 0 ? [] : await data.saveMany(type, saves);
+    for (const [index, plan] of writes.entries()) {
+      const outcome = outcomes[index];
+      let record: string | undefined;
+      try {
+        if (outcome?.ok === true) {
+          record = outcome.record.id;
+        } else if (outcome !== undefined && movedOn(outcome.refused)) {
+          // another process wrote it since it was read (an enricher, the person): read it again and keep what they wrote
+          record = await this.#write(data, plan.had?.record, scope.owner, plan.value);
+        } else {
+          throw new Error(outcome === undefined ? 'The hub gave no outcome for a save.' : outcome.refused.message);
+        }
+      } catch (error) {
+        done.failed ??= error instanceof Error ? error : new Error(String(error));
+        continue;
+      }
+      plan.record = record;
+      const before = plan.had === undefined ? undefined : objectOf(existing.get(plan.had.record)?.value);
+      await this.#told({ kind: plan.had === undefined ? 'added' : 'changed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item: plan.item.id, record, before, after: plan.value });
+      if (plan.had === undefined) { done.added += 1; } else { done.changed += 1; }
     }
-    return wrote ? (had === undefined ? 'added' : 'changed') : false;
+
+    // the item rows to keep: every one written, and every one whose scopes or last-seen pass moved
+    for (const plan of plans) {
+      const record = plan.record ?? (plan.write ? undefined : plan.had?.record);
+      if (record === undefined) { continue; }
+      const had = plan.had;
+      const inScope = had !== undefined && had.scopes.includes(scope.scope) ? had : undefined;
+      if (!plan.write && inScope !== undefined && inScope.seen[scope.scope] === scope.pass && inScope.bytes === plan.bytes) { continue; }
+      const seen = { ...had?.seen, [scope.scope]: scope.pass };
+      const scopes = inScope !== undefined ? inScope.scopes : [...had?.scopes ?? [], scope.scope];
+      done.rows.push({ id: plan.id, account: scope.account, item: plan.item.id, owner: scope.owner, record, scopes, seen, hash: plan.hash, bytes: plan.bytes, syncing: true });
+      done.items += inScope === undefined ? 1 : 0;
+      done.bytes += plan.bytes - (inScope?.bytes ?? 0);
+    }
+
+    // the items gone from the scope: out of it, and their records removed (in one go) when no other scope holds them
+    const leaving = removedIds.flatMap((item) => {
+      const row = had.get(keyOf(scope.account, item));
+      return row?.scopes.includes(scope.scope) === true ? [{ item, row }] : [];
+    });
+    if (leaving.length > 0) {
+      const values = this.#o.onItem === undefined ? new Map<string, StoredRecord<unknown>>() : await data.getMany(type, leaving.map(({ row }) => row.record));
+      const gone = leaving.filter(({ row }) => row.scopes.every((one) => one === scope.scope));
+      if (gone.length > 0) { await data.removeMany(type, gone.map(({ row }) => row.record)); }
+      for (const { item, row } of leaving) {
+        if (row.scopes.every((one) => one === scope.scope)) {
+          done.dropped.push(row.id);
+        } else {
+          const { [scope.scope]: _gone, ...seen } = row.seen;
+          done.rows.push({ ...row, scopes: row.scopes.filter((one) => one !== scope.scope), seen });
+        }
+        await this.#told({ kind: 'removed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item, record: row.record, before: objectOf(values.get(row.record)?.value) });
+        done.removed += 1;
+        done.items -= 1;
+        done.bytes -= row.bytes;
+      }
+    }
+    return done;
   }
 
   /** Save a record's value: over the one it has (keeping its `ext`, retrying when another writer moved it on), else a new one as its owner. */
@@ -681,19 +785,6 @@ export class SyncEngine<C> {
      
     const saved = await data.save(type, value, { owner: owner });
     return saved.id;
-  }
-
-  /** Take an item out of a scope; its record goes when it is in no other. False when it wasn't there. */
-  async #drop(rows: SyncRows, scope: ScopeRow, item: string): Promise<boolean> {
-    const id = keyOf(scope.account, item);
-    const had = await rows.item(id);
-    if (had?.scopes.includes(scope.scope) !== true) { return false; }
-    const before = this.#o.onItem === undefined ? undefined : await this.#valueOf(this.#data(), had.record);
-    await this.#leave(rows, had, scope.scope, 'remove');
-    await this.#told({ kind: 'removed', phase: scope.phase, owner: scope.owner, account: scope.accountLabel, accountId: scope.account, scope: { id: scope.scope, name: scope.name }, item, record: had.record, before });
-    const current = (await rows.scope(scope.id)) ?? scope;
-    await rows.putScope({ ...current, items: Math.max(0, current.items - 1), bytes: Math.max(0, current.bytes - had.bytes) });
-    return true;
   }
 
   /** An item leaves a scope: its record is removed (or frozen) when no other scope that syncs it holds it. */
