@@ -506,7 +506,8 @@ export class FakeHub {
   constructor(options: FakeHubOptions = {}) {
     this.#options = options;
     this.#config = options.config === undefined ? undefined : { value: jsonOf(options.config), version: 1 };
-    this.app = server(hubLinkSpec, [this.#implementation()], { peers: this.systems });
+    // as the hub's own link server, it drops a call's top-level keys it doesn't know (link protocol 2)
+    this.app = server(hubLinkSpec, [this.#implementation()], { peers: this.systems, unknownKeys: 'strip' });
     this.systems.onClose((peer) => { if (this.#connected?.peer === peer) { this.#connected = undefined; } });
   }
 

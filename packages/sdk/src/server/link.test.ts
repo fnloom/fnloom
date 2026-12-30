@@ -3,10 +3,13 @@ import { client, endpoint, implement, server, spec, type ClientWs } from '@ayepi
 import { Hello, hubLinkSpec, LINK_PROTOCOL, LINK_PROTOCOLS, LINK_TOLERANT_PROTOCOL, LINK_V1_HUB_BODY_KEYS, MAIN_INSTANCE, QualifiedName, StartAsOwner, SystemName, type HubLinkSpec } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { protocolHub, tolerantServes } from './link.ts';
+import { protocolHub } from './link.ts';
 
 const served = spec({ endpoints: { greet: endpoint({ body: z.object({ name: z.string() }), response: z.object({ text: z.string() }), ws: 'gr' }) } });
-const app = server(served, [implement(served).handlers({ greet: ({ data }) => ({ text: `hi ${data.name}` }) })]);
+const handlers = implement(served).handlers({ greet: ({ data }) => ({ text: `hi ${data.name}` }) });
+const app = server(served, [handlers]);
+/** What the runtime serves the hub with (`Runtime.server`): ayepi's `unknownKeys: 'strip'`. */
+const tolerant = server(served, [handlers], { unknownKeys: 'strip' });
 
 /** Send one frame to `serves` and return the frame it answers with. */
 async function answer(serves: Pick<typeof app, 'ws'>, frame: unknown): Promise<Record<string, unknown>> {
@@ -23,9 +26,10 @@ describe('the served link', () => {
     const frame = { id: '1', type: 'gr', data: { name: 'Ada', inChat: true } };
     // ayepi alone refuses it: what a system built with an older SDK answers
     expect(await answer(app, frame)).toMatchObject({ $status: 400 });
-    expect(await answer(tolerantServes(app, served), frame)).toMatchObject({ $status: 200, data: { text: 'hi Ada' } });
+    expect(await answer(app, frame)).toMatchObject({ $status: 400, $code: 'VALIDATION', data: { issues: [{ code: 'unrecognized_keys', keys: ['inChat'] }] } });
+    expect(await answer(tolerant, frame)).toMatchObject({ $status: 200, data: { text: 'hi Ada' } });
     // a call it knows whole goes as it came
-    expect(await answer(tolerantServes(app, served), { id: '2', type: 'gr', data: { name: 'Bo' } })).toMatchObject({ $status: 200, data: { text: 'hi Bo' } });
+    expect(await answer(tolerant, { id: '2', type: 'gr', data: { name: 'Bo' } })).toMatchObject({ $status: 200, data: { text: 'hi Bo' } });
     expect(LINK_PROTOCOL).toBeGreaterThanOrEqual(LINK_TOLERANT_PROTOCOL);
   });
 });

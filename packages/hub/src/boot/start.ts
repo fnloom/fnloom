@@ -75,7 +75,6 @@ import { webPlugins } from '../api/web/index.ts';
 import { MemoryEventBus } from '../bus/memory.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import { JwtSystemTokens } from '../link/tokens.ts';
-import { tolerantLinkServer } from '../link/connections.ts';
 import type { HubStore } from '../store/index.ts';
 import { parseHubSettings, type HubSettings } from './env.ts';
 import { HUB_INFO, HUB_PACKAGE_DIR } from './info.ts';
@@ -197,12 +196,15 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const hubActor = await ensureHubActor(store, clock, identity.name);
 
     // the API docs take the name the hub started with
-    const web = emptyServer({ docs: settings.httpEnv.FNLOOM_DOCS ? { info: { title: identity.name, version: identity.version } } : false, shed: {
+    // request bodies are capped as they are read: JSON at FNLOOM_MAX_BODY (as big as a browser socket's message), a
+    // multipart form at FNLOOM_MAX_UPLOAD; streamed uploads (`/_files`) check their own size
+    const web = emptyServer({ maxBody: settings.httpEnv.FNLOOM_MAX_BODY, maxForm: settings.httpEnv.FNLOOM_MAX_UPLOAD, docs: settings.httpEnv.FNLOOM_DOCS ? { info: { title: identity.name, version: identity.version } } : false, shed: {
       thresholdMs: settings.httpEnv.FNLOOM_SHED_THRESHOLD, sustainedMs: settings.httpEnv.FNLOOM_SHED_SUSTAINED, recoverMs: settings.httpEnv.FNLOOM_SHED_RECOVER,
       response: () => Response.json({ error: { code: 'OVERLOADED', message: 'the hub is busy; try again shortly' } }, { status: 503, headers: { 'retry-after': '1' } }),
     } });
     const systems = peers(systemLinkSpec);
-    const link = emptyServer({ peers: systems });
+    // a newer SDK's call with a top-level key this hub doesn't know loses the key instead of being refused (link protocol 2)
+    const link = emptyServer({ peers: systems, unknownKeys: 'strip' });
     // raw content and forms: files by default, the hub's database with FNLOOM_CONTENT_AT=database
     // or a files store an extension adds (`HubExtension.filesStores`)
     const contentFiles = openContentFiles({
@@ -590,8 +592,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // https on the port follows the admin's switch, read before the first connection
     await api.https.load();
     const front = new HttpFront({
-      // a newer SDK's call with a key this hub doesn't know loses the key instead of being refused
-      web, link: tolerantLinkServer(link), mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
+      web, link, mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
       health: {
         live: () => lc.isLive(), ready: () => lc.isReady(),
         // what an update checks before it sends people to this hub (`/readyz?handover=1`)

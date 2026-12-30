@@ -37,7 +37,7 @@ import { FileUses } from './uses.ts';
 import { openScope } from '../access/index.ts';
 import type { RawReader, RawResource } from './raw.ts';
 import { FormReader } from './reader.ts';
-import { SqliteFiles } from './sqlite-files.ts';
+import { databaseFiles } from './storage.ts';
 
 /** A presigner that writes plain URLs naming the key. */
 export const fakePresign: Presigner = {
@@ -47,7 +47,7 @@ export const fakePresign: Presigner = {
 
 /** A content store over an in-memory SQLite file store. */
 export function memoryContent(clock: () => number = () => 0): FileContentStore {
-  return new FileContentStore({ files: new SqliteFiles({ file: ':memory:', busyTimeout: 1_000, clock }), presign: fakePresign, maxUpload: 50 * 1024 * 1024, presignTtl: 60_000, clock });
+  return new FileContentStore({ files: databaseFiles({ file: ':memory:', busyTimeout: 1_000, clock }).files, presign: fakePresign, maxUpload: 50 * 1024 * 1024, presignTtl: 60_000, clock });
 }
 
 /** A system resource a `MapRawReader` serves. */

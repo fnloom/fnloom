@@ -4,7 +4,7 @@
  * system (ayepi peers). Every endpoint has a short explicit `ws` id so frames stay small. Large content never rides
  * in a frame: it moves as a `ContentRef` fetched in chunks.
  */
-import { ctx, endpoint, middleware, spec, use, type AnySpec } from '@ayepi/core';
+import { ApiError, ctx, endpoint, middleware, spec, UNRECOGNIZED_KEYS, use, ValidationError } from '@ayepi/core';
 import { telemetry } from '@ayepi/otel';
 import { z } from 'zod';
 import { LlmForward, LlmForwardChunk } from './llm.ts';
@@ -59,7 +59,8 @@ import {
  *   only the keys protocol 1 has (`fitLinkBody` over `LINK_V1_BODY_KEYS` or `LINK_V1_HUB_BODY_KEYS`) and none of
  *   the endpoints added since. Keys added deeper in a body reach it and are dropped there (its schemas strip what they
  *   don't know).
- * - `2`: both sides drop top-level keys they don't know too (`dropUnknownKeys`), so each sends the other every field;
+ * - `2`: both sides drop top-level keys they don't know too (their link servers run with ayepi's
+ *   `unknownKeys: 'strip'`), so each sends the other every field;
  *   a field added later needs no new protocol as long as a side that doesn't know it can do without it.
  */
 export const LINK_PROTOCOL = 2;
@@ -91,7 +92,7 @@ export function agreedProtocol(hello: { readonly protocol: number; readonly prot
 
 /**
  * The first link protocol whose systems and hubs drop top-level body keys they don't know instead of refusing the call
- * (`dropUnknownKeys` on both sides of the link).
+ * (ayepi's `unknownKeys: 'strip'` on both sides of the link).
  */
 export const LINK_TOLERANT_PROTOCOL = 2;
 
@@ -257,9 +258,14 @@ export function fitLinkBody(protocol: number, endpoint: string, data: unknown, k
   return { data: Object.fromEntries(Object.entries(data).filter(([key]) => known.includes(key))) };
 }
 
-/** Whether `error` is a peer refusing a call for a top-level key its endpoint doesn't know (a protocol-1 peer). */
+/**
+ * Whether `error` is a peer refusing a call for a top-level key its endpoint doesn't know (a protocol-1 peer): ayepi's
+ * `ValidationError` with an `unrecognized_keys` issue, or, from a peer built with ayepi 0.11 or older (whose refusal
+ * carries no issues), the `VALIDATION` error that names the key in its message.
+ */
 export function refusedUnknownKey(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'VALIDATION' && error.message.includes('does not belong to this endpoint');
+  if (error instanceof ValidationError) return error.issues.some((issue) => issue.code === UNRECOGNIZED_KEYS);
+  return error instanceof ApiError && error.code === 'VALIDATION' && error.message.includes('does not belong to this endpoint');
 }
 
 /** The first call from a system. A new name starts pairing; a known name gets a challenge. */
@@ -950,30 +956,3 @@ export type SystemLinkSpec = typeof systemLinkSpec;
  * failed or ran late). The hub refuses the export then, since a copy made meanwhile might not be whole.
  */
 export const EXPORT_NOT_READY = 'EXPORT_NOT_READY';
-
-/**
- * A link socket's frame fitter for the endpoints of `served`: a call frame whose body has top-level keys its endpoint
- * doesn't take comes back without them; any other frame (a raw body, an answer, another spec's endpoint) as it came.
- * ayepi refuses such a call (`key "…" does not belong to this endpoint`), so each side of the link passes what it
- * receives through this first and a field the other side added later can't break it (link protocol 2).
- */
-export function dropUnknownKeys(served: AnySpec): (raw: string) => string {
-  const keys = new Map<string, ReadonlySet<string>>();
-  const shape = (schema: unknown): string[] => (schema instanceof z.ZodObject ? Object.keys(schema.shape) : []);
-  for (const [name, def] of Object.entries(served.endpoints)) {
-    const { body, params, query, files, ws } = def.cfg;
-    if (body !== undefined && !(body instanceof z.ZodObject)) continue;
-    keys.set(ws ?? name, new Set([...shape(body), ...shape(params), ...shape(query), ...Object.keys(files ?? {})]));
-  }
-  return (raw) => {
-    let frame: unknown;
-    try { frame = JSON.parse(raw); } catch { return raw; }
-    if (typeof frame !== 'object' || frame === null || !('type' in frame) || typeof frame.type !== 'string' || 'method' in frame) return raw;
-    const known = keys.get(frame.type);
-    const data = 'data' in frame ? frame.data : undefined;
-    if (known === undefined || typeof data !== 'object' || data === null || Array.isArray(data)) return raw;
-    const entries = Object.entries(data);
-    if (entries.every(([key]) => known.has(key))) return raw;
-    return JSON.stringify({ ...frame, data: Object.fromEntries(entries.filter(([key]) => known.has(key))) });
-  };
-}

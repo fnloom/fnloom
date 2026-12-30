@@ -4,7 +4,7 @@
  * connect to it over an in-process socket and serve `systemLinkSpec`. Tests only.
  */
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
-import { client, implement, reject, server, spec, type ApiClient, type ClientWs, type Serves, type WsConn } from '@ayepi/core';
+import { client, implement, reject, server, spec, type ApiClient, type ClientWs, type Serves, type UnknownKeys, type WsConn } from '@ayepi/core';
 import { createPluginHost } from '@ayepi/plugin';
 import {
   EXPORT_NOT_READY, hubLinkSpec, type HubLinkSpec, LINK_PROTOCOL, MAIN_INSTANCE, SystemName, systemLinkSpec,
@@ -46,8 +46,11 @@ export const RIG_SETTINGS: SystemsSettings = {
 /** A launcher for rigs that never start processes. */
 const noLauncher: ProcessStarter = { launch: () => { throw new Error('the rig starts no processes'); } };
 
-/** The system side over fakes, with a running hub link server. */
-export async function linkRig(options: { publicUrl?: string; review?: Partial<SystemsSettings['review']>; link?: Partial<SystemsSettings['link']> } = {}) {
+/**
+ * The system side over fakes, with a running hub link server. `unknownKeys` is what that server does with a call's
+ * top-level keys it doesn't know: the hub's own (`'strip'`, link protocol 2), or ayepi's default (`'reject'`, a 0.11 hub).
+ */
+export async function linkRig(options: { publicUrl?: string; review?: Partial<SystemsSettings['review']>; link?: Partial<SystemsSettings['link']>; unknownKeys?: UnknownKeys } = {}) {
   const store = await testStore();
   const bus = new RecordingBus();
   const { log, records } = memoryLog();
@@ -65,7 +68,7 @@ export async function linkRig(options: { publicUrl?: string; review?: Partial<Sy
     store, bus, log, clock, settings, launcher: noLauncher, content: () => content, secrets: () => vault,
     tokens: new JwtSystemTokens({ secret: 's'.repeat(32), ttl: 60_000 }),
   });
-  const app = server(spec({ endpoints: {} }), [], { peers: systems.connections.peers });
+  const app = server(spec({ endpoints: {} }), [], { peers: systems.connections.peers, unknownKeys: options.unknownKeys ?? 'reject' });
   await createPluginHost(app).install(systems.plugin);
   return { ...systems, links: systems.connections, store, bus, log, records, time, app, content, vault };
 }
