@@ -15137,7 +15137,8 @@ const · `import { SHARED_IMPORTS } from '@fnloom/sdk/build'`
 
 The modules a bundle takes from the chat, and the key each lives under in the shared-modules global. A bundle built
 with more of them than an older app shares can't load there; the hub versions a system is built for
-(`hubRangeFor`) keep it off older hubs.
+(`hubRangeFor`) keep it off older hubs, never starting below `SHARED_IMPORTS_HUB` (sdk-version.ts). Adding a module
+here means raising `SHARED_IMPORTS_HUB` to the next minor, which `npm run release:version` then requires.
 
 ```ts
 const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync", "@fnloom/sdk/client", "@fnloom/sdk/client-ui", "@fnloom/sdk/client-ui/state", "@fnloom/core", "zod", "@aeye/gin"];
@@ -17807,7 +17808,9 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
   talk to (a hub speaks a range, so a system built with an older SDK keeps connecting for at least one release after
   the protocol changes). A running system also tells the hub which `@fnloom/sdk` built it (`SDK_VERSION`).
 - `hub`: the hub versions it is built for, a range such as `>=0.8.0 <1.0.0`; `harness system build` fills it from the
-  SDK's version when you leave it out. Update checks read it; a hub outside the range still runs the system.
+  SDK's version when you leave it out (never starting below `SHARED_IMPORTS_HUB`, the first hub that shares every
+  module a client bundle imports from the chat). Update checks read it; a hub outside the range still runs the
+  system's server, but a client bundle built against modules an older hub doesn't share won't load there.
 - `server.entry`: `server/main.ts` in source (`server/main.js` once built); `server.external`: npm packages left out of
   the bundle (native addons), by version range, which the installer installs; `server.node`: the Node versions it runs on.
 - `client.entry`: `client/index.ts`, when it has renderers.
@@ -18152,14 +18155,31 @@ system is built for from it, so the hub and its update check know which SDK buil
 const SDK_VERSION: "0.15.0";
 ```
 
+#### `SHARED_IMPORTS_HUB`
+
+const · `import { SHARED_IMPORTS_HUB } from '@fnloom/sdk'`
+
+The first hub version whose chat shares every module in `SHARED_IMPORTS` (build.ts) with system client bundles:
+0.16.0 added `@fnloom/sdk/client`, `@fnloom/sdk/client-ui`, `@fnloom/sdk/client-ui/state`, `@fnloom/core`, `zod`
+and `@aeye/gin`. A client bundle built by this SDK imports them from the chat and can't load on an older hub, so the
+hub versions a built system claims never start below this, and `npm run release:version` refuses to release the
+harness at a lower version (the change has to ship in a minor). Raise it whenever a module is added to
+`SHARED_IMPORTS`.
+
+```ts
+const SHARED_IMPORTS_HUB: "0.16.0";
+```
+
 #### `hubRangeFor`
 
 function · `import { hubRangeFor } from '@fnloom/sdk'`
 
-The hub versions a system built with this SDK is for: this SDK's minor version up to the next major (`>=0.8.0 <1.0.0`).
+The hub versions a system built with this SDK is for: this SDK's minor version up to the next major
+(`>=0.8.0 <1.0.0`), but never starting below `SHARED_IMPORTS_HUB` (`floor`), the first hub that shares the modules
+the system's client bundle imports from the chat.
 
 ```ts
-function hubRangeFor(sdk?: string): string;
+function hubRangeFor(sdk?: string, floor?: string): string;
 ```
 
 ## 32. Testing

@@ -12,7 +12,8 @@ import {
   PackageManifestError, parsePackageManifest, readPackageManifest,
 } from './package.ts';
 import { FakeHub } from './testing.ts';
-import { hubRangeFor, SDK_VERSION } from '../sdk-version.ts';
+import { SHARED_IMPORTS } from '../build.ts';
+import { hubRangeFor, SDK_VERSION, SHARED_IMPORTS_HUB } from '../sdk-version.ts';
 
 const source = SystemPackageManifest.parse({
   format: PACKAGE_FORMAT,
@@ -102,6 +103,23 @@ describe('building and packing', () => {
     // a range the author wrote is kept
     expect(builtPackageManifest({ ...source, hub: '>=0.9.0 <0.10.0' }, { server: 'server/main.js' }).hub).toBe('>=0.9.0 <0.10.0');
     expect(hubRangeFor('1.4.2-beta.1')).toBe('>=1.4.0 <2.0.0');
+  });
+
+  it('never claims a hub older than the first one that shares the modules a client bundle imports', () => {
+    // a 0.15.x hub doesn't share zod, core, gin or the client modules, so a build from this SDK must stay off it
+    expect(SHARED_IMPORTS_HUB).toBe('0.16.0');
+    expect(hubRangeFor('0.15.0')).toBe('>=0.16.0 <1.0.0');
+    expect(hubRangeFor('0.15.3-beta.1')).toBe('>=0.16.0 <1.0.0');
+    expect(hubRangeFor('0.16.2')).toBe('>=0.16.0 <1.0.0');
+    expect(hubRangeFor('0.17.0')).toBe('>=0.17.0 <1.0.0');
+    expect(hubRangeFor('1.0.0')).toBe('>=1.0.0 <2.0.0');
+    expect(hubRangeFor('0.8.0', '0.8.0')).toBe('>=0.8.0 <1.0.0');
+    // the floor's own major sets the top of the range when it is the higher one
+    expect(hubRangeFor('0.20.0', '1.2.0')).toBe('>=1.2.0 <2.0.0');
+    // the floor goes with this list: a module added here needs SHARED_IMPORTS_HUB raised to the next minor
+    expect(SHARED_IMPORTS).toEqual([
+      'vue', '@fnloom/sdk', '@fnloom/sdk/sync', '@fnloom/sdk/client', '@fnloom/sdk/client-ui', '@fnloom/sdk/client-ui/state', '@fnloom/core', 'zod', '@aeye/gin',
+    ]);
   });
 
   it('records each packed file\'s hash, and finds a missing, changed or extra file', () => {

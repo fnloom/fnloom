@@ -7,7 +7,7 @@ summary: "The client: renderers, inputs, resource views and pages: reference: cl
 question: "What are the exact signatures and options of client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf and 33 more?"
 when: "When code uses client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf and 33 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-29"
+lastModified: "2026-12-30"
 parent: "fs/authoring.client.reference"
 next: "fs/authoring.client.reference.anyviews"
 suggest: "none"
@@ -556,7 +556,8 @@ const · `import { SHARED_IMPORTS } from '@fnloom/sdk/build'`
 
 The modules a bundle takes from the chat, and the key each lives under in the shared-modules global. A bundle built
 with more of them than an older app shares can't load there; the hub versions a system is built for
-(`hubRangeFor`) keep it off older hubs.
+(`hubRangeFor`) keep it off older hubs, never starting below `SHARED_IMPORTS_HUB` (sdk-version.ts). Adding a module
+here means raising `SHARED_IMPORTS_HUB` to the next minor, which `npm run release:version` then requires.
 
 ```ts
 const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync", "@fnloom/sdk/client", "@fnloom/sdk/client-ui", "@fnloom/sdk/client-ui/state", "@fnloom/core", "zod", "@aeye/gin"];

@@ -7,7 +7,7 @@ summary: "system.json, building, packing and installing, from the chat with fs/i
 question: "How do I build, pack and install a system?"
 when: "When writing system.json, or building, packing or installing a system from the chat or the CLI."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.testing"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash", "fs/install_system", "fs/system_status"]
@@ -198,7 +198,9 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
   talk to (a hub speaks a range, so a system built with an older SDK keeps connecting for at least one release after
   the protocol changes). A running system also tells the hub which `@fnloom/sdk` built it (`SDK_VERSION`).
 - `hub`: the hub versions it is built for, a range such as `>=0.8.0 <1.0.0`; `harness system build` fills it from the
-  SDK's version when you leave it out. Update checks read it; a hub outside the range still runs the system.
+  SDK's version when you leave it out (never starting below `SHARED_IMPORTS_HUB`, the first hub that shares every
+  module a client bundle imports from the chat). Update checks read it; a hub outside the range still runs the
+  system's server, but a client bundle built against modules an older hub doesn't share won't load there.
 - `server.entry`: `server/main.ts` in source (`server/main.js` once built); `server.external`: npm packages left out of
   the bundle (native addons), by version range, which the installer installs; `server.node`: the Node versions it runs on.
 - `client.entry`: `client/index.ts`, when it has renderers.

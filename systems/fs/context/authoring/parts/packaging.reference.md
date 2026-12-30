@@ -7,7 +7,7 @@ summary: "Signatures and options for packaging: system.json, build, pack, instal
 question: "What are the exact signatures and options in the API of packaging: system.json, build, pack, install?"
 when: "When writing code for packaging: system.json, build, pack, install and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-24"
+lastModified: "2026-12-30"
 parent: "fs/authoring.packaging"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -223,12 +223,29 @@ system is built for from it, so the hub and its update check know which SDK buil
 const SDK_VERSION: "0.15.0";
 ```
 
+#### `SHARED_IMPORTS_HUB`
+
+const · `import { SHARED_IMPORTS_HUB } from '@fnloom/sdk'`
+
+The first hub version whose chat shares every module in `SHARED_IMPORTS` (build.ts) with system client bundles:
+0.16.0 added `@fnloom/sdk/client`, `@fnloom/sdk/client-ui`, `@fnloom/sdk/client-ui/state`, `@fnloom/core`, `zod`
+and `@aeye/gin`. A client bundle built by this SDK imports them from the chat and can't load on an older hub, so the
+hub versions a built system claims never start below this, and `npm run release:version` refuses to release the
+harness at a lower version (the change has to ship in a minor). Raise it whenever a module is added to
+`SHARED_IMPORTS`.
+
+```ts
+const SHARED_IMPORTS_HUB: "0.16.0";
+```
+
 #### `hubRangeFor`
 
 function · `import { hubRangeFor } from '@fnloom/sdk'`
 
-The hub versions a system built with this SDK is for: this SDK's minor version up to the next major (`>=0.8.0 <1.0.0`).
+The hub versions a system built with this SDK is for: this SDK's minor version up to the next major
+(`>=0.8.0 <1.0.0`), but never starting below `SHARED_IMPORTS_HUB` (`floor`), the first hub that shares the modules
+the system's client bundle imports from the chat.
 
 ```ts
-function hubRangeFor(sdk?: string): string;
+function hubRangeFor(sdk?: string, floor?: string): string;
 ```

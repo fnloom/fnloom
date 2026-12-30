@@ -7,11 +7,18 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { hubRangeFor, SHARED_IMPORTS_HUB } from '../../packages/sdk/src/sdk-version.ts';
 import { REPO, releaseConfig } from './config.ts';
 
 const version = process.argv[2];
 if (version === undefined || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
   console.error('usage: npm run release:version <x.y.z>');
+  process.exit(2);
+}
+// systems built by this release's SDK import modules from the chat that hubs before SHARED_IMPORTS_HUB don't share,
+// so they claim no older hub; a release below it would make its own systems refuse to run on it
+if (hubRangeFor(version, version) !== hubRangeFor(version)) {
+  console.error(`release:version: ${version} is below ${SHARED_IMPORTS_HUB}, the first hub that shares every module in SHARED_IMPORTS (packages/sdk/src/sdk-version.ts); release ${SHARED_IMPORTS_HUB} or later`);
   process.exit(2);
 }
 

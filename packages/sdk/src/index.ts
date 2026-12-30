@@ -3,7 +3,7 @@
  * anywhere (the browser included); the server runtime is in `@fnloom/sdk/server`.
  */
 /** The statuses a run ends in (and the rest), for renderers that show something only once it has finished. */
-export { SDK_VERSION, hubRangeFor } from './sdk-version.ts';
+export { SDK_VERSION, SHARED_IMPORTS_HUB, hubRangeFor } from './sdk-version.ts';
 export { ACTIVE_RUN_STATUSES, SETTLED_RUN_STATUSES, isSettled, isUnsettled, type ActiveRunStatus, type SettledRunStatus } from '@fnloom/core';
 /** Status words: core's templates, typed against a fn's args and result. */
 export { DEFAULT_STATUS, type StatusTemplates, type StatusForms, type RunPhase } from '@fnloom/core';

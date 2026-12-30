@@ -19,7 +19,8 @@ export { PREVIEW_INDEX, PreviewIndex } from './testing/shots.ts';
 /**
  * The modules a bundle takes from the chat, and the key each lives under in the shared-modules global. A bundle built
  * with more of them than an older app shares can't load there; the hub versions a system is built for
- * (`hubRangeFor`) keep it off older hubs.
+ * (`hubRangeFor`) keep it off older hubs, never starting below `SHARED_IMPORTS_HUB` (sdk-version.ts). Adding a module
+ * here means raising `SHARED_IMPORTS_HUB` to the next minor, which `npm run release:version` then requires.
  */
 export const SHARED_IMPORTS = [
   'vue', '@fnloom/sdk', '@fnloom/sdk/sync', '@fnloom/sdk/client', '@fnloom/sdk/client-ui', '@fnloom/sdk/client-ui/state', '@fnloom/core', 'zod', '@aeye/gin',
