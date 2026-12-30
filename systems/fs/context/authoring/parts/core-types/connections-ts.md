@@ -212,11 +212,14 @@ type FnConnectAccount = {
 const, type · declared in `packages/core/src/connections.ts`
 
 A fn's connection key, for a key-scoped system: a fixed key (an api fn's service, from its kind's description), or the
-arg whose value names it (a fn that takes the service to act on).
+arg whose value names it (a fn that takes the service to act on). With `fn`, a call that leaves `arg` out but names
+one of the system's fns in that arg (`make_api` changing an api fn) acts through that fn's own key, which the hub
+sets as `arg` before the run starts.
 
 ```ts
 type FnConnectKey = ConnectKey | {
   arg: string;
+  fn?: string | undefined;
 };
 ```
 

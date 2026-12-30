@@ -969,7 +969,9 @@ new system; an admin reviews it under **Admin › Systems** before it goes live.
 
 **My fns** (in the sidebar) lists the fns you saved: llm fns, code fns and api fns, each with its kind, who may use
 it and whether it can run now, and why not. A name opens the fn; **Edit** opens an llm fn's editor; **New llm fn**
-starts one. Code fns and api fns are made and changed by asking in the chat. An llm fn can use a **model category**:
+starts one. Code fns and api fns are made and changed by asking in the chat ("make my open-issues fn give the
+author too"): a change is saved as a new version of the same fn, under the same name, so whatever calls it keeps
+working and its earlier versions stay in its history. An llm fn can use a **model category**:
 the editor lists every category with the models it tries, for everyone, not only admins.
 
 ## Let outside services start your hooks (webhooks)

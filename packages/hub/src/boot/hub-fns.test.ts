@@ -910,6 +910,69 @@ describe('saved fns (build 5)', () => {
     expect(r.catalog.records.has(project)).toBe(false);
   });
 
+  it('lets a save replace a fn only for its owner or an admin, as a remove does', async () => {
+    const r = await executionRig();
+    rig = r;
+    r.catalog.add('hub', 'fns_save', fn({ description: 'hub/fns_save', args: hub.fns.fns_save.args, returns: hub.fns.fns_save.returns, undo: SavedFn, tags: ['read'] }));
+    const asker = r.catalog.add('input', 'ask', fn({ description: 'Ask.', args: g.obj({}), returns: g.bool(), tags: ['read'] }));
+    r.catalog.set(asker.name, { decl: { ...asker.decl, deps: [hub.fns.fns_save.name], effects: { registry: [{ thing: 'fns', action: 'create', kind: 'input/form' }, { thing: 'fns', action: 'update', kind: 'input/form' }] } } });
+    const project = QualifiedName.parse('input/project');
+    let owner = ALICE;
+    const declared: string[] = [];
+    registerHubFns(r.module.hubFns, {
+      store: () => r.store,
+      catalog: () => ({
+        fn: (name) => r.catalog.fn(name), fns: (filter) => r.catalog.fns(filter), availability: (name) => r.catalog.availability(name), context: (name) => r.catalog.context(name), type: () => r.catalog.type(), kind: () => r.catalog.kind(),
+        remove: () => Promise.reject(new Error('no removes here')),
+        declare: async (system, decl, by) => {
+          const name = QualifiedName.parse(`${system}/${decl.name}`);
+          declared.push(decl.description);
+          if (!r.catalog.records.has(name)) r.catalog.add(system, decl.name, fn({ description: decl.description, args: g.obj({}), returns: g.bool(), tags: ['read'] }));
+          r.catalog.set(name, { decl, origin: 'runtime', addedBy: by, updatedAt: 3 });
+          return { added: [], updated: [name], removed: [], refused: [] };
+        },
+      }),
+      views: () => new CatalogFnViews(r.catalog),
+      decider: () => decider,
+      facts: () => ({ registry: (names) => Promise.resolve(new Map(names.map((name) => [name, r.catalog.records.get(name)?.decl.effects?.registry ?? []]))) }),
+      search: () => ({ search: () => Promise.resolve([]) }),
+      sessions: () => ({ load: () => Promise.reject(new Error('no loads here')) }),
+      handlers: () => r.module.handlers,
+      access: (actor) => Promise.resolve(openScope(actor)),
+      sharing: () => ({ sharing: () => Promise.resolve({ owner, visibility: 'private', with: [] }), own: (target, by, rule) => Promise.resolve({ target, sharing: { owner: by, ...rule }, editable: true }) }),
+      fns: () => ({ search: { search: () => Promise.reject(new Error('no search')) }, examples: { sync: () => Promise.resolve(), page: () => Promise.reject(new Error('no examples')), patch: () => Promise.reject(new Error('no examples')), forPrompt: () => Promise.resolve([]) } }),
+    });
+    await r.module.start();
+    r.catalog.add('input', 'project', fn({ description: 'Asks for a project.', args: g.obj({}), returns: g.bool(), tags: ['read'] }));
+    r.catalog.set(project, { decl: { ...asker.decl, name: 'project', kind: QualifiedName.parse('input/form'), payload: { title: 'Project' }, deps: [] }, origin: 'runtime', addedBy: ALICE });
+    const input = r.connect('input');
+    const results: unknown[] = [];
+    input.behaviour.run = async (request) => {
+      const args = { kind: 'input/form', name: 'project', description: `Asks for a project (${String(results.length + 2)}).`, payload: { title: 'Project' }, replace: true };
+      results.push(await r.module.linkHandlers.call(linkPayload({ parent: request.run.id, fn: 'hub/fns_save', args, key: `save-${String(results.length)}`, handlers: [], background: false }, LinkSession.parse({ system: 'input', instance: 'main', boot: 'b' }))));
+      return { status: 'done', result: true };
+    };
+    const ask = async (role: 'admin' | 'member'): Promise<void> => {
+      const turn = await r.turn();
+      await r.store.table('turns').update(turn.id, { user: { ...turn.user, role } });
+      await (await r.module.runs.start({ fn: asker.name, args: {}, turn: turn.id, key: 'k', actor: ALICE, caller: ALICE, priority: 'interactive', background: false, handlers: [] })).settled;
+    };
+    // another person's fn, saved over by a member: refused, nothing declared
+    owner = ActorId.parse('act_someone');
+    const anyMessage: unknown = expect.stringContaining('only its owner or an admin may save over it');
+    await ask('member');
+    expect(results[0]).toMatchObject({ status: 'failed', error: { class: 'caller', code: 'not-yours', message: anyMessage } });
+    expect(declared).toEqual([]);
+    // an admin may
+    await ask('admin');
+    expect(results[1]).toMatchObject({ status: 'done', result: { fn: 'input/project', created: false } });
+    // its owner may
+    owner = ALICE;
+    await ask('member');
+    expect(results[2]).toMatchObject({ status: 'done', result: { fn: 'input/project', created: false } });
+    expect(declared).toEqual(['Asks for a project (3).', 'Asks for a project (4).']);
+  });
+
   it('lets the system of a kind remove a saved fn of it for its owner, refuses others, and undoing the run restores the version it had', async () => {
     const r = await executionRig();
     rig = r;

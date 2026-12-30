@@ -12,18 +12,21 @@
  *   method, one body slot, the output over `response`. A clean GET that calls no fn is sent with the sample args, so the
  *   agent sees the real response; any other request is prepared and shown, never sent. `test` tries other args.
  * - **return:** the clean draft is kept with `hub/fns_save` as an `api/request` fn of its service (`<service>.<name>`).
+ * - **change:** given an api fn to change (`EditedApi`), its service and signature are set from it, its programs' types
+ *   and fns are loaded, and the request shows its definition as it stands (`editRequest`); the draft keeps its name and
+ *   is saved over it with `replace`, a new version of the same fn.
  */
 import type { ExprDef, TypeDef } from '@aeye/gin';
 import { a, type Bound } from '@aeye/schema';
 import type { z } from 'zod';
-import { HarnessGrammar, type Json, QualifiedName } from '@fnloom/core';
+import { HarnessGrammar, type Json, QualifiedName, splitName } from '@fnloom/core';
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
 import { encodeValue, modelArgsOf, type Infer, type StoredFn } from '@fnloom/sdk';
 import { previewText, ProgramAuthoring, ProgramError, programTools, testTool, type ProgramHost, type ProgramSession } from '@fnloom/sdk/program';
 import { authoringAgent, authoringTool, type AuthoredFn, type ShowArgs } from '@fnloom/sdk/server';
 import { ApiPayload, HTTP_TYPES, type OperationsPage, type ServicesPage } from '../shared/index.ts';
 import { NoCredential, RequestRefused, ResponseFailed, type SendCtx } from './http.ts';
-import { checkApi, runApi, type ApiCheck } from './program.ts';
+import { checkApi, readableApi, runApi, type ApiCheck } from './program.ts';
 import { NewService } from './services.ts';
 
 /** A draft as the agent writes it. */
@@ -50,17 +53,37 @@ export interface ApiAuthoringDeps {
   /** A page of the service's operations; throws when it has no OpenAPI document. */
   operations(service: ApiService, query: { text?: string | undefined; offset?: number | undefined }): Promise<OperationsPage>;
   getFn(name: QualifiedName): Promise<Infer<typeof StoredFn>>;
-  saveFn(args: { service: string; name: string; description: string; payload: Json; examples: Array<{ args: Json; result?: Json }> }): Promise<{ fn: string; version: number }>;
+  saveFn(args: { service: string; name: string; description: string; payload: Json; examples: Array<{ args: Json; result?: Json }>; replace: boolean }): Promise<{ fn: string; version: number }>;
+}
+
+/** An api fn being changed: its name, its description and its payload. */
+export interface EditedApi {
+  readonly fn: QualifiedName;
+  readonly description: string;
+  readonly spec: ApiFnSpec;
+}
+
+/** The name a draft of this fn keeps: its local name less its service's prefix (`tracker.open_issues` → `open_issues`). */
+export function draftNameOf(edited: EditedApi): string {
+  const local = splitName(edited.fn).local;
+  const prefix = `${edited.spec.service}.`;
+  return local.startsWith(prefix) ? local.slice(prefix.length) : local;
 }
 
 /** One api authoring run's state: the service it writes for, once given, picked or added. */
 export class ApiAuthoring extends ProgramAuthoring {
   readonly deps: ApiAuthoringDeps;
+  /** The api fn being changed, if any: its service is the one written for, and its signature is declared from the start. */
+  readonly editing: EditedApi | undefined;
   #service: ApiService | undefined;
 
-  constructor(input: { host: ProgramHost; deps: ApiAuthoringDeps; service?: ApiService | undefined }) {
-    super({ host: input.host, kind: QualifiedName.parse(API_KIND), own: HTTP_TYPES.map((name) => QualifiedName.parse(`api/${name}`)), guide: API_GUIDE });
+  constructor(input: { host: ProgramHost; deps: ApiAuthoringDeps; service?: ApiService | undefined; editing?: EditedApi | undefined }) {
+    super({
+      host: input.host, kind: QualifiedName.parse(API_KIND), own: HTTP_TYPES.map((name) => QualifiedName.parse(`api/${name}`)), guide: API_GUIDE,
+      ...(input.editing === undefined ? {} : { signature: { args: input.editing.spec.args, returns: input.editing.spec.returns } }),
+    });
     this.deps = input.deps;
+    this.editing = input.editing;
     this.#service = input.service;
   }
 
@@ -170,11 +193,38 @@ function callText(fn: string, args: Json): string {
 function programsOf(draft: ApiDraft, session: Session, service: ApiService): ApiFnSpec | undefined {
   const signature = session.state.signature;
   if (signature === undefined) return undefined;
+  // a change keeps the vault entries the fn declares (the draft has no slot for them)
+  const needs = session.state.editing?.spec.needs;
   return {
     service: service.name, args: signature.args, returns: signature.returns, request: draft.request,
     ...(draft.responseType === undefined ? {} : { responseType: draft.responseType }),
     ...(draft.output === undefined ? {} : { output: draft.output }),
+    ...(needs === undefined ? {} : { needs }),
   };
+}
+
+/**
+ * The request an edit runs on: what to change, then the fn as it stands (its name to keep, its signature, which is
+ * declared, its programs as JSON to edit and as code to read). The programs' types and fns must be loaded already.
+ */
+export function editRequest(change: string, state: ApiAuthoring): string {
+  const edited = state.editing;
+  if (edited === undefined) return change;
+  const { spec } = edited;
+  const check = checkApi(state.program, spec, { readable: true });
+  const readable = readableApi(check, spec.service);
+  return [
+    change,
+    '',
+    `Change ${edited.fn}, an api fn of the ${spec.service} service, as asked above, and save it again: keep its name "${draftNameOf(edited)}" in the draft, and keep its args unless the change needs others (what calls it passes them).`,
+    `Its signature is declared: ${state.program.signature(edited.fn, spec.args, spec.returns)}. Declare it again with signature only if the change needs it.`,
+    `Its description: ${edited.description}`,
+    `Its request program: ${JSON.stringify(spec.request)}`,
+    ...(spec.responseType === undefined ? [] : [`Its responseType: ${JSON.stringify(spec.responseType)}`]),
+    ...(spec.output === undefined ? ['It has no output program: the response body is its result.'] : [`Its output program: ${JSON.stringify(spec.output)}`]),
+    ...(readable === undefined ? [] : ['As code:', readable]),
+    'Start from these programs: set the whole draft with the change made, and leave the rest as it is.',
+  ].join('\n');
 }
 
 /** Check a draft, then send it (a GET calling no fn) or prepare it, with these args. */
@@ -310,6 +360,8 @@ export const apiAuthoring = authoringAgent<ApiAuthoring, ApiDraft>({
   toolNames: { draft: 'set', save: 'return' },
   draft: { description: 'an api fn: name, description, the request program, responseType and output when needed, and sample args.', schema: draftSchema },
   async check(draft, session) {
+    const edited = session.state.editing;
+    if (edited !== undefined && draft.name !== draftNameOf(edited)) return { problems: [`Keep the name "${draftNameOf(edited)}": this changes ${edited.fn}, and what calls it calls it by that name.`] };
     const { check, problems, notes, result } = await tryDraft(draft, draft.sample, session);
     const note = [
       check?.request.code === undefined ? '' : `Request as code: ${check.request.code}`,
@@ -325,9 +377,11 @@ export const apiAuthoring = authoringAgent<ApiAuthoring, ApiDraft>({
     const spec = programsOf(draft, session, service);
     if (spec === undefined) throw new Error('Declare the signature first.');
     const preview = session.lastCheck?.preview;
+    const edited = state.editing;
     const saved = await state.deps.saveFn({
-      service: service.name, name: `${service.name}.${draft.name}`, description: draft.description, payload: encodeValue(ApiPayload, spec),
-      examples: [{ args: draft.sample, ...(preview === undefined ? {} : { result: preview }) }],
+      // a change is saved over the fn it changes, under its own name: a new version of it
+      service: service.name, name: edited === undefined ? `${service.name}.${draft.name}` : splitName(edited.fn).local, description: draft.description, payload: encodeValue(ApiPayload, spec),
+      examples: [{ args: draft.sample, ...(preview === undefined ? {} : { result: preview }) }], replace: edited !== undefined,
     });
     return {
       fn: saved.fn, version: saved.version, about: draft.description, reused: false, signature: state.program.signature(saved.fn, spec.args, spec.returns),
@@ -336,6 +390,7 @@ export const apiAuthoring = authoringAgent<ApiAuthoring, ApiDraft>({
   },
   async reuse(fn, session) {
     const state = session.state;
+    if (state.editing !== undefined) return `You are changing ${state.editing.fn}: set the changed draft and return it, instead of reusing a fn.`;
     const name = QualifiedName.safeParse(fn);
     if (!name.success || !session.disclosure.awareUnloaded('fn').concat(session.disclosure.loaded('fn')).includes(fn)) return `${fn} was not listed by search.`;
     const stored = await state.deps.getFn(name.data);

@@ -405,6 +405,7 @@ type PreviewAnswer = {
       } | undefined;
       connectKey?: ConnectKey | {
         arg: string;
+        fn?: string | undefined;
       } | undefined;
       connectAccount?: {
         arg: string;
