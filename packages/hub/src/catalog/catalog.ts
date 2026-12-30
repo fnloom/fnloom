@@ -691,12 +691,17 @@ export class StoreCatalog implements Catalog {
     };
     const body: Manifest = { ...next, ...accepted };
     const hashed: Manifest = { ...body, hash: await manifestHashOf(body) };
-    // the very same contract again (a system reconnecting, the hub starting): its rows, versions and API index are as
-    // this import would write them, so nothing is written and no one is told; an admin's Reimport (`force`) still
-    // writes everything again, as does an injected item the metadata job split before such items stayed whole
-    if (!force && previous?.hash === hashed.hash && !(await this.#splitInjected(system, accepted.context))) {
-      log.info('catalog.unchanged', { system, refused: report.refused.length });
-      return report;
+    // the very same contract again (a system reconnecting, the hub starting): when its stored rows and API index are
+    // what this import would leave (`#drift` reads them, writing nothing), nothing is written and no one is told. A row
+    // that drifted (another origin, a pending removal, a stale API index item, an injected item the metadata job split)
+    // is repaired by the full import below, which writes only what differs; an admin's Reimport (`force`) writes it all
+    if (!force && previous?.hash === hashed.hash) {
+      const drift = await this.#drift(system, accepted, declaredBy, next.groups ?? []);
+      if (drift === undefined) {
+        log.info('catalog.unchanged', { system, refused: report.refused.length });
+        return report;
+      }
+      log.info('catalog.repair', { system, drift });
     }
     // the same content as before (a reconnect with an unchanged contract) keeps the manifest the hub has: its
     // declarations' canonical text is kept by identity (`canonical.ts`), and comparing it with itself is free
@@ -814,13 +819,52 @@ export class StoreCatalog implements Catalog {
     return report;
   }
 
-  /** Whether one of a system's injected context items was split by the metadata job (it is written again, whole). */
-  async #splitInjected(system: SystemName, context: readonly ContextDecl[]): Promise<boolean> {
-    for (const decl of context) {
-      if (decl.inject === undefined) { continue; }
-      if ((await this.options.store.table('context').get(qualify(system, decl.name)))?.split?.into !== undefined) { return true; }
+  /**
+   * What an unchanged contract's import would still write, read without a transaction: the first row found that drifted
+   * from the contract (`fn shop/get: origin`), or undefined when the full import would write nothing. It checks what the
+   * full import repairs even when no declaration changed: a type's, fn's or context item's `declaredBy` (a name moved
+   * between the contract and `Manifest.runtime`), a native fn's stored declaration, a missing row, a declared item
+   * waiting on its removal, an injected item the metadata job split, and the API index items against the system's fns.
+   * Availability is not recomputed here: an unchanged contract changes none of its inputs (a system's status is
+   * `InstanceKeeper`'s to refresh, a dependency's change its own import's).
+   */
+  async #drift(system: SystemName, accepted: SectionLists, declaredBy: (section: ManifestSection, local: string) => DeclaredBy, groups: readonly ApiGroupDecl[]): Promise<string | undefined> {
+    for (const decl of accepted.types) {
+      if (this.#types.get(qualify(system, decl.name))?.declaredBy !== declaredBy('types', decl.name)) { return `type ${decl.name}: declaredBy`; }
     }
-    return false;
+    const { store } = this.options;
+    const [fnRows, contextRows] = await Promise.all([allRows(store.table('fns'), { where: { system } }), allRows(store.table('context'), { where: { system } })]);
+    const fns = new Map<string, FnRecord>(fnRows.map((row) => [row.name, row]));
+    for (const decl of accepted.fns) {
+      const existing = fns.get(qualify(system, decl.name));
+      if (existing === undefined) { return `fn ${decl.name}: missing`; }
+      if (existing.origin !== declaredBy('fns', decl.name)) { return `fn ${decl.name}: origin`; }
+      // a kind fn keeps its last description while its declaration is unchanged; a native one is its declaration
+      if (decl.kind === 'native' && !sameDecl(existing.decl, decl)) { return `fn ${decl.name}: declaration`; }
+    }
+    const context = new Map<string, ContextRecord>(contextRows.map((row) => [row.name, row]));
+    for (const decl of accepted.context) {
+      const existing = context.get(qualify(system, decl.name));
+      if (existing === undefined) { return `context ${decl.name}: missing`; }
+      if (existing.declaredBy !== declaredBy('context', decl.name)) { return `context ${decl.name}: declaredBy`; }
+      if (existing.status === 'pending_removal') { return `context ${decl.name}: pending removal`; }
+      if (existing.split?.into !== undefined && decl.inject !== undefined) { return `context ${decl.name}: split injected`; }
+    }
+    // the API index as `#writeApiIndex` would leave it: every wanted item stored with its declaration, no stale one listed
+    const own = new Set<string>(accepted.context.map((decl) => qualify(system, decl.name)));
+    const wanted = apiIndexDecls(system, fnRows.map((fn) => fn.decl), groups).filter((decl) => !own.has(qualify(system, decl.name)));
+    const wantedNames = new Set<string>(wanted.map((decl) => qualify(system, decl.name)));
+    for (const decl of wanted) {
+      const existing = context.get(qualify(system, decl.name));
+      if (existing === undefined || !sameDecl(existing.decl, decl)) { return `api index ${decl.name}`; }
+    }
+    const index = context.get(apiContextName(system));
+    if (index !== undefined && !own.has(index.name)) {
+      for (const name of [index.name, ...(index.decl.choices ?? []).map((choice) => choice.to)]) {
+        if (!wantedNames.has(name) && !own.has(name) && isApiIndexName(system, name) && context.has(name)) { return `api index ${name}: stale`; }
+      }
+    }
+    return undefined;
   }
 
   /**

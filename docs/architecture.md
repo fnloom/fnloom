@@ -416,8 +416,10 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   CPU). Long runs of store writes are paced (`store/paced.ts`): batches of about 15 ms, each its own transaction, the
   loop let run between them. Work the hub repeats is kept: declarations' canonical text (`catalog/canonical.ts`, so a
   reconnect with an unchanged contract compares almost nothing; a contract whose hash is the one stored is then taken in
-  with no write and no `catalog.changed`, logged as `catalog.unchanged`, while an admin's Reimport writes it all
-  again), each model's view (`AeyeLlm.models`), and the cells of
+  with no write and no `catalog.changed`, logged as `catalog.unchanged`, once one read of the system's fns and context
+  shows nothing drifted from it: an origin or `declaredBy` that moved, a missing row, a declared item pending removal,
+  a split injected item, an API index item out of step with the fns. A drifted row is logged as `catalog.repair` with
+  what drifted, and the import runs in full, writing only what differs; an admin's Reimport writes it all again), each model's view (`AeyeLlm.models`), and the cells of
   rows that parsed to exactly their fields (`store/codec.ts`, so reading them again skips the schema parse). Admin ›
   Workers shows both, the workers, and the queue. `npm run bench:heavy` measures each kind of heavy work in the hub and on a worker.
 
