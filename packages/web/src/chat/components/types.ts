@@ -18,7 +18,7 @@ export interface RenderView<K extends RenderKind = RenderKind> {
 }
 
 /** What a message's action bar can offer. */
-export type MessageAction = 'copy' | 'reply' | 'edit' | 'continue' | 'retry' | 'undo' | 'details' | 'tree' | 'link' | 'crawl' | 'helpful' | 'unhelpful';
+export type MessageAction = 'copy' | 'reply' | 'edit' | 'continue' | 'retry' | 'undo' | 'branch' | 'details' | 'tree' | 'link' | 'crawl' | 'helpful' | 'unhelpful';
 
 /** What the chat header's tools and overflow menu offer. */
 export type HeaderAction = 'rename' | 'tree' | 'undo' | 'settings' | 'people' | 'archive' | 'delete' | 'shortcuts' | 'debug' | 'compact';

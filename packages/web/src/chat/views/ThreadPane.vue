@@ -74,6 +74,8 @@ import { answerModelWords, chatModelWords } from '../logic/model-names.ts';
 import { chosenModel, deprecatedText } from '../logic/models.ts';
 import { failureReason, messageText, threadItems, type MentionPart } from '../logic/thread.ts';
 import { sendDraft } from '../state/send.ts';
+import type { Branched } from '../state/branch.ts';
+import type { Outcome } from '../../ui/types.ts';
 import { keptCount, type BudgetAsk } from '../state/thread.ts';
 import { CARD_FOLDS, isDiff } from '../state/card-folds.ts';
 import { fnKind } from '../state/collapse.ts';
@@ -398,7 +400,9 @@ function verbsOf(turn: TurnId | undefined): TurnVerb[] {
 }
 
 function answerActions(turn: TurnId): MessageAction[] {
-  return ['copy', 'reply', ...verbsOf(turn), 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link'];
+  // a branch is made by someone who may send here (not a viewer), from an answer that has finished
+  const branchable = thread.maySend.value && !(thread.running.value && turn === thread.lastTurn.value);
+  return ['copy', 'reply', ...verbsOf(turn), ...(branchable ? ['branch' as const] : []), 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link'];
 }
 
 function quoteOf(message: ChatMessage): { author: string; excerpt: string } | undefined {
@@ -430,6 +434,7 @@ async function act(action: MessageAction, messages: readonly ChatMessage[]): Pro
     case 'continue': await continueTurn(first.turn); return;
     case 'retry': retrying.value = first.turn; return;
     case 'undo': await undo(first.turn); return;
+    case 'branch': await branchFrom(first.id); return;
     case 'details': emit('details', first.turn); return;
     case 'tree': emit('tree', first.turn); return;
     case 'crawl': await showCrawl(first.turn); return;
@@ -453,6 +458,60 @@ async function vote(turn: TurnId | undefined, choice: 'up' | 'down'): Promise<vo
   if (!result.ok) { toasts.error("Couldn't save that", result.problem); return; }
   const used = result.value.items.length;
   toasts.ok(choice === 'up' ? 'Thanks: marked helpful' : 'Marked not helpful', used === 0 ? 'It used no context items.' : `${String(used)} context ${used === 1 ? 'item it used' : 'items it used'} ${choice === 'up' ? 'count it' : 'wait in Review'}.`);
+}
+
+// ── branches ("Branch from here") ─────────────────────────────────────────────
+
+/** The title of the chat this one was branched from, as the person may read it ("another chat" when they can't). */
+const branchOf = computed(() => record.value?.branchOf);
+const branchOfTitle = computed(() => { const from = branchOf.value; const title = from === undefined ? undefined : chat.titleOf(from); return title === undefined ? 'another chat' : `"${title}"`; });
+
+/** A branch being made: the buttons that make one wait. */
+const branching = ref(false);
+
+/** Open a new branch, saying when its first message couldn't be sent there. */
+async function openBranch(made: Outcome<Branched>, what: string): Promise<void> {
+  if (!made.ok) { toasts.error(`Couldn't ${what}`, made.problem); return; }
+  if (made.value.unsent !== undefined) { toasts.error('Branch made', made.value.unsent); } else { toasts.ok('Branch made', `"${made.value.session.title}" has the chat up to here. This chat is as it was.`); }
+  await router.push(links.session(made.value.session.id));
+}
+
+/** Branch from an answer: a new chat with everything up to and including its turn. */
+async function branchFrom(message: MessageId): Promise<void> {
+  if (branching.value) { return; }
+  branching.value = true;
+  try {
+    await openBranch(await chat.branch(props.session, message), 'branch from here');
+  } finally {
+    branching.value = false;
+  }
+}
+
+/** Send the edit in a new branch, made from before the edited message: the old answers stay here. */
+async function editInBranch(): Promise<void> {
+  const editing = composer.editing.value;
+  if (editing === undefined || branching.value) { return; }
+  confirmingEdit.value = false;
+  branching.value = true;
+  try {
+    await openBranch(await chat.branchEdit(props.session, thread.messages.value.find((m) => m.id === editing)), 'edit in a new branch');
+  } finally {
+    branching.value = false;
+  }
+}
+
+/** Retry the turn in a new branch: its message sent again there, the turn kept here. */
+async function retryInBranch(): Promise<void> {
+  const turn = retrying.value;
+  retrying.value = undefined;
+  const message = turn === undefined ? undefined : thread.turnMessage(turn);
+  if (message === undefined || branching.value) { return; }
+  branching.value = true;
+  try {
+    await openBranch(await chat.branchRetry(props.session, message), 'retry in a new branch');
+  } finally {
+    branching.value = false;
+  }
 }
 
 /** A Retry waiting for the person to confirm it: it undoes the turn, so it always asks first. */
@@ -904,6 +963,11 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
     />
     <SubagentBar v-if="record?.subagent !== undefined && record.subagentOf !== undefined" :call="record.subagentOf" :parent="record.subagent.chat" :working="thread.running.value" :now="now" @wrap-up="wrapUp" />
 
+    <div v-if="record?.branchOf !== undefined" class="branch-of" data-testid="branch-of">
+      <UiIcon name="branch" :size="14" />
+      <span>Branched from <RouterLink :to="record.branchAt === undefined ? links.session(record.branchOf) : links.message(record.branchOf, record.branchAt)" data-testid="branch-of-link">{{ branchOfTitle }}</RouterLink>, which is as it was.</span>
+    </div>
+
     <div v-if="thread.status.value === 'loading' && thread.messages.value.length === 0" class="loading" data-testid="thread-loading" aria-busy="true">
       <div v-for="n in 4" :key="n" class="ghost" :class="{ right: n % 2 === 1 }"><UiSkeleton shape="lines" :lines="n % 2 === 1 ? 1 : 3" /></div>
     </div>
@@ -1033,15 +1097,15 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
     </div>
 
     <ConfirmDialog
-      v-model:open="confirmingEdit" title="Send your edit?" confirm="Undo and send" :danger="false" data-testid="confirm-edit"
-      :body="`This undoes ${editTurns === 1 ? 'the turn' : `${editTurns} turns`} from that message on, then sends your edit. Changes a fn made can't always be undone; the note after says what stayed.`"
-      @confirm="send(true)"
+      v-model:open="confirmingEdit" title="Send your edit?" confirm="Undo and send" :danger="false" data-testid="confirm-edit" alternative="Edit in a new branch" :busy="branching"
+      :body="`Undo and send undoes ${editTurns === 1 ? 'the turn' : `${editTurns} turns`} from that message on, then sends your edit. Changes a fn made can't always be undone; the note after says what stayed. Edit in a new branch keeps this chat as it is and sends your edit in a new chat with everything before that message.`"
+      @confirm="send(true)" @alternative="editInBranch"
     />
 
     <ConfirmDialog
-      v-model:open="confirmingRetry" title="Retry this turn?" confirm="Undo and retry" data-testid="confirm-retry"
-      body="Retry undoes this turn and starts it again: what its fns changed is undone where they can, the agent forgets the turn, and your message is sent again. The note after says anything that stayed."
-      @confirm="retry"
+      v-model:open="confirmingRetry" title="Retry this turn?" confirm="Undo and retry" data-testid="confirm-retry" alternative="Retry in a new branch" :busy="branching"
+      body="Undo and retry undoes this turn and starts it again: what its fns changed is undone where they can, the agent forgets the turn, and your message is sent again. The note after says anything that stayed. Retry in a new branch keeps this chat as it is and sends your message again in a new chat with everything before this turn."
+      @confirm="retry" @alternative="retryInBranch"
     />
 
     <CompactionDialog
@@ -1076,6 +1140,8 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
   pointer-events: none; z-index: var(--z-sticky);
 }
 .thread { min-height: 0; }
+.branch-of { display: flex; align-items: center; gap: var(--space-2); width: 100%; max-width: calc(var(--readable) + 120px); margin: 0 auto; padding: var(--space-2) var(--space-5); color: var(--text-dim); font-size: var(--text-sm); }
+.branch-of a { color: inherit; text-decoration: underline; }
 .loading { display: grid; align-content: end; gap: var(--space-5); width: 100%; max-width: calc(var(--readable) + 120px); margin: 0 auto; padding: var(--space-5); overflow: hidden; }
 .ghost { width: min(70%, 520px); }
 .ghost.right { justify-self: end; width: min(45%, 320px); }
