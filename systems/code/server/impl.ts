@@ -5,9 +5,9 @@
  */
 import { fnOfModelNameByRule, KindDescription, QualifiedName, splitName, Json } from '@fnloom/core';
 import { CODE_KIND, CodeFnSpec, VAULT_SCOPE, vaultReads, vaultType } from '../shared/program.ts';
-import { CallFailed, EVENT_SHORT_TEXT_MAX, eventText, hub, sampleArgs, type FnCtx, type KindCheckCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
+import { CallFailed, EVENT_SHORT_TEXT_MAX, eventText, sampleArgs, type FnCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import {
-  ProgramError, calleesMode, programDefaults, checkProgram, hubProgramHost, kindCheckLookups, kindRunLookups, runProgram, storedProgramScope, type ProgramCheck, type ProgramLookups,
+  ProgramError, authoringFailure, calleesMode, programDefaults, checkProgram, hubProgramHost, kindCheckLookups, programKind, runProgram, type ProgramCheck,
 } from '@fnloom/sdk/program';
 import { AuthoringError } from '@fnloom/sdk/server';
 import { code, type CodeContract } from '../shared/index.ts';
@@ -20,25 +20,22 @@ export interface CodeDeps {
   readonly settings: CodeSettings;
 }
 
-/** A stored payload checked in the world its lookups give: the scope and what the check found. */
-async function checked(spec: CodeFnSpec, lookups: ProgramLookups): Promise<{ check: ProgramCheck; program: Awaited<ReturnType<typeof storedProgramScope>> }> {
-  const program = await storedProgramScope({ types: [spec.args, spec.returns, ...(spec.needs ?? []).flatMap((need) => (need.type === undefined ? [] : [need.type]))], programs: [spec.program] }, lookups);
-  // the vault entries it declares are in scope as `vault.<name>`, each of its own type
-  const owned = new Map([[VAULT_SCOPE, program.parse(vaultType(spec.needs ?? []))]]);
-  const check = checkProgram(program, spec.program, { args: spec.args, returns: spec.returns, owned });
-  const declared = new Set((spec.needs ?? []).map((need) => need.name));
-  const undeclared = vaultReads(spec.program).filter((name) => !declared.has(name));
-  if (undeclared.length > 0) {
-    return { check: { ...check, problems: [...check.problems, ...undeclared.map((name) => `It reads vault.${name}, which its needs don't declare: add { "name": "${name}" } to needs (with its type, and secret: false for a plain value).`)] }, program };
-  }
-  return { check, program };
-}
-
-/** The payload's problems as the kind reports them: its args must be an obj, and its program must check. */
-async function payloadProblems(spec: CodeFnSpec, ctx: KindCheckCtx): Promise<string[]> {
-  if (spec.args.name !== 'obj') return ['args must be an obj type.'];
-  return (await checked(spec, kindCheckLookups(ctx))).check.problems;
-}
+/**
+ * The `program` kind's payload as the shared program-kind plumbing reads it: its signature, its declared needs' types and
+ * its one program, checked with the vault entries it declares in scope as `vault.<name>` (each of its own type), and every
+ * `vault.<name>` it reads declared. One per implementation: its runs share a check cache (`ProgramKind.forRun`).
+ */
+const codeKind = () => programKind<CodeFnSpec, ProgramCheck>({
+  world: (spec) => ({ types: [spec.args, spec.returns, ...(spec.needs ?? []).flatMap((need) => (need.type === undefined ? [] : [need.type]))], programs: [spec.program] }),
+  check(program, spec, { readable }) {
+    const owned = new Map([[VAULT_SCOPE, program.parse(vaultType(spec.needs ?? []))]]);
+    const check = checkProgram(program, spec.program, { args: spec.args, returns: spec.returns, owned, readable });
+    const declared = new Set((spec.needs ?? []).map((need) => need.name));
+    const undeclared = vaultReads(spec.program).filter((name) => !declared.has(name));
+    if (undeclared.length === 0) return check;
+    return { ...check, problems: [...check.problems, ...undeclared.map((name) => `It reads vault.${name}, which its needs don't declare: add { "name": "${name}" } to needs (with its type, and secret: false for a plain value).`)] };
+  },
+});
 
 /** The fns a run of `make_code` calls. */
 type MakeFns = FnCtx<TypesOf<CodeContract['defs']['fns']['make_code']>>['fns'];
@@ -56,6 +53,7 @@ async function edited(name: string, fns: MakeFns): Promise<EditedCode | string> 
 
 /** Build the code implementation. */
 export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']> {
+  const kind = codeKind();
   return {
     // the config page's checks (`configComponent.actions`): the machine's limits, and a test run within the page's
     actions: {
@@ -107,25 +105,29 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
             return ctx.done(result);
           } catch (error) {
             if (!(error instanceof AuthoringError)) throw error;
-            const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
-            await ctx.emit('authoring.failed', { run: ctx.run.id, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }), why: eventText(`${error.message}${last}`) });
-            return ctx.fail('caller', `No code fn was written: ${error.message}${last} Say more exactly what it should do.`);
+            const why = authoringFailure(error);
+            await ctx.emit('authoring.failed', { run: ctx.run.id, request: eventText(args.request, { max: EVENT_SHORT_TEXT_MAX }), why: eventText(why) });
+            return ctx.fail('caller', `No code fn was written: ${why} Say more exactly what it should do.`);
           }
         },
       },
     },
     kinds: {
       program: {
-        check: (payload, ctx) => payloadProblems(CodeFnSpec.parse(payload), ctx),
+        async check(payload, ctx) {
+          const spec = CodeFnSpec.parse(payload);
+          // its args must be an obj, and its program must check
+          return spec.args.name === 'obj' ? await kind.problems(spec, ctx) : ['args must be an obj type.'];
+        },
         async describe(payload, ctx) {
           const spec = CodeFnSpec.parse(payload);
           const lookups = kindCheckLookups(ctx);
-          const { check } = await checked(spec, lookups);
+          const { check } = await kind.checked(spec, lookups);
           return KindDescription.parse({
             args: spec.args,
             returns: spec.returns,
             // the fns it calls, and hub/fns_get to read their signatures when it runs
-            deps: check.calls.length === 0 ? [] : [...check.calls, hub.fns.fns_get.name],
+            deps: kind.deps(check.calls),
             // the vault entries it reads: the hub makes the missing ones pending, and checks them on every run
             ...(spec.needs === undefined || spec.needs.length === 0 ? {} : { needs: spec.needs }),
             operations: { cancel: true, pause: false, undo: false, background: false },
@@ -138,7 +140,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
         },
         async run(payload, args, ctx) {
           const spec = CodeFnSpec.parse(payload);
-          const { check, program } = await checked(spec, kindRunLookups(ctx));
+          const { check, program } = await kind.forRun(spec, payload, ctx);
           if (check.expr === undefined || check.problems.length > 0) return ctx.fail('fatal', `${ctx.run.fn} no longer checks: ${check.problems.join(' ')}`);
           // the plain values of the entries it declares, read for the run's person (the hub checks they may use each)
           const needs = spec.needs ?? [];

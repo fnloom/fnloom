@@ -152,6 +152,16 @@ describe('make_api', () => {
     expect(JSON.stringify(running.hub.forwards[1]?.request.messages)).toContain('There is an API service named tracker already');
     expect(running.records('Service')).toHaveLength(2);
   });
+
+  it('tells authoring.failed when the agent gives up, as make_code does, and fails the run with why', async () => {
+    const running = await start(['I can\'t tell which operation you mean.'], []);
+    const { outcome } = await running.run('make_api', { request: 'Something with the tracker.', service: 'tracker' });
+    expect(outcome).toMatchObject({ status: 'failed', error: { class: 'caller' } });
+    expect(JSON.stringify(outcome)).toContain('No api fn was written: api_author stopped in the find stage without saving.');
+    const told = running.hub.emitted('api/authoring.failed').map((emit) => emit.payload);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ request: 'Something with the tracker.', service: 'tracker', why: 'api_author stopped in the find stage without saving.' });
+  });
 });
 
 describe('the request kind', () => {
@@ -169,6 +179,15 @@ describe('the request kind', () => {
     expect(readable?.code).toContain('// The result is the response body.');
     const computed = { ...CREATE, request: { kind: 'new', type: { name: 'api/HttpRequest' }, value: { ...API_EXAMPLES.createIssue.request.value, method: { kind: 'get', path: [{ prop: 'args' }, { prop: 'title' }] } } } };
     expect((await running.kindProps('request', computed)).problems.join('\n')).toContain('write `method` literally');
+  });
+
+  it('runs again on the check its first run made (kept for the next runs), each run sending its own request', async () => {
+    const sent: Sent[] = [];
+    const running = await start([], sent);
+    expect(await run(running, ISSUES, { owner: 'acme', repo: 'web' })).toMatchObject({ status: 'done', result: [{ number: 1, title: 'Bug' }, { number: 2, title: 'Idea' }] });
+    expect(await run(running, ISSUES, { owner: 'acme', repo: 'web' })).toMatchObject({ status: 'done', result: [{ number: 1, title: 'Bug' }, { number: 2, title: 'Idea' }] });
+    expect(await run(running, ISSUES, { owner: 'acme', repo: 'web' }, connected('another-token'))).toMatchObject({ status: 'done' });
+    expect(sent.filter((request) => request.url.endsWith('/issues?state=open')).map((request) => request.auth)).toEqual(['Bearer secret-token', 'Bearer secret-token', 'Bearer another-token']);
   });
 
   it('never sends a method the program changed after the one it was checked by', async () => {

@@ -1,5 +1,5 @@
 /**
- * The events the api system tells the hub (`api/<name>`): an api fn saved, and the requests that went wrong: the service
+ * The events the api system tells the hub (`api/<name>`): an api fn saved, make_api giving up, and the requests that went wrong: the service
  * answered with an error, refused the sign-in, said to slow down, or the request was refused before it was sent (an
  * address not allowed, a URL leaving the base URL), or the person has no credential for the service yet. A request that
  * works is the hub's `hub/run.settled`. Services are records: their changes are the hub's record events
@@ -49,6 +49,13 @@ export const RateLimited = g.obj({
   retryAfter: g.field(g.optional(g.num({ min: 0 })), { docs: 'How many seconds the service said to wait, when it said.' }),
 });
 
+export const AuthoringFailed = g.obj({
+  run: g.field(g.text(), { docs: 'The make_api run.' }),
+  request: g.field(g.text(), { docs: 'What it was asked to write, cut to 300 characters.' }),
+  service: g.field(g.optional(g.text()), { docs: 'The service it was asked to use, when one was named.' }),
+  why: g.field(g.text(), { docs: 'Why it gave up, with its last problems, cut to 500 characters.' }),
+});
+
 /** The api system's events, by local name. */
 export const apiEvents = {
   'api_fn.saved': event({
@@ -57,6 +64,15 @@ export const apiEvents = {
     title: 'Api fn {{fn}} saved for {{service}} (version {{version}})',
     payload: ApiFnSaved, subject: { kind: 'fn', field: 'fn' }, audience: { fn: 'fn' },
     sample: { fn: 'api/open_issues', service: 'github', version: 1, how: 'make_api', by: 'act_1' },
+    rate: { perMinute: 60 },
+  }),
+  'authoring.failed': event({
+    group: 'requests',
+    description: 'make_api gave up without writing an api fn: the request it wrote kept failing its checks or its test sends.',
+    title: 'No api fn written: {{why}}',
+    payload: AuthoringFailed, subject: { kind: 'run', field: 'run' }, audience: { run: 'run' },
+    untrusted: ['request'],
+    sample: { run: 'run_1', request: 'List my open GitHub issues.', service: 'github', why: 'Its test sends kept failing: GET /issues answered 404.' },
     rate: { perMinute: 60 },
   }),
   'request.failed': event({
