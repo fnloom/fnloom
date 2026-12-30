@@ -63,7 +63,8 @@ describe('adding a source', () => {
     expect(kinds.filter((kind) => kind.available).map((kind) => kind.kind)).toEqual(['zip', 'files', 'local-folder']);
     expect(kinds.find((kind) => kind.kind === 'sharepoint')?.unavailable).toMatch(/Enterprise/);
     // Zendesk comes with the Zendesk system of fnloom Enterprise
-    expect(kinds.find((kind) => kind.kind === 'zendesk')).toMatchObject({ label: 'Zendesk', available: false, unavailable: expect.stringMatching(/Enterprise/) as unknown });
+    const needsEnterprise: unknown = expect.stringMatching(/Enterprise/);
+    expect(kinds.find((kind) => kind.kind === 'zendesk')).toMatchObject({ label: 'Zendesk', available: false, unavailable: needsEnterprise });
     // GitHub and GitLab are separate kinds, each coming with Enterprise
     for (const [kind, label] of [['github', 'GitHub'], ['gitlab', 'GitLab']] as const) {
       expect(kinds.find((one) => one.kind === kind)?.label).toBe(label);
