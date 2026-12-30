@@ -756,6 +756,8 @@ describe('turn controls', () => {
     expect(messageActions({ kind: 'user', mine: false }, true)).toEqual(['copy', 'reply', 'link']);
     expect(messageActions({ kind: 'answer', verbs: ['retry', 'undo'] }, false)).toEqual(['copy', 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link']);
     expect(messageActions({ kind: 'answer', verbs: ['retry', 'undo'] }, true)).toEqual(['copy', 'reply', 'retry', 'undo', 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link']);
+    expect(messageActions({ kind: 'answer', verbs: [], branchable: true }, true)).toEqual(['copy', 'reply', 'branch', 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link']);
+    expect(messageActions({ kind: 'answer', verbs: [], branchable: true }, false)).toEqual(['copy', 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link']);
   });
 });
 

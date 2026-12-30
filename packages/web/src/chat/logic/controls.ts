@@ -81,10 +81,11 @@ export function turnVerbs(turn: TurnStanding): TurnVerb[] {
 
 /**
  * The actions on a message, in the order its menu shows them. A person's message: copy, reply, edit (their own), link.
- * An answer: copy, reply, its turn's verbs (`turnVerbs`), details, tree, crawl, the votes and link. A viewer of a
- * shared chat, who only reads it, is offered no reply, edit or turn verb: nothing they could send.
+ * An answer: copy, reply, its turn's verbs (`turnVerbs`), branch (when `branchable`: an answer that has finished), details,
+ * tree, crawl, the votes and link. A viewer of a shared chat, who only reads it, is offered no reply, edit, turn verb or
+ * branch: nothing they could send.
  */
-export function messageActions(message: { readonly kind: 'user'; readonly mine: boolean } | { readonly kind: 'answer'; readonly verbs: readonly TurnVerb[] }, maySend: boolean): MessageAction[] {
+export function messageActions(message: { readonly kind: 'user'; readonly mine: boolean } | { readonly kind: 'answer'; readonly verbs: readonly TurnVerb[]; readonly branchable?: boolean }, maySend: boolean): MessageAction[] {
   if (message.kind === 'user') { return ['copy', ...(maySend ? ['reply' as const] : []), ...(maySend && message.mine ? ['edit' as const] : []), 'link']; }
-  return ['copy', ...(maySend ? ['reply' as const, ...message.verbs] : []), 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link'];
+  return ['copy', ...(maySend ? ['reply' as const, ...message.verbs, ...(message.branchable === true ? ['branch' as const] : [])] : []), 'details', 'tree', 'crawl', 'helpful', 'unhelpful', 'link'];
 }

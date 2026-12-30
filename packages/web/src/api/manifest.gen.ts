@@ -471,6 +471,28 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "branchSession": {
+      "method": "POST",
+      "path": "/branchSession",
+      "ws": "branchSession",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "session",
+        "message",
+        "keep"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "deleteSession": {
       "method": "POST",
       "path": "/deleteSession",

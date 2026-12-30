@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A message's action bar: copy (the icon turns into a check), reply, and whichever of edit, continue, retry, undo, details,
+ * A message's action bar: copy (the icon turns into a check), reply, and whichever of edit, continue, retry, undo, branch, details,
  * the turn's tree and copy link the message offers. It shows on hover and keyboard focus on desktop, and on touch
  * through the message's "more" tap; it sits in the message's margin row so it never covers the text.
  */
@@ -15,6 +15,7 @@ const ACTIONS = {
   continue: { icon: 'play', label: 'Continue where the agent stopped' },
   retry: { icon: 'refresh', label: 'Retry' },
   undo: { icon: 'undo', label: 'Undo this turn' },
+  branch: { icon: 'branch', label: 'Branch from here: a new chat with everything up to this answer' },
   details: { icon: 'info', label: 'Details' },
   tree: { icon: 'tree', label: 'Run tree' },
   link: { icon: 'link', label: 'Copy link' },

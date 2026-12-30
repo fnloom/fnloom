@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
   splitName, patchInstances, describeChanges, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
-  QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type RunControlAnswer, type RunControls, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
+  QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type RunControlAnswer, type RunControls, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId, type MessageId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
@@ -327,6 +327,36 @@ export class MockChat {
     const changes = explicit ? describeChanges(current, next) : [];
     if (changes.length > 0) { this.#add(id, { turn: mintId('turn'), author: this.#owner(), role: 'note', status: 'done', parts: [{ type: 'settings-change', by: this.#owner(), changes }] }); }
     return next;
+  }
+
+  /**
+   * "Branch from here", as the hub does it: a new chat of the person's with the chat's messages up to a message (through
+   * its turn, or before it), copied with new ids and turns; the run cards stay the chat's own.
+   */
+  branch(id: SessionId, at: MessageId, keep: 'through' | 'before' = 'through'): Session {
+    const from = this.session(id);
+    const all = this.messages.get(id) ?? [];
+    const message = all.find((m) => m.id === at);
+    if (message === undefined) { throw new Error(`no message ${at} in ${id}`); }
+    const turns = [...new Set(all.map((m) => m.turn))];
+    const last = turns.indexOf(message.turn) + (keep === 'through' ? 1 : 0);
+    const kept = new Set(turns.slice(0, last));
+    const made = this.create(`${from.title.replace(/ \(branch\)$/, '')} (branch)`);
+    const branch: Session = { ...made, agent: from.agent, branchOf: id, branchAt: at };
+    this.sessions.set(branch.id, branch);
+    const turnIds = new Map<TurnId, TurnId>();
+    const ids = new Map<MessageId, MessageId>();
+    const copied = all.filter((m) => kept.has(m.turn)).map((m): ChatMessage => {
+      const turn = turnIds.get(m.turn) ?? mintId('turn');
+      turnIds.set(m.turn, turn);
+      const copy = mintId('message');
+      ids.set(m.id, copy);
+      const { replyTo, ...rest } = m;
+      const reply = replyTo === undefined ? undefined : ids.get(replyTo);
+      return { ...rest, id: copy, session: branch.id, turn, ...(reply === undefined ? {} : { replyTo: reply }) };
+    });
+    this.messages.set(branch.id, copied);
+    return branch;
   }
 
   /** Delete a session for good, with its messages and runs; its work still going is cancelled first. */

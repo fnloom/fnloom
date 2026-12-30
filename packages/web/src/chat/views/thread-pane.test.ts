@@ -106,6 +106,74 @@ describe('message actions', () => {
     expect(api.send.calls.at(-1)?.[0]).toMatchObject({ session: 'ses_1', parts: [{ type: 'text', text: 'Read the README' }] });
   });
 
+  it('branches from an answer into a new chat and opens it, leaving this chat as it was', async () => {
+    const { app, api, router, toasts } = await start((a) => { a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() })); });
+    await app.get('[data-testid=assistant-answer] [data-action=branch]').trigger('click');
+    await flushPromises();
+    expect(api.branchSession.calls.at(-1)?.[0]).toEqual({ session: 'ses_1', message: 'msg_ans', keep: 'through' });
+    expect(api.undoTurn.calls).toHaveLength(0);
+    expect(toasts()).toContain('Branch made');
+    expect(router.currentRoute.value.fullPath).toBe('/chat/ses_branch');
+  });
+
+  it('retries in a new branch: the turn stays here, its question is sent again in the branch', async () => {
+    const { app, api, router } = await start((a) => { a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() })); });
+    await app.get('[data-testid=assistant-answer] [data-action=retry]').trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-testid=confirm-retry] [data-testid=confirm-alternative]')?.click();
+    await flushPromises();
+    expect(api.undoTurn.calls).toHaveLength(0);
+    expect(api.branchSession.calls.at(-1)?.[0]).toEqual({ session: 'ses_1', message: 'msg_ask', keep: 'before' });
+    expect(api.send.calls.at(-1)?.[0]).toMatchObject({ session: 'ses_branch', parts: [{ type: 'text', text: 'Read the README' }] });
+    expect(router.currentRoute.value.fullPath).toBe('/chat/ses_branch');
+  });
+
+  it('sends an edit in a new branch instead of undoing, and keeps the draft when the branch can\'t be made', async () => {
+    const { app, api, router, toasts } = await start((a) => {
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() }));
+      a.branchSession = failingCaller<'branchSession'>(new ApiError(409, 'conflict', 'This turn is still going.'));
+    });
+    await app.get('[data-testid=user-message] [data-action=edit]').trigger('click');
+    await flushPromises();
+    await app.get('[data-testid=composer-input]').setValue('Read the README twice');
+    await app.get('[data-testid=send]').trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-testid=confirm-edit] [data-testid=confirm-alternative]')?.click();
+    await flushPromises();
+    expect(api.undoTurn.calls).toHaveLength(0);
+    expect(toasts()).toContain("Couldn't edit in a new branch");
+    const box = app.get('[data-testid=composer-input]').element;
+    expect(box instanceof HTMLTextAreaElement ? box.value : undefined).toBe('Read the README twice');
+    expect(router.currentRoute.value.fullPath).toBe('/chat/ses_1');
+    // made this time: the edit goes to the branch, the draft empties
+    api.branchSession = fakeCaller<'branchSession'>(({ session: id, message: at }) => Promise.resolve(session({ id: 'ses_branch', title: 'Plans (branch)', branchOf: id, branchAt: at })));
+    await app.get('[data-testid=send]').trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-testid=confirm-edit] [data-testid=confirm-alternative]')?.click();
+    await flushPromises();
+    expect(api.send.calls.at(-1)?.[0]).toMatchObject({ session: 'ses_branch', parts: [{ type: 'text', text: 'Read the README twice' }] });
+    expect(router.currentRoute.value.fullPath).toBe('/chat/ses_branch');
+  });
+
+  it('says in a branch where it came from, linked to the message it was branched at', async () => {
+    const { app } = await start((a) => {
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() }));
+      a.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session(id === 'ses_1' ? { id, title: 'Plans (branch)', branchOf: SessionId.parse('ses_old'), branchAt: 'msg_ans' } : { id, title: 'Old plans' })));
+    });
+    await flushPromises();
+    expect(app.get('[data-testid=branch-of]').text()).toContain('Branched from "Old plans"');
+    expect(app.get('[data-testid=branch-of-link]').attributes('href')).toBe('/chat/ses_old#m-msg_ans');
+  });
+
+  it('offers no Branch from here to someone the chat is shared with to read', async () => {
+    const { app } = await start((a) => {
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() }));
+      a.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({ id, owner: 'act_someone', participants: [{ actor: 'act_someone', role: 'owner', notify: 'all', joinedAt: 1 }, { actor: 'act_ada', role: 'viewer', notify: 'all', joinedAt: 1 }] })));
+    });
+    expect(app.find('[data-testid=assistant-answer]').exists()).toBe(true);
+    expect(app.find('[data-testid=assistant-answer] [data-action=branch]').exists()).toBe(false);
+  });
+
   it('offers Retry and Undo only on the latest turn, never on an older answer undo would refuse (regression)', async () => {
     // a page comes newest first
     const later = message({ id: 'msg_ask2', turn: 'trn_2', parts: [{ type: 'text', text: '!fs/read README.md' }] });

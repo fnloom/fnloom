@@ -312,6 +312,22 @@ the text of a file attached in Claude is kept in its message, up to 20,000 chara
 or a newer one, skips the conversations already imported. Importing calls no model: nothing is spent, and no memories are
 proposed from imported chats.
 
+### Branch from here
+
+To try something else without losing what a chat already has, hover an answer and choose **Branch from here**. You get
+a new chat of your own with everything up to and including that answer: the messages, what the agent remembers and
+had loaded, and the chat's settings. The chat you branched from stays exactly as it was, and the new one says at its
+top which chat it came from, with a link back to the answer.
+
+Editing an earlier message or pressing **Retry** offers the same: **Edit in a new branch** (or **Retry in a new
+branch**) sends your edit, or your message again, in a new chat with everything before it, instead of undoing the later
+turns here. Undoing a turn in a branch takes it out of the branch's conversation only; what its fns did stays done.
+
+A branch is yours, even of a chat someone shared with you to send in; people it is shared with only to read can't
+branch it. It isn't shared with anyone until you share it, and it keeps the cards of the answers it copied, also if the
+chat it came from is deleted or no longer shared with you later. Only those cards: the branch never shows you anything
+else of the chat it came from. The session state systems keep for a chat is copied as it is now.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes

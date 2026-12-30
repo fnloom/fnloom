@@ -3,6 +3,11 @@
  * lists, the person's changes, the clock, a `version` that goes up after each change (the views read again), and the
  * common acts: open a task's panel, move a task to another state (asking for a reason where the move needs one), claim
  * it, assign it, and ask the person for a line of text.
+ *
+ * The page stays live (`host.live`): every `LIVE_EVERY` ms while it is open and in view, and as soon as it comes back
+ * into view, the views read again, so what agents, executors, lapsed leases and other people changed shows without the
+ * person doing anything. A read waits while the person is in the middle of something (a prompt open, a change being
+ * sent, a card being dragged: `hold`), and happens once they are done.
  */
 import type { PageHost } from '@fnloom/sdk';
 import { getCurrentInstance, inject, provide, ref, shallowRef, watch, type ComponentInternalInstance, type InjectionKey, type Ref, type ShallowRef } from 'vue';
@@ -10,6 +15,9 @@ import type { Assignee, TaskState } from '../shared/index.ts';
 import { moveArgs, moveFor } from './logic/board.ts';
 import { ActorNames, TaskActions, TaskSetup } from './state.ts';
 import { useDark } from './theme.ts';
+
+/** How often an open tasks page reads its tasks again by itself, in ms. */
+export const LIVE_EVERY = 15_000;
 
 /** A line of text the page asks for (a reason, a note), answered in its prompt dialog. */
 export interface Prompt {
@@ -41,6 +49,11 @@ export interface TasksContext {
   assign(task: { readonly id: string; readonly name: string }, assignee: Assignee | undefined): Promise<boolean>;
   /** A change made: read again. */
   changed(): void;
+  /**
+   * The person is in the middle of something the page must not redraw under (a card dragged): live reads wait until
+   * the returned release is called, then one read catches up if any came due meanwhile.
+   */
+  hold(): () => void;
 }
 
 const TASKS: InjectionKey<TasksContext> = Symbol('tasks.context');
@@ -58,11 +71,24 @@ export function provideTasks(host: PageHost, openTask?: (id: string) => void): T
   const version = ref(0);
   const prompt = shallowRef<Prompt | undefined>(undefined);
   const changed = () => { version.value += 1; now.value = Date.now(); };
+  // live reads: none while the person is in the middle of something, one owed read once they are done
+  let holds = 0;
+  let owed = false;
+  const busy = () => holds > 0 || prompt.value !== undefined || actions.phase.value !== 'idle';
+  const tick = () => { if (busy()) { owed = true; return; } owed = false; changed(); };
+  const settle = () => { if (owed && !busy()) { tick(); } };
+  host.live(tick, LIVE_EVERY);
+  watch([prompt, actions.phase], settle);
+  const hold = () => {
+    holds += 1;
+    let released = false;
+    return () => { if (released) { return; } released = true; holds -= 1; settle(); };
+  };
   const ask = (title: string, label: string, required: boolean) => new Promise<string | undefined>((resolve) => {
     prompt.value = { title, label, required, answer: (text) => { prompt.value = undefined; resolve(text); } };
   });
   const context: TasksContext = {
-    host, setup, actions, names, me: host.user.id, now, version, prompt, ask, changed,
+    host, setup, actions, names, me: host.user.id, now, version, prompt, ask, changed, hold,
     openTask: openTask ?? ((id) => { host.go({ page: 'task', path: [id] }); }),
     async move(task, to) {
       const move = moveFor(task.state, to, setup.statesOf(task.type));

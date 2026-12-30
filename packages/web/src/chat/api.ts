@@ -38,6 +38,8 @@ export function chatApi(hub: Hub) {
     createSession: hub.caller('createSession', { invalidates: [SESSIONS_TAG] }),
     updateSession: hub.caller('updateSession', { invalidates: [SESSIONS_TAG] }),
     deleteSession: hub.caller('deleteSession', { invalidates: [SESSIONS_TAG] }),
+    /** "Branch from here": a new chat with a chat's history up to a message. */
+    branchSession: hub.caller('branchSession', { invalidates: [SESSIONS_TAG] }),
     /** Share a chat with a person, or stop; who is in a chat by name. */
     shareSession: hub.caller('shareSession', { invalidates: [SESSIONS_TAG] }),
     sessionPeople: hub.caller('sessionPeople', { dedupe: true }),

@@ -108,6 +108,13 @@ export const Session = z.object({
   subagentOf: RunId.optional(),
   subagent: SubagentScope.optional(),
   /**
+   * A branch ("Branch from here"): the chat it was copied from (a column, so the chats branched from one are found), and
+   * the message it was branched at. A branch is a chat of its own (listed, shared and deleted on its own); its copied
+   * messages keep their cards, which read the runs of the chat it came from (`SessionService.throughBranches`).
+   */
+  branchOf: SessionId.optional(),
+  branchAt: MessageId.optional(),
+  /**
    * The plan agent's own chat (`hub/plan_research`): the plan it researches and what its research may do. Set with
    * `subagent` (it is a subagent of the research run); its own tools find their plan here, and the hub holds it to reads.
    */
@@ -190,6 +197,16 @@ export function addressesAgent(text: string, agent: string): boolean {
 /** The parts of a session a list shows, with its participants: a chat shared with others says so, and stays live. */
 export const SessionSummary = Session.pick({ id: true, title: true, owner: true, agent: true, participants: true, addressedOnly: true, status: true, createdAt: true, updatedAt: true, archived: true, folder: true });
 export type SessionSummary = z.infer<typeof SessionSummary>;
+
+/**
+ * "Branch from here" (`branchSession`): a new chat with the history of `session` up to `message`. `through` keeps the
+ * message's whole turn (the person's message and its answer); `before` stops just before the turn, for editing or
+ * retrying a message in a new branch, so the old answers stay where they are.
+ */
+export const BranchKeep = z.enum(['through', 'before']);
+export type BranchKeep = z.infer<typeof BranchKeep>;
+export const BranchStart = z.object({ session: SessionId, message: MessageId, keep: BranchKeep.optional() });
+export type BranchStart = z.infer<typeof BranchStart>;
 
 /** What the hub adds to a message by itself. */
 export const ExtraKind = z.enum(['local-time', 'suggested-context', 'suggested-fns']);

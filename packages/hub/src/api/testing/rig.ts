@@ -262,7 +262,11 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
     }),
     chat: group('chat', keysOf<HubServices['chat']>({
       sessions: true, turns: true, reply: true, enrich: true, state: true, deliveries: true, undo: true, mentions: true, presence: true, notifications: true, approvers: true, suggestions: true, compare: true, subagents: true,
-    }), fakes.chat),
+    }), {
+      ...fakes.chat,
+      // no chat was branched, unless a test says so: what a person can't see in a chat stays unseen
+      sessions: { throughBranches: () => Promise.resolve(false), ...fakes.chat?.sessions },
+    }),
     index: group('index', keysOf<HubServices['index']>({ embedders: true, indexer: true, search: true, suggest: true, images: true, choices: true }), fakes.index),
     contextor: group('contextor', keysOf<HubServices['contextor']>({ planner: true, limits: true, tokens: true, graph: true, views: true, dynamic: true }), fakes.contextor),
     resources: group('resources', keysOf<HubServices['resources']>({ library: true, uses: true, forms: true, reader: true, content: true, context: true, questions: true, images: true, owners: true, sweep: true, folders: true, insight: true, sources: true, groupDeletion: true }), fakes.resources),

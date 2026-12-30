@@ -9,7 +9,7 @@
  * manifest entries (`Catalog.entries`).
  */
 import type { PushExtras } from '../api/push.ts';
-import type { HoldAction, NotifiedVia, ReceivedFrom,
+import type { BranchKeep, HoldAction, NotifiedVia, ReceivedFrom,
   ActorId, AnnouncedSystems, ChatAccess, Approver, Asker, ChatMessage, ClientInfo, DeliveryId, DeliveryRecord, HookBlock, InstanceName, Json, MentionHover, MentionOption,
   MessageId, MessagePart, Notification, NotificationId, NotificationReason, OutgoingPart, Page, Presence, QualifiedName, RunId,
   Session, SessionControls, SessionId, Suggestion, SuggestDecision, SuggestDecisionView, SuggestionRecord, SessionPatch, SessionSummary, StateFieldValue, StateOwner, SystemName, TurnId, TurnStatus, UndoReport, UserInfo,
@@ -21,6 +21,17 @@ import type { HoldAction, NotifiedVia, ReceivedFrom,
 export interface SessionService {
   create(input: { owner: ActorId; agent?: QualifiedName; systems?: SystemName[] | 'all'; title?: string }): Promise<Session>;
   get(session: SessionId, viewer: ActorId): Promise<Session | undefined>;
+  /**
+   * "Branch from here" (`chat/branch.ts`): a new chat of `by`'s with the chat's history up to `message` (`through`
+   * its turn, the default, or `before` it). Its owner and members may; a viewer may not. The chat it came from is untouched.
+   */
+  branch(input: { session: SessionId; message: MessageId; keep?: BranchKeep | undefined; by: ActorId }): Promise<Session>;
+  /**
+   * Whether `viewer` sees turn `turn` of `session` (and its runs) through a chat branched from it that they are in,
+   * which holds a copy of that turn: a branch's copied cards read the original's runs and turns this way, and nothing
+   * of the original the branch does not hold.
+   */
+  throughBranches(session: SessionId, viewer: ActorId, turn: TurnId): Promise<boolean>;
   list(viewer: ActorId, query: Compact<SessionListQuery>): Promise<Page<SessionSummary>>;
   /**
    * Change a session. `notify` is the choice of `by` alone; everything else needs `by` to own the session. An

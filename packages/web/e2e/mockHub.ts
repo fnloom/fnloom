@@ -650,6 +650,7 @@ export function mockHub(options: MockHubOptions): MockHub {
         }, true);
       },
       deleteSession: ({ data }) => chat.remove(data.session),
+      branchSession: ({ data }) => chat.branch(data.session, data.message, data.keep),
       limits: ({ data }) => chat.limits(data.session),
       // spending: a chat's whole cost, reports by grouping and tool, and the setting for what people see
       sessionCost: () => mockSessionCost(),
@@ -710,6 +711,8 @@ export function mockHub(options: MockHubOptions): MockHub {
       startRun: (io) => {
         // the plan viewer's knobs too
         if (io.data.fn === 'hub/plan_knob') return chat.personRun(io.data.fn, io.data.args, Json.parse(plans.knob(PlanKnobArgs.parse(io.data.args), owner())));
+        // a tasks page's change (a move, a claim, a field changed in place): the sample project takes it, as by `invoke`
+        if (io.data.fn.startsWith('tasks/')) { options.pages?.invoked?.(io.data.fn, io.data.args); return chat.personRun(io.data.fn, io.data.args, null); }
         if (io.data.fn !== 'hub/plan_approve') return generated.startRun(io);
         const result = plans.approve(PlanApproveArgs.parse(io.data.args), owner());
         return chat.personRun(io.data.fn, io.data.args, Json.parse(result));
@@ -1090,7 +1093,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'changePassword', 'signedInDevices', 'signOutDevice', 'signOutOtherDevices', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'hold', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'branchSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'hold', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'runControls', 'controlRun', 'startRun', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall', 'guideFacts', 'myGuide', 'setMyGuide', 'modelList', 'chatgptPlan', 'startChatgptSignIn', 'chatgptSignIn', 'finishChatgptSignIn', 'cancelChatgptSignIn', 'disconnectChatgptPlan',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',

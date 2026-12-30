@@ -276,6 +276,12 @@ export const Turn = z.object({
   compare: TurnCompare.optional(),
   /** A subagent's turn (`hub/subagent`): the turn of the run that started it, which its spend adds to as well. */
   parentTurn: TurnId.optional(),
+  /**
+   * A branch's copy of a turn ("Branch from here", `Session.branchOf`): the turn it copies, whose runs, calls and tree
+   * are this one's to show. Its own cost is 0 (the spend stays with the original); undoing it takes it out of the branch's
+   * conversation and undoes none of the original's runs.
+   */
+  copyOf: TurnId.optional(),
   /** The event a hook's run reacts to (`startRun` with a cause): every event its runs cause is stamped from it. */
   cause: EventCause.optional(),
   createdAt: Timestamp,

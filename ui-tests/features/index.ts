@@ -90,6 +90,7 @@ import qrPairing from './qr-pairing.ts';
 import pairing from './pairing.ts';
 import messageActions from './message-actions.ts';
 import sharedViewer from './shared-viewer.ts';
+import chatBranch from './chat-branch.ts';
 import messageDetails from './message-details.ts';
 import motion from './motion.ts';
 import people from './people.ts';
@@ -135,7 +136,7 @@ import phoneOverflow from './phone-overflow.ts';
 import adminBatch1216 from './admin-batch-1216.ts';
 
 export const FEATURES: readonly Feature[] = [
-  signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, sharedViewer, messageDetails, reasoning, timestamps,
+  signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, sharedViewer, chatBranch, messageDetails, reasoning, timestamps,
   runCards, runDrawer, runControls, runLive, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
   inbox, chatNotices, timeZones, settings, accountSecurity, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatDetail, chatPending, waitForBackground, chatPolish, compactionCost, composerFit, costWarning, chatManage, chatTransfer, modelShown, attachments, uploads, undo, reconnect, connection, freshToken, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,

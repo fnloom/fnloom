@@ -6,7 +6,7 @@
  * itself or its own child, never a loop in the order), then made with `tasks/unrelate` and `tasks/relate`, and the
  * old parent is put back if the new one is refused.
  */
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { TaskRow } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
 import { assigneeLabel, durationWords, percent } from '../logic/format.ts';
@@ -43,6 +43,13 @@ async function moveUnder(task: TaskRow, parent: string | undefined): Promise<voi
 }
 
 const dragging = ref<TaskRow | undefined>(undefined);
+/** While a row is dragged, the page's live reads wait (the tree isn't redrawn under the drag). */
+let release: (() => void) | undefined;
+watch(dragging, (drag) => {
+  if (drag !== undefined && release === undefined) { release = tasks.hold(); }
+  if (drag === undefined) { release?.(); release = undefined; }
+});
+onBeforeUnmount(() => { release?.(); });
 const over = ref<string>('');
 function drop(target: string | undefined): void {
   const task = dragging.value;

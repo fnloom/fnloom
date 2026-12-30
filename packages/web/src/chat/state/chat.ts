@@ -8,7 +8,8 @@ import { AccessStore } from '../../state/access.ts';
 import { ConnectionsStore } from '../../connect/store.ts';
 import { PickerStore } from '../../state/pickers.ts';
 import type { ListValuesCaller } from '../../state/query.ts';
-import { SessionId, type ActorId, type ClientInfo, type CompareVariantInput, type ContentRef, type RunId, type TurnId } from '@fnloom/core';
+import { SessionId, type ActorId, type BranchKeep, type ChatMessage, type ClientInfo, type CompareVariantInput, type ContentRef, type MessageId, type RunId, type TurnId } from '@fnloom/core';
+import { branchChat, branchEdit, branchRetry, type BranchDeps, type Branched } from './branch.ts';
 import type { Outcome } from '../../state/loaded.ts';
 import { ref, shallowRef } from 'vue';
 import type { UserEvents } from '../../api/notifications.ts';
@@ -297,6 +298,26 @@ export class ChatStore {
   /** A/B compare: send a session's draft answered by `variants`; the compared turn, to open. */
   startCompare(id: SessionId, variants: readonly CompareVariantInput[]): Promise<Outcome<TurnId>> {
     return sendCompare(this.#deps.api, this.thread(id), this.composer(id), variants, this.#deps.client());
+  }
+
+  /** How this store branches chats (`branch.ts`): the new chat joins the list at once. */
+  get branching(): BranchDeps {
+    return { api: this.#deps.api, client: this.#deps.client, remember: (summary) => { this.sessions.remember(summary); } };
+  }
+
+  /** "Branch from here": a new chat with a session's history up to a message (`through` its turn, or `before` it). */
+  branch(id: SessionId, message: MessageId, keep: BranchKeep = 'through'): Promise<Outcome<Branched>> {
+    return branchChat(this.branching, id, message, { keep });
+  }
+
+  /** Send a session's edit in a new branch, made from before the edited message's turn. */
+  branchEdit(id: SessionId, original: Pick<ChatMessage, 'replyAll'> | undefined): Promise<Outcome<Branched>> {
+    return branchEdit(this.branching, this.composer(id), id, original);
+  }
+
+  /** Retry a session's turn in a new branch: its message sent again there, the turn kept where it is. */
+  branchRetry(id: SessionId, message: Pick<ChatMessage, 'id' | 'parts' | 'replyAll'>): Promise<Outcome<Branched>> {
+    return branchRetry(this.branching, id, message);
   }
 
   /** A compared turn of a session, to open and follow while it is shown. */

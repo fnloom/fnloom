@@ -248,6 +248,7 @@ export function fakeChatApi() {
     act: fakeCaller<'act'>(() => Promise.resolve(({ delivery: DeliveryId.parse('dlv_act') }))),
     submit: fakeCaller<'submit'>(() => Promise.resolve(({ delivery: DeliveryId.parse('dlv_form') }))),
     deleteSession: fakeCaller<'deleteSession'>(() => Promise.resolve({ deleted: true })),
+    branchSession: fakeCaller<'branchSession'>(({ session: id, message: at }) => Promise.resolve(session({ id: 'ses_branch', title: `${current.title} (branch)`, branchOf: id, branchAt: at }))),
     shareSession: fakeCaller<'shareSession'>(() => Promise.reject(new Error('no sharing here'))),
     sessionPeople: fakeCaller<'sessionPeople'>(() => Promise.resolve([])),
     state: fakeCaller<'state'>(() => Promise.resolve({ system: SystemName.parse('fs'), fields: [] })),
