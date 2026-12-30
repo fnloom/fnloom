@@ -1041,3 +1041,30 @@ signed list of licenses taken back (the request sends nothing); offline, everyth
 **Settings › App › Use it on your phone** shows a QR code and the steps to trust the hub's HTTPS certificate; then the
 app installs to the phone's home screen, with notifications. Admins can tap **Sign in on my phone** so the QR code
 signs the phone in too, after the phone asks you to allow it; the link works once, for two minutes. Every password field has a show-password button.
+
+## Your password and signed-in devices
+
+**Settings › Account › Password** changes your password: type the one you sign in with now, then the new one (at least
+8 characters) twice. Your other devices are signed out at once; the one you changed it on stays signed in. If
+`fnloom start` made your account, `admin.json` in the data folder gets the new password too, so the `fnloom` commands
+keep signing in. (If you gave the hub your own `FNLOOM_ADMIN_PASSWORD` in `.env`, change it there as well.) An account
+that signs in through a sign-in provider has no password here, and the card isn't shown.
+
+**Settings › Account › Signed-in devices** lists every browser, phone and command line signed in to your account: what
+it is ("Chrome on Windows", "Safari on iPhone"), when it signed in and when it was last seen. **Sign out** next to one
+ends it at once: its next step asks it to sign in again. **Sign out all other devices** does that to every one but the
+one you are on. A device you signed in with a phone link is listed like any other.
+
+Forgot your password? Whoever runs the hub sets a new one from its data folder:
+
+```sh
+fnloom reset-password                       # the owner's: makes a new password and prints it
+fnloom reset-password --email ana@example.com   # someone else's
+echo 'my new password' | fnloom reset-password --password -   # one you choose, read from stdin
+```
+
+It finds the hub's data the way `fnloom start` does (`--data <dir>`, else `FNLOOM_DATA`, else `~/.fnloom`), works
+whether or not the hub is running, signs out every device the person was signed in on, and updates `admin.json` when
+the account is the one saved there. A turned-off account stays off. A hub run without the `fnloom` command (in a
+container) has the same as a one-shot of the hub's own entry, beside `migrate --exit`: `reset-password [--email <email>]`,
+with the new password on stdin.
