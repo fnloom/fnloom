@@ -281,6 +281,22 @@ export async function point(ctx: FeatureContext, selector: string): Promise<void
   await settle(ctx.page, 250);
 }
 
+/**
+ * Open the More menu of a message's action bar (`bar`, the `msg-actions` selector) and give the selector of its `action`
+ * item, shown. Reply, undo, branch, details, the run tree, the crawl and copy link live there, not in the row.
+ */
+export async function moreAction(page: Page, bar: string, action: string): Promise<string> {
+  await page.click(`${bar} [data-testid="msg-more"]`);
+  const item = `[role="menu"] [data-action="${action}"]`;
+  await page.waitForSelector(item, { visible: true, timeout: 5_000 });
+  return item;
+}
+
+/** The actions in the open More menu of a message's action bar. */
+export function menuActions(page: Page): Promise<string[]> {
+  return page.$$eval('[role="menu"] [data-action]', (els) => els.map((el) => el.getAttribute('data-action') ?? ''));
+}
+
 /** Scroll the first match of `selector` to the middle of its scroller, so a shot shows it. */
 export async function show(page: Page, selector: string): Promise<void> {
   const found = await page.waitForSelector(selector, { timeout: 15_000 });

@@ -1,7 +1,7 @@
 /** Message details (chat-features 3.7, 3.8): usage, cost, model and timing, and what the model saw. */
-import { check, count, feature, find, isTouch, openSession, point, settle, tid } from '../kit.ts';
+import { check, count, feature, find, isTouch, moreAction, openSession, point, settle, tid } from '../kit.ts';
 
-const DETAILS = '[data-testid="assistant-answer"] [data-testid="msg-actions"] [data-action="details"]';
+const BAR = '[data-testid="assistant-answer"] [data-testid="msg-actions"]';
 
 export default feature({
   id: 'message-details', ref: 'chat-features 3.7, 3.8', title: 'Turn details and what the model saw',
@@ -10,8 +10,9 @@ export default feature({
     const { page } = ctx;
     await openSession(ctx);
     if (!isTouch(ctx)) { await point(ctx, tid('assistant-answer')); }
-    await page.waitForSelector(DETAILS, { visible: true });
-    await page.click(DETAILS);
+    await page.waitForSelector(BAR, { visible: true });
+    // Details sits in the bar's More menu
+    await page.click(await moreAction(page, BAR, 'details'));
     await find(page, 'turn-details');
     await settle(page);
     await find(page, 'turn-cost');

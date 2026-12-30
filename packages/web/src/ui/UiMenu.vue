@@ -2,7 +2,8 @@
 /**
  * A menu of actions opened from an opener (the `opener` slot, given `toggle`, `open` and the ARIA attributes to bind).
  * Arrow keys, Home and End move between actions, a letter jumps to the next action starting with it, Enter chooses,
- * Escape and Tab close. Choosing emits `select` with the action's value. `show()` opens it from elsewhere.
+ * Escape and Tab close. Choosing emits `select` with the action's value. `show()` opens it from elsewhere. `itemAttr` names an
+ * extra attribute every action carries its value in (such as `data-action`), for tests and styles that look for it.
  */
 import { nextTick, ref } from 'vue';
 import UiIcon from './UiIcon.vue';
@@ -16,7 +17,8 @@ const props = withDefaults(defineProps<{
   label: string;
   side?: Side;
   align?: Align;
-}>(), { side: 'bottom', align: 'end' });
+  itemAttr?: string;
+}>(), { side: 'bottom', align: 'end', itemAttr: '' });
 
 const emit = defineEmits<{ select: [value: V] }>();
 const open = ref(false);
@@ -100,7 +102,7 @@ defineSlots<{ opener: (props: { toggle: () => void; open: boolean; attrs: { 'ari
       <template v-for="(item, index) in items" :key="index">
         <div v-if="item.kind === 'separator'" class="separator" role="separator" />
         <button
-          v-else type="button" role="menuitem" class="item" :class="{ danger: item.danger }" tabindex="-1" :data-value="item.value"
+          v-else type="button" role="menuitem" class="item" :class="{ danger: item.danger }" tabindex="-1" :data-value="item.value" v-bind="itemAttr === '' ? {} : { [itemAttr]: item.value }"
           :aria-disabled="item.disabled === true ? 'true' : undefined" :title="item.about" @click="choose(item)"
         >
           <UiIcon v-if="item.icon" :name="item.icon" :size="16" class="icon" />

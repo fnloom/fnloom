@@ -1,9 +1,9 @@
 /**
  * "Branch from here" (analysis work 2026-12-29): an answer's action bar offers Branch from here, which opens a new chat
- * with the chat up to that answer, saying at its top where it came from (linked back); and editing an earlier message
+ * (in its More menu) with the chat up to that answer, saying at its top where it came from (linked back); and editing an earlier message
  * there offers Edit in a new branch beside Undo and send, so the old answers can stay where they are.
  */
-import { check, feature, find, isTouch, openSession, point, settle, textOf, tid } from '../kit.ts';
+import { check, feature, find, isTouch, moreAction, openSession, point, settle, textOf, tid } from '../kit.ts';
 
 const ANSWER_BAR = '[data-testid="assistant-answer"] [data-testid="msg-actions"]';
 const USER_BAR = '[data-testid="user-message"] [data-testid="msg-actions"]';
@@ -16,11 +16,13 @@ export default feature({
     await openSession(ctx);
     await find(page, 'assistant-answer');
     if (!isTouch(ctx)) { await point(ctx, '[data-testid="assistant-answer"]'); }
-    await page.waitForSelector(`${ANSWER_BAR} [data-action="branch"]`, { visible: true });
+    await page.waitForSelector(ANSWER_BAR, { visible: true });
+    const branch = await moreAction(page, ANSWER_BAR, 'branch');
+    await settle(page, 200);
     await ctx.shot('branch-action');
 
     const from = new URL(page.url()).pathname;
-    await page.click(`${ANSWER_BAR} [data-action="branch"]`);
+    await page.click(branch);
     await page.waitForFunction((was: string) => location.pathname !== was && location.pathname.startsWith('/chat/'), { timeout: 15_000 }, from);
     await find(page, 'branch-of');
     check((await textOf(page, 'branch-of')).includes('Branched from'), 'the branch says which chat it came from');

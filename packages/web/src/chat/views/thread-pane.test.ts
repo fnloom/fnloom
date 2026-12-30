@@ -43,6 +43,24 @@ function deferred<T>() {
   return { promise, settle, fail };
 }
 
+/** Opens the More menu of a message's action bar (`scope` picks the message). */
+async function openMore(app: { get: (selector: string) => { trigger: (event: string) => Promise<void> } }, scope: string): Promise<void> {
+  await app.get(`${scope} [data-testid=msg-more]`).trigger('click');
+  await flushPromises();
+}
+
+/** The actions in the open More menu. */
+const menuActions = (): string[] => [...document.querySelectorAll('[role=menu] [data-action]')].map((item) => item.getAttribute('data-action') ?? '');
+
+/** Chooses an action from a message's More menu. */
+async function chooseMore(app: Parameters<typeof openMore>[0], scope: string, action: string): Promise<void> {
+  await openMore(app, scope);
+  const item = document.querySelector<HTMLButtonElement>(`[role=menu] [data-action=${action}]`);
+  expect(item, `${action} in the More menu`).not.toBeNull();
+  item?.click();
+  await flushPromises();
+}
+
 beforeEach(() => { document.body.innerHTML = ''; });
 afterEach(() => { for (const app of mounted.splice(0)) { app.unmount(); } });
 
@@ -77,20 +95,18 @@ describe('sending', () => {
 describe('message actions', () => {
   it('replies to, edits, undoes and opens the tree of messages', async () => {
     const { app, api, router, toasts } = await start((a) => { a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() })); });
-    await app.get('[data-testid=user-message] [data-action=reply]').trigger('click');
+    await chooseMore(app, '[data-testid=user-message]', 'reply');
     expect(app.text()).toContain('Read the README');
     await app.get('[data-testid=user-message] [data-action=edit]').trigger('click');
     await flushPromises();
     const box = app.get('[data-testid=composer-input]').element;
     expect(box instanceof HTMLTextAreaElement ? box.value : undefined).toBe('Read the README');
 
-    await app.get('[data-testid=assistant-answer] [data-action=undo]').trigger('click');
-    await flushPromises();
+    await chooseMore(app, '[data-testid=assistant-answer]', 'undo');
     expect(api.undoTurn.calls.at(-1)?.[0]).toEqual({ turn: 'trn_1' });
     expect(toasts()).toContain('Turn undone');
 
-    await app.get('[data-testid=assistant-answer] [data-action=tree]').trigger('click');
-    await flushPromises();
+    await chooseMore(app, '[data-testid=assistant-answer]', 'tree');
     expect(router.currentRoute.value.fullPath).toBe('/chat/ses_1/turn/trn_1/tree');
   });
 
@@ -108,8 +124,7 @@ describe('message actions', () => {
 
   it('branches from an answer into a new chat and opens it, leaving this chat as it was', async () => {
     const { app, api, router, toasts } = await start((a) => { a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() })); });
-    await app.get('[data-testid=assistant-answer] [data-action=branch]').trigger('click');
-    await flushPromises();
+    await chooseMore(app, '[data-testid=assistant-answer]', 'branch');
     expect(api.branchSession.calls.at(-1)?.[0]).toEqual({ session: 'ses_1', message: 'msg_ans', keep: 'through' });
     expect(api.undoTurn.calls).toHaveLength(0);
     expect(toasts()).toContain('Branch made');
@@ -172,6 +187,8 @@ describe('message actions', () => {
     });
     expect(app.find('[data-testid=assistant-answer]').exists()).toBe(true);
     expect(app.find('[data-testid=assistant-answer] [data-action=branch]').exists()).toBe(false);
+    await openMore(app, '[data-testid=assistant-answer]');
+    expect(menuActions()).toEqual(['details', 'tree', 'crawl', 'link']);
   });
 
   it('offers Retry and Undo only on the latest turn, never on an older answer undo would refuse (regression)', async () => {
@@ -181,6 +198,8 @@ describe('message actions', () => {
     // trn_2 has no answer yet stands after trn_1: trn_1 can't be undone, so its answer offers neither
     expect(app.find('[data-testid=assistant-answer] [data-action=retry]').exists()).toBe(false);
     expect(app.find('[data-testid=assistant-answer] [data-action=undo]').exists()).toBe(false);
+    await openMore(app, '[data-testid=assistant-answer]');
+    expect(menuActions()).not.toContain('undo');
     expect(app.find('[data-testid=turn-failed]').exists()).toBe(false);
   });
 
@@ -193,6 +212,8 @@ describe('message actions', () => {
     expect(app.find('[data-testid=assistant-answer]').exists()).toBe(true);
     expect(app.find('[data-testid=assistant-answer] [data-action=retry]').exists()).toBe(false);
     expect(app.find('[data-testid=assistant-answer] [data-action=undo]').exists()).toBe(false);
+    await openMore(app, '[data-testid=assistant-answer]');
+    expect(menuActions()).not.toContain('undo');
   });
 
   it('offers Continue on a turn cancelled before its agent wrote anything, and continues that turn', async () => {
@@ -221,7 +242,10 @@ describe('message actions', () => {
     expect(app.find('[data-testid=read-only]').exists()).toBe(true);
     const offered = app.findAll('[data-action]').map((button) => button.attributes('data-action'));
     expect(offered).toContain('copy');
-    for (const action of ['reply', 'edit', 'retry', 'undo', 'continue']) { expect(offered).not.toContain(action); }
+    await openMore(app, '[data-testid=assistant-answer]');
+    offered.push(...menuActions());
+    expect(offered).toContain('details');
+    for (const action of ['reply', 'edit', 'retry', 'undo', 'continue', 'branch']) { expect(offered).not.toContain(action); }
     expect(app.find('[data-testid=approve]').exists()).toBe(false);
   });
 
@@ -230,8 +254,7 @@ describe('message actions', () => {
       a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: conversation() }));
       a.undoTurn = failingCaller<'undoTurn'>(new ApiError(409, 'busy'));
     });
-    await app.get('[data-testid=assistant-answer] [data-action=undo]').trigger('click');
-    await flushPromises();
+    await chooseMore(app, '[data-testid=assistant-answer]', 'undo');
     expect(toasts()).toContain("Couldn't undo");
   });
 });

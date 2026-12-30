@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick, type FunctionalComponent } from 'vue';
 import { FN_MODAL } from '../../fns/state/fn-modal.ts';
 import { statusLine } from '../logic/runs.ts';
+import { messageActions } from '../logic/controls.ts';
 import { messageSuggestions } from '../logic/session.ts';
 import { fakeChatApi, llmCall, message, run, summary, T0, tree } from '../test/fakes.ts';
 import { memoryStore } from '../../test/fakes.ts';
@@ -20,6 +21,7 @@ import HoverCard from './HoverCard.vue';
 import InvocationForm from './InvocationForm.vue';
 import LlmCallDetails from './LlmCallDetails.vue';
 import MentionChip from './MentionChip.vue';
+import MessageActions from './MessageActions.vue';
 import RendererHost from './RendererHost.vue';
 import RunCard from './RunCard.vue';
 import RunControl from './RunControl.vue';
@@ -186,6 +188,67 @@ describe('RunProgress and StatusLine', () => {
     expect(status.text()).toContain('Read file ×2…');
     await status.trigger('click');
     expect(status.emitted('tree')).toHaveLength(1);
+  });
+});
+
+describe('MessageActions', () => {
+  const bar = async (actions: ReturnType<typeof messageActions>) => {
+    const view = mount(MessageActions, { props: { actions }, attachTo: document.body });
+    const inline = view.findAll('[data-action]').map((button) => button.attributes('data-action'));
+    const more = view.find('[data-testid=msg-more]');
+    let menu: string[] = [];
+    if (more.exists()) {
+      await more.trigger('click');
+      await flushPromises();
+      menu = [...document.querySelectorAll('[role=menu] [data-action]')].map((item) => item.getAttribute('data-action') ?? '');
+    }
+    return { view, inline, menu, more: more.exists() };
+  };
+
+  it('keeps an answer to copy, retry or continue and the votes, the rest in More, in order with short labels', async () => {
+    const retry = await bar(messageActions({ kind: 'answer', verbs: ['retry', 'undo'], branchable: true }, true));
+    expect(retry.inline).toEqual(['copy', 'retry', 'helpful', 'unhelpful']);
+    expect(retry.menu).toEqual(['reply', 'undo', 'branch', 'details', 'tree', 'crawl', 'link']);
+    expect([...document.querySelectorAll('[role=menu] [role=menuitem]')].map((item) => item.textContent.trim())).toEqual(['Reply', 'Undo this turn', 'Branch from here', 'Details', 'Run tree', 'Show the crawl', 'Copy link']);
+    expect(document.querySelector('[role=menu] [data-action=branch]')?.getAttribute('title')).toContain('A new chat with everything up to this answer');
+    retry.view.unmount();
+    document.body.innerHTML = '';
+
+    const both = await bar(messageActions({ kind: 'answer', verbs: ['continue', 'retry', 'undo'], branchable: false }, true));
+    expect(both.inline).toEqual(['copy', 'continue', 'helpful', 'unhelpful']);
+    expect(both.menu).toEqual(['reply', 'retry', 'undo', 'details', 'tree', 'crawl', 'link']);
+    both.view.unmount();
+    document.body.innerHTML = '';
+  });
+
+  it('gives a viewer of a shared chat copy and the votes, and only what reads in More', async () => {
+    const viewer = await bar(messageActions({ kind: 'answer', verbs: [], branchable: true }, false));
+    expect(viewer.inline).toEqual(['copy', 'helpful', 'unhelpful']);
+    expect(viewer.menu).toEqual(['details', 'tree', 'crawl', 'link']);
+    viewer.view.unmount();
+    document.body.innerHTML = '';
+  });
+
+  it('keeps a person\'s message to copy and edit, reply and link in More, and a menu of one inline', async () => {
+    const mine = await bar(messageActions({ kind: 'user', mine: true }, true));
+    expect(mine.inline).toEqual(['copy', 'edit']);
+    expect(mine.menu).toEqual(['reply', 'link']);
+    mine.view.unmount();
+    document.body.innerHTML = '';
+    const shared = await bar(messageActions({ kind: 'user', mine: false }, false));
+    expect(shared.inline).toEqual(['copy', 'link']);
+    expect(shared.more).toBe(false);
+    shared.view.unmount();
+  });
+
+  it('emits what is chosen from More, and flashes More as a check when a link is copied from it', async () => {
+    const { view } = await bar(messageActions({ kind: 'user', mine: true }, true));
+    document.querySelector<HTMLButtonElement>('[role=menu] [data-action=link]')?.click();
+    await flushPromises();
+    expect(view.emitted('action')?.[0]).toEqual(['link']);
+    expect(view.get('[data-testid=msg-more]').attributes('aria-label')).toBe('Link copied');
+    view.unmount();
+    document.body.innerHTML = '';
   });
 });
 
