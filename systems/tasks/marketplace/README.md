@@ -24,6 +24,9 @@ in, and how long it really takes.
 - Lets agents claim a task for a while, renew the claim while they work, and complete it with the result. A task type
   can list checks that must pass before it is done, and send agents' work to review.
 - Suggests estimates from finished tasks like the new one: the same type, the same assignee, similar wording.
+- Keeps its pages live: an open board, list, tree, graph, gantt or task shows what agents, executors and other people
+  changed within 15 seconds (and as soon as you come back to the tab), without a reload. It waits while you drag a
+  card or answer a prompt.
 - Tells what happens to tasks as events, for hooks and other systems to react to: a state change (and done, failed,
   cancelled, sent to review), a new assignee, unblocked and ready, due soon, overdue and its scheduled time, claims
   taken, released and run out, links, comments and attachments, executor runs, levels and repeats, a board paused or

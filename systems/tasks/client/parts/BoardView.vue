@@ -9,7 +9,7 @@
  * it can't go to says why. On a phone the columns and lanes pickers are in the Filters sheet, and each card's
  * Move to… changes its state.
  */
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { TASK_STATES, type TaskRow } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
 import { boardOf, choiceFields, columnsFor, dropChange, fieldGrouping, fieldOf, NONE, GROUP_KINDS, groupingFrom, groupingLabel, groupsOf, type DropChange, type Grouping, type Group, type GroupNames, type LaneGrouping } from '../logic/board.ts';
@@ -82,6 +82,13 @@ function dropsOn(column: Group, lane: Group): DropChange[] | string {
 /** Why a card can't go to a cell ('' when it can, or it is its own cell). */
 const whyNot = (column: Group, lane: Group): string => { const d = dropsOn(column, lane); return typeof d === 'string' ? d : ''; };
 const isOwn = (column: Group, lane: Group): boolean => dragging.value !== undefined && dragging.value.column.key === column.key && dragging.value.lane.key === lane.key;
+/** While a card is dragged, the page's live reads wait (the board isn't redrawn under the drag). */
+let release: (() => void) | undefined;
+watch(dragging, (drag) => {
+  if (drag !== undefined && release === undefined) { release = tasks.hold(); }
+  if (drag === undefined) { release?.(); release = undefined; }
+});
+onBeforeUnmount(() => { release?.(); });
 function startDrag(task: TaskRow, column: Group, lane: Group): void {
   dragging.value = { task, column, lane };
 }

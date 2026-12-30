@@ -7,7 +7,8 @@
  * name, its executor runs; the page at 360px wide too), the new-task form and the setup (with repeats), at desktop and
  * phone, light and dark; on a phone, the Filters sheet with the board's columns and lanes. It checks that nothing
  * scrolls the page sideways, that the filters live in the URL and go along to another view, that a move on the board
- * reaches the task (the mock applies it), and that a field changed in place does too.
+ * reaches the task (the mock applies it), that a field changed in place does too, and that the board stays live: a
+ * move made in another tab shows here without touching this one.
  */
 import type { Page } from 'puppeteer';
 import { check, count, feature, find, inEachScheme, isPhone, open, settle, tid, VIEWPORTS, type FeatureContext } from '../kit.ts';
@@ -218,5 +219,33 @@ export default feature({
     await page.waitForFunction(() => document.querySelector('[data-testid="cell-priority"]')?.textContent.includes('Urgent') === true, { timeout: 15_000 });
     await settle(page, 400);
     await ctx.shot('task-after-edit');
+
+    // the board stays live: a move made elsewhere (another tab, as another person or an agent would) shows here without
+    // touching this page, at the next live read (it reads at once when the page comes back into view)
+    await open(ctx, `/s/tasks/board?board=${WEB}`, tid('tasks-board'));
+    await find(page, 'board-card');
+    const activeBefore = await page.$$eval(activeCards, (cards) => cards.length);
+    const other = await page.browserContext().newPage();
+    await other.evaluateOnNewDocument('globalThis.__name = (fn) => fn;');
+    await other.setViewport(VIEWPORTS.desktop);
+    await other.goto(ctx.url(`/s/tasks/board?board=${WEB}`));
+    await other.waitForSelector(tid('board-card'), { timeout: 15_000 });
+    let elsewhere = '';
+    for (const card of await other.$$(tid('board-card'))) {
+      const inActive = await card.evaluate((el) => el.closest('[data-testid="cell-active"]') !== null);
+      const select = await card.$(`${tid('quick-state')} select`);
+      if (inActive || select === null || !(await select.$$eval('option', (options) => options.some((o) => o.getAttribute('value') === 'active')))) { continue; }
+      elsewhere = await card.evaluate((el) => el.textContent.trim().slice(0, 40));
+      await select.select('active');
+      break;
+    }
+    check(elsewhere !== '', 'another tab has a task it can start');
+    await other.waitForFunction((sel: string, n: number) => document.querySelectorAll(sel).length > n, { timeout: 15_000 }, activeCards, activeBefore);
+    await other.close();
+    check(await page.$$eval(activeCards, (cards) => cards.length) === activeBefore, 'this tab has not read the change yet');
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForFunction((sel: string, n: number) => document.querySelectorAll(sel).length > n, { timeout: 15_000 }, activeCards, activeBefore);
+    await settle(page, 400);
+    await ctx.shot('board-live');
   },
 });
