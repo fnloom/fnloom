@@ -183,9 +183,16 @@ export function restoreChat(exported: ChatExport & { readonly history: ChatExpor
   const sessions = restored.history.sessions.map((s, i) => tidy(s, false, history.sessions[i]?.id ?? s.id));
   const inChats = (id: SessionId | undefined): SessionId => (id !== undefined && sessionIds.has(id) ? id : mainId);
   const messages = [...restored.messages, ...restored.history.messages].map((m): ChatMessage => (m.status === 'streaming' ? { ...m, status: 'done' } : m));
-  const turns = restored.history.turns.map((turn): Turn => ({
-    ...turn, session: inChats(turn.session), ...(turn.status === 'running' || turn.status === 'paused' ? { status: 'cancelled' } : {}),
-  }));
+  // a turn copies (a branch's card) or answers under (a subagent's) only a turn of the chat's own: one the export names
+  // outside it would read another chat's runs
+  const fresh = new Set(ids.values());
+  const turns = restored.history.turns.map((turn): Turn => {
+    const { copyOf, parentTurn, ...rest } = turn;
+    return {
+      ...rest, session: inChats(turn.session), ...(copyOf !== undefined && fresh.has(copyOf) ? { copyOf } : {}), ...(parentTurn !== undefined && fresh.has(parentTurn) ? { parentTurn } : {}),
+      ...(turn.status === 'running' || turn.status === 'paused' ? { status: 'cancelled' } : {}),
+    };
+  });
   const runs = restored.history.runs.map((run): Run => {
     const { undo: _undo, resume: _resume, awaitingSystem: _awaiting, ...rest } = run;
     const outcome = run.outcome?.status === 'done' ? (({ undo: _u, ...done }) => done)(run.outcome) : run.outcome;

@@ -16,7 +16,7 @@ import JSZip from 'jszip';
 import { client } from '@ayepi/core';
 import {
   ActorId, ChatExport, hubWebSpec, LlmInteractionId, mintId, PolicyId, QualifiedName,
-  type ApprovalId, type ContentRef, type HubWebSpec, type MessageId, type RunId, type SessionId, type TurnId,
+  TurnId, type ApprovalId, type ContentRef, type HubWebSpec, type MessageId, type RunId, type SessionId,
 } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SETUP_FILE } from '../../api/auth.ts';
@@ -280,7 +280,9 @@ describe('a chat exported and imported back', () => {
     const exported = ChatExport.parse(JSON.parse(file.text));
     const history = exported.history;
     if (history === undefined) throw new Error('no history');
-    // a crafted export: Bo is given the id of someone of hub B, said to be an agent; a call still running, a card still waiting
+    // a crafted export: Bo is given the id of someone of hub B, said to be an agent; a turn copies another chat's turn
+    // (whose run tree it would show); a call still running, a card still waiting
+    const elsewhere = TurnId.parse(mintId('turn'));
     const cy = ActorId.parse(mintId('actor'));
     await b.running.services.store.table('actors').insert({ id: cy, kind: 'user', name: 'Cy', about: '', email: 'cy@example.com', role: 'member', createdAt: 1, disabled: false });
     const [firstRun] = history.runs.filter((r) => r.fn === 'hub/run_status');
@@ -291,6 +293,7 @@ describe('a chat exported and imported back', () => {
       ...exported, chat: { ...exported.chat, id: mintId('session') },
       history: {
         ...history, actors: history.actors.map((x) => (x.id === BO ? { ...x, kind: 'agent' } : x)),
+        turns: history.turns.map((t, i) => (i === 0 ? { ...t, copyOf: elsewhere } : t)),
         runs: history.runs.map((r) => (r.id === firstRun.id ? { ...r, status: 'running', endedAt: undefined } : r)),
         approvals: history.approvals.map((x) => (x.id === firstCard.id ? { ...x, status: 'pending' } : x)),
       },
@@ -308,6 +311,7 @@ describe('a chat exported and imported back', () => {
     const cards = (await store.table('approvals').find({ where: { run: { in: runs.map((r) => r.id) } }, limit: 10 })).items;
     expect(cards.map((x) => x.status).sort()).toEqual(['denied', 'expired']);
     expect(await store.table('runs').count({ status: { in: ['queued', 'running', 'awaiting-approval', 'waiting', 'paused'] } })).toBe(0);
+    expect(await store.table('turns').count({ copyOf: elsewhere })).toBe(0);
   });
 
   it('refuses an export from a newer fnloom, saying so', async () => {
