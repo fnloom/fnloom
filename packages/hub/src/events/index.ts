@@ -38,6 +38,7 @@ import { NativeEventBridge } from './native.ts';
 import { RecordEvents, recordEventDecls } from './records.ts';
 import { allRows } from '../store/rows.ts';
 import { EventIndex } from './search.ts';
+import { WebhookEndpoints } from './webhooks.ts';
 
 export { AudienceJudge, type EventViewer, type EventVisibility } from './audience.ts';
 export { EventCatalog, HUB_EVENTS_SYSTEM, catalogStoredEvents, defaultSettings, typeHashOf, type CatalogEntry, type EventSettingChange } from './catalog.ts';
@@ -50,6 +51,7 @@ export { runCauseOf, HookListeners, type ListeningHook, type HookListenersDeps }
 export { EventsAdmin, logItem, readEventsSettings, withheldFrom, type EventsAsker } from './admin.ts';
 export { NativeEventBridge, licenseEnding, LICENSE_WARN_DAYS } from './native.ts';
 export { EventIndex, eventText, eventTypeText, isLocalEmbedder, nameWords, typeEmbeds } from './search.ts';
+export { WebhookEndpoints, webhookTokenHash, type WebhookAnswer, type WebhookCall, type WebhookDeps } from './webhooks.ts';
 export { RecordEvents, recordEventDecls, recordPayload, changedFields, isSyncedType, type RecordChangeIn, type RecordChangeBy, type StoredType } from './records.ts';
 
 /** The events module's services (`HubServices.events`). */
@@ -66,6 +68,8 @@ export interface EventsServices {
   readonly admin: EventsAdmin;
   /** Events in the hub's index: words for every one, vectors where declared, searched by audience; the catalog's types too. */
   readonly search: EventIndex;
+  /** Inbound webhook endpoints: managing them, and a call to one (the `/hooks/in/<token>` route). */
+  readonly webhooks: WebhookEndpoints;
   /** Resolves at the next stored event (here or on another hub on the data), or after `ms`, or when `signal` aborts. */
   nextEvent(ms: number, signal?: AbortSignal): Promise<void>;
   /** Catalog a system's record events from its stored types now (its contract changed). */
@@ -143,6 +147,11 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     typesTimer.unref();
   };
   const admin = new EventsAdmin({ store: hub.store, clock: hub.clock, catalog, scope: (actor) => hub.access.scope(actor), bus: hub.bus });
+  const publicUrl = hub.settings.packagingEnv.FNLOOM_PUBLIC_URL;
+  const webhooks = new WebhookEndpoints({
+    store: hub.store, clock: hub.clock, scope: (actor) => hub.access.scope(actor), bus: hub.bus, service: () => service,
+    hubUrl: publicUrl ?? hub.settings.hubEnv.FNLOOM_URL, publicUrl: publicUrl !== undefined,
+  });
   const native = new NativeEventBridge({
     bus: hub.bus, service: () => service, store: hub.store, log: hub.log,
     capabilities: () => hub.capabilities.list(),
@@ -180,7 +189,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     },
   }];
   return {
-    services: { service, catalog, consumers, systems, records, admin, search, nextEvent, syncRecordEvents, hooks, jobs },
+    services: { service, catalog, consumers, systems, records, admin, search, webhooks, nextEvent, syncRecordEvents, hooks, jobs },
     hooks: {
       work: {
         up: async () => {

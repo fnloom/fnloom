@@ -10,7 +10,8 @@
  * `EventService.emit({ system: 'hub', actor }, …)`: `input.requested` / `input.answered`, `notice.answered`,
  * `system.installed` / `live` / `updated`, `package.installed`, `connection.connected` / `disconnected`,
  * `context.item_added` / `item_forgotten`, `memory.saved`, `context.review_needed`, `resource.changed` /
- * `imported`, `person.added` / `removed`, `data.type_changed` and `webhook.received`.
+ * `imported`, `person.added` / `removed` and `data.type_changed`. `webhook.received` is emitted by the inbound
+ * webhook endpoints (`webhooks.ts`), one per call.
  */
 import type { Logger } from '@ayepi/log';
 import {

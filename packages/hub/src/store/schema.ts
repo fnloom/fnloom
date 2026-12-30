@@ -173,6 +173,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   eventConsumers: [['kind']],
   eventCounts: [['at'], ['name', 'at']],
   eventDedupes: [['at']],
+  // a call's endpoint by its token's hash, a person's own endpoints
+  webhookEndpoints: [['tokenHash'], ['owner']],
 };
 
 /** The JSON fields of any of a row's shapes: the ones stored as one JSON text column. */

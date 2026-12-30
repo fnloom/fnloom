@@ -29,6 +29,7 @@ import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest,
 import { MarketplaceDetailsRequest, MarketplaceDetailsView } from './marketplace-details.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
 import { EventCatalogQuery, EventConsumerRecord, EventCounts, EventCountsQuery, EventDetail, EventGet, EventLogItem, EventLogPage, EventLogQuery, EventSearchPage, EventSearchQuery, EventsHubSettings, EventsHubSettingsView, EventTailParams, EventTypeRecord, EventTypeRow, SetConsumerPersonal, SetEventSettings, SetSystemEvents, HookRules } from './events.ts';
+import { WebhookCreate, WebhookEndpoint, WebhookId, WebhookMade, WebhookRules, WebhookUpdate } from './webhooks.ts';
 import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -854,6 +855,18 @@ export const hubEventsSlice = mergeSpecs(
       eventSearch: { body: EventSearchQuery, response: EventSearchPage, ws: 'eventSearch' },
       /** What the hook builder may offer the person: whether they may make hooks, and with which reaction presets. */
       hookRules: { body: z.object({}), response: HookRules, ws: 'hookRules' },
+      /** What the webhooks page may offer the person: whether they may make endpoints, whether they are an admin, the URL base. */
+      webhookRules: { body: z.object({}), response: WebhookRules, ws: 'webhookRules' },
+      /** The inbound webhook endpoints the person may manage: their own, or every one for an admin. */
+      webhookList: { body: z.object({}), response: z.array(WebhookEndpoint), ws: 'webhookList' },
+      /** Make an endpoint (the person's own, or an admin's for anyone): its URL with the token, shown this once. */
+      webhookCreate: { body: WebhookCreate, response: WebhookMade, ws: 'webhookCreate' },
+      /** Rename an endpoint, turn it on or off, or change its calls a minute. */
+      webhookUpdate: { body: WebhookUpdate, response: WebhookEndpoint, ws: 'webhookUpdate' },
+      /** Give an endpoint a new token: the old URL stops answering at once; the new one is shown this once. */
+      webhookRotate: { body: z.object({ id: WebhookId }), response: WebhookMade, ws: 'webhookRotate' },
+      /** Delete an endpoint: its URL stops answering; the events it made stay until retention removes them. */
+      webhookDelete: { body: z.object({ id: WebhookId }), response: z.object({ ok: z.literal(true) }), ws: 'webhookDelete' },
     }),
     events: {
       /** Each event stored from now on that the person may see, without its payload. */

@@ -84,6 +84,8 @@ export const ID_PREFIXES = {
   contextTest: 'ctq',
   /** A stored hub event (`events.ts`). */
   event: 'evt',
+  /** An inbound webhook endpoint (`webhooks.ts`). */
+  webhook: 'whk',
 } as const;
 
 /** The kinds of id. */
