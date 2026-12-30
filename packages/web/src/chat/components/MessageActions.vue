@@ -25,8 +25,8 @@ const ACTIONS = {
   tree: { icon: 'tree', label: 'Run tree' },
   link: { icon: 'link', label: 'Copy link', about: 'Copy a link straight to this message' },
   crawl: { icon: 'search', label: 'Show the crawl', about: 'The context searches and crawl this answer used' },
-  helpful: { icon: 'check', label: 'Helpful' },
-  unhelpful: { icon: 'x', label: 'Not helpful: show the context it used in Review', short: 'Not helpful' },
+  helpful: { icon: 'thumbs-up', label: 'Helpful' },
+  unhelpful: { icon: 'thumbs-down', label: 'Not helpful: show the context it used in Review', short: 'Not helpful' },
 } as const satisfies Record<MessageAction, { icon: IconName; label: string; short?: string; about?: string }>;
 
 /** The actions that stay in the row; the rest go in the More menu. */
