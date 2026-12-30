@@ -750,14 +750,12 @@ Still open:
 
 - **@ayepi/core:** binary ws frames.
 - **@ayepi/sqlite:** a `FileStore` over SQLite (the resources lane keeps a `SqliteFiles` in the hub until then).
-- **@ayepi/mcp:** server progress notifications.
 - **@aeye/core:** `forget` counting tool definitions; a provider hook for the served context window.
 - **@aeye/gin:** a secret marker for text fields (the web system's Tavily key is plain text today), so exports can carry
   config without its secrets.
 - **@aeye/resources:** `CODE_TYPES` from a browser-safe subpath (core lists the code formats itself and the hub checks
   them against the library's at compile time); versioned converter ids (`htmlConverter@2`); `basenameFromLocation`
   for non-local `file://` URLs on Windows.
-- **@ayepi/mcp:** a stdio-to-HTTP proxy helper (the CLI's `fnloom mcp` bridges by hand).
 - **@aeye/resources:** robots.txt (parse a site's rules for a user agent and say whether a URL may be fetched, with its
   crawl delay). The web system parses robots.txt itself for `web/crawl` (`systems/web/server/robots.ts`) until the owner
   decides.
@@ -774,6 +772,9 @@ Done for build 2: `@ayepi/mcp` caller info, annotations, `McpRouter`, `BearerAut
 loader with page renderers, the folder resolver, sections of a version, `inferType` letting a name's extension beat a generic
 `text/*` mime (which the hub's `RegistryConverters.typeOf` calls), and a Node ESM dist; `@ayepi/mcp` HTTP session
 lifecycle (`idleTimeout`, `onSessionOpened`, `onSessionEnded`).
+Done in the @ayepi/mcp release after 0.11.1: server progress notifications and elicitation (`caller.progress`,
+`caller.elicit`; the hub's MCP calls report their runs' progress, a system's MCP face its runs' progress and forms) and
+a proxy (`mcpProxy`, which `fnloom mcp` bridges with).
 
 Settled in the libraries (fnloom carries no workaround):
 
