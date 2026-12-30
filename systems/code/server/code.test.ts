@@ -164,9 +164,8 @@ describe('the program kind', () => {
   it('reuses a run\'s check for the next runs: the callee\'s signature is read from the hub once', async () => {
     const running = await start([]);
     const seen = scriptHub(running);
-    const payload = { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) };
-    expect(await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-12' }, payload)).toMatchObject({ status: 'done', result: 'T-12: Open' });
-    expect(await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-13' }, payload)).toMatchObject({ status: 'done', result: 'T-13: Open' });
+    expect(await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-12' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) })).toMatchObject({ status: 'done', result: 'T-12: Open' });
+    expect(await running.hub.run(QualifiedName.parse('code/ticket_line'), { ticket: 'T-13' }, { kind: CODE_KIND, payload: encodeValue(CodePayload, CALLS) })).toMatchObject({ status: 'done', result: 'T-13: Open' });
     expect(seen.map((call) => call.fn)).toEqual([hub.fns.fns_get.name, 'tickets/status', 'tickets/status']);
   });
 });

@@ -56,7 +56,7 @@ function runHub(user = 'act_ada', forecast: Json = { fn: 'weather/forecast', kin
       expect(fn).toBe(hub.fns.fns_get.name);
       asked.fns += 1;
       const wanted = typeof args === 'object' && args !== null && !Array.isArray(args) ? args['fn'] : undefined;
-      return answered(wanted === 'weather/forecast' ? Promise.resolve(forecast) : Promise.reject(new CallFailed({ class: 'caller', message: 'no such fn' })));
+      return answered(wanted === 'weather/forecast' ? Promise.resolve(forecast) : Promise.reject(new CallFailed(undefined, { class: 'caller', message: 'no such fn' })));
     },
   };
   return { ctx, asked };
