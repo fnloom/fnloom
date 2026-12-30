@@ -75,6 +75,10 @@ export class GatedQueue implements HubQueue {
     return this.#scope.exclusive(() => this.#queue.dead(limit));
   }
 
+  deadCount(): Promise<number> {
+    return this.#scope.exclusive(() => this.#queue.deadCount());
+  }
+
   hold(tag: string, info?: unknown): Promise<void> {
     return this.#scope.exclusive(() => { this.#queue.hold(tag, info); });
   }

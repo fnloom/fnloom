@@ -497,8 +497,26 @@ Pairing a system (a phone scanning its code, an admin approving it) signs no per
   | `fnloom_http_requests_total` | counter | `route`, `method`, `status` (`2xx`…) |
   | `fnloom_http_request_duration_seconds` | histogram | `route`, `method` |
   | `fnloom_systems_connected` | gauge | |
+  | `fnloom_event_loop_delay_seconds` | gauge | `quantile` (`0.5`, `0.99`, `1`: the last minute's median, 99th percentile and most) |
+  | `fnloom_events_total` | counter | `system`, `status` (`stored`, `dropped`) |
+  | `fnloom_events_dropped_total` | counter | `system`, `reason` (`off`, `rate`, `invalid`, `size`, `undeclared`, `duplicate`) |
+  | `fnloom_event_consumer_lag` | gauge | `kind` (the furthest-behind durable consumer of each kind, in events) |
+  | `fnloom_event_consumers_behind` | gauge | `kind` (consumers behind or paused) |
+  | `fnloom_job_runs_total` | counter | `job`, `status` (`done`, `failed`, `handoff`, `stopped`; runs on this hub) |
+  | `fnloom_job_duration_seconds` | histogram | `job` |
+  | `fnloom_browsers_connected` | gauge | |
+  | `fnloom_db_bytes` | gauge | (the database's size as its driver measures it: SQLite's pages, Postgres' schema) |
 
-  `hub.telemetry.registry` keeps them; `render()` gives the Prometheus text format, `families()` the samples.
+  `hub.telemetry.registry` keeps them; `render()` gives the Prometheus text format, `families()` the samples. The
+  gauges read when scraped (queue depth and dead letters, the event loop, consumers' lag, browsers, the database's size)
+  are read only then.
+- **Traces** (`telemetry/spans.ts`): `telemetry.spans.subscribe(listener)` hears a `HubSpan` for every run that
+  settles, every turn whose root run settles and every model call that ends: an OpenTelemetry trace per turn (its id
+  the first 16 bytes of the SHA-256 of the turn's id), a span per run under its parent run (the turn's span for the
+  root), and a span per model call under its run (the hub's own calls with no run are traces of their own). Ids come
+  from the records, so every hub on the data names them alike and a span can be sent as it ends. A span carries names,
+  times, status, cost, tokens, the model (`gen_ai.*` attributes) and the ids of the run, turn, chat and person, never
+  args, results, prompts or answers. Nothing is read for spans while no one listens.
 - **Exporters**: `exporters: [(context) => ({ name, start(telemetry), stop?() })]`, started once the hub listens and
   stopped before it stops taking requests. A Prometheus or Mimir scrape is a route (below) answering
   `telemetry.registry.render()`; an OpenTelemetry exporter pushes `families()`.

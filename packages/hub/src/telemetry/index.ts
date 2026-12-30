@@ -14,12 +14,18 @@
  * `/metrics` would show what it does to anyone who can reach it, and the app's own Metrics page already reads the
  * stored records. An extension that turns `telemetry.export` on serves or pushes them.
  *
+ * Traces: `Telemetry.spans` (`spans.ts`) gives a span per turn, run and model call, with OpenTelemetry's trace and span
+ * ids, while an exporter subscribes; the public build makes none.
+ *
  * Logs are structured `@ayepi/log` records (a stable dotted message key and fields); `FNLOOM_LOG_JSON` writes them as
  * JSON lines to stdout for a collector, and an extension adds a transport (`HubExtension.telemetry.logTransports`),
  * for example one that ships them to Loki.
  */
 import type { Transport } from '@ayepi/log';
 import type { HubSettings } from '../boot/env.ts';
+import { SpanFeed } from './spans.ts';
+
+export { SpanFeed, type HubSpan, type SpanKind, type SpanValue } from './spans.ts';
 
 /** A metric's type, as Prometheus names it. */
 export type MetricType = 'counter' | 'gauge' | 'histogram';
@@ -50,6 +56,15 @@ export const HUB_METRICS = {
   httpRequests: { name: 'fnloom_http_requests_total', type: 'counter', help: 'HTTP requests the hub answered, by route class, method and status class.', labels: ['route', 'method', 'status'] },
   httpSeconds: { name: 'fnloom_http_request_duration_seconds', type: 'histogram', help: 'How long the hub took to answer HTTP requests.', labels: ['route', 'method'], buckets: SECONDS },
   systemsConnected: { name: 'fnloom_systems_connected', type: 'gauge', help: 'Systems connected over the system link.', labels: [] },
+  loopDelay: { name: 'fnloom_event_loop_delay_seconds', type: 'gauge', help: 'How late the hub\'s event loop ran work over the last minute: the median (quantile="0.5"), the 99th percentile ("0.99") and the most ("1").', labels: ['quantile'] },
+  events: { name: 'fnloom_events_total', type: 'counter', help: 'Events published, by the system that published them and whether they were stored or dropped.', labels: ['system', 'status'] },
+  eventsDropped: { name: 'fnloom_events_dropped_total', type: 'counter', help: 'Events dropped, by the system that published them and why (rate, size, invalid, ...).', labels: ['system', 'reason'] },
+  consumerLag: { name: 'fnloom_event_consumer_lag', type: 'gauge', help: 'Stored events the furthest-behind durable consumer of each kind has yet to read.', labels: ['kind'] },
+  consumersBehind: { name: 'fnloom_event_consumers_behind', type: 'gauge', help: 'Durable event consumers of each kind that are behind or stopped.', labels: ['kind'] },
+  jobRuns: { name: 'fnloom_job_runs_total', type: 'counter', help: 'Scheduled job runs on this hub, by job and how they ended (done, failed, handoff, stopped).', labels: ['job', 'status'] },
+  jobSeconds: { name: 'fnloom_job_duration_seconds', type: 'histogram', help: 'How long scheduled job runs took on this hub.', labels: ['job'], buckets: SECONDS },
+  browsersConnected: { name: 'fnloom_browsers_connected', type: 'gauge', help: 'Browser windows connected to this hub\'s live events.', labels: [] },
+  dbBytes: { name: 'fnloom_db_bytes', type: 'gauge', help: 'The size of the hub\'s database in bytes, as its driver reports it.', labels: [] },
 } as const satisfies Readonly<Record<string, MetricDef>>;
 
 /** A metric's labels with their values. */
@@ -195,10 +210,15 @@ export class MetricsRegistry {
   }
 }
 
-/** The hub's telemetry: the registry and the hub's own metrics in it. */
+/** The hub's telemetry: the registry and the hub's own metrics in it, and the spans of what it does. */
 export interface Telemetry {
   readonly registry: MetricsRegistry;
   readonly metrics: HubMetricHandles;
+  /**
+   * The spans of turns, runs and model calls (`spans.ts`), made only while an exporter listens: an OpenTelemetry trace
+   * per turn, a span per run under it (nested as the runs call each other) and one per model call under its run.
+   */
+  readonly spans: SpanFeed;
 }
 
 /** The hub's own metrics, ready to record. */
@@ -214,6 +234,15 @@ export interface HubMetricHandles {
   readonly httpRequests: Counter<'route' | 'method' | 'status'>;
   readonly httpSeconds: Histogram<'route' | 'method'>;
   readonly systemsConnected: Gauge<never>;
+  readonly loopDelay: Gauge<'quantile'>;
+  readonly events: Counter<'system' | 'status'>;
+  readonly eventsDropped: Counter<'system' | 'reason'>;
+  readonly consumerLag: Gauge<'kind'>;
+  readonly consumersBehind: Gauge<'kind'>;
+  readonly jobRuns: Counter<'job' | 'status'>;
+  readonly jobSeconds: Histogram<'job'>;
+  readonly browsersConnected: Gauge<never>;
+  readonly dbBytes: Gauge<never>;
 }
 
 /** Make the hub's telemetry: a registry with every `HUB_METRICS` metric defined. */
@@ -226,7 +255,12 @@ export function createTelemetry(registry: MetricsRegistry = new MetricsRegistry(
       modelCalls: registry.counter(m.modelCalls), modelCost: registry.counter(m.modelCost), modelTokens: registry.counter(m.modelTokens),
       queueDepth: registry.gauge(m.queueDepth), queueDead: registry.gauge(m.queueDead),
       httpRequests: registry.counter(m.httpRequests), httpSeconds: registry.histogram(m.httpSeconds), systemsConnected: registry.gauge(m.systemsConnected),
+      loopDelay: registry.gauge(m.loopDelay), events: registry.counter(m.events), eventsDropped: registry.counter(m.eventsDropped),
+      consumerLag: registry.gauge(m.consumerLag), consumersBehind: registry.gauge(m.consumersBehind),
+      jobRuns: registry.counter(m.jobRuns), jobSeconds: registry.histogram(m.jobSeconds),
+      browsersConnected: registry.gauge(m.browsersConnected), dbBytes: registry.gauge(m.dbBytes),
     },
+    spans: new SpanFeed(),
   };
 }
 

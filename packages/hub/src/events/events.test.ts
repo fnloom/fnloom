@@ -20,7 +20,9 @@ import { AudienceJudge } from './audience.ts';
 import { catalogStoredEvents, EventCatalog } from './catalog.ts';
 import { ConsumerPaused, EventConsumers } from './consumers.ts';
 import { sweepEvents } from './retention.ts';
-import { EventService, raiseSeqFloor, SEQ_KEY, type EmitDone } from './service.ts';
+import { EventService, raiseSeqFloor, SEQ_KEY, type EmitDone, type EventServiceDeps } from './service.ts';
+import { createTelemetry } from '../telemetry/index.ts';
+import { observeEvent } from '../telemetry/instrument.ts';
 
 const r = harnessRegistry();
 const ANN = ActorId.parse('act_ann');
@@ -60,13 +62,13 @@ async function storedOf(w: World, done: EmitDone): Promise<EventRecord> {
 const worlds: Array<{ stop: () => Promise<void> }> = [];
 afterEach(async () => { for (const one of worlds.splice(0)) await one.stop(); });
 
-async function world(options: { store?: HubStore; boot?: string; emits?: EventDecl[] } = {}): Promise<World> {
+async function world(options: { store?: HubStore; boot?: string; emits?: EventDecl[]; counted?: EventServiceDeps['counted'] } = {}): Promise<World> {
   const store = options.store ?? await openTestStore();
   const bus = new RecordingBus();
   const state = { now: Date.parse('2026-12-12T10:00:00Z'), manifest: manifestWith(options.emits ?? [decl()]) };
   const log = memoryLog().log;
   const catalog = new EventCatalog({ store, clock: () => state.now, log, manifest: (system) => Promise.resolve(system === NOTES ? state.manifest : undefined) });
-  const service = new EventService({ store, bus, clock: () => state.now, log, catalog, boot: options.boot ?? 'hub_a' });
+  const service = new EventService({ store, bus, clock: () => state.now, log, catalog, boot: options.boot ?? 'hub_a', ...(options.counted === undefined ? {} : { counted: options.counted }) });
   await catalog.syncNative();
   await catalog.syncSystem(NOTES);
   return {
@@ -118,6 +120,19 @@ describe('emitting', () => {
     const counts = await w.store.table('eventCounts').get({ name: 'notes/note.saved', hour: eventHour(w.now), boot: 'hub_a' });
     expect(counts).toMatchObject({ count: 0, dropped: 3, droppedBy: { invalid: 1, size: 1, off: 1 } });
     expect(await w.store.table('events').count({ system: NOTES })).toBe(0);
+  });
+
+  it('tells the hub\'s metrics of each event stored or dropped, by system and why', async () => {
+    const telemetry = createTelemetry();
+    const w = await world({ counted: observeEvent(telemetry) });
+    await emit(w, note(1));
+    await emit(w, { ...note(2), extra: 'x' });
+    await w.service.emit({ system: NOTES }, { name: 'note.gone', payload: {} });
+    const text = await telemetry.registry.render();
+    expect(text).toContain('fnloom_events_total{system="notes",status="stored"} 1');
+    expect(text).toContain('fnloom_events_total{system="notes",status="dropped"} 2');
+    expect(text).toContain('fnloom_events_dropped_total{system="notes",reason="invalid"} 1');
+    expect(text).toContain('fnloom_events_dropped_total{system="notes",reason="undeclared"} 1');
   });
 
   it('keeps a declared rate, dropping (and summing once a minute) what goes over', async () => {

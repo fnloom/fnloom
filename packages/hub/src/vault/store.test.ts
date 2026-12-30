@@ -15,7 +15,7 @@ import { guardedStore } from './store.ts';
 /** Every member of `HubStore`: one added to it fails to compile here until this test (and `guardedStore`) know it. */
 const MEMBERS = {
   table: true, extensionTable: true, tx: true, vectors: true, text: true, recordQueries: true, lists: true, ports: true, meta: true,
-  backup: true, updateSql: true, dataQuery: true, sql: true, migrate: true, recordIndexes: true, close: true,
+  backup: true, size: true, updateSql: true, dataQuery: true, sql: true, migrate: true, recordIndexes: true, close: true,
 } satisfies Record<keyof HubStore, true>;
 
 const dir = mkdtempSync(join(tmpdir(), 'fnloom-guarded-'));

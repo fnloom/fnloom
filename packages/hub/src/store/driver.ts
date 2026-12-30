@@ -198,6 +198,8 @@ export interface StoreConnection {
    * whose database the hub can't copy itself (Postgres: the deployment's own backup does it, before an update).
    */
   backup?(file: string): Promise<void>;
+  /** The database's size in bytes (SQLite: its page count times its page size; Postgres: its schema's tables). Absent: not known. */
+  size?(): Promise<number>;
   /** SQL an update's installer may send (`update-sql.ts`), when the driver serves it. */
   readonly updateSql?: UpdateSql;
   /**

@@ -265,6 +265,10 @@ export class DriverStore implements HubStore {
     return true;
   }
 
+  async size(): Promise<number | undefined> {
+    return this.#shared.connection.size?.();
+  }
+
   async close(): Promise<void> {
     if (this.#scope.inTransaction) throw new StoreError('in-transaction', "a transaction's store can't close the store");
     await this.#shared.connection.close();

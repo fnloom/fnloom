@@ -27,6 +27,9 @@ export { inScopes, KEY_PREFIX } from './api/key-sign-ins.ts';
 export type { ScheduledJob } from './jobs/index.ts';
 export type { SourceKindDriver, SourceSession, SourceListingPage, SourceOpenInput } from './sources/kinds.ts';
 export type { MetricsExporter } from './telemetry/index.ts';
+// what an exporter reads (`HubExtension.telemetry`): the metrics' contract and samples, and the spans of turns, runs and model calls
+export type { HubMetricHandles, HubSpan, LabelValues, LogTransportFactory, MetricDef, MetricFamily, MetricSample, MetricType, SpanKind, SpanValue, Telemetry } from './telemetry/index.ts';
+export { HUB_METRICS, MetricsRegistry, createTelemetry, routeClass } from './telemetry/index.ts';
 export type { MarketplaceSource } from './marketplace/index.ts';
 export type { StoreDriver } from './store/driver.ts';
 export type { FilesBackend } from './resources/storage.ts';

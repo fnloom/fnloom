@@ -38,6 +38,7 @@ import { NativeEventBridge } from './native.ts';
 import { RecordEvents, recordEventDecls } from './records.ts';
 import { allRows } from '../store/rows.ts';
 import { EventIndex } from './search.ts';
+import { observeEvent } from '../telemetry/instrument.ts';
 
 export { AudienceJudge, type EventViewer, type EventVisibility } from './audience.ts';
 export { EventCatalog, HUB_EVENTS_SYSTEM, catalogStoredEvents, defaultSettings, typeHashOf, type CatalogEntry, type EventSettingChange } from './catalog.ts';
@@ -105,6 +106,7 @@ export const eventsModule: ModuleFactory<'events'> = (context) => {
     keepsAudit: () => hub.capabilities.has('audit.systems'),
     check: (system, type, value) => hub.catalog.check(system, type, value),
     runCause: (run, store) => runCauseOf(store, run),
+    counted: observeEvent(hub.telemetry),
   });
   const consumers = new EventConsumers({
     store: hub.store, clock: hub.clock, log: hub.log, ...(leases === undefined ? {} : { leases }),
