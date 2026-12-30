@@ -175,6 +175,9 @@ async function submit(): Promise<void> {
             <span>Remember me</span>
           </label>
           <UiButton type="submit" :variant="providers.length > 0 ? 'secondary' : 'primary'" size="lg" block :loading="form.busy.value">{{ form.needsAdmin ? 'Create account and sign in' : 'Sign in' }}</UiButton>
+          <p v-if="!form.needsAdmin && form.problem.value !== ''" class="forgot" data-testid="sign-in-forgot">
+            Forgot your password? Whoever runs this hub can set a new one with <code>fnloom reset-password</code>.
+          </p>
         </form>
       </div>
       <p v-if="version !== ''" class="version" data-testid="hub-version">{{ hubName }} · {{ version }}</p>
@@ -196,6 +199,7 @@ async function submit(): Promise<void> {
 .titles { display: grid; gap: var(--space-1); }
 .title { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-strong); }
 .lead { margin: 0; color: var(--text-dim); }
+.forgot { margin: 0; color: var(--text-dim); font-size: var(--text-sm); text-align: center; }
 .phone-ask { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius); }
 .phone-ask p { margin: 0; }
 .phone-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

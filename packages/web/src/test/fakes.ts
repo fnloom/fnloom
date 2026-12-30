@@ -7,7 +7,7 @@ import { EXTENSIONS } from '../extensions/inject.ts';
 import { CapabilitySet, PERSONAL_CAPABILITIES } from '../extensions/capabilities.ts';
 import { Extensions } from '../extensions/registry.ts';
 import type { CallArgs, CallReturn } from '@ayepi/core';
-import { ActorId, effectiveLimits, LIMITS_DEFAULT, MessageId, Notification, NOTIFY_ME_DEFAULT, RunId, SessionId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
+import { ActorId, AuthSessionId, effectiveLimits, LIMITS_DEFAULT, MessageId, Notification, NOTIFY_ME_DEFAULT, RunId, SessionId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
 import type { HubWebSpec } from '@fnloom/core';
 import { createHub, type CallerOf, type Connection, type Endpoint } from '../api/client.ts';
 import { SessionKeeper, SignInForm } from '../state/auth.ts';
@@ -198,6 +198,13 @@ export function fakeApi() {
       })),
       setPlace: fakeCaller<'setPlace'>(({ source, ...place }) => Promise.resolve({ ...tokens().user, ...place, placeSource: source === 'manual' ? 'manual' as const : 'device' as const })),
       hubClock: fakeCaller<'hubClock'>(() => Promise.resolve({ now: Date.now() })),
+      changePassword: fakeCaller<'changePassword'>(() => Promise.resolve({ signedOut: 1 })),
+      signedInDevices: fakeCaller<'signedInDevices'>(() => Promise.resolve([
+        { id: AuthSessionId.parse('aus_here'), device: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36', signedInAt: 0, lastSeenAt: 0, current: true },
+        { id: AuthSessionId.parse('aus_phone'), device: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1', signedInAt: 0, lastSeenAt: 0, current: false },
+      ])),
+      signOutDevice: fakeCaller<'signOutDevice'>(() => Promise.resolve({ signedOut: 1 })),
+      signOutOtherDevices: fakeCaller<'signOutOtherDevices'>(() => Promise.resolve({ signedOut: 1 })),
     },
     identity: {
       identity: fakeCaller<'identity'>(() => Promise.resolve({ name: 'Test hub', source: 'setting' as const, version: '1.0.0' })),

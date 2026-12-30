@@ -17,7 +17,7 @@ import { fixture } from './fixture.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { implement, server, type HandlerFor, type Server } from '@ayepi/core';
+import { implement, reject, server, type HandlerFor, type Server } from '@ayepi/core';
 import { bearerAuth, signJwt, verifyJwt } from '@ayepi/auth/server';
 import { env } from '@ayepi/env';
 import { mockHandlers } from '@ayepi/mock';
@@ -470,6 +470,12 @@ export function mockHub(options: MockHubOptions): MockHub {
   const searching = fakeAdminApi();
   // hub events: the catalog, a morning's log with a cause chain, consumers and settings; a new event on the tail now and then
   const events = mockEvents(() => Date.now());
+  /** The admin's other signed-in devices (Settings › Account), as the hub lists them: the last seen first; each sign-in starts them again. */
+  const seedDevices = () => [
+    { id: IDS.authSession.parse('aus_mock_phone'), device: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', signedInAt: Date.now() - 9 * 86_400_000, lastSeenAt: Date.now() - 2 * 3_600_000 },
+    { id: IDS.authSession.parse('aus_mock_cli'), device: 'node', signedInAt: Date.now() - 3 * 86_400_000, lastSeenAt: Date.now() - 3 * 86_400_000 },
+  ];
+  const otherDevices = seedDevices();
   const real = implement(hubWebSpec)
     .middleware(telemetry.server(tel, { level: 'debug', response: { status: true, duration: true, error: true }, logger: declaredStatusLogger(options.logger ?? logger) }))
     .middleware(bearerAuth.server(hubAuth, {
@@ -498,6 +504,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       signIn: ({ data, fail }) => {
         const account = state.account;
         if (account?.user.email !== data.email || account.password !== data.password) { return fail(401, { reason: 'Wrong email or password.' }); }
+        otherDevices.splice(0, otherDevices.length, ...seedDevices());
         return state.tokensFor(account.user);
       },
       refresh: ({ data }) => {
@@ -532,6 +539,25 @@ export function mockHub(options: MockHubOptions): MockHub {
       hubClock: () => ({ now: Date.now() }),
       // the account page: the one admin, the hub's first account (so it keeps its password), in no group
       account: ({ user }) => ({ ...user, disabled: false, createdAt: NOW, breakGlass: true, password: true, identities: [], groups: [] }),
+      // the account's password and signed-in devices: this browser, an iPhone and the command line, until signed out
+      changePassword: ({ data }) => {
+        if (state.account === undefined || data.current !== state.account.password) throw reject(403, 'WRONG_PASSWORD', 'That isn’t your current password.');
+        state.account = { ...state.account, password: data.password };
+        const signedOut = otherDevices.length;
+        otherDevices.splice(0);
+        return { signedOut };
+      },
+      signedInDevices: ({ jwt, req }) => [
+        { id: jwt.session, device: req.headers.get('user-agent') ?? 'unknown', signedInAt: Date.now() - 4 * 86_400_000, lastSeenAt: Date.now(), current: true },
+        ...otherDevices.map((device) => ({ ...device, current: false })),
+      ],
+      signOutDevice: ({ data }) => {
+        const at = otherDevices.findIndex((device) => device.id === data.device);
+        if (at < 0) throw reject(404, 'NOT_FOUND', 'That device isn’t signed in to your account.');
+        otherDevices.splice(at, 1);
+        return { signedOut: 1 };
+      },
+      signOutOtherDevices: () => ({ signedOut: otherDevices.splice(0).length }),
       notifications: ({ data }) => {
         const all = state.notifications.filter((n) => data.unread !== true || !n.read);
         const page = PageRequest.parse(legacyOf(data));
@@ -1032,7 +1058,7 @@ export function mockHub(options: MockHubOptions): MockHub {
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
-    'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
+    'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'changePassword', 'signedInDevices', 'signOutDevice', 'signOutOtherDevices', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'hold', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'runControls', 'controlRun', 'startRun', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall', 'guideFacts', 'myGuide', 'setMyGuide', 'modelList', 'chatgptPlan', 'startChatgptSignIn', 'chatgptSignIn', 'finishChatgptSignIn', 'cancelChatgptSignIn', 'disconnectChatgptPlan',

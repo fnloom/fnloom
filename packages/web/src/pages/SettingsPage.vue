@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Settings, one URL per section: how the app looks on this device, installing it (and using it on a phone),
- * notifications on this device (web push), and the signed-in account; admins also get the hub's own settings. Each
+ * notifications on this device (web push), and the signed-in account (its password and signed-in devices too); admins also get the hub's own settings. Each
  * section says where its settings apply. A page that isn't secure (http on another device) can't install the app
  * or turn on notifications, and the sections that need it say so. Extensions add sections after these (each its own
  * URL, `/settings/<id>`), and components at the end of Hub and Account (the `settings.hub` and `settings.account` slots).
@@ -42,6 +42,8 @@ import ModelVisibilityCard from '../components/ModelVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
 import ChatGPTPlanCard from '../components/ChatGPTPlanCard.vue';
 import TimeZoneCard from '../components/TimeZoneCard.vue';
+import PasswordCard from '../components/PasswordCard.vue';
+import SignedInDevicesCard from '../components/SignedInDevicesCard.vue';
 import HubTimeZoneCard from '../components/HubTimeZoneCard.vue';
 
 const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat, connection } = useStores();
@@ -290,6 +292,8 @@ async function rename(name: string | null): Promise<void> {
               <UiButton icon="log-out" variant="danger" data-testid="sign-out" @click="signOut">Sign out</UiButton>
             </template>
           </UiCard>
+          <PasswordCard v-if="mine?.password" />
+          <SignedInDevicesCard />
           <UiCard title="Setup guide" subtitle="fnloom one part at a time: what each is, where your hub stands, and what to do next. Run it again any time; the tours explain each part." data-testid="setup-guide-card">
             <template #footer>
               <RouterLink :to="links.setupGuide()" class="guide-link" data-testid="setup-guide-open">Open the Setup guide</RouterLink>
