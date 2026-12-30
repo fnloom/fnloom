@@ -67,7 +67,7 @@ async function runImport(): Promise<void> {
         <span v-if="file" class="chosen" data-testid="import-file">{{ file.name }} · {{ formatBytes(file.size) }}</span>
       </div>
       <UiInput v-model="folder" label="Folder" placeholder="From ChatGPT, or From Claude" hint="The folder the chats go in." data-testid="import-folder" />
-      <UiSwitch v-model="archive" label="Archive them" description="Keep the chat list for your own chats: archived chats are still found and opened under Archived." data-testid="import-archive" />
+      <UiSwitch v-model="archive" label="Archive them" description="Keep the chat list for your own chats: archived chats are found and opened under Archived; restore one to carry it on." data-testid="import-archive" />
       <div class="actions">
         <UiButton variant="primary" icon="upload" :disabled="file === undefined" :loading="transfer.importing.busy.value" data-testid="import-start" @click="runImport">
           {{ transfer.uploadProgress.value === undefined ? 'Import' : `Uploading ${String(Math.round(transfer.uploadProgress.value * 100))}%` }}

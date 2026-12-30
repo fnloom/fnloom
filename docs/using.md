@@ -271,6 +271,41 @@ To keep chats apart, open a chat's **⋯** menu and choose **Move to folder**: p
 Folders show at the top of the list, each folding to its name; a folder goes away when its last chat leaves it.
 Search with `folder:Work` to list one folder's chats.
 
+### Export and import chats
+
+To keep or share a chat, open its **⋯** menu and choose **Export chat…**:
+
+- **Markdown** is the conversation to read: each message under who wrote it and when (in UTC), with the files it held,
+  the fns it used and its cites listed under it. What the chat hides (what the hub told the model, reasoning) stays out.
+- **JSON** is the whole chat: every message with all its parts, the people in it and a summary of each run its messages
+  name (the fn, its args, how it ended, what it cost). Import it into another hub to carry the chat over.
+- **Include attached files** downloads a zip instead: the chat as Markdown and JSON, with its files beside them, which
+  the Markdown links to.
+
+Anyone a chat is shared with can export it too. An agent can do the same with `hub/chat_export` (for example, "export
+this chat as Markdown and save it to my notes folder").
+
+**Settings › Account › Your chats** exports every chat of your own (archived ones too) as one zip, with or without their
+files. A file whose bytes are gone from the hub is named in the zip's `missing-files.txt`.
+
+The same card imports your history from ChatGPT or Claude. Ask for your data export there (ChatGPT: Settings › Data
+controls › Export data; Claude: Settings › Privacy › Export data), then choose the zip they email you, or the
+`conversations.json` in it; a fnloom chat's JSON export works too. Each conversation becomes a chat of yours:
+
+- in a folder (**From ChatGPT**, **From Claude** or **Imported**, or the one you name), archived unless you turn
+  **Archive them** off, so your chat list stays yours; open them under **Archived**;
+- with its own dates, a first line saying where it came from, your messages as yours and the answers as the chat
+  agent's; ChatGPT's edited-away branches, tool calls and hidden messages are left out, and the model's thinking is
+  kept as reasoning;
+- ready to carry on: choose **Restore** in an archived one's **⋯** menu (an archived chat takes no messages), then send
+  a message; the agent reads the conversation so far (compacting a long one first), and `hub/chat_search` finds its
+  earlier messages by words and meaning.
+
+Files the conversations held aren't in those exports, so they're named in the message instead (`[Attached: report.pdf]`);
+the text of a file attached in Claude is kept in its message, up to 20,000 characters. Importing the same export again,
+or a newer one, skips the conversations already imported. Importing calls no model: nothing is spent, and no memories are
+proposed from imported chats.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes

@@ -10,8 +10,8 @@
  */
 import JSZip from 'jszip';
 import {
-  CHAT_EXPORT_KIND, CHAT_EXPORT_VERSION, citeMarkersAsText, isHiddenPart, splitName,
-  type ActorId, type ChatExport, type ChatExportFile, type ChatExportFormat, type ChatExportRun, type ChatMessage, type ContentRef, type MessagePart, type Run, type RunId, type Session,
+  CHAT_EXPORT_KIND, CHAT_EXPORT_VERSION, citeMarkersAsText, splitName,
+  type ActorId, type ChatExport, type ChatExportFile, type ChatExportFormat, type ChatExportRun, type ChatMessage, type ContentRef, type Run, type RunId, type Session,
 } from '@fnloom/core';
 import type { ContentStore } from '../../api/index.ts';
 import type { HubStore } from '../../store/index.ts';
@@ -110,8 +110,7 @@ function partsMarkdown(message: ChatMessage, input: MarkdownInput): { text: stri
   let text = '';
   const items: string[] = [];
   const fn = (name: string): string => `\`${name}\``;
-  for (const part of message.parts as readonly MessagePart[]) {
-    if (isHiddenPart(part)) continue;
+  for (const part of message.parts) {
     switch (part.type) {
       case 'text': text += citeMarkersAsText(part.text, message.citations ?? []); break;
       case 'mention': text += `@${part.label}`; break;
@@ -131,7 +130,8 @@ function partsMarkdown(message: ChatMessage, input: MarkdownInput): { text: stri
       case 'settings-change':
         for (const change of part.changes) items.push(`Changed ${change.label}: ${change.from ?? 'none'} → ${change.to ?? 'none'}`);
         break;
-      case 'reasoning': case 'kept-effects': break;
+      // what the chat hides, and reasoning, stay out (the JSON keeps them)
+      case 'reasoning': case 'kept-effects': case 'extra': case 'hook': case 'input-answer': case 'loaded-for-you': case 'systems-changed': case 'told': break;
     }
   }
   return { text: text.trim(), items };

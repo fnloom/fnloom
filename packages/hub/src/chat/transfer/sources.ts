@@ -62,9 +62,14 @@ export class ImportRefused extends Error {
   override readonly name = 'ImportRefused';
 }
 
+/** Whether a value is a plain object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** A plain object, or undefined. */
 function obj(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 /** A string, or undefined. */
@@ -337,7 +342,8 @@ const NOT_AN_EXPORT = 'This file isn\'t a chat export fnloom knows: upload the z
 function parseJson(text: string, name: string): unknown {
   if (text.length > IMPORT_TEXT_MAX) throw new ImportRefused(`${name} is too big to import at once (over ${String(IMPORT_TEXT_MAX / (1024 * 1024))} MB).`);
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, '')) as unknown;
+    const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+    return parsed;
   } catch {
     throw new ImportRefused(`${name} isn't valid JSON. ${NOT_AN_EXPORT}`);
   }
