@@ -73,10 +73,69 @@ describe('importing a manifest', () => {
     expect((await store.table('contextLinks').find({ where: { from: q('shop/guide') }, limit: 10 })).items).toEqual([]);
   });
 
-  it('changes nothing when the same manifest comes again', async () => {
-    const { catalog } = await setup();
+  it('changes nothing when the same manifest comes again: no write, one read of its rows, no announcement', async () => {
+    const { catalog, store, bus, records } = await setup();
     await catalog.importManifest(shopManifest);
+    const announced = bus.of('catalog.changed').length;
+    // every write is in a transaction; the tables it reads outside one
+    const tx = vi.spyOn(store, 'tx');
+    const tables = vi.spyOn(store, 'table');
     expect(await catalog.importManifest(shopManifest)).toEqual({ added: [], updated: [], removed: [], refused: [] });
+    expect(tx).not.toHaveBeenCalled();
+    // the kinds it checks against, then the system's fns and context in one query each, to see none drifted
+    expect(tables.mock.calls.map(([name]) => name)).toEqual(['kinds', 'fns', 'context']);
+    expect(bus.of('catalog.changed')).toHaveLength(announced);
+    expect(records.some((r) => r.msg === 'catalog.unchanged')).toBe(true);
+    // forced (an admin's Reimport), it is read and written again
+    await catalog.reimport(SHOP);
+    expect(tx).toHaveBeenCalled();
+  });
+
+  describe('an unchanged contract whose rows drifted', () => {
+    /** Import the shop, tamper with its stored rows, import the same contract again: what was written, and told. */
+    async function again(tamper: (store: Awaited<ReturnType<typeof setup>>['store']) => Promise<void>) {
+      const made = await setup();
+      await made.catalog.importManifest(shopManifest);
+      await tamper(made.store);
+      const announced = made.bus.of('catalog.changed').length;
+      const tx = vi.spyOn(made.store, 'tx');
+      await made.catalog.importManifest(shopManifest);
+      const repair = made.records.find((r) => r.msg === 'catalog.repair');
+      return { ...made, wrote: tx.mock.calls.length > 0, told: made.bus.of('catalog.changed').length > announced, repair };
+    }
+
+    it('puts back a fn whose origin drifted', async () => {
+      const { store, wrote, told, repair } = await again(async (store) => {
+        const get = await store.table('fns').get(q('shop/get'));
+        if (get === undefined) throw new Error('shop/get was not imported');
+        await store.table('fns').put({ ...get, origin: 'runtime' });
+      });
+      expect(repair).toMatchObject({ drift: 'fn get: origin' });
+      expect(wrote && told).toBe(true);
+      expect((await store.table('fns').get(q('shop/get')))?.origin).toBe('contract');
+    });
+
+    it('takes a declared context item out of its pending removal', async () => {
+      const { store, wrote, repair } = await again(async (store) => {
+        const guide = await store.table('context').get(q('shop/guide'));
+        if (guide === undefined) throw new Error('shop/guide was not imported');
+        await store.table('context').put({ ...guide, status: 'pending_removal' });
+      });
+      expect(repair).toMatchObject({ drift: 'context guide: pending removal' });
+      expect(wrote).toBe(true);
+      expect((await store.table('context').get(q('shop/guide')))?.status).not.toBe('pending_removal');
+    });
+
+    it('writes back a missing API index item', async () => {
+      const name = q('shop/api');
+      const { store, wrote, repair } = await again(async (store) => {
+        expect(await store.table('context').get(name)).toBeDefined();
+        await store.table('context').remove(name);
+      });
+      expect(repair).toMatchObject({ drift: 'api index api' });
+      expect(wrote).toBe(true);
+      expect(await store.table('context').get(name)).toBeDefined();
+    });
   });
 
   it('reports what was updated and removed', async () => {

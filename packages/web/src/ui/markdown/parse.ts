@@ -2,6 +2,9 @@
  * Block markdown: paragraphs, ATX headings, fenced code, block quotes, bullet, numbered and task lists (nested by
  * indent), GitHub tables and rules. Tolerant of text that is still streaming: a fence that hasn't closed yet is an
  * open code block holding everything after it.
+ *
+ * Text that streams in grows at its end, so `MarkdownParser` parses it again only from the last block that could
+ * still change: the blocks before it are given back as the same objects, which lets the renderer skip them.
  */
 import type { MdAlign, MdBlock, MdListItem } from './ast.ts';
 import { parseInline } from './inline.ts';
@@ -48,11 +51,13 @@ class BlockReader {
     this.#lines = lines;
   }
 
-  read(): MdBlock[] {
+  /** The blocks, and the line each starts on (`starts`, when given). */
+  read(starts?: number[]): MdBlock[] {
     const blocks: MdBlock[] = [];
     while (this.#at < this.#lines.length) {
       const line = this.#lines[this.#at] ?? '';
       if (isBlank(line)) { this.#at++; continue; }
+      starts?.push(this.#at);
       blocks.push(this.#block(line));
     }
     return blocks;
@@ -183,7 +188,52 @@ class BlockReader {
   }
 }
 
+/** Line ends as `\n` and tabs as four spaces, as the parser reads text. */
+const normalized = (source: string): string => source.replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
+
 /** Parse a markdown document into blocks. */
 export function parseMarkdown(source: string): MdBlock[] {
-  return new BlockReader(source.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n')).read();
+  return new BlockReader(normalized(source).split('\n')).read();
+}
+
+/**
+ * Parses text that grows at its end (an answer streaming in) without parsing it all again each time. A block is
+ * settled once the lines that decide where it ends are whole and can't change: every rule that ends a block looks at
+ * most at the line after the next block's first, so blocks before a block whose first line and the line after it are
+ * whole (ended by a line break) end where they did. Those are kept, and the text is read again from that block on.
+ * Text that doesn't start with what was settled (an edit, another message) is parsed from the start.
+ */
+export class MarkdownParser {
+  /** The text the settled blocks came from, to its last settled line break. */
+  #settledText = '';
+  #settled: readonly MdBlock[] = [];
+  #last: { readonly source: string; readonly blocks: MdBlock[] } | undefined;
+
+  /** The blocks of `source`; the settled ones are the same objects as the last time. */
+  parse(source: string): MdBlock[] {
+    if (this.#last?.source === source) { return this.#last.blocks; }
+    const text = normalized(source);
+    if (!text.startsWith(this.#settledText)) {
+      this.#settledText = '';
+      this.#settled = [];
+    }
+    const lines = text.slice(this.#settledText.length).split('\n');
+    const starts: number[] = [];
+    const fresh = new BlockReader(lines).read(starts);
+    const blocks = [...this.#settled, ...fresh];
+    // lines before the last are whole; settle the blocks before the last one whose first line and the next are whole
+    const whole = lines.length - 1;
+    let keep = 0;
+    while (keep < starts.length && (starts[keep] ?? 0) + 1 < whole) { keep++; }
+    keep = Math.max(0, keep - 1);
+    if (keep > 0) {
+      const line = starts[keep] ?? 0;
+      let offset = 0;
+      for (let i = 0; i < line; i++) { offset += (lines[i] ?? '').length + 1; }
+      this.#settledText += text.slice(this.#settledText.length, this.#settledText.length + offset);
+      this.#settled = blocks.slice(0, this.#settled.length + keep);
+    }
+    this.#last = { source, blocks };
+    return blocks;
+  }
 }

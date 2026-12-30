@@ -2,12 +2,13 @@
  * What the chat may offer right now (the hub's `ChatCapabilities`): voice, uploads, the `@` providers, the `/`
  * commands, the `!` fns, the systems' client builds and their status. Read per session, and read again when the hub
  * says they changed (the user channel's `capabilities` event) or a system comes or goes, so `@` starts working
- * without a reload.
+ * without a reload. A burst of those events (a hub restart, a system reconnecting) is read once (`coalesced`).
  */
 import type { ChatCapabilities, QualifiedName, SessionId, UserEvent } from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import type { UserEvents } from '../../api/notifications.ts';
 import { problemText } from '../../state/problems.ts';
+import { coalesced } from '../../state/coalesce.ts';
 import type { ChatApi } from '../api.ts';
 
 /** The chat's capabilities for the open session. */
@@ -16,6 +17,11 @@ export class CapabilitiesStore {
   readonly #events: UserEvents;
   #stop: (() => void) | undefined;
   #generation = 0;
+  /** Read again, past the caller's cache, once for a burst of `capabilities` events. */
+  readonly #reread = coalesced(() => {
+    this.#api.capabilities.invalidate();
+    void this.load();
+  });
 
   readonly value = shallowRef<ChatCapabilities | undefined>(undefined);
   readonly session = ref<SessionId | undefined>(undefined);
@@ -47,6 +53,7 @@ export class CapabilitiesStore {
   stop(): void {
     this.#stop?.();
     this.#stop = undefined;
+    this.#reread.cancel();
   }
 
   /** Read the capabilities for a session (or the hub's, with none). */
@@ -80,8 +87,7 @@ export class CapabilitiesStore {
 
   #onEvent(event: UserEvent): void {
     if (event.type === 'capabilities') {
-      this.#api.capabilities.invalidate();
-      void this.load();
+      this.#reread();
       return;
     }
     if (event.type === 'system') {

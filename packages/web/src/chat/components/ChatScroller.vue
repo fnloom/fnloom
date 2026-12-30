@@ -21,7 +21,13 @@ const props = withDefaults(defineProps<{
   slack?: number;
   /** How close to the top asks for older history, in px. */
   reach?: number;
-}>(), { slack: 80, reach: 320 });
+  /**
+   * What a row is drawn from (`v-memo`): a row whose value is the same object as at its last draw isn't drawn again.
+   * Every reactive value the row's slot reads must be in it. Without it, or for a fresh object, the row is drawn
+   * every time.
+   */
+  memo?: ((item: T) => unknown) | undefined;
+}>(), { slack: 80, reach: 320, memo: undefined });
 
 const emit = defineEmits<{ older: []; bottom: [atBottom: boolean] }>();
 defineSlots<{ item: (props: { item: T; index: number }) => unknown; foot?: () => unknown; empty?: () => unknown }>();
@@ -141,7 +147,7 @@ defineExpose({ toBottom, reveal, atBottom });
         <div v-if="loadingOlder" class="edge" data-testid="loading-older"><UiSpinner :size="16" label="Loading older messages" /></div>
         <div v-else-if="beginning && items.length > 0" class="edge beginning" data-testid="beginning">Beginning of chat</div>
         <slot v-if="items.length === 0" name="empty" />
-        <div v-for="(item, index) in items" :key="item.key" class="row" :data-key="item.key">
+        <div v-for="(item, index) in items" :key="item.key" v-memo="[memo === undefined ? {} : memo(item), index]" class="row" :data-key="item.key">
           <slot name="item" :item="item" :index="index" />
         </div>
         <slot name="foot" />

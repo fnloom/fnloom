@@ -25,7 +25,7 @@ import ListSearch from '../../components/query/ListSearch.vue';
 import ApprovalCard from '../../components/approvals/ApprovalCard.vue';
 import { useFnNotice } from '../../fns/state/fn-notices.ts';
 import { NEEDS_APPROVAL, hubListQuery, useListQuery } from '../../state/query.ts';
-import { UiBadge, UiButton } from '../../ui/index.ts';
+import { UiBadge, UiButton, UiNow } from '../../ui/index.ts';
 import { hasFilter, toggledFilter } from '../../ui/search.ts';
 import { useNow } from '../../ui/now.ts';
 import BrowserFrame from '../components/BrowserFrame.vue';
@@ -38,7 +38,8 @@ const runs = admin.runs;
 const desk = admin.runApprovals;
 const router = useRouter();
 const noticeOf = useFnNotice();
-const now = useNow(1_000);
+/** The half-minute clock, for the list: a running row's elapsed time ticks inside its own `UiNow`. */
+const now = useNow();
 const query = useRouteQuery(ROUTES.runs);
 const search = useListQuery('runs');
 const opened = query.text('run', { push: true });
@@ -140,7 +141,9 @@ function openTree(): void {
         </template>
         <template #figures>
           <span>{{ formatCost(run.totalCost) }}</span>
-          <span v-if="runElapsed(run, now) !== undefined">{{ formatDuration(runElapsed(run, now) ?? 0) }}</span>
+          <UiNow v-slot="{ now: time }" :every="isSettled(run.status) ? 30_000 : 1_000">
+            <span v-if="runElapsed(run, time) !== undefined">{{ formatDuration(runElapsed(run, time) ?? 0) }}</span>
+          </UiNow>
         </template>
         <template v-if="!isSettled(run.status) && run.allowed.cancel" #actions>
           <RunStopButton :run="run.id" :status="run.status" :allowed="run.allowed" :label="fnLabel(run.fn)" @stopped="controlled" />
@@ -152,11 +155,13 @@ function openTree(): void {
           :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" :asker="approval.subagent?.title ?? ''" :raised-at="approval.createdAt" :time-left="approval.timeLeft" :record="approval"
           @decide="(approve, _remember, reason, answer) => decide(approve, reason, answer)" @answered="answered"
         />
-        <RunDetails
-          v-model:tab="runTab" :run="record" :record="record" :approve="false" place="runs-browser" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="now"
-          @llm="router.push(links.llmCalls({ call: $event }))" @run="opened = $event" @tree="openTree" @background="background" @undo="undo" @retry="runs.openedId.value && runs.open(runs.openedId.value)"
-          @fn="fnModal?.open($event)" @controlled="controlled"
-        />
+        <UiNow v-slot="{ now: time }" :every="1_000">
+          <RunDetails
+            v-model:tab="runTab" :run="record" :record="record" :approve="false" place="runs-browser" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="time"
+            @llm="router.push(links.llmCalls({ call: $event }))" @run="opened = $event" @tree="openTree" @background="background" @undo="undo" @retry="runs.openedId.value && runs.open(runs.openedId.value)"
+            @fn="fnModal?.open($event)" @controlled="controlled"
+          />
+        </UiNow>
       </template>
     </BrowserFrame>
   </AppPage>

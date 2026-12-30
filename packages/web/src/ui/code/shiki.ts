@@ -3,8 +3,12 @@
  * loaded the first time a language is drawn, with the engine itself loaded only then. Shiki's tokens are read by
  * scope into the app's token kinds and drawn as text spans like every highlighter's, never as HTML; the colours come
  * from the design tokens. Until a language's grammar has loaded, the built-in highlighter answers.
+ *
+ * Code that grows at its end (a code block still streaming into an answer) is tokenized from where it was before:
+ * the whole lines tokenized last time are kept with the grammar's state after them, and only the lines added (and the
+ * unfinished last line) are tokenized, so a long block costs a few lines a frame, not the whole block.
  */
-import type { HighlighterCore, LanguageInput, ThemeRegistration, ThemedToken } from 'shiki/core';
+import type { GrammarState, HighlighterCore, LanguageInput, ThemeRegistration, ThemedToken } from 'shiki/core';
 import { BUILTIN_HIGHLIGHTER, type Highlighter, type Token, type TokenKind } from './highlighter.ts';
 
 /** The theme Shiki tokenizes with: no colours of its own, since tokens are read by scope (`kindOf`). */
@@ -52,8 +56,23 @@ export function tokensOf(lines: readonly (readonly ThemedToken[])[]): Token[] {
   return out;
 }
 
-/** The part of Shiki's highlighter core the highlighter uses: loading a grammar and tokenizing with it. */
-export type ShikiCore = Pick<HighlighterCore, 'codeToTokensBase' | 'loadLanguage'>;
+/**
+ * The part of Shiki's highlighter core the highlighter uses: loading a grammar and tokenizing with it, and the
+ * grammar's state after some lines (without it, code is always tokenized whole).
+ */
+export type ShikiCore = Pick<HighlighterCore, 'codeToTokensBase' | 'loadLanguage'> & Partial<Pick<HighlighterCore, 'getLastGrammarState'>>;
+
+/** How many growing code blocks are remembered at once (those drawn most recently). */
+const PROGRESS_KEPT = 8;
+
+/** The whole lines of a block of code tokenized so far, and the grammar's state after them. */
+interface Progress {
+  readonly language: string;
+  /** The lines, each with its line break. */
+  readonly text: string;
+  readonly lines: readonly ThemedToken[][];
+  readonly state: GrammarState;
+}
 
 /** What loads Shiki: its core with the JavaScript engine, and its grammars by name. An interface so tests use a fake. */
 export interface ShikiLoader {
@@ -83,6 +102,8 @@ export class ShikiHighlighter implements Highlighter {
   #ready: ShikiCore | undefined;
   readonly #loading = new Map<string, Promise<boolean>>();
   readonly #loaded = new Set<string>();
+  /** Growing code blocks, the most recently drawn first. */
+  #progress: Progress[] = [];
 
   constructor(loader: ShikiLoader = BUNDLED_SHIKI, fallback: Highlighter = BUILTIN_HIGHLIGHTER) {
     this.#loader = loader;
@@ -93,13 +114,39 @@ export class ShikiHighlighter implements Highlighter {
     const core = this.#ready;
     if (core === undefined || !this.#loaded.has(language)) { return this.#fallback.tokens(code, language); }
     try {
-      return tokensOf(core.codeToTokensBase(code, { lang: language, theme: SCOPES_ONLY.name ?? '', includeExplanation: 'scopeName' }));
+      return tokensOf(this.#lines(core, code, language));
     } catch {
+      this.#progress = this.#progress.filter((known) => known.language !== language);
       // Shiki tokenizes each line twice (scopes, then colours), each under its own time limit; when the first pass
       // stops early on a slow device its tokens run out before the second pass's do and Shiki throws. The built-in
       // highlighter answers for that draw instead.
       return this.#fallback.tokens(code, language);
     }
+  }
+
+  /** Shiki's lines of tokens for `code`, going on from the lines kept when it starts with them. */
+  #lines(core: ShikiCore, code: string, language: string): ThemedToken[][] {
+    const options = { lang: language, theme: SCOPES_ONLY.name ?? '', includeExplanation: 'scopeName' } as const;
+    const cut = code.lastIndexOf('\n') + 1;
+    if (core.getLastGrammarState === undefined || cut === 0) { return core.codeToTokensBase(code, options); }
+    const whole = code.slice(0, cut);
+    const known = this.#progress.find((one) => one.language === language && whole.startsWith(one.text));
+    let lines: readonly ThemedToken[][];
+    let state: GrammarState | undefined;
+    if (known?.text === whole) {
+      ({ lines, state } = known);
+    } else if (known !== undefined) {
+      const more = core.codeToTokensBase(whole.slice(known.text.length, -1), { ...options, grammarState: known.state });
+      lines = [...known.lines, ...more];
+      state = core.getLastGrammarState(more);
+    } else {
+      const all = core.codeToTokensBase(whole.slice(0, -1), options);
+      lines = all;
+      state = core.getLastGrammarState(all);
+    }
+    if (state === undefined) { return core.codeToTokensBase(code, options); }
+    this.#progress = [{ language, text: whole, lines, state }, ...this.#progress.filter((one) => one !== known)].slice(0, PROGRESS_KEPT);
+    return [...lines, ...core.codeToTokensBase(code.slice(cut), { ...options, grammarState: state })];
   }
 
   prepare(language: string): Promise<boolean> {

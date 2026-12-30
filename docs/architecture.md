@@ -419,7 +419,11 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   above them, and how long of it the thread ran at all (`ran` far under `ms`: the machine's other processes had the
   CPU). Long runs of store writes are paced (`store/paced.ts`): batches of about 15 ms, each its own transaction, the
   loop let run between them. Work the hub repeats is kept: declarations' canonical text (`catalog/canonical.ts`, so a
-  reconnect with an unchanged contract compares almost nothing), each model's view (`AeyeLlm.models`), and the cells of
+  reconnect with an unchanged contract compares almost nothing; a contract whose hash is the one stored is then taken in
+  with no write and no `catalog.changed`, logged as `catalog.unchanged`, once one read of the system's fns and context
+  shows nothing drifted from it: an origin or `declaredBy` that moved, a missing row, a declared item pending removal,
+  a split injected item, an API index item out of step with the fns. A drifted row is logged as `catalog.repair` with
+  what drifted, and the import runs in full, writing only what differs; an admin's Reimport writes it all again), each model's view (`AeyeLlm.models`), and the cells of
   rows that parsed to exactly their fields (`store/codec.ts`, so reading them again skips the schema parse). Admin ›
   Workers shows both, the workers, and the queue. `npm run bench:heavy` measures each kind of heavy work in the hub and on a worker.
 
@@ -637,6 +641,27 @@ Decided 2026-12-11: "I would do both as well for embed and chat requests. Chat r
 have highest priority embedding work, then any other chat stuff like fns that use it, then background embedding work
 for like ctx background stuff is last". "Both": lower the meaning-search wait to about 1.5 s, and let chat lookups go
 before other embedding work.
+
+### Keeping the web app's redraws small
+
+A chat streams many tokens a second and long pages tick; the web app keeps what each one redraws to what changed.
+
+- **Streamed words, once a frame.** `ThreadStore` holds a session's `token` and `reasoning` events and draws them on the
+  next animation frame (`ThreadDeps.frame`, a short timer while the page is hidden): one new list of messages per frame.
+  Any other session event draws the words before it first, so the order holds. An answer's live segments are read
+  through a cell of its own (`liveOf`), so one answer streaming doesn't recompute the others.
+- **Rows that didn't change aren't drawn.** `threadItems` takes the calendar day, not the clock. `ThreadPane` makes
+  every answer's and question's props in one computed and keeps each as the same object while it holds the same
+  (`chat/logic/stable.ts`); `ChatScroller` draws each row under `v-memo` on that object (its `memo` prop), so every
+  reactive value a memoized row shows must come through it. Functions rows call are made once, never inline.
+- **Markdown and code from where they were.** `MarkdownParser` parses growing text again only from its last unsettled
+  block, `UiMarkdown` draws each block as its own component (`MarkdownBlock`), and the Shiki highlighter goes on from
+  the grammar state after a growing code block's whole lines.
+- **Clocks and polling.** `useNow` is one shared clock per interval, ticking on its boundaries and stopped while the
+  page is hidden; `UiNow` gives part of a page its own clock (a running row's elapsed time), so a list doesn't redraw
+  each second. Polling goes through `useLive` (`app/live.ts`), which asks nothing while the page is hidden and takes
+  an `active` flag for polls that only run in some states. A burst of `capabilities` events is read once
+  (`state/coalesce.ts`).
 
 ## Lanes and what they own
 

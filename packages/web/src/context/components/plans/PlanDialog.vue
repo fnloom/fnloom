@@ -25,6 +25,7 @@
 import { Json, PlanKnobResult, type PlanAnswer, type PlanKnobArgs, type PlanReason, type PlanResearchArgs, type QualifiedName, type RunId } from '@fnloom/core';
 import { HUB_FNS } from '../../../chat/logic/hub-fns.ts';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useLive } from '../../../app/live.ts';
 import LoadState from '../../../admin/components/LoadState.vue';
 import { useStores } from '../../../state/stores.ts';
 import { PersonRuns, runsDeps } from '../../../system-pages/runs.ts';
@@ -61,12 +62,7 @@ const plan = computed(() => (plans.open.value.value?.run === props.run ? plans.o
 const live = computed(() => plans.open.value.value?.run === props.run && plans.open.value.value.live === true);
 /** How often a plan being written is read again. */
 const LIVE_EVERY = 2_000;
-let liveTimer: ReturnType<typeof setInterval> | undefined;
-watch([open, live], ([isOpen, isLive]) => {
-  if (isOpen && isLive && liveTimer === undefined) liveTimer = setInterval(() => { void plans.show(props.run); }, LIVE_EVERY);
-  if ((!isOpen || !isLive) && liveTimer !== undefined) { clearInterval(liveTimer); liveTimer = undefined; }
-}, { immediate: true });
-onBeforeUnmount(() => { if (liveTimer !== undefined) clearInterval(liveTimer); });
+useLive(() => { void plans.show(props.run); }, LIVE_EVERY, () => open.value && live.value);
 const items = computed(() => (plan.value === undefined ? [] : outlineItems(outlineRows(plan.value))));
 const deeper = computed(() => new Set(plans.deeper.value));
 const questionNotes = computed(() => notesByQuestion(plans.notes.value.value?.run === props.run ? plans.notes.value.value : undefined));

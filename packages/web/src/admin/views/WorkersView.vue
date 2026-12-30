@@ -8,7 +8,8 @@
  * seconds while open.
  */
 import type { JoinedWorkerView, WorkerDeadLetter, WorkerPoolView, WorkerTokenMade, WorkerTokenView, WorkerView } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useLive } from '../../app/live.ts';
 import AppPage from '../../app/AppPage.vue';
 import { useStores } from '../../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCodeBlock, UiDialog, UiInput, UiSwitch, fullTime, relativeTime, type Tone } from '../../ui/index.ts';
@@ -20,13 +21,9 @@ const store = admin.workers;
 const view = computed(() => store.view.value.value);
 const now = useNow(5_000);
 const RELOAD = 4_000;
-let timer: ReturnType<typeof setInterval> | undefined;
 
-onMounted(() => {
-  void store.load(view.value !== undefined);
-  timer = setInterval(() => { void store.load(true); }, RELOAD);
-});
-onBeforeUnmount(() => { clearInterval(timer); });
+onMounted(() => { void store.load(view.value !== undefined); });
+useLive(() => { void store.load(true); }, RELOAD);
 
 const enabled = computed(() => view.value?.value.enabled === true);
 const off = computed(() => view.value?.mode === 'off');

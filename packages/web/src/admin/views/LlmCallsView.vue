@@ -16,7 +16,7 @@ import { formatCost, formatDuration, formatTokens } from '../../chat/logic/forma
 import { useStores } from '../../state/stores.ts';
 import ListSearch from '../../components/query/ListSearch.vue';
 import { hubListQuery, useListQuery } from '../../state/query.ts';
-import { UiButton, UiSkeleton } from '../../ui/index.ts';
+import { UiButton, UiNow, UiSkeleton } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import BrowserFrame from '../components/BrowserFrame.vue';
 import BrowserRow from '../components/BrowserRow.vue';
@@ -26,7 +26,8 @@ import { BROWSER_REFRESH, LLM_STATUS_LOOK, llmTimes } from '../logic/browsers.ts
 const { admin } = useStores();
 const llm = admin.llm;
 const router = useRouter();
-const now = useNow(1_000);
+/** The half-minute clock, for the list: a running row's elapsed time ticks inside its own `UiNow`. */
+const now = useNow();
 const query = useRouteQuery(ROUTES.llmCalls);
 const search = useListQuery('llmCalls');
 const opened = query.text('call', { push: true });
@@ -65,7 +66,9 @@ useLive(() => { void llm.list.refresh(); }, BROWSER_REFRESH);
         <template #figures>
           <span v-if="item.usage" :title="`${promptTokenCount(item.usage)} in, ${item.usage.output} out`">{{ formatTokens(promptTokenCount(item.usage) + item.usage.output) }} tok</span>
           <span>{{ formatCost(item.cost) }}</span>
-          <span v-if="llmTimes(item, now).total !== undefined">{{ formatDuration(llmTimes(item, now).total ?? 0) }}</span>
+          <UiNow v-slot="{ now: time }" :every="item.endedAt === undefined ? 1_000 : 30_000">
+            <span v-if="llmTimes(item, time).total !== undefined">{{ formatDuration(llmTimes(item, time).total ?? 0) }}</span>
+          </UiNow>
         </template>
       </BrowserRow>
       <template #panel>

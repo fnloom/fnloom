@@ -2,6 +2,7 @@ import { ApiError } from '@ayepi/core/client';
 import { ActorId, BudgetRule, InstanceName, QualifiedName, DeliveryId, MessageId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ChatCapabilities, type Suggestion, type TreeNode } from '@fnloom/core';
 import { action, attachment, client, fn, g, kind, system, type AttachmentViewOf, type FnView, type FnViewOf, type UntypedFn } from '@fnloom/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { COALESCE_MS } from '../../state/coalesce.ts';
 import { h, nextTick } from 'vue';
 import { failingCaller, fakeCaller, memoryStore, supersedingAnswers } from '../../test/fakes.ts';
 import {
@@ -18,9 +19,13 @@ import { RendererHub } from './renderers.ts';
 import { sendDraft } from './send.ts';
 import { SessionListStore } from './sessions.ts';
 import { DraftSuggestions } from './suggest.ts';
-import { forgetSpentShown, stateKey, ThreadStore, undoSummary } from './thread.ts';
+import { forgetSpentShown, stateKey, ThreadStore, undoSummary, type FrameScheduler } from './thread.ts';
 import { UploadQueue } from './uploads.ts';
 import { base64, dictationMode, Pieces, RecordedDictation, SpeechDictation, StreamedDictation, VoiceStore, type SpeechRecognizer } from './voice.ts';
+
+/** Past the wait a burst of `capabilities` events is read after (`coalesced`), and what that read set off. */
+const coalescedRead = async (): Promise<void> => { await new Promise((resolve) => { setTimeout(resolve, COALESCE_MS + 20); }); await flush(); };
+
 
 const S1 = SessionId.parse('ses_1');
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) { await Promise.resolve(); } };
@@ -33,11 +38,14 @@ function events() {
   };
 }
 
+/** Streamed words drawn as they come (the stream's frames are `stream.test.ts`'s). */
+const drawNow: FrameScheduler = (draw) => { draw(); return () => undefined; };
+
 function thread(api = fakeChatApi()) {
   const channel = fakeSessionEvents();
   const changed = vi.fn();
   const store = new ThreadStore(S1, {
-    api, events: channel.subscribe, clock: () => T0, client: () => ({ timeZone: 'UTC', locale: 'en', now: T0 }), me: () => session().owner, changed,
+    api, events: channel.subscribe, clock: () => T0, client: () => ({ timeZone: 'UTC', locale: 'en', now: T0 }), me: () => session().owner, changed, frame: drawNow,
   }, { page: 2, runsOnOpen: 10, typingFor: 1_000, presenceEvery: 3_000 });
   return { store, api, channel, changed, push: (event: Parameters<typeof channel.push>[1]) => { channel.push(S1, event); } };
 }
@@ -180,10 +188,26 @@ describe('CapabilitiesStore', () => {
     expect(caps.online('fs')).toBe(false);
     api.capabilities = fakeCaller<'capabilities'>(() => Promise.resolve(capabilities({ mentions: [] })));
     channel.push({ type: 'capabilities' });
-    await flush();
+    await coalescedRead();
     expect(caps.can.value.mention).toBe(false);
     expect(caps.commandFor('fs/tree')?.name).toBe('tree');
     expect(caps.invocation('fs/edit')?.description).toBe('Edit a file');
+  });
+
+  it('reads once for a burst of changes (a hub restart says it several times), and not after it stops', async () => {
+    const api = fakeChatApi();
+    const channel = events();
+    const caps = new CapabilitiesStore(api, channel.subscribe);
+    caps.start();
+    await caps.load(S1);
+    const before = api.capabilities.calls.length;
+    for (let i = 0; i < 6; i++) { channel.push({ type: 'capabilities' }); }
+    await coalescedRead();
+    expect(api.capabilities.calls.length - before).toBe(1);
+    channel.push({ type: 'capabilities' });
+    caps.stop();
+    await coalescedRead();
+    expect(api.capabilities.calls.length - before).toBe(1);
   });
 });
 

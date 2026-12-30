@@ -5,7 +5,8 @@
  * its issuer offers for it, and start the hub again so that loads. An extension shows its own view of its license
  * under it (the `settings.license` slot). A license an extension's own setting holds wins over the one entered here.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { useLive } from '../app/live.ts';
 import ExtensionSlot from '../extensions/ExtensionSlot.vue';
 import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiTextarea, relativeTime } from '../ui/index.ts';
@@ -30,15 +31,10 @@ const pickRunning = computed(() => view.value?.installed.some((one) => one.runni
 const waiting = ref(false);
 
 // after an install the hub stops and starts again: ask again every few seconds until it answers with the package loaded
-let timer: ReturnType<typeof setInterval> | undefined;
-onMounted(() => {
-  void store.load();
-  timer = setInterval(() => {
-    if (!waiting.value) return;
-    void store.load().then((outcome) => { if (outcome.ok && !outcome.value.restartNeeded) { waiting.value = false; toasts.ok('The hub started again'); } });
-  }, 3_000);
-});
-onBeforeUnmount(() => { clearInterval(timer); });
+onMounted(() => { void store.load(); });
+useLive(() => {
+  void store.load().then((outcome) => { if (outcome.ok && !outcome.value.restartNeeded) { waiting.value = false; toasts.ok('The hub started again'); } });
+}, 3_000, () => waiting.value);
 
 async function enter(): Promise<void> {
   if (text.value.trim() === '') return;

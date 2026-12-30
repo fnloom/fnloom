@@ -4,12 +4,16 @@
  * code and tables that scroll inside themselves, long words that wrap. Images open large in a viewer. Handles text
  * that is still streaming in. Images from outside the hub wait for a click while the admin's setting says to ask
  * (`images.ts`); a picture that is a hub resource (`hub://resources/…`) is drawn from the hub.
+ *
+ * Text that grows (an answer streaming in) is parsed again only from its last unsettled block (`MarkdownParser`), and
+ * each block draws as a component of its own (`MarkdownBlock`), so a token redraws the last block, not the document.
  */
 import { RESOURCE_LINK } from '@fnloom/sdk';
-import { computed, inject, reactive, type FunctionalComponent, type VNode } from 'vue';
+import { computed, h, inject, reactive, type FunctionalComponent, type VNode } from 'vue';
 import { DEFAULT_OUTSIDE_IMAGES, OUTSIDE_IMAGES, outsideHost } from './images.ts';
-import { parseMarkdown } from './parse.ts';
-import { renderBlocks } from './render.ts';
+import { MarkdownParser } from './parse.ts';
+import MarkdownBlock from './MarkdownBlock.vue';
+import type { RenderHooks } from './render.ts';
 
 const props = withDefaults(defineProps<{
   source: string;
@@ -20,17 +24,21 @@ const props = withDefaults(defineProps<{
 }>(), { navigate: undefined, cite: undefined });
 
 const emit = defineEmits<{ copied: [ok: boolean] }>();
-const blocks = computed(() => parseMarkdown(props.source));
+const parser = new MarkdownParser();
+const blocks = computed(() => parser.parse(props.source));
 const outsideImages = inject(OUTSIDE_IMAGES, DEFAULT_OUTSIDE_IMAGES);
 /** Outside images clicked to load here. */
 const released = reactive(new Set<string>());
 /** Another host's picture (a hub resource's address is the hub's). */
 const outside = (src: string): boolean => !RESOURCE_LINK.test(src) && outsideHost(src, window.location.origin) !== undefined;
 const held = (src: string): string | undefined => (outsideImages() === 'always' || released.has(src) || !outside(src) ? undefined : outsideHost(src, window.location.origin));
-const Blocks: FunctionalComponent = () => renderBlocks(blocks.value, {
+/** The same object until a hook given changes, so settled blocks aren't drawn again. */
+const hooks = computed((): RenderHooks => ({
   navigate: props.navigate, copied: (ok) => { emit('copied', ok); }, outside,
   held, release: (src) => { released.add(src); }, cite: props.cite,
-});
+}));
+/** Each block as a component of its own, keyed by its place. */
+const Blocks: FunctionalComponent = () => blocks.value.map((node, index) => h(MarkdownBlock, { key: index, node, hooks: hooks.value }));
 </script>
 
 <template>

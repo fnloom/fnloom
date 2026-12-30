@@ -64,6 +64,33 @@ describe('the Shiki highlighter', () => {
     expect(shiki.tokens(code, 'typescript')).toEqual([{ kind: 'plain', text: 'fallback: const answer = 42;' }]);
   });
 
+  it('tokenizes code that grows from where it was, giving what tokenizing it whole gives', async () => {
+    let tokenized = 0;
+    const counting = new ShikiHighlighter({
+      async core() {
+        const real = await BUNDLED_SHIKI.core();
+        return {
+          loadLanguage: (...langs) => real.loadLanguage(...langs),
+          codeToTokensBase: (code, options) => { tokenized += code.length; return real.codeToTokensBase(code, options); },
+          ...(real.getLastGrammarState === undefined ? {} : { getLastGrammarState: real.getLastGrammarState }),
+        };
+      },
+      languages: () => BUNDLED_SHIKI.languages(),
+    });
+    const whole = new ShikiHighlighter();
+    await Promise.all([counting.prepare('typescript'), whole.prepare('typescript')]);
+    // a block comment and a template string across lines: the grammar's state carries from line to line
+    const code = ['/* a comment', '   across lines */', 'const greeting = `hello', '${name}`;', 'function f(x: number) {', '  return x * 2; // twice', '}', ''].join('\n').repeat(3);
+    let fresh = 0;
+    for (let end = 1; end <= code.length; end += 3) {
+      const shown = code.slice(0, end);
+      expect(counting.tokens(shown, 'typescript'), JSON.stringify(shown)).toEqual(whole.tokens(shown, 'typescript'));
+      fresh += end;
+    }
+    // each draw tokenized the lines added and the last line, not the whole block again
+    expect(tokenized).toBeLessThan(fresh / 10);
+  }, 30_000);
+
   it('knows a grammar by its alias, and leaves a language it has none for to the built-in one', async () => {
     const shiki = new ShikiHighlighter(BUNDLED_SHIKI);
     expect(await shiki.prepare('sh')).toBe(true);

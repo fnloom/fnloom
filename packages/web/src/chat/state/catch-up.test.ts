@@ -36,7 +36,7 @@ function setup() {
   api.waiting = fakeCaller<'waiting'>(() => Promise.resolve({ approvals: hub.waiting, handlers: [] }));
   const store = new ThreadStore(S1, {
     api, events: channel.subscribe, clock: () => clock.now, client: () => ({ timeZone: 'UTC', locale: 'en', now: clock.now }), me: () => session().owner, changed: vi.fn(), looking,
-    retry: { delays: [0], sleep: () => Promise.resolve() },
+    retry: { delays: [0], sleep: () => Promise.resolve() }, frame: (draw) => { draw(); return () => undefined; },
   }, { page: 50, runsOnOpen: 60, typingFor: 1_000, presenceEvery: 3_000, backAfter: 2_000 });
   return { api, store, hub, clock, looking, push: (event: Parameters<typeof channel.push>[1]) => { channel.push(S1, event); }, listening: () => channel.listeners(S1) };
 }
