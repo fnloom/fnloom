@@ -156,7 +156,7 @@ export const OUTLINE: readonly Topic[] = [
     title: 'The client: renderers, inputs, resource views and pages',
     exports: [
       'client', 'ClientRenderers', 'ClientModule', 'Renderer', 'FnView', 'FnViewOf', 'AttachmentView', 'AttachmentViewOf', 'InputView', 'InputViewOf', 'MentionView', 'ResourceView',
-      'SystemClient', 'WithSystem', 'Delivery', 'ResourceViewerEntry', 'BareViewer', 'ResourceViewerMode', 'RESOURCE_VIEWER_MODES', 'RESOURCE_VIEWER', 'ResourceViewerProps', 'INPUT_ANSWERS', 'VALUE_EDITOR', 'ACCESS_INFO', 'SHARE_EDITOR', 'ShareEditorProps', 'InputAnswer', 'InputAnswers', 'ValueEditorProps', 'DataViewProps', 'buildClient', 'BuildClientOptions', 'sharedModules', 'inlineCss', 'SHARED_IMPORTS',
+      'SystemClient', 'WithSystem', 'Delivery', 'ResourceViewerEntry', 'BareViewer', 'ResourceViewerMode', 'RESOURCE_VIEWER_MODES', 'RESOURCE_VIEWER', 'ResourceViewerProps', 'INPUT_ANSWERS', 'VALUE_EDITOR', 'ACCESS_INFO', 'SHARE_EDITOR', 'ShareEditorProps', 'InputAnswer', 'InputAnswers', 'ValueEditorProps', 'DataViewProps', 'buildClient', 'BuildClientOptions', 'sharedModules', 'inlineCss', 'SHARED_IMPORTS', 'SharedImport', 'sharedModuleCode', 'exportNames', 'clientUiComponents',
       'AnyViews', 'WireViews', 'Mount', 'InputMount', 'VisualOption', 'VisualSource', 'VISUALS',
       'ApprovalView', 'ApprovalViewOf', 'ApprovalOutcome', 'ApprovalAnswerOptions', 'ResultView', 'ResultViewOf', 'RESULT_VIEW', 'APP_COMPONENTS', 'ResultViewProps', 'ResultLook', 'ResultControls', 'ResultItemView', 'ResultItemEntry', 'CHAT_HOST', 'ChatHost', 'RunOutcome', 'ChatStart',
       'AttachOptions', 'ImageWhere', 'ImageActionView', 'ImageActionHost', 'ImageActionEntry', 'ImageProps', 'ImageMarkupProps', 'HUB_IMAGE_ACTIONS', 'imageAction', 'ImageActionInput', 'HUB_MCP_PRESETS', 'McpPresetDecl', 'McpPresetInput', 'mcpPreset', 'McpPresetOptions', 'EVENTS_MCP',
@@ -182,7 +182,7 @@ export const OUTLINE: readonly Topic[] = [
     title: 'Packaging: system.json, build, pack, install',
     exports: [
       'readPackageManifest', 'findPackageManifest', 'parsePackageManifest', 'checkPackage', 'packageProblems', 'PackageManifestError', 'builtPackageManifest',
-      'packedPackageManifest', 'packageFileProblems', 'packageManifestText', 'BuiltEntries', 'authoredNameWarnings', 'authoredTexts', 'declaredNames', 'AuthoredText', 'SDK_VERSION', 'hubRangeFor',
+      'packedPackageManifest', 'packageFileProblems', 'packageManifestText', 'BuiltEntries', 'authoredNameWarnings', 'authoredTexts', 'declaredNames', 'AuthoredText', 'SDK_VERSION', 'SHARED_IMPORTS_HUB', 'hubRangeFor',
     ],
   },
   {

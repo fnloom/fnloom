@@ -1,7 +1,7 @@
 /**
  * `@fnloom/sdk/client-ui`: parts a system's pages share, drawn with the app's own components (`host.components`) so
- * they read like the hub's own pages. Bundled into each system's client build (unlike `@fnloom/sdk`, which the chat
- * shares), so import only what a page draws. Code that runs outside a Vite build imports `@fnloom/sdk/client-ui/state`
+ * they read like the hub's own pages. A system's client build takes it from the chat, like `@fnloom/sdk`
+ * (`SHARED_IMPORTS`), so it costs a bundle nothing. Code that runs outside a Vite build imports `@fnloom/sdk/client-ui/state`
  * (no single-file components).
  *
  * - State: `Loaded` (one thing fetched), `Task` (something done), `problemText` (a failed call in one sentence),

@@ -14550,7 +14550,11 @@ loaded and `tokens` would answer better.
 follow light and dark themes, and keep them responsive (`min-width: 0`, wrapping, no fixed widths).
 
 **Building.** `buildClient({ entry, outDir })` (from `@fnloom/sdk/build`) bundles `client/index.ts` with Vite, `.vue`
-files and CSS included, keeping `vue` and `@fnloom/sdk` external so renderers share the chat's copies. Pass `outDir`
+files and CSS included. What the chat already has stays external, and renderers share the chat's copies (`SHARED_IMPORTS`):
+`vue`, `@fnloom/sdk` and its `sync`, `client`, `client-ui` and `client-ui/state` parts, `@fnloom/core`, `zod` and
+`@aeye/gin`. A bundle then carries only the system's own code and the libraries only it uses (a chart library), so
+keep it small: the first-party systems' bundles have a size budget (`scripts/system-bundles.test.ts`). A bundle built
+this way needs a hub that shares all of these, which the hub versions it is built for (`hubRangeFor`) see to. Pass `outDir`
 as `serve`'s `client` option and the system uploads the bundle when it connects; `harness system build` does the same
 for a packaged system. Before bundling, `harness system build` and `fs/install_system` typecheck the folder with `tsc -b`,
 which can't read a `.vue` file: `import Page from './Page.vue'` fails there with TS2307 unless the folder declares what
@@ -14583,7 +14587,7 @@ drawn this way: one page each, the list at its root and one item under it (`serv
 host, the app provides `AppParts` (`inject(APP_PARTS)`): the admin pages' own parts (`Tabs`, `Segmented`, `Switch`,
 `ChipInput`, `IconButton`, `Card`, `FnList`, `Facts`, `Confirm`, and `People`, the people and groups picker), `href(place)` / `go(place)` to the app's own places
 (`AppPlace`: a fn's page, an instance, a connections page, the resource browser under a root, a context item) and
-`bytes(count)`. `@fnloom/sdk/client-ui` holds what such pages share, bundled into each client build: `useParts()` (the
+`bytes(count)`. `@fnloom/sdk/client-ui` holds what such pages share, taken from the chat like the SDK: `useParts()` (the
 host's components and the admin parts together), `useAppParts()`, `usePageHost()`, `plainClick`, the state helpers
 (`Loaded`, `Task`, `problemText`, `checkPaths`, `draftFields`), and for a remote service's forms the sign-in draft and
 kept secrets (`authDraft`, `authCandidate`, `checkConfig`, `withoutKept`) with `RemoteAuthFields`, `PairRowsEditor`,
@@ -15241,10 +15245,55 @@ function inlineCss(): Plugin;
 
 const · `import { SHARED_IMPORTS } from '@fnloom/sdk/build'`
 
-The modules a bundle takes from the chat, and the key each lives under in the shared-modules global.
+The modules a bundle takes from the chat, and the key each lives under in the shared-modules global. A bundle built
+with more of them than an older app shares can't load there; the hub versions a system is built for
+(`hubRangeFor`) keep it off older hubs, never starting below `SHARED_IMPORTS_HUB` (sdk-version.ts). Adding a module
+here means raising `SHARED_IMPORTS_HUB` to the next minor, which `npm run release:version` then requires.
 
 ```ts
-const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync"];
+const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync", "@fnloom/sdk/client", "@fnloom/sdk/client-ui", "@fnloom/sdk/client-ui/state", "@fnloom/core", "zod", "@aeye/gin"];
+```
+
+#### `SharedImport`
+
+type · `import { SharedImport } from '@fnloom/sdk/build'`
+
+A module a bundle takes from the chat.
+
+```ts
+type SharedImport = (typeof SHARED_IMPORTS)[number];
+```
+
+#### `sharedModuleCode`
+
+function · `import { sharedModuleCode } from '@fnloom/sdk/build'`
+
+The module a bundle gets in place of a shared one: each export read from the chat's copy. Each name goes through a
+local alias, since an export may be a reserved word (zod's `enum`, `function`, `null`).
+
+```ts
+function sharedModuleCode(source: SharedImport, names: readonly string[]): string;
+```
+
+#### `exportNames`
+
+function · `import { exportNames } from '@fnloom/sdk/build'`
+
+The export names of a shared module, read from the copy this build would otherwise bundle.
+
+```ts
+function exportNames(id: SharedImport): Promise<string[]>;
+```
+
+#### `clientUiComponents`
+
+function · `import { clientUiComponents } from '@fnloom/sdk/build'`
+
+The single-file components `@fnloom/sdk/client-ui` exports (`export { default as Name } from './Name.vue'`), read
+from its source: Node can't import the `.vue` files to list them.
+
+```ts
+function clientUiComponents(): Promise<string[]>;
 ```
 
 #### `AnyViews`
@@ -17869,7 +17918,9 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
   talk to (a hub speaks a range, so a system built with an older SDK keeps connecting for at least one release after
   the protocol changes). A running system also tells the hub which `@fnloom/sdk` built it (`SDK_VERSION`).
 - `hub`: the hub versions it is built for, a range such as `>=0.8.0 <1.0.0`; `harness system build` fills it from the
-  SDK's version when you leave it out. Update checks read it; a hub outside the range still runs the system.
+  SDK's version when you leave it out (never starting below `SHARED_IMPORTS_HUB`, the first hub that shares every
+  module a client bundle imports from the chat). Update checks read it; a hub outside the range still runs the
+  system's server, but a client bundle built against modules an older hub doesn't share won't load there.
 - `server.entry`: `server/main.ts` in source (`server/main.js` once built); `server.external`: npm packages left out of
   the bundle (native addons), by version range, which the installer installs; `server.node`: the Node versions it runs on.
 - `client.entry`: `client/index.ts`, when it has renderers.
@@ -18214,14 +18265,31 @@ system is built for from it, so the hub and its update check know which SDK buil
 const SDK_VERSION: "0.15.0";
 ```
 
+#### `SHARED_IMPORTS_HUB`
+
+const · `import { SHARED_IMPORTS_HUB } from '@fnloom/sdk'`
+
+The first hub version whose chat shares every module in `SHARED_IMPORTS` (build.ts) with system client bundles:
+0.16.0 added `@fnloom/sdk/client`, `@fnloom/sdk/client-ui`, `@fnloom/sdk/client-ui/state`, `@fnloom/core`, `zod`
+and `@aeye/gin`. A client bundle built by this SDK imports them from the chat and can't load on an older hub, so the
+hub versions a built system claims never start below this, and `npm run release:version` refuses to release the
+harness at a lower version (the change has to ship in a minor). Raise it whenever a module is added to
+`SHARED_IMPORTS`.
+
+```ts
+const SHARED_IMPORTS_HUB: "0.16.0";
+```
+
 #### `hubRangeFor`
 
 function · `import { hubRangeFor } from '@fnloom/sdk'`
 
-The hub versions a system built with this SDK is for: this SDK's minor version up to the next major (`>=0.8.0 <1.0.0`).
+The hub versions a system built with this SDK is for: this SDK's minor version up to the next major
+(`>=0.8.0 <1.0.0`), but never starting below `SHARED_IMPORTS_HUB` (`floor`), the first hub that shares the modules
+the system's client bundle imports from the chat.
 
 ```ts
-function hubRangeFor(sdk?: string): string;
+function hubRangeFor(sdk?: string, floor?: string): string;
 ```
 
 ## 32. Testing

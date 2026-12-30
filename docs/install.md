@@ -328,7 +328,9 @@ reads them again when they change) instead of its own authority. For example `ta
 gives a certificate every device already trusts (set `FNLOOM_URL` to that https address), and `mkcert` covers a LAN
 (`mkcert -install`, then `mkcert <lan-ip> <name> localhost`; each phone installs mkcert's root). A reverse proxy in
 front (Caddy: `fnloom.example.com { reverse_proxy 127.0.0.1:4300 }`) works as well, and then the hub needs no
-certificate. When `FNLOOM_URL` is https with the hub's own authority or mkcert, set `NODE_EXTRA_CA_CERTS` to the
+certificate. The hub compresses what it sends itself (brotli, or gzip on plain http), so a proxy needn't; one that
+does should pass the browser's `Accept-Encoding` through and leave answers the hub already compressed alone.
+When `FNLOOM_URL` is https with the hub's own authority or mkcert, set `NODE_EXTRA_CA_CERTS` to the
 authority's file so the systems the hub starts trust it. Settings › Hub › Secure address (or `FNLOOM_HTTPS`) turns
 https off.
 

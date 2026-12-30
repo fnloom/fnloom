@@ -8,6 +8,9 @@
  *
  * The port answers http and https both (`dualServer`): https, and wss for the sockets, follow `tls` (the hub's switch
  * and certificate), so turning it on or off, or a new certificate, needs no restart.
+ *
+ * Answers go compressed (brotli or gzip) when the browser takes it (`compress.ts`): the API's JSON as it goes out, the
+ * web app's files from the copies compressed when it was built. The sockets are not compressed.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -16,6 +19,7 @@ import type { AnySpec, Server, WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import { createRequestListener, routeUpgrades, upgradeHandler, type UpgradeHandler } from '@ayepi/node';
 import { parseUiVersion, UI_OUTDATED, UI_VERSION_HEADER, uiVerdict, uiVersionHeader, type HubUiInfo, type UiVerdict } from '@fnloom/core';
+import { compressing } from './compress.ts';
 import { dualServer, type DualServer, type TlsSource } from './dual.ts';
 import { secureFileResponse, secureResponse, type FileRoute } from './serve.ts';
 import { COMPAT_ADAPTERS, compatAdapter, type CompatAdapters, type EndpointAdapter } from './web/compat/index.ts';
@@ -109,6 +113,8 @@ export class HttpFront {
   readonly #dual: DualServer;
   readonly #server: NetServer;
   readonly #web: (req: IncomingMessage, res: ServerResponse) => void;
+  /** The web API with no compression: files (`/_files`, the docs), and answers a compatibility adapter rewrites. */
+  readonly #webPlain: (req: IncomingMessage, res: ServerResponse) => void;
   readonly #mcp: (req: IncomingMessage, res: ServerResponse) => void;
   readonly #sockets: readonly UpgradeHandler[];
   /** Draining for an update: not ready, and every response ends its connection (so the next goes to the new hub). */
@@ -116,7 +122,9 @@ export class HttpFront {
 
   constructor(options: HttpFrontOptions) {
     this.#o = options;
-    this.#web = createRequestListener(options.web);
+    // the API's JSON goes compressed when the browser takes it (`compress.ts`)
+    this.#web = createRequestListener(compressing(options.web));
+    this.#webPlain = createRequestListener(options.web);
     this.#mcp = createRequestListener(options.mcp);
     const ui = options.ui;
     const browser = upgradeHandler(options.web, {
@@ -258,7 +266,8 @@ export class HttpFront {
       }
       if (passesThrough(path)) {
         if (path === FILES_PATH) { secureFileResponse(res); }
-        this.#web(req, res);
+        // files go as they are: a download keeps its length, and a range of one stays a range of those bytes
+        this.#webPlain(req, res);
         return;
       }
       for (const route of this.#o.files) {
@@ -320,7 +329,7 @@ export class HttpFront {
         return end();
       }) as typeof res.end;
     }
-    this.#web(forward, res);
+    this.#webPlain(forward, res);
   }
 
   /**

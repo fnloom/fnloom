@@ -14,7 +14,7 @@
  * approval its toast offers Undo, which undoes the approval's turn (every item it added or hid goes back).
  */
 import { Json, PlanApproveResult, type PlanApproveArgs, type PlanApproveChoice, type PlanNotesStaged, type PlanRechecked, type PlanStaged, type QualifiedName, type RunId, type TurnId } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
+import { HUB_FNS } from '../../../chat/logic/hub-fns.ts';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import { links } from '../../../app/routes.ts';
@@ -93,7 +93,7 @@ async function approve(kind: 'selected' | 'new' | 'all'): Promise<void> {
   if (kind === 'selected' && (args.items ?? []).length === 0) return;
   busy.value = kind;
   try {
-    const outcome = await runs.run(hub.fns.plan_approve.name, Json.parse(args));
+    const outcome = await runs.run(HUB_FNS.plan_approve, Json.parse(args));
     if (!outcome.ok) { toasts.error("Couldn't approve the plan", outcome.problem); return; }
     const result = PlanApproveResult.safeParse(outcome.output);
     if (!result.success) { toasts.error("Couldn't read what the approval did"); return; }

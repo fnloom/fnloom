@@ -17,7 +17,7 @@ import { createAppRouter } from './router.ts';
 import { links, noticeTarget, notificationTarget, ROUTES, safeNext } from './routes.ts';
 import { useChatUrl } from '../chat/url.ts';
 import { useParamChoice, useRouteQuery } from './url.ts';
-import { resyncOnReconnect } from './wire.ts';
+import { loadHubRenderers, resyncOnReconnect } from './wire.ts';
 import { DesignSection } from './routes.ts';
 
 /** Size the window as a phone or a desktop through happy-dom's own viewport; media queries follow it. */
@@ -112,6 +112,18 @@ describe('routes', () => {
     expect(links.inbox()).toEqual({ name: ROUTES.inbox });
     expect(links.inbox('unread')).toEqual({ name: ROUTES.inbox, query: { filter: 'unread' } });
     expect(links.signIn()).toEqual({ name: ROUTES.signIn });
+  });
+});
+
+describe('the hub\'s own renderers', () => {
+  it('register just after the first page, and lookups made before run again', async () => {
+    const { stores } = fakeStores({ signedIn: true });
+    const renderers = stores.chat.renderers;
+    const before = renderers.version.value;
+    expect(renderers.runtime.systems()).not.toContain('hub');
+    await loadHubRenderers(renderers);
+    expect(renderers.runtime.systems()).toContain('hub');
+    expect(renderers.version.value).toBe(before + 1);
   });
 });
 
@@ -387,7 +399,12 @@ describe('the shell', () => {
     // a run card on a system page (its conversation) draws a saved widget through the widgets system's renderer too
     const { app } = await start('/settings/appearance');
     // what App provides reaches every page under it (the shell, a chat, a system page)
-    expect(provided(app, RESULT_VIEW)).toBe(TableResult);
+    // the result view is an async component (it loads when a result is first drawn): it loads the table result
+    const view = provided(app, RESULT_VIEW);
+    const load: unknown = typeof view === 'object' && view !== null ? Reflect.get(view, '__asyncLoader') : undefined;
+    expect(typeof load).toBe('function');
+    const loaded: unknown = typeof load === 'function' ? await Reflect.apply(load, undefined, []) : undefined;
+    expect(loaded).toBe(TableResult);
     expect(provided(app, APP_COMPONENTS)).toBe(SHARED_COMPONENTS);
     app.unmount();
   });

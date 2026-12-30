@@ -6,7 +6,7 @@
  * starts the form from a research's args (the plan's last research, from the "Research this more" knob); without the
  * button (`button: false`), the dialog opens from `show()`. `size` is its button's (`sm` on a plan's chat card).
  */
-import { hub } from '@fnloom/sdk';
+import { HUB_FNS } from '../../../chat/logic/hub-fns.ts';
 import { Json, type ContextGroupId, type PlanResearchArgs, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -51,7 +51,7 @@ async function start(): Promise<void> {
   if (!read.ok) { problem.value = read.problem; return; }
   busy.value = true;
   try {
-    await openChat({ chat, push: (to) => router.push(to) }, { title: `Research: ${props.description.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: hub.fns.plan_research.name, args: Json.parse(read.args) } });
+    await openChat({ chat, push: (to) => router.push(to) }, { title: `Research: ${props.description.split('\n')[0]?.slice(0, 60) ?? 'a plan'}`, run: { fn: HUB_FNS.plan_research, args: Json.parse(read.args) } });
     open.value = false;
   } catch (error) {
     toasts.error("Couldn't start the research", error instanceof Error ? error.message : undefined);

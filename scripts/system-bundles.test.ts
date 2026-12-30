@@ -10,12 +10,18 @@
  * A store's drivers (`STORE_DRIVER_MODULES`: better-sqlite3, sqlite-vec, pg, tedious, tarn) are left out too: the SDK
  * loads them by a name the bundler can't follow, only when a store opens on their engine, and `packageProblems` asks a
  * system with a store to list them.
+ *
+ * A system's client build (what the chat downloads for its renderers and pages) takes the shared modules from the chat
+ * (`SHARED_IMPORTS` in `@fnloom/sdk/build`: Vue, the SDK and its page kit, `@fnloom/core`, zod, gin), so it carries
+ * only the system's own code: each must stay under its size budget (`CLIENT_BUDGET`).
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { SystemPackageManifest } from '@fnloom/core';
+import { buildClient, SHARED_IMPORTS } from '@fnloom/sdk/build';
 import { STORE_DRIVER_MODULES } from '@fnloom/sdk/server';
 import { describe, expect, it } from 'vitest';
 
@@ -113,4 +119,42 @@ describe('system clients', () => {
       expect(/\bclient: \w+/.test(main) && main.includes('rendererFolder('), `${name} names a client in system.json, but ${manifest.server.entry} doesn't build and serve it`).toBe(true);
     }
   });
+});
+
+/** The most bytes a system's client build may be (minified, before compression), unless `CLIENT_BUDGET` names it. */
+const CLIENT_DEFAULT_BUDGET = 300_000;
+
+/** Systems whose client carries a large library of its own, with their budget and why. */
+const CLIENT_BUDGET: Readonly<Record<string, { bytes: number; why: string }>> = {
+  tasks: { bytes: 3_000_000, why: 'its Gantt and dependency views draw with ECharts and Cytoscape' },
+  widgets: { bytes: 1_700_000, why: 'its charts are ECharts' },
+  fs: { bytes: 1_300_000, why: 'its usage charts are ECharts' },
+  artifacts: { bytes: 700_000, why: 'its editors, and the widgets, images and web contracts it shows' },
+  schedule: { bytes: 500_000, why: 'its calendar and run history views' },
+};
+
+describe('system client builds', () => {
+  it('take the shared modules from the chat and stay under their size budget', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'fnloom-client-budget-'));
+    try {
+      const built: string[] = [];
+      for (const { name, dir, manifest } of manifests()) {
+        const entry = join(dir, 'client', 'index.ts');
+        if (manifest.client === undefined || !existsSync(entry)) { continue; }
+        await buildClient({ entry, outDir: join(out, name) });
+        const file = join(out, name, 'index.js');
+        const bytes = statSync(file).size;
+        const budget = CLIENT_BUDGET[name]?.bytes ?? CLIENT_DEFAULT_BUDGET;
+        expect(bytes, `${name}'s client build is ${String(bytes)} bytes, over its budget of ${String(budget)}: did it bundle its own copy of a shared module (${SHARED_IMPORTS.join(', ')})?`).toBeLessThanOrEqual(budget);
+        // the shared modules come from the chat: zod's own messages are never in a build
+        expect(readFileSync(file, 'utf8'), `${name} bundles zod`).not.toContain('Too big: expected');
+        built.push(name);
+      }
+      expect(built.length).toBeGreaterThan(5);
+      // a budget for a system that no longer has a client goes with it
+      for (const name of Object.keys(CLIENT_BUDGET)) { expect(built, `CLIENT_BUDGET names ${name}, which builds no client`).toContain(name); }
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 300_000);
 });

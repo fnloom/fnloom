@@ -55,19 +55,44 @@ export interface ClientBridge {
 /** The global the chat's shared modules live under, so separately built bundles find them. */
 export const SHARED_MODULES = Symbol.for('harness.shared');
 
-/** The modules a system bundle imports from the chat instead of bundling its own copies. */
+/**
+ * The modules a system bundle imports from the chat instead of bundling its own copies (`SHARED_IMPORTS` in
+ * `@fnloom/sdk/build`). A bundle built before one was shared carries its own copy of it.
+ */
 export interface SharedModules {
   readonly vue: object;
   readonly sdk: object;
   /** `@fnloom/sdk/sync`: a syncing system's contract (and its config page) declares its sync with it. */
   readonly sync?: object | undefined;
+  /** `@fnloom/sdk/client`: this runtime. */
+  readonly client?: object | undefined;
+  /** `@fnloom/sdk/client-ui`: the parts systems' pages share (its components and its state half). */
+  readonly clientUi?: object | undefined;
+  /** `@fnloom/sdk/client-ui/state`: the plain half of `client-ui`. */
+  readonly clientUiState?: object | undefined;
+  /** `@fnloom/core`: the wire contracts. */
+  readonly core?: object | undefined;
+  /** `zod`. */
+  readonly zod?: object | undefined;
+  /** `@aeye/gin`. */
+  readonly gin?: object | undefined;
 }
 
-/** Give system bundles the chat's Vue and SDK. Call once, before the first `load`. */
+/** Each optional shared module's key in the shared-modules global (the specifier a bundle imports it by). */
+const SHARED_KEYS = {
+  sync: '@fnloom/sdk/sync', client: '@fnloom/sdk/client', clientUi: '@fnloom/sdk/client-ui', clientUiState: '@fnloom/sdk/client-ui/state', core: '@fnloom/core', zod: 'zod', gin: '@aeye/gin',
+} as const satisfies Record<Exclude<keyof SharedModules, 'vue' | 'sdk'>, string>;
+
+/** Give system bundles the chat's Vue, SDK and the rest of `SharedModules`. Call once, before the first `load`. */
 export function shareModules(modules: SharedModules): void {
   // bundles built before the packages were renamed read the SDK under its old name
   const before = '@harness/sdk'; // rename-scope: keep
-  Reflect.set(globalThis, SHARED_MODULES, { vue: modules.vue, '@fnloom/sdk': modules.sdk, [before]: modules.sdk, ...(modules.sync === undefined ? {} : { '@fnloom/sdk/sync': modules.sync }) });
+  const shared: Record<string, object> = { vue: modules.vue, '@fnloom/sdk': modules.sdk, [before]: modules.sdk };
+  for (const [key, specifier] of Object.entries(SHARED_KEYS)) {
+    const module: unknown = Reflect.get(modules, key);
+    if (typeof module === 'object' && module !== null) shared[specifier] = module;
+  }
+  Reflect.set(globalThis, SHARED_MODULES, shared);
 }
 
 /** Whether a value is a client module (what `client()` returns). */

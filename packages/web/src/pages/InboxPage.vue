@@ -8,9 +8,9 @@ import type { Approval, Json, Notification, RunId } from '@fnloom/core';
 import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
-import { ROUTES, noticeTarget } from '../app/routes.ts';
+import { NoticeViaSchema, ROUTES, noticeTarget } from '../app/routes.ts';
 import { useRouteQuery } from '../app/url.ts';
-import { NoticeVia, OPEN_KEY, VIA_KEY } from '../state/push-payload.ts';
+import { OPEN_KEY, VIA_KEY, type NoticeVia } from '../state/push-payload.ts';
 import InboxApprovals from '../components/inbox/InboxApprovals.vue';
 import NotificationList from '../components/inbox/NotificationList.vue';
 import ListSearch from '../components/query/ListSearch.vue';
@@ -39,7 +39,7 @@ watch([filter, () => JSON.stringify(hubQuery.value)], ([value]) => { void inbox.
 
 const opening = query.text(OPEN_KEY);
 /** Which of its links a push opens it by: its main one, or its second for the push's action. */
-const via = query.choice(VIA_KEY, NoticeVia, 'link');
+const via = query.choice(VIA_KEY, NoticeViaSchema, 'link');
 watch([opening, inbox.items], ([id, items]) => {
   const found = id === '' ? undefined : items.find((n) => n.id === id);
   if (found !== undefined) { void open(found, via.value); }

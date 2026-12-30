@@ -7,7 +7,7 @@
     "types": ["vite/client", "node"],
     "jsx": "preserve"
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "env.ts", "e2e/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "env.ts", "e2e/**/*.ts", "build/**/*.ts"],
   "exclude": ["sw/**"],
   "references": [{ "path": "../core" }, { "path": "../sdk" }, { "path": "./sw" }, { "path": "../../systems/claude" }, { "path": "../../systems/mcp" }, { "path": "../../systems/api" }]
 }

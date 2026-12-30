@@ -82,8 +82,9 @@ export const SystemPackageManifest = z.object({
   protocol: z.number().int().min(1),
   /**
    * The hub versions it is built for, a range (`>=0.8 <1`); `harness system build` fills it from the SDK it was built
-   * with. Absent for a package built before it was written. A hub outside the range still runs it (the update check
-   * and the marketplace read it), so a hand-written range never locks a system out.
+   * with (never starting below the SDK's `SHARED_IMPORTS_HUB`, the first hub that shares every module its client
+   * bundle imports from the chat). Absent for a package built before it was written. A hub outside the range still runs
+   * it (the update check and the marketplace read it), so a hand-written range never locks a system out.
    */
   hub: z.string().optional(),
   server: z.object({
