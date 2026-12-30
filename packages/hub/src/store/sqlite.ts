@@ -25,7 +25,6 @@ import { SqliteTextIndex, createTextTables } from './text.ts';
 import { SqliteVectorIndex, createVectorTables } from './vectors.ts';
 import { ReadThread, ReadThreadError } from './read-thread.ts';
 import { during } from '../metrics/loop.ts';
-import { VectorReader } from './vector-thread.ts';
 import { copySqlite } from './copy-thread.ts';
 import { sqliteUpdateSql } from './update-sql.ts';
 
