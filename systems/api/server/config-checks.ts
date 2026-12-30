@@ -4,7 +4,7 @@
  * check (a private address only when an admin allowed it), sends one GET without any credential, follows no redirect,
  * and reads only the status: it says whether the service is there, never what it holds.
  */
-import type { HostLookup } from '@fnloom/sdk/server';
+import type { HostLookup, PinnedConnect } from '@fnloom/sdk/server';
 import type { ApiService } from '../shared/services.ts';
 import type { ServiceCheckValue, ServiceSummaryValue } from '../shared/index.ts';
 import { ServiceGuard } from './guard.ts';
@@ -31,16 +31,18 @@ export async function serviceList(services: Services): Promise<{ items: ServiceS
 }
 
 /** Whether a service's base URL answers from this machine, never throwing. */
-export async function checkService(service: ApiService, how: { readonly lookup: HostLookup; readonly fetch: typeof fetch; readonly timeout?: number }): Promise<ServiceCheckValue> {
+export async function checkService(service: ApiService, how: { readonly lookup: HostLookup; readonly connect: PinnedConnect; readonly timeout?: number }): Promise<ServiceCheckValue> {
   const url = new URL(service.baseUrl);
+  let address: string | undefined;
   try {
-    await new ServiceGuard(how.lookup, service).check(url);
+    address = await new ServiceGuard(how.lookup, service).check(url);
   } catch (error) {
     return { reached: false, problem: error instanceof Error ? error.message : String(error) };
   }
   const started = Date.now();
   try {
-    const answer = await how.fetch(url, { method: 'GET', redirect: 'manual', headers: { accept: 'application/json, */*' }, signal: AbortSignal.timeout(Math.min(service.timeout, how.timeout ?? CHECK_TIMEOUT)) });
+    // sent to the address that was checked
+    const answer = await how.connect(url, address, { method: 'GET', redirect: 'manual', headers: { accept: 'application/json, */*' }, signal: AbortSignal.timeout(Math.min(service.timeout, how.timeout ?? CHECK_TIMEOUT)) });
     await answer.body?.cancel().catch(() => undefined);
     return { reached: true, status: answer.status, ms: Date.now() - started };
   } catch (error) {

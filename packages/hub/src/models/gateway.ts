@@ -23,7 +23,7 @@ import type { Listened, LlmGateway, Recorded } from '../execution/index.ts';
 import type { ImageCall, MadeImage } from '../execution/media.ts';
 import type { HubCallMetadata } from '../execution/scope.ts';
 import type { HubStore } from '../store/index.ts';
-import { maskUseOf } from './image-masks.ts';
+import { maskUseOf, servedModel } from './image-masks.ts';
 import { stripImageMetadata } from './image-privacy.ts';
 import type { ModelGateway, ModelRoles, ModelSite } from './index.ts';
 
@@ -121,7 +121,8 @@ export class HubModelGateway implements ModelGateway {
       ...(request.mask === undefined ? {} : { mask: counted }),
       ...(request.references === undefined ? {} : { references: request.references.map(() => counted) }),
     }, signal);
-    return { cost: estimate.cost, model: estimate.model, provider: estimate.provider, mask: maskUseOf(estimate.provider, estimate.model, request.mask !== undefined) };
+    const served = request.mask === undefined ? undefined : servedModel(await this.#deps.llm.models(), estimate.provider, estimate.model);
+    return { cost: estimate.cost, model: estimate.model, provider: estimate.provider, mask: maskUseOf(served, request.mask !== undefined) };
   }
 
   async *listen(input: { audio: AsyncIterable<Uint8Array>; sampleRate: number; language?: string | undefined }, site: ModelSite, signal: AbortSignal, role: ModelRole = 'dictate'): AsyncIterable<Listened> {
@@ -168,7 +169,8 @@ export class HubModelGateway implements ModelGateway {
     }, site, signal);
     const images = await Promise.all(out.value.map((made) => this.#deps.content.put(made.bytes, made.mime)));
     // how the mask reached the model, by who served it (`none` without one)
-    return { modality: 'image', images, mask: maskUseOf(out.provider ?? '', out.model, mask !== undefined), ...receipt(out) };
+    const served = mask === undefined ? undefined : servedModel(await this.#deps.llm.models(), out.provider ?? '', out.model);
+    return { modality: 'image', images, mask: maskUseOf(served, mask !== undefined), ...receipt(out) };
   }
 
   /**

@@ -83,6 +83,13 @@ describe('addressVerdict', () => {
     expect(await verdictOf('file:///etc/passwd')).toBe('not-http');
   });
 
+  it('gives the address it checked, looking the name up once', async () => {
+    const lookup = tableLookup({ 'example.com': ['93.184.215.14', '2606:2800:220:1::1'] });
+    expect(await addressVerdict(new URL('https://example.com/'), { lookup, allowPrivate: false })).toEqual({ ok: true, address: '93.184.215.14' });
+    expect(await addressVerdict(new URL('http://8.8.8.8/'), { lookup, allowPrivate: false })).toEqual({ ok: true, address: '8.8.8.8' });
+    expect(lookup.asked).toEqual(['example.com']);
+  });
+
   it('lets every http(s) host through when private addresses are allowed', async () => {
     const rules = { lookup: tableLookup({}), allowPrivate: true };
     expect(await verdictOf('http://127.0.0.1:4300/', rules)).toBe('ok');
@@ -152,5 +159,31 @@ describe('followRedirects', () => {
     const check = () => { controller.abort(); return Promise.resolve(); };
     await expect(followRedirects('https://a.dev/1', { signal: controller.signal }, { fetch, check, redirects: 2, problems })).rejects.toMatchObject({ name: 'AbortError' });
     expect(asked).toEqual([]);
+  });
+});
+
+describe('followRedirects connecting to the checked address', () => {
+  const problems = { noLocation: (at: URL) => new Error(`no-location ${at.href}`), tooMany: (start: URL, limit: number) => new Error(`too-many ${start.href} ${limit}`) };
+
+  it('sends each hop to the address its check gave, so a host that resolves private a moment later is never reached', async () => {
+    // public when checked; anyone resolving it again would get the hub's own machine
+    let lookups = 0;
+    const lookup: HostLookup = () => Promise.resolve(++lookups === 1 ? ['93.184.215.14'] : ['127.0.0.1']);
+    const sent: Array<[string, string | undefined]> = [];
+    const connect = (url: URL, address: string | undefined): Promise<Response> => {
+      sent.push([url.href, address]);
+      return Promise.resolve(url.pathname === '/start' ? new Response(null, { status: 302, headers: { location: '/admin' } }) : new Response('secret'));
+    };
+    const check = async (url: URL): Promise<string | undefined> => {
+      const verdict = await addressVerdict(url, { lookup, allowPrivate: false });
+      if (!verdict.ok) throw new Error(`refused ${verdict.refusal}`);
+      return verdict.address;
+    };
+    await expect(followRedirects('https://rebind.example/start', {}, { connect, check, redirects: 3, problems })).rejects.toThrow('refused private');
+    expect(sent).toEqual([['https://rebind.example/start', '93.184.215.14']]);
+  });
+
+  it('needs fetch or connect', async () => {
+    await expect(followRedirects('https://a.dev/', {}, { check: () => Promise.resolve(), redirects: 1, problems })).rejects.toThrow(/fetch or connect/);
   });
 });

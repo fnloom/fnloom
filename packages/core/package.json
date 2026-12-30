@@ -12,6 +12,7 @@
     "./push": "./src/push.ts"
   },
   "dependencies": {
+    "@aeye/ai": "^0.18.5",
     "@aeye/gin": "^0.18.5",
     "@aeye/schema": "^0.18.5",
     "@aeye/resources": "^0.18.5",

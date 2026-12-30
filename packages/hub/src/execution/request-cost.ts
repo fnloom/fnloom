@@ -15,9 +15,10 @@
  * Only for a model whose prices are known: a model chosen per call, a router (`routesItself`) or a model with no
  * prices gives none. One request, not a whole turn: each fn call the answer makes is another request.
  */
+import { estimateTokens } from '@aeye/ai';
 import { routesItself, type ActorId, type RequestCacheWhy, type RequestCostEstimate, type Session } from '@fnloom/core';
 import { AUTO_MODEL } from '../contextor/limits.ts';
-import { DEFAULT_CHARS_PER_TOKEN, MEDIA_PART_TOKENS, MESSAGE_FRAMING, rawTokens } from '../contextor/tokens.ts';
+import { MEDIA_PART_TOKENS, MESSAGE_FRAMING } from '../contextor/tokens.ts';
 import { cacheWarm, compactionCost, sameModel, type CompactionPrices, type HubCompactor, type LastCall } from './compaction.ts';
 import type { HubCallMetadata } from './scope.ts';
 
@@ -107,7 +108,7 @@ export class DraftCosts {
     const base = size.last !== undefined ? size.last.prompt + size.last.output : size.tokens > 0 ? size.tokens : await this.#plannedTokens(compactor, session, user, model, metadata, now);
     if (base === undefined) return undefined;
     const text = draft.text.trim();
-    const textTokens = estimator === undefined ? rawTokens(text.length, DEFAULT_CHARS_PER_TOKEN) : estimator.text(text);
+    const textTokens = estimator === undefined ? estimateTokens(text) : estimator.text(text);
     const added = (text === '' ? 0 : textTokens + MESSAGE_FRAMING) + draft.attachments * MEDIA_PART_TOKENS;
     const most = estimator?.limits.maxOutputTokens;
     const usual = size.typicalOutput ?? DEFAULT_OUTPUT_TOKENS;

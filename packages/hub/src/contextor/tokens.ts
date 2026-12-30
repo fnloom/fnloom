@@ -4,7 +4,7 @@
  * moving average (rate 0.2) clamped to 0.7–1.6 and starting at 1.1, so estimates err high until a model has been
  * measured. Selection never tokenizes: everything it weighs is a length over characters per token.
  */
-import type { ModelTokenizer } from '@aeye/ai';
+import { DEFAULT_CHARS_PER_TOKEN, estimateTokens } from '@aeye/ai';
 import { hasDeferred, plainDeferred } from '@aeye/schema';
 import type { ContextDecl, ContextTokens, LlmMessage, LlmToolSpec, ResolvedModelLimits } from '@fnloom/core';
 import type { TokenEstimator } from './index.ts';
@@ -12,13 +12,11 @@ import type { TokenEstimator } from './index.ts';
 /** Tokens of role and framing each message costs on top of its text. */
 export const MESSAGE_FRAMING = 4;
 
-/** Characters per token when nothing better is known (GPT-like tokenizers). */
-export const DEFAULT_CHARS_PER_TOKEN = 4;
-
-/** Characters per token by tokenizer family, for models whose limits don't say. */
-export const TOKENIZER_CHARS: Readonly<Partial<Record<ModelTokenizer, number>>> = {
-  GPT: 4, Claude: 3.8, Gemini: 4, Gemma: 3.8, Mistral: 3.6, Llama2: 3.6, Llama3: 3.5, Llama4: 3.5, Qwen: 3.5, Qwen3: 3.5, DeepSeek: 3.5, Cohere: 4,
-};
+/**
+ * Characters per token when nothing better is known (GPT-like tokenizers). A model's tokenizer family gives its own
+ * (aeye's `charsPerToken`, read by `limits.ts`).
+ */
+export { DEFAULT_CHARS_PER_TOKEN };
 
 /** What a non-text content part (an image, a file, audio) is assumed to cost. */
 export const MEDIA_PART_TOKENS = 1_000;
@@ -63,7 +61,7 @@ export function nextRatio(ratio: number, estimated: number, actual: number): num
 
 /** The sizes kept on a context record (`ContextRecord.tokens`), at the default characters per token. Dynamic context has no full size until loaded. */
 export function contextTokens(decl: Pick<ContextDecl, 'content' | 'summary' | 'description'>): ContextTokens {
-  return { full: rawTokens(decl.content?.length ?? 0, DEFAULT_CHARS_PER_TOKEN), summary: rawTokens((decl.summary ?? decl.description).length, DEFAULT_CHARS_PER_TOKEN) };
+  return { full: estimateTokens(decl.content ?? ''), summary: estimateTokens(decl.summary ?? decl.description) };
 }
 
 /** Estimates for one model, at its characters per token and calibration ratio. */

@@ -7,7 +7,7 @@ summary: "Worked examples: scripts/docs/example/package.json."
 question: "What is in the worked example file scripts/docs/example/package.json?"
 when: "When copying from scripts/docs/example/package.json of a working system."
 askedBy: "system"
-lastModified: "2026-12-18"
+lastModified: "2026-12-30"
 parent: "fs/authoring.examples"
 next: "fs/authoring.examples.server-env-ts"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -32,7 +32,7 @@ niche: "developer"
     "./client": "./client/index.ts"
   },
   "dependencies": {
-    "@ayepi/env": "^0.11.0",
+    "@ayepi/env": "^0.11.1",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "vue": "^3.5.22",

@@ -17,7 +17,7 @@ import { webEnv } from './env.ts';
 import { createWebImpl, shotName } from './impl.ts';
 import { PageLoader } from './loader.ts';
 import { PageTabs, requestFilter, SHOT_BLOCKED_REQUESTS } from './renderer.ts';
-import { FakeSearch, PUBLIC_DNS, fakeLauncher, scriptedFetch, tableLookup } from './testing.ts';
+import { FakeSearch, PUBLIC_DNS, fakeLauncher, scriptedFetch, tableLookup, pinnedTo } from './testing.ts';
 import { AddressGuard } from './guard.ts';
 
 const settings = webEnv.parse();
@@ -65,7 +65,7 @@ describe('web/screenshot over the link', () => {
     const renderers = new PageTabs({ launch, concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
     const server = createWebImpl({
       settings, search: new FakeSearch({ results: [] }), renderers, now: () => Date.UTC(2026, 11, 3, 14, 5),
-      pages: new PageLoader({ registry: createDefaultResourceRegistry(), fetch: scriptedFetch({}), lookup: tableLookup({ ...PUBLIC_DNS, 'intranet.test': ['10.0.0.5'] }), renderers, redirects: 5, userAgent: 'test' }),
+      pages: new PageLoader({ registry: createDefaultResourceRegistry(), connect: pinnedTo(scriptedFetch({})), lookup: tableLookup({ ...PUBLIC_DNS, 'intranet.test': ['10.0.0.5'] }), renderers, redirects: 5, userAgent: 'test' }),
     });
     hub = new FakeHub({ config: {} });
     hub.onCall = (call): Promise<RunSettled> => {

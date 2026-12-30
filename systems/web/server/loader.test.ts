@@ -4,7 +4,7 @@ import type { FetchSettings } from './index.ts';
 import { PageLoader, titleFor } from './loader.ts';
 import { WebProblem } from './problem.ts';
 import { PageTabs } from './renderer.ts';
-import { PUBLIC_DNS, html, scriptedFetch, tableLookup, type Answer, type TabScript } from './testing.ts';
+import { PUBLIC_DNS, pinnedTo, html, scriptedFetch, tableLookup, type Answer, type TabScript } from './testing.ts';
 import { fakeLauncher } from './testing.ts';
 
 const registry = createDefaultResourceRegistry();
@@ -19,7 +19,7 @@ function rig(table: Readonly<Record<string, Answer>>, script: TabScript = () => 
   const fetchFn = scriptedFetch(table);
   const launch = fakeLauncher(script);
   const renderers = new PageTabs({ launch, concurrency: 2, timeout: 1_000, idle: 0, userAgent: 'test-agent' });
-  const loader = new PageLoader({ registry, fetch: fetchFn, lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test-agent' });
+  const loader = new PageLoader({ registry, connect: pinnedTo(fetchFn), lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test-agent' });
   return { loader, fetchFn, launch, renderers };
 }
 
@@ -133,5 +133,26 @@ describe('titleFor', () => {
     expect(titleFor('html', bytes('<title>  Two\n words </title>'), 'https://example.com/')).toBe('Two words');
     expect(titleFor('html', bytes('<p>no title</p>'), 'https://example.com/a/b')).toBe('example.com · b');
     expect(titleFor('json', bytes('{}'), 'https://example.com/data.json?api_key=k')).toBe('example.com · data.json');
+  });
+});
+
+describe('the loader and DNS rebinding', () => {
+  it('connects to the address it checked, and refuses a redirect back once the host resolves private', async () => {
+    // public when first checked; anyone resolving it again would reach the machine the system runs on
+    let asked = 0;
+    const lookup = (host: string): Promise<readonly string[]> => Promise.resolve(host === 'rebind.example.com' && ++asked > 1 ? ['127.0.0.1'] : ['93.184.215.14']);
+    const fetchFn = scriptedFetch({
+      'https://rebind.example.com/': html('<title>Public</title><p>Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. Words. </p>'),
+      'https://rebind.example.com/go': new Response(null, { status: 302, headers: { location: '/admin' } }),
+      'https://rebind.example.com/admin': html('<p>secret</p>'),
+    });
+    const connect = pinnedTo(fetchFn);
+    const renderers = new PageTabs({ launch: fakeLauncher(() => Promise.reject(new Error('no loads'))), concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
+    const loader = new PageLoader({ registry, connect, lookup, renderers, redirects: 5, userAgent: 'test' });
+    const page = await loader.fetch('https://rebind.example.com/', { ...settings, render: 'never' });
+    expect(page.title).toBe('Public');
+    expect(connect.addresses).toEqual([['https://rebind.example.com/', '93.184.215.14']]);
+    expect(await problemOf(loader.fetch('https://rebind.example.com/go', { ...settings, render: 'never' }))).toBe('private-address');
+    expect(connect.addresses.map(([url]) => url)).not.toContain('https://rebind.example.com/admin');
   });
 });

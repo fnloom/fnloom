@@ -14,6 +14,7 @@ import { mockModel, testHub, toolCall, type ScriptStep, type TestSystem } from '
 import { afterEach, describe, expect, it } from 'vitest';
 import { api } from '../shared/index.ts';
 import { apiEnv } from './env.ts';
+import { pinnedTo } from './testing.ts';
 import { createApiImpl } from './impl.ts';
 
 type Kit = TestSystem<'api', typeof api.defs>;
@@ -54,9 +55,13 @@ function serviceRecord(service: ApiService): DataRecord {
 let kit: Kit | undefined;
 afterEach(async () => { await kit?.stop(); kit = undefined; });
 
+/** The connection the last `start` sent through: where each request went, and the address it was pinned to. */
+let connected: ReturnType<typeof pinnedTo> | undefined;
+
 async function start(script: readonly ScriptStep[], sent: Sent[], kept: readonly ApiService[], options: { moves?: Record<string, string>; lookup?: HostLookup } = {}): Promise<Kit> {
-  kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: options.lookup ?? lookupOf() }), {
-    model: mockModel(script), serve: { fetch: anywhere(sent, options.moves) }, records: kept.map(serviceRecord),
+  connected = pinnedTo(anywhere(sent, options.moves));
+  kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: options.lookup ?? lookupOf(), connect: connected }), {
+    model: mockModel(script), records: kept.map(serviceRecord),
   });
   return kit;
 }
@@ -98,6 +103,18 @@ describe('the address guard', () => {
     expect(await tried('flip', '/a')).toContain('flip.test is a private or local address');
     expect(await tried('hop', '/x')).toContain('outside its base URL');
     expect(sent.map((request) => request.url)).toEqual(['https://flip.test/v1/a', 'https://hop.test/v1/x']);
+  });
+
+  it('sends each request to the address its host was checked at: a name that turns private later is never reached', async () => {
+    const sent: Sent[] = [];
+    const flip = ApiService.parse({ name: 'flip', label: 'Flip', baseUrl: 'https://flip.test/v1' });
+    let flips = 0;
+    // public when checked; resolving it again (as a plain fetch would) gives the machine the system runs on
+    const running = await start([], sent, [flip], { lookup: lookupOf({ 'flip.test': () => (flips++ === 0 ? ['93.184.216.34'] : ['127.0.0.1']) }) });
+    const outcome = await running.run('test_request', { service: 'flip', url: '/a' }, as(running, ANN, 'test_request'));
+    expect(outcome.outcome.status).toBe('done');
+    expect(flips).toBe(1);
+    expect(connected?.addresses).toEqual([['https://flip.test/v1/a', '93.184.216.34']]);
   });
 
   it('reads an OpenAPI document only through the guard, redirects too', async () => {

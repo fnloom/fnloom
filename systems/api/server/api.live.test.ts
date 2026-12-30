@@ -10,6 +10,7 @@ import { liveTurn, realModel, testHub } from '@fnloom/sdk/testing';
 import { describe, expect } from 'vitest';
 import { api } from '../shared/index.ts';
 import { apiEnv } from './env.ts';
+import { pinnedTo } from './testing.ts';
 import { createApiImpl } from './impl.ts';
 
 /** The model this test runs on. */
@@ -29,7 +30,7 @@ const service: typeof fetch = (input) => {
 
 describe('make_api, live', () => {
   realModel.it('adds the service, writes a GET from the operations, sends it with its sample and saves it', async (model) => {
-    const kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: publicHost }), { model, serve: { fetch: service } });
+    const kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup: publicHost, connect: pinnedTo(service) }), { model });
     try {
       const { result } = await kit.call('make_api', {
         request: 'The star count of a repository on the Tracker API (service name tracker, base URL https://tracker.test/v1, no sign-in, OpenAPI document https://tracker.test/openapi.json): GET /repos/{owner}/{repo}; args owner and repo (text); give the stargazers_count as a num. acme/web has 42.',

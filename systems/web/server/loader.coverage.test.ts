@@ -9,7 +9,7 @@ import type { FetchSettings } from './index.ts';
 import { PageLoader } from './loader.ts';
 import { WebProblem } from './problem.ts';
 import { PageTabs, type Renderers } from './renderer.ts';
-import { PUBLIC_DNS, fakeLauncher, html, scriptedFetch, tableLookup } from './testing.ts';
+import { PUBLIC_DNS, pinnedTo, fakeLauncher, html, scriptedFetch, tableLookup } from './testing.ts';
 
 const settings: FetchSettings = { render: 'never', allowPrivate: false, maxBytes: 1_000_000, timeout: 2_000 };
 const shot = { width: 400, height: 300, fullPage: false, scale: 1 };
@@ -20,7 +20,7 @@ function loaderWith(screenshot: Renderers['screenshot'], registry: ResourceRegis
   const tabs = new PageTabs({ launch: fakeLauncher(() => Promise.reject(new Error('no loads'))), concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
   const renderers: Renderers = { renderer: (guard) => tabs.renderer(guard), draw: (request) => tabs.draw(request), screenshot, close: () => tabs.close() };
   const fetchFn = scriptedFetch({ 'https://example.com/': () => html('<title>T</title><p>hi</p>') });
-  return new PageLoader({ registry, fetch: fetchFn, lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' });
+  return new PageLoader({ registry, connect: pinnedTo(fetchFn), lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 5, userAgent: 'test' });
 }
 
 async function problemOf(work: Promise<unknown>): Promise<string> {

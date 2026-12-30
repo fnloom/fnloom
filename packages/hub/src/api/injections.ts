@@ -13,6 +13,7 @@
  * model's window (room is the agent's own cap, `injected.maxTokens`) and the model's calibration when the agent names
  * no fixed model (tokens are then at the default characters per token).
  */
+import { estimateTokens } from '@aeye/ai';
 import { reject } from '@ayepi/core';
 import {
   AgentInjected, InjectionSetting, InjectionView, InjectTargetView, mintId, ModelChoice, type ActorId, type ChatFnMode, type ChatModeType, type FnRecord, type InjectionLeftOut,
@@ -29,7 +30,6 @@ import type { DynamicContext, TokenEstimates } from '../contextor/index.ts';
 import { fitInjected, gatherInjected, injectedBlock, type FittedInjected, type InjectedGather, type InjectedItem } from '../contextor/injected.ts';
 import { modeChoice } from '../contextor/planner.ts';
 import { modeNames } from '../contextor/modes.ts';
-import { DEFAULT_CHARS_PER_TOKEN, rawTokens } from '../contextor/tokens.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 
@@ -183,7 +183,7 @@ async function viewsOfAgent(deps: InjectionDeps, fn: FnRecord, viewer: ActorId, 
   const settings = await settingsOf(deps.store, agent.name);
   const names = modeNames(agent.mode, await deps.catalog.modelNames());
   const estimator = agent.model === undefined || deps.tokens === undefined ? undefined : await deps.tokens.forModel(agent.model).catch(() => undefined);
-  const text: ViewText = { render: (t) => names.text(t), tokens: (t) => estimator?.text(t) ?? rawTokens(t.length, DEFAULT_CHARS_PER_TOKEN) };
+  const text: ViewText = { render: (t) => names.text(t), tokens: (t) => estimator?.text(t) ?? estimateTokens(t) };
   const [gathered, declared] = await Promise.all([
     gatherInjected(deps, { agent: fn, session: previewChat(agent.name, query.fnMode), access, user: viewer, mode: agent.mode }),
     declaredFor(deps, agent.name, settings),
