@@ -3,13 +3,20 @@
  * asked, refuses a statement that would write, and is refused at its time limit even when SQLite works long before its
  * first row, while the hub's event loop keeps running. The hub data query runs there on a database file, and on the
  * hub's own connection in memory, answering the same.
+ *
+ * A read thread is SQLite's alone (a worker on the hub's database file), so its own tests open a SQLite store whatever
+ * driver the store's tests run on. The hub data query's run on the test driver: on Postgres (Enterprise) it never
+ * touches a read thread, and is held to the same caps, deadline and refusals by the driver's own read.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
 import { StoreError } from './errors.ts';
-import { openTestStore, tempDir } from './fixtures.ts';
+import { openTestStore, TEST_DIMENSIONS, TEST_EMBEDDER, tempDir, testDriver } from './fixtures.ts';
 import { ReadThread, ReadThreadError } from './read-thread.ts';
-import type { SqliteStore } from './sqlite.ts';
+import { SqliteStore, sqliteDriver } from './sqlite.ts';
+
+/** Whether the store's tests run on SQLite (else the hub data query reads Postgres SQL). */
+const sqlite = testDriver() === sqliteDriver;
 
 /** A count to `n` that SQLite works through before its one row. */
 const counting = (n: number) => `with recursive c(x) as (select 1 union all select x + 1 from c where x < ${String(n)}) select count(*) as n from c`;
@@ -20,12 +27,22 @@ afterEach(async () => {
   for (const one of opened.splice(0)) await one.close();
 });
 
-/** A store on a file with a table of `rows` numbered rows. */
+/** A store on a file, on the test driver (a Postgres store has no file: the name goes unused). */
 async function fileStore(thread = true): Promise<{ store: SqliteStore; file: string }> {
   const temp = tempDir();
   const file = temp.file('hub.sqlite');
   const store = await openTestStore({ file, tuning: { FNLOOM_READ_THREAD: thread }, log: memoryLog().log });
   opened.push({ close: async () => { await store.close(); temp.dispose(); } });
+  return { store, file };
+}
+
+/** A SQLite store on a file, whatever driver the tests run on: the file a read thread reads. */
+async function sqliteFile(): Promise<{ store: SqliteStore; file: string }> {
+  const temp = tempDir();
+  const file = temp.file('hub.sqlite');
+  const store = SqliteStore.open({ file, dimensions: { [TEST_EMBEDDER]: TEST_DIMENSIONS }, log: memoryLog().log });
+  opened.push({ close: async () => { await store.close(); temp.dispose(); } });
+  await store.migrate();
   return { store, file };
 }
 
@@ -48,7 +65,7 @@ async function refusal(work: Promise<unknown>): Promise<unknown> {
 
 describe('a read thread', () => {
   it('reads at most its rows, saying more were left, as objects or as arrays', async () => {
-    const { file } = await fileStore();
+    const { file } = await sqliteFile();
     const thread = threadOn(file);
     const sql = `with recursive c(x) as (select 1 union all select x + 1 from c where x < 10) select x, 'n' || x as label from c`;
     expect(await thread.read({ sql, parameters: [], maxRows: 3 })).toEqual({ columns: ['x', 'label'], rows: [{ x: 1, label: 'n1' }, { x: 2, label: 'n2' }, { x: 3, label: 'n3' }], more: true });
@@ -63,7 +80,7 @@ describe('a read thread', () => {
   });
 
   it('refuses a statement that would write', async () => {
-    const { store, file } = await fileStore();
+    const { store, file } = await sqliteFile();
     await store.table('actors').find({ limit: 1 });
     const thread = threadOn(file);
     const refused = await refusal(thread.read({ sql: 'delete from actors', parameters: [], maxRows: 1 }));
@@ -71,7 +88,7 @@ describe('a read thread', () => {
   });
 
   it('is refused at its time limit even before a first row, the hub\'s loop running meanwhile, and starts again', async () => {
-    const { file } = await fileStore();
+    const { file } = await sqliteFile();
     const thread = threadOn(file, 250);
     await thread.read({ sql: 'select 1', parameters: [], maxRows: 1 });
     let ticks = 0;
@@ -87,7 +104,7 @@ describe('a read thread', () => {
   });
 
   it('runs reads in turn, a long one\'s timeout never failing the quick reads waiting behind it', async () => {
-    const { file } = await fileStore();
+    const { file } = await sqliteFile();
     const thread = threadOn(file, 5_000);
     await thread.read({ sql: 'select 1', parameters: [], maxRows: 1 });
     // each waiting read's own clock (300 ms) is shorter than the long read ahead of it runs (stopped at 400 ms)
@@ -110,7 +127,9 @@ describe('the hub data query on a read thread', () => {
   it('answers what the hub\'s own connection answers, capped at its rows', async () => {
     const threaded = (await fileStore(true)).store;
     const inline = (await fileStore(false)).store;
-    const statement = { sql: `with recursive c(x) as (select 1 union all select x + 1 from c where x < 50) select x, x * 2 as twice, x'00ff' as bytes from c where x > ?`, params: [40] };
+    const statement = sqlite
+      ? { sql: `with recursive c(x) as (select 1 union all select x + 1 from c where x < 50) select x, x * 2 as twice, x'00ff' as bytes from c where x > ?`, params: [40] }
+      : { sql: `with recursive c(x) as (select 1 union all select x + 1 from c where x < 50) select x, x * 2 as twice, '\\x00ff'::bytea as bytes from c where x > $1::int`, params: [40] };
     const limits = { deadline: Date.now() + 10_000, now: Date.now, maxRows: 5 };
     const fromThread = await threaded.dataQuery?.read(statement, limits);
     expect(fromThread).toEqual(await inline.dataQuery?.read(statement, limits));
