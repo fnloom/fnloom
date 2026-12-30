@@ -14,6 +14,16 @@ same version.
 - **What a system prints itself is in its output as it happens**: a `console.log`, a warning from Node, a crash's stack.
   This is for systems the hub starts, built with this version of the SDK or later.
 - **Secrets the Vault holds are masked in systems' output**, and so is what follows a name like `password=` in printed lines.
+- **Deleting a chat takes all of its words with it**: besides its messages, the prompts and answers of its model calls,
+  its fn runs (their args and results), its turns, summaries, context searches and the subagent chats it started. What
+  it cost stays in the cost figures. Chats deleted before this are cleaned up by the hourly sweep.
+- **Model calls keep their whole prompt and answer for `FNLOOM_MODEL_CALLS_KEEP` days (90)**; after that an hourly sweep
+  removes them and keeps the call's tokens, cost and timing. A 200-step chat's calls went from 33 MB to 2.6 MB. `0` keeps
+  them for good.
+- **A run's cost is never lost when several of its children are charged at once** (parallel tool calls, subagents): the
+  run and every run above it add up in the database, in one go. A run settling is charged and gets its new status in
+  the same step, so a settle that fails part way is never charged twice, and resuming or continuing a run keeps a charge
+  that lands meanwhile.
 
 ### Security
 

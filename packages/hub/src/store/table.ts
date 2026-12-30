@@ -1,6 +1,6 @@
 /** One hub table on a store driver: rows encoded by the table's codec, queries built from its layout in the driver's SQL. */
 import type { Page } from '@fnloom/core';
-import type { ScalarPatch, Table, TableQuery, Totals, TotalsQuery, Where } from './index.ts';
+import type { NumberPatch, ScalarPatch, Table, TableQuery, Totals, TotalsQuery, Where } from './index.ts';
 import { sql } from 'kysely';
 import { decodeCell, encodeCell } from './codec.ts';
 import type { RowCodec } from './codec.ts';
@@ -148,6 +148,21 @@ export class DriverTable<Row, Key> implements Table<Row, Key> {
       // clearing is for optional fields only (the type says which): a required one would no longer read
       if (value === undefined) return sql`${sql.ref(column)} = null`;
       return sql`${sql.ref(column)} = ${encodeCell(kind, value, `${this.name}.${column}`, 'bad-query')}`;
+    });
+    const result = await sql`update ${sql.table(this.name)} set ${sql.join(assignments)} where ${whereCondition(this.name, layout, where, this.#sql, true)}`.execute(this.#scope.db);
+    return Number(result.numAffectedRows ?? 0n);
+  }
+
+  async incrementWhere(where: Where<Row>, by: NumberPatch<Row>): Promise<number> {
+    const layout = this.#codec.layout;
+    const entries = Object.entries(by).filter((entry): entry is [string, number] => entry[1] !== undefined);
+    if (entries.length === 0) return 0;
+    const assignments = entries.map(([column, amount]) => {
+      const kind = layout.get(column);
+      if ((kind !== 'integer' && kind !== 'real') || column === KEY_COLUMN) throw new StoreError('bad-query', `table ${this.name}: ${column} is not a number column`);
+      if (!Number.isFinite(amount) || (kind === 'integer' && !Number.isInteger(amount))) throw new StoreError('bad-query', `table ${this.name}: ${String(amount)} can't be added to ${column}`);
+      // in the database, so two writers adding at once both count (an absent value is 0)
+      return sql`${sql.ref(column)} = coalesce(${sql.ref(column)}, 0) + ${amount}`;
     });
     const result = await sql`update ${sql.table(this.name)} set ${sql.join(assignments)} where ${whereCondition(this.name, layout, where, this.#sql, true)}`.execute(this.#scope.db);
     return Number(result.numAffectedRows ?? 0n);

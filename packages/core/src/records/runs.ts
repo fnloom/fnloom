@@ -359,6 +359,11 @@ export const LlmInteraction = z.object({
   startedAt: Timestamp.optional(),
   firstTokenAt: Timestamp.optional(),
   endedAt: Timestamp.optional(),
+  /**
+   * When retention removed its request and response (`FNLOOM_MODEL_CALLS_KEEP` days after the call): `request` is left
+   * with no messages and `response` absent; its usage, cost, timing, model and context choice stay.
+   */
+  prunedAt: Timestamp.optional(),
 });
 export type LlmInteraction = z.infer<typeof LlmInteraction>;
 

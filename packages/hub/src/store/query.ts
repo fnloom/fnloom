@@ -33,6 +33,7 @@ const Operator = z.union([
   z.strictObject({ exists: z.boolean() }),
   z.strictObject({ differsFrom: z.string(), prefix: z.string().optional() }),
   z.strictObject({ inSelect: z.strictObject({ from: z.string(), select: z.string(), where: z.record(z.string(), z.unknown()).optional() }) }),
+  z.strictObject({ notInSelect: z.strictObject({ from: z.string(), select: z.string(), where: z.record(z.string(), z.unknown()).optional() }) }),
 ]);
 
 /** The key of a where's or (`Where.$or`); no column is named so. */
@@ -87,12 +88,14 @@ function differs(dialect: QuerySql, table: string, layout: Layout, column: strin
  * `column in (select …)`: a semi-join on another table's column, its where checked against that table's layout. Inside
  * the sub-select a bare column names the inner table's (SQL resolves the innermost table first).
  */
-function subSelect(dialect: QuerySql, table: string, column: string, kind: ColumnKind, sub: { from: string; select: string; where?: Record<string, unknown> | undefined }, strict: boolean): Condition {
+function subSelect(dialect: QuerySql, table: string, column: string, kind: ColumnKind, sub: { from: string; select: string; where?: Record<string, unknown> | undefined }, strict: boolean, not = false): Condition {
   if (!isTableName(sub.from)) throw new StoreError('bad-query', `table ${table}: ${column} selects from ${sub.from}, which is not a table`);
   const inner = tableLayout(sub.from);
   const selected = scalarKind(sub.from, inner, sub.select);
   if (selected !== kind) throw new StoreError('bad-query', `table ${table}: ${column} and ${sub.from}.${sub.select} are stored differently and can't be compared`);
-  return sql<SqlBool>`${ref(column)} in (select ${ref(sub.select)} from ${sql.table(sub.from)} where ${whereCondition(sub.from, inner, sub.where, dialect, strict)})`;
+  const rows = sql`select ${ref(sub.select)} from ${sql.table(sub.from)} where ${whereCondition(sub.from, inner, sub.where, dialect, strict)}`;
+  // an anti-join keeps to rows that have a value (`not in` is never true of an absent one, in any database)
+  return not ? sql<SqlBool>`(${ref(column)} is not null and ${ref(column)} not in (${rows}))` : sql<SqlBool>`${ref(column)} in (${rows})`;
 }
 
 /**
@@ -138,6 +141,7 @@ export function whereCondition(table: string, layout: Layout, where: unknown, di
     else if ('lte' in f) conditions.push(sql<SqlBool>`${ref(column)} <= ${value(f.lte)}`);
     else if ('differsFrom' in f) conditions.push(differs(dialect, table, layout, column, kind, f.differsFrom, f.prefix));
     else if ('inSelect' in f) conditions.push(subSelect(dialect, table, column, kind, f.inSelect, strict));
+    else if ('notInSelect' in f) conditions.push(subSelect(dialect, table, column, kind, f.notInSelect, strict, true));
     else conditions.push(f.exists ? sql<SqlBool>`${ref(column)} is not null` : sql<SqlBool>`${ref(column)} is null`);
   }
   return all(conditions);

@@ -8119,7 +8119,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/llm_call`: One LLM call: its whole request and response, tokens, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* llmInteraction id */ id: text}) => obj{ id, turn, run, session?, system?, iteration, provider, model, routedTo?, request, response?, usage?, cost, status, error?, failure?, priority, selection?, prep?, modelCall?, queuedAt, startedAt?, firstTokenAt?, endedAt? … }
+  (obj{/* llmInteraction id */ id: text}) => obj{ id, turn, run, session?, system?, iteration, provider, model, routedTo?, request, response?, usage?, cost, status, error?, failure?, priority, selection?, prep?, modelCall?, queuedAt, startedAt?, firstTokenAt?, endedAt?, prunedAt? … }
   ```
 - `hub/model_calls`: Model calls of every kind (chat, embeddings, images, transcription, speech), newest first, with cost and timings. Tags: `read`.
 

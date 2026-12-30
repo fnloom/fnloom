@@ -1,6 +1,6 @@
 import { fn, g, handler, hub, system } from '@fnloom/sdk';
 import { ApprovalId, checkGinValue, InstanceName, INVALID_INPUT_CODE, PolicyId, RunId, SystemName, type InvalidInput, type Json, QualifiedName, type Turn } from '@fnloom/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunRefused } from './errors.ts';
 import type { RunInput } from './index.ts';
 import { invalidArgs, mergeProgress, repairsOf, settledOf } from './runs.ts';
@@ -21,6 +21,7 @@ const copy = fn({ description: 'Copy.', args: g.obj({ from: g.text() }), returns
 const flaky = fn({ description: 'Flaky.', args: g.obj({}), returns: g.text(), tags: ['read'], limits: { retries: 1 } });
 const shaky = system('fs', { description: 'Files.' }).with({ fns: { flaky } });
 const retrying = fn({ description: 'Calls flaky.', args: g.obj({}), returns: g.text(), tags: ['read'], deps: { flaky: shaky.fns.flaky } });
+const caller = fn({ description: 'Calls retrying.', args: g.obj({}), returns: g.text(), tags: ['read'], deps: { retrying: system('fs', { description: 'Files.' }).with({ fns: { retrying } }).fns.retrying } });
 const worded = fn({
   description: 'Reads, worded.', args: g.obj({ path: g.text() }), returns: g.obj({ lines: g.num() }), tags: ['read'], limits: { retries: 1 },
   status: {
@@ -52,6 +53,8 @@ const input = (turn: Turn, fnName: QualifiedName, args: Json): RunInput => ({
   fn: fnName, args, turn: turn.id, key: 'k', actor: ALICE, caller: ALICE, priority: 'interactive', background: false, handlers: [],
 });
 const NO_APPROVAL = ApprovalId.parse('apr_none');
+/** A proxied object's own method, kept on the object (its private fields need it as `this`). */
+const bound = (value: unknown, to: object): unknown => (typeof value === 'function' ? (...args: unknown[]): unknown => Reflect.apply(value, to, args) : value);
 
 describe('runs on a system', () => {
   it('runs a read fn on its system, records it and settles once', async () => {
@@ -381,6 +384,103 @@ describe('runs on a system', () => {
     await child.settled;
     expect(await r.module.runs.get(child.run)).toMatchObject({ cost: 0.75, totalCost: 0.75 });
     expect(await r.module.runs.get(parent.run)).toMatchObject({ cost: 0, totalCost: 0.75 });
+  });
+
+  it('keeps every charge when sibling runs charge the same parents at once', async () => {
+    const r = await started();
+    r.catalog.add('fs', 'flaky', flaky);
+    r.catalog.add('fs', 'retrying', retrying);
+    r.catalog.add('fs', 'caller', caller);
+    const fs = r.connect('fs');
+    fs.behaviour.run = () => new Promise(() => undefined);
+    const turn = await r.turn();
+    const root = await r.module.runs.start(input(turn, 'fs/caller', {}));
+    const parent = await r.module.runs.start({ ...input(turn, 'fs/retrying', {}), parent: root.run, key: 'p' });
+    const children = [];
+    for (let at = 0; at < 8; at += 1) children.push(await r.module.runs.start({ ...input(turn, 'fs/flaky', {}), parent: parent.run, key: `c${String(at)}` }));
+    // every child's model calls and its settling charge the same parent and root at the same moment
+    await Promise.all(children.flatMap((child) => [r.module.runs.addCost(child.run, 0.25), r.module.runs.addCost(child.run, 0.25), r.module.runs.addTokens(child.run, 10), r.module.runs.addTokens(child.run, 10)]));
+    await Promise.all(children.map((child) => r.module.runs.settle(child.run, { status: 'done', result: 'ok', cost: 0.5 })));
+    for (const child of children) expect(await r.module.runs.get(child.run)).toMatchObject({ status: 'done', cost: 1, totalCost: 1, tokens: 20 });
+    expect(await r.module.runs.get(parent.run)).toMatchObject({ cost: 0, totalCost: 8 });
+    expect(await r.module.runs.get(root.run)).toMatchObject({ cost: 0, totalCost: 8 });
+    // the parent settling with its own cost while a child is still charged keeps both
+    const late = await r.module.runs.start({ ...input(turn, 'fs/flaky', {}), parent: parent.run, key: 'late' });
+    await Promise.all([r.module.runs.addCost(late.run, 0.5), r.module.runs.settle(parent.run, { status: 'done', result: 'ok', cost: 1 })]);
+    expect(await r.module.runs.get(parent.run)).toMatchObject({ status: 'done', cost: 1, totalCost: 9.5 });
+    expect(await r.module.runs.get(root.run)).toMatchObject({ totalCost: 9.5 });
+  });
+
+  it('charges a settling run and moves its status together: a failed status write leaves no charge to repeat', async () => {
+    const r = await started();
+    r.catalog.add('fs', 'retrying', retrying);
+    r.catalog.add('fs', 'flaky', flaky);
+    r.connect('fs').behaviour.run = () => new Promise(() => undefined);
+    const turn = await r.turn();
+    const parent = await r.module.runs.start(input(turn, 'fs/retrying', {}));
+    const child = await r.module.runs.start({ ...input(turn, 'fs/flaky', {}), parent: parent.run, key: 'c' });
+    // the status write inside the settle's transaction fails once
+    const realTx = r.store.tx.bind(r.store);
+    let failing = true;
+    const tx = vi.spyOn(r.store, 'tx').mockImplementation((work) => realTx((inner) => work(new Proxy(inner, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key);
+        if (key !== 'table') return bound(value, target);
+        return (name: Parameters<typeof target.table>[0]) => {
+          const table = target.table(name);
+          if (name !== 'runs') return table;
+          return new Proxy(table, {
+            get(t, k) {
+              const v: unknown = Reflect.get(t, k);
+              if (k === 'update' && failing) return () => { failing = false; return Promise.reject(new Error('disk full')); };
+              return bound(v, t);
+            },
+          });
+        };
+      },
+    }))));
+    await until(async () => (await r.module.runs.get(child.run))?.status === 'running', 'the child to start');
+    await expect(r.module.runs.settle(child.run, { status: 'done', result: 'ok', cost: 0.5 })).rejects.toThrow('disk full');
+    expect(await r.module.runs.get(child.run)).toMatchObject({ status: 'running', cost: 0, totalCost: 0 });
+    expect(await r.module.runs.get(parent.run)).toMatchObject({ totalCost: 0 });
+    // settled again, it is charged once
+    await r.module.runs.settle(child.run, { status: 'done', result: 'ok', cost: 0.5 });
+    tx.mockRestore();
+    expect(await r.module.runs.get(child.run)).toMatchObject({ status: 'done', cost: 0.5, totalCost: 0.5 });
+    expect(await r.module.runs.get(parent.run)).toMatchObject({ totalCost: 0.5 });
+  });
+
+  it('keeps a child charge that lands while a paused run resumes or a stopped run reopens', async () => {
+    const r = await started();
+    r.catalog.add('fs', 'retrying', retrying);
+    r.catalog.add('fs', 'flaky', flaky);
+    r.connect('fs').behaviour.run = () => new Promise(() => undefined);
+    const turn = await r.turn();
+    const parent = await r.module.runs.start(input(turn, 'fs/retrying', {}));
+    // the parent read for resume/reopen is stale by the time it is written: a child is charged in between
+    const charged = async (key: string): Promise<void> => {
+      const child = await r.module.runs.start({ ...input(turn, 'fs/flaky', {}), parent: parent.run, key });
+      const realGet = r.module.runs.get.bind(r.module.runs);
+      vi.spyOn(r.module.runs, 'get').mockImplementationOnce(async (id) => {
+        const stale = await realGet(id);
+        await r.module.runs.addCost(child.run, 0.25);
+        return stale;
+      });
+    };
+    await r.store.table('runs').update(parent.run, { status: 'paused', resume: { at: 1 }, stopped: { by: ALICE, at: r.time.now, action: 'pause' } });
+    await charged('during-resume');
+    await r.module.runs.resume(parent.run, ALICE);
+    const resumed = await r.module.runs.get(parent.run);
+    expect(resumed).toMatchObject({ totalCost: 0.25 });
+    expect(resumed?.stopped).toBeUndefined();
+    await until(async () => (await r.module.runs.get(parent.run))?.status === 'running', 'the resumed run to start');
+    await r.store.table('runs').update(parent.run, { status: 'failed', endedAt: r.time.now, stopped: { by: ALICE, at: r.time.now, action: 'cancel' } });
+    await charged('during-reopen');
+    expect(await r.module.runs.reopen(parent.run, { at: 2 }, ALICE)).toBe(true);
+    const reopened = await r.module.runs.get(parent.run);
+    expect(reopened).toMatchObject({ totalCost: 0.5, resume: { at: 2 } });
+    expect(reopened?.stopped).toBeUndefined();
+    expect(reopened?.endedAt).toBeUndefined();
   });
 
   it('will not pause a run that waits for approval, since resuming it would skip the approval', async () => {

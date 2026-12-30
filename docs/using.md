@@ -271,6 +271,12 @@ To keep chats apart, open a chat's **⋯** menu and choose **Move to folder**: p
 Folders show at the top of the list, each folding to its name; a folder goes away when its last chat leaves it.
 Search with `folder:Work` to list one folder's chats.
 
+**Delete** in the **⋯** menu (the chat's owner only) removes the chat for everyone it was shared with, and with it
+everything that holds its words: its messages, the prompts and answers of its model calls, its fn calls (their args and
+results), its summaries of older messages, the context searches it made and the chats of the subagents it started. What
+it cost stays in the cost figures and budgets. A call that is still running and can't be stopped keeps what it needs
+until it ends; the hub removes the rest within the hour after.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes
@@ -956,6 +962,9 @@ decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001
   a cached-input price; the expected answer is the chat's usual answer size (1,000 tokens before its first). It needs
   the model and its prices: a model chosen per call, a router ("Auto →") or a model with no listed prices gives no
   estimate and no warning. People shown no spending get the warning without any figure.
+- **How long calls keep their words.** A model call's whole prompt and answer (what **What it saw** and **Answer**
+  show) is kept 90 days, or as long as the hub's `FNLOOM_MODEL_CALLS_KEEP` says; after that the call says they were
+  removed and keeps its tokens, cost and timing, so every figure above stays the same.
 
 ## Set limits
 

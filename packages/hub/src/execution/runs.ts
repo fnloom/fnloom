@@ -26,6 +26,7 @@ import { agentNames } from '../catalog/injections.ts';
 import { DeadlineTimers, deadlineError, runDeadline, type RunDeadline } from './deadlines.ts';
 import { fnError, HubStopping, messageOf, noAccount, notConnected, ResultUpdateRefused, RunRefused, RunStopped, RunTimedOut } from './errors.ts';
 import { allRows, rows } from '../store/rows.ts';
+import type { HubTable } from '../store/index.ts';
 import { SystemGone } from './executors.ts';
 import { AGENT_KIND, RUN_TREE_MAX, type Ledger, type LimitResolver, type PolicyEngine, type RunInput, type RunService, type StopOptions } from './index.ts';
 import type { ControlAnswer, ExecutionDeps, RunCosts, RunEvents, RunExecutor, RunSettler } from './ports.ts';
@@ -185,6 +186,11 @@ const MAX_VIA_DEPTH = 32;
 
 /** How soon before a run settles a wait of its may have ended and still be what stopped it. */
 const RECENT_WAIT = 5_000;
+
+/** Most ancestors one cost increment names (a deep tree goes in several, inside the same transaction). */
+const CHARGE_CHUNK = 200;
+/** The runs table, as a transaction's store gives it. */
+type RunsTable = HubTable<'runs'>;
 
 /**
  * A system's preview of a run that asks, as the hub keeps it: the card (with a choice it offers, and a standing rule of
@@ -1309,25 +1315,22 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     if (outcome.status === 'failed' && outcome.error.class === 'retry') {
       const fn = await catalog.fn(run.fn);
       if (run.attempt <= (fn?.decl.limits.retries ?? 0)) {
-        const retried = await this.#moveTo(run, { status: 'queued', attempt: run.attempt + 1, errors, cost: run.cost + cost, totalCost: run.totalCost + cost, ...warned }, fn);
-        if (cost > 0) await this.#addToAncestors(run, cost);
+        // charged and queued again in one transaction; the status change reads the cost a child added meanwhile too
+        const retried = await this.#chargeAndMove(run, cost, { status: 'queued', attempt: run.attempt + 1, errors, ...warned }, fn);
         this.#enqueue(retried, this.#deps.settings.execution.FNLOOM_RUN_RETRY_BASE * 2 ** (run.attempt - 1));
         log.info('run.retry', { run: id, fn: run.fn, attempt: retried.attempt });
         return;
       }
     }
     const paused = outcome.status === 'paused';
-    const updated = await this.#moveTo(run, {
+    const updated = await this.#chargeAndMove(run, cost, {
       status: outcome.status,
       outcome,
       errors,
-      cost: run.cost + cost,
-      totalCost: run.totalCost + cost,
       ...(paused ? { resume: outcome.resume } : { endedAt: now }),
       ...('undo' in outcome && outcome.undo !== undefined ? { undo: outcome.undo } : {}),
       ...warned,
     });
-    if (cost > 0) await this.#addToAncestors(run, cost);
     log.info('run.settled', { run: id, fn: run.fn, status: updated.status, cost: updated.totalCost });
     if (paused) return;
     // settled while it waited for approval (cancelled, or its chat shared no longer): nobody is left asked about it
@@ -1530,9 +1533,9 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const run = await this.get(id);
     if (run?.status !== 'paused') return;
     this.#resumes.set(id, 'resumed');
-    // a person's pause mark goes with the pause
-    const { stopped, ...unmarked } = run;
-    const queued = await this.#moveTo(stopped === undefined ? run : await this.#deps.store.table('runs').put(unmarked), { status: 'queued' });
+    // a person's pause mark goes with the pause: taken off the row as it is now, so a child's charge meanwhile stays
+    const unmarked = run.stopped === undefined ? run : await this.#rewrite(id, ({ stopped: _stopped, ...rest }) => rest) ?? run;
+    const queued = await this.#moveTo(unmarked, { status: 'queued' });
     this.#deps.log.info('run.resume', { run: id, by });
     this.#enqueue(queued);
   }
@@ -1544,8 +1547,9 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   async reopen(id: RunId, resume: Json, by: ActorId): Promise<boolean> {
     const run = await this.get(id);
     if (run === undefined || (run.status !== 'failed' && run.status !== 'cancelled')) return false;
-    const { outcome: _outcome, endedAt: _endedAt, stopped: _stopped, ...kept } = run;
-    const reopened = await this.#deps.store.table('runs').put({ ...kept, resume });
+    // cleared on the row as it is now (not the copy read above), so a child's charge meanwhile stays
+    const reopened = await this.#rewrite(id, ({ outcome: _outcome, endedAt: _endedAt, stopped: _stopped, ...kept }) => ({ ...kept, resume }));
+    if (reopened === undefined) return false;
     this.#resumes.set(id, 'resumed');
     const queued = await this.#moveTo(reopened, { status: 'queued' });
     this.#deps.log.info('run.reopen', { run: id, by, was: run.status });
@@ -1689,15 +1693,14 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   async addCost(id: RunId, cost: Usd): Promise<void> {
     const run = await this.get(id);
     if (run === undefined || cost === 0) return;
-    const updated = await this.#deps.store.table('runs').update(id, { cost: run.cost + cost, totalCost: run.totalCost + cost });
-    this.#publish(updated, { type: 'cost', cost: updated.cost, total: updated.totalCost });
-    await this.#addToAncestors(run, cost);
+    await this.#charge(run, cost);
   }
 
   async addTokens(id: RunId, tokens: number): Promise<void> {
     const run = await this.get(id);
     if (run === undefined || tokens <= 0) return;
-    await this.#deps.store.table('runs').update(id, { tokens: (run.tokens ?? 0) + tokens });
+    // in the database: two calls of one run reporting at once both count
+    await this.#deps.store.table('runs').incrementWhere({ id }, { tokens });
   }
 
   /**
@@ -2125,15 +2128,70 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     await this.settle(id, { status: 'cancelled', error: fnError('caller', message, DECLINED_CODE) });
   }
 
-  async #addToAncestors(run: Run, cost: Usd): Promise<void> {
-    let parentId = run.parent;
-    while (parentId !== undefined) {
-      const parent = await this.get(parentId);
-      if (parent === undefined) return;
-      const updated = await this.#deps.store.table('runs').update(parent.id, { totalCost: parent.totalCost + cost });
-      this.#publish(updated, { type: 'cost', cost: updated.cost, total: updated.totalCost });
-      parentId = parent.parent;
+  /**
+   * Charge a run: its own cost and total, and every ancestor's total, go up by `cost` in one transaction, each as an
+   * increment in the database (`totalCost = totalCost + cost`), never a read and a write of the sum. Sibling runs (a
+   * model's parallel tool calls, subagents) charging the same parent at once all count: the parent's `totalCost` feeds
+   * the subagent wrap-up, an llm fn's `maxSpend` and the cost a chat shows. Each changed run's cost goes out after.
+   */
+  async #charge(run: Run, cost: Usd): Promise<void> {
+    if (cost === 0) return;
+    const charged = await this.#deps.store.tx(async (tx) => this.#chargeIn(tx.table('runs'), run, cost));
+    for (const updated of charged) this.#publish(updated, { type: 'cost', cost: updated.cost, total: updated.totalCost });
+  }
+
+  /**
+   * A settling run's charge and its new status, in one transaction: both land or neither does, so a settle that fails
+   * part way (or a hub that stops between them) never leaves the cost charged without the status that goes with it,
+   * and a later settle of the same run can't charge it twice. The status write reads the row after the charge (and
+   * after any child's charge made meanwhile), so it keeps every total.
+   */
+  async #chargeAndMove(run: Run, cost: Usd, patch: Partial<Run> & Pick<Run, 'status'>, fn?: FnRecord): Promise<Run> {
+    const move = await this.#moveFields(run, patch, fn);
+    const { charged, updated } = await this.#deps.store.tx(async (tx) => {
+      const runs = tx.table('runs');
+      const charged = cost === 0 ? [] : await this.#chargeIn(runs, run, cost);
+      return { charged, updated: await runs.update(run.id, move.fields) };
+    });
+    for (const changed of charged) {
+      const latest = changed.id === updated.id ? updated : changed;
+      this.#publish(latest, { type: 'cost', cost: latest.cost, total: latest.totalCost });
     }
+    this.#moved(updated, move.text);
+    return updated;
+  }
+
+  /** `#charge`'s writes, inside a transaction the caller opened: the changed runs, as they are after. */
+  async #chargeIn(runs: RunsTable, run: Run, cost: Usd): Promise<Run[]> {
+    // the chain up (a run's parent never changes, so walking it is safe), each run once
+    const chain: RunId[] = [];
+    for (let parent = run.parent; parent !== undefined && !chain.includes(parent);) {
+      const above = await runs.get(parent);
+      if (above === undefined) break;
+      chain.push(above.id);
+      parent = above.parent;
+    }
+    await runs.incrementWhere({ id: run.id }, { cost, totalCost: cost });
+    for (let at = 0; at < chain.length; at += CHARGE_CHUNK) await runs.incrementWhere({ id: { in: chain.slice(at, at + CHARGE_CHUNK) } }, { totalCost: cost });
+    const after: Run[] = [];
+    for (const id of [run.id, ...chain]) {
+      const row = await runs.get(id);
+      if (row !== undefined) after.push(row);
+    }
+    return after;
+  }
+
+  /**
+   * Rewrite a run whole, from the row as it is inside one transaction (for a change that takes fields off, which a
+   * patch can't): never a copy read earlier, whose cost and total a child's charge may have moved since. Undefined
+   * when the run is gone.
+   */
+  async #rewrite(id: RunId, change: (run: Run) => Run): Promise<Run | undefined> {
+    return this.#deps.store.tx(async (tx) => {
+      const runs = tx.table('runs');
+      const fresh = await runs.get(id);
+      return fresh === undefined ? undefined : runs.put(change(fresh));
+    });
   }
 
   /** A turn's root agent run settled: the turn has ended (chat settles the turns of fns people run themselves). */
@@ -2176,15 +2234,26 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
 
   /** Move a run to a new status (with what changes alongside), worded for its phase, stored and published. */
   async #moveTo(run: Run, patch: Partial<Run> & Pick<Run, 'status'>, fn?: FnRecord): Promise<Run> {
+    const move = await this.#moveFields(run, patch, fn);
+    const updated = await this.#deps.store.table('runs').update(run.id, move.fields);
+    this.#moved(updated, move.text);
+    return updated;
+  }
+
+  /** What a move to a new status writes: the patch, the hub that has it now, and its wording. */
+  async #moveFields(run: Run, patch: Partial<Run> & Pick<Run, 'status'>, fn?: FnRecord): Promise<{ fields: Partial<Run>; text: Run['text'] }> {
     // a declined run carries who declined it and why, so a system that proposed it hears the reason
     const declined = patch.outcome?.status === 'cancelled' && patch.outcome.error?.code === DECLINED_CODE ? patch.outcome.error.message : undefined;
     const text = declined === undefined ? await this.#wording.text(run, patch, fn) : { phase: 'failed' as const, one: declined, many: declined };
     // a run going on (queued, running, waiting) is this hub's from now on; a settled one keeps who ran it
     const host = this.#deps.host === undefined || isSettled(patch.status) ? {} : { host: this.#deps.host.boot };
-    const updated = await this.#deps.store.table('runs').update(run.id, text === undefined ? { ...patch, ...host } : { ...patch, ...host, text });
+    return { fields: text === undefined ? { ...patch, ...host } : { ...patch, ...host, text }, text };
+  }
+
+  /** A move stored: it goes out to listeners, and the wording learns of it. */
+  #moved(updated: Run, text: Run['text']): void {
     this.#publish(updated, statusUpdate(updated.status, text));
     this.#wording.after(updated, text);
-    return updated;
   }
 
   #publish(run: Run, update: RunUpdate): void {

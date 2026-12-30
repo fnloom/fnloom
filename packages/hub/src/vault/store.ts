@@ -31,6 +31,7 @@ function guardedTable<Row, Key>(table: Table<Row, Key>, guard: VaultGuard, name:
     removeWhere: (where, options) => table.removeWhere(where, options),
     // scalar columns only: a secret is never in one of them
     updateWhere: (where, set) => table.updateWhere(where, set),
+    incrementWhere: (where, by) => table.incrementWhere(where, by),
   };
 }
 

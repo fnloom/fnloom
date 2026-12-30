@@ -1486,6 +1486,14 @@ export class MockChat {
     this.#seedDetail(now);
     this.#seedRead(now);
     this.#seedShared(now);
+    // a call past the hub's keep time (FNLOOM_MODEL_CALLS_KEEP): what it saw and said were removed, its usage and cost stay
+    const prunedCall = this.#call(budget.id, mintId('turn'), mintId('run'));
+    const { response: _removed, ...prunedKept } = prunedCall;
+    const prunedAsked = now - 3 * DAY;
+    this.calls.set(prunedCall.id, {
+      ...prunedKept, request: { messages: [] }, status: 'done', usage: { input: 3_120, output: 410 }, cost: 0.0042, queuedAt: prunedAsked, startedAt: prunedAsked + 80, firstTokenAt: prunedAsked + 520, endedAt: prunedAsked + 2_400,
+      prunedAt: now - 3_600_000,
+    });
     const turn = mintId('turn');
     const refused = this.#refused(router.id, turn, 'fs/read_file', RunId.parse('run_agent'));
     this.runs.set(refused.id, { ...refused, startedAt: now - DAY - 62_000, endedAt: now - DAY - 62_000 });

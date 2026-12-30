@@ -81,17 +81,19 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
         </dd>
       </template>
       <template v-if="call.error"><dt>Error</dt><dd class="error">{{ call.error }}</dd></template>
+      <template v-if="call.prunedAt !== undefined"><dt>Removed</dt><dd data-testid="llm-call-pruned">What it saw and its answer were removed {{ fullTime(call.prunedAt) }}, past the time this hub keeps them. Its tokens, cost and timing stay.</dd></template>
     </dl>
     <UiTabs v-model="tab" :tabs="tabs" label="LLM call">
       <template #default="{ value }">
-        <LlmMessageList v-if="value === 'saw'" :messages="call.request.messages" />
+        <p v-if="value === 'saw' && call.prunedAt !== undefined" class="dim">Removed, past the time this hub keeps it.</p>
+        <LlmMessageList v-else-if="value === 'saw'" :messages="call.request.messages" />
         <div v-else-if="value === 'context' && call.selection" class="pane"><SelectionReportView :report="call.selection" /></div>
         <ul v-else-if="value === 'tools'" class="tools">
           <li v-for="tool in call.request.tools ?? []" :key="tool.name">
             <p class="tool-head" data-testid="llm-tool"><template v-if="fnOfToolName(tool.name) === undefined"><strong>{{ tool.name }}</strong></template><template v-else><FnPill :name="fnOfToolName(tool.name) ?? ''" /><code class="tool-name">{{ tool.name }}</code></template></p>
             <p v-if="tool.description" class="dim">{{ tool.description }}</p>
           </li>
-          <li v-if="(call.request.tools ?? []).length === 0" class="dim">No tools were offered.</li>
+          <li v-if="(call.request.tools ?? []).length === 0" class="dim">{{ call.prunedAt === undefined ? 'No tools were offered.' : 'Removed, past the time this hub keeps it.' }}</li>
         </ul>
         <div v-else-if="value === 'answer'" class="answer">
           <template v-if="call.response">
@@ -100,6 +102,7 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
             <div v-for="tool in call.response.toolCalls ?? []" :key="tool.id" class="tool-call" data-testid="llm-tool-call"><code v-if="fnOfToolName(tool.name) === undefined" class="tool-name">{{ tool.name }}</code><FnPill v-if="toolCallFn(tool)" :name="toolCallFn(tool) ?? ''" /><p v-if="toolCallSlip(tool, offered) !== ''" class="slip" data-testid="llm-tool-slip">{{ toolCallSlip(tool, offered) }}</p><UiDataView class="args" :text="tool.arguments" label="Args" compact :max-height="240" place="llm-tool-args" /></div>
             <p class="dim">Stopped: {{ call.response.finishReason }}</p>
           </template>
+          <p v-else-if="call.prunedAt !== undefined" class="dim">Removed, past the time this hub keeps it.</p>
           <p v-else class="dim">No answer yet.</p>
         </div>
         <UiDataView v-else :value="call" label="The call" place="llm-call" :max-height="520" data-testid="llm-call-json" />

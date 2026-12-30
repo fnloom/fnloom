@@ -84,7 +84,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   handlerCalls: [['run'], ['status']],
   stateFields: [['session', 'system']],
   deliveries: [['session', 'createdAt'], ['status']],
-  llmInteractions: [['queuedAt'], ['turn'], ['run'], ['session', 'queuedAt'], ['status']],
+  // and the calls retention hasn't pruned yet, oldest first (`execution/retention.ts`)
+  llmInteractions: [['queuedAt'], ['turn'], ['run'], ['session', 'queuedAt'], ['status'], ['prunedAt', 'queuedAt']],
   // and the resources list newest first
   resources: [['system'], ['seenAt']],
   // what uses a file, and the files something uses (`fileVisible`)

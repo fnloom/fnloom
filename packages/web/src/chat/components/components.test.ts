@@ -906,6 +906,21 @@ describe('inspectors', () => {
     expect(call.text()).toContain('You are the chat agent.');
   });
 
+  it('says a call past the hub’s keep time lost what it saw and its answer, keeping its cost', async () => {
+    const plain = mount(LlmCallDetails, { props: { call: llmCall() } });
+    expect(plain.find('[data-testid=llm-call-pruned]').exists()).toBe(false);
+    const { response: _gone, ...rest } = llmCall();
+    const call = mount(LlmCallDetails, { props: { call: { ...rest, request: { messages: [] }, prunedAt: Date.UTC(2026, 11, 1) } } });
+    expect(call.get('[data-testid=llm-call-pruned]').text()).toContain('past the time this hub keeps them');
+    expect(call.get('[data-testid=llm-cost]').text()).toBe('$0.002');
+    expect(call.text()).toContain('Removed, past the time this hub keeps it.');
+    const tabNamed = (name: string) => { const found = call.findAll('[role=tab]').find((tab) => tab.text().startsWith(name)); expect(found).toBeDefined(); return found; };
+    await tabNamed('Answer')?.trigger('click');
+    expect(call.text()).not.toContain('No answer yet.');
+    await tabNamed('Tools')?.trigger('click');
+    expect(call.text()).not.toContain('No tools were offered.');
+  });
+
   it('lists how the request was made, step by step, the slowest marked, when the hub kept it', () => {
     const plain = mount(LlmCallDetails, { props: { call: llmCall() } });
     expect(plain.find('[data-testid=llm-call-prep]').exists()).toBe(false);

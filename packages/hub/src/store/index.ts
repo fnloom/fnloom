@@ -41,6 +41,8 @@ export type ColumnFilter<V> =
   | { lte: V }
   | { exists: boolean }
   | { inSelect: SubSelect }
+  /** The anti-join: a value that none of the sub-select's rows has (an absent value never matches): rows whose chat is gone. */
+  | { notInSelect: SubSelect }
   /** Both ends of a range at once (`{ gte: 'ab', lt: 'ac' }`: a prefix's rows on an index). */
   | { readonly gt?: V; readonly gte?: V; readonly lt?: V; readonly lte?: V };
 
@@ -150,7 +152,16 @@ export interface Table<Row, Key> {
    * them into the hub. Only scalar columns: a JSON field is changed row by row (`update`). Answers how many rows changed.
    */
   updateWhere(where: Where<Row>, set: ScalarPatch<Row>): Promise<number>;
+  /**
+   * Add to number columns of every row a where matches, in one statement in the database (`column = column + by`, an
+   * absent value counting as 0), never reading them into the hub: a total that two writers add to at once keeps both
+   * (a run's cost, and its parents' roll-ups). Answers how many rows changed.
+   */
+  incrementWhere(where: Where<Row>, by: NumberPatch<Row>): Promise<number>;
 }
+
+/** Amounts to add to a row's number columns (`Table.incrementWhere`). */
+export type NumberPatch<Row> = { readonly [K in NumberKey<Row>]?: number | undefined };
 
 /** Values for a row's scalar columns (`Table.updateWhere`); `undefined` clears an optional one. */
 export type ScalarPatch<Row> = { readonly [K in ScalarKey<Row>]?: Row[K] | undefined };

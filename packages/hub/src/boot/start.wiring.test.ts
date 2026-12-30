@@ -323,8 +323,8 @@ describe('the marketplace installer startHub wires', () => {
 });
 
 describe('the jobs startHub adds', () => {
-  it('adds the update, sweep and context source jobs', () => {
-    expect([...seen.jobs.keys()]).toEqual(expect.arrayContaining(['update.check', 'update.auto', 'update.later', 'content.uploads.sweep', 'auth.sessions.sweep', 'context.sources.sync']));
+  it('adds the update, sweep, retention and context source jobs', () => {
+    expect([...seen.jobs.keys()]).toEqual(expect.arrayContaining(['update.check', 'update.auto', 'update.later', 'content.uploads.sweep', 'auth.sessions.sweep', 'context.sources.sync', 'retention.sweep']));
     // no extension refreshes licenses here, so no license job
     expect(seen.jobs.has('license.check')).toBe(false);
   });
@@ -332,6 +332,7 @@ describe('the jobs startHub adds', () => {
   it('sweeps expired uploads and sign-ins without failing when there is nothing to sweep', async () => {
     await expect(job('content.uploads.sweep')()).resolves.toBeUndefined();
     await expect(job('auth.sessions.sweep')()).resolves.toBeUndefined();
+    await expect(job('retention.sweep')()).resolves.toBeUndefined();
   });
 
   it('logs the context sources that were due, and a tick that failed', async () => {
