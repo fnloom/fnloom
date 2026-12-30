@@ -1,19 +1,20 @@
 /**
  * The fetch the page loader uses: every hop of a redirect chain is checked by the address guard before it is
- * requested, failures become `WebProblem`s with the right class (a 404 is the caller's, a 503 is worth a retry), and
+ * requested, and connected to at the address the guard checked (`connect`: aeye's `pinnedConnect`), so a host whose DNS
+ * answer changes after the check (DNS rebinding) can't move the request somewhere private; failures become `WebProblem`s with the right class (a 404 is the caller's, a 503 is worth a retry), and
  * the body is cut off at the byte limit as it streams. `@aeye/resources`' `fetchResource` runs over it and does the
  * rest (type detection, charsets, rendering).
  */
 import type { FetchFn } from '@aeye/resources';
-import { followRedirects } from '@fnloom/sdk/server';
+import { followRedirects, type PinnedConnect } from '@fnloom/sdk/server';
 import { redactUrl } from '../shared/urls.ts';
 import type { AddressCheck } from './guard.ts';
 import { WebProblem, isAbort, isTimeout } from './problem.ts';
 
 /** How a guarded fetch behaves. */
 export interface GuardedFetchOptions {
-  /** The fetch underneath (the global one in production). */
-  readonly fetch: FetchFn;
+  /** How a checked hop is sent: to the address the guard checked (aeye's `pinnedConnect()` in production). */
+  readonly connect: PinnedConnect;
   readonly guard: AddressCheck;
   /** The most redirects followed. */
   readonly redirects: number;
@@ -64,7 +65,7 @@ function finalResponse(response: Response, url: string, shown: string, maxBytes:
 export function guardedFetch(options: GuardedFetchOptions): FetchFn {
   return async (input, init) => {
     const { response, url } = await followRedirects(input, init, {
-      fetch: options.fetch,
+      connect: options.connect,
       check: (hop, signal) => options.guard.check(hop, signal),
       redirects: options.redirects,
       problems: {

@@ -13,6 +13,7 @@ import { api, ApiPayload, HttpRequest } from '../shared/index.ts';
 import { API_KIND, ApiService, type ApiFnSpec } from '../shared/services.ts';
 import { apiEnv } from './env.ts';
 import { prepare, RequestRefused, ResponseFailed, revealRequest, send, unecho, withStandIns, type SendCtx } from './http.ts';
+import { pinnedTo } from './testing.ts';
 import { createApiImpl, requestNeeds } from './impl.ts';
 
 const KEY = 'sk-test-0123456789abcdef';
@@ -32,7 +33,7 @@ function echoing(sent: Array<{ url: string; headers: Record<string, string> }>, 
 /** A send context over a fake fetch and a vault that answers `echo_key`, recording each read. */
 function sendCtx(fetch: typeof globalThis.fetch, reads: Array<{ names: readonly string[]; host?: string | undefined }>, refuse = false): SendCtx {
   return {
-    fetch, signal: new AbortController().signal, credentials: undefined, maxRedirects: 2, guard: { check: () => Promise.resolve() },
+    connect: pinnedTo(fetch), signal: new AbortController().signal, credentials: undefined, maxRedirects: 2, guard: { check: () => Promise.resolve(undefined) },
     keep: () => Promise.reject(new Error('no files')), bytes: () => Promise.reject(new Error('no resources')),
     vault: {
       read: (names, options) => {
@@ -118,7 +119,7 @@ describe('the request kind and the vault', () => {
   it('runs: sends the value read from the hub for the run; its log and progress keep the placeholder', async () => {
     const sent: Array<{ url: string; headers: Record<string, string> }> = [];
     const record = { id: RecordId.parse('rec_echo'), type: QualifiedName.parse('api/Service'), value: encodeValue(api.types.Service, { ...ECHO, headers: {} }), title: 'Echo', version: 1, createdAt: 1, updatedAt: 1 };
-    kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup }), { serve: { fetch: echoing(sent) }, records: [record] });
+    kit = await testHub(api, createApiImpl({ settings: apiEnv.parse(), lookup, connect: pinnedTo(echoing(sent)) }), { records: [record] });
     kit.hub.vault.set('echo_key', KEY);
     const outcome = await kit.hub.run(QualifiedName.parse('api/echo_headers'), {}, { kind: API_KIND, payload: encodeValue(ApiPayload, SPEC) });
     expect(sent[0]?.headers['x-key']).toBe(KEY);

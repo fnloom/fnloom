@@ -8,7 +8,7 @@ import { guardedFetch } from './http.ts';
 import { WebProblem } from './problem.ts';
 import { searchPage } from './searches.ts';
 import { TavilySearch } from './tavily.ts';
-import { PUBLIC_DNS, scriptedFetch, tableLookup } from './testing.ts';
+import { PUBLIC_DNS, pinnedTo, scriptedFetch, tableLookup } from './testing.ts';
 
 /** A body whose cancel fails, so the fetch's own cleanup has to swallow it. */
 function stubbornBody(): ReadableStream<Uint8Array> {
@@ -32,7 +32,7 @@ describe('guardedFetch', () => {
       'https://example.com/gone': () => new Response(stubbornBody(), { status: 410, statusText: 'Gone' }),
       'https://example.com/big': () => new Response(stubbornBody(), { status: 200, headers: { 'content-length': '5000' } }),
     });
-    const get = guardedFetch({ fetch: base, guard, redirects: 5, maxBytes: 1_000 });
+    const get = guardedFetch({ connect: pinnedTo(base), guard, redirects: 5, maxBytes: 1_000 });
     expect(await problemOf(get('https://example.com/gone', {}))).toBe('http-status: https://example.com/gone answered 410 Gone.');
     expect(await problemOf(get('https://example.com/big', {}))).toBe('too-large: https://example.com/big is 5000 bytes, over the 1000-byte limit.');
   });

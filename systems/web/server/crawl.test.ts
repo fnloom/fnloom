@@ -10,7 +10,7 @@ import { Crawler, FetchedPages, crawlFolder, crawlRoot, globMatches, type CrawlP
 import { PageLoader } from './loader.ts';
 import { RobotsRules } from './robots.ts';
 import { PageTabs } from './renderer.ts';
-import { PUBLIC_DNS, fakeLauncher, fetchedPage, html, scriptedFetch, tableLookup } from './testing.ts';
+import { PUBLIC_DNS, fakeLauncher, fetchedPage, html, scriptedFetch, tableLookup, pinnedTo } from './testing.ts';
 
 const page = (title: string, links: string[]) => () => html(`<html><head><title>${title}</title></head><body><main><h1>${title}</h1>${links.map((href) => `<a href="${href}">${href}</a>`).join(' ')}</main></body></html>`);
 
@@ -27,7 +27,7 @@ const SITE = {
 function crawler(overrides: { importPage?: PageImporter; maxLinks?: number } = {}) {
   const fetchFn = scriptedFetch(SITE);
   const renderers = new PageTabs({ launch: fakeLauncher(() => Promise.reject(new Error('no browser'))), concurrency: 1, timeout: 1_000, idle: 0, userAgent: 'test' });
-  const pages = new PageLoader({ registry: createDefaultResourceRegistry(), fetch: fetchFn, lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 3, userAgent: 'test' });
+  const pages = new PageLoader({ registry: createDefaultResourceRegistry(), connect: pinnedTo(fetchFn), lookup: tableLookup(PUBLIC_DNS), renderers, redirects: 3, userAgent: 'test' });
   const held = new FetchedPages(60_000, () => 0);
   const imported: Array<{ url: string; folder: string; held: boolean }> = [];
   const progress: number[] = [];

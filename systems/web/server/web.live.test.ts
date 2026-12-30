@@ -3,7 +3,7 @@
 // with `npm run test:live`.
 import { createServer, type Server } from 'node:http';
 import { createDefaultResourceRegistry } from '@aeye/resources/default';
-import { systemLookup } from '@fnloom/sdk/server';
+import { pinnedConnect, systemLookup } from '@fnloom/sdk/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { launchChrome } from './chrome.ts';
 import { webEnv } from './env.ts';
@@ -43,7 +43,7 @@ describe('the page loader with a real browser', () => {
 }, 50);</script></body></html>`;
   let server: Server;
   const renderers = new PageTabs({ launch: launchChrome({ executablePath: settings.WEB_CHROME }), concurrency: 1, timeout: 30_000, idle: 2_000, userAgent: settings.WEB_USER_AGENT });
-  const loader = new PageLoader({ registry: createDefaultResourceRegistry(), fetch: (input, init) => fetch(input, init), lookup: systemLookup, renderers, redirects: 5, userAgent: settings.WEB_USER_AGENT });
+  const loader = new PageLoader({ registry: createDefaultResourceRegistry(), connect: pinnedConnect(), lookup: systemLookup, renderers, redirects: 5, userAgent: settings.WEB_USER_AGENT });
   const fetching: FetchSettings = { render: 'auto', allowPrivate: false, maxBytes: 5_000_000, timeout: 30_000 };
 
   beforeAll(async () => {

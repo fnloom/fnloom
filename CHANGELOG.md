@@ -5,10 +5,10 @@ same version.
 
 ## Unreleased
 
-- **URL imports can't be turned toward the hub by DNS rebinding.** The hub's own fetch (for `ResourceLibrary.import`
-  when the web system isn't fetching) resolves each host once, checks it, and connects to that same address
-  (`@aeye/resources`' guarded fetch); the SDK's `followRedirects` takes a `connect` (aeye's `pinnedConnect`) so a
-  system can do the same, and `addressVerdict` gives the address it checked.
+- **Fetching a URL can't be turned toward the hub's machine by DNS rebinding.** The hub's own URL imports, the web
+  system's fetches and crawls, and the api system's requests, service checks and OpenAPI reads resolve each host once,
+  check it, and connect to that same address (`@aeye/resources`' guarded fetch and `pinnedConnect`). The SDK's
+  `followRedirects` takes a `connect` for this, and `addressVerdict` gives the address it checked.
 - **How an image edit's mask reaches the model comes from aeye's model data** (`ModelInfo.imageMask`, on the hub's
   model list as `imageMask`) instead of a table in the hub; Replicate's fill and inpainting models are told apart by
   what their transformer sends, not by their names.

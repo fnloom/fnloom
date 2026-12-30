@@ -4,7 +4,7 @@
  * network. Used by the `*.test.ts` files only.
  */
 import type { FetchFn } from '@aeye/resources';
-import type { HostLookup } from '@fnloom/sdk/server';
+import type { HostLookup, PinnedConnect } from '@fnloom/sdk/server';
 import type { SearchFoundValue } from '../shared/index.ts';
 import type { FetchedPage, FetchSettings, PageSource, SearchArgs, SearchProvider } from './index.ts';
 import type { BrowserTab, DrawnTab, HeadlessBrowser, LaunchBrowser, LoadedTab, ShotRequest, ShotTab, TabDraw, TabLoad, TabNetwork, TabShot } from './renderer.ts';
@@ -33,6 +33,16 @@ export function scriptedFetch(table: Readonly<Record<string, Answer>>): FetchFn 
     return answer(init);
   };
   return Object.assign(fetchFn, { seen });
+}
+
+/**
+ * A connection over a scripted fetch, for the loader and the guarded fetch: each request goes to `fetchFn` by its URL,
+ * and the address it was pinned to is recorded beside it (`addresses`).
+ */
+export function pinnedTo(fetchFn: FetchFn): PinnedConnect & { readonly addresses: Array<[string, string | undefined]> } {
+  const addresses: Array<[string, string | undefined]> = [];
+  const connect: PinnedConnect = (url, address, init) => { addresses.push([url.href, address]); return fetchFn(url.href, init); };
+  return Object.assign(connect, { addresses });
 }
 
 /** An html response. */

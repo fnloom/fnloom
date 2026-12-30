@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import { createDocumentRegistry } from '@fnloom/sdk/server/documents';
 import { FileProcess } from '@fnloom/sdk/server/file-process';
-import { loggedHost, NodeFiles, rendererFolder, serve, systemLookup } from '@fnloom/sdk/server';
+import { loggedHost, NodeFiles, pinnedConnect, rendererFolder, serve, systemLookup } from '@fnloom/sdk/server';
 import { web } from '../shared/index.ts';
 import { launchChrome } from './chrome.ts';
 import { webEnv } from './env.ts';
@@ -42,7 +42,7 @@ const server = createWebImpl({
   }),
   pages: new PageLoader({
     registry: createDocumentRegistry(undefined, { apart: files }),
-    fetch: (input, init) => fetch(input, init),
+    connect: pinnedConnect(),
     lookup: systemLookup,
     renderers,
     redirects: settings.WEB_REDIRECTS,

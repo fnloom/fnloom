@@ -18,8 +18,12 @@ export class AddressRefused extends RequestRefused {
 
 /** Checks URLs before anything is sent to them. */
 export interface AddressCheck {
-  /** Throws `AddressRefused` unless the URL may be reached. */
-  check(url: URL, signal?: AbortSignal): Promise<void>;
+  /**
+   * Throws `AddressRefused` unless the URL may be reached; gives the address the host was checked at (undefined when
+   * private addresses are allowed), which the request is then sent to, so a name can't resolve elsewhere after the
+   * check (DNS rebinding).
+   */
+  check(url: URL, signal?: AbortSignal): Promise<string | undefined>;
 }
 
 /** The address check for one service: http(s) only, and no private address unless an admin allowed it on the service. */
@@ -32,9 +36,9 @@ export class ServiceGuard implements AddressCheck {
     this.#allowPrivate = service.allowPrivate;
   }
 
-  async check(url: URL, signal?: AbortSignal): Promise<void> {
+  async check(url: URL, signal?: AbortSignal): Promise<string | undefined> {
     const verdict = await addressVerdict(url, { lookup: this.#lookup, allowPrivate: this.#allowPrivate }, signal);
-    if (verdict.ok) { return; }
+    if (verdict.ok) { return verdict.address; }
     switch (verdict.refusal) {
       case 'not-http': throw new AddressRefused(`Only http and https URLs can be reached, not ${url.protocol.replace(/:$/, '')}.`);
       case 'private': throw new AddressRefused(`${url.hostname} is a private or local address. Only an admin can allow that, on the service.`);
