@@ -7,7 +7,7 @@ summary: "Signatures and options for stored types and the data system."
 question: "What are the exact signatures and options in the API of stored types and the data system?"
 when: "When writing code for stored types and the data system and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-13"
+lastModified: "2026-12-30"
 parent: "fs/authoring.data"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -93,6 +93,19 @@ interface Data {
   save<T>(type: StoredType<T>, value: T, options?: { readonly id?: RecordId; readonly expect?: number; readonly owner?: ActorId }): Promise<StoredRecord<T>>;
   /** Remove a record (its versions stay); false when there was none. */
   remove(type: StoredType<unknown>, id: RecordId): Promise<boolean>;
+  /**
+   * Several records of one type by id, in one call: a map from id to record, without the ones that are gone or not
+   * the asker's to see. Reading a page of ids this way is one hub call instead of one per id.
+   */
+  getMany<T>(type: StoredType<T>, ids: readonly RecordId[]): Promise<ReadonlyMap<RecordId, StoredRecord<T>>>;
+  /**
+   * Several saves of one type, in one call, each as `save` takes it. Each save is its own: one refused (its `expect`
+   * moved on, a value the type refuses) gives `{ ok: false, refused }` with the code and words `save` would have thrown
+   * with, and the others are still done. The outcomes come in the order of `items`.
+   */
+  saveMany<T>(type: StoredType<T>, items: readonly RecordSaveItem<T>[]): Promise<RecordSaveOutcome<T>[]>;
+  /** Remove several records of one type, in one call; gives the ids that were there. */
+  removeMany(type: StoredType<unknown>, ids: readonly RecordId[]): Promise<RecordId[]>;
 }
 ```
 
@@ -138,3 +151,32 @@ interface RecordFind {
 ```
 
 Refers to: [`ListQuery`](context:fs/authoring.core-types.query-ts#core-listquery).
+
+#### `RecordSaveItem`
+
+interface · `import { RecordSaveItem } from '@fnloom/sdk'`
+
+One save of `ctx.data.saveMany`: the value, and the options `save` takes.
+
+```ts
+interface RecordSaveItem<T> {
+  readonly value: T;
+  readonly id?: RecordId;
+  readonly expect?: number;
+  readonly owner?: ActorId;
+}
+```
+
+Refers to: [`ActorId`](context:fs/authoring.core-types.primitives-ts#core-actorid), [`RecordId`](context:fs/authoring.core-types.data-ts#core-recordid).
+
+#### `RecordSaveOutcome`
+
+type · `import { RecordSaveOutcome } from '@fnloom/sdk'`
+
+How one save of `ctx.data.saveMany` went: the saved record, or why the hub refused it (`code` as `save` throws it, e.g. `RECORD_MOVED_ON`).
+
+```ts
+type RecordSaveOutcome<T> =
+| { readonly ok: true; readonly record: StoredRecord<T> }
+| { readonly ok: false; readonly refused: { readonly code: string; readonly message: string; readonly status?: number | undefined } };
+```

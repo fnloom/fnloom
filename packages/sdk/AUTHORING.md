@@ -2311,6 +2311,19 @@ find: {
 - `ctx.data.table(Type, { search?, query?, offset?, limit? })`: the same records as a `ResultTable` (a column per field,
   then `id` referring to the type), which widgets draw.
 
+**Many records at once.** Code that handles a page of records (an import, a sync, a bulk fix) reads, saves and removes
+them in batches, one hub call each instead of one per record (up to 500 a call; more are sent in parts):
+
+- `ctx.data.getMany(Type, ids)`: a map from id to record, without the ones gone or not the asker's.
+- `ctx.data.saveMany(Type, [{ value, id?, expect?, owner? }, …])`: each item is its own save, as `save` takes it, and
+  the outcomes come back in order: `{ ok: true, record }`, or `{ ok: false, refused: { code, message, status? } }`
+  with the code `save` would have thrown (`RECORD_MOVED_ON` when `expect` is behind). One refused leaves the others
+  done, so look at every outcome. Every value is checked against the type before anything is sent.
+- `ctx.data.removeMany(Type, ids)`: the ids that were there.
+
+On a hub too old for batches (its welcome lacks the `dataBatch` feature) the same calls go one record at a time, to
+the same result.
+
 Work over many records a page at a time, following `cursor` with a stable sort, as `tidy` does:
 
 _From `scripts/docs/example/server/impl.ts`:_
@@ -2446,6 +2459,19 @@ interface Data {
   save<T>(type: StoredType<T>, value: T, options?: { readonly id?: RecordId; readonly expect?: number; readonly owner?: ActorId }): Promise<StoredRecord<T>>;
   /** Remove a record (its versions stay); false when there was none. */
   remove(type: StoredType<unknown>, id: RecordId): Promise<boolean>;
+  /**
+   * Several records of one type by id, in one call: a map from id to record, without the ones that are gone or not
+   * the asker's to see. Reading a page of ids this way is one hub call instead of one per id.
+   */
+  getMany<T>(type: StoredType<T>, ids: readonly RecordId[]): Promise<ReadonlyMap<RecordId, StoredRecord<T>>>;
+  /**
+   * Several saves of one type, in one call, each as `save` takes it. Each save is its own: one refused (its `expect`
+   * moved on, a value the type refuses) gives `{ ok: false, refused }` with the code and words `save` would have thrown
+   * with, and the others are still done. The outcomes come in the order of `items`.
+   */
+  saveMany<T>(type: StoredType<T>, items: readonly RecordSaveItem<T>[]): Promise<RecordSaveOutcome<T>[]>;
+  /** Remove several records of one type, in one call; gives the ids that were there. */
+  removeMany(type: StoredType<unknown>, ids: readonly RecordId[]): Promise<RecordId[]>;
 }
 ```
 
@@ -2491,6 +2517,35 @@ interface RecordFind {
 ```
 
 Refers to: [`ListQuery`](#core-listquery).
+
+#### `RecordSaveItem`
+
+interface · `import { RecordSaveItem } from '@fnloom/sdk'`
+
+One save of `ctx.data.saveMany`: the value, and the options `save` takes.
+
+```ts
+interface RecordSaveItem<T> {
+  readonly value: T;
+  readonly id?: RecordId;
+  readonly expect?: number;
+  readonly owner?: ActorId;
+}
+```
+
+Refers to: [`ActorId`](#core-actorid), [`RecordId`](#core-recordid).
+
+#### `RecordSaveOutcome`
+
+type · `import { RecordSaveOutcome } from '@fnloom/sdk'`
+
+How one save of `ctx.data.saveMany` went: the saved record, or why the hub refused it (`code` as `save` throws it, e.g. `RECORD_MOVED_ON`).
+
+```ts
+type RecordSaveOutcome<T> =
+| { readonly ok: true; readonly record: StoredRecord<T> }
+| { readonly ok: false; readonly refused: { readonly code: string; readonly message: string; readonly status?: number | undefined } };
+```
 
 ## 7. A store of the system’s own
 
@@ -4562,9 +4617,9 @@ A fn reports progress one of three ways, declared with `progress`:
   detail, `ctx.progress.step('scan', 'done', '12 notes')`. Only the declared names compile.
 
 Progress reaches the chat live and the fn's renderer gets it typed as `view.progress` (`{ fraction, message? }` or
-`{ steps: { <name>: { status, detail? } } }`). Report often enough to look alive but not on every item of a long
-loop: each update travels to the hub and on to the chat, so a few dozen updates per run (or one every few hundred ms)
-is plenty.
+`{ steps: { <name>: { status, detail? } } }`). Setting the fraction on every item of a long loop is fine: the runtime
+sends at most one fraction every 250 ms (the newest wins, and the last one always arrives before the outcome). A
+changed message and every step go at once, in order.
 
 _From `scripts/docs/example/shared/index.ts`:_
 
@@ -18294,6 +18349,8 @@ class FakeHub {
   readonly typeRequests: Array<HubBody<'types'>['names']>;
   readonly controls: RunControl[];
   readonly progress: Array<HubBody<'progress'>>;
+  /** The data calls it answered, by endpoint (`record`, `recordsSave`, …): how many hub calls a system made for its records. */
+  readonly dataCalls: Map<string, number>;
   readonly allowed: Array<HubBody<'allow'>>;
   readonly undos: Array<HubBody<'undoWith'>>;
   /** The finished runs' results the system replaced (`ctx.updateResult`). */
@@ -18601,6 +18658,11 @@ interface FakeHubOptions {
    * contract that has them.
    */
   refs?: boolean;
+  /**
+   * Whether it answers the data batch endpoints (default true): its welcome names the `dataBatch` feature. False is a
+   * hub from before them: `ctx.data.getMany`, `saveMany` and `removeMany` go one record at a time.
+   */
+  dataBatch?: boolean;
 }
 ```
 
@@ -19815,11 +19877,17 @@ class FakeRecords {
   get(body: RecordGet): { record?: DataRecord; };
   table(body: RecordTableQuery): ResultTable;
   save(body: RecordSave, time?: number): DataRecord;
+  /** The batch read (`recordsGet`): the records found, in the order asked. */
+  getMany(body: RecordsGet): { records: DataRecord[]; };
+  /** The batch save (`recordsSave`): each save on its own, a refused one told with its code, as the hub does. */
+  saveMany(body: RecordsSave, time?: number): RecordsSaved;
+  /** The batch removal (`recordsRemove`): the ids that were there. */
+  removeMany(body: RecordsRemove, time?: number): { removed: RecordId[]; };
   remove(body: RecordRemove, time?: number): { removed: boolean; };
 }
 ```
 
-Refers to: [`ActorId`](#core-actorid), [`DataRecord`](#core-datarecord), [`ListQuery`](#core-listquery), [`QualifiedName`](#core-qualifiedname), [`RecordGet`](#core-recordget), [`RecordPage`](#core-recordpage), [`RecordQuery`](#core-recordquery), [`RecordRemove`](#core-recordremove), [`RecordSave`](#core-recordsave), [`RecordTableQuery`](#core-recordtablequery), [`RecordVersion`](#core-recordversion), [`ResultTable`](#core-resulttable), [`RunId`](#core-runid).
+Refers to: [`ActorId`](#core-actorid), [`DataRecord`](#core-datarecord), [`ListQuery`](#core-listquery), [`QualifiedName`](#core-qualifiedname), [`RecordGet`](#core-recordget), [`RecordId`](#core-recordid), [`RecordPage`](#core-recordpage), [`RecordQuery`](#core-recordquery), [`RecordRemove`](#core-recordremove), [`RecordSave`](#core-recordsave), [`RecordTableQuery`](#core-recordtablequery), [`RecordVersion`](#core-recordversion), [`RecordsGet`](#core-recordsget), [`RecordsRemove`](#core-recordsremove), [`RecordsSave`](#core-recordssave), [`RecordsSaved`](#core-recordssaved), [`ResultTable`](#core-resulttable), [`RunId`](#core-runid).
 
 #### `StoredTypeDecl`
 
@@ -22761,8 +22829,10 @@ Refers to: [`OutcomeWire`](#core-outcomewire), [`RunId`](#core-runid).
 
 class · `import { FileJournal } from '@fnloom/sdk/server'`
 
-A journal in `journal.jsonl` in the system's state folder: one line per outcome, rewritten to the newest `size`
-entries when it grows past that. A line that doesn't parse (a torn write) is skipped.
+A journal in `journal.jsonl` in the system's state folder: one line per outcome. Lines are appended; once the file
+holds twice `size` lines it is compacted to the newest `size` entries, written to a temporary file and renamed over
+the journal, so a crash mid-compaction leaves either the old file or the new one, never half of one. A line that
+doesn't parse (a torn write) is skipped, and the next append starts on a fresh line so it isn't glued to the torn one.
 
 ```ts
 class FileJournal implements OutcomeJournal {
@@ -22917,6 +22987,8 @@ interface HubAccess {
   now(): HubLink | undefined;
   /** The frame and chunk limits the hub set (defaults until the first welcome). */
   limits(): LinkLimits;
+  /** The features the hub named in its last welcome (`Welcome.features`; none before one). Absent: none known. */
+  features?(): readonly string[];
 }
 ```
 
@@ -25457,6 +25529,85 @@ type RecordSave = {
   expect?: number | undefined;
   run?: string | undefined;
   owner?: string | undefined;
+};
+```
+
+#### <a id="core-recordsget"></a>`RecordsGet`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Several records of one type by id, in one call; the ones gone or not the asker's to see are left out of the answer.
+
+```ts
+type RecordsGet = {
+  type: `${string}/${string}`;
+  ids: string[];
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordsremove"></a>`RecordsRemove`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Remove several records of one type, in one call; the answer names the ones that were there.
+
+```ts
+type RecordsRemove = {
+  type: `${string}/${string}`;
+  ids: string[];
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordssave"></a>`RecordsSave`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Several saves of records of one type, in one call. Each is its own save: one refused leaves the others done.
+
+```ts
+type RecordsSave = {
+  type: `${string}/${string}`;
+  items: {
+    value: z.core.util.JSONType;
+    id?: string | undefined;
+    owner?: string | undefined;
+    expect?: number | undefined;
+  }[];
+  run?: string | undefined;
+};
+```
+
+#### <a id="core-recordssaved"></a>`RecordsSaved`
+
+const, type · declared in `packages/core/src/data.ts`
+
+Each save's outcome, in the order of the items: the saved record, or why it was refused.
+
+```ts
+type RecordsSaved = {
+  results: ({
+    record: {
+      id: string;
+      type: `${string}/${string}`;
+      value: z.core.util.JSONType;
+      title: string;
+      version: number;
+      createdAt: number;
+      updatedAt: number;
+      owner?: string | undefined;
+      updatedBy?: string | undefined;
+      updatedBySystem?: SystemName | undefined;
+      run?: string | undefined;
+    };
+  } | {
+    refused: {
+      code: string;
+      message: string;
+      status?: number | undefined;
+    };
+  })[];
 };
 ```
 

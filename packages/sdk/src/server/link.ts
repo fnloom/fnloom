@@ -18,6 +18,8 @@ export interface HubAccess {
   now(): HubLink | undefined;
   /** The frame and chunk limits the hub set (defaults until the first welcome). */
   limits(): LinkLimits;
+  /** The features the hub named in its last welcome (`Welcome.features`; none before one). Absent: none known. */
+  features?(): readonly string[];
 }
 
 /** A reconnecting socket to the hub. */

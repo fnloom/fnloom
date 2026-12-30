@@ -2,10 +2,10 @@
  * Builds the data module (build 8): the data service over the hub store, and the hub link's data endpoints, each
  * answered as the person of the run it names (its turn's user), or as the asking system's own actor without a run.
  */
-import { spec } from '@ayepi/core';
+import { ApiError, spec } from '@ayepi/core';
 import { PeopleRules } from '../access/people.ts';
 import { plugin } from '@ayepi/plugin';
-import { hubLinkSpec, type LinkSession, type RunId } from '@fnloom/core';
+import { hubLinkSpec, type LinkSession, type RecordId, type RecordsSaved, type RunId } from '@fnloom/core';
 import type { HubServices, ModuleFactory } from '../boot/index.ts';
 import { askingOf } from '../link/reads.ts';
 import type { DataAsker } from './index.ts';
@@ -21,7 +21,10 @@ const endpoints = hubLinkSpec.endpoints;
 
 /** The slice of `hubLinkSpec` this module answers (capability `data`). */
 export const DATA_LINK_SPEC = spec({
-  endpoints: { records: endpoints.records, record: endpoints.record, recordTable: endpoints.recordTable, saveRecord: endpoints.saveRecord, removeRecord: endpoints.removeRecord },
+  endpoints: {
+    records: endpoints.records, record: endpoints.record, recordTable: endpoints.recordTable, saveRecord: endpoints.saveRecord, removeRecord: endpoints.removeRecord,
+    recordsGet: endpoints.recordsGet, recordsSave: endpoints.recordsSave, recordsRemove: endpoints.recordsRemove,
+  },
 });
 
 /** Who a system's data call acts as: the run's person, or the system's own actor; the system writes either way. */
@@ -77,6 +80,30 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
       recordTable: async ({ data, link }) => service.table(data, await systemAsker(hub, link, data.run)),
       saveRecord: async ({ data, link }) => service.save(data, await systemAsker(hub, link, data.run)),
       removeRecord: async ({ data, link }) => ({ removed: await service.remove(data, await systemAsker(hub, link, data.run)) }),
+      // the batches (`dataBatch`): one asker for the lot, then each record as its single call would have it
+      recordsGet: async ({ data, link }) => ({ records: await service.getMany(data, await systemAsker(hub, link, data.run)) }),
+      recordsSave: async ({ data, link }) => {
+        const asker = await systemAsker(hub, link, data.run);
+        const results: RecordsSaved['results'] = [];
+        for (const item of data.items) {
+          try {
+            results.push({ record: await service.save({ ...item, type: data.type, ...(data.run === undefined ? {} : { run: data.run }) }, asker) });
+          } catch (error) {
+            // each save is its own: a refused one is told, and the ones done stay done
+            if (!(error instanceof ApiError)) { hub.log.warn('data.batch.save_failed', { system: link.system, type: data.type, error: error instanceof Error ? error.message : String(error) }); }
+            results.push({ refused: error instanceof ApiError ? { code: error.code, message: error.message, status: error.status } : { code: 'SAVE_FAILED', message: 'The hub could not save this record.', status: 500 } });
+          }
+        }
+        return { results };
+      },
+      recordsRemove: async ({ data, link }) => {
+        const asker = await systemAsker(hub, link, data.run);
+        const removed: RecordId[] = [];
+        for (const id of new Set(data.ids)) {
+          if (await service.remove({ type: data.type, id, ...(data.run === undefined ? {} : { run: data.run }) }, asker)) { removed.push(id); }
+        }
+        return { removed };
+      },
     }))],
   };
 };

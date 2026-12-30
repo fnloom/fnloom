@@ -26,8 +26,8 @@ A fn reports progress one of three ways, declared with `progress`:
   detail, `ctx.progress.step('scan', 'done', '12 notes')`. Only the declared names compile.
 
 Progress reaches the chat live and the fn's renderer gets it typed as `view.progress` (`{ fraction, message? }` or
-`{ steps: { <name>: { status, detail? } } }`). Report often enough to look alive but not on every item of a long
-loop: each update travels to the hub and on to the chat, so a few dozen updates per run (or one every few hundred ms)
-is plenty.
+`{ steps: { <name>: { status, detail? } } }`). Setting the fraction on every item of a long loop is fine: the runtime
+sends at most one fraction every 250 ms (the newest wins, and the last one always arrives before the outcome). A
+changed message and every step go at once, in order.
 
 <!-- include: scripts/docs/example/shared/index.ts#fn-tidy -->

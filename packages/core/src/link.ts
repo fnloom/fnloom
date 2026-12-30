@@ -25,7 +25,7 @@ import { HostRefusal, PreviewAnswer } from './lifecycle.ts';
 import { StoreBackupId, StoreLease, StoreLeaseId, StoreMoveId, StoreMoveProgress, StoreOpen, StoreResult, StoreSnapshotName, StoreStatement, StoreStatusReport } from './stores.ts';
 import { DecideAnswer, DecideRequest } from './decisions.ts';
 import { QueryRows, QueryRunRequest, QueryValidateAnswer, QueryValidateRequest } from './query-source.ts';
-import { DataRecord, RecordChange, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery } from './data.ts';
+import { DataRecord, RecordChange, RecordGet, RecordId, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordsGet, RecordsRemove, RecordsSave, RecordsSaved, RecordTableQuery } from './data.ts';
 import { MentionRequestId, MentionResourceHits, MentionResourceSearch } from './mention-search.ts';
 import { FlagsAnswer } from './sensitivity.ts';
 import { VaultReadAnswer, VaultReadRequest } from './vault.ts';
@@ -696,6 +696,13 @@ const linked = use(linkTel, linkSession).group({
   recordTable: { body: RecordTableQuery, response: ResultTable, ws: 'rtb' },
   saveRecord: { body: RecordSave, response: DataRecord, ws: 'rsv' },
   removeRecord: { body: RecordRemove, response: z.object({ removed: z.boolean() }), ws: 'rrm' },
+  /**
+   * The same, for many records of one type in one call (hub feature `dataBatch`): the records found (the rest are gone
+   * or not the asker's), each save's outcome in order (one refused leaves the others done), and the ids removed.
+   */
+  recordsGet: { body: RecordsGet, response: z.object({ records: z.array(DataRecord) }), ws: 'rgx' },
+  recordsSave: { body: RecordsSave, response: RecordsSaved, ws: 'rsx' },
+  recordsRemove: { body: RecordsRemove, response: z.object({ removed: z.array(RecordId) }), ws: 'rrx' },
   /**
    * Capability `vault`: entries' values for a run's person (theirs, a group's, else the shared one), or outside a run the
    * shared values of the entries `grants.vault` names. A name outside the grant (and the run's fn's needs), an entry the

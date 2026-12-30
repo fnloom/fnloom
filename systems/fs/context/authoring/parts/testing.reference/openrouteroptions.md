@@ -7,7 +7,7 @@ summary: "Testing: reference: OpenRouterOptions, preview, PreviewOptions, SavedS
 question: "What are the exact signatures and options of OpenRouterOptions, preview, PreviewOptions, SavedShot, renderHtml, galleryHtml and 24 more?"
 when: "When code uses OpenRouterOptions, preview, PreviewOptions, SavedShot, renderHtml, galleryHtml and 24 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-19"
+lastModified: "2026-12-30"
 parent: "fs/authoring.testing.reference"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -290,11 +290,17 @@ class FakeRecords {
   get(body: RecordGet): { record?: DataRecord; };
   table(body: RecordTableQuery): ResultTable;
   save(body: RecordSave, time?: number): DataRecord;
+  /** The batch read (`recordsGet`): the records found, in the order asked. */
+  getMany(body: RecordsGet): { records: DataRecord[]; };
+  /** The batch save (`recordsSave`): each save on its own, a refused one told with its code, as the hub does. */
+  saveMany(body: RecordsSave, time?: number): RecordsSaved;
+  /** The batch removal (`recordsRemove`): the ids that were there. */
+  removeMany(body: RecordsRemove, time?: number): { removed: RecordId[]; };
   remove(body: RecordRemove, time?: number): { removed: boolean; };
 }
 ```
 
-Refers to: [`ActorId`](context:fs/authoring.core-types.primitives-ts#core-actorid), [`DataRecord`](context:fs/authoring.core-types.data-ts#core-datarecord), [`ListQuery`](context:fs/authoring.core-types.query-ts#core-listquery), [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname), [`RecordGet`](context:fs/authoring.core-types.data-ts#core-recordget), [`RecordPage`](context:fs/authoring.core-types.data-ts#core-recordpage), [`RecordQuery`](context:fs/authoring.core-types.data-ts#core-recordquery), [`RecordRemove`](context:fs/authoring.core-types.data-ts#core-recordremove), [`RecordSave`](context:fs/authoring.core-types.data-ts#core-recordsave), [`RecordTableQuery`](context:fs/authoring.core-types.data-ts#core-recordtablequery), [`RecordVersion`](context:fs/authoring.core-types.data-ts#core-recordversion), [`ResultTable`](context:fs/authoring.core-types.registries-ts#core-resulttable), [`RunId`](context:fs/authoring.core-types.primitives-ts#core-runid).
+Refers to: [`ActorId`](context:fs/authoring.core-types.primitives-ts#core-actorid), [`DataRecord`](context:fs/authoring.core-types.data-ts#core-datarecord), [`ListQuery`](context:fs/authoring.core-types.query-ts#core-listquery), [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname), [`RecordGet`](context:fs/authoring.core-types.data-ts#core-recordget), [`RecordId`](context:fs/authoring.core-types.data-ts#core-recordid), [`RecordPage`](context:fs/authoring.core-types.data-ts#core-recordpage), [`RecordQuery`](context:fs/authoring.core-types.data-ts#core-recordquery), [`RecordRemove`](context:fs/authoring.core-types.data-ts#core-recordremove), [`RecordSave`](context:fs/authoring.core-types.data-ts#core-recordsave), [`RecordTableQuery`](context:fs/authoring.core-types.data-ts#core-recordtablequery), [`RecordVersion`](context:fs/authoring.core-types.data-ts#core-recordversion), [`RecordsGet`](context:fs/authoring.core-types.data-ts#core-recordsget), [`RecordsRemove`](context:fs/authoring.core-types.data-ts#core-recordsremove), [`RecordsSave`](context:fs/authoring.core-types.data-ts#core-recordssave), [`RecordsSaved`](context:fs/authoring.core-types.data-ts#core-recordssaved), [`ResultTable`](context:fs/authoring.core-types.registries-ts#core-resulttable), [`RunId`](context:fs/authoring.core-types.primitives-ts#core-runid).
 
 #### `StoredTypeDecl`
 
