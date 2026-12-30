@@ -84,7 +84,9 @@ running.onStatus((status) => { log.info('notes.status', { status }); });
 
 **Options** (`ServeOptions`): `hub` (the link URL, `ws://<host>:4300/link`), `state` (the folder for its key pair and
 outcome journal), `pairingToken` (a one-time token an admin made), `client` (the folder of the built renderers),
-`version` (default: from `package.json`), `mcp` (also serve its native fns as an MCP server over stdio or HTTP),
+`version` (default: from `package.json`), `mcp` (also serve its native fns as an MCP server over stdio or HTTP: a client that asks for progress hears a
+run's `ctx.progress`, and a client that takes elicitation fills a run's `ctx.form()` when the form is a flat object of
+plain fields; declining it cancels the run),
 `connectTimeout`, `cleanup`, and seams for `files` and `fetch`.
 
 **Stopping.** The SDK handles Ctrl+C, SIGTERM and SIGBREAK itself: it runs `lifecycle.stopping` (once configured), lets the runs in

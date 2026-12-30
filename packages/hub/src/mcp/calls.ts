@@ -5,13 +5,14 @@
  * the ledger and metrics all apply; the label of a session token or session secret it came with kept as the run's `via`), a wait bounded by `FNLOOM_HUB_MCP_ASK_TIMEOUT` while it needs approval and
  * `FNLOOM_HUB_MCP_RUN_TIMEOUT` in all, the run cancelled when the client goes away, and the outcome as an MCP result:
  * done is its value (structured when it is an object), refused input is an error the model can correct, a failure or
- * a cancel is an error. Each MCP may start `FNLOOM_HUB_MCP_RATE` calls a minute.
+ * a cancel is an error. Each MCP may start `FNLOOM_HUB_MCP_RATE` calls a minute. A client that asks for progress (a
+ * `progressToken`) hears the run's: its fraction or steps as `notifications/progress`, and that it waits for approval.
  */
 import { errorResult, jsonResult, type McpCaller, type McpToolResult } from '@ayepi/mcp';
 import type { PeopleRules } from '../access/people.ts';
 import type { Logger } from '@ayepi/log';
 import type { Limiter } from '@ayepi/rate';
-import { mcpSubjectLabel, mcpSubjectPerson, mintId, messageOf, problemLine, UserView, type ActorId, type HubMcp, type InputProblem, type InstanceName, type Json, type QualifiedName, type Run, type RunId, type Turn } from '@fnloom/core';
+import { mcpProgress, mcpSubjectLabel, mcpSubjectPerson, mintId, messageOf, problemLine, UserView, type ActorId, type HubMcp, type InputProblem, type InstanceName, type Json, type ProgressWire, type QualifiedName, type Run, type RunId, type RunStatus, type Turn } from '@fnloom/core';
 import { userInfo } from '../api/web/access.ts';
 import type { LimitResolver, RunService } from '../execution/index.ts';
 import { timeInfo } from '../execution/time.ts';
@@ -30,8 +31,8 @@ export interface McpRunnerDeps {
   readonly settings: Pick<McpEnv, 'FNLOOM_HUB_MCP_ASK_TIMEOUT' | 'FNLOOM_HUB_MCP_RUN_TIMEOUT'>;
   /** Wait (tests make it instant); the default is a timer. */
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  /** Where each call is told as the auditable event `mcp.call`. */
-  readonly bus?: Pick<EventBus, 'publish'>;
+  /** Where each call is told as the auditable event `mcp.call`, and where a run's progress is heard for a client that asks. */
+  readonly bus?: Pick<EventBus, 'publish' | 'subscribe'>;
   /** One person or several: an MCP bound to someone the hub doesn't let in (a kept person on a one-person hub) runs nothing. */
   readonly people?: Pick<PeopleRules, 'maySignIn'>;
 }
@@ -111,11 +112,36 @@ export class McpRunner {
     log.info('mcp.call', { mcp: mcp.id, fn, run: started.run, label: caller.auth?.subject ?? 'secret', session: caller.session });
     bus?.publish('mcp.call', { mcp: mcp.id, fn, actor, run: started.run, ...labelled });
     await this.#store(turn, started.run);
+    const stopHearing = await this.#hear(started.run, caller);
     const answer = await this.#await(mcp, actor, started.run, started.settled, signal);
+    stopHearing();
     const run = await this.#deps.runs().get(started.run);
     await this.#end(turn, run?.status === 'done' ? 'done' : run?.status === 'cancelled' ? 'cancelled' : 'failed');
     if (answer !== undefined) return answer;
     return run === undefined ? errorResult(`The run of ${fn} is gone.`) : resultOf(run);
+  }
+
+  /**
+   * Pass the run's progress to a client that asked for it (`caller.progress`): what it is now, then each update. Returns
+   * the stop.
+   */
+  async #hear(run: RunId, caller: McpCaller): Promise<() => void> {
+    const { progress } = caller;
+    const bus = this.#deps.bus;
+    if (progress === undefined || bus === undefined) return () => undefined;
+    const report = (wire: ProgressWire | undefined, status?: RunStatus): void => {
+      const now = mcpProgress(wire, status);
+      if (now !== undefined) progress(now.progress, now.total, now.message);
+    };
+    const stop = bus.subscribe('run.update', ({ run: id, update }) => {
+      if (id !== run) return;
+      if (update.type === 'progress') report(update.progress);
+      else if (update.type === 'status') report(undefined, update.status);
+    });
+    // what happened before the subscription: the run as it is now
+    const current = await this.#deps.runs().get(run);
+    report(current?.progress, current?.status);
+    return stop;
   }
 
   /**

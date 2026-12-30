@@ -166,6 +166,36 @@ export const ProgressReport = z.union([
 ]);
 export type ProgressReport = z.infer<typeof ProgressReport>;
 
+/** A run's progress after one report: a fraction replaces the last; a step's status joins the others. */
+export function mergeProgress(current: ProgressWire | undefined, report: ProgressReport): ProgressWire {
+  if ('fraction' in report) return report.message === undefined ? { fraction: report.fraction } : { fraction: report.fraction, message: report.message };
+  const steps = current !== undefined && 'steps' in current ? current.steps : {};
+  return { steps: { ...steps, [report.step]: report.detail === undefined ? { status: report.status } : { status: report.status, detail: report.detail } } };
+}
+
+/** A run's progress as an MCP `notifications/progress` reads it: `progress` grows; `total` when known. */
+export interface McpProgressReport {
+  readonly progress: number;
+  readonly total?: number;
+  readonly message?: string;
+}
+
+/** The step statuses that count as finished. */
+const FINISHED_STEPS: ReadonlySet<StepStatus> = new Set(['done', 'failed', 'skipped']);
+
+/**
+ * A run's progress as an MCP progress report: a fraction out of 1 with its message; steps as how many have finished
+ * (half more while one is active) with the active ones named. A run with no progress yet that awaits approval says so.
+ */
+export function mcpProgress(progress: ProgressWire | undefined, status?: string): McpProgressReport | undefined {
+  if (progress === undefined) return status === 'awaiting-approval' ? { progress: 0, message: 'Waiting for approval in the hub.' } : undefined;
+  if ('fraction' in progress) return { progress: progress.fraction, total: 1, ...(progress.message === undefined ? {} : { message: progress.message }) };
+  const steps = Object.entries(progress.steps);
+  const active = steps.filter(([, step]) => step.status === 'active').map(([name, step]) => (step.detail === undefined ? name : `${name}: ${step.detail}`));
+  const finished = steps.filter(([, step]) => FINISHED_STEPS.has(step.status)).length;
+  return { progress: finished + (active.length > 0 ? 0.5 : 0), ...(active.length === 0 ? {} : { message: active.join('; ') }) };
+}
+
 // ─── Outcomes ─────────────────────────────────────────────────────────────────
 
 /** How the hub treats a failure: try again, give it back to the caller so the LLM can fix its call, or stop the turn. */

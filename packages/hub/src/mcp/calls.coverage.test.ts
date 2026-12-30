@@ -1,7 +1,8 @@
 /**
  * One MCP tool call as a run, the endings the MCP tests don't reach: a run that never finished, was paused or
  * cancelled; a run that can't start (its turn fails); a call that runs out of time, waits too long for approval, or
- * whose client left before or while it ran; and a run that is gone when it settles.
+ * whose client left before or while it ran; and a run that is gone when it settles. And the run's progress, passed to
+ * a client that asked for it.
  */
 import { limiter } from '@ayepi/rate';
 import type { McpCaller } from '@ayepi/mcp';
@@ -11,6 +12,7 @@ import { makeRun } from '../chat/testing.ts';
 import type { RunService } from '../execution/index.ts';
 import { OPEN_LIMITS } from '../execution/testing.ts';
 import { memoryLog, testStore } from '../testing.ts';
+import { MemoryEventBus } from '../bus/memory.ts';
 import { McpRunner, resultOf } from './calls.ts';
 
 const ALICE = ActorId.parse('act_alice');
@@ -36,7 +38,7 @@ describe('a settled run as an MCP result', () => {
 });
 
 /** A runner over fake runs: `settle` lets the run end; `status` is what `get` reads. */
-async function setup(options: { start?: RunService['start']; status?: RunStatus | 'gone'; ask?: number; total?: number } = {}) {
+async function setup(options: { start?: RunService['start']; status?: RunStatus | 'gone'; ask?: number; total?: number; bus?: MemoryEventBus } = {}) {
   const store = await testStore();
   await store.table('actors').insert({ id: ALICE, kind: 'user', name: 'Alice', about: '', email: 'alice@example.com', role: 'admin', createdAt: 0, disabled: false });
   const cancelled: RunId[] = [];
@@ -54,6 +56,7 @@ async function setup(options: { start?: RunService['start']; status?: RunStatus 
     store, runs: () => runs, limits: () => ({ resolve: () => Promise.resolve(OPEN_LIMITS) }), clock: () => 1_000, log: log.log,
     settings: { FNLOOM_HUB_MCP_ASK_TIMEOUT: options.ask ?? 60_000, FNLOOM_HUB_MCP_RUN_TIMEOUT: options.total ?? 120_000 },
     rate: limiter({ limit: 100, window: 60_000 }),
+    ...(options.bus === undefined ? {} : { bus: options.bus }),
   });
   return { store, runner, cancelled, settle, fail, log };
 }
@@ -101,5 +104,42 @@ describe('an MCP tool call', () => {
     const asking = await setup({ ask: 5, total: 5_000, status: 'awaiting-approval' });
     expect(text(await asking.runner.call(MCP, FN, {}, CALLER, new AbortController().signal))).toBe('The call was not approved in time.');
     expect(asking.log.records.find((r) => r.msg === 'mcp.call.ended')).toMatchObject({ why: 'unapproved' });
+  });
+});
+
+describe('the progress of an MCP tool call', () => {
+  it('tells a client that asked: the run as it is, then its updates, until the call ends', async () => {
+    const bus = new MemoryEventBus(() => undefined);
+    const s = await setup({ status: 'awaiting-approval', bus });
+    const reports: unknown[] = [];
+    const caller: McpCaller = { ...CALLER, progress: (progress, total, message) => { reports.push({ progress, total, message }); } };
+    const call = s.runner.call(MCP, FN, {}, caller, new AbortController().signal);
+    await expect.poll(() => reports).toHaveLength(1);
+    const update = (run: RunId, data: Parameters<typeof bus.publish<'run.update'>>[1]['update']) => { bus.publish('run.update', { run, fn: FN, update: data }); };
+    update(RUN, { type: 'status', status: 'running' });
+    update(RUN, { type: 'progress', progress: { fraction: 0.5, message: 'half' } });
+    update(RunId.parse('run_other'), { type: 'progress', progress: { fraction: 0.9 } });
+    update(RUN, { type: 'background' });
+    await expect.poll(() => reports).toHaveLength(2);
+    s.settle();
+    await call;
+    update(RUN, { type: 'progress', progress: { fraction: 1 } });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(reports).toEqual([{ progress: 0, total: undefined, message: 'Waiting for approval in the hub.' }, { progress: 0.5, total: 1, message: 'half' }]);
+  });
+
+  it('hears nothing without a bus, nor for a client that did not ask', async () => {
+    const s = await setup({ status: 'done' });
+    const reports: unknown[] = [];
+    const call = s.runner.call(MCP, FN, {}, { ...CALLER, progress: (progress) => { reports.push(progress); } }, new AbortController().signal);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    s.settle();
+    await call;
+    const heard = await setup({ status: 'done', bus: new MemoryEventBus(() => undefined) });
+    const quiet = heard.runner.call(MCP, FN, {}, CALLER, new AbortController().signal);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    heard.settle();
+    await quiet;
+    expect(reports).toEqual([]);
   });
 });

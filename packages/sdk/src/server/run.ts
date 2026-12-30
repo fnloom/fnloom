@@ -10,7 +10,7 @@
  */
 import {
   OutcomeWire, placeholdersIn, vaultPlaceholder, vaultText, withPlaceholders, type AllowedOperations, type ControlReply, type Detail, type FnError, type InvalidInput, type Json, type Link, type QualifiedName, type RunId,
-  type RunRequest, type StepStatus, type Usd, type RunControlAction,
+  type ProgressReport, type RunRequest, type StepStatus, type Usd, type RunControlAction,
 } from '@fnloom/core';
 import { Suspended, type BudgetInfo, type CallOptions, type Resume, type Services, type Settled, type SystemPlace } from '../ctx.ts';
 import type { StoreDb, SystemStore } from '../store.ts';
@@ -213,6 +213,12 @@ function outcomeHelpers(): OutcomeHelpers {
   };
 }
 
+/** Hears a run from outside, as an MCP call does: its progress reports, and `ctx.form()` waiting for a form of `type`. */
+export interface RunObserver {
+  readonly progress?: (report: ProgressReport) => void;
+  readonly form?: (type: GinType) => void;
+}
+
 /** One run in progress. */
 export class ActiveRun {
   readonly id: RunId;
@@ -224,7 +230,11 @@ export class ActiveRun {
   readonly #abort = new AbortController();
   readonly #calls: CallSet;
   readonly #pending = new Set<Promise<void>>();
-  readonly #reports = new CoalescedProgress((progress) => { this.#track((hub) => hub.call('progress', { run: this.id, progress })); }, () => this.#env.now());
+  readonly #reports = new CoalescedProgress((progress) => {
+    this.#observer?.progress?.(progress);
+    this.#track((hub) => hub.call('progress', { run: this.id, progress }));
+  }, () => this.#env.now());
+  #observer: RunObserver | undefined;
   readonly #forms: unknown[] = [];
   readonly #formWaiters: Array<(value: unknown) => void> = [];
   readonly #started: number;
@@ -287,6 +297,11 @@ export class ActiveRun {
     this.#abort.abort(new Stop('pause'));
     this.#onPaused?.(state);
     return { accepted: true };
+  }
+
+  /** Hear the run's progress reports and its waits for a form (one observer; a later one replaces it). */
+  observe(observer: RunObserver): void {
+    this.#observer = observer;
   }
 
   /** A form submission from the run's renderer. Waits for `ctx.form()` if it hasn't been called yet. */
@@ -538,6 +553,8 @@ export class ActiveRun {
     if (ready !== undefined) { return Promise.resolve(ready); }
     return new Promise((resolve, reject) => {
       this.#formWaiters.push(resolve);
+      const form = this.#shape.form;
+      if (form !== undefined) { this.#observer?.form?.(form); }
       this.#abort.signal.addEventListener('abort', () => {
         const reason: unknown = this.#abort.signal.reason;
         reject(reason instanceof Error ? reason : new Error('The run stopped.'));
