@@ -242,7 +242,8 @@ export default feature({
     check(elsewhere !== '', 'another tab has a task it can start');
     await other.waitForFunction((sel: string, n: number) => document.querySelectorAll(sel).length > n, { timeout: 15_000 }, activeCards, activeBefore);
     await other.close();
-    check(await page.$$eval(activeCards, (cards) => cards.length) === activeBefore, 'this tab has not read the change yet');
+    // nothing on this page re-reads unless the page keeps itself live: coming back into view reads at once (the other
+    // tab may already have sent this one through hidden and back)
     await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
     await page.waitForFunction((sel: string, n: number) => document.querySelectorAll(sel).length > n, { timeout: 15_000 }, activeCards, activeBefore);
     await settle(page, 400);

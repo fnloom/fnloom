@@ -661,6 +661,8 @@ export function mockHub(options: MockHubOptions): MockHub {
       startRun: (io) => {
         // the plan viewer's knobs too
         if (io.data.fn === 'hub/plan_knob') return chat.personRun(io.data.fn, io.data.args, Json.parse(plans.knob(PlanKnobArgs.parse(io.data.args), owner())));
+        // a tasks page's change (a move, a claim, a field changed in place): the sample project takes it, as by `invoke`
+        if (io.data.fn.startsWith('tasks/')) { options.pages?.invoked?.(io.data.fn, io.data.args); return chat.personRun(io.data.fn, io.data.args, null); }
         if (io.data.fn !== 'hub/plan_approve') return generated.startRun(io);
         const result = plans.approve(PlanApproveArgs.parse(io.data.args), owner());
         return chat.personRun(io.data.fn, io.data.args, Json.parse(result));
