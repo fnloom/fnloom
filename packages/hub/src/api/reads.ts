@@ -26,6 +26,7 @@ import { itemVersionsPage } from '../catalog/versions.ts';
 import { systemView } from './web/systems.ts';
 import { readingFor } from '../store/acting.ts';
 import { ModelNames } from '../chat/model-visibility.ts';
+import { ChatExporter } from '../chat/transfer/export.ts';
 
 /** The read fns other modules answer. */
 export type ForeignReadName = 'resource_list' | 'resource_read' | 'ctx_get' | 'model_limits' | 'update_status' | 'update_notes';
@@ -87,6 +88,7 @@ export function hubReads(hub: HubServices): HubReads {
   const { store, catalog, chat } = hub;
   const lists = new HubQuery(listSources(hub, hub.settings.queryEnv));
   const graph = new HubGraph({ store, catalog, limit: hub.settings.queryEnv.FNLOOM_GRAPH_LIMIT });
+  const exporter = new ChatExporter({ store, clock: hub.clock });
   return {
     lists,
     graph: async (data, who) => graph.query(data, await hub.access.scope(who.id)),
@@ -152,6 +154,8 @@ export function hubReads(hub: HubServices): HubReads {
       await visibleSession(hub, session, who);
       return chat.sessions.messages(session, who.id, compact(page));
     }),
+    // a chat the person sees, as its Export gives it (`chat/transfer/export.ts`)
+    chat_export: (data, who) => readingFor(who, async () => exporter.one(await visibleSession(hub, data.session, who), data.format ?? 'markdown')),
     systems_list: async (data, who) => {
       if (data.query !== undefined) { return (await lists.page('systems', data.query, who)).items; }
       const records = await someRows(store.table('systems'), { order: [['name', 'asc']] }, MAX_SYSTEMS);

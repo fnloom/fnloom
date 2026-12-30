@@ -14,6 +14,9 @@ import { HybridSearch } from '../store/hybrid.ts';
 import type { HubStore } from '../store/index.ts';
 import { memoryLog, ReadCountingStore, RecordingBus, testStore } from '../testing.ts';
 import { registerChatFns, SCAN_MS, snippetAt, unsafePattern } from './chat-fns.ts';
+import { buildChat } from '../chat/transfer/import.ts';
+import { parseConversations } from '../chat/transfer/sources.ts';
+import { chatgptExport } from '../chat/transfer/testing.ts';
 
 const ADA = ActorId.parse('act_ada');
 const AGENT = ActorId.parse('act_agent');
@@ -158,6 +161,26 @@ describe('hub/chat_search', () => {
     // with no embedder, meaning finds nothing and says so; both falls back to words
     expect(done<ChatSearchPage>(await w.call('chat_search', { query: 'logo teal', mode: 'meaning' }))).toMatchObject({ hits: [], note: containing('meaning') });
     expect(done<ChatSearchPage>(await w.call('chat_search', { query: 'logo teal' })).hits.map((h) => h.turn)).toEqual([m.e.turn]);
+  });
+
+  it('finds an imported chat\'s exchanges by words once it is imported, compacted or not', async () => {
+    const w = await world();
+    const stop = w.index.start();
+    const chats = parseConversations(chatgptExport()).chats;
+    const tomato = chats[0];
+    if (tomato === undefined) throw new Error('no chat in the fixture');
+    const built = buildChat(tomato, { owner: ADA, agent: QualifiedName.parse('hub/chat'), agentActor: AGENT, source: 'chatgpt', folder: 'From ChatGPT', archive: true, now: 5 });
+    await w.store.table('sessions').insert(built.session);
+    await w.store.table('messages').putAll(built.messages);
+    w.bus.publish('session.imported', { session: built.session.id, owner: ADA });
+    // the bus calls its listeners on a microtask
+    await Promise.resolve();
+    await w.index.idle();
+    stop();
+    const page = done<ChatSearchPage>(await w.call('chat_search', { query: 'tomatoes apart', mode: 'words' }, built.session.id));
+    expect(page.hits[0]).toMatchObject({ role: 'person', author: 'Ada', snippet: containing('tomatoes') });
+    // three exchanges, each a person's message and its answer
+    expect(await w.index.keys(built.session.id)).toHaveLength(3);
   });
 
   it('works only in the chat it is called from, and says when the chat was never compacted', async () => {

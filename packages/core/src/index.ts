@@ -158,6 +158,7 @@ export * from './decisions.ts';
 export * from './config-secrets.ts';
 export * from './fn-facts.ts';
 export * from './chat-search.ts';
+export * from './chat-transfer.ts';
 export * from './chat-messages.ts';
 export * from './notify-me.ts';
 export * from './guide.ts';

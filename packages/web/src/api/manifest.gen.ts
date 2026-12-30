@@ -5990,6 +5990,70 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "chatExport": {
+      "method": "POST",
+      "path": "/chatExport",
+      "ws": "chatExport",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "session",
+        "format"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "chatsExport": {
+      "method": "POST",
+      "path": "/chatsExport",
+      "ws": "chatsExport",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "sessions",
+        "files"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "chatImport": {
+      "method": "POST",
+      "path": "/chatImport",
+      "ws": "chatImport",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "file",
+        "folder",
+        "archive"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "myChatView": {
       "method": "POST",
       "path": "/myChatView",

@@ -96,6 +96,7 @@ const READ_EXAMPLES: { readonly [N in (typeof HUB_READ_NAMES)[number]]: ArgsOf<(
   fns_metrics: {},
   sessions_list: {},
   session_messages: { session: 'ses_1' },
+  chat_export: { session: 'ses_1' },
   systems_list: {},
   system_get: { system: 'fs' },
   system_fns: { system: 'fs' },

@@ -39,6 +39,7 @@ import { Actor, ActorSetting, Approval, PlaceChange, Remember, UserView, type Ac
 import { ChatAccess, ChatCapabilities, ChatMessage, HoldAction, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
+import { ChatExportArgs, ChatExportFile, ChatImportArgs, ChatImportResult, ChatsExportArgs, ChatsExported } from './chat-transfer.ts';
 import { ChatPolicyView, ChatSettingsPolicy, ChatSettingsPolicyView } from './chat-policy.ts';
 import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
 import { ModelChoice } from './llm.ts';
@@ -1322,6 +1323,21 @@ export const compactionSlice = mergeSpecs(
 );
 
 /**
+ * Chats in and out (`chat-transfer.ts`): one chat as Markdown or JSON (also the hub fn `hub/chat_export`), several as a
+ * zip with their files, and importing ChatGPT's, Claude's or a fnloom chat's export as chats of the person's own.
+ */
+export const chatTransferSlice = spec({
+  endpoints: use(tel, hubAuth).group({
+    /** One chat the person sees as Markdown (to read) or JSON (lossless): the file's name, type and text. */
+    chatExport: { body: ChatExportArgs, response: ChatExportFile, ws: 'chatExport' },
+    /** Chats of the person's own (some, or all) as a zip of Markdown and JSON, with their files when asked; a download link to it. */
+    chatsExport: { body: ChatsExportArgs, response: ChatsExported, ws: 'chatsExport' },
+    /** Import an uploaded export's conversations as chats of the person's own, in a folder, archived unless asked not to. */
+    chatImport: { body: ChatImportArgs, response: ChatImportResult, ws: 'chatImport' },
+  }),
+});
+
+/**
  * Limits (`limits.ts`): everyone signed in reads the admin's ceilings and defaults (a limit dialog's range) and may
  * change a limit within them, of their own turn or subagent (an admin past them); asks the admins for more room on one
  * they can't; admins set the ceilings.
@@ -2093,7 +2109,7 @@ export type HubWebSlices = readonly [
   typeof contextInsightSlice, typeof contextorSlice, typeof modelsSlice, typeof metricsSlice, typeof mcpsSlice,
   typeof packagingSlice, typeof querySlice, typeof suggestionsSlice, typeof autoPairSlice,
   typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof actionMessagesSlice, typeof httpsSlice, typeof chatSuggestionsSlice, typeof modelWaitSlice,
-  typeof compactionSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof calendarSlice, typeof approvalsSlice,
+  typeof compactionSlice, typeof chatTransferSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof calendarSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
@@ -2105,7 +2121,7 @@ export type HubWebSlices = readonly [
 export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
   resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice,
-  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, modelWaitSlice, compactionSlice, chatViewSlice,
+  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, modelWaitSlice, compactionSlice, chatTransferSlice, chatViewSlice,
   accessSlice, connectionsSlice, pickerSlice, calendarSlice,
   approvalsSlice, registriesSlice, fnsSlice,
   explorerSlice,

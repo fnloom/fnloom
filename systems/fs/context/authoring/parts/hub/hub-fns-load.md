@@ -7,9 +7,9 @@ summary: "The hub contract: hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_
 question: "What do the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 46 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 46 more."
 askedBy: "system"
-lastModified: "2026-12-18"
+lastModified: "2026-12-30"
 parent: "fs/authoring.hub"
-next: "fs/authoring.hub.hub-systems-list"
+next: "fs/authoring.hub.hub-chat-export"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"

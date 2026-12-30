@@ -52,6 +52,7 @@ import { chatSuggestionsPlugin } from './chat-suggestions.ts';
 import { modelWaitPlugin } from './model-wait.ts';
 import { actionMessagesPlugin } from './action-messages.ts';
 import { compactionPlugin } from './compaction.ts';
+import { chatTransferPlugin } from './chat-transfer.ts';
 import { chatViewPlugin } from './chat-view.ts';
 import { httpsPlugin } from './https.ts';
 import { updateInfoPlugin, updatesPlugin } from '../../updates/api.ts';
@@ -174,6 +175,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     modelWaitPlugin(hub, systems),
     actionMessagesPlugin(hub, systems),
     compactionPlugin(hub, systems),
+    chatTransferPlugin(hub, auth, reads),
     chatViewPlugin(hub, systems),
     extensionsPlugin(hub, auth, options.extensions ?? (() => [])),
     httpsPlugin(hub, systems),

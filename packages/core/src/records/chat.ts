@@ -78,6 +78,9 @@ export const SESSION_FOLDER_MAX = 60;
 export const SessionFolder = z.string().trim().min(1).max(SESSION_FOLDER_MAX).refine((name) => !/[\r\n]/.test(name), 'A folder name is one line.');
 export type SessionFolder = z.infer<typeof SessionFolder>;
 
+/** The longest `Session.imported` mark: a source and the conversation's id there. */
+export const SESSION_IMPORTED_MAX = 300;
+
 /**
  * A chat. Its agent answers every person's message, with one person in it or several (a chat its owner shared): a
  * reply to an agent's message is answered by that agent, every agent answers a reply-all, and a reply to another
@@ -163,6 +166,11 @@ export const Session = z.object({
    * it exists while a chat is in it.
    */
   folder: SessionFolder.optional(),
+  /**
+   * A chat imported from another app's export (`chat-transfer.ts`): where it came from and the conversation's id there,
+   * as `<source>:<id>` (`chatgpt:…`, `claude:…`, `fnloom:…`), so importing the same export again skips it.
+   */
+  imported: z.string().max(SESSION_IMPORTED_MAX).optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   archived: z.boolean(),
