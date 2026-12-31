@@ -3,7 +3,7 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.16.0 (2026-12-31)
 
 - **Fetching a URL can't be turned toward the hub's machine by DNS rebinding.** The hub's own URL imports, the web
   system's fetches and crawls, and the api system's requests, service checks and OpenAPI reads resolve each host once,

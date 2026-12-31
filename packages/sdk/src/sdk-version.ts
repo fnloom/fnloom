@@ -3,7 +3,7 @@
  * matches the repository's). A system sends it in its hello, and `harness system build` derives the hub versions a
  * system is built for from it, so the hub and its update check know which SDK built each system.
  */
-export const SDK_VERSION = '0.15.0';
+export const SDK_VERSION = '0.16.0';
 
 /**
  * The first hub version whose chat shares every module in `SHARED_IMPORTS` (build.ts) with system client bundles:
