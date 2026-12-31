@@ -1402,7 +1402,7 @@ export const artifacts = system('artifacts', {
         returns: SheetWritten,
         undo: Before,
         examples: [
-          { args: { id: 'rec_01JSHE0000000000000000000', cell: 'B4', note: 'From the March bank statement.' } },
+          { args: { id: 'rec_01JSHE0000000000000000000', cell: 'B4', note: 'From the March invoice.' } },
           { args: { id: 'rec_01JSHE0000000000000000000', cell: 'A1', link: 'Summary!A1' }, note: 'A link to another sheet.' },
         ],
         status: phases('Annotating {args.cell}…', 'Annotated {args.cell}', 'Annotating {args.cell} failed', 'Annotating cells'),

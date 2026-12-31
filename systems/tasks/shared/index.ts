@@ -749,7 +749,7 @@ export const tasks = system('tasks', {
         status: phases('Setting a repeat…', 'Set a repeat', 'Setting a repeat failed'),
         examples: [
           { args: { template: { name: 'Water the plants' }, anchor: 'calendar', when: { dayOfWeek: [1, 4], times: ['08:00'] } }, note: 'Mondays and Thursdays at 8.' },
-          { args: { template: { name: 'Change the furnace filter', priority: 'low' }, anchor: 'after-done', gap: 7_776_000_000 }, note: 'Ninety days after the last change.' },
+          { args: { template: { name: 'Rotate the backup drive', priority: 'low' }, anchor: 'after-done', gap: 7_776_000_000 }, note: 'Ninety days after the last change.' },
         ],
       }),
       repeats: fn({

@@ -108,7 +108,7 @@ export const THEME_PRESETS: Readonly<Record<DeckTheme, ThemePreset>> = {
 /** The text size each scale multiplies by. */
 export const SCALE_FACTORS: Readonly<Record<DeckScale, number>> = { small: 0.88, normal: 1, large: 1.14 };
 
-/** A background paint: one colour, or a linear gradient from the top left to the bottom right. */
+/** A background fill: one colour, or a linear gradient from the top left to the bottom right. */
 export type Fill = { readonly kind: 'solid'; readonly color: string } | { readonly kind: 'gradient'; readonly from: string; readonly to: string };
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;

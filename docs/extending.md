@@ -836,7 +836,7 @@ is at least once, so key what a handler does by `event.id`. `packages/sdk/AUTHOR
 contract; in tests `kit.hub.emitted(name)` lists what was emitted and `kit.hub.deliver([...])` delivers.
 
 ```ts
-system('chores', { description: '…', grants: { hub: ['events'] } }).with({
+system('board', { description: '…', grants: { hub: ['events'] } }).with({
   events: { 'task.moved': event({ description: 'A task moved.', title: 'Task {{task}} is {{to}}', payload: TaskMoved, audience: 'members', sample: { task: 'rec_1', to: 'done' } }) },
   listens: ['hub/run.settled'],
 });

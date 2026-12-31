@@ -230,7 +230,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       connectAccount: ACCOUNT,
       group: 'schedule',
       description: `When the person is free: the gaps of at least \`minutes\` in their ${w.service} calendars within their working day (9:00 to 17:00 on weekdays by default), from now to a week ahead by default.`,
-      instructions: `Use it for "when am I free", and before suggesting a time for something new. Events marked free, cancelled ones and ones the person declined don't count as busy. Change the working day with dayStart, dayEnd and weekends when the person says ("evenings", "this weekend"). Each slot is a whole gap: offer a time inside it. For a time that suits other people too, use ${s}/suggest_meeting_times.`,
+      instructions: `Use it for "when am I free", and before suggesting a time for something new. Events marked free, cancelled ones and ones the person declined don't count as busy. Change the working day with dayStart, dayEnd and weekends when the person says ("evenings", "Saturday too"). Each slot is a whole gap: offer a time inside it. For a time that suits other people too, use ${s}/suggest_meeting_times.`,
       args: withAccount({
         from: when('From'), to: when('Until'),
         minutes: minutes('How long it must be free, in minutes (default 30).'),
@@ -241,7 +241,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       returns: g.obj({ slots: g.list(g.obj({ start: g.text(), end: g.text(), minutes: g.num() })), more: g.field(g.bool(), { docs: 'More slots than the limit.' }) }),
       examples: [
         { args: { minutes: 60 }, note: 'An hour free this week.' },
-        { args: { from: '2026-11-14', to: '2026-11-16', weekends: true, dayStart: '08:00', dayEnd: '20:00' }, note: 'This weekend.' },
+        { args: { from: '2026-11-14', to: '2026-11-16', weekends: true, dayStart: '08:00', dayEnd: '20:00' }, note: 'A Saturday and Sunday: weekends counts them.' },
       ],
       effects: { mode: 'read' },
       status: status('Finding free time…', 'Found free time', 'Finding free time failed'),
