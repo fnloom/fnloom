@@ -5,7 +5,7 @@
  */
 import { fnOfStoredToolName, modelFnName, QualifiedName, RunId, type LlmInteraction } from '@fnloom/core';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import App from '../app/App.vue';
@@ -154,7 +154,8 @@ describe('the app-wide fn modal, bound to ?fn=', () => {
 
   it('opens from a shared link on any page, and closing drops the key', async () => {
     const { app, router } = await visit('/admin/systems/fs/fns?fn=fs/read_file');
-    expect(dialog()?.textContent).toContain('Read file');
+    // the fn modal is loaded on demand (app/app-parts.ts): a cold import can outlast flushPromises
+    await vi.waitFor(() => { expect(dialog()?.textContent).toContain('Read file'); });
     dialog()?.querySelector<HTMLElement>('[aria-label="Close"]')?.click();
     await flushPromises();
     expect(dialog()).toBeNull();
@@ -169,7 +170,7 @@ describe('the app-wide fn modal, bound to ?fn=', () => {
     await flushPromises();
     expect(router.currentRoute.value.query[FN_KEY]).toBe('fs/read_file');
     expect(router.currentRoute.value.path).toBe('/admin/systems/fs/fns');
-    expect(dialog()).not.toBeNull();
+    await vi.waitFor(() => { expect(dialog()).not.toBeNull(); });
     await router.replace({ query: { [FN_KEY]: 'not a name' } });
     await flushPromises();
     expect(dialog()).toBeNull();

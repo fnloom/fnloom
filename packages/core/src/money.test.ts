@@ -30,7 +30,8 @@ describe('money', () => {
   it('is written with formatCost everywhere, never by hand with toFixed', () => {
     const found = PLACES.flatMap((place) => files(join(ROOT, place))).flatMap((path) => readFileSync(path, 'utf8').split('\n').flatMap((line, index) => (HAND_MONEY.test(line) ? [`${relative(ROOT, path)}:${String(index + 1)}`] : [])));
     expect(found).toEqual([]);
-  });
+  // it reads every product file, which on a fresh checkout (a cold disk cache, as in CI) can take longer than the default
+  }, 120_000);
 
   it('formats the amounts the plan names', () => {
     expect([0, 0.00004, 0.0001, 0.00235, 0.7, 12.3456].map(formatCost)).toEqual(['$0', '<$0.0001', '$0.0001', '$0.0024', '$0.70', '$12.3456']);
