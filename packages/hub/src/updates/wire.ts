@@ -134,9 +134,20 @@ function askOver(socket: Socket, ready: 'connect' | 'secureConnect', request: Co
   });
 }
 
+/**
+ * Open the socket and ask over it; a socket that can't even be opened (no address, a bad port) is `UNREACHABLE` too,
+ * a rejection rather than a throw, so a caller's `.then(…, …)` always hears of it.
+ */
+function askOn(open: () => Socket, ready: 'connect' | 'secureConnect', request: ControlRequestInput, timeout: number): Promise<Json> {
+  let socket: Socket;
+  try { socket = open(); } catch (error) { return Promise.reject(new ControlError('UNREACHABLE', error instanceof Error ? error.message : String(error))); }
+  return askOver(socket, ready, request, timeout);
+}
+
 /** Send one request and wait for its answer. */
 export function callControl(address: string, request: ControlRequestInput, timeout = 60_000): Promise<Json> {
-  return askOver(createConnection(address), 'connect', request, timeout);
+  if (address === '') return Promise.reject(new ControlError('UNREACHABLE', `no control endpoint to send ${request.command} to`));
+  return askOn(() => createConnection(address), 'connect', request, timeout);
 }
 
 /** The certificates of the control port in a cluster: this side's certificate and key, and the authority both trust. */
@@ -199,5 +210,5 @@ export async function callControlTls(address: string, tls: ControlTls, request: 
   const at = address.lastIndexOf(':');
   const host = address.slice(0, at);
   const port = Number(address.slice(at + 1));
-  return askOver(connect({ host, port, cert: tls.cert, key: tls.key, ca: tls.ca, servername: host, minVersion: 'TLSv1.3' }), 'secureConnect', request, timeout);
+  return askOn(() => connect({ host, port, cert: tls.cert, key: tls.key, ca: tls.ca, servername: host, minVersion: 'TLSv1.3' }), 'secureConnect', request, timeout);
 }

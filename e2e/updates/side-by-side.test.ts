@@ -269,7 +269,7 @@ describe('queue priority and tags across two hubs', { timeout: 180_000 }, () => 
     }
   });
 
-  it('delete a chat on one hub, cancelling its runs queued through the other: each settles cancelled', async () => {
+  it('delete a chat on one hub, cancelling its runs queued through the other: each settles cancelled, then goes with the chat', async () => {
     expect(await intake(a, 'hold')).toBe(true);
     expect(await intake(b, 'hold')).toBe(true);
     try {
@@ -279,7 +279,9 @@ describe('queue priority and tags across two hubs', { timeout: 180_000 }, () => 
       await waitFor('the three queued', async () => (queuedTags().filter((tags) => tags.includes(`session:${session.id}`)).length === 3 ? true : undefined), { timeout: 30_000, every: 200 });
       expect(await onB.hub.call('deleteSession', { session: session.id })).toEqual({ deleted: true });
       expect(queuedTags().filter((tags) => tags.includes(`session:${session.id}`))).toEqual([]);
-      expect(statuses(runs)).toEqual(['cancelled', 'cancelled', 'cancelled']);
+      // cancelling settles each run, and deleting the chat then removes its settled runs (retention: a run still
+      // settling would keep its row, and only a branch holding the turn keeps them): none is left queued or running
+      expect(statuses(runs)).toEqual(['missing', 'missing', 'missing']);
       expect(traces('slow.log').filter((entry) => runs.some((run) => run === entry.run))).toEqual([]);
     } finally {
       await intake(a, 'resume');

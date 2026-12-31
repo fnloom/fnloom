@@ -656,12 +656,16 @@ export class LauncherControl {
       if (message.type !== 'fnloom.control' || message.id === undefined || message.command === undefined) return;
       const request = { id: message.id, token: message.token ?? '', command: message.command, args: message.args ?? {}, dryRun: message.dryRun === true, ...(message.key === undefined ? {} : { key: message.key }) };
       const instance = message.to?.startsWith('instance:') === true ? this.#o.slot.instances?.get(message.to.slice('instance:'.length)) : undefined;
+      // a hub that hasn't said where its control endpoint is yet (or one that went away) has none to call
+      const address = instance?.control ?? this.#o.slot.controlPath;
       const answer = message.to === 'launcher'
         ? this.handle(request)
         : message.to?.startsWith('instance:') === true && instance === undefined
           ? Promise.resolve<ControlResponse>({ id: request.id, ok: false, error: { code: 'NO_INSTANCE', message: `there is no running hub ${message.to.slice('instance:'.length)}` } })
+          : address === ''
+          ? Promise.resolve<ControlResponse>({ id: request.id, ok: false, error: { code: 'UNREACHABLE', message: `the hub has no control endpoint yet for ${request.command}` } })
           // a command that changes something may take long (downloading and unpacking a runtime, a backup): half an hour
-          : callControl(instance?.control ?? this.#o.slot.controlPath, request, commandRule(request.command)?.mutates === true ? 1_800_000 : 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
+          : callControl(address, request, commandRule(request.command)?.mutates === true ? 1_800_000 : 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
           id: request.id, ok: false, error: { code: typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'FAILED', message: error instanceof Error ? error.message : String(error) },
         }));
       void answer.then((response) => { if (child.connected) child.send({ type: 'fnloom.control.result', ...response }); });

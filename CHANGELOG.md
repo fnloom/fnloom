@@ -63,6 +63,8 @@ same version.
   unexpectedly.
 - **The desktop app no longer misses that the hub has started** when its output arrives in pieces, which made it wait
   for its 6-minute timeout.
+- **An update step that asks a hub with no control endpoint yet gets an answer** (unreachable) instead of an uncaught
+  error in the launcher.
 - **`fnloom --help` and `fnloom mcp` start faster** (about 0.4 s and 1 s, from about 2.5 s): each command loads only
   what it uses.
 

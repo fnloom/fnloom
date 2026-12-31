@@ -141,6 +141,9 @@ describe('the control wire', () => {
       await server.close();
     }
     await expect(callControl(server.address, { id: '4', token: 't', command: 'echo' }, 2_000)).rejects.toThrow();
+    // no address (a hub that hasn't said where its control endpoint is), or one no socket can open: a rejection, never a throw
+    await expect(callControl('', { id: '5', token: 't', command: 'echo' })).rejects.toMatchObject({ code: 'UNREACHABLE' });
+    await expect(callControl('127.0.0.1:99999', { id: '6', token: 't', command: 'echo' }, 2_000)).rejects.toBeInstanceOf(ControlError);
     expect(controlAddress('/data', 'hub', 'win32')).toMatch(/^\\\\\.\\pipe\\fnloom-hub-/);
     expect(controlAddress('/d', 'hub', 'linux')).toMatch(/run[\\/]hub-.*\.sock$/);
     expect(controlAddress(`/${'x'.repeat(120)}`, 'hub', 'linux')).toContain('fnloom-hub-');

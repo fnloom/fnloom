@@ -52,7 +52,8 @@ async function launcher(slot: HubSlot) {
   const data = temp('launcher');
   const { privateKey } = loadControlKey(data);
   const logs: string[] = [];
-  const control = new LauncherControl({ data, slot, log: (event) => { logs.push(event); } });
+  const records: { event: string; fields?: Record<string, unknown> }[] = [];
+  const control = new LauncherControl({ data, slot, log: (event, fields) => { logs.push(event); records.push({ event, ...(fields === undefined ? {} : { fields }) }); } });
   await control.start();
   closers.push(() => control.stop());
   const token = (caps: Parameters<typeof mintToken>[1]['caps'] = ['read', 'instances', 'progress'], update = 'upd_1', hub = false, instances?: readonly string[]) => mintToken(privateKey, { update, caps, iat: Date.now(), exp: Date.now() + 60_000, hub, ...(instances === undefined ? {} : { instances }) });
@@ -61,7 +62,7 @@ async function launcher(slot: HubSlot) {
     if (!response.ok) throw new Error(response.error.message);
     return response.result;
   };
-  return { control, data, token, send, logs };
+  return { control, data, token, send, logs, records };
 }
 
 describe('the launcher control', () => {
@@ -201,6 +202,21 @@ describe('the launcher control', () => {
     expect(control.running('upd_1')).toBe(false);
     expect(logs).toContain('launcher.updater.done');
     expect(await send({ command: 'updater.status', token: hub })).toEqual({ running: false });
+  });
+
+  it('answers an installer asking a hub with no control endpoint yet, instead of throwing in the launcher', async () => {
+    // the pretend slot's hub has said no control address (''): the request is refused as unreachable, and the installer hears of it
+    const slot = fakeSlot();
+    const { data, send, control, token, records } = await launcher(slot);
+    installer(data, 'upd_1', `
+      process.on('message', (m) => {
+        if (m.type === 'fnloom.updater.start') process.send({ type: 'fnloom.control', id: 'c1', command: 'update.status', args: {}, token: m.token });
+        if (m.type === 'fnloom.control.result') { process.send({ type: 'fnloom.updater.done', state: m.ok ? 'done' : m.error.code }); setTimeout(() => process.exit(0), 20); }
+      });
+    `);
+    expect(await send({ command: 'updater.run', token: token(['read', 'instances'], 'upd_1', true), args: { update: 'upd_1', token: token(['read', 'instances', 'progress'], 'upd_1') } })).toEqual({ started: true });
+    for (let i = 0; i < 100 && control.running('upd_1'); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(records.find((record) => record.event === 'launcher.updater.done')?.fields).toMatchObject({ update: 'upd_1', state: 'UNREACHABLE' });
   });
 
   it('runs an installer that can write only its work folder, and never resumes one whose file changed', async () => {
