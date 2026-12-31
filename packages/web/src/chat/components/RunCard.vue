@@ -219,7 +219,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 /* a long fn name (an MCP action's) shortens with an ellipsis inside the lead, never over the line's summary */
 .fn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .foot { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.foot-link { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: transparent; color: var(--accent); font-size: var(--text-xs); cursor: pointer; }
+.foot-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 0; border: 0; background: transparent; color: var(--accent); font-size: var(--text-xs); cursor: pointer; }
 .foot-link:hover { text-decoration: underline; }
 .foot-link:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm); }
 .about { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--text-sm); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
