@@ -66,10 +66,13 @@ export async function openTestStore(options: Partial<StoreOptions> = {}): Promis
 }
 
 
-/** A temporary folder, removed by `dispose`. */
+/**
+ * A temporary folder, removed by `dispose`. On Windows a file just closed can still be held for a moment (a database
+ * file, a virus scan), so removing it is retried on EPERM/EBUSY rather than failing a test that already passed.
+ */
 export function tempDir(): { dir: string; file: (name: string) => string; dispose: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'harness-store-'));
-  return { dir, file: (name) => join(dir, name), dispose: () => { rmSync(dir, { recursive: true, force: true }); } };
+  return { dir, file: (name) => join(dir, name), dispose: () => { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } };
 }
 
 export const actorId = (n: number | string) => ActorId.parse(`act_${n}`);
