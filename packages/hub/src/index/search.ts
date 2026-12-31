@@ -14,6 +14,10 @@
  * (`scores`: the fused rank, the words' BM25 score and place, the similarity and its place), and, for a part of an item
  * (a context section), the item it belongs to (`parent`).
  *
+ * Before it reads, a search waits for the indexer's catalog lane (`fresh`), at most `FRESH_WAIT`: a fn, saved query,
+ * type or context item a person or agent just saved is in the full-text index by then, so the search that follows a
+ * save finds it however much background indexing (a crawl's resources) is queued.
+ *
  * Pictures (`image` items) are searched in the image space (`Embedders.images`). When it is the text space (`shared`),
  * there is one search: a text query finds pictures beside text, and a picture query (`image`, embedded by the space's
  * embedder) finds both. When it is a second space, `image` items are searched there apart: by the picture query, or
@@ -42,7 +46,14 @@ export interface IndexSearchOptions {
   readonly overfetch: number;
   /** The longest the query's embedding is waited for, in ms (`FNLOOM_SEARCH_EMBED_WAIT`). */
   readonly embedWait: number;
+  /** Resolves once what the catalog just changed is in the full-text index (`Indexer.fresh`); waited for at most `freshWait`. */
+  readonly fresh?: () => Promise<void>;
+  /** The longest a search waits for `fresh`, in ms (`FRESH_WAIT` by default). */
+  readonly freshWait?: number;
 }
+
+/** The longest a search waits for the catalog's latest changes to be indexed by words (ms). */
+export const FRESH_WAIT = 3_000;
 
 /** Which index found a hit: the one it ranks in, or both. */
 export function matchedBy(hit: Pick<FusedHit, 'ranks'>): SearchMatchedBy {
@@ -85,6 +96,7 @@ export class IndexSearch implements Search {
   }
 
   async search(query: SearchQuery): Promise<SearchHit[]> {
+    await this.#fresh();
     const { store, overfetch } = this.#options;
     const document = this.#document();
     const bySystem = query.systems !== undefined && query.systems !== 'all';
@@ -115,6 +127,21 @@ export class IndexSearch implements Search {
       if (out.length >= query.limit) { break; }
     }
     return out;
+  }
+
+  /** Wait for what the catalog just changed to be indexed by words, at most `freshWait` (then search what there is). */
+  async #fresh(): Promise<void> {
+    const { fresh, freshWait = FRESH_WAIT, log } = this.#options;
+    if (fresh === undefined) { return; }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => { resolve('late'); }, freshWait); });
+    try {
+      if (await Promise.race([fresh().then(() => 'done' as const), late]) === 'late') { log.warn('index.search.fresh.slow', { wait: freshWait }); }
+    } catch (error) {
+      log.warn('index.search.fresh.failed', { error: messageOf(error) });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

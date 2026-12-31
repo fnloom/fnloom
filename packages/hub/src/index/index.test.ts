@@ -482,6 +482,29 @@ describe('indexing', () => {
     await indexer.idle();
     expect(await store.table('index').get({ embedder: DOCUMENT, kind: 'fn', key: 'shop/list' })).toBeUndefined();
   });
+
+  it('finds what the catalog just took in at once, however many resources wait to be indexed and however busy the embedder', async () => {
+    const { indexer, catalog, router, bus, embedders, store, batcher, log } = ctx;
+    indexer.start();
+    embedders.connect();
+    // a crawl's worth of resources, and an embedder that never answers: the first resource holds the background lane
+    embedders.document.stuck = true;
+    const uris = Array.from({ length: 300 }, (_, i) => ResourceUri.parse(`file:///docs/page-${String(i)}.md`));
+    for (const uri of uris) { router.files.set(uri, { text: `# Page\nproduct notes ${uri}\n`, version: 'v1', format: 'markdown' }); }
+    bus.publish('resources.changed', { system: SystemName.parse('shop'), changes: uris.map((uri) => ({ uri, change: 'added' as const })) });
+    await settle(5);
+    expect(await store.table('resources').count()).toBeLessThan(uris.length);
+
+    // a fn saved now (the shop's contract coming in) is found by the next search, by its words
+    await catalog.importManifest(await manifestFor(shop));
+    const hybrid = new HybridSearch({ vectors: store.vectors, text: store.text }, { FNLOOM_SEARCH_RRF_K: 60, FNLOOM_SEARCH_DEPTH: 4 });
+    const search = new IndexSearch({ store, hybrid, embedders, batcher, log, document: DOCUMENT, overfetch: 3, embedWait: 50, fresh: () => indexer.fresh(), freshWait: 5_000 });
+    const hits = await search.search({ text: 'sku', kinds: ['fn'], limit: 5 });
+    expect(hits.map((hit) => hit.key)).toContain('shop/get');
+    expect(hits.find((hit) => hit.key === 'shop/get')?.matched).toBe('words');
+    // the resources are still waiting behind the embedder
+    expect(await store.table('resources').count()).toBeLessThan(uris.length);
+  });
 });
 
 describe('resources', () => {
