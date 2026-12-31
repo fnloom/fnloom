@@ -96,7 +96,9 @@ export default feature({
     await settle(page);
     await ctx.shot('filters');
 
-    await open(ctx, '/admin/systems/fs/graph', tid('graph-canvas'));
+    // fs's own context alone passes the page's 200-node cap, which keeps its own nodes before what they reference: its
+    // fns and types, with the hub's they reference
+    await open(ctx, '/admin/systems/fs/graph?q=nodeKind%3Afn%2Ctype', tid('graph-canvas'));
     const own = await drawn(page);
     check(own.some((node) => node.classes.includes('external')), "a system's graph greys what it references elsewhere");
     await settle(page);

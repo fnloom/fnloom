@@ -60,25 +60,25 @@ export function rollup(tasks: readonly RollupTask[], children: ReadonlyMap<strin
     const task = byId.get(id);
     if (task === undefined || visiting.has(id)) { return undefined; }
     visiting.add(id);
-    const kids = (children.get(id) ?? []).flatMap((child) => {
+    const subs = (children.get(id) ?? []).flatMap((child) => {
       const rolled = roll(child);
       const childTask = byId.get(child);
       return rolled === undefined || childTask === undefined || childTask.state === 'cancelled' ? [] : [rolled];
     });
     visiting.delete(id);
     let rolled: Rolled;
-    if (kids.length === 0) {
+    if (subs.length === 0) {
       const counts = task.state === 'cancelled' ? { done: 0, total: 0 } : { done: task.state === 'done' ? 1 : 0, total: 1 };
       rolled = { progress: ownProgress(task, now), estimate: task.estimate, actual: task.actual, ...counts };
     } else {
-      const known = kids.flatMap((kid) => (kid.estimate === undefined || kid.estimate <= 0 ? [] : [kid.estimate]));
+      const known = subs.flatMap((sub) => (sub.estimate === undefined || sub.estimate <= 0 ? [] : [sub.estimate]));
       const usual = known.length === 0 ? 1 : known.reduce((a, b) => a + b, 0) / known.length;
-      const weights = kids.map((kid) => (kid.estimate === undefined || kid.estimate <= 0 ? usual : kid.estimate));
+      const weights = subs.map((sub) => (sub.estimate === undefined || sub.estimate <= 0 ? usual : sub.estimate));
       const weight = weights.reduce((a, b) => a + b, 0);
-      const progress = task.state === 'done' ? 1 : kids.reduce((sum, kid, i) => sum + kid.progress * (weights[i] ?? 0), 0) / weight;
-      const estimate = kids.reduce<number | undefined>((sum, kid) => add(sum, kid.estimate), undefined) ?? task.estimate;
-      const actual = kids.reduce<number | undefined>((sum, kid) => add(sum, kid.actual), task.actual);
-      rolled = { progress, estimate, actual, done: kids.reduce((n, kid) => n + kid.done, 0), total: kids.reduce((n, kid) => n + kid.total, 0) };
+      const progress = task.state === 'done' ? 1 : subs.reduce((sum, sub, i) => sum + sub.progress * (weights[i] ?? 0), 0) / weight;
+      const estimate = subs.reduce<number | undefined>((sum, sub) => add(sum, sub.estimate), undefined) ?? task.estimate;
+      const actual = subs.reduce<number | undefined>((sum, sub) => add(sum, sub.actual), task.actual);
+      rolled = { progress, estimate, actual, done: subs.reduce((n, sub) => n + sub.done, 0), total: subs.reduce((n, sub) => n + sub.total, 0) };
     }
     out.set(id, rolled);
     return rolled;

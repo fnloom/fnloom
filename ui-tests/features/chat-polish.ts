@@ -4,7 +4,7 @@
  * field's label line, not beside the hint.
  */
 import type { Page } from 'puppeteer';
-import { check, feature, find, hasListColumn, openSession, settle, tid, type FeatureContext } from '../kit.ts';
+import { check, feature, find, hasListColumn, openSession, openSettingsSection, settle, tid, type FeatureContext } from '../kit.ts';
 
 /** Words in the composer's meta row that are cut short (their text wider than their box). */
 function clipped(page: Page): Promise<string[]> {
@@ -42,6 +42,7 @@ export default feature({
     await ctx.shot('status-row');
 
     await openSettings(ctx);
+    await openSettingsSection(page, 'compaction');
     const unit = await find(page, 'compaction-size-unit');
     await unit.scrollIntoView();
     await settle(page, 400);

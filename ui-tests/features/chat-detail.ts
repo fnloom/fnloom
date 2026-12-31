@@ -6,7 +6,7 @@
  * route helpers" chat), or a real stack with such a chat.
  */
 import { CHAT_DETAILS, type ChatDetail } from '@fnloom/core';
-import { check, compose, feature, find, hasListColumn, newChat, open, sendComposer, settle, tid, type FeatureContext } from '../kit.ts';
+import { check, compose, feature, find, hasListColumn, isPhone, newChat, open, sendComposer, settle, tid, type FeatureContext } from '../kit.ts';
 
 /** The chat the mock hub seeds for the Detail levels (`MockChat.#seedDetail`). */
 const DETAIL_CHAT = 'Rename the route helpers';
@@ -64,14 +64,22 @@ export default feature({
       await ctx.shot(`level-${detail}`);
     }
 
-    // Dense opened: the grouped view with reasoning under the line, remembered across a reload
+    // Dense opened: the grouped view with reasoning under the line, remembered across a reload; on a phone the line
+    // opens the answer's calls in a bottom sheet instead (0aaab4ce)
     await page.click(tid('dense-line'));
     await settle(page, 500);
-    check(await page.$(tid('run-group')) !== null, 'the opened dense line shows the grouped view');
-    await ctx.shot('dense-opened');
-    await page.reload({ waitUntil: 'networkidle0' });
-    await showAnswer(ctx);
-    check(await page.$eval(tid('dense-line'), (el) => el.getAttribute('aria-expanded')) === 'true', 'an opened dense answer stays open after a reload');
+    if (isPhone(ctx)) {
+      check(await page.$(`${tid('dense-sheet')} ${tid('run-card')}`) !== null, 'on a phone the opened dense line shows its calls in a sheet');
+      await ctx.shot('dense-opened');
+      await page.click(tid('sheet-close'));
+      await settle(page, 400);
+    } else {
+      check(await page.$(tid('run-group')) !== null, 'the opened dense line shows the grouped view');
+      await ctx.shot('dense-opened');
+      await page.reload({ waitUntil: 'networkidle0' });
+      await showAnswer(ctx);
+      check(await page.$eval(tid('dense-line'), (el) => el.getAttribute('aria-expanded')) === 'true', 'an opened dense answer stays open after a reload');
+    }
 
     // what went to the model with the person's message
     const hidden = await find(page, 'added-for-model');

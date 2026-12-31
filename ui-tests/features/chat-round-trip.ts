@@ -28,7 +28,7 @@ async function opened(ctx: FeatureContext, session: SessionId): Promise<string> 
 }
 
 export default feature({
-  id: 'chat-round-trip', ref: 'Phil 2026-12-30: an export imports back 100% the same', title: 'A chat exported as fnloom JSON imports back looking the same', viewports: ['desktop', 'phone'],
+  id: 'chat-round-trip', ref: 'chat transfer 2026-12-30: an export imports back the same', title: 'A chat exported as fnloom JSON imports back looking the same', viewports: ['desktop', 'phone'],
   mockOnly: 'the mock holds the chat it exports; on a real hub the round trip is the e2e and unit tests\' (chat-transfer)',
   async run(ctx) {
     const { page, api } = ctx;

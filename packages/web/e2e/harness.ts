@@ -121,7 +121,16 @@ export async function layoutProblems(page: Page): Promise<LayoutProblem[]> {
       const box = hit === null ? null : pinnedBox(hit);
       return box !== null && box.contains(a) !== box.contains(b);
     };
+    /** Whether a closed `<details>` folds the element away (its summary shows; the rest still has a box in Chrome, unpainted). */
+    const folded = (el: Element): boolean => {
+      for (let at: Element | null = el; at !== null && at !== document.body; at = at.parentElement) {
+        const details: HTMLElement | null = at.parentElement;
+        if (details instanceof HTMLDetailsElement && !details.open && !(at instanceof HTMLElement && at.tagName === 'SUMMARY' && at === details.querySelector(':scope > summary'))) { return true; }
+      }
+      return false;
+    };
     const controls = Array.from(document.querySelectorAll('button, a, input, textarea, select, [role="button"]')).filter((el) => {
+      if (folded(el)) { return false; }
       const r = el.getBoundingClientRect();
       const visible = shown(el);
       const style = getComputedStyle(el);

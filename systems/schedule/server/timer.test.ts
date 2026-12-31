@@ -213,7 +213,8 @@ describe('the schedule timer', () => {
       title: 'Orders report missed 2 runs', body: 'It couldn\'t start in time for 2 runs, the last on Tue, Dec 1 9:00 am.', tone: 'info',
       link: { page: { system: 'schedule', segment: 'item', path: ['orders_report'], query: { firing: '2026-12-01T09:00' } } },
     });
-    expect(s.firings().map((f) => [f.value['status'], f.value['notified']])).toEqual([['missed', true], ['missed', true]]);
+    // the notice goes out first, then each firing is marked told: under load the marks land after the notice
+    await vi.waitFor(() => { expect(s.firings().map((f) => [f.value['status'], f.value['notified']])).toEqual([['missed', true], ['missed', true]]); });
   });
 
   it('skips a firing due while the last one still runs, recorded and never told', async () => {

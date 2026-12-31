@@ -69,12 +69,12 @@ export default feature({
       await settle(page, 300);
       const unset = await count(page, 'role-unset');
       check(unset > 0, 'the roles with no model are marked');
-      const firstUnset = await page.$eval(`${tid('roles')} [data-role]`, (row) => row.getAttribute('data-unset'));
+      const firstUnset = await page.$eval(`${tid('roles')} [data-role]:not(${tid('role-pitch')})`, (row) => row.getAttribute('data-unset'));
       check(firstUnset === 'true', 'the roles with no model are listed first');
       await shot('roles');
       await page.click(tid('roles-unset-show'));
       await settle(page, 300);
-      check(await page.$$eval(`${tid('roles')} [data-role]`, (rows) => rows.length) === unset, 'Show only these lists only the roles with no model');
+      check(await page.$$eval(`${tid('roles')} [data-role]:not(${tid('role-pitch')})`, (rows) => rows.length) === unset, 'Show only these lists only the roles with no model');
       await shot('roles-not-set');
       await page.click(`${tid('roles')} ${tid('role-choose')}`);
       await find(page, 'role-form');

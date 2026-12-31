@@ -7,9 +7,15 @@
 import type { Page } from 'puppeteer';
 import { check, feature, open, settle, tid } from '../kit.ts';
 
-/** The index of the gallery's result drawn by `family`'s chart. */
-function chartIndex(page: Page, family: string): Promise<number> {
-  return page.evaluate((name) => [...document.querySelectorAll('[data-testid="result-view"]')].findIndex((view) => view.querySelector(`[data-testid="chart-visual"][data-family="${name}"]`) !== null), family);
+/**
+ * The index of the gallery's result `id` (its card says `family: <id>`), drawn as a chart. By id, not by the chart's
+ * family: the tasks system's network (`task-network`, whose nodes open their task) is a network too.
+ */
+function chartIndex(page: Page, id: string): Promise<number> {
+  return page.evaluate((name) => [...document.querySelectorAll('[data-testid="result-view"]')].findIndex((view) => {
+    const card = view.closest('[data-testid="run-card"]') ?? view;
+    return view.querySelector('[data-testid="chart-visual"]') !== null && new RegExp(`family:\\s*${name}(?![a-z-])`).test(card.textContent);
+  }), id);
 }
 
 /** Scroll the `index`th result view to the top of the screen, clear of the header. */
@@ -66,10 +72,9 @@ export default feature({
 
     // a result its query can't drill into: its marks don't point, and a click opens nothing
     const network = await chartIndex(page, 'network');
-    if (network >= 0) {
-      await bringUp(page, network);
-      check(!await clickMark(page, network), 'a result that cannot be drilled has no mark that points');
-    }
+    check(network >= 0, 'the gallery has its plain network');
+    await bringUp(page, network);
+    check(!await clickMark(page, network), 'a result that cannot be drilled has no mark that points');
 
     const bars = await chartIndex(page, 'category');
     check(bars >= 0, 'the gallery has a bar chart');

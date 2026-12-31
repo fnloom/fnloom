@@ -51,7 +51,7 @@ import { fsAuthoringGraph } from './fsGraph.ts';
 import { contextFolderSamples, FS_CLIENT, HOSTED_RANDOM, MOCK_CLIENTS, MockExplorer, systemPartsOf, WIDGETS_CLIENT } from './mockBuild6.ts';
 import { DATABASE_CONFIG_TYPE, SHOP_CONFIG, shopFns, shopTypes } from './mockDatabase.ts';
 import { drillRead } from './mockDrill.ts';
-import { recordsQueryRead } from './mockRecordsQuery.ts';
+import { recordsQueryRead, recordsQueryRunOutput } from './mockRecordsQuery.ts';
 import { withOpenable } from './mockOpenable.ts';
 import { fakeAdminApi, systemCounts, systemView } from '../src/admin/test/fakes.ts';
 import { instanceView } from '../src/admin/test/build2.ts';
@@ -716,6 +716,9 @@ export function mockHub(options: MockHubOptions): MockHub {
         if (io.data.fn === 'hub/plan_knob') return chat.personRun(io.data.fn, io.data.args, Json.parse(plans.knob(PlanKnobArgs.parse(io.data.args), owner())));
         // a tasks page's change (a move, a claim, a field changed in place): the sample project takes it, as by `invoke`
         if (io.data.fn.startsWith('tasks/')) { options.pages?.invoked?.(io.data.fn, io.data.args); return chat.personRun(io.data.fn, io.data.args, null); }
+        // the Data page's ask in words, its Save as widget and a type's generated fns: the hub data query double
+        const asked = recordsQueryRunOutput(io.data.fn, io.data.args);
+        if (asked !== undefined) return chat.personRun(io.data.fn, io.data.args, asked);
         if (io.data.fn !== 'hub/plan_approve') return generated.startRun(io);
         const result = plans.approve(PlanApproveArgs.parse(io.data.args), owner());
         return chat.personRun(io.data.fn, io.data.args, Json.parse(result));

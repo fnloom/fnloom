@@ -8,7 +8,8 @@ export default feature({
     await open(ctx, '/admin/models', 'main');
     await ctx.shot('providers');
     await open(ctx, '/admin/models/models', 'main');
-    await page.waitForFunction(() => (document.querySelector('main')?.textContent ?? '').includes(':free'), { timeout: 15_000 });
+    // the hub lists the models, a page at a time (6a17ed76): the tab shows its first rows
+    await find(page, 'model-row');
     check(new URL(page.url()).pathname.endsWith('/models'), 'the tab keeps its URL');
     await ctx.shot('models');
     await open(ctx, '/admin/models/categories', 'main');

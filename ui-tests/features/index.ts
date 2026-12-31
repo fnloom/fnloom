@@ -145,5 +145,6 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, sourceInstances, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, recordsQuery, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill, saveWidget,
-  schedulePages, ollamaPage, tasksPages, eventsPages, webhooks, security, systemStorage, contextReview, contextTabs, scrollStrip, backups, contextPlans, planResearch, planStaged, planKnobs, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
+  // plan-knobs before plan-staged: approving every staged item (plan-staged) leaves the mock's plan with none to compare
+  schedulePages, ollamaPage, tasksPages, eventsPages, webhooks, security, systemStorage, contextReview, contextTabs, scrollStrip, backups, contextPlans, planResearch, planKnobs, planStaged, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow, adminBatch1216,
 ];

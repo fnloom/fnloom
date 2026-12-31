@@ -210,6 +210,19 @@ export const isTouch = (ctx: FeatureContext): boolean => VIEWPORTS[ctx.viewport]
 export const hasListColumn = (ctx: FeatureContext): boolean => !VIEWPORTS[ctx.viewport].compact && VIEWPORTS[ctx.viewport].width >= 1100;
 
 /**
+ * Open a section of the chat's settings (`look`, `model`, `compaction`, ...) when it is closed, as a person does with its
+ * toggle: the sections remember which are open, so one may start closed.
+ */
+export async function openSettingsSection(page: Page, section: string): Promise<void> {
+  const box = await find(page, `settings-section-${section}`);
+  if (await box.evaluate((el) => el.getAttribute('data-open')) !== 'true') {
+    await page.click(tid(`settings-toggle-${section}`));
+    await page.waitForSelector(`${tid(`settings-section-${section}`)}[data-open="true"]`);
+    await settle(page);
+  }
+}
+
+/**
  * Open a run's details from its card, as a person does: a tap on the card's line opens it (when closed), and its
  * Details link opens the run. `card` is the card's selector.
  */

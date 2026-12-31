@@ -91,11 +91,12 @@ export default feature({
     const diff = await find(page, 'attachment', 20_000);
     await diff.scrollIntoView();
     await settle(page, 600);
-    check(await page.$(tid('attachment-stats')) !== null, 'a diff starts collapsed to its counts for someone who never chose');
+    check(await page.$eval(`${tid('attachment')} ${tid('attachment-toggle')}`, (el) => el.getAttribute('aria-expanded')) === 'false' && await page.$(tid('attachment-stats')) !== null, 'a diff starts collapsed to its counts for someone who never chose');
     await ctx.shot('diff-default');
     await page.click(`${tid('attachment')} ${tid('attachment-toggle')}`);
     await settle(page, 600);
-    check(await page.$(tid('attachment-stats')) === null, 'a tap opens the diff');
+    // the head keeps the file and its counts open or closed (e0f6528c); the body comes and goes
+    check(await page.$eval(`${tid('attachment')} ${tid('attachment-toggle')}`, (el) => el.getAttribute('aria-expanded')) === 'true', 'a tap opens the diff');
     await ctx.shot('diff-open');
     await page.click(`${tid('attachment')} ${tid('attachment-toggle')}`);
     await settle(page, 600);
@@ -104,6 +105,7 @@ export default feature({
     await ctx.shot('diff-collapsed');
     await page.reload({ waitUntil: 'networkidle0' });
     await find(page, 'attachment-stats', 20_000);
+    check(await page.$eval(`${tid('attachment')} ${tid('attachment-toggle')}`, (el) => el.getAttribute('aria-expanded')) === 'false', 'the diff is still collapsed after a reload');
     await ctx.shot('diff-reloaded');
 
     // chat settings: how the chat looks, then "Summary only"

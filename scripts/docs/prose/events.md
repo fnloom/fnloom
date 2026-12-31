@@ -8,19 +8,19 @@ Declare each beside the fns, in the contract's `events`, with `event()`:
 import { event, g, system } from '@fnloom/sdk';
 
 const TaskMoved = g.obj({
-  task: g.field(g.text(), { docs: 'The task record id (chores/Task).' }),
+  task: g.field(g.text(), { docs: 'The task record id (board/Task).' }),
   name: g.field(g.text(), { docs: 'The task name when it moved.' }),
   to: g.field(g.enum(['open', 'active', 'done']), { docs: 'The state after.' }),
 });
 
-export const chores = system('chores', { description: 'Chores.', grants: { hub: ['events'] } }).with({
+export const board = system('board', { description: 'A task board.', grants: { hub: ['events'] } }).with({
   events: {
     'task.moved': event({
       description: 'A task moved to another state. Fires once per change, whoever made it.',
       title: 'Task "{{name}}" is now {{to}}',
       payload: TaskMoved,
-      subject: { record: 'chores/Task', field: 'task' },
-      audience: { record: { type: 'chores/Task', field: 'task' } },
+      subject: { record: 'board/Task', field: 'task' },
+      audience: { record: { type: 'board/Task', field: 'task' } },
       untrusted: ['name'],
       search: { text: ['name'], embed: true },
       sample: { task: 'rec_1', name: 'Water the plants', to: 'done' },
@@ -30,7 +30,7 @@ export const chores = system('chores', { description: 'Chores.', grants: { hub: 
 ```
 
 - **Names** are `<noun>.<past_verb>` in lower snake case (`task.moved`, `sync.pass_completed`); the hub knows it as
-  `chores/task.moved`. Names starting with a capital are the hub's own record events (`chores/Task.created`).
+  `board/task.moved`. Names starting with a capital are the hub's own record events (`board/Task.created`).
 - **The payload** is a `g.obj` whose fields carry `docs`, as fn args do. Ids and short summaries, never bodies or
   secrets (a field named like a key or password, or a vault type, is refused), at most 64 KB.
 - **The title** is a template over payload fields (`{{field}}`, one level of dots); the hub renders it.
@@ -59,8 +59,8 @@ The `events` grant lets a system emit. `ctx.emit` takes one of the contract's ow
 name, and its payload:
 
 ```ts
-if (ctx.events.on(chores.events['task.moved'])) {
-  await ctx.emit(chores.events['task.moved'], { task: task.id, name: task.name, to: 'done' });
+if (ctx.events.on(board.events['task.moved'])) {
+  await ctx.emit(board.events['task.moved'], { task: task.id, name: task.name, to: 'done' });
 }
 await ctx.emit('task.moved', { task: task.id, name: task.name, to: 'open' }, { dedupe: `${task.id}:open` });
 ```
@@ -100,7 +100,7 @@ event ref (heard as its name) or a kit's event (heard as its family, across syst
 ```ts
 .with({ listens: ['hub/run.settled', 'tasks/*', tasks.events['task.done'], mailEvents['mail.received']] })
 
-chores.implement({
+board.implement({
   on: {
     'tasks/task.done': async (event, ctx) => { event.payload?.name; },       // typed: { task, name } | undefined
     '*/mail.received': async (event, ctx) => { event.payload?.subject; },    // the family's type
@@ -126,7 +126,7 @@ it connects. `payloadOf(ref, event)` reads an `unknown` payload as one event's t
 ### Record events and the hub's own events
 
 Every stored type gets three events without declaring them: `<system>/<Type>.created`, `.updated` and `.removed`
-(`chores/Task.updated`). The hub writes each in the same transaction as the record, so the log never tells of a change
+(`board/Task.updated`). The hub writes each in the same transaction as the record, so the log never tells of a change
 that rolled back and never misses one that committed. The payload names the record (`type`, `id`, `title`, `version`,
 `owner`), who changed it (`by`, `bySystem`, `run`), and its value typed by the record's own type: `after` for a save,
 `before` for a removal, and for an update `changed` (the top-level fields that differ) with `before` holding only their
@@ -138,7 +138,7 @@ They start on, except for types synced from a service (their sync kit's events s
 marks `events: false` in `records`, for when its own declared events say what a change means:
 
 ```ts
-export const Task = type({ description: 'A chore.', shape: TaskShape, display: { label: 'Task', title: 'name' },
+export const Task = type({ description: 'A task on the board.', shape: TaskShape, display: { label: 'Task', title: 'name' },
   records: { shape: 'table', owner: 'shared', search: { text: ['name'] }, events: false } });
 ```
 
