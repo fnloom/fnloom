@@ -87,9 +87,10 @@ export interface IndexItem {
 /**
  * When an upsert resolves: once the items' vectors are stored too (`wait`), or once their words are, with the vectors
  * made in the background (`background`: a person waiting on a write doesn't wait on a busy embedder; search finds the
- * items by words at once and by meaning soon after).
+ * items by words at once and by meaning soon after). `soon` resolves with the words too, and starts their embedding at
+ * once rather than in a later catch-up (what a person or agent just saved: `catalog.changed`).
  */
-export type VectorTiming = 'wait' | 'background';
+export type VectorTiming = 'wait' | 'background' | 'soon';
 
 /** Keeps the index current: fns, context, types, sections and messages, re-embedded only when their text changes. */
 export interface Indexer {
@@ -110,6 +111,11 @@ export interface Indexer {
    * stop. The events module's: a personal event never reaches a cloud embedder unless the admin allows it.
    */
   screenWith?(screen: EmbedScreen): () => void;
+  /**
+   * Resolves once the fns, context and types the catalog changed before the call are in the full-text index (the
+   * catalog lane has caught up; their vectors may still be on their way). Search waits on it, briefly, before reading.
+   */
+  fresh?(): Promise<void>;
   /** How far embedding has got: text items waiting for a vector (asked of the database), a catch-up running or retrying, the last failure. */
   status(): Promise<IndexStatus>;
 }

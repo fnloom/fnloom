@@ -241,7 +241,9 @@ export function buildSystems(options: SystemsOptions) {
     retry: { first: settings.index.FNLOOM_INDEX_RETRY, most: settings.index.FNLOOM_INDEX_RETRY_MOST }, maxPicture: settings.index.FNLOOM_INDEX_IMAGE_MAX,
   });
   const hybrid = new HybridSearch({ vectors: store.vectors, text: store.text }, settings.search);
-  const search = new IndexSearch({ store, hybrid, embedders, batcher, log, document, overfetch: settings.index.FNLOOM_SEARCH_OVERFETCH, embedWait: settings.index.FNLOOM_SEARCH_EMBED_WAIT });
+  const search = new IndexSearch({ store, hybrid, embedders, batcher, log, document, overfetch: settings.index.FNLOOM_SEARCH_OVERFETCH, embedWait: settings.index.FNLOOM_SEARCH_EMBED_WAIT,
+    // a search after a save finds what was saved: the catalog lane has indexed it by words
+    fresh: () => indexer.fresh() });
   const suggest = new IndexSuggester({ store, catalog, search });
 
   const packages = new HubPackages({

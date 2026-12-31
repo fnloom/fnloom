@@ -11,6 +11,15 @@
  * (`readWith`): then the hub's own resources are indexed too, every resource is cut in its primary form (markdown for
  * a web page, tables for a spreadsheet), and the reader hears each section diff (snapshot context goes stale).
  *
+ * Its work runs in two lanes, each one task at a time. The catalog lane takes what a person or agent just made and
+ * will look for next (a saved query, a form or widget, a new fn version, a system's types and context: `catalog.changed`)
+ * and the start-up catch-ups of those items; it writes their words into the full-text index at once and starts their
+ * embedding without waiting for it (`vectors: 'soon'`), so it never waits behind the embedder. The background lane
+ * takes resources (a crawl of a root can queue thousands), backfills and pictures. The two touch different rows (fns,
+ * context and types against sections and resource pictures), and a vector is only saved for the text it was made of,
+ * so a saved fn is found by words in moments however long the background lane is (`fresh` waits for the catalog lane;
+ * search waits on it, briefly, before reading).
+ *
  * Store calls are synchronous SQLite work, so long loops (a backfill of thousands of items at startup) give way to
  * the event loop every `PACE_BUDGET` ms of work (`store/paced.ts`), and requests keep being answered meanwhile. Embedding goes a chunk at a
  * time, each chunk's vectors saved as it finishes: a failure keeps what was done, halves the chunk (a busy embedder
@@ -200,7 +209,12 @@ export function parseSectionIndexKey(key: string): { uri: string; section: strin
 /** Keeps the store's index current. */
 export class StoreIndexer implements Indexer {
   readonly #options: IndexerOptions;
+  /** The background lane: resources, crawls, backfills and pictures, one at a time. */
   readonly #serial = new Serial();
+  /** The catalog lane: fns, context and types as the catalog changes, ahead of (and beside) the background lane. */
+  readonly #catalog = new Serial();
+  /** The last catalog change's indexing (settled either way): what `fresh` waits for. */
+  #lastChange: Promise<unknown> = Promise.resolve();
   /** Embedding, one call of `#embed` at a time. */
   readonly #embedding = new Serial();
   #reader: IndexReader | undefined;
@@ -274,9 +288,10 @@ export class StoreIndexer implements Indexer {
         // ones whose availability or description changed (a system connecting or leaving re-checks every fn that
         // needs it): those fns alone are looked at, a hash check each, not every item of every system they belong to
         const systems = new Set<string>([...added, ...removed, ...(updated ?? [])].map((name) => splitName(name).system));
-        for (const system of systems) { this.#queue('index.reindex', () => this.reindexSystem(SystemName.parse(system))); }
+        // in the catalog lane: what was just saved is searched for next, so it never waits behind a crawl's resources
+        for (const system of systems) { this.#change('index.reindex', () => this.#reindexSystem(SystemName.parse(system), 'soon')); }
         const others = fns.filter((fn) => !systems.has(fn.system));
-        if (others.length > 0) { this.#queue('index.fns', () => this.upsert(others.map((fn) => fnItem(fn.name, fn.decl, fn.system)))); }
+        if (others.length > 0) { this.#change('index.fns', () => this.upsert(others.map((fn) => fnItem(fn.name, fn.decl, fn.system)), { vectors: 'soon' })); }
       }),
       bus.subscribe('resources.changed', ({ changes }) => {
         for (const change of changes) {
@@ -295,11 +310,11 @@ export class StoreIndexer implements Indexer {
     this.#followBuild();
     // what the catalog took in before the indexer followed the bus (the hub's own contract, imported at boot; a hub
     // upgraded with new fns) is indexed now: unchanged items keep their rows, so this costs a hash check each
-    this.#queue('index.reindex', () => this.reindexKnown());
+    this.#queue('index.reindex', () => this.#reindexKnown('soon'), 'catalog');
     // embedders that connected before the indexer started are caught up too
     this.#followImages();
     if (embedders.active() !== undefined) { this.#queue('index.backfill', () => this.backfill()); }
-    this.#queue('index.sections', () => this.catchUpSections());
+    this.#queue('index.sections', () => this.catchUpSections(), 'catalog');
     log.debug('index.started', {});
     return () => {
       for (const stop of stops) { stop(); }
@@ -361,9 +376,20 @@ export class StoreIndexer implements Indexer {
     return this.#reader === undefined ? this.#options.router.text(uri) : this.#reader.primary(uri);
   }
 
-  /** Resolves once everything queued so far has run. */
-  idle(): Promise<void> {
-    return this.#serial.run(() => Promise.resolve());
+  /** Resolves once everything queued so far has run, in both lanes, with the embedding it started. */
+  async idle(): Promise<void> {
+    await this.#catalog.run(() => Promise.resolve());
+    await this.#serial.run(() => Promise.resolve());
+    await this.#embedding.run(() => Promise.resolve());
+  }
+
+  /**
+   * Resolves once every fn, context item and type the catalog changed before this call is in the full-text index (its
+   * vector may still be on its way): the catalog lane has run the last change's indexing. A search waits on it, so
+   * neither the background lane nor a start-up catch-up with no change behind it is waited for.
+   */
+  async fresh(): Promise<void> {
+    await this.#lastChange;
   }
 
   async upsert(given: readonly IndexItem[], options: { readonly vectors?: VectorTiming } = {}): Promise<void> {
@@ -424,6 +450,8 @@ export class StoreIndexer implements Indexer {
     // in the background the rows wait in the database: one catch-up soon embeds every row written meanwhile together
     // (many small writes become full chunks, as many at once as the embedder's pool takes)
     if (options.vectors === 'background') { if (waiting.length > 0) { this.#catchUpSoon(); } return; }
+    // soon: embedded now, beside whatever else is queued, without the caller waiting (a failure retries by backfill)
+    if (options.vectors === 'soon') { if (waiting.length > 0) { this.#embed(waiting).catch((error: unknown) => { this.#options.log.warn('index.embed.failed', { items: waiting.length, error: messageOf(error) }); }); } return; }
     await this.#embed(waiting);
   }
 
@@ -599,12 +627,20 @@ export class StoreIndexer implements Indexer {
    * Re-index every system the catalog knows: the hub's own and each one installed. A catalog change made before the
    * indexer followed the bus reached no one, so without this the hub's fns (imported at boot) were never found by words.
    */
-  async reindexKnown(): Promise<void> {
-    const systems = new Set<string>([HUB_SYSTEM, ...(await allRows(this.#options.store.table('systems'))).map((row) => row.name)]);
-    for (const system of systems) { await this.reindexSystem(SystemName.parse(system)); }
+  reindexKnown(): Promise<void> {
+    return this.#reindexKnown('wait');
   }
 
-  async reindexSystem(system: SystemName): Promise<void> {
+  async #reindexKnown(vectors: VectorTiming): Promise<void> {
+    const systems = new Set<string>([HUB_SYSTEM, ...(await allRows(this.#options.store.table('systems'))).map((row) => row.name)]);
+    for (const system of systems) { await this.#reindexSystem(SystemName.parse(system), vectors); }
+  }
+
+  reindexSystem(system: SystemName): Promise<void> {
+    return this.#reindexSystem(system, 'wait');
+  }
+
+  async #reindexSystem(system: SystemName, vectors: VectorTiming): Promise<void> {
     const { store, catalog } = this.#options;
     const document = this.#document();
     const items: IndexItem[] = [
@@ -612,7 +648,7 @@ export class StoreIndexer implements Indexer {
       ...(await allRows(store.table('context'), { where: { system } })).flatMap((c) => contextIndexItems(c.name, c.decl, system)),
       ...(await allRows(store.table('types'), { where: { system } })).map((t): IndexItem => ({ kind: 'type', key: t.name, text: typeText(t), system })),
     ];
-    await this.upsert(items);
+    await this.upsert(items, { vectors });
     const current = new Set(items.map((i) => compositeKey(i.kind, i.key)));
     for (const kind of CONTRACT_KINDS) {
       // the system's rows of this kind, keys alone (the text is never read): those no longer in its contract go
@@ -1043,8 +1079,19 @@ export class StoreIndexer implements Indexer {
     await store.table('resources').remove(uri);
   }
 
-  #queue(key: string, task: () => Promise<unknown>): void {
+  /** Queue a task in a lane; the promise settles (never rejects) once it has run. */
+  #run(key: string, task: () => Promise<unknown>, lane: 'catalog' | 'background'): Promise<void> {
     // named, so a hold of the hub's loop while it runs says which indexing it was
-    this.#serial.run(() => during(key, task)).catch((error: unknown) => { this.#options.log.warn(`${key}.failed`, { error: messageOf(error) }); });
+    return (lane === 'catalog' ? this.#catalog : this.#serial).run(() => during(key, task)).then(() => undefined, (error: unknown) => { this.#options.log.warn(`${key}.failed`, { error: messageOf(error) }); });
+  }
+
+  /** Queue a task in a lane (the background one unless said). */
+  #queue(key: string, task: () => Promise<unknown>, lane: 'catalog' | 'background' = 'background'): void {
+    void this.#run(key, task, lane);
+  }
+
+  /** Queue the indexing of a catalog change in the catalog lane: `fresh` waits for it. */
+  #change(key: string, task: () => Promise<unknown>): void {
+    this.#lastChange = this.#run(key, task, 'catalog');
   }
 }
