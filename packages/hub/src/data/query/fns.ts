@@ -572,9 +572,15 @@ export class DataQueryFns {
       describeTypes: (names, fields) => query.typesText(source, names, fields),
       findSaved: async (text) => {
         const page = await this.#deps.fns().search.search({ text, kinds: [DATA_QUERY_KIND], items: ['fn'], available: false, limit: 6 }, { actor: asker.actor, access: asker.access, forModel: true, ...(asker.run === undefined ? {} : { run: asker.run }) });
-        const hits = page.items.flatMap((hit) => (hit.item === 'fn' ? [{ name: hit.name, ...(hit.signature === undefined ? {} : { signature: hit.signature }), description: hit.description }] : []));
-        // only this source's saved queries
-        return hits.filter((hit) => splitName(QualifiedName.parse(hit.name)).local.startsWith(localPrefix(source)));
+        const hits = page.items.flatMap((hit) => (hit.item === 'fn' ? [{ name: QualifiedName.parse(hit.name), description: hit.description }] : []));
+        // only this source's saved queries, each with its args alone: every saved query returns the same result table,
+        // and its full return type (over a thousand characters) buried the description the agent matches the request on
+        const ours = hits.filter((hit) => splitName(hit.name).local.startsWith(localPrefix(source)));
+        const catalog = this.#deps.catalog();
+        return Promise.all(ours.map(async (hit) => {
+          const decl = (await catalog.fn(hit.name))?.decl;
+          return { name: hit.name, description: hit.description, ...(decl === undefined ? {} : { signature: signatureOf(hit.name, decl.args) }) };
+        }));
       },
       saved: async (fn) => {
         const saved = await this.saved(fn, asker);
