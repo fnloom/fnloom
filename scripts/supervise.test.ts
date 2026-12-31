@@ -34,6 +34,39 @@ describe('the dev supervisor', () => {
     await supervisor.stop();
   });
 
+  it('gives a process that is still starting its patience before its misses count, and only until it first answers', async () => {
+    vi.useFakeTimers();
+    const log = join(mkdtempSync(join(tmpdir(), 'supervise-')), 'crashes.log');
+    let answer = false;
+    const fake = fakeProcess(() => answer);
+    // a slow first start (a hub with an extension on a cold cache): silent for longer than every x misses, within patience
+    const supervisor = new Supervisor(fake.target, { delay: 10, every: 100, misses: 3, patience: 1_000, log });
+    await vi.advanceTimersByTimeAsync(950);
+    expect(fake.started).toBe(1);
+    expect(existsSync(log)).toBe(false);
+    answer = true;
+    await vi.advanceTimersByTimeAsync(100);
+    // once it has answered, silence counts at once: patience was only for the start
+    answer = false;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fake.started).toBe(2);
+    expect(readFileSync(log, 'utf8')).toContain('did not answer for 3 checks in a row');
+    // the restarted process gets its patience again
+    await vi.advanceTimersByTimeAsync(800);
+    expect(fake.started).toBe(2);
+    await supervisor.stop();
+  });
+
+  it('restarts a process that never answers once its patience has run out', async () => {
+    vi.useFakeTimers();
+    const log = join(mkdtempSync(join(tmpdir(), 'supervise-')), 'crashes.log');
+    const fake = fakeProcess(() => false);
+    const supervisor = new Supervisor(fake.target, { delay: 10, every: 100, misses: 3, patience: 1_000, log });
+    await vi.advanceTimersByTimeAsync(1_250);
+    expect(fake.started).toBe(2);
+    await supervisor.stop();
+  });
+
   it('counts no miss while it can’t be told (the hub a system links to isn’t answering)', async () => {
     vi.useFakeTimers();
     const log = join(mkdtempSync(join(tmpdir(), 'supervise-')), 'crashes.log');
