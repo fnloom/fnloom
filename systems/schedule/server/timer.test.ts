@@ -458,7 +458,8 @@ describe('across a restart', () => {
       ['2026-11-30T09:00', 'missed', 'It couldn\'t start on time (Mon, Nov 30 9:00 am), and missed runs don\'t run late.'],
       ['2026-12-01T09:00', 'missed', 'It couldn\'t start on time (Tue, Dec 1 9:00 am), and missed runs don\'t run late.'],
     ]);
-    expect((await s.timer.store.schedule('schedule/orders_report'))?.plannedAt).toBe(MON_9 + 2 * 24 * HOUR);
+    // the notice goes out before the next firing is planned: wait for the plan rather than read it at once
+    await vi.waitFor(async () => { expect((await s.timer.store.schedule('schedule/orders_report'))?.plannedAt).toBe(MON_9 + 2 * 24 * HOUR); });
     s.clock.set(MON_9 + 2 * 24 * HOUR + 1_000);
     await vi.waitFor(() => { expect(s.kit.hub.starts).toHaveLength(1); });
     expect(s.kit.hub.starts[0]?.args).toEqual({ at: iso(MON_9 + 2 * 24 * HOUR) });
@@ -495,7 +496,9 @@ describe('the start gate', () => {
     expect(s.firings()).toHaveLength(0);
     down = false;
     s.clock.set(MON_9 + 2_000);
-    await vi.waitFor(() => { expect(s.kit.hub.starts).toHaveLength(2); });
+    // the work queue tries again after SCHEDULE_RETRY of real time, which a loaded machine can stretch past waitFor's
+    // default second; the wait ends as soon as the second start is there
+    await vi.waitFor(() => { expect(s.kit.hub.starts).toHaveLength(2); }, { timeout: 15_000 });
     expect(new Set(s.kit.hub.starts.map((start) => start.key))).toEqual(new Set([`schedule:schedule/orders_report@${String(MON_9)}`]));
     await s.runStarted(1);
     expect(s.firings().map((f) => [f.value.status, f.value.summary])).toEqual([['ran', '12 orders on 2026-11-30']]);
@@ -513,12 +516,12 @@ describe('a start the hub ends at once (live run, slice 9)', () => {
       s.kit.hub.startedRuns.set(start.key, { run: RunId.parse('run_refused1'), turn: TurnId.parse('trn_refused1'), status: 'invalid-input' });
     };
     s.clock.set(MON_9 + 1_000);
-    await vi.waitFor(() => { expect(s.firings()).toHaveLength(1); });
-    expect(s.firings()[0]?.value).toMatchObject({ status: 'failed', run: 'run_refused1', summary: 'The hub refused the args it was started with, so it never ran.' });
+    await vi.waitFor(() => { expect(s.firings()[0]?.value).toMatchObject({ status: 'failed', run: 'run_refused1', summary: 'The hub refused the args it was started with, so it never ran.' }); });
+    expect(s.firings()).toHaveLength(1);
     await vi.waitFor(() => { expect(s.kit.hub.ownerNotices).toHaveLength(1); });
     expect(s.kit.hub.ownerNotices[0]?.notice).toMatchObject({ title: 'Orders report failed', tone: 'failed' });
-    // the next Monday is planned as before
-    expect((await s.timer.store.schedule('schedule/orders_report'))?.plannedAt).toBe(MON_9 + 7 * 24 * HOUR);
+    // the next Monday is planned as before (after the notice, so waited for)
+    await vi.waitFor(async () => { expect((await s.timer.store.schedule('schedule/orders_report'))?.plannedAt).toBe(MON_9 + 7 * 24 * HOUR); });
   });
 });
 
