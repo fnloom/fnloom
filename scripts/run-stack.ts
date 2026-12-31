@@ -103,7 +103,8 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
     timeout: settings.FNLOOM_DEV_START_TIMEOUT,
     // fnloom start runs the hub so an update can replace it in place
     ...(mode.name === 'start' ? { updates: { version: HUB_INFO.version } } : {}),
-    restart: { delay: settings.FNLOOM_DEV_RESTART_DELAY, every: settings.FNLOOM_DEV_CHECK_EVERY, misses: settings.FNLOOM_DEV_CHECK_MISSES },
+    // a process starting is given the start timeout to answer first, so a slow start isn't killed mid-boot
+    restart: { delay: settings.FNLOOM_DEV_RESTART_DELAY, every: settings.FNLOOM_DEV_CHECK_EVERY, misses: settings.FNLOOM_DEV_CHECK_MISSES, patience: settings.FNLOOM_DEV_START_TIMEOUT },
     // the hub's local pool: on by default (2 workers, 1 on a machine with 4 cores or fewer); FNLOOM_WORKERS=off runs none
     workers: { count: settings.FNLOOM_WORKERS === 'off' ? 0 : settings.FNLOOM_WORKERS_LOCAL, memoryMb: settings.FNLOOM_WORKER_MEMORY, recycle: settings.FNLOOM_WORKER_RECYCLE, sandbox: settings.FNLOOM_WORKER_SANDBOX === 'on' },
     // worker replicas of premade systems (FNLOOM_SYSTEM_REPLICAS, `web=2`)

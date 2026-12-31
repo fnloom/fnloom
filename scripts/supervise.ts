@@ -14,6 +14,12 @@ export interface SuperviseOptions {
   readonly every: number;
   /** Restart after this many checks in a row that it didn't answer. */
   readonly misses: number;
+  /**
+   * How long a process just (re)started may take to answer for the first time before its misses count (ms; the start
+   * timeout, `FNLOOM_DEV_START_TIMEOUT`). Without it a slow first start (a cold tsx cache, an extension, a busy
+   * machine) is killed mid-boot after `every` x `misses` and started again, and the stack's wait for it runs out.
+   */
+  readonly patience?: number;
   /** The crash log (`<data>/logs/crashes.log`). */
   readonly log: string;
 }
@@ -48,6 +54,9 @@ export class Supervisor<C> {
   #stopped = false;
   #missed = 0;
   #restarting = false;
+  /** When the current process started, and whether it has answered since: until it has, `patience` holds its misses. */
+  #startedAt = 0;
+  #answered = false;
   readonly #timer: ReturnType<typeof setInterval>;
 
   constructor(target: SupervisedProcess<C>, options: SuperviseOptions) {
@@ -75,6 +84,8 @@ export class Supervisor<C> {
 
   #run(): C {
     const child = this.#target.start();
+    this.#startedAt = Date.now();
+    this.#answered = false;
     void this.#target.exited(child).then((code) => {
       if (!this.#stopped && child === this.#child) { void this.#restart(`it exited with code ${String(code)}`); }
     });
@@ -85,6 +96,9 @@ export class Supervisor<C> {
     if (this.#stopped || this.#restarting) { return; }
     const alive = await this.#target.alive().catch(() => false);
     if (alive === undefined) { return; }
+    if (alive) { this.#answered = true; }
+    // still starting: not answering yet is no miss until the start has had its time
+    if (!alive && !this.#answered && Date.now() - this.#startedAt < (this.#options.patience ?? 0)) { return; }
     this.#missed = alive ? 0 : this.#missed + 1;
     if (this.#missed >= this.#options.misses) { await this.#restart(`it did not answer for ${String(this.#missed)} checks in a row`); }
   }
