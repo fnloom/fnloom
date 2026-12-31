@@ -59,7 +59,8 @@ export default feature({
     await settle(page);
     await ctx.shot('item');
 
-    await open(ctx, '/admin/models/models', tid('models'));
+    // the hub lists the models a page at a time (6a17ed76): the ones a role uses, so their badges are in view
+    await open(ctx, `/admin/models/models?q=${encodeURIComponent('inRole:yes')}`, tid('models'));
     await page.waitForSelector(tid('model-role'), { timeout: 10_000 });
     await settle(page);
     await ctx.shot('models');

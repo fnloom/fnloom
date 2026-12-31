@@ -7,7 +7,7 @@
  * can only be checked rendered; the behaviour itself is covered by component tests. Against the mock hub's samples.
  */
 import type { Page } from 'puppeteer';
-import { check, feature, inEachScheme, open, settle, tid } from '../kit.ts';
+import { check, feature, find, inEachScheme, open, settle, tid } from '../kit.ts';
 
 /** Whether the page scrolls sideways (it never should). */
 function scrollsSideways(page: Page): Promise<boolean> {
@@ -30,7 +30,8 @@ export default feature({
 
     // a saved widget's fn (a pill) opens the fn modal; Open page goes to its fn page: its latest run drawn as the widget
     await page.click(`${tid('widget-row')} ${tid('fn-pill')}`);
-    await page.click(tid('fn-open-page'));
+    // the fn modal is one of the app's async parts: wait for it to draw
+    await (await find(page, 'fn-open-page')).click();
     await page.waitForSelector(tid('fn-widget'));
     await settle(page);
     check(!await scrollsSideways(page), 'the fn page with its widget fits the screen');

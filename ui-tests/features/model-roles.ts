@@ -14,7 +14,7 @@ export default feature({
     try {
       await inEachScheme(ctx, async (shot) => {
         await open(ctx, '/admin/models/roles', tid('roles'));
-        check(await page.$$eval(`${tid('roles')} [data-role]`, (rows) => rows.length) === MODEL_ROLES.length, 'the roles tab lists every role');
+        check(await page.$$eval(`${tid('roles')} [data-role]:not(${tid('role-pitch')})`, (rows) => rows.length) === MODEL_ROLES.length, 'the roles tab lists every role');
         await shot('roles');
         // the decision model for suggestions (build 3): its setting and a try-out
         await open(ctx, '/admin/models/roles?decision=1', tid('decision-form'));

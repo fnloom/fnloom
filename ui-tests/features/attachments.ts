@@ -26,7 +26,10 @@ export default feature({
       const card = await find(page, 'attachment', 30_000);
       const title = await card.evaluate((el) => el.textContent);
       check(title.includes('attachment-check.md'), `the attachment names the file it changed (saw "${title.slice(0, 80)}")`);
-      check(await page.$(`${tid('attachment')} ${tid('renderer')}, ${tid('attachment')} .peek`) !== null, 'the attachment draws through its renderer or shows its data');
+      // a diff starts folded to its file and counts for someone who never chose (5d888353): open it to see it drawn
+      if (await card.evaluate((el) => el.getAttribute('data-fold')) !== 'open') { await page.click(`${tid('attachment')} ${tid('attachment-toggle')}`); await settle(page); }
+      const body = ['renderer', 'plain-diff', 'attachment-data'].map((id) => `${tid('attachment')} ${tid(id)}`).join(', ');
+      check(await page.$(body) !== null, 'the attachment draws through its renderer or shows its data');
       await show(page, tid('attachment'));
       await settle(page);
       const cards = await page.$$eval(`[data-testid="run-card"][data-run="${write.run}"]`, (els) => els.length);

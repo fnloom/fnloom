@@ -1,7 +1,7 @@
 /**
  * Live run status (chat-features 4.1, 4.3, 4.4, 6.1): a slow command run from its `!` form asks to confirm, then its
- * card shows progress and its latest output line while it runs, the status line sums up what is running, and the
- * card ends done.
+ * card shows progress and its latest output line while it runs (a run the person started waits on no agent, so no
+ * status line), and the card ends done.
  */
 import { check, compose, feature, find, newChat, settle, show, statusesSeen, tid, watchStatuses } from '../kit.ts';
 
@@ -45,8 +45,8 @@ export default feature({
     }, { timeout: 20_000 });
     await show(page, '[data-testid="run-card"][data-status="running"]');
     check(await page.$(`[data-testid="run-card"][data-status="running"] ${tid('run-progress')}`) !== null, 'a running card shows its progress');
-    const line = await page.$eval(tid('status-line'), (el) => el.textContent.trim());
-    check(line.length > 0, 'the status line sums up the running run');
+    // a run the person started waits on no agent (5191eee7): its card says what it does, with no status line under it
+    check(await page.$(tid('status-line')) === null, 'the person\'s own run has no agent status line; its card shows it');
     await ctx.shot('running');
 
     await page.waitForSelector('[data-testid="run-card"][data-status="done"]', { timeout: 30_000 });

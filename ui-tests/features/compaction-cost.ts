@@ -3,7 +3,7 @@
  * cache lasts and offer "Always use compaction model for compaction" (Default, On, Off), which fits its row at every
  * width and can be saved.
  */
-import { check, feature, find, hasListColumn, openSession, settle, tid, type FeatureContext } from '../kit.ts';
+import { check, feature, find, hasListColumn, openSession, openSettingsSection, settle, tid, type FeatureContext } from '../kit.ts';
 
 /** Open the chat's settings, as a person does on this screen. */
 async function openSettings(ctx: FeatureContext): Promise<void> {
@@ -27,6 +27,7 @@ export default feature({
     const { page } = ctx;
     await openSession(ctx);
     await openSettings(ctx);
+    await openSettingsSection(page, 'compaction');
     const always = await find(page, 'session-compaction-settings-always');
     await always.scrollIntoView();
     await settle(page, 400);

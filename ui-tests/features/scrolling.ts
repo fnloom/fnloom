@@ -31,6 +31,12 @@ function expandAll(page: Page): Promise<void> {
 /** The scrolling checks proper, with `approver` answering each shell run's confirmation. */
 async function scroll(ctx: FeatureContext, approver: Approver, session: SessionId): Promise<void> {
   const { page } = ctx;
+  // a card of its own kind first: closing a card closes every card of its kind that has no choice of its own (the kind
+  // remembers it), so the card closed above the reader is the one read, not one of the shell runs
+  await approver.during((async () => {
+    const { run } = await ctx.api.hub.call('invoke', { session, fn: QualifiedName.parse('fs/read'), args: { path: 'README.md' }, client: clientInfo() });
+    await page.waitForSelector(`[data-testid="run-card"][data-run="${run}"][data-status="done"]`, { timeout: 60_000 });
+  })());
   for (let i = 0; i < 4; i++) { await runSeq(ctx, approver, session, 30); }
   await expandAll(page);
   await settle(page, 600);

@@ -31,10 +31,11 @@ export default feature({
     await settle(page);
     await shot('staged-runs');
 
-    // the Research form, from the Questions tab's footer
+    // the Research form, from the Questions tab's footer (the plan's card under the dialog has a Research button too)
     await page.click(tid('tab-questions'));
-    await find(page, 'plan-research');
-    await page.click(tid('plan-research'));
+    const researchButton = `${tid('plan-dialog')} ${tid('plan-research')}`;
+    await page.waitForSelector(researchButton);
+    await page.click(researchButton);
     await find(page, 'plan-research-form');
     await page.click(`${tid('plan-research-systems')} [role="radio"]:nth-child(2)`);
     await find(page, 'plan-research-system-list');
