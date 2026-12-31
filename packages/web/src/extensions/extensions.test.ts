@@ -450,7 +450,9 @@ describe('the app', () => {
       withNone.app.unmount();
       document.body.innerHTML = '';
     }
-  });
+  // ten whole-app mounts over five pages each loaded on first visit: 9 s on a cold local run, past the default 20 s on a
+  // fresh CI checkout with every core busy
+  }, 60_000);
 
   it('shows what an extension adds: a sidebar page, a Settings section, a People tab, an admin page and slot components', async () => {
     const { loader, router, extensions } = host({
