@@ -3,6 +3,17 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## 0.16.1 (2026-12-31)
+
+The Linux desktop app, which 0.16.0 couldn't build.
+
+### Fixes
+
+- **The Linux desktop app (AppImage and deb) is built again.** Its build in Docker installs the desktop app alone, and
+  since the app reads which fnloom a hub update installed through `@fnloom/hub/runtime`, it couldn't find that module.
+  The build now brings the workspace modules the app imports. 0.16.0 has no Linux desktop app and no Linux runtime
+  bundle; installed Linux hubs update straight to 0.16.1.
+
 ## 0.16.0 (2026-12-31)
 
 - **Fetching a URL can't be turned toward the hub's machine by DNS rebinding.** The hub's own URL imports, the web
