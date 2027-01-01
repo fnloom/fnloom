@@ -4,7 +4,9 @@
  * workflow's Windows runner included (there is no Linux runner).
  *
  * 1. Stages what the build needs into a temp folder: this package without node_modules or earlier output, the root
- *    package.json (the version) and the app's npm tarball from `.release/` (`npm run release:pack` makes it).
+ *    package.json (the version), the app's npm tarball from `.release/` (`npm run release:pack` makes it), and the
+ *    workspace modules the app's code imports (`WORKSPACE_MODULES`), as `node_modules/@fnloom/<name>` the way the
+ *    root install links them.
  * 2. Builds in `node` on Debian (`IMAGE`): `npm ci` here, then `scripts/dist.mjs --linux`, which stages the Linux hub
  *    runtime and runs electron-builder. The installers land in `release/` (`fnloom-<version>-linux-x86_64.AppImage`,
  *    `fnloom-<version>-linux-amd64.deb`, `latest-linux.yml`).
@@ -15,7 +17,7 @@
  * Plain Node, no dependencies; Docker is the only requirement.
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +27,12 @@ import { parseArgs } from 'node:util';
 const IMAGE = 'node:22.20.0-bookworm';
 /** Playwright for the smoke test (its Electron support needs no browsers). */
 const PLAYWRIGHT = 'playwright@1.64.1';
+
+/**
+ * The workspace modules the app's code imports (`@fnloom/<package>/<export>`), each a self-contained file: staged
+ * with their package's `exports` entry, since the container installs this package alone.
+ */
+const WORKSPACE_MODULES = [{ pkg: 'hub', exports: './runtime' }, { pkg: 'core', exports: './version-order' }];
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(root, '..', '..');
@@ -46,6 +54,17 @@ if (!values['skip-build']) {
   cpSync(join(repo, 'package.json'), join(stage, 'package.json'));
   mkdirSync(join(stage, '.release'), { recursive: true });
   cpSync(tarball, join(stage, '.release', `fnloom-${version}.tgz`));
+  for (const { pkg, exports } of WORKSPACE_MODULES) {
+    const source = JSON.parse(readFileSync(join(repo, 'packages', pkg, 'package.json'), 'utf8'));
+    const file = source.exports?.[exports];
+    if (typeof file !== 'string') { throw new Error(`@fnloom/${pkg} exports no ${exports}`); }
+    const to = join(stage, 'node_modules', '@fnloom', pkg);
+    mkdirSync(dirname(join(to, file)), { recursive: true });
+    cpSync(join(repo, 'packages', pkg, file), join(to, file));
+    const staged = existsSync(join(to, 'package.json')) ? JSON.parse(readFileSync(join(to, 'package.json'), 'utf8')) : { name: source.name, version: source.version, type: source.type, exports: {} };
+    staged.exports[exports] = file;
+    writeFileSync(join(to, 'package.json'), JSON.stringify(staged, null, 2));
+  }
   console.info('desktop.linux.build', { stage, image: IMAGE, version });
   // built inside the container's own disk (a mounted Windows folder is slow and has no symlinks), copied back after
   docker(stage, [
